@@ -1,0 +1,14 @@
+name: ✨ Funcionalidad
+description: Propón una mejora
+labels: ['type: feature', 'status: needs-spec']
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: Problema, description: ¿Qué necesitas hacer y hoy no puedes? }
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes: { label: Propuesta, description: Cómo te imaginas la solución (pantallas, pasos). }
+  - type: textarea
+    id: acceptance
+    attributes: { label: Criterios de aceptación (Gherkin), placeholder: "Dado …\nCuando …\nEntonces …" }

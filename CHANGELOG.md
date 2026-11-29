@@ -1,0 +1,19 @@
+# Changelog
+
+Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
+
+## [Sin publicar]
+
+## [0.1.0] - MVP
+### Añadido
+- Vista de proyectos con tarjetas de estado, recientes y favoritos.
+- Asistentes para abrir, inicializar y clonar repositorios.
+- Grafo de commits virtualizado con carriles, etiquetas y distinción local/remoto (sin subir, en remoto).
+- Filtros de historial: mensaje, autor/email, rama, fechas, ruta y merges.
+- Detalle de commit con diff por archivo.
+- Mapa de actividad con rachas y autores más activos.
+- Staging por archivo, descarte con confirmación y formulario de commit con *amend*.
+- Ramas: crear, cambiar y borrar con asistente. Fetch, pull, push y publicar rama.
+- Asistente de IA: OpenRouter, Anthropic (Claude) y OpenAI; generación de título y descripción del commit.
+- Perfiles de identidad con reglas por carpeta/remoto.
+- CI en Windows, macOS y Linux y pipeline de release con instaladores.

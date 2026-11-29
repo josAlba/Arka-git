@@ -1,0 +1,626 @@
+{
+  "milestones": [
+    {
+      "title": "Oleada 0 · Fundaciones",
+      "description": "SDD, agentes, scaffold, kernel CQRS, CI y pipeline de release (v0.0.x)"
+    },
+    {
+      "title": "Oleada 1 · MVP (v0.1.0)",
+      "description": "Abrir, ver, commitear y subir. Ver docs/sdd/10-roadmap.md"
+    },
+    {
+      "title": "Oleada 2 · Worktrees y terminales (v0.2.0)",
+      "description": "Worktrees como pestañas de color, terminales, optimizar, proyectos avanzados"
+    },
+    {
+      "title": "Oleada 3 · Git completo (v0.3.0)",
+      "description": "Merge/rebase/cherry-pick/reset con wizards, conflictos con IA, stash, tags"
+    },
+    {
+      "title": "Oleada 4 · GitHub e IA+ (v0.4.0)",
+      "description": "PRs e issues vía gh, chat con IA, prompts, Claude y OpenAI"
+    },
+    {
+      "title": "Oleada 5 · Pulido (v0.5.0)",
+      "description": "Blame, auditoría, salud del repo, i18n, accesibilidad, E2E"
+    },
+    {
+      "title": "Oleada 6 · 1.0.0",
+      "description": "Firma, auto-update, rendimiento, documentación"
+    }
+  ],
+  "issues": [
+    {
+      "title": "Especificación SDD, ADRs y constitución",
+      "milestone": "Oleada 0 · Fundaciones",
+      "labels": [
+        "type: docs",
+        "area: architecture",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** —\n\ndocs/sdd/* y docs/adr/*.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "Agentes del proyecto y CLAUDE.md",
+      "milestone": "Oleada 0 · Fundaciones",
+      "labels": [
+        "type: chore",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** —\n\n.claude/agents/* con roles: domain-architect, tdd-implementer, git-infrastructure, ui-designer, ai-integration, release-engineer, reviewer, docs-writer.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "Shared kernel: Result, DomainError y buses CQRS en memoria",
+      "milestone": "Oleada 0 · Fundaciones",
+      "labels": [
+        "type: feature",
+        "area: architecture",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** ADR-0003\n\nInMemoryBus con middlewares, StreamSink y contexto cancelable.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "Contrato IPC tipado, preload seguro y router con validación de remitente",
+      "milestone": "Oleada 0 · Fundaciones",
+      "labels": [
+        "type: feature",
+        "area: architecture",
+        "area: security",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** ADR-0003\n\ncontextIsolation, sandbox, CSP, streaming por IPC.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "Tests de arquitectura (reglas de capas)",
+      "milestone": "Oleada 0 · Fundaciones",
+      "labels": [
+        "type: test",
+        "area: architecture",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** Constitución III/V\n\ntests/architecture/layers.test.ts\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "CI en Windows, macOS y Linux",
+      "milestone": "Oleada 0 · Fundaciones",
+      "labels": [
+        "type: chore",
+        "area: ci",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** docs/sdd/09\n\nlint, typecheck, test:coverage, build.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "Pipeline de release por tag (NSIS, DMG, AppImage/deb/rpm)",
+      "milestone": "Oleada 0 · Fundaciones",
+      "labels": [
+        "type: chore",
+        "area: ci",
+        "priority: P0",
+        "os: windows",
+        "os: macos",
+        "os: linux"
+      ],
+      "state": "closed",
+      "body": "**Spec:** ADR-0006\n\nelectron-builder + draft release.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-01.1 Abrir repositorio local",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: workspace",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-01.1\n\nAbrir carpeta; si no es repo, ofrecer inicializar.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-01.2 Wizard para inicializar repositorio",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: workspace",
+        "area: ui",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-01.2\n\nUbicación → Opciones (rama, .gitignore, licencia, README) → Resumen.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-01.4 Wizard para clonar por URL con progreso",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: workspace",
+        "area: ui",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-01.4\n\nValidación de URL, destino, progreso cancelable.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-01.5 Recientes y favoritos",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: workspace",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-01.5\n\nMáx. 20, favoritos primero.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-19.1 Vista de proyectos con tarjetas de estado",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: workspace",
+        "area: ui",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-19.1\n\nRama, cambios, ↑↓, último commit, mini-heatmap.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-02.1 Grafo de commits virtualizado con carriles",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "area: ui",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-02.1\n\nGraphLayout + SVG virtualizado + paginación.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-02.2 Filtros del grafo (mensaje, autor/email, rama, fechas, ruta, merges)",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-02.2\n\nChips eliminables.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-02.3 Detalle de commit y diff por archivo",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "area: ui",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-02.3\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-02.4 Local vs. remoto en el grafo",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-02.4\n\n💻/☁️, sin subir, en remoto.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-03 Mapa de actividad (cuadraditos) y rachas",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: insights",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-03\n\nClic en un día filtra el grafo.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-04 Staging por archivo, descartar y formulario de commit",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-04.1/2/4/5\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-05 Ramas: crear, cambiar y borrar con wizard",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-05\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-08 Fetch, pull, push y publicar rama",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-08\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-12.1 Wizard de configuración de IA (OpenRouter)",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: ai",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-12.1\n\nClave cifrada con safeStorage; lista de modelos; prueba de conexión.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-12.2 IA genera título y descripción del commit",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: ai",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-12.2\n\nStreaming, Conventional Commits, idioma configurable.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-20.1/2/4 Perfiles de identidad y selector rápido",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: identity",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-20\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "F-14 Ajustes mínimos (tema, ruta de git, pull)",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: feature",
+        "area: ui",
+        "priority: P0"
+      ],
+      "state": "closed",
+      "body": "**Spec:** F-14\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`.\n\n✅ Implementado en el MVP."
+    },
+    {
+      "title": "Probar instaladores v0.1.0 en Windows, macOS y Linux",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: test",
+        "area: ci",
+        "priority: P0",
+        "os: windows",
+        "os: macos",
+        "os: linux"
+      ],
+      "state": "open",
+      "body": "**Spec:** NFR\n\nSmoke manual de cada instalador del draft release antes de publicarlo.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "i18n: extraer textos de la UI a diccionarios es/en",
+      "milestone": "Oleada 1 · MVP (v0.1.0)",
+      "labels": [
+        "type: refactor",
+        "area: ui",
+        "priority: P1",
+        "good first issue"
+      ],
+      "state": "open",
+      "body": "**Spec:** NFR-4\n\nEl MVP está en español; preparar la capa i18n.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-16 Worktrees como sub-pestañas: crear, cambiar, eliminar, lock, prune",
+      "milestone": "Oleada 2 · Worktrees y terminales (v0.2.0)",
+      "labels": [
+        "type: feature",
+        "area: worktrees",
+        "priority: P0",
+        "epic"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-16\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-16.6 Color estable por worktree",
+      "milestone": "Oleada 2 · Worktrees y terminales (v0.2.0)",
+      "labels": [
+        "type: feature",
+        "area: worktrees",
+        "area: ui",
+        "priority: P0"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-16.6\n\nPestaña, terminales, grafo y barra de estado.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-16.7 Ubicación de worktrees en otro disco con espacio libre visible",
+      "milestone": "Oleada 2 · Worktrees y terminales (v0.2.0)",
+      "labels": [
+        "type: feature",
+        "area: worktrees",
+        "priority: P0"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-16.7\n\nDetectar unidades desconectadas.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-18 Terminales integradas por worktree (xterm.js + node-pty)",
+      "milestone": "Oleada 2 · Worktrees y terminales (v0.2.0)",
+      "labels": [
+        "type: feature",
+        "area: worktrees",
+        "priority: P0"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-18\n\nADR-0007. Incluye abrir en terminal del sistema.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-17.1 Botón \"Optimizar repositorio\" con tamaño antes/después",
+      "milestone": "Oleada 2 · Worktrees y terminales (v0.2.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P0"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-17.1\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-19.2–19.7 Grupos, filtros, acciones rápidas, fetch de todos y escanear carpeta",
+      "milestone": "Oleada 2 · Worktrees y terminales (v0.2.0)",
+      "labels": [
+        "type: feature",
+        "area: workspace",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-19\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-20.3/5/6 Reglas automáticas de perfil y aviso preventivo",
+      "milestone": "Oleada 2 · Worktrees y terminales (v0.2.0)",
+      "labels": [
+        "type: feature",
+        "area: identity",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-20.3\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-06 Merge, rebase interactivo visual, cherry-pick, revert y reset con wizards",
+      "milestone": "Oleada 3 · Git completo (v0.3.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P0",
+        "epic"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-06\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-07 Resolución de conflictos en 3 paneles + resolver con IA",
+      "milestone": "Oleada 3 · Git completo (v0.3.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "area: ai",
+        "priority: P0"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-07\n\nLa IA nunca aplica sin confirmación.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-04.2/3 Staging y descarte por hunk/líneas",
+      "milestone": "Oleada 3 · Git completo (v0.3.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-04.2\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-09 Stash y F-10 Tags",
+      "milestone": "Oleada 3 · Git completo (v0.3.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-09, F-10\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-08 Force push con lease (wizard) y gestión de remotos",
+      "milestone": "Oleada 3 · Git completo (v0.3.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-08\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-13 GitHub vía gh: estado, PRs abiertas con checks, crear PR, checkout de PR",
+      "milestone": "Oleada 4 · GitHub e IA+ (v0.4.0)",
+      "labels": [
+        "type: feature",
+        "area: github",
+        "priority: P0",
+        "epic"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-13\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-13.5 Issues: listar, ver, crear y crear rama desde issue",
+      "milestone": "Oleada 4 · GitHub e IA+ (v0.4.0)",
+      "labels": [
+        "type: feature",
+        "area: github",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-13.5\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-01.3 Crear repo en GitHub desde el wizard y clonar desde \"Mis repos\"",
+      "milestone": "Oleada 4 · GitHub e IA+ (v0.4.0)",
+      "labels": [
+        "type: feature",
+        "area: github",
+        "area: workspace",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-01.3\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-12.7–12.10 Chat con IA, biblioteca de prompts e historial",
+      "milestone": "Oleada 4 · GitHub e IA+ (v0.4.0)",
+      "labels": [
+        "type: feature",
+        "area: ai",
+        "priority: P0"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-12.7\n\nEl caso de uso de chat ya existe en aplicación; falta la UI.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-12.3/4 Explicar commits y generar PRs con IA",
+      "milestone": "Oleada 4 · GitHub e IA+ (v0.4.0)",
+      "labels": [
+        "type: feature",
+        "area: ai",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-12.3\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "Proveedores Claude (Anthropic) y OpenAI en la UI",
+      "milestone": "Oleada 4 · GitHub e IA+ (v0.4.0)",
+      "labels": [
+        "type: feature",
+        "area: ai",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** ADR-0004\n\nLos adaptadores existen y pasan el contract test.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-11 Historial de archivo y blame",
+      "milestone": "Oleada 5 · Pulido (v0.5.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-11\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-15 Panel de auditoría de comandos ejecutados",
+      "milestone": "Oleada 5 · Pulido (v0.5.0)",
+      "labels": [
+        "type: feature",
+        "area: ui",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-15\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "F-17.2–17.4 Salud del repo, fsck y mantenimiento programado",
+      "milestone": "Oleada 5 · Pulido (v0.5.0)",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-17\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "Paleta de comandos Cmd/Ctrl+K y atajos",
+      "milestone": "Oleada 5 · Pulido (v0.5.0)",
+      "labels": [
+        "type: feature",
+        "area: ui",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** 05-ux-ui\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "Accesibilidad AA y tests E2E con Playwright",
+      "milestone": "Oleada 5 · Pulido (v0.5.0)",
+      "labels": [
+        "type: test",
+        "area: ui",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** NFR-5\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "Firma y notarización en macOS y firma en Windows",
+      "milestone": "Oleada 6 · 1.0.0",
+      "labels": [
+        "type: chore",
+        "area: ci",
+        "priority: P0",
+        "os: macos",
+        "os: windows"
+      ],
+      "state": "open",
+      "body": "**Spec:** ADR-0006\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "Auto-update con electron-updater",
+      "milestone": "Oleada 6 · 1.0.0",
+      "labels": [
+        "type: feature",
+        "area: ci",
+        "priority: P0"
+      ],
+      "state": "open",
+      "body": "**Spec:** docs/sdd/09\n\n\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "title": "Rendimiento: 50k commits fluidos",
+      "milestone": "Oleada 6 · 1.0.0",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P1"
+      ],
+      "state": "open",
+      "body": "**Spec:** NFR-2\n\nLayout incremental y workers.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    }
+  ]
+}

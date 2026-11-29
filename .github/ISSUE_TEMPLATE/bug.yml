@@ -1,0 +1,21 @@
+name: 🐞 Bug
+description: Algo no funciona como debería
+labels: ['type: bug']
+body:
+  - type: textarea
+    id: what
+    attributes: { label: ¿Qué ha pasado?, description: Describe el problema y qué esperabas. }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Pasos para reproducirlo, placeholder: "1. Abro un repo…\n2. Pulso…" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Versión de Arka Git }
+  - type: dropdown
+    id: os
+    attributes: { label: Sistema operativo, options: [macOS, Windows, Linux] }
+  - type: input
+    id: git
+    attributes: { label: Versión de git (git --version) }

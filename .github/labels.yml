@@ -1,0 +1,35 @@
+# Tipo
+- { name: 'type: feature', color: '1d76db', description: 'Funcionalidad nueva' }
+- { name: 'type: bug', color: 'd73a4a', description: 'Algo no funciona' }
+- { name: 'type: chore', color: 'c5def5', description: 'Mantenimiento, tooling' }
+- { name: 'type: docs', color: '0075ca', description: 'Documentación' }
+- { name: 'type: refactor', color: 'bfd4f2', description: 'Mejora interna sin cambiar comportamiento' }
+- { name: 'type: test', color: 'e4e669', description: 'Tests' }
+- { name: epic, color: '3e4b9e', description: 'Agrupa varias issues de una feature' }
+# Área (bounded context / capa)
+- { name: 'area: workspace', color: 'fbca04', description: 'Proyectos, abrir, clonar, init' }
+- { name: 'area: version-control', color: 'fbca04', description: 'Grafo, commits, ramas, remotos' }
+- { name: 'area: worktrees', color: 'fbca04', description: 'Worktrees y terminales' }
+- { name: 'area: insights', color: 'fbca04', description: 'Mapa de actividad y estadísticas' }
+- { name: 'area: ai', color: 'b392f0', description: 'Asistente IA (OpenRouter, Claude, OpenAI)' }
+- { name: 'area: github', color: 'fbca04', description: 'Integración con gh: PRs, issues' }
+- { name: 'area: identity', color: 'fbca04', description: 'Perfiles de identidad' }
+- { name: 'area: ui', color: 'f9a8d4', description: 'Interfaz, componentes, wizards' }
+- { name: 'area: architecture', color: '5319e7', description: 'DDD, CQRS, capas' }
+- { name: 'area: ci', color: '0e8a16', description: 'CI/CD, releases, empaquetado' }
+- { name: 'area: security', color: 'b60205', description: 'Seguridad' }
+# Prioridad
+- { name: 'priority: P0', color: 'b60205', description: 'Imprescindible para la oleada' }
+- { name: 'priority: P1', color: 'd93f0b', description: 'Importante' }
+- { name: 'priority: P2', color: 'fef2c0', description: 'Deseable' }
+# Plataforma
+- { name: 'os: windows', color: 'ededed' }
+- { name: 'os: macos', color: 'ededed' }
+- { name: 'os: linux', color: 'ededed' }
+# Estado / comunidad
+- { name: 'status: needs-spec', color: 'fef2c0', description: 'Falta especificación en docs/sdd' }
+- { name: 'status: blocked', color: '000000' }
+- { name: 'good first issue', color: '7057ff', description: 'Buena para empezar' }
+- { name: 'help wanted', color: '008672' }
+- { name: dependencies, color: '0366d6' }
+- { name: ci, color: '0e8a16' }
