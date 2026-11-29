@@ -1,0 +1,108 @@
+name: Installer smoke test
+
+# Descarga los instaladores de una release publicada, los instala como lo haría un usuario,
+# arranca la app en modo smoke (ARKA_SMOKE_DIR) y guarda capturas de cada pantalla.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de la release (p. ej. v0.1.0)'
+        required: true
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Repo de demostración y datos de usuario
+        run: |
+          set -e
+          W="$RUNNER_TEMP/arka"
+          mkdir -p "$W/data" "$W/shots"
+          git config --global user.name "Ana García"
+          git config --global user.email ana@ejemplo.com
+          git config --global init.defaultBranch main
+          git init -q --bare "$W/remote.git"
+          git clone -q "$W/remote.git" "$W/demo"
+          cd "$W/demo" && mkdir src
+          for i in $(seq 1 25); do echo $i >> src/f$((i%4)).ts; git add -A; git commit -qm "feat: cambio $i"; done
+          git push -q -u origin main
+          git switch -qc feature/login; echo x > src/login.ts; git add -A; git commit -qm "feat(auth): login"; git push -q -u origin feature/login
+          git switch -q main; echo y >> src/f1.ts; git commit -qam "fix: corrige algo"
+          git merge -q --no-ff feature/login -m "Merge branch 'feature/login'"
+          echo "cambio local" >> README.md
+          DEMO="$W/demo"
+          if [ "$RUNNER_OS" = "Windows" ]; then DEMO=$(cygpath -w "$DEMO" | sed 's/\\/\\\\/g'); fi
+          printf '[{"path":"%s","name":"demo","lastOpenedAt":"2026-01-01T00:00:00.000Z","favorite":true}]' "$DEMO" > "$W/data/recents.json"
+          echo "W=$W" >> "$GITHUB_ENV"
+
+      - name: Descargar e instalar (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          set -e
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-win-x64.exe' --dir "$W/dl"
+          "$W"/dl/*-win-x64.exe //S
+          sleep 20
+          EXE=$(find "$LOCALAPPDATA/Programs" -name "Arka Git.exe" | head -1)
+          echo "Instalado en: $EXE"
+          test -n "$EXE"
+          echo "APP=$EXE" >> "$GITHUB_ENV"
+
+      - name: Descargar e instalar (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -e
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-mac-arm64.dmg' --dir "$W/dl"
+          hdiutil attach "$W"/dl/*.dmg -nobrowse -mountpoint "$W/mnt"
+          cp -R "$W/mnt/Arka Git.app" /Applications/
+          hdiutil detach "$W/mnt"
+          xattr -dr com.apple.quarantine "/Applications/Arka Git.app" || true
+          echo "APP=/Applications/Arka Git.app/Contents/MacOS/Arka Git" >> "$GITHUB_ENV"
+
+      - name: Descargar e instalar (Linux .deb)
+        if: runner.os == 'Linux'
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-linux-amd64.deb' --dir "$W/dl"
+          sudo apt-get install -y -qq "$W"/dl/*.deb
+          APP=$(dpkg -L arka-git | grep -E '/arka-git$' | head -1)
+          echo "Instalado en: $APP"
+          test -n "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      - name: Arrancar en modo smoke
+        timeout-minutes: 3
+        run: |
+          export ARKA_USER_DATA="$W/data" ARKA_SMOKE_DIR="$W/shots"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export ARKA_USER_DATA=$(cygpath -w "$ARKA_USER_DATA") ARKA_SMOKE_DIR=$(cygpath -w "$ARKA_SMOKE_DIR")
+          fi
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1440x900x24" "$APP" --no-sandbox || true
+          else
+            "$APP" || true
+          fi
+          ls -la "$W/shots"
+          test "$(ls "$W/shots" | wc -l)" -ge 7
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-${{ matrix.os }}
+          path: ${{ env.W }}/shots
