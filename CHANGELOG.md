@@ -17,3 +17,4 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - Asistente de IA: OpenRouter, Anthropic (Claude) y OpenAI; generación de título y descripción del commit.
 - Perfiles de identidad con reglas por carpeta/remoto.
 - CI en Windows, macOS y Linux y pipeline de release con instaladores.
+- Licencia GPL-3.0-or-later.
