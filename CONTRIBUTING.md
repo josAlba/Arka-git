@@ -29,5 +29,8 @@ npm run dev
 Si usas Claude Code, el repo incluye agentes en `.claude/agents/` (arquitecto de dominio, implementador TDD,
 infraestructura git, UI, IA, releases, revisor y documentación) y un `CLAUDE.md` con las reglas.
 
+## Licencia de las contribuciones
+Arka Git se distribuye bajo **GPL-3.0-or-later**. Al enviar una contribución aceptas que se publique bajo esa misma licencia.
+
 ## Código de conducta
 Al participar aceptas el [Código de conducta](CODE_OF_CONDUCT.md).

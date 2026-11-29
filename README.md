@@ -9,7 +9,7 @@ Ve tu historial como un mapa, haz commit sin miedo y deja que la IA escriba el m
 
 [![CI](https://github.com/josAlba/Arka-git/actions/workflows/ci.yml/badge.svg)](https://github.com/josAlba/Arka-git/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/josAlba/Arka-git?include_prereleases)](https://github.com/josAlba/Arka-git/releases)
-[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
+[![Licencia: GPL v3](https://img.shields.io/badge/licencia-GPL--3.0-blue.svg)](LICENSE)
 ![Plataformas](https://img.shields.io/badge/plataformas-Windows%20·%20macOS%20·%20Linux-informational)
 
 [Descargar](#-descargar) · [Funcionalidades](#-funcionalidades) · [Roadmap](#-roadmap) · [Arquitectura](#-arquitectura) · [Contribuir](#-contribuir) · [English](#-english)
@@ -134,7 +134,11 @@ Requisitos: Node.js 22+ y git. Las ramas siguen GitFlow ligero: `feature/*` → 
 
 ## 📄 Licencia
 
-[MIT](LICENSE) © Arka Git contributors
+Arka Git es software libre: puedes redistribuirlo y/o modificarlo bajo los términos de la
+[Licencia Pública General de GNU versión 3](LICENSE) (o, a tu elección, cualquier versión posterior) publicada por la
+Free Software Foundation. Cualquier obra derivada que se distribuya debe publicarse también bajo GPL-3.0.
+
+Copyright © 2026 Arka Git contributors
 
 ---
 
@@ -143,5 +147,5 @@ Requisitos: Node.js 22+ y git. Las ramas siguen GitFlow ligero: `feature/*` → 
 **Arka Git** is a free, cross-platform desktop git client focused on making every git action **visual and guided**:
 a colourful commit graph that shows what is local vs. pushed, GitHub-style activity heatmaps, step-by-step wizards
 for anything risky, identity profiles per repository, and an AI assistant (**OpenRouter**, Claude or OpenAI) that writes
-your commit title and description. Built with Electron + TypeScript following DDD, CQRS, SOLID and TDD.
+your commit title and description. Built with Electron + TypeScript following DDD, CQRS, SOLID and TDD. Licensed under the GNU GPL v3 (or later).
 Download it from [Releases](https://github.com/josAlba/Arka-git/releases); the UI is currently in Spanish (English is on the roadmap).
