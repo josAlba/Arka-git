@@ -1,5 +1,5 @@
 import { access, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Result } from '../../shared/domain/result';
 import type { GitRunner } from '../../shared/infrastructure/git-runner';
 import type { CloneRepositoryInput, InitRepositoryInput, ProjectSnapshotDto } from '../../../shared/contract';
@@ -10,16 +10,25 @@ import { GITIGNORE_TEMPLATES, licenseText } from './templates';
 const exists = (p: string) => access(p).then(() => true, () => false);
 const DAY = 86_400_000;
 
+export interface PathOps {
+  exists(path: string): Promise<boolean>;
+  /** git devuelve rutas con "/" también en Windows: se normalizan al formato del sistema. */
+  normalize(path: string): string;
+}
+
+const nodePathOps: PathOps = { exists, normalize: (p) => resolve(p) };
+
 export class GitRepositoryInspector implements RepositoryInspector {
   constructor(
     private readonly git: GitRunner,
     private readonly now: () => Date = () => new Date(),
+    private readonly paths: PathOps = nodePathOps,
   ) {}
 
   async inspect(path: string) {
-    if (!(await exists(path))) return Result.ok({ isRepository: false, root: null });
+    if (!(await this.paths.exists(path))) return Result.ok({ isRepository: false, root: null });
     const out = await this.git.tryExec(path, ['rev-parse', '--show-toplevel']);
-    return Result.ok(out ? { isRepository: true, root: out.trim() } : { isRepository: false, root: null });
+    return Result.ok(out ? { isRepository: true, root: this.paths.normalize(out.trim()) } : { isRepository: false, root: null });
   }
 
   async snapshot(path: string): Promise<Result<ProjectSnapshotDto>> {
