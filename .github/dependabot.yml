@@ -10,6 +10,9 @@ updates:
       # typescript-eslint aún no soporta TypeScript 7 (peer <6.1). Revisar cuando lo haga.
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
+      # Electron 45 ejecuta Node 24: los tipos deben seguir la versión del runtime.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     groups:
       electron:
         patterns: ['electron', 'electron-*', '@electron/*']
