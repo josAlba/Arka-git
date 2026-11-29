@@ -6,6 +6,10 @@ updates:
       interval: weekly
     target-branch: develop
     labels: [dependencies]
+    ignore:
+      # typescript-eslint aún no soporta TypeScript 7 (peer <6.1). Revisar cuando lo haga.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
     groups:
       electron:
         patterns: ['electron', 'electron-*', '@electron/*']
