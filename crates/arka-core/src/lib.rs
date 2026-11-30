@@ -11,3 +11,6 @@ pub mod insights;
 pub mod settings;
 pub mod version_control;
 pub mod workspace;
+
+#[cfg(test)]
+mod wiring_tests;

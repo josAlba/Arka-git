@@ -1,0 +1,2 @@
+601d1f817947d2765ab8d2b33bb9d6dfc1f2723acde6053bcf0a77903d36f30fedd841bbebd17465José Ñúñezj@x.com2026-01-02T10:00:00ZHEAD -> main, tag: v1.0feat: renombra y cambia ✨
+cde6053bcf0a77903d36f30fedd841bbebd17465José Ñúñezj@x.com2026-01-01T10:00:00Zorigin/main, feature/ñchore: inicial

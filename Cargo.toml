@@ -8,9 +8,6 @@ default-members = ["crates/arka-contract", "crates/arka-core", "crates/arka-infr
 version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/josAlba/Arka-git"
-authors = ["Arka Git contributors"]
-rust-version = "1.85"
 
 [workspace.dependencies]
 arka-contract = { path = "crates/arka-contract" }
@@ -24,7 +21,7 @@ futures = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["std", "alloc"] }
 url = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "sync", "time"] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls", "charset", "http2", "system-proxy"] }
 keyring = "3.6"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
@@ -42,3 +39,8 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# La UI (WASM) no se «strippea»: wasm-opt (Trunk) necesita la sección target_features y ya reduce el tamaño.
+[profile.release.package.arka-ui]
+strip = false
+opt-level = "z"

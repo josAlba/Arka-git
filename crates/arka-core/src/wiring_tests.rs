@@ -1,0 +1,177 @@
+//! Cada mensaje del contrato que pertenece al núcleo tiene exactamente un handler (constitución IV).
+
+use std::sync::Arc;
+
+use arka_contract::*;
+use futures::executor::block_on;
+
+use crate::assistant::application::fakes::{FakeAi, FakeSource, MemorySecrets};
+use crate::assistant::application::{self as assistant, AiProviderRegistry};
+use crate::assistant::domain::AiSettingsState;
+use crate::identity::application as identity;
+use crate::identity::application::fakes::{FakeGitIdentity, SeqIds};
+use crate::identity::domain::ProfilesSnapshot;
+use crate::insights::application as insights;
+use crate::settings::application as settings;
+use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
+use crate::version_control::application as vc;
+use crate::version_control::application::fakes::{
+    FakeBranches, FakeHistory, FakeRemotes, FakeWorkingTree,
+};
+use crate::workspace::application as ws;
+use crate::workspace::application::fakes::{FakeFactory, FakeInspector};
+
+fn bus() -> Bus {
+    let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    let history = Arc::new(FakeHistory::new());
+    let wt = Arc::new(FakeWorkingTree::new());
+    let branches = Arc::new(FakeBranches::default());
+    let remotes = Arc::new(FakeRemotes::default());
+    let inspector = Arc::new(FakeInspector::default());
+    let factory = Arc::new(FakeFactory::default());
+    let recents = Arc::new(InMemoryDocumentStore::new(Vec::new()));
+    let profiles = Arc::new(InMemoryDocumentStore::new(ProfilesSnapshot::default()));
+    let git_identity = Arc::new(FakeGitIdentity::new());
+    let ai_store = Arc::new(InMemoryDocumentStore::new(AiSettingsState::default()));
+    let secrets = Arc::new(MemorySecrets::default());
+    let registry = Arc::new(AiProviderRegistry::new(vec![Arc::new(FakeAi::default())]));
+    let source = Arc::new(FakeSource::default());
+    let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
+
+    Bus::new()
+        .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
+        .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings))
+        .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
+        .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
+        .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
+        .register::<ValidateCloneUrl, _>(ws::ValidateCloneUrlHandler)
+        .register::<OpenRepository, _>(ws::OpenRepositoryHandler::new(
+            inspector,
+            recents.clone(),
+            clock.clone(),
+        ))
+        .register::<InitRepository, _>(ws::InitRepositoryHandler::new(
+            factory.clone(),
+            recents.clone(),
+            clock.clone(),
+        ))
+        .register::<CloneRepository, _>(ws::CloneRepositoryHandler::new(
+            factory,
+            recents.clone(),
+            clock.clone(),
+        ))
+        .register::<ToggleFavorite, _>(ws::ToggleFavoriteHandler::new(recents.clone()))
+        .register::<RemoveRecent, _>(ws::RemoveRecentHandler::new(recents))
+        .register::<VcHistory, _>(vc::HistoryQueryHandler::new(history.clone()))
+        .register::<VcCommitDetail, _>(vc::CommitDetailQueryHandler::new(history.clone()))
+        .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
+        .register::<VcStatus, _>(vc::StatusQueryHandler::new(wt.clone()))
+        .register::<VcDiff, _>(vc::DiffQueryHandler::new(wt.clone()))
+        .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
+        .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
+        .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
+        .register::<ValidateCommitMessage, _>(vc::ValidateCommitMessageHandler)
+        .register::<Stage, _>(vc::StageHandler::new(wt.clone()))
+        .register::<Unstage, _>(vc::UnstageHandler::new(wt.clone()))
+        .register::<Discard, _>(vc::DiscardHandler::new(wt.clone()))
+        .register::<Commit, _>(vc::CommitHandler::new(wt))
+        .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
+        .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
+        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches))
+        .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
+        .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
+        .register::<Push, _>(vc::PushHandler::new(remotes))
+        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
+        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
+        .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
+        .register::<SaveProfile, _>(identity::SaveProfileHandler::new(
+            profiles.clone(),
+            Arc::new(SeqIds::default()),
+        ))
+        .register::<DeleteProfile, _>(identity::DeleteProfileHandler::new(profiles.clone()))
+        .register::<SaveRule, _>(identity::SaveRuleHandler::new(profiles.clone()))
+        .register::<DeleteRule, _>(identity::DeleteRuleHandler::new(profiles.clone()))
+        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(profiles, git_identity))
+        .register::<AiSettings, _>(assistant::AiSettingsQueryHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
+        .register::<ListModels, _>(assistant::ListModelsHandler::new(
+            secrets.clone(),
+            registry.clone(),
+        ))
+        .register::<GenerateCommitMessage, _>(assistant::GenerateCommitMessageHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            source.clone(),
+        ))
+        .register::<Chat, _>(assistant::ChatHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            source,
+        ))
+        .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
+        .register::<UpdateAiPreferences, _>(assistant::UpdateAiPreferencesHandler::new(
+            ai_store.clone(),
+        ))
+        .register::<TestConnection, _>(assistant::TestConnectionHandler::new(
+            ai_store,
+            secrets,
+            registry,
+            Arc::new(|| 0),
+        ))
+}
+
+#[test]
+fn todos_los_mensajes_del_nucleo_tienen_handler() {
+    // Sistema y shell los resuelve la app (src-tauri), no el núcleo.
+    let app_only = [
+        SystemEnvironment::TYPE,
+        PickDirectory::TYPE,
+        OpenExternal::TYPE,
+        ShowInFolder::TYPE,
+    ];
+    let registered = bus().registered();
+    assert_eq!(registered.len(), 49 - app_only.len());
+    assert!(app_only.iter().all(|t| !registered.contains(t)));
+}
+
+#[test]
+fn el_bus_despacha_mensajes_json_de_extremo_a_extremo() {
+    let bus = bus();
+    let ctx = Ctx::default();
+    let v = block_on(bus.dispatch(
+        ValidateBranchName {
+            name: "feature/x".into(),
+        },
+        &ctx,
+    ))
+    .unwrap();
+    assert!(v.valid);
+    let payload = serde_json::json!({ "parentDir": "/p", "name": "app", "initialBranch": "main", "gitignoreTemplate": null, "license": "MIT", "withReadme": true });
+    let out =
+        block_on(bus.dispatch_json(MessageKind::Command, InitRepository::TYPE, payload, &ctx))
+            .unwrap();
+    assert_eq!(out, serde_json::json!({ "path": "/p/app" }));
+    let recents = block_on(bus.dispatch(WorkspaceRecents, &ctx)).unwrap();
+    assert_eq!(recents[0].last_opened_at, "2026-11-29T10:00:00.000Z");
+    let e = block_on(bus.dispatch(
+        Commit {
+            repo: "/r".into(),
+            summary: "x".into(),
+            body: String::new(),
+            amend: false,
+        },
+        &ctx,
+    ))
+    .unwrap_err();
+    assert_eq!(e.code, "commit.nothing-staged");
+}

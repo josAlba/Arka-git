@@ -1,12 +1,12 @@
 name: Installer smoke test
 
 # Descarga los instaladores de una release publicada, los instala como lo haría un usuario,
-# arranca la app en modo smoke (ARKA_SMOKE_DIR) y guarda capturas de cada pantalla.
+# arranca la app en modo smoke (comprobaciones del DOM) y guarda capturas de cada pantalla.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag de la release (p. ej. v0.1.0)'
+        description: 'Tag de la release (p. ej. v0.2.0)'
         required: true
   release:
     types: [published]
@@ -30,6 +30,9 @@ jobs:
       run:
         shell: bash
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
       - name: Repo de demostración y datos de usuario
         run: |
           set -e
@@ -56,7 +59,7 @@ jobs:
         if: runner.os == 'Windows'
         timeout-minutes: 5
         run: |
-          # Desde v0.1.1 el instalador x64 es *-win-setup-x64.exe; en v0.1.0 es el combinado *-win.exe
+          # Desde v0.2.0 (Rust): *-win-setup-x64.exe; en 0.1.x el instalador combinado era *-win.exe
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-win-setup-x64.exe' --dir "$W/dl" \
             || gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-win.exe' --dir "$W/dl"
 
@@ -67,24 +70,19 @@ jobs:
         run: |
           $installer = Get-ChildItem "$env:W/dl/*.exe" | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP 'ArkaGitInstall'
-          # /D= fija la carpeta de instalación (debe ser el último argumento y sin comillas).
-          # Sin -Wait: Start-Process -Wait espera también a la app que el instalador abre al terminar.
-          $proc = Start-Process -FilePath $installer.FullName -ArgumentList '/S', '/currentuser', "/D=$dir" -PassThru
-          $exePath = Join-Path $dir 'Arka Git.exe'
-          for ($i = 0; $i -lt 60 -and -not (Test-Path $exePath); $i++) { Start-Sleep -Seconds 2 }
-          $null = $proc.WaitForExit(60000)
-          Write-Host "Instalador terminado: $($proc.HasExited) (código $(if ($proc.HasExited) { $proc.ExitCode } else { '-' }))"
-          Get-Process | Where-Object { $_.Name -like '*Arka*' } | Format-Table Id, Name, Path -AutoSize | Out-String -Width 300 | Write-Host
-          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Arka*' } | Format-List DisplayName, InstallLocation | Out-String | Write-Host
-          Get-ChildItem "$env:LOCALAPPDATA\Programs", $env:ProgramFiles -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*rka*' } | ForEach-Object { Write-Host "Carpeta: $($_.FullName)" }
-          Get-ChildItem $dir -ErrorAction SilentlyContinue | Select-Object -First 10 | ForEach-Object { Write-Host "En destino: $($_.Name)" }
-          Start-Sleep -Seconds 5
-          Get-Process -Name 'Arka Git', $installer.BaseName -ErrorAction SilentlyContinue | Stop-Process -Force
-          if (-not (Test-Path $exePath)) {
-            Get-ChildItem $dir -ErrorAction SilentlyContinue | Format-Table Name
-            throw "No se encontró $exePath tras instalar"
+          # Sin -Wait: Start-Process -Wait espera también a la app si el instalador la abre al terminar.
+          $proc = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$dir" -PassThru
+          $exe = $null
+          for ($i = 0; $i -lt 60 -and -not $exe; $i++) {
+            Start-Sleep -Seconds 2
+            $exe = Get-ChildItem $dir -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(arka-git|Arka Git)\.exe$' } | Select-Object -First 1
           }
-          $exe = Get-Item $exePath
+          $null = $proc.WaitForExit(60000)
+          Get-Process -Name 'arka-git', 'Arka Git', $installer.BaseName -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $exe) {
+            Get-ChildItem $dir -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "En destino: $($_.Name)" }
+            throw "No se encontró el ejecutable en $dir"
+          }
           Write-Host "Instalado en: $($exe.FullName)"
           "APP=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
@@ -97,36 +95,34 @@ jobs:
           cp -R "$W/mnt/Arka Git.app" /Applications/
           hdiutil detach "$W/mnt"
           xattr -dr com.apple.quarantine "/Applications/Arka Git.app" || true
-          echo "APP=/Applications/Arka Git.app/Contents/MacOS/Arka Git" >> "$GITHUB_ENV"
+          BIN=$(ls "/Applications/Arka Git.app/Contents/MacOS/" | head -1)
+          echo "APP=/Applications/Arka Git.app/Contents/MacOS/$BIN" >> "$GITHUB_ENV"
 
       - name: Descargar e instalar (Linux .deb)
         if: runner.os == 'Linux'
         run: |
           set -e
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-linux-amd64.deb' --dir "$W/dl"
           sudo apt-get install -y -qq "$W"/dl/*.deb
-          APP=$(dpkg -L arka-git | grep -E '^/opt/.*/arka-git$' | head -1)
+          APP=$(dpkg -L arka-git | grep -E '^/usr/bin/arka-git$|^/opt/.*/arka-git$' | head -1)
           echo "Instalado en: $APP"
           test -n "$APP"
           echo "APP=$APP" >> "$GITHUB_ENV"
 
       - name: Arrancar en modo smoke
-        timeout-minutes: 4
+        timeout-minutes: 5
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+          ARKA_SMOKE_SHOTS: '1'
         run: |
-          export ARKA_USER_DATA="$W/data" ARKA_SMOKE_DIR="$W/shots"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            export ARKA_USER_DATA=$(cygpath -w "$ARKA_USER_DATA") ARKA_SMOKE_DIR=$(cygpath -w "$ARKA_SMOKE_DIR")
-          fi
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a -s "-screen 0 1440x900x24" "$APP" --no-sandbox || true
+            xvfb-run -a -s "-screen 0 1440x900x24" scripts/smoke.sh "$APP" "$W/shots" "$W/data"
           else
-            "$APP" || true
+            scripts/smoke.sh "$APP" "$W/shots" "$W/data"
           fi
-          ls -la "$W/shots"
-          test "$(ls "$W/shots" | wc -l)" -ge 7
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: capturas-${{ matrix.os }}

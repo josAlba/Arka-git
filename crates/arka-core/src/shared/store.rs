@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
-use super::error::AppResult;
+use super::error::{AppResult, DomainError};
 
 /// Puerto de persistencia de documentos (recientes, perfiles, ajustes…).
 #[async_trait]
@@ -12,6 +12,13 @@ where
 {
     async fn load(&self) -> AppResult<T>;
     async fn save(&self, value: &T) -> AppResult<()>;
+}
+
+fn poisoned() -> DomainError {
+    DomainError::new(
+        "store.poisoned",
+        "El almacén en memoria quedó inconsistente tras un fallo previo",
+    )
 }
 
 /// Implementación en memoria para tests y valores por defecto.
@@ -29,10 +36,10 @@ where
     T: Clone + Send + Sync + 'static,
 {
     async fn load(&self) -> AppResult<T> {
-        Ok(self.0.lock().expect("mutex").clone())
+        Ok(self.0.lock().map_err(|_| poisoned())?.clone())
     }
     async fn save(&self, value: &T) -> AppResult<()> {
-        *self.0.lock().expect("mutex") = value.clone();
+        *self.0.lock().map_err(|_| poisoned())? = value.clone();
         Ok(())
     }
 }

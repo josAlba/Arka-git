@@ -1,6 +1,9 @@
 //! Puertos de `version-control` (los implementa `arka-infra`).
 
-use arka_contract::{AuthorDto, BranchesDto, CommitDetailDto, FileChangeDto, HashDto, HistoryFilterDto, RepoOperation};
+use arka_contract::{
+    AuthorDto, BranchesDto, CommitDetailDto, FileChangeDto, HashDto, HistoryFilterDto,
+    RepoOperation,
+};
 use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, Progress};
@@ -41,13 +44,23 @@ pub struct CommitDate {
 #[async_trait]
 pub trait CommitHistoryReader: Send + Sync {
     /// Commits en orden topológico (hijo antes que padre) aplicando el filtro, como máximo `limit`.
-    async fn log(&self, repo: &str, filter: &HistoryFilterDto, limit: u32) -> AppResult<Vec<LogEntry>>;
+    async fn log(
+        &self,
+        repo: &str,
+        filter: &HistoryFilterDto,
+        limit: u32,
+    ) -> AppResult<Vec<LogEntry>>;
     /// Hashes del rango (`a..b`); vacío si el rango no se puede resolver (p. ej. sin upstream).
     async fn rev_list(&self, repo: &str, range: &str) -> AppResult<Vec<String>>;
     async fn commit_detail(&self, repo: &str, hash: &str) -> AppResult<CommitDetailDto>;
     async fn commit_file_diff(&self, repo: &str, hash: &str, path: &str) -> AppResult<String>;
     async fn authors(&self, repo: &str) -> AppResult<Vec<AuthorDto>>;
-    async fn commit_dates(&self, repo: &str, author: Option<&str>, since: &str) -> AppResult<Vec<CommitDate>>;
+    async fn commit_dates(
+        &self,
+        repo: &str,
+        author: Option<&str>,
+        since: &str,
+    ) -> AppResult<Vec<CommitDate>>;
     async fn remote_names(&self, repo: &str) -> AppResult<Vec<String>>;
 }
 
@@ -75,7 +88,12 @@ pub trait BranchGateway: Send + Sync {
 pub trait RemoteGateway: Send + Sync {
     async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
     async fn pull(&self, repo: &str, rebase: bool, progress: Option<Progress>) -> AppResult<()>;
-    async fn push(&self, repo: &str, set_upstream: bool, progress: Option<Progress>) -> AppResult<()>;
+    async fn push(
+        &self,
+        repo: &str,
+        set_upstream: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

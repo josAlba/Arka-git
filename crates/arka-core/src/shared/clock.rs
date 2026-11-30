@@ -12,7 +12,11 @@ pub struct FixedClock(pub DateTime<Utc>);
 impl FixedClock {
     /// `FixedClock::at("2026-11-29T10:00:00Z")`
     pub fn at(iso: &str) -> Self {
-        Self(DateTime::parse_from_rfc3339(iso).expect("fecha RFC3339 válida").with_timezone(&Utc))
+        Self(
+            DateTime::parse_from_rfc3339(iso)
+                .expect("fecha RFC3339 válida")
+                .with_timezone(&Utc),
+        )
     }
 }
 
