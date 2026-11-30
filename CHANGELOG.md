@@ -4,6 +4,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 ### Corregido
+- El símbolo «+» se veía como un cuadrado vacío en Linux.
 - El diff de archivos nuevos sin seguimiento aparecía vacío.
 - El botón «Commit» se salía del panel en ventanas estrechas.
 - La raíz del repositorio se normaliza en Windows (rutas `C:/…`).

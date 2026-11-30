@@ -147,7 +147,7 @@ function Sidebar({ repo, branches, status, onChanged }: { repo: string; branches
       <h4>
         💻 Local
         <button className="btn ghost sm" title="Nueva rama" onClick={() => setNewFrom(status?.branch ?? 'HEAD')}>
-          ＋
+          +
         </button>
       </h4>
       {branches?.local.map((b) => (
@@ -162,7 +162,7 @@ function Sidebar({ repo, branches, status, onChanged }: { repo: string; branches
               👁
             </button>
             <button className="btn ghost sm" title="Nueva rama desde aquí" onClick={() => setNewFrom(b.shortName)}>
-              ＋
+              +
             </button>
             {!b.isCurrent && (
               <button className="btn ghost sm" title="Borrar rama" onClick={() => setDel(b)}>
