@@ -3,13 +3,15 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
+### Cambiado
+- Nombres de los artefactos de Windows: `win-setup*.exe` (instalador) y `win-portable-x64.exe` (portable). En 0.1.0 el portable x64 sustituyó por error al instalador x64.
+
 ### Corregido
 - El detalle de un commit de merge mostraba «0 archivos»; ahora muestra los cambios integrados (respecto al primer padre).
 - En ventanas estrechas el panel de detalle ya no oculta los mensajes del historial.
 - El símbolo «+» se veía como un cuadrado vacío en Linux.
 - El diff de archivos nuevos sin seguimiento aparecía vacío.
 - El botón «Commit» se salía del panel en ventanas estrechas.
-- La raíz del repositorio se normaliza en Windows (rutas `C:/…`).
 
 ## [0.1.0] - MVP
 ### Añadido
