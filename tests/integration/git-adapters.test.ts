@@ -131,6 +131,24 @@ describe('Integración git (F-01, F-02, F-04, F-05, F-08, F-20)', () => {
     expect(d.ok && d.value).toContain('+mundo');
   });
 
+  it('F-02.3 el detalle de un merge muestra los cambios respecto al primer padre', async () => {
+    await sh(dir, 'init', '-b', 'main');
+    await writeFile(join(dir, 'a.txt'), '1\n');
+    await sh(dir, 'add', 'a.txt');
+    await sh(dir, 'commit', '-m', 'base');
+    await sh(dir, 'switch', '-c', 'feature');
+    await writeFile(join(dir, 'login.ts'), 'x\ny\n');
+    await sh(dir, 'add', 'login.ts');
+    await sh(dir, 'commit', '-m', 'login');
+    await sh(dir, 'switch', 'main');
+    await sh(dir, 'merge', '--no-ff', 'feature', '-m', 'merge');
+    const reader = new GitHistoryReader(git);
+    const detail = await reader.commitDetail(dir, 'HEAD');
+    expect(detail.ok && detail.value.files).toEqual([{ status: 'A', path: 'login.ts', additions: 2, deletions: 0 }]);
+    const diff = await reader.commitFileDiff(dir, 'HEAD', 'login.ts');
+    expect(diff.ok && diff.value).toContain('+y');
+  });
+
   it('F-20 aplicar perfil escribe la identidad local', async () => {
     await sh(dir, 'init', '-b', 'main');
     const id = new GitIdentityConfig(git);
