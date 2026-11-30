@@ -136,9 +136,12 @@ impl Handler<AiSettings> for AiSettingsQueryHandler {
                 key_url: info.key_url.into(),
                 key_prefix: info.key_prefix.into(),
                 description: info.description.into(),
-                configured: stored_key(self.secrets.as_ref(), info.kind)
-                    .await?
-                    .is_some(),
+                // Sin llavero disponible (p. ej. Linux sin Secret Service) se muestra «sin configurar»
+                // en vez de dejar la pantalla vacía; al guardar se explica el motivo.
+                configured: matches!(
+                    stored_key(self.secrets.as_ref(), info.kind).await,
+                    Ok(Some(_))
+                ),
                 model: s.models.get(&info.kind).cloned(),
             });
         }
@@ -438,12 +441,38 @@ mod tests {
     use futures::executor::block_on;
 
     use super::*;
-    use crate::assistant::application::fakes::{FakeAi, FakeSource, MemorySecrets};
+    use crate::assistant::application::fakes::{
+        FakeAi, FakeSource, MemorySecrets, UnavailableSecrets,
+    };
     use crate::assistant::domain::AiSettingsState;
     use crate::shared::testing::{capturing_ctx, run, run_with};
     use crate::shared::{AppResult, Ctx, DocumentStore, DomainError, InMemoryDocumentStore};
 
     const KEY: &str = "sk-or-v1-xxxxxxxxxxxx";
+
+    #[test]
+    fn f_12_1_sin_llavero_del_sistema_los_ajustes_se_muestran_sin_configurar() {
+        // Linux sin Secret Service: la pantalla de IA debe cargar (y no fallar entera).
+        let store = Arc::new(InMemoryDocumentStore::new(AiSettingsState::default()));
+        let h = AiSettingsQueryHandler::new(store, Arc::new(UnavailableSecrets));
+        let out = block_on(h.handle(AiSettings, &Ctx::default())).expect("debe cargar sin llavero");
+        assert_eq!(out.providers.len(), 3);
+        assert!(out.providers.iter().all(|p| !p.configured));
+    }
+
+    #[test]
+    fn f_12_1_guardar_clave_sin_llavero_explica_el_motivo() {
+        let store = Arc::new(InMemoryDocumentStore::new(AiSettingsState::default()));
+        let h = ConfigureProviderHandler::new(store, Arc::new(UnavailableSecrets));
+        let msg = ConfigureProvider {
+            kind: AiProviderKind::Openrouter,
+            model: "m".into(),
+            api_key: Some(KEY.into()),
+            activate: true,
+        };
+        let err = block_on(h.handle(msg, &Ctx::default())).unwrap_err();
+        assert_eq!(err.code, "secrets.unavailable");
+    }
 
     struct Setup {
         store: Arc<InMemoryDocumentStore<AiSettingsState>>,

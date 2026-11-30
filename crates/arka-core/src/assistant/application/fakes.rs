@@ -7,6 +7,7 @@ use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
 use super::ports::{AiCompletionPort, CompletionRequest, RepoTextSource, SecretStore};
+use crate::shared::DomainError;
 use crate::shared::{AppResult, Ctx};
 
 #[derive(Default)]
@@ -32,6 +33,31 @@ impl SecretStore for MemorySecrets {
     async fn delete(&self, key: &str) -> AppResult<()> {
         self.data.lock().unwrap().remove(key);
         Ok(())
+    }
+}
+
+/// Llavero no disponible (p. ej. Linux sin Secret Service): toda operación falla.
+pub struct UnavailableSecrets;
+
+#[async_trait]
+impl SecretStore for UnavailableSecrets {
+    async fn get(&self, _key: &str) -> AppResult<Option<String>> {
+        Err(DomainError::new(
+            "secrets.unavailable",
+            "No hay llavero del sistema disponible",
+        ))
+    }
+    async fn set(&self, _key: &str, _value: &str) -> AppResult<()> {
+        Err(DomainError::new(
+            "secrets.unavailable",
+            "No hay llavero del sistema disponible",
+        ))
+    }
+    async fn delete(&self, _key: &str) -> AppResult<()> {
+        Err(DomainError::new(
+            "secrets.unavailable",
+            "No hay llavero del sistema disponible",
+        ))
     }
 }
 
