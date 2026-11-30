@@ -1,0 +1,27 @@
+//! Interfaz de Arka Git en Leptos (CSR, WASM).
+//!
+//! `diff` y `format` son lógica pura (se prueban en nativo con `cargo test -p arka-ui`);
+//! el resto necesita el navegador y solo se compila para `wasm32`.
+
+pub mod diff;
+pub mod format;
+
+#[cfg(target_arch = "wasm32")]
+mod app;
+#[cfg(target_arch = "wasm32")]
+mod components;
+#[cfg(target_arch = "wasm32")]
+mod ipc;
+#[cfg(target_arch = "wasm32")]
+mod screens;
+#[cfg(target_arch = "wasm32")]
+mod store;
+#[cfg(target_arch = "wasm32")]
+mod util;
+
+/// Punto de entrada: monta la aplicación en `<body>`.
+#[cfg(target_arch = "wasm32")]
+pub fn start() {
+    console_error_panic_hook::set_once();
+    leptos::mount::mount_to_body(app::App);
+}

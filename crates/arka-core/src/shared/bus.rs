@@ -23,7 +23,10 @@ pub struct Ctx {
 
 impl Ctx {
     pub fn with_sink(sink: Progress) -> Self {
-        Self { sink: Some(sink), cancelled: Arc::default() }
+        Self {
+            sink: Some(sink),
+            cancelled: Arc::default(),
+        }
     }
     pub fn emit(&self, chunk: impl Into<String>) {
         if let Some(s) = &self.sink {
@@ -62,10 +65,19 @@ where
 {
     async fn handle_json(&self, payload: Value, ctx: &Ctx) -> AppResult<Value> {
         // Los mensajes unitarios (`struct X;`) llegan como null u objeto vacío.
-        let payload = if payload.is_null() { Value::Object(Default::default()) } else { payload };
+        let payload = if payload.is_null() {
+            Value::Object(Default::default())
+        } else {
+            payload
+        };
         let msg: M = serde_json::from_value(payload.clone())
             .or_else(|_| serde_json::from_value(Value::Null))
-            .map_err(|e| DomainError::new("ipc.invalid-payload", format!("Datos no válidos para {}: {e}", M::TYPE)))?;
+            .map_err(|e| {
+                DomainError::new(
+                    "ipc.invalid-payload",
+                    format!("Datos no válidos para {}: {e}", M::TYPE),
+                )
+            })?;
         let out = self.handler.handle(msg, ctx).await?;
         serde_json::to_value(out).map_err(|e| DomainError::new("ipc.serialize", e.to_string()))
     }
@@ -96,8 +108,15 @@ impl Bus {
         M: Message,
         H: Handler<M> + 'static,
     {
-        let erased: Arc<dyn ErasedHandler> = Arc::new(Typed::<M, H> { handler, _m: std::marker::PhantomData });
-        assert!(self.handlers.insert(M::TYPE, (M::KIND, erased)).is_none(), "handler duplicado para {}", M::TYPE);
+        let erased: Arc<dyn ErasedHandler> = Arc::new(Typed::<M, H> {
+            handler,
+            _m: std::marker::PhantomData,
+        });
+        assert!(
+            self.handlers.insert(M::TYPE, (M::KIND, erased)).is_none(),
+            "handler duplicado para {}",
+            M::TYPE
+        );
         self
     }
 
@@ -112,11 +131,23 @@ impl Bus {
     }
 
     /// Despacho desde el IPC: valida tipo y clase y trabaja con JSON.
-    pub async fn dispatch_json(&self, kind: MessageKind, message_type: &str, payload: Value, ctx: &Ctx) -> AppResult<Value> {
+    pub async fn dispatch_json(
+        &self,
+        kind: MessageKind,
+        message_type: &str,
+        payload: Value,
+        ctx: &Ctx,
+    ) -> AppResult<Value> {
         let started = Instant::now();
         let result = match self.handlers.get(message_type) {
-            None => Err(DomainError::new("bus.no-handler", format!("No hay handler para \"{message_type}\""))),
-            Some((k, _)) if *k != kind => Err(DomainError::new("bus.wrong-kind", format!("\"{message_type}\" no es un {kind:?}"))),
+            None => Err(DomainError::new(
+                "bus.no-handler",
+                format!("No hay handler para \"{message_type}\""),
+            )),
+            Some((k, _)) if *k != kind => Err(DomainError::new(
+                "bus.wrong-kind",
+                format!("\"{message_type}\" no es un {kind:?}"),
+            )),
             Some((_, h)) => h.handle_json(payload, ctx).await,
         };
         for m in &self.middlewares {
@@ -127,7 +158,8 @@ impl Bus {
 
     /// Despacho tipado (tests y uso interno).
     pub async fn dispatch<M: Message>(&self, msg: M, ctx: &Ctx) -> AppResult<M::Output> {
-        let payload = serde_json::to_value(msg).map_err(|e| DomainError::new("ipc.serialize", e.to_string()))?;
+        let payload = serde_json::to_value(msg)
+            .map_err(|e| DomainError::new("ipc.serialize", e.to_string()))?;
         let out = self.dispatch_json(M::KIND, M::TYPE, payload, ctx).await?;
         serde_json::from_value(out).map_err(|e| DomainError::new("ipc.deserialize", e.to_string()))
     }
@@ -148,14 +180,24 @@ mod tests {
             if m.name == "boom" {
                 return Err(DomainError::new("x.boom", "boom"));
             }
-            Ok(ValidationDto { valid: true, error: Some(m.name), warnings: vec![] })
+            Ok(ValidationDto {
+                valid: true,
+                error: Some(m.name),
+                warnings: vec![],
+            })
         }
     }
 
     #[test]
     fn despacha_al_handler_registrado_con_tipos() {
         let bus = Bus::new().register::<ValidateBranchName, _>(Echo);
-        let out = block_on(bus.dispatch(ValidateBranchName { name: "main".into() }, &Ctx::default())).unwrap();
+        let out = block_on(bus.dispatch(
+            ValidateBranchName {
+                name: "main".into(),
+            },
+            &Ctx::default(),
+        ))
+        .unwrap();
         assert_eq!(out.error.as_deref(), Some("main"));
     }
 
@@ -164,14 +206,26 @@ mod tests {
         let bus = Bus::new().register::<ValidateBranchName, _>(Echo);
         let e = block_on(bus.dispatch(GetSettings, &Ctx::default())).unwrap_err();
         assert_eq!(e.code, "bus.no-handler");
-        let e = block_on(bus.dispatch_json(MessageKind::Command, "vc.validateBranchName", serde_json::json!({"name":"x"}), &Ctx::default())).unwrap_err();
+        let e = block_on(bus.dispatch_json(
+            MessageKind::Command,
+            "vc.validateBranchName",
+            serde_json::json!({"name":"x"}),
+            &Ctx::default(),
+        ))
+        .unwrap_err();
         assert_eq!(e.code, "bus.wrong-kind");
     }
 
     #[test]
     fn rechaza_payload_invalido() {
         let bus = Bus::new().register::<ValidateBranchName, _>(Echo);
-        let e = block_on(bus.dispatch_json(MessageKind::Query, "vc.validateBranchName", serde_json::json!({"nope":1}), &Ctx::default())).unwrap_err();
+        let e = block_on(bus.dispatch_json(
+            MessageKind::Query,
+            "vc.validateBranchName",
+            serde_json::json!({"nope":1}),
+            &Ctx::default(),
+        ))
+        .unwrap_err();
         assert_eq!(e.code, "ipc.invalid-payload");
     }
 
@@ -181,11 +235,18 @@ mod tests {
         let chunks = Arc::new(Mutex::new(Vec::<String>::new()));
         let s = seen.clone();
         let bus = Bus::new()
-            .with_middleware(Arc::new(move |t, r, _| s.lock().unwrap().push(format!("{t}:{}", r.is_ok()))))
+            .with_middleware(Arc::new(move |t, r, _| {
+                s.lock().unwrap().push(format!("{t}:{}", r.is_ok()))
+            }))
             .register::<ValidateBranchName, _>(Echo);
         let c = chunks.clone();
         let ctx = Ctx::with_sink(Arc::new(move |x| c.lock().unwrap().push(x)));
-        let _ = block_on(bus.dispatch(ValidateBranchName { name: "boom".into() }, &ctx));
+        let _ = block_on(bus.dispatch(
+            ValidateBranchName {
+                name: "boom".into(),
+            },
+            &ctx,
+        ));
         assert_eq!(*chunks.lock().unwrap(), vec!["boom"]);
         assert_eq!(*seen.lock().unwrap(), vec!["vc.validateBranchName:false"]);
     }
@@ -193,7 +254,17 @@ mod tests {
     #[test]
     #[should_panic(expected = "handler duplicado")]
     fn impide_handlers_duplicados() {
-        let _ = Bus::new().register::<ValidateBranchName, _>(Echo).register::<ValidateBranchName, _>(Echo);
+        let _ = Bus::new()
+            .register::<ValidateBranchName, _>(Echo)
+            .register::<ValidateBranchName, _>(Echo);
+    }
+
+    #[test]
+    fn knows_indica_si_un_tipo_esta_registrado() {
+        let bus = Bus::new().register::<ValidateBranchName, _>(Echo);
+        assert!(bus.knows("vc.validateBranchName"));
+        assert!(!bus.knows("settings.get"));
+        assert_eq!(bus.registered(), vec!["vc.validateBranchName"]);
     }
 
     #[test]

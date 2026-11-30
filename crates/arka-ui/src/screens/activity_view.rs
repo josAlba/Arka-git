@@ -1,0 +1,150 @@
+use arka_contract::{HistoryFilterDto, InsightsActivity, VcAuthors};
+use leptos::prelude::*;
+
+use crate::components::heatmap::{HeatLegend, Heatmap};
+use crate::components::ui::{Avatar, Empty};
+use crate::format::format_day;
+use crate::ipc::call;
+use crate::store::{RepoView, Store};
+use crate::util::use_async;
+
+/// F-03 Mapa de actividad + clic en un día → filtra el grafo.
+#[component]
+pub fn ActivityView(repo: String) -> impl IntoView {
+    let store = Store::get();
+    let state = store.repo(&repo);
+    let path = StoredValue::new(repo);
+    let author = RwSignal::new(String::new());
+    let data = use_async(move || {
+        state.tick.track();
+        let a = author.get();
+        call(InsightsActivity {
+            repo: path.get_value(),
+            author: (!a.is_empty()).then_some(a),
+            end: None,
+        })
+    });
+    let authors = use_async(move || {
+        call(VcAuthors {
+            repo: path.get_value(),
+        })
+    });
+
+    let open_day = Callback::new(move |day: String| {
+        let a = author.get_untracked();
+        let p = path.get_value();
+        store.set_filter(
+            &p,
+            HistoryFilterDto {
+                since: Some(day.clone()),
+                until: Some(day),
+                author: (!a.is_empty()).then_some(a),
+                ..Default::default()
+            },
+        );
+        store.set_view(&p, RepoView::Graph);
+    });
+
+    move || {
+        let Some(d) = data.data.get() else {
+            return if data.loading.get() {
+                view! { <Empty icon="⏳" title="Calculando actividad…" /> }.into_any()
+            } else {
+                ().into_any()
+            };
+        };
+        let busiest_label = match &d.busiest_day {
+            Some(b) => format!("día más activo ({})", format_day(&b.date)),
+            None => "día más activo".to_string(),
+        };
+        let top = d.top_authors.first().map_or(1, |a| a.commits.max(1));
+        let authors_view = (!d.top_authors.is_empty()).then(|| {
+            let rows = d
+                .top_authors
+                .iter()
+                .map(|a| {
+                    let pct = f64::from(a.commits) / f64::from(top) * 100.0;
+                    view! {
+                        <div class="row">
+                            <Avatar name=a.name.clone() email=a.email.clone() size=26 />
+                            <strong>{a.name.clone()}</strong>
+                            <span class="muted">{a.email.clone()}</span>
+                            <div class="grow bar" style="max-width: 300px">
+                                <div style=format!("width: {pct}%; background: var(--heat-3)")></div>
+                            </div>
+                            <span>{a.commits}</span>
+                        </div>
+                    }
+                })
+                .collect_view();
+            view! {
+                <h3>"Autores más activos"</h3>
+                <div class="col">{rows}</div>
+            }
+        });
+        view! {
+            <div class="activity">
+                <div class="row">
+                    <h2 style="margin: 0" class="grow">
+                        {format!("{} commits en el último año", d.total)}
+                    </h2>
+                    <select
+                        class="input"
+                        style="width: 260px"
+                        on:change=move |e| author.set(event_target_value(&e))
+                        aria-label="Filtrar por autor"
+                    >
+                        <option value="" prop:selected=move || author.with(String::is_empty)>
+                            "Todos los autores"
+                        </option>
+                        {move || {
+                            authors
+                                .data
+                                .get()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|a| {
+                                    let email = a.email.clone();
+                                    view! {
+                                        <option value=a.email.clone() prop:selected=move || author.with(|x| *x == email)>
+                                            {format!("{} — {}", a.name, a.email)}
+                                        </option>
+                                    }
+                                })
+                                .collect_view()
+                        }}
+                    </select>
+                </div>
+                <div class="stats">
+                    <div class="stat">
+                        <div class="v">{d.total}</div>
+                        <div class="l">"commits"</div>
+                    </div>
+                    <div class="stat">
+                        <div class="v">"🔥 " {d.streaks.current}</div>
+                        <div class="l">"días de racha actual"</div>
+                    </div>
+                    <div class="stat">
+                        <div class="v">{d.streaks.longest}</div>
+                        <div class="l">"racha más larga"</div>
+                    </div>
+                    <div class="stat">
+                        <div class="v">{d.busiest_day.as_ref().map_or(0, |b| b.count)}</div>
+                        <div class="l">{busiest_label}</div>
+                    </div>
+                </div>
+                <div style="overflow-x: auto; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-1)">
+                    <Heatmap weeks=d.weeks.clone() on_day=open_day />
+                    <div class="row" style="justify-content: space-between; margin-top: 8px">
+                        <span class="muted" style="font-size: 12px">
+                            "Haz clic en un día para ver sus commits en el historial"
+                        </span>
+                        <HeatLegend />
+                    </div>
+                </div>
+                {authors_view}
+            </div>
+        }
+        .into_any()
+    }
+}

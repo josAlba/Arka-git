@@ -1,1 +1,7 @@
-//! Dominio de `workspace` (pendiente de portar desde src/core/workspace).
+//! Dominio de `workspace`: URL de clonado y agregado de repositorios recientes (F-01).
+
+pub mod clone_url;
+pub mod recent_repositories;
+
+pub use clone_url::CloneUrl;
+pub use recent_repositories::{MAX_RECENTS, RecentRepositories, RecentRepository};

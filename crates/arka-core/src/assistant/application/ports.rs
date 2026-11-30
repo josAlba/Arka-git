@@ -1,15 +1,10 @@
 //! Puertos de `assistant` (F-12, ADR-0004).
 
-use arka_contract::{AiModelDto, AiProviderKind, ChatRole};
+use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
+pub use crate::assistant::domain::{AiSettingsState, PromptMessage};
 use crate::shared::{AppResult, Ctx};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PromptMessage {
-    pub role: ChatRole,
-    pub content: String,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionRequest {
@@ -24,7 +19,8 @@ pub struct CompletionRequest {
 pub trait AiCompletionPort: Send + Sync {
     fn kind(&self) -> AiProviderKind;
     /// Emite los fragmentos por `ctx` (streaming) y devuelve el texto completo. Respeta `ctx.is_cancelled()`.
-    async fn complete(&self, req: CompletionRequest, api_key: &str, ctx: &Ctx) -> AppResult<String>;
+    async fn complete(&self, req: CompletionRequest, api_key: &str, ctx: &Ctx)
+    -> AppResult<String>;
     async fn list_models(&self, api_key: &str) -> AppResult<Vec<AiModelDto>>;
 }
 

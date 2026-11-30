@@ -1,0 +1,146 @@
+//! Utilidades de la interfaz: queries reactivas y ayudas que necesitan el navegador.
+
+use std::future::Future;
+
+use arka_contract::{ErrorDto, Theme};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+
+use crate::format;
+
+/// Resultado reactivo de una query (equivalente al hook `useAsync`).
+pub struct Async<T: Send + Sync + 'static> {
+    pub data: RwSignal<Option<T>>,
+    pub error: RwSignal<Option<ErrorDto>>,
+    pub loading: RwSignal<bool>,
+    trigger: RwSignal<u32>,
+}
+
+impl<T: Send + Sync + 'static> Clone for Async<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T: Send + Sync + 'static> Copy for Async<T> {}
+
+impl<T: Send + Sync + 'static> Async<T> {
+    /// Repite la query.
+    pub fn reload(&self) {
+        self.trigger.try_update(|n| *n += 1);
+    }
+}
+
+/// Ejecuta `fetch` y lo repite cuando cambian las señales que lee de forma síncrona
+/// (antes de devolver el futuro) o al llamar a `reload`. Descarta respuestas obsoletas.
+pub fn use_async<T, F, Fut>(fetch: F) -> Async<T>
+where
+    T: Send + Sync + 'static,
+    F: Fn() -> Fut + 'static,
+    Fut: Future<Output = Result<T, ErrorDto>> + 'static,
+{
+    let a = Async {
+        data: RwSignal::new(None),
+        error: RwSignal::new(None),
+        loading: RwSignal::new(true),
+        trigger: RwSignal::new(0),
+    };
+    let seq = StoredValue::new(0u64);
+    Effect::new(move |_| {
+        a.trigger.track();
+        let fut = fetch();
+        let id = seq.with_value(|n| n + 1);
+        seq.set_value(id);
+        a.loading.set(true);
+        spawn_local(async move {
+            let result = fut.await;
+            if seq.try_with_value(|n| *n) != Some(id) {
+                return;
+            }
+            match result {
+                Ok(d) => {
+                    a.data.try_set(Some(d));
+                    a.error.try_set(None);
+                }
+                Err(e) => {
+                    a.error.try_set(Some(e));
+                }
+            }
+            a.loading.try_set(false);
+        });
+    });
+    a
+}
+
+/// Lanza una tarea asíncrona sin resultado.
+pub fn spawn(fut: impl Future<Output = ()> + 'static) {
+    spawn_local(fut);
+}
+
+/// Tiempo relativo en español (`hace 3 días`).
+pub fn relative_time(iso: &str) -> String {
+    let then = js_sys::Date::parse(iso);
+    if then.is_nan() {
+        return iso.to_string();
+    }
+    format::relative_from_diff((then - js_sys::Date::now()) / 1000.0)
+}
+
+/// `05 mar 2024, 14:30` en hora local.
+pub fn format_date(iso: &str) -> String {
+    let d = js_sys::Date::new(&iso.into());
+    if d.get_time().is_nan() {
+        return iso.to_string();
+    }
+    format::format_date_parts(
+        d.get_full_year() as i32,
+        d.get_month() + 1,
+        d.get_date(),
+        d.get_hours(),
+        d.get_minutes(),
+    )
+}
+
+/// Fecha completa en el formato local del sistema (para `title`).
+pub fn locale_string(iso: &str) -> String {
+    let d = js_sys::Date::new(&iso.into());
+    String::from(d.to_locale_string("es", &wasm_bindgen::JsValue::UNDEFINED))
+}
+
+fn root() -> Option<web_sys::Element> {
+    web_sys::window()?.document()?.document_element()
+}
+
+/// Fija `data-theme` en `<html>` (resolviendo «según el sistema»).
+pub fn apply_theme(theme: &Theme) {
+    let value = match theme {
+        Theme::Dark => "dark",
+        Theme::Light => "light",
+        Theme::System => {
+            let light = web_sys::window()
+                .and_then(|w| {
+                    w.match_media("(prefers-color-scheme: light)")
+                        .ok()
+                        .flatten()
+                })
+                .is_some_and(|m| m.matches());
+            if light { "light" } else { "dark" }
+        }
+    };
+    if let Some(r) = root() {
+        let _ = r.set_attribute("data-theme", value);
+    }
+}
+
+/// Fija `data-platform` en `<html>`.
+pub fn apply_platform(platform: &str) {
+    if let Some(r) = root() {
+        let _ = r.set_attribute("data-platform", platform);
+    }
+}
+
+/// Copia texto al portapapeles.
+pub fn copy_to_clipboard(text: &str) {
+    if let Some(w) = web_sys::window() {
+        let _ = w.navigator().clipboard().write_text(text);
+    }
+}

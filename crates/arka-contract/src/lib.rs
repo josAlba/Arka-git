@@ -95,7 +95,13 @@ pub struct AppSettingsDto {
 
 impl Default for AppSettingsDto {
     fn default() -> Self {
-        Self { theme: Theme::Dark, language: Language::Es, git_path: "git".into(), pull_mode: PullMode::Merge, worktrees_base_dir: None }
+        Self {
+            theme: Theme::Dark,
+            language: Language::Es,
+            git_path: "git".into(),
+            pull_mode: PullMode::Merge,
+            worktrees_base_dir: None,
+        }
     }
 }
 
@@ -116,7 +122,12 @@ pub struct SettingsPatch {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SystemEnvironment;
-message!(SystemEnvironment, "system.environment", Query, EnvironmentDto);
+message!(
+    SystemEnvironment,
+    "system.environment",
+    Query,
+    EnvironmentDto
+);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GetSettings;
@@ -190,13 +201,23 @@ pub struct UrlValidationDto {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WorkspaceRecents;
-message!(WorkspaceRecents, "workspace.recents", Query, Vec<RecentRepositoryDto>);
+message!(
+    WorkspaceRecents,
+    "workspace.recents",
+    Query,
+    Vec<RecentRepositoryDto>
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceSnapshot {
     pub path: String,
 }
-message!(WorkspaceSnapshot, "workspace.snapshot", Query, ProjectSnapshotDto);
+message!(
+    WorkspaceSnapshot,
+    "workspace.snapshot",
+    Query,
+    ProjectSnapshotDto
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceInspect {
@@ -208,13 +229,23 @@ message!(WorkspaceInspect, "workspace.inspect", Query, InspectDto);
 pub struct ValidateCloneUrl {
     pub url: String,
 }
-message!(ValidateCloneUrl, "workspace.validateCloneUrl", Query, UrlValidationDto);
+message!(
+    ValidateCloneUrl,
+    "workspace.validateCloneUrl",
+    Query,
+    UrlValidationDto
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenRepository {
     pub path: String,
 }
-message!(OpenRepository, "workspace.open", Command, RecentRepositoryDto);
+message!(
+    OpenRepository,
+    "workspace.open",
+    Command,
+    RecentRepositoryDto
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -566,14 +597,24 @@ message!(VcAuthors, "vc.authors", Query, Vec<AuthorDto>);
 pub struct ValidateBranchName {
     pub name: String,
 }
-message!(ValidateBranchName, "vc.validateBranchName", Query, ValidationDto);
+message!(
+    ValidateBranchName,
+    "vc.validateBranchName",
+    Query,
+    ValidationDto
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ValidateCommitMessage {
     pub summary: String,
     pub body: String,
 }
-message!(ValidateCommitMessage, "vc.validateCommitMessage", Query, ValidationDto);
+message!(
+    ValidateCommitMessage,
+    "vc.validateCommitMessage",
+    Query,
+    ValidationDto
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Stage {
@@ -781,7 +822,12 @@ message!(ListProfiles, "identity.profiles", Query, ProfilesDto);
 pub struct CurrentIdentity {
     pub repo: String,
 }
-message!(CurrentIdentity, "identity.current", Query, CurrentIdentityDto);
+message!(
+    CurrentIdentity,
+    "identity.current",
+    Query,
+    CurrentIdentityDto
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveProfile {
@@ -827,7 +873,11 @@ pub enum AiProviderKind {
 }
 
 impl AiProviderKind {
-    pub const ALL: [AiProviderKind; 3] = [AiProviderKind::Openrouter, AiProviderKind::Anthropic, AiProviderKind::Openai];
+    pub const ALL: [AiProviderKind; 3] = [
+        AiProviderKind::Openrouter,
+        AiProviderKind::Anthropic,
+        AiProviderKind::Openai,
+    ];
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -918,7 +968,12 @@ message!(ListModels, "assistant.models", Query, Vec<AiModelDto>);
 pub struct GenerateCommitMessage {
     pub repo: String,
 }
-message!(GenerateCommitMessage, "assistant.generateCommitMessage", Query, CommitSuggestionDto);
+message!(
+    GenerateCommitMessage,
+    "assistant.generateCommitMessage",
+    Query,
+    CommitSuggestionDto
+);
 
 /// Streaming: emite el texto del modelo a medida que llega.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -949,13 +1004,23 @@ pub struct UpdateAiPreferences {
     pub language: Language,
     pub conventional_commits: bool,
 }
-message!(UpdateAiPreferences, "assistant.updatePreferences", Command, ());
+message!(
+    UpdateAiPreferences,
+    "assistant.updatePreferences",
+    Command,
+    ()
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TestConnection {
     pub kind: AiProviderKind,
 }
-message!(TestConnection, "assistant.testConnection", Command, LatencyDto);
+message!(
+    TestConnection,
+    "assistant.testConnection",
+    Command,
+    LatencyDto
+);
 
 // ───────────────────────────── Shell (solo entrega; los resuelve la app) ─────────────────────────────
 
@@ -985,15 +1050,55 @@ mod tests {
     #[test]
     fn los_tipos_de_mensaje_son_unicos() {
         let types = [
-            SystemEnvironment::TYPE, GetSettings::TYPE, UpdateSettings::TYPE, WorkspaceRecents::TYPE, WorkspaceSnapshot::TYPE,
-            WorkspaceInspect::TYPE, ValidateCloneUrl::TYPE, OpenRepository::TYPE, InitRepository::TYPE, CloneRepository::TYPE,
-            ToggleFavorite::TYPE, RemoveRecent::TYPE, VcHistory::TYPE, VcCommitDetail::TYPE, VcCommitFileDiff::TYPE, VcStatus::TYPE,
-            VcDiff::TYPE, VcBranches::TYPE, VcAuthors::TYPE, ValidateBranchName::TYPE, ValidateCommitMessage::TYPE, Stage::TYPE,
-            Unstage::TYPE, Discard::TYPE, Commit::TYPE, Checkout::TYPE, CreateBranch::TYPE, DeleteBranch::TYPE, Fetch::TYPE,
-            Pull::TYPE, Push::TYPE, InsightsActivity::TYPE, ListProfiles::TYPE, CurrentIdentity::TYPE, SaveProfile::TYPE,
-            DeleteProfile::TYPE, SaveRule::TYPE, DeleteRule::TYPE, ApplyProfile::TYPE, AiSettings::TYPE, ListModels::TYPE,
-            GenerateCommitMessage::TYPE, Chat::TYPE, ConfigureProvider::TYPE, UpdateAiPreferences::TYPE, TestConnection::TYPE,
-            PickDirectory::TYPE, OpenExternal::TYPE, ShowInFolder::TYPE,
+            SystemEnvironment::TYPE,
+            GetSettings::TYPE,
+            UpdateSettings::TYPE,
+            WorkspaceRecents::TYPE,
+            WorkspaceSnapshot::TYPE,
+            WorkspaceInspect::TYPE,
+            ValidateCloneUrl::TYPE,
+            OpenRepository::TYPE,
+            InitRepository::TYPE,
+            CloneRepository::TYPE,
+            ToggleFavorite::TYPE,
+            RemoveRecent::TYPE,
+            VcHistory::TYPE,
+            VcCommitDetail::TYPE,
+            VcCommitFileDiff::TYPE,
+            VcStatus::TYPE,
+            VcDiff::TYPE,
+            VcBranches::TYPE,
+            VcAuthors::TYPE,
+            ValidateBranchName::TYPE,
+            ValidateCommitMessage::TYPE,
+            Stage::TYPE,
+            Unstage::TYPE,
+            Discard::TYPE,
+            Commit::TYPE,
+            Checkout::TYPE,
+            CreateBranch::TYPE,
+            DeleteBranch::TYPE,
+            Fetch::TYPE,
+            Pull::TYPE,
+            Push::TYPE,
+            InsightsActivity::TYPE,
+            ListProfiles::TYPE,
+            CurrentIdentity::TYPE,
+            SaveProfile::TYPE,
+            DeleteProfile::TYPE,
+            SaveRule::TYPE,
+            DeleteRule::TYPE,
+            ApplyProfile::TYPE,
+            AiSettings::TYPE,
+            ListModels::TYPE,
+            GenerateCommitMessage::TYPE,
+            Chat::TYPE,
+            ConfigureProvider::TYPE,
+            UpdateAiPreferences::TYPE,
+            TestConnection::TYPE,
+            PickDirectory::TYPE,
+            OpenExternal::TYPE,
+            ShowInFolder::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
@@ -1003,13 +1108,23 @@ mod tests {
 
     #[test]
     fn el_filtro_vacio_se_serializa_compacto() {
-        assert_eq!(serde_json::to_string(&HistoryFilterDto::default()).unwrap(), r#"{"merges":"all"}"#);
+        assert_eq!(
+            serde_json::to_string(&HistoryFilterDto::default()).unwrap(),
+            r#"{"merges":"all"}"#
+        );
     }
 
     #[test]
     fn los_campos_usan_camel_case_como_el_contrato_original() {
-        let dto = UrlValidationDto { valid: true, error: None, suggested_name: Some("repo".into()) };
-        assert_eq!(serde_json::to_string(&dto).unwrap(), r#"{"valid":true,"error":null,"suggestedName":"repo"}"#);
+        let dto = UrlValidationDto {
+            valid: true,
+            error: None,
+            suggested_name: Some("repo".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&dto).unwrap(),
+            r#"{"valid":true,"error":null,"suggestedName":"repo"}"#
+        );
         let c: Checkout = serde_json::from_str(r#"{"repo":"/r","ref":"main"}"#).unwrap();
         assert_eq!(c.reference, "main");
     }

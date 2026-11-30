@@ -8,51 +8,62 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   build:
-    name: Instaladores ${{ matrix.os }}
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: --mac
-          - os: windows-latest
-            target: --win
-          - os: ubuntu-latest
-            target: --linux
+          - { name: macOS arm64, os: macos-latest, target: aarch64-apple-darwin, platform: mac, arch: arm64 }
+          - { name: macOS x64, os: macos-latest, target: x86_64-apple-darwin, platform: mac, arch: x64 }
+          - { name: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc, platform: win, arch: x64 }
+          - { name: Windows arm64, os: windows-latest, target: aarch64-pc-windows-msvc, platform: win, arch: arm64 }
+          - { name: Linux x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, platform: linux, arch: x64 }
+          - { name: Linux arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, platform: linux, arch: arm64 }
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: 24
-          cache: npm
-      - name: Dependencias de empaquetado (Linux)
+          targets: ${{ matrix.target }},wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Dependencias del sistema (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-        env:
-          GIT_AUTHOR_NAME: Arka CI
-          GIT_AUTHOR_EMAIL: ci@arka.invalid
-          GIT_COMMITTER_NAME: Arka CI
-          GIT_COMMITTER_EMAIL: ci@arka.invalid
-      - run: npm run build
-      - name: Empaquetar y publicar en el draft release
-        shell: bash
         run: |
-          # Sin certificados se genera sin firmar: las variables vacías confunden a electron-builder.
-          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
-            if [ -z "${!v}" ]; then unset "$v"; fi
-          done
-          if [ -z "${CSC_LINK:-}" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
-          npx electron-builder ${{ matrix.target }} --publish always
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev pkg-config rpm
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk,tauri-cli@2
+      - name: Compilar instaladores
+        run: cargo tauri build --target ${{ matrix.target }}
+      - name: Renombrar y publicar en el draft release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          [[ "$TAG" == v* ]] || TAG="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          V="${TAG#v}"
+          B="target/${{ matrix.target }}/release/bundle"
+          OUT="dist-release"; mkdir -p "$OUT"
+          case "${{ matrix.platform }}" in
+            mac)   cp "$B"/dmg/*.dmg "$OUT/Arka-Git-$V-mac-${{ matrix.arch }}.dmg" ;;
+            win)   cp "$B"/nsis/*-setup.exe "$OUT/Arka-Git-$V-win-setup-${{ matrix.arch }}.exe" ;;
+            linux)
+              DEBARCH=$([ "${{ matrix.arch }}" = x64 ] && echo amd64 || echo arm64)
+              RPMARCH=$([ "${{ matrix.arch }}" = x64 ] && echo x86_64 || echo aarch64)
+              cp "$B"/appimage/*.AppImage "$OUT/Arka-Git-$V-linux-$RPMARCH.AppImage"
+              cp "$B"/deb/*.deb "$OUT/Arka-Git-$V-linux-$DEBARCH.deb"
+              cp "$B"/rpm/*.rpm "$OUT/Arka-Git-$V-linux-$RPMARCH.rpm" ;;
+          esac
+          ls -la "$OUT"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Arka Git $V" --notes "Borrador generado por CI." || true
+          gh release upload "$TAG" "$OUT"/* --clobber

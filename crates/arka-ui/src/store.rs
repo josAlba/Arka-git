@@ -1,0 +1,234 @@
+//! Estado global de la interfaz (equivalente al store zustand del renderer original).
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use arka_contract::{ErrorDto, HistoryFilterDto};
+use leptos::prelude::*;
+
+const TABS_KEY: &str = "arka.tabs";
+
+/// Pestaña activa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Active {
+    Projects,
+    Settings,
+    Repo(String),
+}
+
+/// Vista central de un repositorio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepoView {
+    Graph,
+    Changes,
+    Activity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Success,
+    Error,
+}
+
+impl ToastKind {
+    pub fn class(self) -> &'static str {
+        match self {
+            ToastKind::Info => "info",
+            ToastKind::Success => "success",
+            ToastKind::Error => "error",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toast {
+    pub id: u64,
+    pub kind: ToastKind,
+    pub title: String,
+    pub message: Option<String>,
+}
+
+/// Estado por repositorio, vivo mientras la app (no ligado al ciclo de vida de la pantalla).
+#[derive(Clone)]
+struct RepoArc {
+    view: ArcRwSignal<RepoView>,
+    filter: ArcRwSignal<HistoryFilterDto>,
+    selected: ArcRwSignal<Option<String>>,
+    tick: ArcRwSignal<u32>,
+}
+
+impl RepoArc {
+    fn new() -> Self {
+        Self {
+            view: ArcRwSignal::new(RepoView::Graph),
+            filter: ArcRwSignal::new(HistoryFilterDto::default()),
+            selected: ArcRwSignal::new(None),
+            tick: ArcRwSignal::new(0),
+        }
+    }
+}
+
+/// Señales de un repositorio para usar dentro de un componente.
+#[derive(Clone, Copy)]
+pub struct RepoState {
+    pub view: RwSignal<RepoView>,
+    pub filter: RwSignal<HistoryFilterDto>,
+    pub selected: RwSignal<Option<String>>,
+    pub tick: RwSignal<u32>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Store {
+    pub open_repos: RwSignal<Vec<String>>,
+    pub active: RwSignal<Active>,
+    pub toasts: RwSignal<Vec<Toast>>,
+    pub ai_wizard_open: RwSignal<bool>,
+    repos: StoredValue<HashMap<String, RepoArc>>,
+    toast_seq: StoredValue<u64>,
+}
+
+fn storage() -> Option<web_sys::Storage> {
+    web_sys::window().and_then(|w| w.local_storage().ok().flatten())
+}
+
+fn load_tabs() -> Vec<String> {
+    storage()
+        .and_then(|s| s.get_item(TABS_KEY).ok().flatten())
+        .and_then(|raw| js_sys::JSON::parse(&raw).ok())
+        .and_then(|v| serde_wasm_bindgen::from_value::<Vec<String>>(v).ok())
+        .unwrap_or_default()
+}
+
+fn persist_tabs(tabs: &[String]) {
+    let Some(s) = storage() else { return };
+    let json = serde_wasm_bindgen::to_value(tabs)
+        .ok()
+        .and_then(|v| js_sys::JSON::stringify(&v).ok())
+        .and_then(|j| j.as_string());
+    if let Some(json) = json {
+        let _ = s.set_item(TABS_KEY, &json);
+    }
+}
+
+impl Store {
+    pub fn new() -> Self {
+        let saved = load_tabs();
+        let repos = saved.iter().map(|p| (p.clone(), RepoArc::new())).collect();
+        Self {
+            open_repos: RwSignal::new(saved),
+            active: RwSignal::new(Active::Projects),
+            toasts: RwSignal::new(Vec::new()),
+            ai_wizard_open: RwSignal::new(false),
+            repos: StoredValue::new(repos),
+            toast_seq: StoredValue::new(0),
+        }
+    }
+
+    /// Store del contexto (lo provee `App`).
+    pub fn get() -> Self {
+        expect_context::<Store>()
+    }
+
+    fn arc(&self, path: &str) -> RepoArc {
+        if let Some(r) = self.repos.with_value(|m| m.get(path).cloned()) {
+            return r;
+        }
+        let r = RepoArc::new();
+        self.repos.update_value(|m| {
+            m.insert(path.to_string(), r.clone());
+        });
+        r
+    }
+
+    /// Señales del repositorio para el componente actual.
+    pub fn repo(&self, path: &str) -> RepoState {
+        let r = self.arc(path);
+        RepoState {
+            view: RwSignal::from(r.view),
+            filter: RwSignal::from(r.filter),
+            selected: RwSignal::from(r.selected),
+            tick: RwSignal::from(r.tick),
+        }
+    }
+
+    pub fn open_repo(&self, path: &str) {
+        self.arc(path);
+        self.open_repos.update(|tabs| {
+            if !tabs.iter().any(|p| p == path) {
+                tabs.push(path.to_string());
+            }
+            persist_tabs(tabs);
+        });
+        self.active.set(Active::Repo(path.to_string()));
+    }
+
+    pub fn close_repo(&self, path: &str) {
+        let mut remaining = Vec::new();
+        self.open_repos.update(|tabs| {
+            tabs.retain(|p| p != path);
+            persist_tabs(tabs);
+            remaining.clone_from(tabs);
+        });
+        if self.active.get_untracked() == Active::Repo(path.to_string()) {
+            self.active.set(
+                remaining
+                    .last()
+                    .map_or(Active::Projects, |p| Active::Repo(p.clone())),
+            );
+        }
+    }
+
+    pub fn set_active(&self, active: Active) {
+        self.active.set(active);
+    }
+
+    pub fn set_view(&self, path: &str, view: RepoView) {
+        self.arc(path).view.set(view);
+    }
+
+    pub fn set_filter(&self, path: &str, filter: HistoryFilterDto) {
+        self.arc(path).filter.set(filter);
+    }
+
+    pub fn select_commit(&self, path: &str, hash: Option<String>) {
+        self.arc(path).selected.set(hash);
+    }
+
+    pub fn refresh(&self, path: &str) {
+        self.arc(path).tick.update(|t| *t += 1);
+    }
+
+    pub fn toast(&self, kind: ToastKind, title: impl Into<String>, message: Option<String>) {
+        let id = self.toast_seq.with_value(|n| n + 1);
+        self.toast_seq.set_value(id);
+        self.toasts.update(|t| {
+            t.push(Toast {
+                id,
+                kind,
+                title: title.into(),
+                message,
+            })
+        });
+        let store = *self;
+        let ms = if kind == ToastKind::Error { 8000 } else { 4000 };
+        set_timeout(move || store.dismiss(id), Duration::from_millis(ms));
+    }
+
+    pub fn success(&self, title: impl Into<String>, message: Option<String>) {
+        self.toast(ToastKind::Success, title, message);
+    }
+
+    pub fn dismiss(&self, id: u64) {
+        self.toasts.try_update(|t| t.retain(|x| x.id != id));
+    }
+
+    /// Muestra un error de la capa de aplicación como toast.
+    pub fn report(&self, e: &ErrorDto, title: &str) {
+        self.toast(ToastKind::Error, title, Some(e.message.clone()));
+    }
+
+    pub fn set_ai_wizard(&self, open: bool) {
+        self.ai_wizard_open.set(open);
+    }
+}

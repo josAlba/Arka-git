@@ -1,0 +1,765 @@
+//! Adaptadores de `version-control` sobre la CLI de git.
+
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+
+use arka_contract::{
+    AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, MergesFilter, RemoteDto,
+    RepoOperation,
+};
+use arka_core::assistant::application::ports::RepoTextSource;
+use arka_core::shared::{AppResult, DomainError, Progress};
+use arka_core::version_control::application::ports::{
+    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway, RepoStatus,
+    WorkingTreeGateway,
+};
+use async_trait::async_trait;
+
+use super::parsers::{
+    BRANCH_FORMAT, DETAIL_FORMAT, LOG_FORMAT, parse_commit_files, parse_log, parse_refs,
+    parse_status_v2,
+};
+use super::runner::{GitOptions, GitRunner, check};
+use crate::git_args;
+
+/// Rechaza refs/hashes que puedan interpretarse como opciones.
+pub fn safe_ref(reference: &str) -> AppResult<&str> {
+    if reference.is_empty()
+        || reference.starts_with('-')
+        || reference.chars().any(char::is_whitespace)
+    {
+        Err(DomainError::new(
+            "vc.invalid-ref",
+            format!("Referencia no válida: {reference}"),
+        ))
+    } else {
+        Ok(reference)
+    }
+}
+
+/// Normalización léxica (sin tocar el disco) de `root/p`: resuelve `.` y `..`.
+fn lexical_join(root: &Path, p: &str) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in root.join(p).components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Ruta absoluta del repo sin `..`; si es relativa, respecto al directorio actual.
+fn absolute_root(repo: &str) -> PathBuf {
+    let p = Path::new(repo);
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap_or_default().join(p)
+    };
+    lexical_join(&abs, ".")
+}
+
+/// Resuelve `p` dentro de `repo`; `None` si cae fuera (o es la propia raíz).
+pub fn resolve_inside(repo: &str, p: &str) -> Option<PathBuf> {
+    let root = absolute_root(repo);
+    let full = lexical_join(&root, p);
+    (full != root && full.starts_with(&root)).then_some(full)
+}
+
+fn outside(p: &str) -> DomainError {
+    DomainError::new(
+        "vc.path-outside-repo",
+        format!("Ruta fuera del repositorio: {p}"),
+    )
+}
+
+fn lines(s: &str) -> impl Iterator<Item = &str> {
+    s.lines().filter(|l| !l.is_empty())
+}
+
+// ───────────────────────────── Historial ─────────────────────────────
+
+#[derive(Clone)]
+pub struct GitHistoryReader {
+    git: GitRunner,
+}
+
+impl GitHistoryReader {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+}
+
+/// Mensajes de git cuando el repositorio aún no tiene commits.
+fn is_empty_repo_error(stderr: &str) -> bool {
+    let s = stderr.to_lowercase();
+    [
+        "does not have any commits",
+        "bad default revision",
+        "bad revision 'head'",
+        "unknown revision",
+    ]
+    .iter()
+    .any(|n| s.contains(n))
+}
+
+#[async_trait]
+impl CommitHistoryReader for GitHistoryReader {
+    async fn log(&self, repo: &str, f: &HistoryFilterDto, limit: u32) -> AppResult<Vec<LogEntry>> {
+        let mut args = git_args![
+            "log",
+            "--topo-order",
+            format!("--format={LOG_FORMAT}"),
+            format!("--max-count={limit}"),
+            "--decorate=short",
+            "--decorate-refs-exclude=refs/stash",
+        ];
+        if let Some(t) = f.text.as_deref().filter(|t| !t.is_empty()) {
+            args.extend(git_args![format!("--grep={t}"), "--regexp-ignore-case"]);
+        }
+        if let Some(a) = f.author.as_deref().filter(|a| !a.is_empty()) {
+            args.extend(git_args![format!("--author={a}"), "--regexp-ignore-case"]);
+        }
+        if let Some(s) = f.since.as_deref().filter(|s| !s.is_empty()) {
+            args.push(format!("--since={s}T00:00:00"));
+        }
+        if let Some(u) = f.until.as_deref().filter(|u| !u.is_empty()) {
+            args.push(format!("--until={u}T23:59:59"));
+        }
+        match f.merges {
+            MergesFilter::Only => args.push("--merges".into()),
+            MergesFilter::Exclude => args.push("--no-merges".into()),
+            MergesFilter::All => {}
+        }
+        if let Some(h) = f.hash.as_deref().filter(|h| !h.is_empty()) {
+            args.extend(git_args![safe_ref(h)?, "-n", "1"]);
+        } else if !f.branches.is_empty() {
+            for b in &f.branches {
+                args.push(safe_ref(b)?.to_string());
+            }
+        } else {
+            args.extend(git_args!["--branches", "--remotes", "--tags", "HEAD"]);
+        }
+        args.push("--".into());
+        if let Some(p) = f.path.as_deref().filter(|p| !p.is_empty()) {
+            args.push(p.to_string());
+        }
+        let out = self
+            .git
+            .run_raw(Some(repo), &args, &GitOptions::default())
+            .await;
+        if out.code != 0 && out.interrupted.is_none() && is_empty_repo_error(&out.stderr) {
+            // repositorio sin commits: historial vacío
+            return Ok(Vec::new());
+        }
+        Ok(parse_log(&check(out, &[0])?))
+    }
+
+    async fn rev_list(&self, repo: &str, range: &str) -> AppResult<Vec<String>> {
+        if safe_ref(range).is_err() {
+            return Ok(Vec::new());
+        }
+        let out = self
+            .git
+            .try_exec(repo, &git_args!["rev-list", range, "--"])
+            .await;
+        Ok(out
+            .map(|o| lines(&o).map(str::to_string).collect())
+            .unwrap_or_default())
+    }
+
+    async fn commit_detail(&self, repo: &str, hash: &str) -> AppResult<CommitDetailDto> {
+        let h = safe_ref(hash)?;
+        let meta = self
+            .git
+            .exec(
+                repo,
+                &git_args!["show", "-s", format!("--format={DETAIL_FORMAT}"), h, "--"],
+            )
+            .await?;
+        let p: Vec<&str> = meta.split('\x1f').collect();
+        let f = |i: usize| p.get(i).copied().unwrap_or_default().to_string();
+        // en merges, cambios respecto al primer padre (lo que la rama integró)
+        let base = git_args![
+            "diff-tree",
+            "--no-commit-id",
+            "-r",
+            "-M",
+            "--root",
+            "-z",
+            "--diff-merges=first-parent"
+        ];
+        let with = |flag: &str| {
+            let mut a = base.clone();
+            a.extend(git_args![flag, h]);
+            a
+        };
+        let (ns_args, num_args) = (with("--name-status"), with("--numstat"));
+        let (ns, num) = tokio::join!(
+            self.git.exec(repo, &ns_args),
+            self.git.exec(repo, &num_args)
+        );
+        Ok(CommitDetailDto {
+            hash: f(0),
+            parents: f(1)
+                .split(' ')
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+                .collect(),
+            author_name: f(2),
+            author_email: f(3),
+            author_date: f(4),
+            committer_name: f(5),
+            committer_date: f(6),
+            summary: f(7),
+            body: f(8).trim().to_string(),
+            files: parse_commit_files(&ns?, &num?),
+        })
+    }
+
+    async fn commit_file_diff(&self, repo: &str, hash: &str, path: &str) -> AppResult<String> {
+        let h = safe_ref(hash)?;
+        self.git
+            .exec(
+                repo,
+                &git_args![
+                    "show",
+                    "--format=",
+                    "-M",
+                    "--root",
+                    "--diff-merges=first-parent",
+                    h,
+                    "--",
+                    path
+                ],
+            )
+            .await
+    }
+
+    async fn authors(&self, repo: &str) -> AppResult<Vec<AuthorDto>> {
+        let out = self
+            .git
+            .try_exec(repo, &git_args!["log", "--all", "--format=%an%x1f%ae"])
+            .await
+            .unwrap_or_default();
+        let mut list: Vec<AuthorDto> = Vec::new();
+        let mut index: HashMap<String, usize> = HashMap::new();
+        for line in lines(&out) {
+            let (name, email) = line.split_once('\x1f').unwrap_or((line, ""));
+            let key = email.to_lowercase();
+            let i = *index.entry(key).or_insert_with(|| {
+                list.push(AuthorDto {
+                    name: name.into(),
+                    email: email.into(),
+                    commits: 0,
+                });
+                list.len() - 1
+            });
+            list[i].commits += 1;
+        }
+        list.sort_by_key(|a| std::cmp::Reverse(a.commits));
+        Ok(list)
+    }
+
+    async fn commit_dates(
+        &self,
+        repo: &str,
+        author: Option<&str>,
+        since: &str,
+    ) -> AppResult<Vec<CommitDate>> {
+        let mut args = git_args![
+            "log",
+            "--all",
+            format!("--since={since}T00:00:00"),
+            "--format=%ad%x1f%an%x1f%ae",
+            "--date=format-local:%Y-%m-%d",
+        ];
+        if let Some(a) = author.filter(|a| !a.is_empty()) {
+            args.extend(git_args![format!("--author={a}"), "--regexp-ignore-case"]);
+        }
+        let out = self.git.try_exec(repo, &args).await.unwrap_or_default();
+        Ok(lines(&out)
+            .map(|l| {
+                let p: Vec<&str> = l.split('\x1f').collect();
+                let f = |i: usize| p.get(i).copied().unwrap_or_default().to_string();
+                CommitDate {
+                    date: f(0),
+                    author_name: f(1),
+                    author_email: f(2),
+                }
+            })
+            .collect())
+    }
+
+    async fn remote_names(&self, repo: &str) -> AppResult<Vec<String>> {
+        let out = self
+            .git
+            .try_exec(repo, &git_args!["remote"])
+            .await
+            .unwrap_or_default();
+        Ok(lines(&out).map(str::to_string).collect())
+    }
+}
+
+// ───────────────────────────── Árbol de trabajo ─────────────────────────────
+
+#[derive(Clone)]
+pub struct GitWorkingTree {
+    git: GitRunner,
+}
+
+impl GitWorkingTree {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+
+    /// Operación en curso según los ficheros de control del directorio `.git`.
+    async fn operation(&self, repo: &str) -> Option<RepoOperation> {
+        let git_dir = self
+            .git
+            .try_exec(repo, &git_args!["rev-parse", "--absolute-git-dir"])
+            .await?;
+        let git_dir = PathBuf::from(git_dir.trim());
+        let exists = |name: &str| {
+            let p = git_dir.join(name);
+            async move { tokio::fs::try_exists(p).await.unwrap_or(false) }
+        };
+        if exists("rebase-merge").await || exists("rebase-apply").await {
+            Some(RepoOperation::Rebase)
+        } else if exists("MERGE_HEAD").await {
+            Some(RepoOperation::Merge)
+        } else if exists("CHERRY_PICK_HEAD").await {
+            Some(RepoOperation::CherryPick)
+        } else if exists("REVERT_HEAD").await {
+            Some(RepoOperation::Revert)
+        } else {
+            None
+        }
+    }
+}
+
+#[async_trait]
+impl WorkingTreeGateway for GitWorkingTree {
+    async fn status(&self, repo: &str) -> AppResult<RepoStatus> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "status",
+                    "--porcelain=v2",
+                    "-z",
+                    "--branch",
+                    "--untracked-files=all"
+                ],
+            )
+            .await?;
+        let mut status = parse_status_v2(&out);
+        status.operation = self.operation(repo).await;
+        Ok(status)
+    }
+
+    async fn diff(&self, repo: &str, path: &str, staged: bool) -> AppResult<String> {
+        let mut args = git_args!["diff", "-M"];
+        if staged {
+            args.push("--cached".into());
+        }
+        args.extend(git_args!["--", path]);
+        let out = self.git.exec(repo, &args).await?;
+        if !out.is_empty() || staged {
+            return Ok(out);
+        }
+        // archivo nuevo sin seguimiento: diff contra /dev/null (git sale con 1 cuando hay diferencias)
+        let opts = GitOptions {
+            ok_codes: Some(vec![0, 1]),
+            ..Default::default()
+        };
+        self.git
+            .exec_with(
+                Some(repo),
+                &git_args!["diff", "--no-index", "--", "/dev/null", path],
+                &opts,
+            )
+            .await
+    }
+
+    async fn staged_diff(&self, repo: &str) -> AppResult<String> {
+        self.git
+            .exec(repo, &git_args!["diff", "--cached", "-M"])
+            .await
+    }
+
+    async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
+        self.git.exec(repo, &git_args!["diff", "-M"]).await
+    }
+
+    async fn stage(&self, repo: &str, paths: &[String]) -> AppResult<()> {
+        let mut args = git_args!["add", "-A", "--"];
+        args.extend(paths.iter().cloned());
+        self.git.exec(repo, &args).await.map(drop)
+    }
+
+    async fn unstage(&self, repo: &str, paths: &[String]) -> AppResult<()> {
+        let has_head = self
+            .git
+            .try_exec(repo, &git_args!["rev-parse", "--verify", "HEAD"])
+            .await
+            .is_some();
+        let mut args = if has_head {
+            git_args!["reset", "-q", "HEAD", "--"]
+        } else {
+            git_args!["rm", "--cached", "-r", "-q", "--"]
+        };
+        args.extend(paths.iter().cloned());
+        self.git.exec(repo, &args).await.map(drop)
+    }
+
+    async fn discard(&self, repo: &str, paths: &[String]) -> AppResult<()> {
+        if let Some(p) = paths.iter().find(|p| resolve_inside(repo, p).is_none()) {
+            return Err(outside(p));
+        }
+        let mut args = git_args!["ls-files", "-z", "--"];
+        args.extend(paths.iter().cloned());
+        let listed = self.git.exec(repo, &args).await?;
+        let tracked: Vec<&str> = listed.split('\0').filter(|x| !x.is_empty()).collect();
+        let is_tracked = |p: &str| {
+            let dir = format!("{}/", p.trim_end_matches('/'));
+            tracked.iter().any(|t| *t == p || t.starts_with(&dir))
+        };
+        let (tracked_paths, untracked_paths): (Vec<String>, Vec<String>) =
+            paths.iter().cloned().partition(|p| is_tracked(p));
+        if !tracked_paths.is_empty() {
+            let mut a = git_args!["checkout", "--"];
+            a.extend(tracked_paths);
+            self.git.exec(repo, &a).await?;
+        }
+        if !untracked_paths.is_empty() {
+            let mut a = git_args!["clean", "-f", "-d", "-q", "--"];
+            a.extend(untracked_paths);
+            self.git.exec(repo, &a).await?;
+        }
+        Ok(())
+    }
+
+    async fn commit(&self, repo: &str, message: &str, amend: bool) -> AppResult<HashDto> {
+        let mut args = git_args!["commit", "-F", "-"];
+        if amend {
+            args.push("--amend".into());
+        }
+        let opts = GitOptions {
+            input: Some(message.to_string()),
+            ..Default::default()
+        };
+        self.git.exec_with(Some(repo), &args, &opts).await?;
+        let hash = self
+            .git
+            .try_exec(repo, &git_args!["rev-parse", "HEAD"])
+            .await
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        Ok(HashDto { hash })
+    }
+}
+
+// ───────────────────────────── Ramas ─────────────────────────────
+
+#[derive(Clone)]
+pub struct GitBranches {
+    git: GitRunner,
+}
+
+impl GitBranches {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+}
+
+/// `git remote -v` → pares (nombre, url) sin duplicados, en orden.
+pub(crate) fn parse_remotes(out: &str) -> Vec<RemoteDto> {
+    let mut remotes: Vec<RemoteDto> = Vec::new();
+    for l in lines(out) {
+        let mut it = l.split_whitespace();
+        let name = it.next().unwrap_or_default().to_string();
+        let url = it.next().unwrap_or_default().to_string();
+        match remotes.iter_mut().find(|r| r.name == name) {
+            // como el Map del original: la última línea (push) gana
+            Some(r) => r.url = url,
+            None => remotes.push(RemoteDto { name, url }),
+        }
+    }
+    remotes
+}
+
+#[async_trait]
+impl BranchGateway for GitBranches {
+    async fn list(&self, repo: &str) -> AppResult<BranchesDto> {
+        let remotes = parse_remotes(
+            &self
+                .git
+                .try_exec(repo, &git_args!["remote", "-v"])
+                .await
+                .unwrap_or_default(),
+        );
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "for-each-ref",
+                    format!("--format={BRANCH_FORMAT}"),
+                    "refs/heads",
+                    "refs/remotes",
+                    "refs/tags"
+                ],
+            )
+            .await?;
+        let names: Vec<String> = remotes.iter().map(|r| r.name.clone()).collect();
+        let (local, remote, tags) = parse_refs(&out, &names);
+        Ok(BranchesDto {
+            local,
+            remote,
+            tags,
+            remotes,
+        })
+    }
+
+    async fn checkout(&self, repo: &str, reference: &str) -> AppResult<()> {
+        let r = safe_ref(reference)?;
+        // si es una rama remota sin local, crea la local que la sigue
+        let is_remote = self
+            .git
+            .try_exec(
+                repo,
+                &git_args!["show-ref", "--verify", format!("refs/remotes/{r}")],
+            )
+            .await
+            .is_some();
+        let is_local = self
+            .git
+            .try_exec(
+                repo,
+                &git_args!["show-ref", "--verify", format!("refs/heads/{r}")],
+            )
+            .await
+            .is_some();
+        let args = if is_remote && !is_local {
+            git_args!["switch", "--track", r]
+        } else if is_local {
+            git_args!["switch", r]
+        } else {
+            git_args!["switch", "--detach", r]
+        };
+        self.git.exec(repo, &args).await.map(drop)
+    }
+
+    async fn create(&self, repo: &str, name: &str, from: &str, checkout: bool) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        let from = safe_ref(from)?;
+        let args = if checkout {
+            git_args!["switch", "-c", name, from]
+        } else {
+            git_args!["branch", name, from]
+        };
+        self.git.exec(repo, &args).await.map(drop)
+    }
+
+    async fn delete(&self, repo: &str, name: &str, force: bool) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        self.git
+            .exec(
+                repo,
+                &git_args!["branch", if force { "-D" } else { "-d" }, name],
+            )
+            .await
+            .map(drop)
+    }
+}
+
+// ───────────────────────────── Remotos ─────────────────────────────
+
+#[derive(Clone)]
+pub struct GitRemotes {
+    git: GitRunner,
+}
+
+impl GitRemotes {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+}
+
+#[async_trait]
+impl RemoteGateway for GitRemotes {
+    async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()> {
+        let args = git_args!["fetch", "--all", "--prune", "--progress"];
+        self.git
+            .exec_with(Some(repo), &args, &GitOptions::with_progress(progress))
+            .await
+            .map(drop)
+    }
+
+    async fn pull(&self, repo: &str, rebase: bool, progress: Option<Progress>) -> AppResult<()> {
+        let args = git_args![
+            "pull",
+            if rebase { "--rebase" } else { "--no-rebase" },
+            "--progress"
+        ];
+        self.git
+            .exec_with(Some(repo), &args, &GitOptions::with_progress(progress))
+            .await
+            .map(drop)
+    }
+
+    async fn push(
+        &self,
+        repo: &str,
+        set_upstream: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let mut args = git_args!["push", "--progress"];
+        if set_upstream {
+            let branch = self
+                .git
+                .try_exec(repo, &git_args!["branch", "--show-current"])
+                .await
+                .unwrap_or_default();
+            let branch = branch.trim();
+            let remotes_out = self
+                .git
+                .try_exec(repo, &git_args!["remote"])
+                .await
+                .unwrap_or_default();
+            let remotes: Vec<&str> = lines(&remotes_out).collect();
+            let target = if remotes.contains(&"origin") {
+                Some("origin")
+            } else {
+                remotes.first().copied()
+            };
+            match target {
+                Some(t) if !branch.is_empty() => {
+                    args.extend(git_args!["--set-upstream", t, branch])
+                }
+                _ => {
+                    return Err(DomainError::new(
+                        "git.no-remote",
+                        "No hay remoto configurado para publicar la rama",
+                    ));
+                }
+            }
+        }
+        self.git
+            .exec_with(Some(repo), &args, &GitOptions::with_progress(progress))
+            .await
+            .map(drop)
+    }
+}
+
+// ───────────────────────────── Texto para la IA ─────────────────────────────
+
+/// Límite de caracteres al leer un archivo para el contexto de la IA.
+const MAX_FILE_CHARS: usize = 100_000;
+
+#[derive(Clone)]
+pub struct GitRepoTextSource {
+    git: GitRunner,
+}
+
+impl GitRepoTextSource {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+}
+
+#[async_trait]
+impl RepoTextSource for GitRepoTextSource {
+    async fn staged_diff(&self, repo: &str) -> AppResult<String> {
+        self.git
+            .exec(repo, &git_args!["diff", "--cached", "-M"])
+            .await
+    }
+
+    async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
+        self.git.exec(repo, &git_args!["diff", "-M"]).await
+    }
+
+    async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
+        let h = safe_ref(hash)?;
+        self.git
+            .exec(repo, &git_args!["show", "-M", "--stat", "--patch", h, "--"])
+            .await
+    }
+
+    async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
+        let full = resolve_inside(repo, path).ok_or_else(|| outside(path))?;
+        let bytes = tokio::fs::read(&full).await.map_err(|_| {
+            DomainError::new("vc.file-not-found", format!("No se puede leer {path}"))
+        })?;
+        Ok(String::from_utf8_lossy(&bytes)
+            .chars()
+            .take(MAX_FILE_CHARS)
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_ref_rechaza_opciones_vacios_y_espacios() {
+        assert!(safe_ref("main").is_ok());
+        assert!(safe_ref("origin/feature/x").is_ok());
+        for bad in ["", "-x", "--output=/tmp/x", "a b"] {
+            assert_eq!(safe_ref(bad).unwrap_err().code, "vc.invalid-ref", "{bad}");
+        }
+    }
+
+    #[test]
+    fn resolve_inside_rechaza_rutas_fuera_del_repo() {
+        let root = std::env::temp_dir().join("repo");
+        let root = root.to_str().unwrap();
+        assert!(resolve_inside(root, "a/b.txt").is_some());
+        assert!(resolve_inside(root, "a/../b.txt").is_some());
+        assert!(resolve_inside(root, "../fuera").is_none());
+        assert!(resolve_inside(root, "a/../../fuera").is_none());
+        assert!(resolve_inside(root, ".").is_none());
+        let abs = std::env::temp_dir().join("otro");
+        assert!(resolve_inside(root, abs.to_str().unwrap()).is_none());
+        // `repo-hermano` comparte prefijo de texto pero no de componentes
+        assert!(resolve_inside(root, "../repo-hermano/x").is_none());
+    }
+
+    #[test]
+    fn remotos_sin_duplicados() {
+        let out = "origin\thttps://x/a.git (fetch)\norigin\thttps://x/a.git (push)\nup\tgit@y:b.git (fetch)\n";
+        assert_eq!(
+            parse_remotes(out),
+            vec![
+                RemoteDto {
+                    name: "origin".into(),
+                    url: "https://x/a.git".into()
+                },
+                RemoteDto {
+                    name: "up".into(),
+                    url: "git@y:b.git".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn detecta_repo_vacio_por_el_mensaje_de_git() {
+        assert!(is_empty_repo_error(
+            "fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree."
+        ));
+        assert!(is_empty_repo_error(
+            "fatal: your current branch 'main' does not have any commits yet"
+        ));
+        assert!(!is_empty_repo_error("fatal: not a git repository"));
+    }
+}

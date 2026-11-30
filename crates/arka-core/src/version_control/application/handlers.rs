@@ -1,0 +1,1056 @@
+//! Casos de uso de `version_control` (un handler por mensaje, constitución IV-V).
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use arka_contract::{
+    AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto, CreateBranch, DeleteBranch, Discard,
+    Fetch, GraphPageDto, GraphRowDto, HashDto, Pull, Push, Stage, StatusDto, Unstage,
+    ValidateBranchName, ValidateCommitMessage, ValidationDto, VcAuthors, VcBranches,
+    VcCommitDetail, VcCommitFileDiff, VcDiff, VcHistory, VcStatus,
+};
+use async_trait::async_trait;
+
+use super::ports::{
+    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway, progress_of,
+};
+use crate::shared::{AppResult, Ctx, Handler, fail};
+use crate::version_control::domain::{
+    BranchName, CommitMessage, GraphCommitInput, HistoryFilter, WorkingTreeStatus, decorate_refs,
+    layout_graph,
+};
+
+/// Rangos de `rev-list` que distinguen lo local sin subir de lo remoto sin integrar (F-02.4).
+pub const UNPUSHED_RANGE: &str = "@{upstream}..HEAD";
+pub const REMOTE_ONLY_RANGE: &str = "HEAD..@{upstream}";
+
+/// Handler que solo delega en un método del puerto (queries de lectura directa).
+macro_rules! delegating_query {
+    ($(#[$doc:meta])* $name:ident, $port:ident, $field:ident, $msg:ty => $out:ty, |$p:ident, $m:ident| $body:expr) => {
+        $(#[$doc])*
+        pub struct $name {
+            $field: Arc<dyn $port>,
+        }
+
+        impl $name {
+            pub fn new($field: Arc<dyn $port>) -> Self {
+                Self { $field }
+            }
+        }
+
+        #[async_trait]
+        impl Handler<$msg> for $name {
+            async fn handle(&self, $m: $msg, _ctx: &Ctx) -> AppResult<$out> {
+                let $p = &self.$field;
+                $body.await
+            }
+        }
+    };
+}
+
+// ─────────────── Queries ───────────────
+
+/// F-02.1, F-02.2, F-02.4: página del grafo con carriles, chips y marcas local/remoto.
+pub struct HistoryQueryHandler {
+    history: Arc<dyn CommitHistoryReader>,
+}
+
+impl HistoryQueryHandler {
+    pub fn new(history: Arc<dyn CommitHistoryReader>) -> Self {
+        Self { history }
+    }
+}
+
+#[async_trait]
+impl Handler<VcHistory> for HistoryQueryHandler {
+    async fn handle(&self, p: VcHistory, _ctx: &Ctx) -> AppResult<GraphPageDto> {
+        let filter = HistoryFilter::new(&p.filter)?;
+        let wanted = p.skip.saturating_add(p.limit);
+        let (log, remotes, unpushed, remote_only) = futures::join!(
+            self.history
+                .log(&p.repo, filter.value(), wanted.saturating_add(1)),
+            self.history.remote_names(&p.repo),
+            self.history.rev_list(&p.repo, UNPUSHED_RANGE),
+            self.history.rev_list(&p.repo, REMOTE_ONLY_RANGE),
+        );
+        let log = log?;
+        // Sin remotos o sin upstream el grafo se muestra igual, solo sin marcas.
+        let remotes = remotes.unwrap_or_default();
+        let unpushed: HashSet<String> = unpushed.unwrap_or_default().into_iter().collect();
+        let remote_only: HashSet<String> = remote_only.unwrap_or_default().into_iter().collect();
+
+        let has_more = log.len() > wanted as usize;
+        let entries = &log[..log.len().min(wanted as usize)];
+        let inputs: Vec<GraphCommitInput> = entries
+            .iter()
+            .map(|e| GraphCommitInput {
+                hash: e.hash.clone(),
+                parents: e.parents.clone(),
+            })
+            .collect();
+        let layout = layout_graph(&inputs);
+        let rows = entries
+            .iter()
+            .zip(layout)
+            .skip(p.skip as usize)
+            .map(|(e, l)| GraphRowDto {
+                hash: e.hash.clone(),
+                short_hash: e.hash.chars().take(7).collect(),
+                parents: e.parents.clone(),
+                summary: e.summary.clone(),
+                author_name: e.author_name.clone(),
+                author_email: e.author_email.clone(),
+                date: e.date.clone(),
+                refs: decorate_refs(&e.decoration, &remotes),
+                lane: l.lane,
+                color: l.color,
+                edges: l.edges,
+                width: l.width,
+                unpushed: unpushed.contains(&e.hash),
+                remote_only: remote_only.contains(&e.hash),
+            })
+            .collect();
+        Ok(GraphPageDto {
+            rows,
+            has_more,
+            chips: filter.chips(),
+        })
+    }
+}
+
+delegating_query!(
+    /// F-02.3: detalle de un commit.
+    CommitDetailQueryHandler, CommitHistoryReader, history, VcCommitDetail => CommitDetailDto,
+    |h, p| h.commit_detail(&p.repo, &p.hash)
+);
+delegating_query!(
+    /// F-02.3: diff de un archivo dentro de un commit.
+    CommitFileDiffQueryHandler, CommitHistoryReader, history, VcCommitFileDiff => String,
+    |h, p| h.commit_file_diff(&p.repo, &p.hash, &p.path)
+);
+delegating_query!(
+    /// F-02.2: autores para el filtro.
+    AuthorsQueryHandler, CommitHistoryReader, history, VcAuthors => Vec<AuthorDto>,
+    |h, p| h.authors(&p.repo)
+);
+delegating_query!(
+    /// F-04.1: diff de un archivo del árbol de trabajo.
+    DiffQueryHandler, WorkingTreeGateway, wt, VcDiff => String,
+    |w, p| w.diff(&p.repo, &p.path, p.staged)
+);
+delegating_query!(
+    /// F-05: ramas, tags y remotos.
+    BranchesQueryHandler, BranchGateway, branches, VcBranches => BranchesDto,
+    |b, p| b.list(&p.repo)
+);
+
+/// F-04.1: estado del árbol de trabajo separado en staged / unstaged / conflictos.
+pub struct StatusQueryHandler {
+    wt: Arc<dyn WorkingTreeGateway>,
+}
+
+impl StatusQueryHandler {
+    pub fn new(wt: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { wt }
+    }
+}
+
+#[async_trait]
+impl Handler<VcStatus> for StatusQueryHandler {
+    async fn handle(&self, p: VcStatus, _ctx: &Ctx) -> AppResult<StatusDto> {
+        let s = self.wt.status(&p.repo).await?;
+        let status = WorkingTreeStatus::new(s.files);
+        Ok(StatusDto {
+            detached: s.branch.is_none(),
+            branch: s.branch,
+            head: s.head,
+            upstream: s.upstream,
+            ahead: s.ahead,
+            behind: s.behind,
+            staged: status.staged(),
+            unstaged: status.unstaged(),
+            conflicted: status.conflicted(),
+            operation: s.operation,
+            can_commit: status.can_commit(false),
+        })
+    }
+}
+
+fn validation<T>(r: AppResult<T>, warnings: impl FnOnce(&T) -> Vec<String>) -> ValidationDto {
+    match r {
+        Ok(v) => ValidationDto {
+            valid: true,
+            error: None,
+            warnings: warnings(&v),
+        },
+        Err(e) => ValidationDto {
+            valid: false,
+            error: Some(e.message),
+            warnings: vec![],
+        },
+    }
+}
+
+/// F-05: validación inline del nombre de rama.
+pub struct ValidateBranchNameHandler;
+
+#[async_trait]
+impl Handler<ValidateBranchName> for ValidateBranchNameHandler {
+    async fn handle(&self, p: ValidateBranchName, _ctx: &Ctx) -> AppResult<ValidationDto> {
+        Ok(validation(BranchName::new(&p.name), |_| vec![]))
+    }
+}
+
+/// F-04.4: validación inline del mensaje de commit (con avisos).
+pub struct ValidateCommitMessageHandler;
+
+#[async_trait]
+impl Handler<ValidateCommitMessage> for ValidateCommitMessageHandler {
+    async fn handle(&self, p: ValidateCommitMessage, _ctx: &Ctx) -> AppResult<ValidationDto> {
+        let r = CommitMessage::new(&p.summary, &p.body);
+        Ok(validation(r, |m| {
+            m.warnings()
+                .into_iter()
+                .map(|w| w.as_str().to_string())
+                .collect()
+        }))
+    }
+}
+
+// ─────────────── Commands ───────────────
+
+fn require_paths(paths: &[String]) -> AppResult<()> {
+    if paths.is_empty() {
+        fail("vc.no-paths", "No hay archivos seleccionados")
+    } else {
+        Ok(())
+    }
+}
+
+/// Handler de staging parametrizado por la operación del puerto (F-04.2, F-04.3).
+macro_rules! paths_command {
+    ($(#[$doc:meta])* $name:ident, $msg:ty, $method:ident) => {
+        $(#[$doc])*
+        pub struct $name {
+            wt: Arc<dyn WorkingTreeGateway>,
+        }
+
+        impl $name {
+            pub fn new(wt: Arc<dyn WorkingTreeGateway>) -> Self {
+                Self { wt }
+            }
+        }
+
+        #[async_trait]
+        impl Handler<$msg> for $name {
+            async fn handle(&self, p: $msg, _ctx: &Ctx) -> AppResult<()> {
+                require_paths(&p.paths)?;
+                self.wt.$method(&p.repo, &p.paths).await
+            }
+        }
+    };
+}
+
+paths_command!(
+    /// F-04.2: añadir a staged.
+    StageHandler,
+    Stage,
+    stage
+);
+paths_command!(
+    /// F-04.2: sacar de staged.
+    UnstageHandler,
+    Unstage,
+    unstage
+);
+paths_command!(
+    /// F-04.3: descartar cambios (la UI confirma antes con previsualización).
+    DiscardHandler,
+    Discard,
+    discard
+);
+
+/// F-04.4, F-04.5: crear commit validando mensaje, staged y conflictos.
+pub struct CommitHandler {
+    wt: Arc<dyn WorkingTreeGateway>,
+}
+
+impl CommitHandler {
+    pub fn new(wt: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { wt }
+    }
+}
+
+#[async_trait]
+impl Handler<Commit> for CommitHandler {
+    async fn handle(&self, p: Commit, _ctx: &Ctx) -> AppResult<HashDto> {
+        let message = CommitMessage::new(&p.summary, &p.body)?;
+        let status = WorkingTreeStatus::new(self.wt.status(&p.repo).await?.files);
+        if status.has_conflicts() {
+            return fail(
+                "commit.conflicts",
+                "Resuelve los conflictos antes de hacer commit",
+            );
+        }
+        if !status.can_commit(p.amend) {
+            return fail(
+                "commit.nothing-staged",
+                "No hay cambios en staged para hacer commit",
+            );
+        }
+        self.wt.commit(&p.repo, &message.to_string(), p.amend).await
+    }
+}
+
+/// Una referencia de git no vacía que no se pueda confundir con una opción.
+fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
+    let r = raw.trim();
+    if r.is_empty() || raw.starts_with('-') {
+        fail("vc.invalid-ref", message)
+    } else {
+        Ok(r)
+    }
+}
+
+/// F-05: cambiar de rama o commit.
+pub struct CheckoutHandler {
+    branches: Arc<dyn BranchGateway>,
+}
+
+impl CheckoutHandler {
+    pub fn new(branches: Arc<dyn BranchGateway>) -> Self {
+        Self { branches }
+    }
+}
+
+#[async_trait]
+impl Handler<Checkout> for CheckoutHandler {
+    async fn handle(&self, p: Checkout, _ctx: &Ctx) -> AppResult<()> {
+        let reference = safe_ref(&p.reference, "Referencia no válida")?;
+        self.branches.checkout(&p.repo, reference).await
+    }
+}
+
+/// F-05: crear rama desde un punto de partida.
+pub struct CreateBranchHandler {
+    branches: Arc<dyn BranchGateway>,
+}
+
+impl CreateBranchHandler {
+    pub fn new(branches: Arc<dyn BranchGateway>) -> Self {
+        Self { branches }
+    }
+}
+
+#[async_trait]
+impl Handler<CreateBranch> for CreateBranchHandler {
+    async fn handle(&self, p: CreateBranch, _ctx: &Ctx) -> AppResult<()> {
+        let name = BranchName::new(&p.name)?;
+        let from = safe_ref(&p.from, "Punto de partida no válido")?;
+        self.branches
+            .create(&p.repo, name.value(), from, p.checkout)
+            .await
+    }
+}
+
+/// F-05: borrar rama (nunca la actual).
+pub struct DeleteBranchHandler {
+    branches: Arc<dyn BranchGateway>,
+}
+
+impl DeleteBranchHandler {
+    pub fn new(branches: Arc<dyn BranchGateway>) -> Self {
+        Self { branches }
+    }
+}
+
+#[async_trait]
+impl Handler<DeleteBranch> for DeleteBranchHandler {
+    async fn handle(&self, p: DeleteBranch, _ctx: &Ctx) -> AppResult<()> {
+        let name = BranchName::new(&p.name)?;
+        if let Ok(list) = self.branches.list(&p.repo).await
+            && list
+                .local
+                .iter()
+                .any(|b| b.short_name == p.name && b.is_current)
+        {
+            return fail(
+                "branch.delete-current",
+                "No puedes borrar la rama en la que estás. Cambia a otra primero.",
+            );
+        }
+        self.branches.delete(&p.repo, name.value(), p.force).await
+    }
+}
+
+/// F-08: fetch con progreso en streaming.
+pub struct FetchHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl FetchHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<Fetch> for FetchHandler {
+    async fn handle(&self, p: Fetch, ctx: &Ctx) -> AppResult<()> {
+        self.remotes.fetch(&p.repo, progress_of(ctx)).await
+    }
+}
+
+/// F-08: pull (merge o rebase) con progreso en streaming.
+pub struct PullHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl PullHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<Pull> for PullHandler {
+    async fn handle(&self, p: Pull, ctx: &Ctx) -> AppResult<()> {
+        self.remotes.pull(&p.repo, p.rebase, progress_of(ctx)).await
+    }
+}
+
+/// F-08: push con progreso en streaming.
+pub struct PushHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl PushHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<Push> for PushHandler {
+    async fn handle(&self, p: Push, ctx: &Ctx) -> AppResult<()> {
+        self.remotes
+            .push(&p.repo, p.set_upstream, progress_of(ctx))
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arka_contract::*;
+
+    use super::*;
+    use crate::shared::testing::{capturing_ctx, run, run_with};
+    use crate::shared::{Ctx, DomainError};
+    use crate::version_control::application::fakes::*;
+    use crate::version_control::application::ports::{LogEntry, RepoStatus};
+
+    fn entry(hash: &str, parents: &[&str], decoration: &str) -> LogEntry {
+        LogEntry {
+            hash: hash.into(),
+            parents: parents.iter().map(|p| p.to_string()).collect(),
+            author_name: "Ana".into(),
+            author_email: "ana@x.com".into(),
+            date: "2026-11-01T10:00:00Z".into(),
+            decoration: decoration.into(),
+            summary: format!("msg {hash}"),
+        }
+    }
+
+    fn file(path: &str, index: FileState, worktree: FileState) -> FileChangeDto {
+        FileChangeDto {
+            path: path.into(),
+            original_path: None,
+            index,
+            worktree,
+        }
+    }
+
+    fn history(h: FakeHistory) -> HistoryQueryHandler {
+        HistoryQueryHandler::new(Arc::new(h))
+    }
+
+    fn vc_history(filter: HistoryFilterDto, skip: u32, limit: u32) -> VcHistory {
+        VcHistory {
+            repo: "/r".into(),
+            filter,
+            skip,
+            limit,
+        }
+    }
+
+    fn commit(summary: &str, body: &str, amend: bool) -> Commit {
+        Commit {
+            repo: "/r".into(),
+            summary: summary.into(),
+            body: body.into(),
+            amend,
+        }
+    }
+
+    fn paths(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    // ── F-02 Historial ──
+
+    #[test]
+    fn f_02_devuelve_filas_con_carriles_chips_y_has_more() {
+        let mut h = FakeHistory::new();
+        h.entries = vec![
+            entry("c3", &["c2"], "HEAD -> main, origin/main"),
+            entry("c2", &["c1"], ""),
+            entry("c1", &[], ""),
+        ];
+        let filter = HistoryFilterDto {
+            author: Some("ana".into()),
+            ..Default::default()
+        };
+        let page = run(&history(h), vc_history(filter, 0, 2)).unwrap();
+        assert_eq!(
+            page.rows
+                .iter()
+                .map(|r| r.hash.as_str())
+                .collect::<Vec<_>>(),
+            ["c3", "c2"]
+        );
+        assert!(page.has_more);
+        assert_eq!(
+            page.chips,
+            vec![FilterChipDto {
+                key: FilterKey::Author,
+                label: "Autor: ana".into()
+            }]
+        );
+        assert_eq!(
+            page.rows[0].refs,
+            vec![RefLabelDto {
+                name: "main".into(),
+                kind: RefKind::Local,
+                location: Some(RefLocation::Both),
+                is_current: true
+            }]
+        );
+        assert_eq!(page.rows[0].short_hash, "c3");
+        assert_eq!(
+            page.rows[0].edges,
+            vec![GraphEdgeDto {
+                from: 0,
+                to: 0,
+                kind: EdgeKind::Straight
+            }]
+        );
+    }
+
+    #[test]
+    fn f_02_2_pasa_al_puerto_el_filtro_normalizado_y_pide_uno_mas() {
+        let h = Arc::new(FakeHistory::new());
+        let filter = HistoryFilterDto {
+            author: Some("  ana ".into()),
+            text: Some(" ".into()),
+            ..Default::default()
+        };
+        run(
+            &HistoryQueryHandler::new(h.clone()),
+            vc_history(filter, 10, 5),
+        )
+        .unwrap();
+        let seen = h.last_filter.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            seen,
+            HistoryFilterDto {
+                author: Some("ana".into()),
+                ..Default::default()
+            }
+        );
+        assert_eq!(*h.last_limit.lock().unwrap(), Some(16));
+    }
+
+    #[test]
+    fn f_02_4_marca_commits_sin_subir_y_solo_remotos() {
+        let mut h = FakeHistory::new();
+        h.entries = vec![
+            entry("r1", &["c2"], "origin/main"),
+            entry("l1", &["c2"], "HEAD -> main"),
+            entry("c2", &[], ""),
+        ];
+        h.ranges
+            .insert("@{upstream}..HEAD".into(), vec!["l1".into()]);
+        h.ranges
+            .insert("HEAD..@{upstream}".into(), vec!["r1".into()]);
+        let page = run(&history(h), vc_history(HistoryFilterDto::default(), 0, 50)).unwrap();
+        let by = |hash: &str| page.rows.iter().find(|r| r.hash == hash).unwrap().clone();
+        assert!(by("l1").unpushed && !by("l1").remote_only);
+        assert!(by("r1").remote_only && !by("r1").unpushed);
+        assert!(!by("c2").unpushed && !by("c2").remote_only);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn f_02_2_propaga_errores_de_validacion_del_filtro() {
+        let filter = HistoryFilterDto {
+            since: Some("2026-02-02".into()),
+            until: Some("2026-01-01".into()),
+            ..Default::default()
+        };
+        let e = run(&history(FakeHistory::new()), vc_history(filter, 0, 10)).unwrap_err();
+        assert_eq!(e.code, "filter.invalid-range");
+    }
+
+    #[test]
+    fn f_02_1_paginacion_devuelve_la_pagina_pedida_con_has_more() {
+        let mut h = FakeHistory::new();
+        h.entries = (0..5)
+            .map(|i| {
+                let parent = format!("c{}", i + 1);
+                let parents: Vec<&str> = if i < 4 { vec![parent.as_str()] } else { vec![] };
+                entry(&format!("c{i}"), &parents, "")
+            })
+            .collect();
+        let page = run(&history(h), vc_history(HistoryFilterDto::default(), 2, 2)).unwrap();
+        assert_eq!(
+            page.rows
+                .iter()
+                .map(|r| r.hash.as_str())
+                .collect::<Vec<_>>(),
+            ["c2", "c3"]
+        );
+        assert!(page.has_more);
+    }
+
+    #[test]
+    fn f_02_1_saltar_mas_alla_del_final_devuelve_pagina_vacia() {
+        let mut h = FakeHistory::new();
+        h.entries = vec![entry("a", &[], "")];
+        let page = run(&history(h), vc_history(HistoryFilterDto::default(), 5, 5)).unwrap();
+        assert!(page.rows.is_empty() && !page.has_more);
+    }
+
+    #[test]
+    fn f_02_propaga_errores_del_log() {
+        let mut h = FakeHistory::new();
+        h.log_error = Some(DomainError::new("git.failed", "boom"));
+        assert_eq!(
+            run(&history(h), vc_history(HistoryFilterDto::default(), 0, 2))
+                .unwrap_err()
+                .code,
+            "git.failed"
+        );
+    }
+
+    #[test]
+    fn f_02_3_queries_delegan_en_sus_puertos() {
+        let h = Arc::new(FakeHistory::new());
+        let detail = run(
+            &CommitDetailQueryHandler::new(h.clone()),
+            VcCommitDetail {
+                repo: "/r".into(),
+                hash: "abc".into(),
+            },
+        );
+        assert!(detail.is_err());
+        let diff = VcCommitFileDiff {
+            repo: "/r".into(),
+            hash: "abc".into(),
+            path: "a".into(),
+        };
+        assert_eq!(
+            run(&CommitFileDiffQueryHandler::new(h.clone()), diff),
+            Ok(String::new())
+        );
+        assert_eq!(
+            run(
+                &AuthorsQueryHandler::new(h),
+                VcAuthors { repo: "/r".into() }
+            ),
+            Ok(vec![])
+        );
+        let wt = Arc::new(FakeWorkingTree::new());
+        assert_eq!(
+            run(
+                &DiffQueryHandler::new(wt),
+                VcDiff {
+                    repo: "/r".into(),
+                    path: "a".into(),
+                    staged: true
+                }
+            ),
+            Ok(String::new())
+        );
+        let b = Arc::new(FakeBranches::default());
+        assert_eq!(
+            run(
+                &BranchesQueryHandler::new(b),
+                VcBranches { repo: "/r".into() }
+            ),
+            Ok(BranchesDto::default())
+        );
+    }
+
+    // ── F-04 Commit y staging ──
+
+    #[test]
+    fn f_04_4_commit_valido_compone_el_mensaje() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        wt.current.lock().unwrap().files =
+            vec![file("a", FileState::Modified, FileState::Unmodified)];
+        let out = run(
+            &CommitHandler::new(wt.clone()),
+            commit("feat: x", "detalle", false),
+        )
+        .unwrap();
+        assert_eq!(out.hash, "f".repeat(40));
+        assert_eq!(
+            *wt.commits.lock().unwrap(),
+            vec![("feat: x\n\ndetalle".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn f_04_5_no_permite_commit_sin_staged() {
+        let e = run(
+            &CommitHandler::new(Arc::new(FakeWorkingTree::new())),
+            commit("x", "", false),
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "commit.nothing-staged");
+        assert_eq!(e.message, "No hay cambios en staged para hacer commit");
+    }
+
+    #[test]
+    fn f_04_5_no_permite_resumen_vacio() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        wt.current.lock().unwrap().files =
+            vec![file("a", FileState::Modified, FileState::Unmodified)];
+        assert_eq!(
+            run(&CommitHandler::new(wt), commit(" ", "", false))
+                .unwrap_err()
+                .code,
+            "commit.empty-summary"
+        );
+    }
+
+    #[test]
+    fn f_04_5_amend_permitido_sin_staged_y_bloqueado_con_conflictos() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        let h = CommitHandler::new(wt.clone());
+        assert!(run(&h, commit("x", "", true)).is_ok());
+        wt.current.lock().unwrap().files =
+            vec![file("c", FileState::Conflicted, FileState::Conflicted)];
+        assert_eq!(
+            run(&h, commit("x", "", false)).unwrap_err().code,
+            "commit.conflicts"
+        );
+    }
+
+    #[test]
+    fn f_04_2_stage_rechaza_listas_vacias_y_pasa_rutas_raras_al_adaptador() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        let h = StageHandler::new(wt.clone());
+        let e = run(
+            &h,
+            Stage {
+                repo: "/r".into(),
+                paths: vec![],
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "vc.no-paths");
+        // Las rutas van tras "--" en el adaptador.
+        assert!(
+            run(
+                &h,
+                Stage {
+                    repo: "/r".into(),
+                    paths: paths(&["-rf"])
+                }
+            )
+            .is_ok()
+        );
+        assert_eq!(wt.calls(), ["stage:-rf"]);
+    }
+
+    #[test]
+    fn f_04_2_f_04_3_unstage_y_discard() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        run(
+            &UnstageHandler::new(wt.clone()),
+            Unstage {
+                repo: "/r".into(),
+                paths: paths(&["a"]),
+            },
+        )
+        .unwrap();
+        run(
+            &DiscardHandler::new(wt.clone()),
+            Discard {
+                repo: "/r".into(),
+                paths: paths(&["b"]),
+            },
+        )
+        .unwrap();
+        assert_eq!(wt.calls(), ["unstage:a", "discard:b"]);
+        assert_eq!(
+            run(
+                &UnstageHandler::new(wt.clone()),
+                Unstage {
+                    repo: "/r".into(),
+                    paths: vec![]
+                }
+            )
+            .unwrap_err()
+            .code,
+            "vc.no-paths"
+        );
+        assert_eq!(
+            run(
+                &DiscardHandler::new(wt),
+                Discard {
+                    repo: "/r".into(),
+                    paths: vec![]
+                }
+            )
+            .unwrap_err()
+            .code,
+            "vc.no-paths"
+        );
+    }
+
+    #[test]
+    fn f_04_1_status_expone_can_commit_y_separa_listas() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        wt.current.lock().unwrap().files =
+            vec![file("a", FileState::Modified, FileState::Modified)];
+        let s = run(&StatusQueryHandler::new(wt), VcStatus { repo: "/r".into() }).unwrap();
+        assert_eq!(
+            (s.staged.len(), s.unstaged.len(), s.conflicted.len()),
+            (1, 1, 0)
+        );
+        assert!(s.can_commit);
+        assert!(!s.detached);
+        assert_eq!(s.branch.as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn f_04_1_status_sin_rama_esta_desacoplado() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        *wt.current.lock().unwrap() = RepoStatus {
+            operation: Some(RepoOperation::Rebase),
+            ..Default::default()
+        };
+        let s = run(&StatusQueryHandler::new(wt), VcStatus { repo: "/r".into() }).unwrap();
+        assert!(s.detached && !s.can_commit);
+        assert_eq!(s.operation, Some(RepoOperation::Rebase));
+    }
+
+    #[test]
+    fn f_04_4_valida_mensajes_de_commit_con_avisos() {
+        let v = run(
+            &ValidateCommitMessageHandler,
+            ValidateCommitMessage {
+                summary: "x".repeat(80),
+                body: String::new(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            v,
+            ValidationDto {
+                valid: true,
+                error: None,
+                warnings: vec!["summary-too-long".into()]
+            }
+        );
+        let bad = run(
+            &ValidateCommitMessageHandler,
+            ValidateCommitMessage {
+                summary: " ".into(),
+                body: String::new(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            bad,
+            ValidationDto {
+                valid: false,
+                error: Some("Escribe un resumen para el commit".into()),
+                warnings: vec![]
+            }
+        );
+    }
+
+    // ── F-05 Ramas ──
+
+    #[test]
+    fn f_05_crea_rama_con_nombre_valido() {
+        let b = Arc::new(FakeBranches::default());
+        let msg = CreateBranch {
+            repo: "/r".into(),
+            name: "feature/x".into(),
+            from: "main".into(),
+            checkout: true,
+        };
+        assert!(run(&CreateBranchHandler::new(b.clone()), msg).is_ok());
+        assert_eq!(b.calls(), ["create:feature/x:main:true"]);
+    }
+
+    #[test]
+    fn f_05_rechaza_nombre_o_origen_invalido_sin_llamar_a_git() {
+        let b = Arc::new(FakeBranches::default());
+        let h = CreateBranchHandler::new(b.clone());
+        let bad_name = CreateBranch {
+            repo: "/r".into(),
+            name: "mal nombre".into(),
+            from: "main".into(),
+            checkout: false,
+        };
+        assert_eq!(run(&h, bad_name).unwrap_err().code, "branch.invalid-name");
+        let bad_from = CreateBranch {
+            repo: "/r".into(),
+            name: "ok".into(),
+            from: "--force".into(),
+            checkout: false,
+        };
+        assert_eq!(run(&h, bad_from).unwrap_err().code, "vc.invalid-ref");
+        assert!(b.calls().is_empty());
+    }
+
+    #[test]
+    fn f_05_no_permite_borrar_la_rama_actual() {
+        let mut fake = FakeBranches::default();
+        fake.data.local = vec![BranchDto {
+            name: "refs/heads/main".into(),
+            short_name: "main".into(),
+            kind: BranchKind::Local,
+            remote: None,
+            head: "a".into(),
+            is_current: true,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            counterpart: false,
+        }];
+        let b = Arc::new(fake);
+        let h = DeleteBranchHandler::new(b.clone());
+        let e = run(
+            &h,
+            DeleteBranch {
+                repo: "/r".into(),
+                name: "main".into(),
+                force: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "branch.delete-current");
+        assert!(
+            run(
+                &h,
+                DeleteBranch {
+                    repo: "/r".into(),
+                    name: "dev".into(),
+                    force: true
+                }
+            )
+            .is_ok()
+        );
+        assert_eq!(b.calls(), ["delete:dev:true"]);
+        assert!(
+            run(
+                &h,
+                DeleteBranch {
+                    repo: "/r".into(),
+                    name: "a..b".into(),
+                    force: false
+                }
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn f_05_valida_nombres_para_la_ui() {
+        let ok = run(
+            &ValidateBranchNameHandler,
+            ValidateBranchName {
+                name: "ok/name".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            ok,
+            ValidationDto {
+                valid: true,
+                error: None,
+                warnings: vec![]
+            }
+        );
+        let bad = run(
+            &ValidateBranchNameHandler,
+            ValidateBranchName {
+                name: "a..b".into(),
+            },
+        )
+        .unwrap();
+        assert!(!bad.valid && bad.error.is_some());
+    }
+
+    #[test]
+    fn f_05_checkout_rechaza_refs_vacias_o_que_parecen_opciones() {
+        let b = Arc::new(FakeBranches::default());
+        let h = CheckoutHandler::new(b.clone());
+        let co = |r: &str| Checkout {
+            repo: "/r".into(),
+            reference: r.into(),
+        };
+        assert_eq!(run(&h, co("--force")).unwrap_err().code, "vc.invalid-ref");
+        assert!(run(&h, co(" ")).is_err());
+        assert!(run(&h, co(" main ")).is_ok());
+        assert_eq!(b.calls(), ["checkout:main"]);
+    }
+
+    // ── F-08 Remotos ──
+
+    #[test]
+    fn f_08_push_pull_fetch_delegan_en_el_puerto_con_progreso() {
+        let r = Arc::new(FakeRemotes::default());
+        let (ctx, chunks) = capturing_ctx();
+        run_with(
+            &FetchHandler::new(r.clone()),
+            Fetch { repo: "/r".into() },
+            &ctx,
+        )
+        .unwrap();
+        run_with(
+            &PullHandler::new(r.clone()),
+            Pull {
+                repo: "/r".into(),
+                rebase: true,
+            },
+            &ctx,
+        )
+        .unwrap();
+        run_with(
+            &PushHandler::new(r.clone()),
+            Push {
+                repo: "/r".into(),
+                set_upstream: true,
+            },
+            &Ctx::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            *r.calls.lock().unwrap(),
+            ["fetch", "pull:true", "push:true"]
+        );
+        assert_eq!(
+            *chunks.lock().unwrap(),
+            ["progreso fetch", "progreso pull:true"]
+        );
+    }
+}
