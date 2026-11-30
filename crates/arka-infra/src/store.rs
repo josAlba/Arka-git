@@ -113,7 +113,9 @@ impl KeyringSecretStore {
 fn unavailable(e: &dyn std::fmt::Display) -> DomainError {
     DomainError::new(
         "secrets.unavailable",
-        format!("No se puede acceder al llavero del sistema: {e}"),
+        format!(
+            "No se puede acceder al llavero del sistema: {e}. En Linux necesitas un llavero compatible con Secret Service (GNOME Keyring o KWallet) desbloqueado."
+        ),
     )
 }
 
