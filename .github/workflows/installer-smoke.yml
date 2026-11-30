@@ -66,10 +66,15 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP 'ArkaGitInstall'
           # /D= fija la carpeta de instalación (debe ser el último argumento y sin comillas).
           # Sin -Wait: Start-Process -Wait espera también a la app que el instalador abre al terminar.
-          $proc = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$dir" -PassThru
+          $proc = Start-Process -FilePath $installer.FullName -ArgumentList '/S', '/currentuser', "/D=$dir" -PassThru
           $exePath = Join-Path $dir 'Arka Git.exe'
-          for ($i = 0; $i -lt 120 -and -not (Test-Path $exePath); $i++) { Start-Sleep -Seconds 2 }
-          $null = $proc.WaitForExit(120000)
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $exePath); $i++) { Start-Sleep -Seconds 2 }
+          $null = $proc.WaitForExit(60000)
+          Write-Host "Instalador terminado: $($proc.HasExited) (código $(if ($proc.HasExited) { $proc.ExitCode } else { '-' }))"
+          Get-Process | Where-Object { $_.Name -like '*Arka*' } | Format-Table Id, Name, Path -AutoSize | Out-String -Width 300 | Write-Host
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Arka*' } | Format-List DisplayName, InstallLocation | Out-String | Write-Host
+          Get-ChildItem "$env:LOCALAPPDATA\Programs", $env:ProgramFiles -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*rka*' } | ForEach-Object { Write-Host "Carpeta: $($_.FullName)" }
+          Get-ChildItem $dir -ErrorAction SilentlyContinue | Select-Object -First 10 | ForEach-Object { Write-Host "En destino: $($_.Name)" }
           Start-Sleep -Seconds 5
           Get-Process -Name 'Arka Git', $installer.BaseName -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not (Test-Path $exePath)) {
