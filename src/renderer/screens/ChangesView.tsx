@@ -28,7 +28,7 @@ function FileList(p: { title: string; files: FileChangeDto[]; staged: boolean; s
         )}
       </div>
       <div className="list">
-        {p.files.length === 0 && <div className="muted" style={{ padding: 10, fontSize: 12 }}>{p.staged ? 'Nada preparado. Pulsa ＋ en un archivo.' : 'No hay cambios sin preparar.'}</div>}
+        {p.files.length === 0 && <div className="muted" style={{ padding: 10, fontSize: 12 }}>{p.staged ? 'Nada preparado. Pulsa + en un archivo.' : 'No hay cambios sin preparar.'}</div>}
         {p.files.map((f) => {
           const st = p.staged ? f.index : f.worktree;
           const selected = p.sel?.path === f.path && p.sel.staged === p.staged;
@@ -44,7 +44,7 @@ function FileList(p: { title: string; files: FileChangeDto[]; staged: boolean; s
                 </button>
               )}
               <button className="btn ghost sm" title={p.actionLabel} onClick={(e) => (e.stopPropagation(), p.onAction([f.path]))}>
-                {p.staged ? '−' : '＋'}
+                {p.staged ? '−' : '+'}
               </button>
             </div>
           );
@@ -214,7 +214,7 @@ export function ChangesView({ repo, status, onChanged }: { repo: string; status:
             </span>
           </div>
           <textarea className="textarea" placeholder="Descripción (opcional): qué cambia y por qué" value={ai.running ? ai.raw : body} onChange={(e) => setBody(e.target.value)} rows={4} aria-label="Descripción del commit" readOnly={ai.running} />
-          <div className="row">
+          <div className="row" style={{ flexWrap: 'wrap' }}>
             {ai.running ? (
               <button className="btn" onClick={() => cancelAi.current()}>
                 <span className="spinner" /> Detener
