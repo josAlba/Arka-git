@@ -176,7 +176,7 @@ function Profiles() {
       <div className="row">
         <h2 className="grow">Perfiles de identidad</h2>
         <button className="btn primary" onClick={() => setEditing(EMPTY_PROFILE)}>
-          ＋ Nuevo perfil
+          + Nuevo perfil
         </button>
       </div>
       <p className="muted" style={{ margin: 0 }}>
