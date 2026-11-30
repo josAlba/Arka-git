@@ -94,6 +94,8 @@ jobs:
           hdiutil attach "$W"/dl/*.dmg -nobrowse -mountpoint "$W/mnt"
           cp -R "$W/mnt/Arka Git.app" /Applications/
           hdiutil detach "$W/mnt"
+          # La app debe venir firmada (al menos ad-hoc); si no, macOS la da por «dañada».
+          codesign --verify --deep --strict --verbose=2 "/Applications/Arka Git.app"
           xattr -dr com.apple.quarantine "/Applications/Arka Git.app" || true
           BIN=$(ls "/Applications/Arka Git.app/Contents/MacOS/" | head -1)
           echo "APP=/Applications/Arka Git.app/Contents/MacOS/$BIN" >> "$GITHUB_ENV"

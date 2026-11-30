@@ -51,6 +51,14 @@ jobs:
           cargo install wasm-bindgen-cli --version "$V" --locked
       - name: Compilar instaladores
         run: cargo tauri build --target ${{ matrix.target }}
+      - name: Verificar firma (macOS)
+        # Sin firma, Apple Silicon muestra «está dañado» al abrir la app (ver 0.2.1).
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          APP="target/${{ matrix.target }}/release/bundle/macos/Arka Git.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E "Signature="
       - name: Renombrar y publicar en el draft release
         shell: bash
         env:

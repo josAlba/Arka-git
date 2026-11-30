@@ -47,7 +47,8 @@ Descarga el instalador para tu sistema desde **[Releases](https://github.com/jos
 **Requisito:** tener [git](https://git-scm.com/downloads) 2.30 o superior. [GitHub CLI](https://cli.github.com/) (`gh`) es opcional y se usará para PRs e issues.
 
 > ⚠️ Mientras no haya certificados de firma, macOS y Windows pueden avisar de «desarrollador no identificado».
-> En macOS: clic derecho sobre la app → **Abrir**. En Windows: **Más información → Ejecutar de todas formas**.
+> En macOS: la primera vez, **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**
+> (o en Terminal: `xattr -cr "/Applications/Arka Git.app"`). En Windows: **Más información → Ejecutar de todas formas**.
 
 ## 🚀 Funcionalidades
 

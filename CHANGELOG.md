@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.2.2] - 2026-11-30
+### Corregido
+- **macOS:** al abrir la app en Apple Silicon aparecía «está dañada». El binario se publicaba sin firma (el `strip`
+  eliminaba la firma ad-hoc del enlazador); ahora Tauri firma la app ad-hoc y la release falla si la firma no es válida.
+- El *smoke test* espera a que cada pantalla cargue (hasta 15 s) en lugar de usar una pausa fija.
+
 ## [0.2.1] - 2026-11-30
 ### Corregido
 - Linux sin llavero del sistema (Secret Service): la pantalla de ajustes de IA aparecía vacía. Ahora muestra los
