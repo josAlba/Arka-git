@@ -32,7 +32,7 @@ export class GitRunner {
     private readonly audit?: CommandAudit,
   ) {}
 
-  async exec(cwd: string | undefined, args: string[], opts: Omit<RunOptions, 'cwd'> = {}): Promise<Result<string>> {
+  async exec(cwd: string | undefined, args: string[], opts: Omit<RunOptions, 'cwd'> & { okCodes?: number[] } = {}): Promise<Result<string>> {
     const started = Date.now();
     const fullArgs = ['-c', 'core.quotepath=false', '-c', 'color.ui=false', ...args];
     const out = await this.runner.run(this.gitPath(), fullArgs, {
@@ -41,7 +41,7 @@ export class GitRunner {
       env: { GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', ...opts.env },
     });
     this.audit?.record({ command: 'git', args, cwd, code: out.code, durationMs: Date.now() - started });
-    if (out.code !== 0) return Result.fail(mapGitError(out.stderr || out.stdout, out.code));
+    if (!(opts.okCodes ?? [0]).includes(out.code)) return Result.fail(mapGitError(out.stderr || out.stdout, out.code));
     return Result.ok(out.stdout);
   }
 

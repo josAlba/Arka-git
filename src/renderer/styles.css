@@ -738,6 +738,7 @@ select {
 
 /* ───────── Grafo ───────── */
 .graph-wrap {
+  container-type: inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -841,7 +842,8 @@ select {
 
 /* ───────── Panel lateral derecho / diffs ───────── */
 .detail {
-  width: 440px;
+  width: clamp(300px, 36%, 440px);
+  flex-shrink: 0;
   border-left: 1px solid var(--border);
   background: var(--bg-1);
   overflow: auto;
@@ -1083,4 +1085,15 @@ select {
   border-radius: 4px;
   border: 1px solid var(--border);
   background: var(--bg-2);
+}
+
+/* Ventanas estrechas: prioriza el mensaje del commit sobre los metadatos */
+@container (max-width: 760px) {
+  .graph-row .meta.author-name,
+  .graph-row .meta.hash {
+    display: none;
+  }
+  .filterbar .input {
+    flex: 1 1 140px;
+  }
 }

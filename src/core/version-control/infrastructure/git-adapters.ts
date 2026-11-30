@@ -62,7 +62,8 @@ export class GitHistoryReader implements CommitHistoryReader {
     const meta = await this.git.exec(repo, ['show', '-s', '--format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%cI%x1f%s%x1f%b', h.value, '--']);
     if (!meta.ok) return meta;
     const [full = '', parents = '', an = '', ae = '', ad = '', cn = '', cd = '', s = '', b = ''] = meta.value.split('\x1f');
-    const base = ['diff-tree', '--no-commit-id', '-r', '-M', '--root', '-z'];
+    // en merges, cambios respecto al primer padre (lo que la rama integró)
+    const base = ['diff-tree', '--no-commit-id', '-r', '-M', '--root', '-z', '--diff-merges=first-parent'];
     const [ns, num] = await Promise.all([
       this.git.exec(repo, [...base, '--name-status', h.value]),
       this.git.exec(repo, [...base, '--numstat', h.value]),
@@ -86,7 +87,7 @@ export class GitHistoryReader implements CommitHistoryReader {
   async commitFileDiff(repo: string, hash: string, path: string): Promise<Result<string>> {
     const h = safeRef(hash);
     if (!h.ok) return h;
-    return this.git.exec(repo, ['show', '--format=', '-M', '--root', h.value, '--', path]);
+    return this.git.exec(repo, ['show', '--format=', '-M', '--root', '--diff-merges=first-parent', h.value, '--', path]);
   }
 
   async authors(repo: string): Promise<Result<AuthorDto[]>> {
@@ -147,9 +148,8 @@ export class GitWorkingTree implements WorkingTreeGateway {
     const args = ['diff', '-M', ...(staged ? ['--cached'] : []), '--', path];
     const out = await this.git.exec(repo, args);
     if (!out.ok || out.value || staged) return out;
-    // archivo no trackeado: diff contra /dev/null
-    const untracked = await this.git.exec(repo, ['diff', '--no-index', '--', '/dev/null', path]);
-    return untracked.ok ? untracked : Result.ok(String(untracked.error.details?.stderr ?? '') ? '' : '');
+    // archivo nuevo sin seguimiento: diff contra /dev/null (git sale con 1 cuando hay diferencias)
+    return this.git.exec(repo, ['diff', '--no-index', '--', '/dev/null', path], { okCodes: [0, 1] });
   }
 
   stagedDiff(repo: string) {
