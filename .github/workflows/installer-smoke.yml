@@ -18,6 +18,7 @@ jobs:
   smoke:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -51,17 +52,25 @@ jobs:
           printf '[{"path":"%s","name":"demo","lastOpenedAt":"2026-01-01T00:00:00.000Z","favorite":true}]' "$DEMO" > "$W/data/recents.json"
           echo "W=$W" >> "$GITHUB_ENV"
 
-      - name: Descargar e instalar (Windows)
+      - name: Descargar (Windows)
         if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-win-x64.exe' --dir "$W/dl"
+
+      - name: Instalar en silencio (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: pwsh
         run: |
-          set -e
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-win-x64.exe' --dir "$W/dl"
-          "$W"/dl/*-win-x64.exe //S
-          sleep 20
-          EXE=$(find "$LOCALAPPDATA/Programs" -name "Arka Git.exe" | head -1)
-          echo "Instalado en: $EXE"
-          test -n "$EXE"
-          echo "APP=$EXE" >> "$GITHUB_ENV"
+          $installer = Get-ChildItem "$env:W/dl/*-win-x64.exe" | Select-Object -First 1
+          Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 5
+          # El instalador puede abrir la app al terminar: la cerramos para lanzarla luego en modo smoke.
+          Get-Process -Name 'Arka Git' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Arka Git.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'No se encontró Arka Git.exe tras instalar' }
+          Write-Host "Instalado en: $($exe.FullName)"
+          "APP=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Descargar e instalar (macOS)
         if: runner.os == 'macOS'
@@ -81,13 +90,13 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-linux-amd64.deb' --dir "$W/dl"
           sudo apt-get install -y -qq "$W"/dl/*.deb
-          APP=$(dpkg -L arka-git | grep -E '/arka-git$' | head -1)
+          APP=$(dpkg -L arka-git | grep -E '^/opt/.*/arka-git$' | head -1)
           echo "Instalado en: $APP"
           test -n "$APP"
           echo "APP=$APP" >> "$GITHUB_ENV"
 
       - name: Arrancar en modo smoke
-        timeout-minutes: 3
+        timeout-minutes: 4
         run: |
           export ARKA_USER_DATA="$W/data" ARKA_SMOKE_DIR="$W/shots"
           if [ "$RUNNER_OS" = "Windows" ]; then
