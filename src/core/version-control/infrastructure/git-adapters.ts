@@ -147,9 +147,8 @@ export class GitWorkingTree implements WorkingTreeGateway {
     const args = ['diff', '-M', ...(staged ? ['--cached'] : []), '--', path];
     const out = await this.git.exec(repo, args);
     if (!out.ok || out.value || staged) return out;
-    // archivo no trackeado: diff contra /dev/null
-    const untracked = await this.git.exec(repo, ['diff', '--no-index', '--', '/dev/null', path]);
-    return untracked.ok ? untracked : Result.ok(String(untracked.error.details?.stderr ?? '') ? '' : '');
+    // archivo nuevo sin seguimiento: diff contra /dev/null (git sale con 1 cuando hay diferencias)
+    return this.git.exec(repo, ['diff', '--no-index', '--', '/dev/null', path], { okCodes: [0, 1] });
   }
 
   stagedDiff(repo: string) {

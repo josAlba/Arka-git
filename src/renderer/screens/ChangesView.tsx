@@ -214,7 +214,7 @@ export function ChangesView({ repo, status, onChanged }: { repo: string; status:
             </span>
           </div>
           <textarea className="textarea" placeholder="Descripción (opcional): qué cambia y por qué" value={ai.running ? ai.raw : body} onChange={(e) => setBody(e.target.value)} rows={4} aria-label="Descripción del commit" readOnly={ai.running} />
-          <div className="row">
+          <div className="row" style={{ flexWrap: 'wrap' }}>
             {ai.running ? (
               <button className="btn" onClick={() => cancelAi.current()}>
                 <span className="spinner" /> Detener

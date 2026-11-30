@@ -3,6 +3,10 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
+### Corregido
+- El diff de archivos nuevos sin seguimiento aparecía vacío.
+- El botón «Commit» se salía del panel en ventanas estrechas.
+- La raíz del repositorio se normaliza en Windows (rutas `C:/…`).
 
 ## [0.1.0] - MVP
 ### Añadido

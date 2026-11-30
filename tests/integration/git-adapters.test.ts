@@ -122,6 +122,15 @@ describe('Integración git (F-01, F-02, F-04, F-05, F-08, F-20)', () => {
     expect((await wt.discard(dir, ['../fuera'])).ok).toBe(false);
   });
 
+  it('F-04.1 el diff de un archivo nuevo sin seguimiento muestra su contenido', async () => {
+    await sh(dir, 'init', '-b', 'main');
+    await writeFile(join(dir, 'nuevo.txt'), 'hola\nmundo\n');
+    const d = await new GitWorkingTree(git).diff(dir, 'nuevo.txt', false);
+    expect(d.ok).toBe(true);
+    expect(d.ok && d.value).toContain('+hola');
+    expect(d.ok && d.value).toContain('+mundo');
+  });
+
   it('F-20 aplicar perfil escribe la identidad local', async () => {
     await sh(dir, 'init', '-b', 'main');
     const id = new GitIdentityConfig(git);
