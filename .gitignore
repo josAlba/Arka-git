@@ -12,3 +12,8 @@ coverage/
 # Notas locales (no se suben)
 *.local.md
 *.tsbuildinfo
+
+# Rust
+/target/
+crates/arka-ui/dist/
+src-tauri/gen/

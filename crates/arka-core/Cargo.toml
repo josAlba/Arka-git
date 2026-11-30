@@ -1,0 +1,22 @@
+[package]
+name = "arka-core"
+description = "Dominio y aplicación de Arka Git (DDD + CQRS). Sin E/S: solo puertos."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+arka-contract.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+chrono.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+futures = { workspace = true, features = ["executor"] }
+
+[lints]
+workspace = true

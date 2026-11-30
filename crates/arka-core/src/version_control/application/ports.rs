@@ -1,0 +1,84 @@
+//! Puertos de `version-control` (los implementa `arka-infra`).
+
+use arka_contract::{AuthorDto, BranchesDto, CommitDetailDto, FileChangeDto, HashDto, HistoryFilterDto, RepoOperation};
+use async_trait::async_trait;
+
+use crate::shared::{AppResult, Ctx, Progress};
+
+/// Entrada cruda de `git log` (antes de calcular carriles).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogEntry {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub author_name: String,
+    pub author_email: String,
+    /// ISO 8601
+    pub date: String,
+    /// Decoración `%D` de git, p. ej. `HEAD -> main, origin/main, tag: v1.0`
+    pub decoration: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RepoStatus {
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub files: Vec<FileChangeDto>,
+    pub operation: Option<RepoOperation>,
+}
+
+/// Fecha de commit ya en la zona horaria local (`AAAA-MM-DD`) con su autor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitDate {
+    pub date: String,
+    pub author_name: String,
+    pub author_email: String,
+}
+
+#[async_trait]
+pub trait CommitHistoryReader: Send + Sync {
+    /// Commits en orden topológico (hijo antes que padre) aplicando el filtro, como máximo `limit`.
+    async fn log(&self, repo: &str, filter: &HistoryFilterDto, limit: u32) -> AppResult<Vec<LogEntry>>;
+    /// Hashes del rango (`a..b`); vacío si el rango no se puede resolver (p. ej. sin upstream).
+    async fn rev_list(&self, repo: &str, range: &str) -> AppResult<Vec<String>>;
+    async fn commit_detail(&self, repo: &str, hash: &str) -> AppResult<CommitDetailDto>;
+    async fn commit_file_diff(&self, repo: &str, hash: &str, path: &str) -> AppResult<String>;
+    async fn authors(&self, repo: &str) -> AppResult<Vec<AuthorDto>>;
+    async fn commit_dates(&self, repo: &str, author: Option<&str>, since: &str) -> AppResult<Vec<CommitDate>>;
+    async fn remote_names(&self, repo: &str) -> AppResult<Vec<String>>;
+}
+
+#[async_trait]
+pub trait WorkingTreeGateway: Send + Sync {
+    async fn status(&self, repo: &str) -> AppResult<RepoStatus>;
+    async fn diff(&self, repo: &str, path: &str, staged: bool) -> AppResult<String>;
+    async fn staged_diff(&self, repo: &str) -> AppResult<String>;
+    async fn unstaged_diff(&self, repo: &str) -> AppResult<String>;
+    async fn stage(&self, repo: &str, paths: &[String]) -> AppResult<()>;
+    async fn unstage(&self, repo: &str, paths: &[String]) -> AppResult<()>;
+    async fn discard(&self, repo: &str, paths: &[String]) -> AppResult<()>;
+    async fn commit(&self, repo: &str, message: &str, amend: bool) -> AppResult<HashDto>;
+}
+
+#[async_trait]
+pub trait BranchGateway: Send + Sync {
+    async fn list(&self, repo: &str) -> AppResult<BranchesDto>;
+    async fn checkout(&self, repo: &str, reference: &str) -> AppResult<()>;
+    async fn create(&self, repo: &str, name: &str, from: &str, checkout: bool) -> AppResult<()>;
+    async fn delete(&self, repo: &str, name: &str, force: bool) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait RemoteGateway: Send + Sync {
+    async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
+    async fn pull(&self, repo: &str, rebase: bool, progress: Option<Progress>) -> AppResult<()>;
+    async fn push(&self, repo: &str, set_upstream: bool, progress: Option<Progress>) -> AppResult<()>;
+}
+
+/// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
+pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
+    ctx.sink.clone()
+}

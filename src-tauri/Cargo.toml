@@ -1,0 +1,31 @@
+[package]
+name = "arka-app"
+description = "Arka Git: composition root y comandos Tauri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+default-run = "arka-git"
+
+[[bin]]
+name = "arka-git"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "~2.7.6", features = [] }
+
+[dependencies]
+arka-contract.workspace = true
+arka-core.workspace = true
+arka-infra.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+uuid.workspace = true
+tauri = { version = "~2.12.7", features = [] }
+tauri-plugin-dialog = "2.8.4"
+tauri-plugin-opener = "2.7"
+
+[lints]
+workspace = true
