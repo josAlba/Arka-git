@@ -115,13 +115,13 @@ export function CommitGraph(props: {
               {r.summary}
             </span>
             <Avatar name={r.authorName} email={r.authorEmail} />
-            <span className="meta ellipsis" style={{ width: 120 }}>
+            <span className="meta ellipsis author-name" style={{ width: 120 }}>
               {r.authorName}
             </span>
             <span className="meta" style={{ width: 96, textAlign: 'right' }} title={new Date(r.date).toLocaleString()}>
               {relativeTime(r.date)}
             </span>
-            <span className="meta mono" style={{ width: 60 }}>
+            <span className="meta mono hash" style={{ width: 60 }}>
               {r.shortHash}
             </span>
           </div>

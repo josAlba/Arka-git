@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 ### Corregido
+- El detalle de un commit de merge mostraba «0 archivos»; ahora muestra los cambios integrados (respecto al primer padre).
+- En ventanas estrechas el panel de detalle ya no oculta los mensajes del historial.
 - El símbolo «+» se veía como un cuadrado vacío en Linux.
 - El diff de archivos nuevos sin seguimiento aparecía vacío.
 - El botón «Commit» se salía del panel en ventanas estrechas.
