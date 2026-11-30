@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.2.0] - 2026-11-30
+### Cambiado
+- **Arka Git está escrito íntegramente en Rust** ([ADR-0008](docs/adr/0008-migracion-a-rust-tauri-leptos.md)): Tauri 2 en
+  lugar de Electron e interfaz en Leptos (WebAssembly) en lugar de React. Instaladores mucho más pequeños y menos memoria.
+- Arquitectura por crates (`arka-contract`, `arka-core`, `arka-infra`, `arka-ui`, `arka-app`): el compilador impone las capas.
+- Las claves de IA se guardan en el llavero del sistema con `keyring`.
+- Nombres de los instaladores: `win-setup-{x64,arm64}.exe`, `mac-{arm64,x64}.dmg`, `linux-{x86_64,aarch64}.AppImage`,
+  `linux-{amd64,arm64}.deb` y `.rpm`.
+
 ## [0.1.1] - 2026-11-30
 ### Cambiado
 - Nombres de los artefactos de Windows: `win-setup*.exe` (instalador) y `win-portable-x64.exe` (portable). En 0.1.0 el portable x64 sustituyó por error al instalador x64.

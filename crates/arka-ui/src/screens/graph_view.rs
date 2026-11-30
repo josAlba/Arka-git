@@ -1,0 +1,465 @@
+use arka_contract::{
+    CommitDetailDto, FilterChipDto, FilterKey, GraphRowDto, HistoryFilterDto, MergesFilter,
+    VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcHistory,
+};
+use leptos::prelude::*;
+
+use crate::components::commit_graph::CommitGraph;
+use crate::components::diff_view::DiffView;
+use crate::components::ui::{Avatar, Empty, StatusIcon};
+use crate::ipc::call;
+use crate::store::Store;
+use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
+
+const PAGE: u32 = 400;
+
+fn get_text(f: &HistoryFilterDto, key: FilterKey) -> String {
+    match key {
+        FilterKey::Text => f.text.clone(),
+        FilterKey::Author => f.author.clone(),
+        FilterKey::Since => f.since.clone(),
+        FilterKey::Until => f.until.clone(),
+        FilterKey::Path => f.path.clone(),
+        FilterKey::Hash => f.hash.clone(),
+        FilterKey::Branches => f.branches.first().cloned(),
+        FilterKey::Merges => None,
+    }
+    .unwrap_or_default()
+}
+
+fn set_text(f: &mut HistoryFilterDto, key: FilterKey, value: String) {
+    let v = (!value.is_empty()).then_some(value);
+    match key {
+        FilterKey::Text => f.text = v,
+        FilterKey::Author => f.author = v,
+        FilterKey::Since => f.since = v,
+        FilterKey::Until => f.until = v,
+        FilterKey::Path => f.path = v,
+        FilterKey::Hash => f.hash = v,
+        FilterKey::Branches => f.branches = v.into_iter().collect(),
+        FilterKey::Merges => {}
+    }
+}
+
+fn clear(f: &mut HistoryFilterDto, key: FilterKey) {
+    match key {
+        FilterKey::Merges => f.merges = MergesFilter::All,
+        k => set_text(f, k, String::new()),
+    }
+}
+
+fn merges_value(m: MergesFilter) -> &'static str {
+    match m {
+        MergesFilter::All => "all",
+        MergesFilter::Only => "only",
+        MergesFilter::Exclude => "exclude",
+    }
+}
+
+/// Barra de filtros (F-02.2): los campos se aplican con Enter o al salir.
+#[component]
+fn FilterBar(
+    repo: String,
+    #[prop(into)] filter: Signal<HistoryFilterDto>,
+    #[prop(into)] chips: Signal<Vec<FilterChipDto>>,
+) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo.clone());
+    let draft = RwSignal::new(filter.get_untracked());
+    Effect::new(move |_| draft.set(filter.get()));
+    let authors = use_async(move || {
+        call(VcAuthors {
+            repo: path.get_value(),
+        })
+    });
+    let branches = use_async(move || {
+        call(VcBranches {
+            repo: path.get_value(),
+        })
+    });
+    let apply = move |next: HistoryFilterDto| store.set_filter(&path.get_value(), next);
+    let apply_draft = move || apply(draft.get_untracked());
+    let remove = move |key: FilterKey| {
+        let mut next = filter.get_untracked();
+        clear(&mut next, key);
+        apply(next);
+    };
+
+    let input = move |key: FilterKey, placeholder: &'static str, width: u32, kind: &'static str| {
+        view! {
+            <input
+                class="input"
+                style=format!("width: {width}px")
+                type=kind
+                placeholder=placeholder
+                prop:value=move || draft.with(|d| get_text(d, key))
+                on:input=move |e| draft.update(|d| set_text(d, key, event_target_value(&e)))
+                on:keydown=move |e| {
+                    if e.key() == "Enter" {
+                        apply_draft();
+                    }
+                }
+                on:blur=move |_| apply_draft()
+                aria-label=placeholder
+            />
+        }
+    };
+    let list_id = format!("authors-{repo}");
+
+    view! {
+        <div class="filterbar">
+            <span class="muted">"🔎"</span>
+            {input(FilterKey::Text, "Mensaje…", 160, "text")}
+            <input
+                class="input"
+                style="width: 190px"
+                list=list_id.clone()
+                placeholder="Autor o email…"
+                prop:value=move || draft.with(|d| get_text(d, FilterKey::Author))
+                on:input=move |e| draft.update(|d| set_text(d, FilterKey::Author, event_target_value(&e)))
+                on:keydown=move |e| {
+                    if e.key() == "Enter" {
+                        apply_draft();
+                    }
+                }
+                on:blur=move |_| apply_draft()
+                aria-label="Autor o email"
+            />
+            <datalist id=list_id>
+                {move || {
+                    authors
+                        .data
+                        .get()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|a| view! { <option value=a.email.clone()>{format!("{} ({})", a.name, a.commits)}</option> })
+                        .collect_view()
+                }}
+            </datalist>
+            <select
+                class="input"
+                style="width: 150px"
+                on:change=move |e| {
+                    let v = event_target_value(&e);
+                    let mut next = draft.get_untracked();
+                    next.branches = if v.is_empty() { Vec::new() } else { vec![v] };
+                    apply(next);
+                }
+                aria-label="Rama"
+            >
+                <option value="" prop:selected=move || draft.with(|d| d.branches.is_empty())>
+                    "Todas las ramas"
+                </option>
+                {move || {
+                    let b = branches.data.get().unwrap_or_default();
+                    let current = draft.with(|d| d.branches.first().cloned());
+                    b.local
+                        .into_iter()
+                        .map(|b| ("💻", b.short_name))
+                        .chain(b.remote.into_iter().map(|b| ("☁️", b.short_name)))
+                        .map(|(icon, name)| {
+                            let selected = current.as_deref() == Some(name.as_str());
+                            view! {
+                                <option value=name.clone() prop:selected=selected>
+                                    {format!("{icon} {name}")}
+                                </option>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </select>
+            {input(FilterKey::Since, "Desde", 130, "date")}
+            {input(FilterKey::Until, "Hasta", 130, "date")}
+            {input(FilterKey::Path, "Ruta de archivo…", 150, "text")}
+            <select
+                class="input"
+                style="width: 120px"
+                on:change=move |e| {
+                    let mut next = draft.get_untracked();
+                    next.merges = match event_target_value(&e).as_str() {
+                        "only" => MergesFilter::Only,
+                        "exclude" => MergesFilter::Exclude,
+                        _ => MergesFilter::All,
+                    };
+                    apply(next);
+                }
+                aria-label="Merges"
+            >
+                {[("all", "Con merges"), ("exclude", "Sin merges"), ("only", "Solo merges")]
+                    .into_iter()
+                    .map(|(v, l)| {
+                        view! {
+                            <option value=v prop:selected=move || draft.with(|d| merges_value(d.merges) == v)>
+                                {l}
+                            </option>
+                        }
+                    })
+                    .collect_view()}
+            </select>
+            {move || {
+                let chips = chips.get();
+                (!chips.is_empty())
+                    .then(|| {
+                        view! {
+                            <div class="row" style="flex-basis: 100%; flex-wrap: wrap">
+                                {chips
+                                    .into_iter()
+                                    .map(|c| {
+                                        let key = c.key;
+                                        view! {
+                                            <span class="chip">
+                                                {c.label.clone()}
+                                                <button
+                                                    aria-label=format!("Quitar filtro {}", c.label)
+                                                    on:click=move |_| remove(key)
+                                                >
+                                                    "✕"
+                                                </button>
+                                            </span>
+                                        }
+                                    })
+                                    .collect_view()}
+                                <button class="btn ghost sm" on:click=move |_| apply(HistoryFilterDto::default())>
+                                    "Limpiar filtros"
+                                </button>
+                            </div>
+                        }
+                    })
+            }}
+        </div>
+    }
+}
+
+#[component]
+fn CommitDetail(repo: String, hash: String) -> impl IntoView {
+    let store = Store::get();
+    let detail = RwSignal::new(None::<CommitDetailDto>);
+    let file = RwSignal::new(None::<String>);
+    let diff = RwSignal::new(None::<String>);
+    let repo = StoredValue::new(repo);
+    let hash = StoredValue::new(hash);
+    spawn(async move {
+        match call(VcCommitDetail {
+            repo: repo.get_value(),
+            hash: hash.get_value(),
+        })
+        .await
+        {
+            Ok(d) => {
+                detail.try_set(Some(d));
+            }
+            Err(e) => store.report(&e, "Algo ha fallado"),
+        }
+    });
+    Effect::new(move |_| {
+        let Some(path) = file.get() else { return };
+        diff.set(None);
+        spawn(async move {
+            match call(VcCommitFileDiff {
+                repo: repo.get_value(),
+                hash: hash.get_value(),
+                path,
+            })
+            .await
+            {
+                Ok(d) => {
+                    diff.try_set(Some(d));
+                }
+                Err(e) => store.report(&e, "Algo ha fallado"),
+            }
+        });
+    });
+
+    move || {
+        let Some(d) = detail.get() else {
+            return view! {
+                <aside class="detail">
+                    <Empty icon="⏳" title="Cargando…" />
+                </aside>
+            }
+            .into_any();
+        };
+        let adds: u32 = d.files.iter().map(|f| f.additions).sum();
+        let dels: u32 = d.files.iter().map(|f| f.deletions).sum();
+        let full_hash = d.hash.clone();
+        let parents = d
+            .parents
+            .iter()
+            .map(|p| {
+                let target = p.clone();
+                view! {
+                    <button
+                        class="btn ghost sm mono"
+                        title="Ir al commit padre"
+                        on:click=move |_| store.select_commit(&repo.get_value(), Some(target.clone()))
+                    >
+                        "↳ "
+                        {p.chars().take(7).collect::<String>()}
+                    </button>
+                }
+            })
+            .collect_view();
+        let files = d
+            .files
+            .iter()
+            .map(|f| {
+                let p = f.path.clone();
+                let p_sel = f.path.clone();
+                let title = match &f.original_path {
+                    Some(o) => format!("{o} → {}", f.path),
+                    None => f.path.clone(),
+                };
+                view! {
+                    <div
+                        class=move || if file.with(|x| x.as_deref() == Some(p_sel.as_str())) { "file-row selected" } else { "file-row " }
+                        on:click=move |_| file.set(Some(p.clone()))
+                    >
+                        <StatusIcon status=f.status.clone() />
+                        <span class="grow ellipsis mono" style="font-size: 12px" title=title>
+                            {f.path.clone()}
+                        </span>
+                        <span style="color: var(--ok); font-size: 11px">"+" {f.additions}</span>
+                        <span style="color: var(--danger); font-size: 11px">"−" {f.deletions}</span>
+                    </div>
+                }
+            })
+            .collect_view();
+        view! {
+            <aside class="detail" aria-label="Detalle del commit">
+                <section>
+                    <div style="font-size: 15px; font-weight: 600; margin-bottom: 6px">{d.summary.clone()}</div>
+                    {(!d.body.is_empty())
+                        .then(|| {
+                            view! {
+                                <pre style="white-space: pre-wrap; margin: 0 0 8px; font-family: inherit; color: var(--fg-1)">
+                                    {d.body.clone()}
+                                </pre>
+                            }
+                        })}
+                    <div class="row">
+                        <Avatar name=d.author_name.clone() email=d.author_email.clone() size=28 />
+                        <div class="col" style="gap: 0">
+                            <strong>{d.author_name.clone()}</strong>
+                            <span class="muted" style="font-size: 12px">
+                                {format!("{} · {}", d.author_email, format_date(&d.author_date))}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="row" style="margin-top: 10px; flex-wrap: wrap">
+                        <button class="btn sm mono" title="Copiar hash" on:click=move |_| copy_to_clipboard(&full_hash)>
+                            {d.hash.chars().take(10).collect::<String>()}
+                            " ⧉"
+                        </button>
+                        {parents}
+                    </div>
+                </section>
+                <section>
+                    <div class="row" style="margin-bottom: 6px">
+                        <strong class="grow">{d.files.len()} " archivos"</strong>
+                        <span style="color: var(--ok)">"+" {adds}</span>
+                        <span style="color: var(--danger)">"−" {dels}</span>
+                    </div>
+                    {files}
+                </section>
+                <Show when=move || file.with(Option::is_some)>
+                    <DiffView diff=diff loading=Signal::derive(move || diff.with(Option::is_none)) />
+                </Show>
+            </aside>
+        }
+        .into_any()
+    }
+}
+
+#[component]
+pub fn GraphView(repo: String) -> impl IntoView {
+    let store = Store::get();
+    let state = store.repo(&repo);
+    let path = StoredValue::new(repo.clone());
+    let rows = RwSignal::new(Vec::<GraphRowDto>::new());
+    let chips = RwSignal::new(Vec::<FilterChipDto>::new());
+    let has_more = RwSignal::new(false);
+    let loading = RwSignal::new(true);
+    let loading_more = StoredValue::new(false);
+    let seq = StoredValue::new(0u64);
+
+    let load = move |skip: u32| {
+        let id = seq.with_value(|n| n + 1);
+        seq.set_value(id);
+        let msg = VcHistory {
+            repo: path.get_value(),
+            filter: state.filter.get_untracked(),
+            skip: 0,
+            limit: skip + PAGE,
+        };
+        spawn(async move {
+            let r = call(msg).await;
+            if seq.try_with_value(|n| *n) != Some(id) {
+                return;
+            }
+            match r {
+                Ok(page) => {
+                    rows.try_set(page.rows);
+                    chips.try_set(page.chips);
+                    has_more.try_set(page.has_more);
+                }
+                Err(e) => store.report(&e, "No se pudo cargar el historial"),
+            }
+            loading.try_set(false);
+            loading_more.try_set_value(false);
+        });
+    };
+
+    Effect::new(move |_| {
+        state.filter.track();
+        state.tick.track();
+        loading.set(true);
+        load(0);
+    });
+
+    view! {
+        <div class="row" style="flex: 1; min-width: 0; align-items: stretch; gap: 0">
+            <div class="graph-wrap">
+                <FilterBar repo=repo.clone() filter=state.filter chips=chips />
+                <div class="row muted" style="padding: 4px 12px; font-size: 11px; gap: 14px">
+                    <span>"💻 local"</span>
+                    <span>"☁️ remoto"</span>
+                    <span>"💻☁️ sincronizado"</span>
+                    <span style="color: var(--accent)">"◌ sin subir"</span>
+                    <span style="color: var(--warn)">"↓ en remoto, sin bajar"</span>
+                    <span class="grow"></span>
+                    <span>{move || format!("{} commits{}", rows.with(Vec::len), if has_more.get() { "+" } else { "" })}</span>
+                </div>
+                {move || {
+                    if loading.get() {
+                        view! { <Empty icon="⏳" title="Cargando historial…" /> }.into_any()
+                    } else if rows.with(Vec::is_empty) {
+                        let title = if chips.with(Vec::is_empty) {
+                            "Este repositorio aún no tiene commits"
+                        } else {
+                            "Ningún commit coincide con los filtros"
+                        };
+                        view! { <Empty icon="🌱" title=title /> }.into_any()
+                    } else {
+                        ().into_any()
+                    }
+                }}
+                <Show when=move || !loading.get() && !rows.with(Vec::is_empty)>
+                    <CommitGraph
+                        rows=rows
+                        selected=state.selected
+                        on_select=move |h: String| store.select_commit(&path.get_value(), Some(h))
+                        on_end_reached=move |()| {
+                            if has_more.get_untracked() && !loading_more.get_value() {
+                                loading_more.set_value(true);
+                                load(rows.with_untracked(|r| r.len() as u32));
+                            }
+                        }
+                    />
+                </Show>
+            </div>
+            {move || {
+                state.selected.get().map(|h| view! { <CommitDetail repo=path.get_value() hash=h /> })
+            }}
+        </div>
+    }
+}

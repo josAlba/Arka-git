@@ -1,0 +1,288 @@
+//! Formato de fechas, iniciales y colores (port de `lib/format.ts`). Lógica pura, sin DOM.
+
+/// Meses abreviados como los escribe `Intl` en español.
+const MONTHS_SHORT: [&str; 12] = [
+    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
+];
+
+#[derive(Clone, Copy)]
+enum Unit {
+    Year,
+    Month,
+    Week,
+    Day,
+    Hour,
+    Minute,
+}
+
+const UNITS: [(Unit, f64); 6] = [
+    (Unit::Year, 31_536_000.0),
+    (Unit::Month, 2_592_000.0),
+    (Unit::Week, 604_800.0),
+    (Unit::Day, 86_400.0),
+    (Unit::Hour, 3_600.0),
+    (Unit::Minute, 60.0),
+];
+
+/// Equivalente a `Intl.RelativeTimeFormat('es', { numeric: 'auto' }).format(value, unit)`.
+fn format_relative(value: i64, unit: Unit) -> String {
+    let special = match (unit, value) {
+        (Unit::Year, -1) => Some("el año pasado"),
+        (Unit::Year, 1) => Some("el próximo año"),
+        (Unit::Month, -1) => Some("el mes pasado"),
+        (Unit::Month, 1) => Some("el próximo mes"),
+        (Unit::Week, -1) => Some("la semana pasada"),
+        (Unit::Week, 1) => Some("la próxima semana"),
+        (Unit::Day, -2) => Some("anteayer"),
+        (Unit::Day, -1) => Some("ayer"),
+        (Unit::Day, 1) => Some("mañana"),
+        (Unit::Day, 2) => Some("pasado mañana"),
+        _ => None,
+    };
+    if let Some(s) = special {
+        return s.to_string();
+    }
+    let n = value.unsigned_abs();
+    let (one, many) = match unit {
+        Unit::Year => ("año", "años"),
+        Unit::Month => ("mes", "meses"),
+        Unit::Week => ("semana", "semanas"),
+        Unit::Day => ("día", "días"),
+        Unit::Hour => ("hora", "horas"),
+        Unit::Minute => ("minuto", "minutos"),
+    };
+    let word = if n == 1 { one } else { many };
+    if value < 0 {
+        format!("hace {n} {word}")
+    } else {
+        format!("dentro de {n} {word}")
+    }
+}
+
+/// Tiempo relativo en español a partir de `entonces - ahora` en segundos.
+pub fn relative_from_diff(diff_secs: f64) -> String {
+    let abs = diff_secs.abs();
+    for (unit, secs) in UNITS {
+        if abs >= secs {
+            return format_relative((diff_secs / secs).round() as i64, unit);
+        }
+    }
+    "ahora mismo".to_string()
+}
+
+/// Iniciales (primera letra de la primera y la última palabra) en mayúsculas.
+pub fn initials(name: &str) -> String {
+    let parts: Vec<&str> = name.split_whitespace().collect();
+    let first = parts.first().and_then(|p| p.chars().next()).unwrap_or('?');
+    let mut out: String = first.to_uppercase().collect();
+    if parts.len() > 1
+        && let Some(c) = parts.last().and_then(|p| p.chars().next())
+    {
+        out.extend(c.to_uppercase());
+    }
+    out
+}
+
+/// Color de carril (`var(--lane-0..7)`), también para índices negativos.
+pub fn lane_color(index: i64) -> String {
+    format!("var(--lane-{})", index.rem_euclid(8))
+}
+
+/// Color estable a partir de un texto (mismo hash que el renderer original).
+pub fn hash_color(text: &str) -> String {
+    let mut h: i32 = 0;
+    for c in text.chars() {
+        let mut buf = [0u16; 2];
+        let unit = c.encode_utf16(&mut buf)[0];
+        h = h.wrapping_mul(31).wrapping_add(i32::from(unit));
+    }
+    lane_color(i64::from(h).abs())
+}
+
+/// Descompone `AAAA-MM-DD` (admite sufijos como `T…`).
+pub fn day_parts(day: &str) -> Option<(i32, u32, u32)> {
+    let y = day.get(0..4)?.parse().ok()?;
+    let m: u32 = day.get(5..7)?.parse().ok()?;
+    let d: u32 = day.get(8..10)?.parse().ok()?;
+    ((1..=12).contains(&m) && (1..=31).contains(&d)).then_some((y, m, d))
+}
+
+/// `5 mar 2024` (como `toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })`).
+pub fn format_day(day: &str) -> String {
+    match day_parts(day) {
+        Some((y, m, d)) => format!("{d} {} {y}", MONTHS_SHORT[(m - 1) as usize]),
+        None => day.to_string(),
+    }
+}
+
+/// `05 mar 2024, 14:30` a partir de los componentes en hora local (mes 1..=12).
+pub fn format_date_parts(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> String {
+    let m = MONTHS_SHORT
+        .get(month.saturating_sub(1) as usize)
+        .copied()
+        .unwrap_or("?");
+    format!("{day:02} {m} {year}, {hour:02}:{minute:02}")
+}
+
+/// Nivel 0..=4 del mini mapa de las tarjetas de proyecto.
+pub fn mini_heat_level(count: u32, max: u32) -> u32 {
+    if count == 0 {
+        return 0;
+    }
+    let max = max.max(1);
+    (4 * count).div_ceil(max).min(4)
+}
+
+/// Último segmento de una ruta (`/` o `\`).
+pub fn basename(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Carpeta padre conservando el separador de la ruta.
+pub fn parent_dir(path: &str) -> String {
+    let sep = if path.contains('\\') { '\\' } else { '/' };
+    let mut parts: Vec<&str> = path.split(sep).collect();
+    parts.pop();
+    parts.join(&sep.to_string())
+}
+
+/// Ruta destino `padre/nombre` (vacía si falta alguno).
+pub fn join_target(parent: &str, name: &str) -> String {
+    if parent.is_empty() || name.is_empty() {
+        return String::new();
+    }
+    let sep = if parent.contains('\\') { '\\' } else { '/' };
+    let trimmed = parent.strip_suffix(['/', '\\']).unwrap_or(parent);
+    format!("{trimmed}{sep}{name}")
+}
+
+/// Porcentaje de una línea de progreso de git (`Receiving objects:  42% …`).
+pub fn progress_percent(line: &str) -> Option<u32> {
+    let pct = line.find('%')?;
+    let digits = line[..pct]
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .count();
+    if digits == 0 {
+        return None;
+    }
+    line[pct - digits..pct].parse().ok()
+}
+
+/// Validación de formato de email del formulario de perfiles.
+pub fn email_looks_valid(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    let bad = |s: &str| s.is_empty() || s.contains(char::is_whitespace) || s.contains('@');
+    if bad(local) || bad(domain) {
+        return false;
+    }
+    match domain.rsplit_once('.') {
+        Some((host, tld)) => !host.is_empty() && tld.chars().count() >= 2,
+        None => false,
+    }
+}
+
+/// El nombre de carpeta no contiene caracteres prohibidos en Windows/Unix.
+pub fn folder_name_ok(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiempo_relativo_en_espanol() {
+        assert_eq!(relative_from_diff(-10.0), "ahora mismo");
+        assert_eq!(relative_from_diff(-60.0), "hace 1 minuto");
+        assert_eq!(relative_from_diff(-5.0 * 60.0), "hace 5 minutos");
+        assert_eq!(relative_from_diff(-3.0 * 3600.0), "hace 3 horas");
+        assert_eq!(relative_from_diff(-86_400.0), "ayer");
+        assert_eq!(relative_from_diff(-2.0 * 86_400.0), "anteayer");
+        assert_eq!(relative_from_diff(-4.0 * 86_400.0), "hace 4 días");
+        assert_eq!(relative_from_diff(-604_800.0), "la semana pasada");
+        assert_eq!(relative_from_diff(-3.0 * 604_800.0), "hace 3 semanas");
+        assert_eq!(relative_from_diff(-2_592_000.0), "el mes pasado");
+        assert_eq!(relative_from_diff(-31_536_000.0 * 2.0), "hace 2 años");
+        assert_eq!(relative_from_diff(86_400.0), "mañana");
+        assert_eq!(relative_from_diff(7200.0), "dentro de 2 horas");
+    }
+
+    #[test]
+    fn iniciales() {
+        assert_eq!(initials("Ada Lovelace"), "AL");
+        assert_eq!(initials("  linus  "), "L");
+        assert_eq!(initials("josé maría  álvarez"), "JÁ");
+        assert_eq!(initials(""), "?");
+    }
+
+    #[test]
+    fn colores_de_carril() {
+        assert_eq!(lane_color(3), "var(--lane-3)");
+        assert_eq!(lane_color(9), "var(--lane-1)");
+        assert_eq!(lane_color(-1), "var(--lane-7)");
+    }
+
+    #[test]
+    fn hash_color_es_estable_y_como_en_js() {
+        // En JS: "a" → 97 → 97 % 8 = 1; "ab" → 97*31+98 = 3105 → 1.
+        assert_eq!(hash_color("a"), "var(--lane-1)");
+        assert_eq!(hash_color("ab"), "var(--lane-1)");
+        assert_eq!(hash_color("dev@example.com"), hash_color("dev@example.com"));
+        // Desbordamiento de 32 bits sin pánico.
+        let _ = hash_color(&"z".repeat(500));
+    }
+
+    #[test]
+    fn fechas() {
+        assert_eq!(day_parts("2024-03-05"), Some((2024, 3, 5)));
+        assert_eq!(day_parts("2024-13-05"), None);
+        assert_eq!(format_day("2024-03-05"), "5 mar 2024");
+        assert_eq!(format_day("2024-09-30"), "30 sept 2024");
+        assert_eq!(format_date_parts(2024, 3, 5, 9, 7), "05 mar 2024, 09:07");
+    }
+
+    #[test]
+    fn mini_heat() {
+        assert_eq!(mini_heat_level(0, 10), 0);
+        assert_eq!(mini_heat_level(1, 10), 1);
+        assert_eq!(mini_heat_level(5, 10), 2);
+        assert_eq!(mini_heat_level(10, 10), 4);
+        assert_eq!(mini_heat_level(3, 0), 4);
+    }
+
+    #[test]
+    fn rutas() {
+        assert_eq!(basename("/Users/ana/proyectos/arka"), "arka");
+        assert_eq!(basename(r"C:\dev\arka"), "arka");
+        assert_eq!(parent_dir("/Users/ana/arka"), "/Users/ana");
+        assert_eq!(parent_dir(r"C:\dev\arka"), r"C:\dev");
+        assert_eq!(join_target("/tmp/", "repo"), "/tmp/repo");
+        assert_eq!(join_target(r"C:\dev", "repo"), r"C:\dev\repo");
+        assert_eq!(join_target("", "repo"), "");
+    }
+
+    #[test]
+    fn progreso_de_git() {
+        assert_eq!(
+            progress_percent("Receiving objects:  42% (42/100)"),
+            Some(42)
+        );
+        assert_eq!(progress_percent("Cloning into 'x'..."), None);
+        assert_eq!(progress_percent("100% done"), Some(100));
+    }
+
+    #[test]
+    fn validaciones_de_formulario() {
+        assert!(email_looks_valid("ana@example.com"));
+        assert!(!email_looks_valid("ana@example.c"));
+        assert!(!email_looks_valid("ana example@x.com"));
+        assert!(!email_looks_valid("ana@"));
+        assert!(folder_name_ok("mi-proyecto"));
+        assert!(!folder_name_ok("mi/proyecto"));
+        assert!(!folder_name_ok(""));
+    }
+}

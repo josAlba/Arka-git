@@ -1,0 +1,15 @@
+//! Adaptadores sobre la CLI de git (ADR-0002): ejecutor, parsers y puertos de cada contexto.
+
+pub mod identity;
+pub mod parsers;
+pub mod runner;
+pub mod templates;
+pub mod version_control;
+pub mod workspace;
+
+pub use identity::GitIdentityConfig;
+pub use runner::{CommandAudit, CommandRecord, GitOptions, GitRunner, map_git_error};
+pub use version_control::{
+    GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitWorkingTree, safe_ref,
+};
+pub use workspace::{GitRepositoryFactory, GitRepositoryInspector};

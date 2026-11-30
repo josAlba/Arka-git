@@ -1,0 +1,1131 @@
+//! Contrato IPC de Arka Git (ADR-0003, ADR-0008).
+//!
+//! Único crate que comparten la interfaz (WASM) y el backend. Solo contiene datos serializables:
+//! cada mensaje CQRS es un `struct` que implementa [`Message`] con su `TYPE` estable y su `Output`.
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+// ───────────────────────────── Núcleo del contrato ─────────────────────────────
+
+/// Clase de mensaje CQRS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageKind {
+    Query,
+    Command,
+}
+
+/// Mensaje tipado: la UI lo envía y el backend lo despacha a su handler por `TYPE`.
+pub trait Message: Serialize + DeserializeOwned + Send + 'static {
+    const TYPE: &'static str;
+    const KIND: MessageKind;
+    type Output: Serialize + DeserializeOwned + Send + 'static;
+}
+
+/// Error serializado que cruza el IPC (código estable + mensaje legible).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorDto {
+    pub code: String,
+    pub message: String,
+}
+
+macro_rules! message {
+    ($name:ident, $ty:literal, $kind:ident, $out:ty) => {
+        impl Message for $name {
+            const TYPE: &'static str = $ty;
+            const KIND: MessageKind = MessageKind::$kind;
+            type Output = $out;
+        }
+    };
+}
+
+/// Validación genérica para formularios (la regla vive en el dominio).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidationDto {
+    pub valid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+// ───────────────────────────── Sistema y ajustes ─────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentDto {
+    pub git_version: Option<String>,
+    pub gh_version: Option<String>,
+    pub platform: String,
+    pub app_version: String,
+    pub home_dir: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Dark,
+    Light,
+    System,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    Es,
+    En,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PullMode {
+    Merge,
+    Rebase,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettingsDto {
+    pub theme: Theme,
+    pub language: Language,
+    pub git_path: String,
+    pub pull_mode: PullMode,
+    pub worktrees_base_dir: Option<String>,
+}
+
+impl Default for AppSettingsDto {
+    fn default() -> Self {
+        Self {
+            theme: Theme::Dark,
+            language: Language::Es,
+            git_path: "git".into(),
+            pull_mode: PullMode::Merge,
+            worktrees_base_dir: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<Language>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_mode: Option<PullMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees_base_dir: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SystemEnvironment;
+message!(
+    SystemEnvironment,
+    "system.environment",
+    Query,
+    EnvironmentDto
+);
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GetSettings;
+message!(GetSettings, "settings.get", Query, AppSettingsDto);
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UpdateSettings {
+    pub patch: SettingsPatch,
+}
+message!(UpdateSettings, "settings.update", Command, ());
+
+// ───────────────────────────── Workspace (F-01, F-19) ─────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentRepositoryDto {
+    pub path: String,
+    pub name: String,
+    pub last_opened_at: String,
+    pub favorite: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastCommitDto {
+    pub summary: String,
+    pub date: String,
+    pub author: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSnapshotDto {
+    pub path: String,
+    pub name: String,
+    pub exists: bool,
+    pub branch: Option<String>,
+    pub dirty_count: u32,
+    pub ahead: u32,
+    pub behind: u32,
+    pub upstream: Option<String>,
+    pub last_commit: Option<LastCommitDto>,
+    /// 84 días, del más antiguo al más reciente.
+    pub recent_activity: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectDto {
+    pub is_repository: bool,
+    pub root: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LicenseKind {
+    #[serde(rename = "MIT")]
+    Mit,
+    #[serde(rename = "Apache-2.0")]
+    Apache2,
+    #[serde(rename = "GPL-3.0")]
+    Gpl3,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlValidationDto {
+    pub valid: bool,
+    pub error: Option<String>,
+    pub suggested_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkspaceRecents;
+message!(
+    WorkspaceRecents,
+    "workspace.recents",
+    Query,
+    Vec<RecentRepositoryDto>
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceSnapshot {
+    pub path: String,
+}
+message!(
+    WorkspaceSnapshot,
+    "workspace.snapshot",
+    Query,
+    ProjectSnapshotDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceInspect {
+    pub path: String,
+}
+message!(WorkspaceInspect, "workspace.inspect", Query, InspectDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ValidateCloneUrl {
+    pub url: String,
+}
+message!(
+    ValidateCloneUrl,
+    "workspace.validateCloneUrl",
+    Query,
+    UrlValidationDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenRepository {
+    pub path: String,
+}
+message!(
+    OpenRepository,
+    "workspace.open",
+    Command,
+    RecentRepositoryDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitRepository {
+    pub parent_dir: String,
+    pub name: String,
+    pub initial_branch: String,
+    pub gitignore_template: Option<String>,
+    pub license: Option<LicenseKind>,
+    pub with_readme: bool,
+    #[serde(default)]
+    pub author_name: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathDto {
+    pub path: String,
+}
+message!(InitRepository, "workspace.init", Command, PathDto);
+
+/// Streaming: emite líneas de progreso de git.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloneRepository {
+    pub url: String,
+    pub parent_dir: String,
+    pub directory_name: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub depth: Option<u32>,
+}
+message!(CloneRepository, "workspace.clone", Command, PathDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToggleFavorite {
+    pub path: String,
+}
+message!(ToggleFavorite, "workspace.toggleFavorite", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveRecent {
+    pub path: String,
+}
+message!(RemoveRecent, "workspace.remove", Command, ());
+
+// ───────────────────────────── Version control (F-02, F-04, F-05, F-08) ─────────────────────────────
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MergesFilter {
+    #[default]
+    All,
+    Only,
+    Exclude,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryFilterDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<String>,
+    /// AAAA-MM-DD
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// AAAA-MM-DD
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    #[serde(default)]
+    pub merges: MergesFilter,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FilterKey {
+    Text,
+    Author,
+    Branches,
+    Since,
+    Until,
+    Path,
+    Hash,
+    Merges,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilterChipDto {
+    pub key: FilterKey,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RefKind {
+    Local,
+    Remote,
+    Tag,
+    Head,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RefLocation {
+    Local,
+    Remote,
+    Both,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefLabelDto {
+    pub name: String,
+    pub kind: RefKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<RefLocation>,
+    #[serde(default)]
+    pub is_current: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EdgeKind {
+    Straight,
+    Merge,
+    Fork,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphEdgeDto {
+    pub from: u32,
+    pub to: u32,
+    pub kind: EdgeKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphRowDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub parents: Vec<String>,
+    pub summary: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub date: String,
+    pub refs: Vec<RefLabelDto>,
+    pub lane: u32,
+    pub color: u32,
+    pub edges: Vec<GraphEdgeDto>,
+    pub width: u32,
+    /// Commit local aún no subido al upstream.
+    pub unpushed: bool,
+    /// Commit del remoto aún no integrado en local.
+    pub remote_only: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphPageDto {
+    pub rows: Vec<GraphRowDto>,
+    pub has_more: bool,
+    pub chips: Vec<FilterChipDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitFileDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_path: Option<String>,
+    /// A, M, D, R, C, T o U
+    pub status: String,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitDetailDto {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub summary: String,
+    pub body: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub author_date: String,
+    pub committer_name: String,
+    pub committer_date: String,
+    pub files: Vec<CommitFileDto>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileState {
+    Unmodified,
+    Modified,
+    Added,
+    Deleted,
+    Renamed,
+    Copied,
+    Typechange,
+    Untracked,
+    Ignored,
+    Conflicted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChangeDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_path: Option<String>,
+    pub index: FileState,
+    pub worktree: FileState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RepoOperation {
+    Merge,
+    Rebase,
+    CherryPick,
+    Revert,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusDto {
+    pub branch: Option<String>,
+    pub detached: bool,
+    pub head: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub staged: Vec<FileChangeDto>,
+    pub unstaged: Vec<FileChangeDto>,
+    pub conflicted: Vec<FileChangeDto>,
+    pub operation: Option<RepoOperation>,
+    pub can_commit: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BranchKind {
+    Local,
+    Remote,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchDto {
+    pub name: String,
+    pub short_name: String,
+    pub kind: BranchKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
+    pub head: String,
+    pub is_current: bool,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    /// Local: tiene rama remota equivalente. Remota: hay rama local que la sigue.
+    pub counterpart: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TagDto {
+    pub name: String,
+    pub head: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteDto {
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchesDto {
+    pub local: Vec<BranchDto>,
+    pub remote: Vec<BranchDto>,
+    pub tags: Vec<TagDto>,
+    pub remotes: Vec<RemoteDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorDto {
+    pub name: String,
+    pub email: String,
+    pub commits: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcHistory {
+    pub repo: String,
+    pub filter: HistoryFilterDto,
+    pub skip: u32,
+    pub limit: u32,
+}
+message!(VcHistory, "vc.history", Query, GraphPageDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcCommitDetail {
+    pub repo: String,
+    pub hash: String,
+}
+message!(VcCommitDetail, "vc.commit", Query, CommitDetailDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcCommitFileDiff {
+    pub repo: String,
+    pub hash: String,
+    pub path: String,
+}
+message!(VcCommitFileDiff, "vc.commitFileDiff", Query, String);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcStatus {
+    pub repo: String,
+}
+message!(VcStatus, "vc.status", Query, StatusDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcDiff {
+    pub repo: String,
+    pub path: String,
+    pub staged: bool,
+}
+message!(VcDiff, "vc.diff", Query, String);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcBranches {
+    pub repo: String,
+}
+message!(VcBranches, "vc.branches", Query, BranchesDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcAuthors {
+    pub repo: String,
+}
+message!(VcAuthors, "vc.authors", Query, Vec<AuthorDto>);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ValidateBranchName {
+    pub name: String,
+}
+message!(
+    ValidateBranchName,
+    "vc.validateBranchName",
+    Query,
+    ValidationDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ValidateCommitMessage {
+    pub summary: String,
+    pub body: String,
+}
+message!(
+    ValidateCommitMessage,
+    "vc.validateCommitMessage",
+    Query,
+    ValidationDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Stage {
+    pub repo: String,
+    pub paths: Vec<String>,
+}
+message!(Stage, "vc.stage", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Unstage {
+    pub repo: String,
+    pub paths: Vec<String>,
+}
+message!(Unstage, "vc.unstage", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Discard {
+    pub repo: String,
+    pub paths: Vec<String>,
+}
+message!(Discard, "vc.discard", Command, ());
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HashDto {
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Commit {
+    pub repo: String,
+    pub summary: String,
+    pub body: String,
+    pub amend: bool,
+}
+message!(Commit, "vc.commit.create", Command, HashDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Checkout {
+    pub repo: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+}
+message!(Checkout, "vc.checkout", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateBranch {
+    pub repo: String,
+    pub name: String,
+    pub from: String,
+    pub checkout: bool,
+}
+message!(CreateBranch, "vc.createBranch", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteBranch {
+    pub repo: String,
+    pub name: String,
+    pub force: bool,
+}
+message!(DeleteBranch, "vc.deleteBranch", Command, ());
+
+/// Streaming: progreso de git.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Fetch {
+    pub repo: String,
+}
+message!(Fetch, "vc.fetch", Command, ());
+
+/// Streaming: progreso de git.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pull {
+    pub repo: String,
+    pub rebase: bool,
+}
+message!(Pull, "vc.pull", Command, ());
+
+/// Streaming: progreso de git.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Push {
+    pub repo: String,
+    pub set_upstream: bool,
+}
+message!(Push, "vc.push", Command, ());
+
+// ───────────────────────────── Insights (F-03) ─────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityCellDto {
+    pub date: String,
+    pub count: u32,
+    pub level: u8,
+    pub in_range: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusiestDayDto {
+    pub date: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreaksDto {
+    pub current: u32,
+    pub longest: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityDto {
+    pub weeks: Vec<Vec<ActivityCellDto>>,
+    pub total: u32,
+    pub max: u32,
+    pub busiest_day: Option<BusiestDayDto>,
+    pub streaks: StreaksDto,
+    pub top_authors: Vec<AuthorDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InsightsActivity {
+    pub repo: String,
+    #[serde(default)]
+    pub author: Option<String>,
+    /// AAAA-MM-DD (por defecto, hoy)
+    #[serde(default)]
+    pub end: Option<String>,
+}
+message!(InsightsActivity, "insights.activity", Query, ActivityDto);
+
+// ───────────────────────────── Identity (F-20) ─────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SigningFormat {
+    Gpg,
+    Ssh,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityProfileDto {
+    /// Vacío al crear: el backend asigna uno.
+    pub id: String,
+    pub label: String,
+    pub user_name: String,
+    pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_format: Option<SigningFormat>,
+    pub sign_by_default: bool,
+    pub color: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleKind {
+    Path,
+    Remote,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileRuleDto {
+    pub profile_id: String,
+    pub kind: RuleKind,
+    pub pattern: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfilesDto {
+    pub profiles: Vec<IdentityProfileDto>,
+    pub rules: Vec<ProfileRuleDto>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IdentityScope {
+    Local,
+    Global,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurrentIdentityDto {
+    pub user_name: Option<String>,
+    pub email: Option<String>,
+    pub scope: IdentityScope,
+    pub profile_id: Option<String>,
+    pub suggested_profile_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IdDto {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ListProfiles;
+message!(ListProfiles, "identity.profiles", Query, ProfilesDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CurrentIdentity {
+    pub repo: String,
+}
+message!(
+    CurrentIdentity,
+    "identity.current",
+    Query,
+    CurrentIdentityDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveProfile {
+    pub profile: IdentityProfileDto,
+}
+message!(SaveProfile, "identity.saveProfile", Command, IdDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteProfile {
+    pub id: String,
+}
+message!(DeleteProfile, "identity.deleteProfile", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveRule {
+    pub rule: ProfileRuleDto,
+}
+message!(SaveRule, "identity.saveRule", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteRule {
+    pub kind: RuleKind,
+    pub pattern: String,
+}
+message!(DeleteRule, "identity.deleteRule", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyProfile {
+    pub repo: String,
+    pub profile_id: String,
+}
+message!(ApplyProfile, "identity.apply", Command, ());
+
+// ───────────────────────────── Assistant (F-12) ─────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiProviderKind {
+    Openrouter,
+    Anthropic,
+    Openai,
+}
+
+impl AiProviderKind {
+    pub const ALL: [AiProviderKind; 3] = [
+        AiProviderKind::Openrouter,
+        AiProviderKind::Anthropic,
+        AiProviderKind::Openai,
+    ];
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderInfoDto {
+    pub kind: AiProviderKind,
+    pub label: String,
+    pub recommended: bool,
+    pub default_model: String,
+    pub key_url: String,
+    pub key_prefix: String,
+    pub description: String,
+    pub configured: bool,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSettingsDto {
+    pub active_provider: Option<AiProviderKind>,
+    pub providers: Vec<AiProviderInfoDto>,
+    pub language: Language,
+    pub conventional_commits: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiModelDto {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_length: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitSuggestionDto {
+    pub summary: String,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatRole {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatMessageDto {
+    pub role: ChatRole,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatAttachmentKind {
+    Staged,
+    Unstaged,
+    Commit,
+    File,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatAttachmentDto {
+    pub kind: ChatAttachmentKind,
+    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatencyDto {
+    pub latency_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AiSettings;
+message!(AiSettings, "assistant.settings", Query, AiSettingsDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListModels {
+    pub kind: AiProviderKind,
+}
+message!(ListModels, "assistant.models", Query, Vec<AiModelDto>);
+
+/// Streaming: emite el texto del modelo a medida que llega.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GenerateCommitMessage {
+    pub repo: String,
+}
+message!(
+    GenerateCommitMessage,
+    "assistant.generateCommitMessage",
+    Query,
+    CommitSuggestionDto
+);
+
+/// Streaming: emite el texto del modelo a medida que llega.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Chat {
+    #[serde(default)]
+    pub repo: Option<String>,
+    pub messages: Vec<ChatMessageDto>,
+    #[serde(default)]
+    pub attachments: Vec<ChatAttachmentDto>,
+}
+message!(Chat, "assistant.chat", Query, String);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigureProvider {
+    pub kind: AiProviderKind,
+    pub model: String,
+    /// `None` mantiene la clave ya guardada.
+    #[serde(default)]
+    pub api_key: Option<String>,
+    pub activate: bool,
+}
+message!(ConfigureProvider, "assistant.configure", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAiPreferences {
+    pub language: Language,
+    pub conventional_commits: bool,
+}
+message!(
+    UpdateAiPreferences,
+    "assistant.updatePreferences",
+    Command,
+    ()
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TestConnection {
+    pub kind: AiProviderKind,
+}
+message!(
+    TestConnection,
+    "assistant.testConnection",
+    Command,
+    LatencyDto
+);
+
+// ───────────────────────────── Shell (solo entrega; los resuelve la app) ─────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PickDirectory {
+    #[serde(default)]
+    pub title: Option<String>,
+}
+message!(PickDirectory, "shell.pickDirectory", Query, Option<String>);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenExternal {
+    pub url: String,
+}
+message!(OpenExternal, "shell.openExternal", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShowInFolder {
+    pub path: String,
+}
+message!(ShowInFolder, "shell.showInFolder", Command, ());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn los_tipos_de_mensaje_son_unicos() {
+        let types = [
+            SystemEnvironment::TYPE,
+            GetSettings::TYPE,
+            UpdateSettings::TYPE,
+            WorkspaceRecents::TYPE,
+            WorkspaceSnapshot::TYPE,
+            WorkspaceInspect::TYPE,
+            ValidateCloneUrl::TYPE,
+            OpenRepository::TYPE,
+            InitRepository::TYPE,
+            CloneRepository::TYPE,
+            ToggleFavorite::TYPE,
+            RemoveRecent::TYPE,
+            VcHistory::TYPE,
+            VcCommitDetail::TYPE,
+            VcCommitFileDiff::TYPE,
+            VcStatus::TYPE,
+            VcDiff::TYPE,
+            VcBranches::TYPE,
+            VcAuthors::TYPE,
+            ValidateBranchName::TYPE,
+            ValidateCommitMessage::TYPE,
+            Stage::TYPE,
+            Unstage::TYPE,
+            Discard::TYPE,
+            Commit::TYPE,
+            Checkout::TYPE,
+            CreateBranch::TYPE,
+            DeleteBranch::TYPE,
+            Fetch::TYPE,
+            Pull::TYPE,
+            Push::TYPE,
+            InsightsActivity::TYPE,
+            ListProfiles::TYPE,
+            CurrentIdentity::TYPE,
+            SaveProfile::TYPE,
+            DeleteProfile::TYPE,
+            SaveRule::TYPE,
+            DeleteRule::TYPE,
+            ApplyProfile::TYPE,
+            AiSettings::TYPE,
+            ListModels::TYPE,
+            GenerateCommitMessage::TYPE,
+            Chat::TYPE,
+            ConfigureProvider::TYPE,
+            UpdateAiPreferences::TYPE,
+            TestConnection::TYPE,
+            PickDirectory::TYPE,
+            OpenExternal::TYPE,
+            ShowInFolder::TYPE,
+        ];
+        let mut sorted = types.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), types.len(), "hay TYPE duplicados");
+    }
+
+    #[test]
+    fn el_filtro_vacio_se_serializa_compacto() {
+        assert_eq!(
+            serde_json::to_string(&HistoryFilterDto::default()).unwrap(),
+            r#"{"merges":"all"}"#
+        );
+    }
+
+    #[test]
+    fn los_campos_usan_camel_case_como_el_contrato_original() {
+        let dto = UrlValidationDto {
+            valid: true,
+            error: None,
+            suggested_name: Some("repo".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&dto).unwrap(),
+            r#"{"valid":true,"error":null,"suggestedName":"repo"}"#
+        );
+        let c: Checkout = serde_json::from_str(r#"{"repo":"/r","ref":"main"}"#).unwrap();
+        assert_eq!(c.reference, "main");
+    }
+}

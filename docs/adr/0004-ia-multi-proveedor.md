@@ -1,6 +1,6 @@
 # ADR-0004 · IA multi-proveedor con OpenRouter como ciudadano de primera
 
-- **Estado**: Aceptado · **Fecha**: 2026-11-29
+- **Estado**: Aceptado (desde [ADR-0008](0008-migracion-a-rust-tauri-leptos.md) los adaptadores usan HTTP directo con `reqwest`) · **Fecha**: 2026-11-29
 
 ## Decisión
 Un único puerto `AiCompletionPort`. Adaptadores:

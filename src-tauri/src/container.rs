@@ -1,0 +1,237 @@
+//! Composition root (constitución V-D): único lugar donde se instancian los adaptadores.
+
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use arka_contract::*;
+use arka_core::assistant::application::{self as assistant, AiProviderRegistry};
+use arka_core::assistant::domain::AiSettingsState;
+use arka_core::identity::application as identity;
+use arka_core::identity::domain::ProfilesSnapshot;
+use arka_core::insights::application as insights;
+use arka_core::settings::application as settings;
+use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
+use arka_core::version_control::application as vc;
+use arka_core::workspace::application as ws;
+use arka_core::workspace::domain::RecentRepository;
+use arka_infra::{
+    AnthropicProvider, EnvironmentProbe, GitBranches, GitHistoryReader, GitIdentityConfig,
+    GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRunner,
+    GitWorkingTree, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
+    UuidIdGenerator,
+};
+use async_trait::async_trait;
+use tauri::{AppHandle, Runtime};
+
+use crate::shell::{OpenExternalHandler, PickDirectoryHandler, ShowInFolderHandler};
+
+pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
+    let data = |f: &str| data_dir.join(f);
+    let app_version = app.package_info().version.to_string();
+
+    // Ajustes primero: la ruta de git configurada se comparte con el GitRunner.
+    let settings_store = Arc::new(JsonDocumentStore::new(
+        data("settings.json"),
+        AppSettingsDto::default(),
+    ));
+    let git = GitRunner::new();
+    if let Some(path) = std::fs::read_to_string(data("settings.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<AppSettingsDto>(&s).ok())
+        .map(|s| s.git_path)
+        .filter(|p| !p.trim().is_empty())
+    {
+        git.set_git_path(path);
+    }
+
+    let clock = Arc::new(SystemClock);
+    let history = Arc::new(GitHistoryReader::new(git.clone()));
+    let working_tree = Arc::new(GitWorkingTree::new(git.clone()));
+    let branches = Arc::new(GitBranches::new(git.clone()));
+    let remotes = Arc::new(GitRemotes::new(git.clone()));
+    let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
+    let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
+    let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
+    let text_source = Arc::new(GitRepoTextSource::new(git.clone()));
+
+    let recents = Arc::new(JsonDocumentStore::<Vec<RecentRepository>>::new(
+        data("recents.json"),
+        Vec::new(),
+    ));
+    let profiles = Arc::new(JsonDocumentStore::new(
+        data("profiles.json"),
+        ProfilesSnapshot::default(),
+    ));
+    let ai_store = Arc::new(JsonDocumentStore::new(
+        data("ai.json"),
+        AiSettingsState::default(),
+    ));
+    let secrets = Arc::new(KeyringSecretStore::new());
+    let registry = Arc::new(AiProviderRegistry::new(vec![
+        Arc::new(OpenAiCompatibleProvider::openrouter()),
+        Arc::new(AnthropicProvider::new()),
+        Arc::new(OpenAiCompatibleProvider::openai()),
+    ]));
+    static START: OnceLock<Instant> = OnceLock::new();
+    let monotonic_ms = Arc::new(|| START.get_or_init(Instant::now).elapsed().as_millis() as u64);
+
+    Bus::new()
+        // Sistema y entrega
+        .register::<SystemEnvironment, _>(EnvironmentHandler {
+            probe: EnvironmentProbe::new(git.clone()),
+            app_version,
+        })
+        .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
+        .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
+        .register::<ShowInFolder, _>(ShowInFolderHandler(app))
+        // Ajustes
+        .register::<GetSettings, _>(settings::GetSettingsHandler::new(settings_store.clone()))
+        .register::<UpdateSettings, _>(UpdateSettingsAndGitPath {
+            inner: settings::UpdateSettingsHandler::new(settings_store.clone()),
+            store: settings_store,
+            git,
+        })
+        // Workspace
+        .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
+        .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
+        .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
+        .register::<ValidateCloneUrl, _>(ws::ValidateCloneUrlHandler)
+        .register::<OpenRepository, _>(ws::OpenRepositoryHandler::new(
+            inspector,
+            recents.clone(),
+            clock.clone(),
+        ))
+        .register::<InitRepository, _>(ws::InitRepositoryHandler::new(
+            factory.clone(),
+            recents.clone(),
+            clock.clone(),
+        ))
+        .register::<CloneRepository, _>(ws::CloneRepositoryHandler::new(
+            factory,
+            recents.clone(),
+            clock.clone(),
+        ))
+        .register::<ToggleFavorite, _>(ws::ToggleFavoriteHandler::new(recents.clone()))
+        .register::<RemoveRecent, _>(ws::RemoveRecentHandler::new(recents))
+        // Version control
+        .register::<VcHistory, _>(vc::HistoryQueryHandler::new(history.clone()))
+        .register::<VcCommitDetail, _>(vc::CommitDetailQueryHandler::new(history.clone()))
+        .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
+        .register::<VcStatus, _>(vc::StatusQueryHandler::new(working_tree.clone()))
+        .register::<VcDiff, _>(vc::DiffQueryHandler::new(working_tree.clone()))
+        .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
+        .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
+        .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
+        .register::<ValidateCommitMessage, _>(vc::ValidateCommitMessageHandler)
+        .register::<Stage, _>(vc::StageHandler::new(working_tree.clone()))
+        .register::<Unstage, _>(vc::UnstageHandler::new(working_tree.clone()))
+        .register::<Discard, _>(vc::DiscardHandler::new(working_tree.clone()))
+        .register::<Commit, _>(vc::CommitHandler::new(working_tree))
+        .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
+        .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
+        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches))
+        .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
+        .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
+        .register::<Push, _>(vc::PushHandler::new(remotes))
+        // Insights
+        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
+        // Identity
+        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
+        .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
+        .register::<SaveProfile, _>(identity::SaveProfileHandler::new(
+            profiles.clone(),
+            Arc::new(UuidIdGenerator),
+        ))
+        .register::<DeleteProfile, _>(identity::DeleteProfileHandler::new(profiles.clone()))
+        .register::<SaveRule, _>(identity::SaveRuleHandler::new(profiles.clone()))
+        .register::<DeleteRule, _>(identity::DeleteRuleHandler::new(profiles.clone()))
+        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(profiles, identity_git))
+        // Assistant
+        .register::<AiSettings, _>(assistant::AiSettingsQueryHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
+        .register::<ListModels, _>(assistant::ListModelsHandler::new(
+            secrets.clone(),
+            registry.clone(),
+        ))
+        .register::<GenerateCommitMessage, _>(assistant::GenerateCommitMessageHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            text_source.clone(),
+        ))
+        .register::<Chat, _>(assistant::ChatHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            text_source,
+        ))
+        .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
+        .register::<UpdateAiPreferences, _>(assistant::UpdateAiPreferencesHandler::new(
+            ai_store.clone(),
+        ))
+        .register::<TestConnection, _>(assistant::TestConnectionHandler::new(
+            ai_store,
+            secrets,
+            registry,
+            monotonic_ms,
+        ))
+}
+
+/// `system.environment`: versiones de git y gh, plataforma y versión de la app.
+struct EnvironmentHandler {
+    probe: EnvironmentProbe,
+    app_version: String,
+}
+
+#[async_trait]
+impl Handler<SystemEnvironment> for EnvironmentHandler {
+    async fn handle(&self, _msg: SystemEnvironment, _ctx: &Ctx) -> AppResult<EnvironmentDto> {
+        let v = self.probe.versions().await;
+        Ok(EnvironmentDto {
+            git_version: v.git,
+            gh_version: v.gh,
+            platform: platform().into(),
+            app_version: self.app_version.clone(),
+            home_dir: std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
+                .unwrap_or_default(),
+        })
+    }
+}
+
+/// Nombres de plataforma compatibles con la UI (`darwin`, `win32`, `linux`).
+fn platform() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    }
+}
+
+/// Decorador de `settings.update`: además de guardar, aplica la nueva ruta de git al runner compartido.
+struct UpdateSettingsAndGitPath<S: DocumentStore<AppSettingsDto>> {
+    inner: settings::UpdateSettingsHandler,
+    store: Arc<S>,
+    git: GitRunner,
+}
+
+#[async_trait]
+impl<S: DocumentStore<AppSettingsDto> + 'static> Handler<UpdateSettings>
+    for UpdateSettingsAndGitPath<S>
+{
+    async fn handle(&self, msg: UpdateSettings, ctx: &Ctx) -> AppResult<()> {
+        self.inner.handle(msg, ctx).await?;
+        let settings = self.store.load().await?;
+        self.git.set_git_path(settings.git_path);
+        Ok(())
+    }
+}

@@ -1,0 +1,17 @@
+//! Dominio de `version_control`: value objects, agregados y servicios puros (docs/sdd/04).
+
+pub mod branch_name;
+pub mod commit_hash;
+pub mod commit_message;
+pub mod graph_layout;
+pub mod history_filter;
+pub mod refs;
+pub mod working_tree_status;
+
+pub use branch_name::BranchName;
+pub use commit_hash::CommitHash;
+pub use commit_message::{CommitMessage, CommitMessageWarning, ConventionalHeader};
+pub use graph_layout::{GraphCommitInput, GraphRowLayout, PALETTE_SIZE, layout_graph};
+pub use history_filter::HistoryFilter;
+pub use refs::decorate_refs;
+pub use working_tree_status::WorkingTreeStatus;

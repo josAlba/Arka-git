@@ -1,6 +1,6 @@
 # ADR-0003 · CQRS en proceso con contrato IPC tipado
 
-- **Estado**: Aceptado · **Fecha**: 2026-11-29
+- **Estado**: Aceptado (implementación actualizada en [ADR-0008](0008-migracion-a-rust-tauri-leptos.md): mensajes tipados en Rust y comando Tauri `dispatch`) · **Fecha**: 2026-11-29
 
 ## Decisión
 - `CommandBus` y `QueryBus` en memoria dentro del proceso main.

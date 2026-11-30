@@ -40,9 +40,9 @@ Descarga el instalador para tu sistema desde **[Releases](https://github.com/jos
 
 | Sistema | Archivo |
 |---|---|
-| **Windows** 10/11 (x64, ARM64) | `Arka-Git-x.y.z-win-setup.exe` (instalador) o `…-win-portable-x64.exe` (portable) |
-| **macOS** 12+ (Apple Silicon e Intel) | `Arka-Git-x.y.z-mac-arm64.dmg` / `…-mac-x64.dmg` |
-| **Linux** | `.AppImage`, `.deb`, `.rpm` o `.tar.gz` |
+| **Windows** 10/11 | `Arka-Git-x.y.z-win-setup-x64.exe` (o `…-arm64.exe`) |
+| **macOS** 11+ (Apple Silicon e Intel) | `Arka-Git-x.y.z-mac-arm64.dmg` / `…-mac-x64.dmg` |
+| **Linux** (x86_64, arm64) | `.AppImage`, `.deb` o `.rpm` |
 
 **Requisito:** tener [git](https://git-scm.com/downloads) 2.30 o superior. [GitHub CLI](https://cli.github.com/) (`gh`) es opcional y se usará para PRs e issues.
 
@@ -100,15 +100,15 @@ Arka solo envía datos al proveedor cuando tú lo pides. Los archivos sensibles 
 
 ## 🏛 Arquitectura
 
-Arka se desarrolla con **Spec-Driven Development**: la especificación en [`docs/sdd`](docs/sdd/README.md) manda.
+Arka está escrito **íntegramente en Rust** — [Tauri 2](https://tauri.app) + [Leptos](https://leptos.dev) (WebAssembly) — y se desarrolla con **Spec-Driven Development**: la especificación en [`docs/sdd`](docs/sdd/README.md) manda.
 
 - **DDD** — contextos delimitados: `workspace`, `version-control`, `insights`, `identity`, `assistant`, `settings` (y `forge`, `terminal` en camino).
-- **CQRS** — la interfaz solo envía *commands* y *queries* tipados por IPC; un handler por caso de uso.
-- **Hexagonal / SOLID** — el dominio es TypeScript puro; git, `gh`, la IA y el disco son adaptadores detrás de puertos.
+- **CQRS** — la interfaz solo envía mensajes tipados (`arka-contract`) por IPC; un handler por caso de uso.
+- **Hexagonal / SOLID** — cada capa es un crate: el dominio (`arka-core`) no hace E/S; git, `gh`, la IA y el disco son adaptadores (`arka-infra`) detrás de traits.
 - **TDD** — dominio y aplicación probados con *fakes*; adaptadores git probados contra repositorios reales; *contract tests* para cada proveedor de IA; tests de arquitectura que impiden romper las capas.
 
 ```
-Renderer (React) ──IPC tipado──▶ Main: CommandBus / QueryBus ──▶ Handlers ──▶ Puertos ──▶ git · gh · OpenRouter/Claude/OpenAI · disco
+UI (Leptos/WASM) ──IPC tipado──▶ Tauri: Bus CQRS ──▶ Handlers ──▶ Puertos ──▶ git · gh · OpenRouter/Claude/OpenAI · disco
 ```
 
 Más en [Arquitectura](docs/sdd/03-arquitectura.md), [Modelo de dominio](docs/sdd/04-modelo-de-dominio.md) y los [ADRs](docs/adr).
@@ -118,15 +118,15 @@ Más en [Arquitectura](docs/sdd/03-arquitectura.md), [Modelo de dominio](docs/sd
 ```bash
 git clone https://github.com/josAlba/Arka-git.git
 cd Arka-git
-npm install
-npm run dev          # app en modo desarrollo
-npm test             # tests unitarios, de integración (git real) y de arquitectura
-npm run test:watch   # modo TDD
-npm run lint && npm run typecheck
-npm run dist         # instalador para tu sistema operativo
+rustup target add wasm32-unknown-unknown
+cargo install --locked trunk tauri-cli@^2
+cargo tauri dev      # app en modo desarrollo
+cargo test           # tests unitarios, de integración (git real) y de arquitectura
+cargo clippy --workspace --all-targets -- -D warnings
+cargo tauri build    # instalador para tu sistema operativo
 ```
 
-Requisitos: Node.js 22+ y git. Las ramas siguen GitFlow ligero: `feature/*` → `develop` → `main` (ambas protegidas).
+Requisitos: Rust estable y git. En Linux, además, las dependencias de WebKitGTK de Tauri (`libwebkit2gtk-4.1-dev`…). Las ramas siguen GitFlow ligero: `feature/*` → `develop` → `main` (ambas protegidas).
 
 ## 🤝 Contribuir
 
@@ -147,5 +147,5 @@ Copyright © 2026 Arka Git contributors
 **Arka Git** is a free, cross-platform desktop git client focused on making every git action **visual and guided**:
 a colourful commit graph that shows what is local vs. pushed, GitHub-style activity heatmaps, step-by-step wizards
 for anything risky, identity profiles per repository, and an AI assistant (**OpenRouter**, Claude or OpenAI) that writes
-your commit title and description. Built with Electron + TypeScript following DDD, CQRS, SOLID and TDD. Licensed under the GNU GPL v3 (or later).
+your commit title and description. Built in Rust (Tauri 2 + Leptos) following DDD, CQRS, SOLID and TDD. Licensed under the GNU GPL v3 (or later).
 Download it from [Releases](https://github.com/josAlba/Arka-git/releases); the UI is currently in Spanish (English is on the roadmap).

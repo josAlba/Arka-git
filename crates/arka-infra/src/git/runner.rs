@@ -1,0 +1,395 @@
+//! `GitRunner`: invoca el binario de git con opciones estables y traduce sus errores a `DomainError`.
+
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+
+use arka_core::shared::{AppResult, Ctx, DomainError, Progress};
+
+use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
+
+/// Construye un `Vec<String>` de argumentos a partir de `&str`/`String`/`&String`.
+#[macro_export]
+macro_rules! git_args {
+    ($($a:expr),* $(,)?) => { ::std::vec::Vec::<::std::string::String>::from([$(::std::string::String::from($a)),*]) };
+}
+
+/// Registro de auditoría de cada comando (F-15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandRecord {
+    pub command: String,
+    pub args: Vec<String>,
+    pub cwd: Option<String>,
+    pub code: i32,
+    pub duration: Duration,
+}
+
+pub type CommandAudit = Arc<dyn Fn(&CommandRecord) + Send + Sync>;
+
+/// Opciones de una invocación concreta de git.
+#[derive(Clone, Default)]
+pub struct GitOptions {
+    pub input: Option<String>,
+    /// Códigos de salida aceptados (por defecto, solo `0`).
+    pub ok_codes: Option<Vec<i32>>,
+    pub progress: Option<Progress>,
+    pub cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    pub timeout: Option<Duration>,
+    pub env: Vec<(String, String)>,
+}
+
+impl GitOptions {
+    pub fn with_progress(progress: Option<Progress>) -> Self {
+        Self {
+            progress,
+            ..Default::default()
+        }
+    }
+    /// Progreso y cancelación tomados del contexto del mensaje.
+    pub fn from_ctx(ctx: &Ctx) -> Self {
+        Self {
+            progress: ctx.sink.clone(),
+            cancel: Some(ctx.cancelled.clone()),
+            ..Default::default()
+        }
+    }
+}
+
+/// Ejecutor de git. Clonable y barato de compartir: la ruta del binario se puede cambiar en caliente (Ajustes).
+#[derive(Clone)]
+pub struct GitRunner {
+    git_path: Arc<RwLock<String>>,
+    env: Vec<(String, String)>,
+    audit: Option<CommandAudit>,
+}
+
+impl Default for GitRunner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GitRunner {
+    /// Usa `git` del `PATH`.
+    pub fn new() -> Self {
+        Self::with_git_path(Arc::new(RwLock::new("git".into())))
+    }
+
+    /// Comparte la ruta del binario con los ajustes (se lee en cada invocación).
+    pub fn with_git_path(git_path: Arc<RwLock<String>>) -> Self {
+        Self {
+            git_path,
+            env: Vec::new(),
+            audit: None,
+        }
+    }
+
+    /// Variables de entorno extra para todas las invocaciones (p. ej. identidad en tests).
+    pub fn with_env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.env.push((key.into(), value.into()));
+        self
+    }
+
+    pub fn with_audit(mut self, audit: CommandAudit) -> Self {
+        self.audit = Some(audit);
+        self
+    }
+
+    pub fn git_path(&self) -> String {
+        self.git_path
+            .read()
+            .map(|p| p.clone())
+            .unwrap_or_else(|e| e.into_inner().clone())
+    }
+
+    pub fn set_git_path(&self, path: impl Into<String>) {
+        let path = path.into();
+        match self.git_path.write() {
+            Ok(mut p) => *p = path,
+            Err(e) => *e.into_inner() = path,
+        }
+    }
+
+    /// Ejecuta git y devuelve la salida cruda (sin interpretar el código de salida).
+    pub async fn run_raw(
+        &self,
+        cwd: Option<&str>,
+        args: &[String],
+        opts: &GitOptions,
+    ) -> ProcessOutput {
+        let started = Instant::now();
+        let mut full = git_args!["-c", "core.quotepath=false", "-c", "color.ui=false"];
+        full.extend(args.iter().cloned());
+        let mut env = git_args_env();
+        env.extend(self.env.iter().cloned());
+        env.extend(opts.env.iter().cloned());
+        let out = process::run(
+            &self.git_path(),
+            &full,
+            RunOptions {
+                cwd: cwd.map(PathBuf::from),
+                input: opts.input.clone(),
+                env,
+                timeout: opts.timeout,
+                on_stderr_line: opts.progress.clone(),
+                cancel: opts.cancel.clone(),
+            },
+        )
+        .await;
+        if let Some(audit) = &self.audit {
+            audit(&CommandRecord {
+                command: "git".into(),
+                args: args.to_vec(),
+                cwd: cwd.map(str::to_string),
+                code: out.code,
+                duration: started.elapsed(),
+            });
+        }
+        out
+    }
+
+    /// Ejecuta git; si el código no está en `ok_codes`, traduce el error.
+    pub async fn exec_with(
+        &self,
+        cwd: Option<&str>,
+        args: &[String],
+        opts: &GitOptions,
+    ) -> AppResult<String> {
+        let out = self.run_raw(cwd, args, opts).await;
+        check(out, opts.ok_codes.as_deref().unwrap_or(&[0]))
+    }
+
+    pub async fn exec(&self, cwd: &str, args: &[String]) -> AppResult<String> {
+        self.exec_with(Some(cwd), args, &GitOptions::default())
+            .await
+    }
+
+    /// Como `exec`, pero `None` si el comando falla (consultas opcionales).
+    pub async fn try_exec(&self, cwd: &str, args: &[String]) -> Option<String> {
+        self.exec(cwd, args).await.ok()
+    }
+}
+
+fn git_args_env() -> Vec<(String, String)> {
+    vec![
+        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+        ("LC_ALL".into(), "C".into()),
+        ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
+    ]
+}
+
+/// Convierte una salida de proceso en resultado según los códigos aceptados.
+pub fn check(out: ProcessOutput, ok_codes: &[i32]) -> AppResult<String> {
+    match out.interrupted {
+        Some(Interrupted::Cancelled) => {
+            return Err(DomainError::new("git.cancelled", "Operación cancelada"));
+        }
+        Some(Interrupted::TimedOut) => {
+            return Err(DomainError::new(
+                "git.timeout",
+                "git ha tardado demasiado y se ha detenido",
+            ));
+        }
+        None => {}
+    }
+    if ok_codes.contains(&out.code) {
+        Ok(out.stdout)
+    } else {
+        let text = if out.stderr.trim().is_empty() {
+            &out.stdout
+        } else {
+            &out.stderr
+        };
+        Err(map_git_error(text, out.code))
+    }
+}
+
+/// Traduce errores de git a códigos de dominio estables.
+pub fn map_git_error(stderr: &str, code: i32) -> DomainError {
+    let s = stderr.trim();
+    let lower = s.to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| lower.contains(n));
+    // Equivalente a /A.*B/ (en la misma línea).
+    let seq = |a: &str, b: &str| {
+        lower
+            .lines()
+            .any(|l| l.find(a).is_some_and(|i| l[i + a.len()..].contains(b)))
+    };
+
+    let rule: Option<(&str, &str)> = if has(&["not a git repository"]) {
+        Some((
+            "git.not-a-repository",
+            "Esta carpeta no es un repositorio git",
+        ))
+    } else if has(&[
+        "authentication failed",
+        "could not read username",
+        "permission denied (publickey)",
+    ]) {
+        Some((
+            "git.auth-failed",
+            "Error de autenticación con el remoto. Revisa tus credenciales o claves SSH.",
+        ))
+    } else if seq("[rejected]", "(fetch first)")
+        || has(&["non-fast-forward", "updates were rejected"])
+    {
+        Some((
+            "git.push-rejected",
+            "El remoto tiene cambios que no tienes. Haz pull antes de subir.",
+        ))
+    } else if has(&[
+        "has no upstream branch",
+        "no upstream configured",
+        "there is no tracking information",
+    ]) {
+        Some((
+            "git.no-upstream",
+            "La rama no tiene rama remota asociada. Súbela con \"Publicar rama\".",
+        ))
+    } else if seq("your local changes ", " would be overwritten") {
+        Some((
+            "git.local-changes",
+            "Tienes cambios locales que se sobrescribirían. Haz commit o stash primero.",
+        ))
+    } else if has(&["conflict", "automatic merge failed", "fix conflicts"]) {
+        Some(("git.conflict", "Hay conflictos que resolver."))
+    } else if has(&["not fully merged"]) {
+        Some((
+            "git.branch-not-merged",
+            "La rama no está mergeada. Usa \"forzar\" si estás seguro.",
+        ))
+    } else if has(&["already exists"]) {
+        Some(("git.already-exists", "Ya existe."))
+    } else if has(&["could not resolve host", "unable to access"]) {
+        Some((
+            "git.network",
+            "No se puede conectar con el remoto. Revisa tu conexión.",
+        ))
+    } else if has(&["enoent", "command not found", "not recognized"]) {
+        Some((
+            "git.not-installed",
+            "No se encuentra git. Instálalo o indica su ruta en Ajustes.",
+        ))
+    } else {
+        None
+    };
+    match rule {
+        Some((c, m)) => DomainError::new(c, m),
+        None => {
+            let last = s.lines().rfind(|l| !l.trim().is_empty());
+            DomainError::new(
+                "git.failed",
+                last.map_or_else(|| format!("git terminó con código {code}"), str::to_string),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn traduce_errores_de_git_a_codigos_estables() {
+        let cases = [
+            (
+                "fatal: not a git repository (or any of the parent directories): .git",
+                "git.not-a-repository",
+            ),
+            (
+                " ! [rejected]        main -> main (fetch first)\nerror: failed to push",
+                "git.push-rejected",
+            ),
+            (
+                "fatal: The current branch x has no upstream branch.",
+                "git.no-upstream",
+            ),
+            (
+                "error: The branch 'x' is not fully merged.",
+                "git.branch-not-merged",
+            ),
+            (
+                "fatal: unable to access 'https://x/': Could not resolve host: x",
+                "git.network",
+            ),
+            (
+                "fatal: Authentication failed for 'https://x/'",
+                "git.auth-failed",
+            ),
+            (
+                "error: Your local changes to the following files would be overwritten by checkout",
+                "git.local-changes",
+            ),
+            (
+                "CONFLICT (content): Merge conflict in a.txt",
+                "git.conflict",
+            ),
+            (
+                "fatal: a branch named 'x' already exists",
+                "git.already-exists",
+            ),
+            ("spawn git ENOENT", "git.not-installed"),
+            ("algo raro", "git.failed"),
+        ];
+        for (stderr, code) in cases {
+            assert_eq!(map_git_error(stderr, 1).code, code, "{stderr}");
+        }
+    }
+
+    #[test]
+    fn el_error_generico_usa_la_ultima_linea_o_el_codigo() {
+        assert_eq!(map_git_error("uno\ndos\n\n", 2).message, "dos");
+        assert_eq!(map_git_error("", 128).message, "git terminó con código 128");
+    }
+
+    #[test]
+    fn el_rechazo_exige_fetch_first_en_la_misma_linea() {
+        assert_ne!(
+            map_git_error("[rejected]\n(fetch first)", 1).code,
+            "git.push-rejected"
+        );
+    }
+
+    #[tokio::test]
+    async fn la_ruta_de_git_se_puede_cambiar_en_caliente() {
+        let path = Arc::new(RwLock::new("arka-git-inexistente".to_string()));
+        let git = GitRunner::with_git_path(path.clone());
+        let e = git.exec(".", &git_args!["--version"]).await.unwrap_err();
+        assert_eq!(e.code, "git.not-installed");
+        git.set_git_path("git");
+        assert!(
+            git.exec(".", &git_args!["--version"])
+                .await
+                .unwrap()
+                .starts_with("git version")
+        );
+        assert_eq!(*path.read().unwrap(), "git");
+    }
+
+    #[tokio::test]
+    async fn acepta_codigos_extra_y_audita() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<CommandRecord>::new()));
+        let s = seen.clone();
+        let git = GitRunner::new().with_audit(Arc::new(move |r| s.lock().unwrap().push(r.clone())));
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_str().unwrap();
+        let e = git
+            .exec(cwd, &git_args!["rev-parse", "--git-dir"])
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, "git.not-a-repository");
+        let opts = GitOptions {
+            ok_codes: Some(vec![128]),
+            ..Default::default()
+        };
+        assert!(
+            git.exec_with(Some(cwd), &git_args!["rev-parse", "--git-dir"], &opts)
+                .await
+                .is_ok()
+        );
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0].args, vec!["rev-parse", "--git-dir"]);
+        assert_eq!(seen[0].code, 128);
+    }
+}

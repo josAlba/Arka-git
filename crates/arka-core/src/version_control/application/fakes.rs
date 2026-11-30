@@ -1,0 +1,223 @@
+//! Dobles de prueba in-memory que implementan los puertos (constitución II).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use arka_contract::{AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto};
+use async_trait::async_trait;
+
+use super::ports::{
+    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway, RepoStatus,
+    WorkingTreeGateway,
+};
+use crate::shared::{AppResult, DomainError, Progress, fail};
+
+#[derive(Default)]
+pub struct FakeHistory {
+    pub entries: Vec<LogEntry>,
+    pub ranges: HashMap<String, Vec<String>>,
+    pub remotes: Vec<String>,
+    pub dates: Vec<CommitDate>,
+    pub log_error: Option<DomainError>,
+    pub last_filter: Mutex<Option<HistoryFilterDto>>,
+    pub last_limit: Mutex<Option<u32>>,
+    pub last_dates_query: Mutex<Option<(Option<String>, String)>>,
+}
+
+impl FakeHistory {
+    pub fn new() -> Self {
+        Self {
+            remotes: vec!["origin".into()],
+            ..Default::default()
+        }
+    }
+}
+
+#[async_trait]
+impl CommitHistoryReader for FakeHistory {
+    async fn log(
+        &self,
+        _repo: &str,
+        filter: &HistoryFilterDto,
+        limit: u32,
+    ) -> AppResult<Vec<LogEntry>> {
+        *self.last_filter.lock().unwrap() = Some(filter.clone());
+        *self.last_limit.lock().unwrap() = Some(limit);
+        if let Some(e) = &self.log_error {
+            return Err(e.clone());
+        }
+        Ok(self.entries.iter().take(limit as usize).cloned().collect())
+    }
+    async fn rev_list(&self, _repo: &str, range: &str) -> AppResult<Vec<String>> {
+        Ok(self.ranges.get(range).cloned().unwrap_or_default())
+    }
+    async fn commit_detail(&self, _repo: &str, _hash: &str) -> AppResult<CommitDetailDto> {
+        fail("not-implemented", "")
+    }
+    async fn commit_file_diff(&self, _repo: &str, _hash: &str, _path: &str) -> AppResult<String> {
+        Ok(String::new())
+    }
+    async fn authors(&self, _repo: &str) -> AppResult<Vec<AuthorDto>> {
+        Ok(vec![])
+    }
+    async fn commit_dates(
+        &self,
+        _repo: &str,
+        author: Option<&str>,
+        since: &str,
+    ) -> AppResult<Vec<CommitDate>> {
+        *self.last_dates_query.lock().unwrap() =
+            Some((author.map(str::to_string), since.to_string()));
+        Ok(self.dates.clone())
+    }
+    async fn remote_names(&self, _repo: &str) -> AppResult<Vec<String>> {
+        Ok(self.remotes.clone())
+    }
+}
+
+pub struct FakeWorkingTree {
+    pub current: Mutex<RepoStatus>,
+    pub staged: String,
+    pub commits: Mutex<Vec<(String, bool)>>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl Default for FakeWorkingTree {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FakeWorkingTree {
+    pub fn new() -> Self {
+        Self {
+            current: Mutex::new(RepoStatus {
+                branch: Some("main".into()),
+                head: Some("abc".into()),
+                upstream: Some("origin/main".into()),
+                ..Default::default()
+            }),
+            staged: String::new(),
+            commits: Mutex::default(),
+            calls: Mutex::default(),
+        }
+    }
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn record(&self, action: &str, paths: &[String]) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("{action}:{}", paths.join(",")));
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl WorkingTreeGateway for FakeWorkingTree {
+    async fn status(&self, _repo: &str) -> AppResult<RepoStatus> {
+        Ok(self.current.lock().unwrap().clone())
+    }
+    async fn diff(&self, _repo: &str, _path: &str, _staged: bool) -> AppResult<String> {
+        Ok(String::new())
+    }
+    async fn staged_diff(&self, _repo: &str) -> AppResult<String> {
+        Ok(self.staged.clone())
+    }
+    async fn unstaged_diff(&self, _repo: &str) -> AppResult<String> {
+        Ok(String::new())
+    }
+    async fn stage(&self, _repo: &str, paths: &[String]) -> AppResult<()> {
+        self.record("stage", paths)
+    }
+    async fn unstage(&self, _repo: &str, paths: &[String]) -> AppResult<()> {
+        self.record("unstage", paths)
+    }
+    async fn discard(&self, _repo: &str, paths: &[String]) -> AppResult<()> {
+        self.record("discard", paths)
+    }
+    async fn commit(&self, _repo: &str, message: &str, amend: bool) -> AppResult<HashDto> {
+        self.commits
+            .lock()
+            .unwrap()
+            .push((message.to_string(), amend));
+        Ok(HashDto {
+            hash: "f".repeat(40),
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct FakeBranches {
+    pub data: BranchesDto,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeBranches {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl BranchGateway for FakeBranches {
+    async fn list(&self, _repo: &str) -> AppResult<BranchesDto> {
+        Ok(self.data.clone())
+    }
+    async fn checkout(&self, _repo: &str, reference: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("checkout:{reference}"));
+        Ok(())
+    }
+    async fn create(&self, _repo: &str, name: &str, from: &str, checkout: bool) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("create:{name}:{from}:{checkout}"));
+        Ok(())
+    }
+    async fn delete(&self, _repo: &str, name: &str, force: bool) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("delete:{name}:{force}"));
+        Ok(())
+    }
+}
+
+/// Registra las llamadas y reenvía una línea de progreso para comprobar el streaming.
+#[derive(Default)]
+pub struct FakeRemotes {
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeRemotes {
+    fn record(&self, call: String, progress: Option<Progress>) -> AppResult<()> {
+        if let Some(p) = progress {
+            p(format!("progreso {call}"));
+        }
+        self.calls.lock().unwrap().push(call);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RemoteGateway for FakeRemotes {
+    async fn fetch(&self, _repo: &str, progress: Option<Progress>) -> AppResult<()> {
+        self.record("fetch".into(), progress)
+    }
+    async fn pull(&self, _repo: &str, rebase: bool, progress: Option<Progress>) -> AppResult<()> {
+        self.record(format!("pull:{rebase}"), progress)
+    }
+    async fn push(
+        &self,
+        _repo: &str,
+        set_upstream: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.record(format!("push:{set_upstream}"), progress)
+    }
+}

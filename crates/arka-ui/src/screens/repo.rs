@@ -1,0 +1,676 @@
+use arka_contract::{
+    BranchDto, BranchesDto, Checkout, CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull,
+    Push, ShowInFolder, StatusDto, ValidateBranchName, VcBranches, VcStatus,
+};
+use leptos::ev;
+use leptos::prelude::*;
+
+use super::activity_view::ActivityView;
+use super::changes_view::ChangesView;
+use super::graph_view::GraphView;
+use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
+use crate::format::basename;
+use crate::ipc::{call, stream};
+use crate::store::{RepoView, Store};
+use crate::util::{spawn, use_async};
+
+#[component]
+fn NewBranchDialog(
+    repo: String,
+    from: String,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_done: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let name = RwSignal::new(String::new());
+    let checkout = RwSignal::new(true);
+    let error = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    Effect::new(move |_| {
+        let n = name.get();
+        if n.is_empty() {
+            error.set(None);
+            return;
+        }
+        spawn(async move {
+            if let Ok(v) = call(ValidateBranchName { name: n }).await {
+                error.try_set(if v.valid { None } else { v.error });
+            }
+        });
+    });
+    let repo = StoredValue::new(repo);
+    let from = StoredValue::new(from);
+    let create = move || {
+        busy.set(true);
+        let n = name.get_untracked();
+        let msg = CreateBranch {
+            repo: repo.get_value(),
+            name: n.clone(),
+            from: from.get_value(),
+            checkout: checkout.get_untracked(),
+        };
+        spawn(async move {
+            match call(msg).await {
+                Ok(()) => {
+                    store.success(format!("Rama {n} creada"), None);
+                    on_done.run(());
+                    on_close.run(());
+                }
+                Err(e) => store.report(&e, "No se pudo crear la rama"),
+            }
+            busy.try_set(false);
+        });
+    };
+    let can_create = move || !name.get().is_empty() && error.get().is_none() && !busy.get();
+    view! {
+        <Dialog
+            title="Nueva rama"
+            on_close=on_close
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" on:click=move |_| on_close.run(())>
+                        "Cancelar"
+                    </button>
+                    <button class="btn primary" disabled=move || !can_create() on:click=move |_| create()>
+                        "Crear rama"
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            <Field label="Nombre" error=error help=|| "Ejemplos: feature/login, fix/123-bug">
+                <input
+                    class=move || if error.get().is_some() { "input invalid" } else { "input" }
+                    prop:value=move || name.get()
+                    on:input=move |e| name.set(event_target_value(&e))
+                    autofocus
+                    on:keydown=move |e| {
+                        if e.key() == "Enter" && can_create() {
+                            create();
+                        }
+                    }
+                />
+            </Field>
+            <div class="muted">"Desde: " <strong class="mono">{from.get_value()}</strong></div>
+            <Toggle checked=checkout on_change=move |v| checkout.set(v) label="Cambiar a la rama nueva" />
+            <CommandPreview>
+                {move || {
+                    let n = name.get();
+                    let n = if n.is_empty() { "<nombre>".to_string() } else { n };
+                    let f = from.get_value();
+                    if checkout.get() { format!("git switch -c {n} {f}") } else { format!("git branch {n} {f}") }
+                }}
+            </CommandPreview>
+        </Dialog>
+    }
+}
+
+#[component]
+fn DeleteBranchWizard(
+    repo: String,
+    branch: BranchDto,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_done: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let step = RwSignal::new(0usize);
+    let force = RwSignal::new(false);
+    let typed = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let short = branch.short_name.clone();
+    let repo = StoredValue::new(repo);
+    let short_sv = StoredValue::new(short.clone());
+    let run = move || {
+        busy.set(true);
+        let name = short_sv.get_value();
+        let msg = DeleteBranch {
+            repo: repo.get_value(),
+            name: name.clone(),
+            force: force.get_untracked(),
+        };
+        spawn(async move {
+            match call(msg).await {
+                Ok(()) => {
+                    store.success(format!("Rama {name} borrada"), None);
+                    on_done.run(());
+                    on_close.run(());
+                }
+                Err(e) => store.report(&e, "No se pudo borrar la rama"),
+            }
+            busy.try_set(false);
+        });
+    };
+    let branch = StoredValue::new(branch);
+    let body = move || {
+        let b = branch.get_value();
+        if step.get() == 0 {
+            view! {
+                <ul class="summary-list">
+                    <li>
+                        "Rama local " <strong>{b.short_name.clone()}</strong> " (commit "
+                        <span class="mono">{b.head.chars().take(7).collect::<String>()}</span> ")"
+                    </li>
+                    <li>
+                        {match &b.upstream {
+                            Some(u) => format!("Sigue a {u} — la rama remota NO se borra"),
+                            None => "No está publicada en ningún remoto".to_string(),
+                        }}
+                    </li>
+                    {(b.ahead > 0)
+                        .then(|| view! { <li style="color: var(--warn)">"Tiene " {b.ahead} " commits sin subir"</li> })}
+                </ul>
+                <Toggle
+                    checked=force
+                    on_change=move |v| force.set(v)
+                    label="Forzar aunque no esté mergeada (se pueden perder commits)"
+                />
+            }
+            .into_any()
+        } else {
+            let name = b.short_name.clone();
+            view! {
+                {move || {
+                    if force.get() {
+                        view! {
+                            <Callout kind="danger">
+                                "El borrado forzado puede hacer que pierdas commits que solo existen en esta rama."
+                            </Callout>
+                            <Field label=format!("Escribe \"{name}\" para confirmar")>
+                                <input
+                                    class="input mono"
+                                    prop:value=move || typed.get()
+                                    on:input=move |e| typed.set(event_target_value(&e))
+                                    autofocus
+                                />
+                            </Field>
+                        }
+                            .into_any()
+                    } else {
+                        view! {
+                            <Callout kind="warn">
+                                "Si la rama no está mergeada, git rechazará el borrado y no se perderá nada."
+                            </Callout>
+                        }
+                            .into_any()
+                    }
+                }}
+                <CommandPreview>
+                    {move || format!("git branch {} {}", if force.get() { "-D" } else { "-d" }, b.short_name)}
+                </CommandPreview>
+            }
+            .into_any()
+        }
+    };
+    view! {
+        <Wizard
+            title=format!("Borrar la rama {short}")
+            steps=vec!["Revisar", "Confirmar"]
+            step=step
+            on_close=on_close
+            on_back=move |()| step.set(0)
+            on_next=move |()| if step.get_untracked() == 0 { step.set(1) } else { run() }
+            next_danger=Signal::derive(move || step.get() == 1)
+            next_label=Signal::derive(move || (step.get() == 1).then(|| "Borrar rama".to_string()))
+            next_disabled=Signal::derive(move || step.get() == 1 && force.get() && typed.get() != short_sv.get_value())
+            busy=busy
+        >
+            {body}
+        </Wizard>
+    }
+}
+
+#[component]
+fn Sidebar(
+    repo: String,
+    #[prop(into)] branches: Signal<Option<BranchesDto>>,
+    #[prop(into)] status: Signal<Option<StatusDto>>,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let new_from = RwSignal::new(None::<String>);
+    let del = RwSignal::new(None::<BranchDto>);
+    let repo = StoredValue::new(repo);
+
+    let checkout = move |reference: String| {
+        spawn(async move {
+            match call(Checkout {
+                repo: repo.get_value(),
+                reference: reference.clone(),
+            })
+            .await
+            {
+                Ok(()) => {
+                    store.success(format!("Ahora estás en {reference}"), None);
+                    on_changed.run(());
+                }
+                Err(e) => store.report(&e, &format!("No se pudo cambiar a {reference}")),
+            }
+        });
+    };
+    let show_only = move |name: String| {
+        let path = repo.get_value();
+        store.set_filter(
+            &path,
+            HistoryFilterDto {
+                branches: vec![name],
+                ..Default::default()
+            },
+        );
+        store.set_view(&path, RepoView::Graph);
+    };
+
+    let local = move || {
+        branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
+            let short = b.short_name.clone();
+            let current = b.is_current;
+            let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
+            let bd = b.clone();
+            view! {
+                <div
+                    class=if current { "side-item current" } else { "side-item " }
+                    on:dblclick=move |_| {
+                        if !current {
+                            checkout(s1.clone());
+                        }
+                    }
+                    title="Doble clic para cambiar a esta rama"
+                >
+                    <span>{if current { "●" } else { "⎇" }}</span>
+                    <span class="grow ellipsis">{short.clone()}</span>
+                    <span title=if b.counterpart { "También en el remoto" } else { "Solo local" }>
+                        {if b.counterpart { "☁️" } else { "" }}
+                    </span>
+                    {(b.ahead > 0).then(|| view! { <span class="badge up">"↑" {b.ahead}</span> })}
+                    {(b.behind > 0).then(|| view! { <span class="badge down">"↓" {b.behind}</span> })}
+                    <span class="actions">
+                        <button class="btn ghost sm" title="Ver solo esta rama" on:click=move |_| show_only(s2.clone())>
+                            "👁"
+                        </button>
+                        <button class="btn ghost sm" title="Nueva rama desde aquí" on:click=move |_| new_from.set(Some(s3.clone()))>
+                            "+"
+                        </button>
+                        {(!current)
+                            .then(|| {
+                                view! {
+                                    <button class="btn ghost sm" title="Borrar rama" on:click=move |_| del.set(Some(bd.clone()))>
+                                        "🗑"
+                                    </button>
+                                }
+                            })}
+                    </span>
+                </div>
+            }
+        }).collect_view()
+    };
+
+    let remotes = move || {
+        let list = branches.get().map(|b| b.remote).unwrap_or_default();
+        let mut groups: Vec<(String, Vec<BranchDto>)> = Vec::new();
+        for b in list {
+            let name = b.remote.clone().unwrap_or_else(|| "?".into());
+            match groups.iter_mut().find(|(n, _)| *n == name) {
+                Some((_, v)) => v.push(b),
+                None => groups.push((name, vec![b])),
+            }
+        }
+        groups
+            .into_iter()
+            .map(|(remote, list)| {
+                let items = list
+                    .into_iter()
+                    .map(|b| {
+                        let short = b.short_name.clone();
+                        let label = short.get(remote.len() + 1..).unwrap_or(&short).to_string();
+                        let (s1, s2) = (short.clone(), short.clone());
+                        view! {
+                            <div
+                                class="side-item"
+                                on:dblclick=move |_| checkout(s1.clone())
+                                title="Doble clic para crear una rama local que la siga"
+                            >
+                                <span>"⎇"</span>
+                                <span class="grow ellipsis">{label}</span>
+                                {b.counterpart.then(|| view! { <span title="Tienes una rama local que la sigue">"💻"</span> })}
+                                <span class="actions">
+                                    <button class="btn ghost sm" title="Ver solo esta rama" on:click=move |_| show_only(s2.clone())>
+                                        "👁"
+                                    </button>
+                                </span>
+                            </div>
+                        }
+                    })
+                    .collect_view();
+                view! {
+                    <div>
+                        <h4>"☁️ " {remote.clone()}</h4>
+                        {items}
+                    </div>
+                }
+            })
+            .collect_view()
+    };
+
+    let tags = move || {
+        let tags = branches.get().map(|b| b.tags).unwrap_or_default();
+        let header = (!tags.is_empty()).then(|| view! { <h4>"🏷 Tags"</h4> });
+        let items = tags
+            .into_iter()
+            .map(|t| {
+                let n = t.name.clone();
+                view! {
+                    <div class="side-item" on:click=move |_| show_only(n.clone())>
+                        <span class="grow ellipsis">{t.name.clone()}</span>
+                    </div>
+                }
+            })
+            .collect_view();
+        view! {
+            {header}
+            {items}
+        }
+    };
+
+    view! {
+        <aside class="sidebar" aria-label="Ramas">
+            <h4>
+                "💻 Local"
+                <button
+                    class="btn ghost sm"
+                    title="Nueva rama"
+                    on:click=move |_| {
+                        new_from.set(Some(status.with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone())).unwrap_or_else(|| "HEAD".into())))
+                    }
+                >
+                    "+"
+                </button>
+            </h4>
+            {local}
+            {remotes}
+            {tags}
+            {move || {
+                new_from
+                    .get()
+                    .map(|from| {
+                        view! {
+                            <NewBranchDialog
+                                repo=repo.get_value()
+                                from=from
+                                on_close=move |()| new_from.set(None)
+                                on_done=on_changed
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                del.get()
+                    .map(|b| {
+                        view! {
+                            <DeleteBranchWizard repo=repo.get_value() branch=b on_close=move |()| del.set(None) on_done=on_changed />
+                        }
+                    })
+            }}
+        </aside>
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RemoteOp {
+    Fetch,
+    Pull,
+    Push,
+    Publish,
+}
+
+impl RemoteOp {
+    fn label(self) -> &'static str {
+        match self {
+            RemoteOp::Fetch => "Fetch",
+            RemoteOp::Pull => "Pull",
+            RemoteOp::Push => "Push",
+            RemoteOp::Publish => "Publicar",
+        }
+    }
+}
+
+#[component]
+pub fn RepoScreen(repo: String) -> impl IntoView {
+    let store = Store::get();
+    let state = store.repo(&repo);
+    let busy = RwSignal::new(None::<RemoteOp>);
+    let path = StoredValue::new(repo.clone());
+    let reload = Callback::new(move |()| store.refresh(&path.get_value()));
+    let status = use_async(move || {
+        state.tick.track();
+        call(VcStatus {
+            repo: path.get_value(),
+        })
+    });
+    let branches = use_async(move || {
+        state.tick.track();
+        call(VcBranches {
+            repo: path.get_value(),
+        })
+    });
+
+    let handle = window_event_listener(ev::focus, move |_| reload.run(()));
+    on_cleanup(move || handle.remove());
+
+    let remote_op = move |op: RemoteOp| {
+        busy.set(Some(op));
+        let repo = path.get_value();
+        let fut: std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<(), arka_contract::ErrorDto>>>,
+        > = match op {
+            RemoteOp::Fetch => Box::pin(stream(Fetch { repo }, |_| {}).0),
+            RemoteOp::Pull => Box::pin(
+                stream(
+                    Pull {
+                        repo,
+                        rebase: false,
+                    },
+                    |_| {},
+                )
+                .0,
+            ),
+            RemoteOp::Push => Box::pin(
+                stream(
+                    Push {
+                        repo,
+                        set_upstream: false,
+                    },
+                    |_| {},
+                )
+                .0,
+            ),
+            RemoteOp::Publish => Box::pin(
+                stream(
+                    Push {
+                        repo,
+                        set_upstream: true,
+                    },
+                    |_| {},
+                )
+                .0,
+            ),
+        };
+        spawn(async move {
+            match fut.await {
+                Ok(()) => store.success(format!("{} completado", op.label()), None),
+                Err(e) => store.report(&e, &format!("{} ha fallado", op.label())),
+            }
+            busy.try_set(None);
+            reload.run(());
+        });
+    };
+
+    let has_remote = move || {
+        branches
+            .data
+            .with(|b| b.as_ref().is_some_and(|b| !b.remotes.is_empty()))
+    };
+    let st = move |f: fn(&StatusDto) -> bool| status.data.with(|s| s.as_ref().is_some_and(f));
+    let changes = move || {
+        status.data.with(|s| {
+            s.as_ref().map_or(0, |s| {
+                s.staged.len() + s.unstaged.len() + s.conflicted.len()
+            })
+        })
+    };
+    let spinner_or = move |ops: &'static [RemoteOp], icon: &'static str| {
+        move || {
+            if busy.get().is_some_and(|b| ops.contains(&b)) {
+                view! { <span class="spinner"></span> }.into_any()
+            } else {
+                icon.into_any()
+            }
+        }
+    };
+    let view_tab = move |v: RepoView, label: Signal<String>| {
+        view! {
+            <button
+                role="tab"
+                aria-selected=move || if state.view.get() == v { "true" } else { "false" }
+                class=move || if state.view.get() == v { "viewtab active" } else { "viewtab " }
+                on:click=move |_| state.view.set(v)
+            >
+                {move || label.get()}
+            </button>
+        }
+    };
+    let status_signal = Signal::derive(move || status.data.get());
+    let branches_signal = Signal::derive(move || branches.data.get());
+
+    view! {
+        <div class="repo">
+            <div class="toolbar">
+                <strong style="margin-right: 8px">{basename(&repo).to_string()}</strong>
+                <span class="badge" title="Rama actual">
+                    "⎇ "
+                    {move || {
+                        status
+                            .data
+                            .with(|s| match s {
+                                Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { "HEAD desacoplado".into() } else { "…".into() }),
+                                None => "…".into(),
+                            })
+                    }}
+                </span>
+                {move || {
+                    status
+                        .data
+                        .with(|s| {
+                            let s = s.as_ref()?;
+                            Some(match &s.upstream {
+                                Some(u) => view! { <span class="muted" style="font-size: 12px">"⇄ " {u.clone()}</span> }.into_any(),
+                                None if s.branch.is_some() => {
+                                    view! { <span class="badge" title="La rama no está publicada">"💻 solo local"</span> }.into_any()
+                                }
+                                None => ().into_any(),
+                            })
+                        })
+                }}
+                <div class="grow"></div>
+                <button
+                    class="tool"
+                    disabled=move || busy.get().is_some() || !has_remote()
+                    on:click=move |_| remote_op(RemoteOp::Fetch)
+                    title="Descargar novedades del remoto sin tocar tus ramas"
+                >
+                    <span class="ico">{spinner_or(&[RemoteOp::Fetch], "⟳")}</span>
+                    "Fetch"
+                </button>
+                <button
+                    class="tool"
+                    disabled=move || busy.get().is_some() || !st(|s| s.upstream.is_some())
+                    on:click=move |_| remote_op(RemoteOp::Pull)
+                    title="Traer e integrar los cambios del remoto"
+                >
+                    <span class="ico">{spinner_or(&[RemoteOp::Pull], "↓")}</span>
+                    "Pull"
+                    {move || {
+                        let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.behind));
+                        (n > 0).then(|| view! { <span class="badge down">{n}</span> })
+                    }}
+                </button>
+                <button
+                    class="tool"
+                    disabled=move || busy.get().is_some() || !has_remote() || !st(|s| s.branch.is_some())
+                    on:click=move |_| remote_op(if st(|s| s.upstream.is_some()) { RemoteOp::Push } else { RemoteOp::Publish })
+                    title=move || if st(|s| s.upstream.is_some()) { "Subir tus commits" } else { "Publicar la rama en el remoto" }
+                >
+                    <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "↑")}</span>
+                    {move || if st(|s| s.upstream.is_some()) { "Push" } else { "Publicar" }}
+                    {move || {
+                        let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.ahead));
+                        (n > 0).then(|| view! { <span class="badge up">{n}</span> })
+                    }}
+                </button>
+                <span class="sep"></span>
+                <button
+                    class="tool"
+                    on:click=move |_| {
+                        let p = path.get_value();
+                        spawn(async move {
+                            let _ = call(ShowInFolder { path: p }).await;
+                        });
+                    }
+                    title="Abrir en el explorador de archivos"
+                >
+                    <span class="ico">"📁"</span>
+                    "Carpeta"
+                </button>
+            </div>
+            <Sidebar repo=repo.clone() branches=branches_signal status=status_signal on_changed=reload />
+            <div class="main">
+                {move || {
+                    status
+                        .data
+                        .with(|s| {
+                            let s = s.as_ref()?;
+                            let op = s.operation?;
+                            let name = serde_json_name(op);
+                            let conflicts = s.conflicted.len();
+                            Some(view! {
+                                <div style="padding: 8px">
+                                    <Callout kind="warn">
+                                        "Hay un " <strong>{name}</strong> " en curso"
+                                        {(conflicts > 0).then(|| format!(" con {conflicts} archivos en conflicto"))}
+                                        ". La resolución visual de conflictos llega en la oleada 3."
+                                    </Callout>
+                                </div>
+                            })
+                        })
+                }}
+                <div class="viewtabs" role="tablist">
+                    {view_tab(RepoView::Graph, Signal::derive(|| "🕸 Historial".to_string()))}
+                    {view_tab(
+                        RepoView::Changes,
+                        Signal::derive(move || {
+                            let n = changes();
+                            if n > 0 { format!("✏️ Cambios ({n})") } else { "✏️ Cambios".to_string() }
+                        }),
+                    )}
+                    {view_tab(RepoView::Activity, Signal::derive(|| "🟩 Actividad".to_string()))}
+                </div>
+                <div class="content">
+                    {move || match state.view.get() {
+                        RepoView::Graph => view! { <GraphView repo=path.get_value() /> }.into_any(),
+                        RepoView::Changes => {
+                            view! { <ChangesView repo=path.get_value() status=status_signal on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Activity => view! { <ActivityView repo=path.get_value() /> }.into_any(),
+                    }}
+                </div>
+            </div>
+        </div>
+    }
+}
+
+fn serde_json_name(op: arka_contract::RepoOperation) -> &'static str {
+    match op {
+        arka_contract::RepoOperation::Merge => "merge",
+        arka_contract::RepoOperation::Rebase => "rebase",
+        arka_contract::RepoOperation::CherryPick => "cherry-pick",
+        arka_contract::RepoOperation::Revert => "revert",
+    }
+}
