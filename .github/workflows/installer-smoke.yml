@@ -65,15 +65,33 @@ jobs:
           $installer = Get-ChildItem "$env:W/dl/*-win-x64.exe" | Select-Object -First 1
           # Sin -Wait: Start-Process -Wait espera también a la app que el instalador abre al terminar.
           $proc = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru
-          $exe = $null
-          for ($i = 0; $i -lt 90 -and -not $exe; $i++) {
-            Start-Sleep -Seconds 2
-            $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Arka Git.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          function Find-Arka {
+            # 1) Ruta que registra el desinstalador NSIS (HKCU o HKLM)
+            $keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+            foreach ($k in Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Arka Git*' }) {
+              $loc = $k.InstallLocation
+              if ($loc -and (Test-Path (Join-Path $loc 'Arka Git.exe'))) { return Get-Item (Join-Path $loc 'Arka Git.exe') }
+            }
+            # 2) Carpetas de programas habituales
+            foreach ($root in "$env:LOCALAPPDATA\Programs", $env:ProgramFiles, ${env:ProgramFiles(x86)}) {
+              if ($root -and (Test-Path $root)) {
+                $f = Get-ChildItem $root -Recurse -Filter 'Arka Git.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($f) { return $f }
+              }
+            }
+            return $null
           }
+          $exe = $null
+          for ($i = 0; $i -lt 90 -and -not $exe; $i++) { Start-Sleep -Seconds 2; $exe = Find-Arka }
           $null = $proc.WaitForExit(60000)
           Start-Sleep -Seconds 5
           Get-Process -Name 'Arka Git', $installer.BaseName -ErrorAction SilentlyContinue | Stop-Process -Force
-          if (-not $exe) { throw 'No se encontró Arka Git.exe tras instalar' }
+          if (-not $exe) {
+            Write-Host 'Diagnóstico: entradas de desinstalación y ejecutables candidatos'
+            Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Arka*' } | Format-List DisplayName, InstallLocation, UninstallString
+            Get-ChildItem "$env:LOCALAPPDATA\Programs", $env:ProgramFiles -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*arka*' } | Format-List FullName
+            throw 'No se encontró Arka Git.exe tras instalar'
+          }
           Write-Host "Instalado en: $($exe.FullName)"
           "APP=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
