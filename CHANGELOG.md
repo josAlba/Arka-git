@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.2.1] - 2026-11-30
+### Corregido
+- Linux sin llavero del sistema (Secret Service): la pantalla de ajustes de IA aparecía vacía. Ahora muestra los
+  proveedores como «sin configurar» y, al guardar una clave, explica que hace falta GNOME Keyring o KWallet.
+
 ## [0.2.0] - 2026-11-30
 ### Cambiado
 - **Arka Git está escrito íntegramente en Rust** ([ADR-0008](docs/adr/0008-migracion-a-rust-tauri-leptos.md)): Tauri 2 en
