@@ -1,6 +1,6 @@
-# ADR-0007 · Terminal integrada con xterm.js + node-pty
+# ADR-0007 · Terminal integrada (xterm.js + PTY)
 
-- **Estado**: Aceptado (se implementa en la oleada 2; la dependencia se añade entonces) · **Fecha**: 2026-11-29
+- **Estado**: Aceptado, revisado por [ADR-0008](0008-migracion-a-rust-tauri-leptos.md): el PTY se implementa con `portable-pty` en Rust (oleada 2) · **Fecha**: 2026-11-29
 
 ## Contexto
 F-18 exige terminales por worktree dentro de la app.

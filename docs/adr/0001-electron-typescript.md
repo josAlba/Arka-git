@@ -1,6 +1,6 @@
 # ADR-0001 · Electron + TypeScript + React
 
-- **Estado**: Aceptado · **Fecha**: 2026-11-29
+- **Estado**: Sustituido por [ADR-0008](0008-migracion-a-rust-tauri-leptos.md) · **Fecha**: 2026-11-29
 
 ## Contexto
 Necesitamos una app de escritorio para Windows, macOS y Linux, muy visual (grafo, heatmap, wizards), con un núcleo
