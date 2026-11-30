@@ -40,7 +40,7 @@ Descarga el instalador para tu sistema desde **[Releases](https://github.com/jos
 
 | Sistema | Archivo |
 |---|---|
-| **Windows** 10/11 (x64, ARM64) | `Arka-Git-x.y.z-win-x64.exe` (instalador) o versión *portable* |
+| **Windows** 10/11 (x64, ARM64) | `Arka-Git-x.y.z-win-setup.exe` (instalador) o `…-win-portable-x64.exe` (portable) |
 | **macOS** 12+ (Apple Silicon e Intel) | `Arka-Git-x.y.z-mac-arm64.dmg` / `…-mac-x64.dmg` |
 | **Linux** | `.AppImage`, `.deb`, `.rpm` o `.tar.gz` |
 

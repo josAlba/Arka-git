@@ -55,14 +55,17 @@ jobs:
       - name: Descargar (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 5
-        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-win-x64.exe' --dir "$W/dl"
+        run: |
+          # Desde v0.1.1 el instalador x64 es *-win-setup-x64.exe; en v0.1.0 es el combinado *-win.exe
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-win-setup-x64.exe' --dir "$W/dl" \
+            || gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-win.exe' --dir "$W/dl"
 
       - name: Instalar en silencio (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 10
         shell: pwsh
         run: |
-          $installer = Get-ChildItem "$env:W/dl/*-win-x64.exe" | Select-Object -First 1
+          $installer = Get-ChildItem "$env:W/dl/*.exe" | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP 'ArkaGitInstall'
           # /D= fija la carpeta de instalación (debe ser el último argumento y sin comillas).
           # Sin -Wait: Start-Process -Wait espera también a la app que el instalador abre al terminar.
