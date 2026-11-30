@@ -1,0 +1,26 @@
+[package]
+name = "arka-infra"
+description = "Adaptadores de Arka Git: git/gh CLI, IA por HTTP, almacenamiento JSON y llavero del sistema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+arka-contract.workspace = true
+arka-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+uuid.workspace = true
+keyring = { workspace = true, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

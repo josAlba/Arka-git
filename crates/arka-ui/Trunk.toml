@@ -1,0 +1,8 @@
+[build]
+target = "index.html"
+dist = "dist"
+# Rutas relativas para servir desde el protocolo de Tauri.
+public_url = "./"
+
+[serve]
+port = 1420

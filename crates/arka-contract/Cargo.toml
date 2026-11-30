@@ -1,0 +1,15 @@
+[package]
+name = "arka-contract"
+description = "Contrato IPC tipado de Arka Git (mensajes CQRS y DTOs compartidos por UI y backend)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

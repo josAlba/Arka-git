@@ -9,10 +9,10 @@ Principios **no negociables**. Un PR que viole alguno se rechaza aunque funcione
 ## II. TDD estricto (Red → Green → Refactor)
 - No hay código de producción sin un test que haya fallado antes.
 - El dominio y la capa de aplicación tienen **≥ 90 %** de cobertura de líneas; el total del proyecto **≥ 80 %**.
-- Los tests del dominio no tocan disco, red, Electron ni `git`.
+- Los tests del dominio no tocan disco, red, Tauri ni `git`.
 
 ## III. Domain-Driven Design
-- El dominio es TypeScript puro: sin dependencias de frameworks, ni de Node, ni de Electron.
+- El dominio es Rust puro (crate `arka-core`): sin E/S (`std::fs`, `std::process`, `std::net`), sin runtimes asíncronos, sin Tauri ni crates de infraestructura. El grafo de crates del workspace lo impone.
 - Lenguaje ubicuo definido en [04](04-modelo-de-dominio.md); los nombres del código coinciden con él.
 - Bounded contexts aislados: un contexto solo habla con otro mediante su capa de aplicación o eventos.
 - Invariantes protegidas en agregados y value objects (constructores privados + factorías que devuelven `Result`).
@@ -23,11 +23,11 @@ Principios **no negociables**. Un PR que viole alguno se rechaza aunque funcione
 - Un handler por mensaje. Los buses son la única puerta de entrada desde la UI (vía IPC).
 
 ## V. SOLID
-- **S**: un handler = un caso de uso. Los componentes React no contienen lógica de negocio.
+- **S**: un handler = un caso de uso. Los componentes de la UI (Leptos) no contienen lógica de negocio.
 - **O**: nuevos proveedores de IA o forges se añaden con nuevos adaptadores, sin modificar los existentes.
 - **L**: todo adaptador cumple el contrato de su puerto; se verifica con *contract tests* compartidos.
 - **I**: puertos pequeños y específicos (`CommitHistoryReader` ≠ `BranchWriter`).
-- **D**: la aplicación depende de puertos (interfaces); la infraestructura los implementa; el *composition root* (`src/main/container.ts`) los conecta.
+- **D**: la aplicación depende de puertos (traits); la infraestructura (`arka-infra`) los implementa; el *composition root* (`src-tauri/src/container.rs`) los conecta.
 
 ## VI. Visual, guiado y seguro
 - Toda acción git es accesible desde la UI sin terminal.
@@ -36,9 +36,9 @@ Principios **no negociables**. Un PR que viole alguno se rechaza aunque funcione
 - Nada se ejecuta en un repositorio sin que el usuario vea antes qué va a pasar.
 
 ## VII. Seguridad
-- Comandos externos con `execFile` y argumentos en array — **nunca** `shell: true` ni interpolación de strings.
-- Claves de API cifradas con `safeStorage` de Electron; nunca en texto plano, logs ni renderer.
-- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` en el renderer. API expuesta mínima y tipada.
+- Comandos externos con `tokio::process::Command` y argumentos en array — **nunca** a través de un shell ni interpolando strings.
+- Claves de API en el llavero del sistema (crate `keyring`); nunca en texto plano, logs ni en la UI.
+- Tauri con CSP estricta y *capabilities* mínimas; la UI solo invoca `dispatch`/`dispatch_stream` con mensajes del contrato tipado.
 - Lo que la IA genera es una **sugerencia**; el usuario la revisa antes de aplicarla.
 
 ## VIII. Calidad continua

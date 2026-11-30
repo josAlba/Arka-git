@@ -1,0 +1,132 @@
+//! Dobles in-memory de los puertos de `assistant`.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use arka_contract::{AiModelDto, AiProviderKind};
+use async_trait::async_trait;
+
+use super::ports::{AiCompletionPort, CompletionRequest, RepoTextSource, SecretStore};
+use crate::shared::{AppResult, Ctx};
+
+#[derive(Default)]
+pub struct MemorySecrets {
+    pub data: Mutex<HashMap<String, String>>,
+}
+
+impl MemorySecrets {
+    pub fn value(&self, key: &str) -> Option<String> {
+        self.data.lock().unwrap().get(key).cloned()
+    }
+}
+
+#[async_trait]
+impl SecretStore for MemorySecrets {
+    async fn get(&self, key: &str) -> AppResult<Option<String>> {
+        Ok(self.value(key))
+    }
+    async fn set(&self, key: &str, value: &str) -> AppResult<()> {
+        self.data.lock().unwrap().insert(key.into(), value.into());
+        Ok(())
+    }
+    async fn delete(&self, key: &str) -> AppResult<()> {
+        self.data.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+/// Proveedor falso: emite la respuesta palabra a palabra y registra las peticiones.
+pub struct FakeAi {
+    pub kind: AiProviderKind,
+    pub reply: AppResult<String>,
+    pub models: Vec<AiModelDto>,
+    pub requests: Mutex<Vec<(CompletionRequest, String)>>,
+}
+
+impl FakeAi {
+    pub fn new(reply: AppResult<String>) -> Self {
+        Self {
+            kind: AiProviderKind::Openrouter,
+            reply,
+            models: vec![AiModelDto {
+                id: "m1".into(),
+                name: "Modelo 1".into(),
+                context_length: None,
+            }],
+            requests: Mutex::default(),
+        }
+    }
+    pub fn requests(&self) -> Vec<(CompletionRequest, String)> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Default for FakeAi {
+    fn default() -> Self {
+        Self::new(Ok("feat(ui): añade botón\n\n- Detalle".into()))
+    }
+}
+
+#[async_trait]
+impl AiCompletionPort for FakeAi {
+    fn kind(&self) -> AiProviderKind {
+        self.kind
+    }
+    async fn complete(
+        &self,
+        req: CompletionRequest,
+        api_key: &str,
+        ctx: &Ctx,
+    ) -> AppResult<String> {
+        self.requests
+            .lock()
+            .unwrap()
+            .push((req, api_key.to_string()));
+        if let Ok(text) = &self.reply {
+            for part in text.split(' ') {
+                ctx.emit(format!("{part} "));
+            }
+        }
+        self.reply.clone()
+    }
+    async fn list_models(&self, _api_key: &str) -> AppResult<Vec<AiModelDto>> {
+        Ok(self.models.clone())
+    }
+}
+
+pub struct FakeSource {
+    pub staged: String,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl Default for FakeSource {
+    fn default() -> Self {
+        Self {
+            staged: "diff --git a/a.ts b/a.ts\n+x".into(),
+            calls: Mutex::default(),
+        }
+    }
+}
+
+impl FakeSource {
+    fn record(&self, call: String, out: &str) -> AppResult<String> {
+        self.calls.lock().unwrap().push(call);
+        Ok(out.to_string())
+    }
+}
+
+#[async_trait]
+impl RepoTextSource for FakeSource {
+    async fn staged_diff(&self, repo: &str) -> AppResult<String> {
+        self.record(format!("staged:{repo}"), &self.staged)
+    }
+    async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
+        self.record(format!("unstaged:{repo}"), "diff --git a/b.ts b/b.ts\n+y")
+    }
+    async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
+        self.record(format!("commit:{repo}:{hash}"), "patch")
+    }
+    async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
+        self.record(format!("file:{repo}:{path}"), "contenido")
+    }
+}

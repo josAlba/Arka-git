@@ -1,0 +1,931 @@
+//! Integración con git real en carpetas temporales (port de `tests/integration/git-adapters.test.ts`).
+//!
+//! Cada test usa su propio directorio, una configuración global vacía (no depende de la máquina ni del CI)
+//! y la identidad por variables de entorno o `git config` local.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use arka_contract::{
+    FileChangeDto, FileState, HistoryFilterDto, IdentityProfileDto, LicenseKind, RepoOperation,
+};
+use arka_core::assistant::application::ports::RepoTextSource;
+use arka_core::identity::application::ports::{GitIdentity, IdentityConfigGateway};
+use arka_core::shared::Ctx;
+use arka_core::version_control::application::ports::{
+    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway,
+};
+use arka_core::workspace::application::ports::{
+    CloneRequest, InitRequest, RepositoryFactory, RepositoryInspector,
+};
+use arka_infra::git_args;
+use arka_infra::{
+    GitBranches, GitHistoryReader, GitIdentityConfig, GitRemotes, GitRepoTextSource,
+    GitRepositoryFactory, GitRepositoryInspector, GitRunner, GitWorkingTree,
+};
+use tempfile::TempDir;
+
+/// Ruta canónica en el formato que devuelve git (sin el prefijo `\\?\` de Windows).
+fn canonical(p: &Path) -> PathBuf {
+    let c = std::fs::canonicalize(p).expect("canonicalize");
+    let s = c.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => c,
+    }
+}
+
+struct Sandbox {
+    _tmp: TempDir,
+    dir: PathBuf,
+    git: GitRunner,
+}
+
+impl Sandbox {
+    fn new() -> Self {
+        let tmp = tempfile::Builder::new()
+            .prefix("arka-it-")
+            .tempdir()
+            .expect("tempdir");
+        let dir = canonical(tmp.path());
+        let global = dir.join(".gitconfig-global");
+        std::fs::write(&global, "").expect("global config");
+        let git = GitRunner::new()
+            .with_env("GIT_CONFIG_GLOBAL", global.to_string_lossy())
+            .with_env("GIT_CONFIG_NOSYSTEM", "1")
+            .with_env("GIT_AUTHOR_NAME", "Test")
+            .with_env("GIT_AUTHOR_EMAIL", "t@x.com")
+            .with_env("GIT_COMMITTER_NAME", "Test")
+            .with_env("GIT_COMMITTER_EMAIL", "t@x.com");
+        let dir_path = dir.join("w");
+        std::fs::create_dir(&dir_path).expect("workdir");
+        Self {
+            _tmp: tmp,
+            dir: dir_path,
+            git,
+        }
+    }
+
+    fn root(&self) -> &str {
+        self.dir.to_str().expect("utf8")
+    }
+
+    fn path(&self, child: &str) -> String {
+        self.dir.join(child).to_string_lossy().into_owned()
+    }
+
+    async fn sh(&self, cwd: &str, args: &[&str]) -> String {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        match self.git.exec(cwd, &args).await {
+            Ok(out) => out,
+            Err(e) => panic!("git {}: {e}", args.join(" ")),
+        }
+    }
+
+    /// `git init -b main` con identidad local (en CI puede no haber identidad global).
+    async fn init(&self, cwd: &str) {
+        self.sh(cwd, &["init", "-q", "-b", "main"]).await;
+        self.sh(cwd, &["config", "user.name", "Test"]).await;
+        self.sh(cwd, &["config", "user.email", "t@x.com"]).await;
+    }
+
+    async fn commit_file(&self, cwd: &str, file: &str, content: &str, message: &str) {
+        write(cwd, file, content);
+        self.sh(cwd, &["add", "--", file]).await;
+        self.sh(cwd, &["commit", "-q", "-m", message]).await;
+    }
+}
+
+fn write(dir: &str, file: &str, content: &str) {
+    std::fs::write(Path::new(dir).join(file), content).expect("write");
+}
+
+fn change(path: &str, index: FileState, worktree: FileState) -> FileChangeDto {
+    FileChangeDto {
+        path: path.into(),
+        original_path: None,
+        index,
+        worktree,
+    }
+}
+
+fn summaries(log: &[arka_core::version_control::application::ports::LogEntry]) -> Vec<&str> {
+    log.iter().map(|e| e.summary.as_str()).collect()
+}
+
+#[tokio::test]
+async fn init_con_readme_gitignore_y_licencia_crea_commit_inicial() {
+    let sb = Sandbox::new();
+    let path = sb.path("nuevo");
+    let factory = GitRepositoryFactory::new(sb.git.clone());
+    factory
+        .init(InitRequest {
+            path: path.clone(),
+            name: "nuevo".into(),
+            initial_branch: "main".into(),
+            gitignore_template: Some("Node".into()),
+            license: Some(LicenseKind::Mit),
+            with_readme: true,
+            author_name: Some("Test".into()),
+        })
+        .await
+        .expect("init");
+    let log = GitHistoryReader::new(sb.git.clone())
+        .log(&path, &HistoryFilterDto::default(), 10)
+        .await
+        .expect("log");
+    assert_eq!(summaries(&log), vec!["chore: initial commit"]);
+    assert_eq!(
+        std::fs::read_to_string(Path::new(&path).join("README.md")).unwrap(),
+        "# nuevo\n"
+    );
+    assert!(
+        std::fs::read_to_string(Path::new(&path).join(".gitignore"))
+            .unwrap()
+            .contains("node_modules/")
+    );
+    assert!(
+        std::fs::read_to_string(Path::new(&path).join("LICENSE"))
+            .unwrap()
+            .contains("Test")
+    );
+
+    let inspect = GitRepositoryInspector::new(sb.git.clone())
+        .inspect(&path)
+        .await
+        .expect("inspect");
+    assert!(inspect.is_repository);
+    assert_eq!(inspect.root.as_deref(), Some(path.as_str()));
+
+    let no_repo = GitRepositoryInspector::new(sb.git.clone())
+        .inspect(&sb.path("no-existe"))
+        .await
+        .unwrap();
+    assert!(!no_repo.is_repository);
+    assert!(factory.path_exists(&path).await);
+    assert!(!factory.path_exists(&sb.path("no-existe")).await);
+}
+
+#[tokio::test]
+async fn init_sin_archivos_no_crea_commit_y_rechaza_ramas_con_guion() {
+    let sb = Sandbox::new();
+    let factory = GitRepositoryFactory::new(sb.git.clone());
+    let req = InitRequest {
+        path: sb.path("vacio"),
+        name: "vacio".into(),
+        initial_branch: "main".into(),
+        gitignore_template: None,
+        license: None,
+        with_readme: false,
+        author_name: None,
+    };
+    factory.init(req.clone()).await.expect("init");
+    let log = GitHistoryReader::new(sb.git.clone())
+        .log(&req.path, &HistoryFilterDto::default(), 10)
+        .await
+        .unwrap();
+    assert!(log.is_empty());
+    let e = factory
+        .init(InitRequest {
+            initial_branch: "--bare".into(),
+            path: sb.path("otro"),
+            ..req
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "vc.invalid-ref");
+}
+
+#[tokio::test]
+async fn staging_commit_historial_local_vs_remoto_y_ramas() {
+    let sb = Sandbox::new();
+    let remote = sb.path("remote.git");
+    let repo = sb.path("repo");
+    sb.sh(sb.root(), &["init", "-q", "--bare", "-b", "main", &remote])
+        .await;
+    sb.sh(sb.root(), &["clone", "-q", &remote, &repo]).await;
+    sb.sh(&repo, &["config", "user.name", "Test"]).await;
+    sb.sh(&repo, &["config", "user.email", "t@x.com"]).await;
+
+    let wt = GitWorkingTree::new(sb.git.clone());
+    write(&repo, "a b.txt", "hola\n");
+    let st = wt.status(&repo).await.unwrap();
+    assert_eq!(
+        st.files,
+        vec![change(
+            "a b.txt",
+            FileState::Untracked,
+            FileState::Untracked
+        )]
+    );
+
+    wt.stage(&repo, &["a b.txt".into()]).await.unwrap();
+    let c1 = wt
+        .commit(&repo, "feat: primero\n\ncuerpo", false)
+        .await
+        .expect("commit 1");
+    assert_eq!(c1.hash.len(), 40);
+
+    let progress = Arc::new(Mutex::new(Vec::<String>::new()));
+    let p = progress.clone();
+    let remotes = GitRemotes::new(sb.git.clone());
+    remotes
+        .push(
+            &repo,
+            true,
+            Some(Arc::new(move |l| p.lock().unwrap().push(l))),
+        )
+        .await
+        .expect("push");
+    assert!(
+        !progress.lock().unwrap().is_empty(),
+        "git --progress emite líneas por stderr"
+    );
+
+    write(&repo, "a b.txt", "adiós\n");
+    wt.stage(&repo, &["a b.txt".into()]).await.unwrap();
+    let c2 = wt
+        .commit(&repo, "fix: segundo", false)
+        .await
+        .expect("commit 2");
+
+    let st = wt.status(&repo).await.unwrap();
+    assert_eq!(st.branch.as_deref(), Some("main"));
+    assert_eq!(st.upstream.as_deref(), Some("origin/main"));
+    assert_eq!((st.ahead, st.behind), (1, 0));
+    assert!(st.files.is_empty());
+    assert_eq!(st.operation, None);
+
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let log = reader
+        .log(&repo, &HistoryFilterDto::default(), 50)
+        .await
+        .unwrap();
+    assert_eq!(summaries(&log), vec!["fix: segundo", "feat: primero"]);
+    assert_eq!(log[0].hash, c2.hash);
+    assert_eq!(log[0].parents, vec![c1.hash.clone()]);
+    assert!(
+        log[0].decoration.contains("HEAD -> main"),
+        "{}",
+        log[0].decoration
+    );
+    assert!(
+        log[1].decoration.contains("origin/main"),
+        "{}",
+        log[1].decoration
+    );
+    // commits sin subir (base del marcador «unpushed»)
+    assert_eq!(
+        reader.rev_list(&repo, "origin/main..HEAD").await.unwrap(),
+        vec![c2.hash.clone()]
+    );
+    assert!(
+        reader
+            .rev_list(&repo, "nada..HEAD")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let filtered = reader
+        .log(
+            &repo,
+            &HistoryFilterDto {
+                text: Some("SEGUNDO".into()),
+                ..Default::default()
+            },
+            50,
+        )
+        .await
+        .unwrap();
+    assert_eq!(summaries(&filtered), vec!["fix: segundo"]);
+    let by_path = reader
+        .log(
+            &repo,
+            &HistoryFilterDto {
+                path: Some("a b.txt".into()),
+                ..Default::default()
+            },
+            1,
+        )
+        .await
+        .unwrap();
+    assert_eq!(summaries(&by_path), vec!["fix: segundo"]);
+    let bad = reader
+        .log(
+            &repo,
+            &HistoryFilterDto {
+                branches: vec!["--all".into()],
+                ..Default::default()
+            },
+            1,
+        )
+        .await;
+    assert_eq!(bad.unwrap_err().code, "vc.invalid-ref");
+
+    let detail = reader.commit_detail(&repo, "HEAD").await.unwrap();
+    assert_eq!(detail.files.len(), 1);
+    assert_eq!(
+        (
+            detail.files[0].status.as_str(),
+            detail.files[0].path.as_str()
+        ),
+        ("M", "a b.txt")
+    );
+    assert_eq!(
+        (detail.files[0].additions, detail.files[0].deletions),
+        (1, 1)
+    );
+    let first = reader.commit_detail(&repo, &c1.hash).await.unwrap();
+    assert_eq!(
+        (first.summary.as_str(), first.body.as_str()),
+        ("feat: primero", "cuerpo")
+    );
+    assert_eq!(
+        reader.commit_detail(&repo, "-p").await.unwrap_err().code,
+        "vc.invalid-ref"
+    );
+
+    let authors = reader.authors(&repo).await.unwrap();
+    assert_eq!(
+        (authors[0].email.as_str(), authors[0].commits),
+        ("t@x.com", 2)
+    );
+    assert_eq!(reader.remote_names(&repo).await.unwrap(), vec!["origin"]);
+
+    let branches = GitBranches::new(sb.git.clone());
+    branches
+        .create(&repo, "feature/x", "main", true)
+        .await
+        .expect("create");
+    let list = branches.list(&repo).await.unwrap();
+    assert_eq!(
+        list.local
+            .iter()
+            .find(|b| b.is_current)
+            .map(|b| b.short_name.as_str()),
+        Some("feature/x")
+    );
+    let main = list
+        .local
+        .iter()
+        .find(|b| b.short_name == "main")
+        .expect("main");
+    assert_eq!((main.ahead, main.behind, main.counterpart), (1, 0, true));
+    assert_eq!(list.remotes.len(), 1);
+    assert_eq!(list.remotes[0].name, "origin");
+    branches.checkout(&repo, "main").await.expect("checkout");
+    branches
+        .delete(&repo, "feature/x", false)
+        .await
+        .expect("delete");
+    assert_eq!(
+        branches.checkout(&repo, "-f").await.unwrap_err().code,
+        "vc.invalid-ref"
+    );
+
+    // rama no mergeada → requiere forzar
+    branches.create(&repo, "tmp", "main", true).await.unwrap();
+    sb.commit_file(&repo, "t.txt", "t\n", "tmp").await;
+    branches.checkout(&repo, "main").await.unwrap();
+    assert_eq!(
+        branches.delete(&repo, "tmp", false).await.unwrap_err().code,
+        "git.branch-not-merged"
+    );
+    branches
+        .delete(&repo, "tmp", true)
+        .await
+        .expect("delete -D");
+
+    // otro clon sube antes: el push se rechaza y tras pull se puede subir
+    let other = sb.path("other");
+    sb.sh(sb.root(), &["clone", "-q", &remote, &other]).await;
+    sb.commit_file(&other, "otro.txt", "o\n", "feat: desde otro clon")
+        .await;
+    sb.sh(&other, &["push", "-q"]).await;
+    assert_eq!(
+        remotes.push(&repo, false, None).await.unwrap_err().code,
+        "git.push-rejected"
+    );
+    remotes.fetch(&repo, None).await.expect("fetch");
+    let st = wt.status(&repo).await.unwrap();
+    assert_eq!((st.ahead, st.behind), (1, 1));
+    // un remoto con commits que no están en local
+    let log = reader
+        .log(&repo, &HistoryFilterDto::default(), 50)
+        .await
+        .unwrap();
+    assert!(summaries(&log).contains(&"feat: desde otro clon"));
+    remotes
+        .pull(&repo, true, None)
+        .await
+        .expect("pull --rebase");
+    remotes
+        .push(&repo, false, None)
+        .await
+        .expect("push tras pull");
+
+    // checkout de una rama remota sin local crea la local que la sigue
+    sb.sh(&other, &["switch", "-q", "-c", "solo-remota"]).await;
+    sb.sh(&other, &["push", "-q", "-u", "origin", "solo-remota"])
+        .await;
+    remotes.fetch(&repo, None).await.unwrap();
+    branches
+        .checkout(&repo, "origin/solo-remota")
+        .await
+        .expect("checkout remota");
+    let list = branches.list(&repo).await.unwrap();
+    let current = list
+        .local
+        .iter()
+        .find(|b| b.is_current)
+        .expect("rama actual");
+    assert_eq!(
+        (current.short_name.as_str(), current.upstream.as_deref()),
+        ("solo-remota", Some("origin/solo-remota"))
+    );
+}
+
+#[tokio::test]
+async fn sin_upstream_y_fuera_de_un_repositorio() {
+    let sb = Sandbox::new();
+    sb.init(sb.root()).await;
+    sb.commit_file(sb.root(), "f.txt", "1\n", "init").await;
+    let remotes = GitRemotes::new(sb.git.clone());
+    assert_eq!(
+        remotes.push(sb.root(), true, None).await.unwrap_err().code,
+        "git.no-remote"
+    );
+    let not_repo = sb.path("no-repo");
+    std::fs::create_dir(&not_repo).unwrap();
+    // evita que git suba hasta un repo padre
+    let git = sb
+        .git
+        .clone()
+        .with_env("GIT_CEILING_DIRECTORIES", sb.root());
+    let e = GitWorkingTree::new(git)
+        .status(&not_repo)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "git.not-a-repository");
+}
+
+#[tokio::test]
+async fn historial_vacio_en_un_repo_sin_commits() {
+    let sb = Sandbox::new();
+    sb.init(sb.root()).await;
+    let log = GitHistoryReader::new(sb.git.clone())
+        .log(sb.root(), &HistoryFilterDto::default(), 10)
+        .await
+        .unwrap();
+    assert!(log.is_empty());
+    let st = GitWorkingTree::new(sb.git.clone())
+        .status(sb.root())
+        .await
+        .unwrap();
+    assert_eq!(
+        (st.branch.as_deref(), st.head.as_deref()),
+        (Some("main"), None)
+    );
+}
+
+#[tokio::test]
+async fn descartar_cambios_y_unstage() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    write(dir, "f.txt", "2\n");
+    write(dir, "nuevo.txt", "x\n");
+    std::fs::create_dir(sb.dir.join("carpeta nueva")).unwrap();
+    write(dir, "carpeta nueva/ñ.txt", "y\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+    wt.stage(dir, &["f.txt".into()]).await.unwrap();
+    wt.unstage(dir, &["f.txt".into()]).await.unwrap();
+    let st = wt.status(dir).await.unwrap();
+    assert_eq!(
+        st.files.iter().find(|f| f.path == "f.txt"),
+        Some(&change("f.txt", FileState::Unmodified, FileState::Modified))
+    );
+    assert!(
+        st.files.iter().any(|f| f.path == "carpeta nueva/ñ.txt"),
+        "{:?}",
+        st.files
+    );
+
+    wt.discard(
+        dir,
+        &["f.txt".into(), "nuevo.txt".into(), "carpeta nueva/".into()],
+    )
+    .await
+    .expect("discard");
+    assert!(wt.status(dir).await.unwrap().files.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "1\n"
+    );
+
+    let e = wt.discard(dir, &["../fuera".into()]).await.unwrap_err();
+    assert_eq!(e.code, "vc.path-outside-repo");
+}
+
+#[tokio::test]
+async fn unstage_en_un_repo_sin_commits() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    write(dir, "a.txt", "a\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+    wt.stage(dir, &["a.txt".into()]).await.unwrap();
+    assert_eq!(
+        wt.status(dir).await.unwrap().files,
+        vec![change("a.txt", FileState::Added, FileState::Unmodified)]
+    );
+    wt.unstage(dir, &["a.txt".into()]).await.unwrap();
+    assert_eq!(
+        wt.status(dir).await.unwrap().files,
+        vec![change("a.txt", FileState::Untracked, FileState::Untracked)]
+    );
+}
+
+#[tokio::test]
+async fn diff_de_un_archivo_nuevo_sin_seguimiento_muestra_su_contenido() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    write(dir, "nuevo.txt", "hola\nmundo\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+    let d = wt.diff(dir, "nuevo.txt", false).await.expect("diff");
+    assert!(d.contains("+hola"), "{d}");
+    assert!(d.contains("+mundo"), "{d}");
+    // staged de un archivo sin cambios en el índice: vacío, sin caer en --no-index
+    assert_eq!(wt.diff(dir, "nuevo.txt", true).await.unwrap(), "");
+    wt.stage(dir, &["nuevo.txt".into()]).await.unwrap();
+    assert!(
+        wt.diff(dir, "nuevo.txt", true)
+            .await
+            .unwrap()
+            .contains("+hola")
+    );
+    assert!(wt.staged_diff(dir).await.unwrap().contains("+mundo"));
+    assert_eq!(wt.unstaged_diff(dir).await.unwrap(), "");
+}
+
+#[tokio::test]
+async fn detalle_de_un_merge_respecto_al_primer_padre() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "a.txt", "1\n", "base").await;
+    sb.sh(dir, &["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file(dir, "login.ts", "x\ny\n", "login").await;
+    sb.sh(dir, &["switch", "-q", "main"]).await;
+    sb.sh(dir, &["merge", "-q", "--no-ff", "feature", "-m", "merge"])
+        .await;
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let detail = reader.commit_detail(dir, "HEAD").await.unwrap();
+    assert_eq!(detail.parents.len(), 2);
+    assert_eq!(detail.files.len(), 1);
+    let f = &detail.files[0];
+    assert_eq!(
+        (f.status.as_str(), f.path.as_str(), f.additions, f.deletions),
+        ("A", "login.ts", 2, 0)
+    );
+    let diff = reader
+        .commit_file_diff(dir, "HEAD", "login.ts")
+        .await
+        .unwrap();
+    assert!(diff.contains("+y"), "{diff}");
+
+    use arka_contract::MergesFilter;
+    let merges = reader
+        .log(
+            dir,
+            &HistoryFilterDto {
+                merges: MergesFilter::Only,
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
+    assert_eq!(summaries(&merges), vec!["merge"]);
+    let no_merges = reader
+        .log(
+            dir,
+            &HistoryFilterDto {
+                merges: MergesFilter::Exclude,
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
+    assert_eq!(summaries(&no_merges), vec!["login", "base"]);
+    let one = reader
+        .log(
+            dir,
+            &HistoryFilterDto {
+                hash: Some(detail.hash.clone()),
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
+    assert_eq!(summaries(&one), vec!["merge"]);
+}
+
+#[tokio::test]
+async fn detecta_merge_en_curso_y_conflictos() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "c.txt", "base\n", "base").await;
+    sb.sh(dir, &["switch", "-q", "-c", "otra"]).await;
+    sb.commit_file(dir, "c.txt", "otra\n", "otra").await;
+    sb.sh(dir, &["switch", "-q", "main"]).await;
+    sb.commit_file(dir, "c.txt", "main\n", "main").await;
+    let args = git_args!["merge", "otra"];
+    let e = sb.git.exec(dir, &args).await.unwrap_err();
+    assert_eq!(e.code, "git.conflict");
+    let st = GitWorkingTree::new(sb.git.clone())
+        .status(dir)
+        .await
+        .unwrap();
+    assert_eq!(st.operation, Some(RepoOperation::Merge));
+    assert_eq!(
+        st.files,
+        vec![change(
+            "c.txt",
+            FileState::Conflicted,
+            FileState::Conflicted
+        )]
+    );
+}
+
+#[tokio::test]
+async fn aplicar_perfil_escribe_la_identidad_local() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.sh(dir, &["init", "-q", "-b", "main"]).await;
+    sb.sh(
+        dir,
+        &["remote", "add", "origin", "git@github.com:empresa/app.git"],
+    )
+    .await;
+    let id = GitIdentityConfig::new(sb.git.clone());
+    let mut profile = IdentityProfileDto {
+        id: "1".into(),
+        label: "Trabajo".into(),
+        user_name: "Ana".into(),
+        email: "ana@empresa.com".into(),
+        signing_key: Some("ABC123".into()),
+        signing_format: Some(arka_contract::SigningFormat::Ssh),
+        sign_by_default: true,
+        color: 0,
+    };
+    id.write_local(dir, &profile).await.expect("write");
+    let read = id.read(dir).await.unwrap();
+    assert_eq!(
+        read.local,
+        GitIdentity {
+            user_name: Some("Ana".into()),
+            email: Some("ana@empresa.com".into())
+        }
+    );
+    assert_eq!(
+        read.global,
+        GitIdentity::default(),
+        "la configuración global de la sandbox está vacía"
+    );
+    assert_eq!(
+        sb.sh(dir, &["config", "--local", "gpg.format"])
+            .await
+            .trim(),
+        "ssh"
+    );
+    assert_eq!(
+        sb.sh(dir, &["config", "--local", "commit.gpgsign"])
+            .await
+            .trim(),
+        "true"
+    );
+
+    profile.signing_key = None;
+    id.write_local(dir, &profile)
+        .await
+        .expect("write sin firma");
+    assert_eq!(
+        sb.sh(dir, &["config", "--local", "commit.gpgsign"])
+            .await
+            .trim(),
+        "false"
+    );
+    let unset = sb
+        .git
+        .try_exec(
+            dir,
+            &git_args!["config", "--local", "--get", "user.signingkey"],
+        )
+        .await;
+    assert_eq!(unset, None);
+    assert_eq!(
+        id.remote_urls(dir).await.unwrap(),
+        vec!["git@github.com:empresa/app.git"]
+    );
+}
+
+#[tokio::test]
+async fn snapshot_de_proyecto() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    write(dir, "g.txt", "1\n");
+    let s = GitRepositoryInspector::new(sb.git.clone())
+        .snapshot(dir)
+        .await
+        .unwrap();
+    assert!(s.exists);
+    assert_eq!(s.branch.as_deref(), Some("main"));
+    assert_eq!(s.dirty_count, 1);
+    assert_eq!(
+        s.last_commit.as_ref().map(|c| c.summary.as_str()),
+        Some("init")
+    );
+    assert_eq!(
+        s.last_commit.as_ref().map(|c| c.author.as_str()),
+        Some("Test")
+    );
+    assert_eq!(s.recent_activity.len(), 84);
+    assert_eq!(s.recent_activity.last(), Some(&1));
+    assert_eq!(s.name, "w");
+
+    let missing = GitRepositoryInspector::new(sb.git.clone())
+        .snapshot(&sb.path("no-existe"))
+        .await
+        .unwrap();
+    assert!(!missing.exists);
+    assert_eq!(
+        (missing.name.as_str(), missing.recent_activity.len()),
+        ("no-existe", 84)
+    );
+}
+
+#[tokio::test]
+async fn clonar_emite_progreso_y_respeta_la_cancelacion() {
+    let sb = Sandbox::new();
+    let origin = sb.path("origin");
+    std::fs::create_dir(&origin).unwrap();
+    sb.init(&origin).await;
+    sb.commit_file(&origin, "ñandú ✨.txt", "1\n", "init").await;
+    sb.sh(&origin, &["branch", "dev"]).await;
+
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let l = lines.clone();
+    let ctx = Ctx::with_sink(Arc::new(move |x| l.lock().unwrap().push(x)));
+    let factory = GitRepositoryFactory::new(sb.git.clone());
+    let target = factory.join_path(sb.root(), "clon");
+    let req = CloneRequest {
+        url: origin.clone(),
+        path: target.clone(),
+        branch: Some("dev".into()),
+        depth: None,
+    };
+    factory.clone_repo(req.clone(), &ctx).await.expect("clone");
+    assert!(
+        lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("Cloning into")),
+        "{:?}",
+        lines.lock().unwrap()
+    );
+    let st = GitWorkingTree::new(sb.git.clone())
+        .status(&target)
+        .await
+        .unwrap();
+    assert_eq!(st.branch.as_deref(), Some("dev"));
+    assert!(Path::new(&target).join("ñandú ✨.txt").exists());
+
+    let e = factory
+        .clone_repo(req.clone(), &Ctx::default())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "git.already-exists");
+
+    let cancelled = Ctx::default();
+    cancelled.cancel();
+    let e = factory
+        .clone_repo(
+            CloneRequest {
+                path: sb.path("otro"),
+                ..req.clone()
+            },
+            &cancelled,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "git.cancelled");
+    let e = factory
+        .clone_repo(
+            CloneRequest {
+                path: sb.path("x"),
+                branch: Some("-x".into()),
+                ..req
+            },
+            &Ctx::default(),
+        )
+        .await;
+    assert_eq!(e.unwrap_err().code, "vc.invalid-ref");
+}
+
+#[tokio::test]
+async fn texto_del_repositorio_para_la_ia() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "código.rs", "fn main() {}\n", "feat: código")
+        .await;
+    let text = GitRepoTextSource::new(sb.git.clone());
+    assert_eq!(
+        text.file_content(dir, "código.rs").await.unwrap(),
+        "fn main() {}\n"
+    );
+    assert_eq!(
+        text.file_content(dir, "../fuera.txt")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.path-outside-repo"
+    );
+    assert_eq!(
+        text.file_content(dir, "no-existe.rs")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.file-not-found"
+    );
+    let patch = text.commit_patch(dir, "HEAD").await.unwrap();
+    assert!(
+        patch.contains("feat: código") && patch.contains("+fn main() {}"),
+        "{patch}"
+    );
+    assert_eq!(
+        text.commit_patch(dir, "--output=x").await.unwrap_err().code,
+        "vc.invalid-ref"
+    );
+    write(dir, "código.rs", "fn main() { println!(\"hola\"); }\n");
+    assert!(text.unstaged_diff(dir).await.unwrap().contains("println"));
+    assert_eq!(text.staged_diff(dir).await.unwrap(), "");
+}
+
+#[tokio::test]
+async fn autores_y_fechas_de_commit() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "a.txt", "1\n", "uno").await;
+    let ana = sb
+        .git
+        .clone()
+        .with_env("GIT_AUTHOR_NAME", "Ana")
+        .with_env("GIT_AUTHOR_EMAIL", "ANA@x.com");
+    write(dir, "a.txt", "2\n");
+    ana.exec(dir, &git_args!["commit", "-q", "-am", "dos"])
+        .await
+        .unwrap();
+    let ana2 = sb
+        .git
+        .clone()
+        .with_env("GIT_AUTHOR_NAME", "Ana")
+        .with_env("GIT_AUTHOR_EMAIL", "ana@x.com");
+    write(dir, "a.txt", "3\n");
+    ana2.exec(dir, &git_args!["commit", "-q", "-am", "tres"])
+        .await
+        .unwrap();
+
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let authors = reader.authors(dir).await.unwrap();
+    let a: Vec<_> = authors
+        .iter()
+        .map(|a| (a.name.as_str(), a.commits))
+        .collect();
+    assert_eq!(
+        a,
+        vec![("Ana", 2), ("Test", 1)],
+        "agrupa por email sin distinguir mayúsculas"
+    );
+
+    let since = (chrono::Local::now() - chrono::Duration::days(7))
+        .format("%Y-%m-%d")
+        .to_string();
+    let dates = reader.commit_dates(dir, Some("ana"), &since).await.unwrap();
+    assert_eq!(dates.len(), 2);
+    assert_eq!(
+        dates[0].date,
+        chrono::Local::now().format("%Y-%m-%d").to_string()
+    );
+}

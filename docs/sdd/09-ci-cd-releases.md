@@ -14,25 +14,25 @@ Flujo: `feature/*` → PR a `develop` → `release/x.y.z` → PR a `main` → ta
 
 ## Pipelines (GitHub Actions)
 ### `ci.yml` (push y PR a `main`/`develop`)
-- Matriz `ubuntu-latest`, `macos-latest`, `windows-latest` · Node 24 LTS.
-- Pasos: `npm ci` → `lint` → `typecheck` → `test:coverage` → `build`.
-- Sube cobertura como artefacto.
+- Matriz `ubuntu-latest`, `macos-latest`, `windows-latest` con Rust estable.
+- Pasos: `cargo fmt --check` → `trunk build` (UI WASM) → `cargo clippy -D warnings` (nativo y WASM) → `cargo test`.
 
 ### `release.yml` (tag `v*.*.*`)
-- Matriz por SO con `electron-builder --publish always`:
-  - **Windows**: NSIS `.exe` (x64, arm64) + portable.
-  - **macOS**: `.dmg` y `.zip` (x64 + arm64). Firma y notarización si existen los secretos `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`; si no, build sin firmar (documentado).
-  - **Linux**: `AppImage`, `.deb`, `.rpm`, `.tar.gz`.
-- Publica en un **draft release** con notas generadas; el mantenedor lo publica.
-- `latest*.yml` para auto-update (`electron-updater`).
+- `cargo tauri build --target <triple>` en: macOS arm64 y x64, Windows x64 y arm64, Linux x64 y arm64.
+- Renombra los artefactos a `Arka-Git-<versión>-<so>-<arch>.<ext>` y los sube a un **draft release**.
+- Sin certificados el resultado no está firmado (documentado en el README y en las notas).
+
+### `installer-smoke.yml` (al publicar una release o manual)
+- Descarga los instaladores publicados, los instala como un usuario (NSIS silencioso, DMG, `.deb`), arranca la app en
+  **modo smoke** (`ARKA_SMOKE_DIR`): recorre 7 pantallas, comprueba el DOM de cada una, captura la pantalla y falla si
+  alguna comprobación no se cumple.
 
 ### Otros
-- `labels.yml` sincroniza labels desde `.github/labels.yml`.
-- Dependabot semanal para npm y Actions.
-- CodeQL para JavaScript/TypeScript.
+- Dependabot semanal para `cargo` y GitHub Actions (contra `develop`).
+- CodeQL para Rust.
 
 ## Versionado
-- SemVer + Conventional Commits. `npm version <x.y.z>` en `release/*` actualiza `package.json` y crea el tag.
+- SemVer + Conventional Commits. La versión vive en `[workspace.package]` del `Cargo.toml` raíz (Tauri la lee de ahí).
 - `CHANGELOG.md` siguiendo *Keep a Changelog*.
 
 ## Puesta en marcha en GitHub (cuando se decida publicar)

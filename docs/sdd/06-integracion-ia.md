@@ -4,9 +4,9 @@
 
 | Proveedor | Prioridad | Transporte | Modelo por defecto | Notas |
 |-----------|-----------|-----------|--------------------|-------|
-| **OpenRouter** | **Imprescindible (P0)** | SDK `openai` con `baseURL=https://openrouter.ai/api/v1` | `anthropic/claude-opus-5.5` (editable) | Lista dinámica de modelos vía `GET /api/v1/models`. Cabeceras `HTTP-Referer` y `X-Title: Arka Git` |
-| **Anthropic (Claude)** | P1 | SDK oficial `@anthropic-ai/sdk` | `claude-opus-5-5` | Streaming con `messages.stream()`; `thinking: {type:"adaptive"}`; esfuerzo `low` para commits |
-| **OpenAI (GPT)** | P1 | SDK `openai` | configurable | Chat Completions en streaming |
+| **OpenRouter** | **Imprescindible (P0)** | HTTP (`reqwest`) a `https://openrouter.ai/api/v1`, Chat Completions con SSE | `anthropic/claude-opus-5.5` (editable) | Lista dinámica de modelos vía `GET /models`. Cabeceras `HTTP-Referer` y `X-Title: Arka Git` |
+| **Anthropic (Claude)** | P1 | HTTP directo a la Messages API (no hay SDK oficial para Rust), SSE | `claude-opus-5-5` | `thinking: {type:"adaptive"}`; esfuerzo `low` para commits; *fallback* de servidor ante rechazos |
+| **OpenAI (GPT)** | P1 | HTTP, Chat Completions con SSE | configurable | |
 
 Todos implementan el mismo puerto:
 
@@ -30,14 +30,14 @@ cliente HTTP falso; así cualquier proveedor nuevo (Ollama, Gemini, …) cumple 
 | `assistant.suggestConflictResolution` | ours/theirs/base | bloque propuesto + explicación |
 
 ## Prompts
-- Viven en `src/core/assistant/domain/prompt-builder.ts`, versionados y con tests de snapshot.
+- Viven en `crates/arka-core/src/assistant/domain` (`PromptBuilder`), con tests.
 - Sistema: rol de "experto en git que escribe mensajes de commit concisos"; formato de salida estricto (sin vallas de código).
 - Diffs grandes: se resume por archivo (`--stat`) y se incluyen los hunks hasta un límite de caracteres; **siempre** se
   informa en el prompt de lo omitido (nunca se trunca en silencio).
 - Se excluyen del diff archivos binarios, lockfiles y rutas que coincidan con patrones sensibles (`.env*`, `*.pem`, `id_rsa*`).
 
 ## Seguridad y privacidad
-- Claves en `SecretStore` (Electron `safeStorage`); el renderer solo sabe `hasApiKey: boolean`.
+- Claves en `SecretStore` (llavero del sistema vía `keyring`); la UI solo sabe `configured: bool`.
 - Nada se envía a la IA sin acción explícita del usuario; primera vez → aviso de que el diff sale del equipo.
 - El usuario siempre revisa y edita la sugerencia antes de aplicarla.
 - Refusals / `stop_reason` distinto de fin normal → mensaje claro y sin aplicar nada.

@@ -1,0 +1,334 @@
+//! Componentes base (Dialog, Wizard, Field, Callout, Avatar, Toasts…).
+
+use leptos::ev;
+use leptos::prelude::*;
+
+use crate::format::{hash_color, initials};
+use crate::store::Store;
+
+#[component]
+pub fn Dialog(
+    #[prop(into)] title: Signal<String>,
+    #[prop(into)] on_close: Callback<()>,
+    children: Children,
+    #[prop(optional)] subtitle: Option<Children>,
+    #[prop(optional)] footer: Option<Children>,
+    #[prop(optional)] width: Option<u32>,
+) -> impl IntoView {
+    let handle = window_event_listener(ev::keydown, move |e| {
+        if e.key() == "Escape" {
+            on_close.run(());
+        }
+    });
+    on_cleanup(move || handle.remove());
+    let style = width.map(|w| format!("width: min({w}px, 92vw)"));
+    view! {
+        <div
+            class="overlay"
+            on:mousedown=move |e| {
+                if e.target().is_some() && e.target() == e.current_target() {
+                    on_close.run(());
+                }
+            }
+        >
+            <div class="dialog" role="dialog" aria-modal="true" style=style>
+                <header>
+                    <h2>{move || title.get()}</h2>
+                    {subtitle.map(|s| s())}
+                </header>
+                <div class="body">{children()}</div>
+                {footer.map(|f| view! { <footer>{f()}</footer> })}
+            </div>
+        </div>
+    }
+}
+
+/// Patrón Wizard (docs/sdd/05): un paso = una decisión, «Atrás» siempre disponible, resumen final.
+#[component]
+pub fn Wizard(
+    #[prop(into)] title: Signal<String>,
+    steps: Vec<&'static str>,
+    #[prop(into)] step: Signal<usize>,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_next: Callback<()>,
+    #[prop(optional, into)] on_back: Option<Callback<()>>,
+    #[prop(optional, into)] next_label: MaybeProp<String>,
+    #[prop(optional, into)] next_disabled: Signal<bool>,
+    #[prop(optional, into)] next_danger: Signal<bool>,
+    #[prop(optional, into)] busy: Signal<bool>,
+    #[prop(optional, into)] hide_footer: Signal<bool>,
+    children: Children,
+) -> impl IntoView {
+    let total = steps.len();
+    let close = Callback::new(move |()| {
+        if !busy.get_untracked() {
+            on_close.run(());
+        }
+    });
+    let steps_view = view! {
+        <div class="steps" aria-label="Progreso">
+            {steps
+                .into_iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    view! {
+                        <div class=move || {
+                            let cur = step.get();
+                            format!(
+                                "step {}",
+                                if i == cur {
+                                    "active"
+                                } else if i < cur {
+                                    "done"
+                                } else {
+                                    ""
+                                },
+                            )
+                        }>
+                            <span class="num">
+                                {move || if i < step.get() { "✓".to_string() } else { (i + 1).to_string() }}
+                            </span>
+                            {s}
+                        </div>
+                    }
+                })
+                .collect_view()}
+        </div>
+    };
+    let footer = move || {
+        (!hide_footer.get()).then(|| {
+            view! {
+                <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
+                    "Cancelar"
+                </button>
+                <div class="grow"></div>
+                <Show when=move || { step.get() > 0 }>
+                    <button
+                        class="btn"
+                        on:click=move |_| {
+                            if let Some(b) = on_back {
+                                b.run(());
+                            }
+                        }
+                        disabled=move || busy.get()
+                    >
+                        "← Atrás"
+                    </button>
+                </Show>
+                <button
+                    class=move || if next_danger.get() { "btn danger solid" } else { "btn primary" }
+                    on:click=move |_| on_next.run(())
+                    disabled=move || next_disabled.get() || busy.get()
+                >
+                    <Show when=move || busy.get()>
+                        <span class="spinner"></span>
+                    </Show>
+                    {move || {
+                        next_label
+                            .get()
+                            .unwrap_or_else(|| {
+                                if step.get() + 1 == total { "Confirmar".into() } else { "Siguiente →".into() }
+                            })
+                    }}
+                </button>
+            }
+        })
+    };
+    view! {
+        <WizardShell title=title on_close=close steps=steps_view footer=footer>
+            {children()}
+        </WizardShell>
+    }
+}
+
+/// Diálogo cuyo pie es reactivo (lo usa `Wizard`, que puede ocultarlo).
+#[component]
+fn WizardShell<S, F, FV>(
+    #[prop(into)] title: Signal<String>,
+    #[prop(into)] on_close: Callback<()>,
+    steps: S,
+    footer: F,
+    children: Children,
+) -> impl IntoView
+where
+    S: IntoView + 'static,
+    F: Fn() -> Option<FV> + Send + Sync + 'static,
+    FV: IntoView + 'static,
+{
+    let handle = window_event_listener(ev::keydown, move |e| {
+        if e.key() == "Escape" {
+            on_close.run(());
+        }
+    });
+    on_cleanup(move || handle.remove());
+    view! {
+        <div
+            class="overlay"
+            on:mousedown=move |e| {
+                if e.target().is_some() && e.target() == e.current_target() {
+                    on_close.run(());
+                }
+            }
+        >
+            <div class="dialog" role="dialog" aria-modal="true">
+                <header>
+                    <h2>{move || title.get()}</h2>
+                    {steps}
+                </header>
+                <div class="body">{children()}</div>
+                {move || footer().map(|f| view! { <footer>{f}</footer> })}
+            </div>
+        </div>
+    }
+}
+
+#[component]
+pub fn Field(
+    #[prop(into)] label: String,
+    #[prop(optional, into)] help: Option<ViewFn>,
+    #[prop(optional, into)] error: MaybeProp<String>,
+    #[prop(optional, into)] ok: MaybeProp<String>,
+    #[prop(optional, into)] html_for: Option<String>,
+    children: Children,
+) -> impl IntoView {
+    view! {
+        <div class="field">
+            <label for=html_for>{label}</label>
+            {children()}
+            {move || {
+                if let Some(e) = error.get().filter(|e| !e.is_empty()) {
+                    view! { <span class="error">"⚠ " {e}</span> }.into_any()
+                } else if let Some(o) = ok.get().filter(|o| !o.is_empty()) {
+                    view! { <span class="ok">"✓ " {o}</span> }.into_any()
+                } else if let Some(h) = help.clone() {
+                    view! { <span class="help">{h.run()}</span> }.into_any()
+                } else {
+                    ().into_any()
+                }
+            }}
+        </div>
+    }
+}
+
+#[component]
+pub fn CommandPreview(children: Children) -> impl IntoView {
+    view! { <div class="cmd-preview">{children()}</div> }
+}
+
+#[component]
+pub fn Callout(
+    #[prop(optional)] kind: Option<&'static str>,
+    #[prop(optional)] icon: Option<&'static str>,
+    children: Children,
+) -> impl IntoView {
+    let kind = kind.unwrap_or("info");
+    let icon = icon.unwrap_or(match kind {
+        "danger" => "⛔",
+        "warn" => "⚠️",
+        _ => "ℹ️",
+    });
+    view! {
+        <div class=format!("callout {kind}")>
+            <span>{icon}</span>
+            <div>{children()}</div>
+        </div>
+    }
+}
+
+#[component]
+pub fn Avatar(
+    #[prop(into)] name: String,
+    #[prop(optional, into)] email: Option<String>,
+    #[prop(optional)] size: Option<u32>,
+) -> impl IntoView {
+    let size = size.unwrap_or(20);
+    let title = match &email {
+        Some(e) => format!("{name} <{e}>"),
+        None => name.clone(),
+    };
+    let bg = hash_color(email.as_deref().unwrap_or(&name));
+    let style = format!(
+        "background: {bg}; width: {size}px; height: {size}px; font-size: {}px",
+        f64::from(size) * 0.45
+    );
+    view! {
+        <span class="avatar" title=title style=style>
+            {initials(&name)}
+        </span>
+    }
+}
+
+fn status_label(status: &str) -> &str {
+    match status {
+        "added" => "A",
+        "untracked" => "+",
+        "modified" => "M",
+        "typechange" => "T",
+        "deleted" => "D",
+        "renamed" => "R",
+        "copied" => "C",
+        "conflicted" => "!",
+        other => other,
+    }
+}
+
+#[component]
+pub fn StatusIcon(#[prop(into)] status: String) -> impl IntoView {
+    let label = status_label(&status).to_string();
+    view! {
+        <span class=format!("st {status}") title=status.clone()>
+            {label}
+        </span>
+    }
+}
+
+#[component]
+pub fn Empty(
+    icon: &'static str,
+    #[prop(into)] title: String,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    view! {
+        <div class="empty">
+            <div class="big">{icon}</div>
+            <strong>{title}</strong>
+            {children.map(|c| c())}
+        </div>
+    }
+}
+
+#[component]
+pub fn Toasts() -> impl IntoView {
+    let store = Store::get();
+    view! {
+        <div class="toasts" role="status" aria-live="polite">
+            <For
+                each=move || store.toasts.get()
+                key=|t| t.id
+                children=move |t| {
+                    let id = t.id;
+                    view! {
+                        <div class=format!("toast {}", t.kind.class()) on:click=move |_| store.dismiss(id)>
+                            <strong>{t.title}</strong>
+                            {t.message.map(|m| view! { <span class="muted">{m}</span> })}
+                        </div>
+                    }
+                }
+            />
+        </div>
+    }
+}
+
+#[component]
+pub fn Toggle(
+    #[prop(into)] checked: Signal<bool>,
+    #[prop(into)] on_change: Callback<bool>,
+    #[prop(into)] label: String,
+) -> impl IntoView {
+    view! {
+        <label class="toggle">
+            <input type="checkbox" prop:checked=move || checked.get() on:change=move |e| on_change.run(event_target_checked(&e)) />
+            {label}
+        </label>
+    }
+}

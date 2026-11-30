@@ -1,8 +1,3 @@
-node_modules/
-out/
-dist/
-release/
-coverage/
 *.log
 .DS_Store
 .env*
@@ -11,4 +6,8 @@ coverage/
 
 # Notas locales (no se suben)
 *.local.md
-*.tsbuildinfo
+
+# Rust / Tauri / Trunk
+/target/
+crates/arka-ui/dist/
+src-tauri/gen/

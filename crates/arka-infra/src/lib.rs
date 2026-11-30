@@ -1,0 +1,21 @@
+//! Adaptadores de infraestructura de Arka Git (ADR-0002, ADR-0004, ADR-0008).
+//!
+//! Implementa los puertos de `arka-core`: git por CLI (sin shell, formatos estables), proveedores de IA
+//! por HTTP con streaming SSE, documentos JSON, llavero del sistema, reloj e identificadores.
+
+pub mod ai;
+pub mod env;
+pub mod git;
+pub mod process;
+pub mod store;
+
+pub use ai::{AnthropicProvider, OpenAiCompatibleProvider};
+pub use env::{EnvironmentProbe, ToolVersions};
+pub use git::{
+    GitBranches, GitHistoryReader, GitIdentityConfig, GitOptions, GitRemotes, GitRepoTextSource,
+    GitRepositoryFactory, GitRepositoryInspector, GitRunner, GitWorkingTree, map_git_error,
+};
+pub use process::{ProcessOutput, RunOptions};
+pub use store::{
+    JsonDocumentStore, KEYRING_SERVICE, KeyringSecretStore, SystemClock, UuidIdGenerator,
+};

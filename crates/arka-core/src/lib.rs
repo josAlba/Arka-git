@@ -1,0 +1,16 @@
+//! Núcleo de Arka Git: dominio y aplicación (docs/sdd/03, ADR-0008).
+//!
+//! Reglas (constitución III–V): este crate no hace E/S. No usa `std::fs`, `std::process`, `std::net`
+//! ni runtimes asíncronos; toda interacción con el exterior pasa por los puertos de cada contexto.
+
+pub mod shared;
+
+pub mod assistant;
+pub mod identity;
+pub mod insights;
+pub mod settings;
+pub mod version_control;
+pub mod workspace;
+
+#[cfg(test)]
+mod wiring_tests;
