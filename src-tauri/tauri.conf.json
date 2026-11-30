@@ -4,9 +4,15 @@
   "mainBinaryName": "arka-git",
   "identifier": "dev.arka.git",
   "build": {
-    "beforeDevCommand": { "script": "trunk serve --port 1420", "cwd": "../crates/arka-ui" },
+    "beforeDevCommand": {
+      "script": "trunk serve --port 1420",
+      "cwd": "../crates/arka-ui"
+    },
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": { "script": "trunk build --release", "cwd": "../crates/arka-ui" },
+    "beforeBuildCommand": {
+      "script": "trunk build --release",
+      "cwd": "../crates/arka-ui"
+    },
     "frontendDist": "../crates/arka-ui/dist"
   },
   "app": {
@@ -31,7 +37,14 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "dmg", "app", "appimage", "deb", "rpm"],
+    "targets": [
+      "nsis",
+      "dmg",
+      "app",
+      "appimage",
+      "deb",
+      "rpm"
+    ],
     "category": "DeveloperTool",
     "shortDescription": "Cliente git visual, guiado y con IA",
     "longDescription": "Cliente git de escritorio muy visual, guiado paso a paso y con IA (OpenRouter, Claude, OpenAI).",
@@ -39,14 +52,34 @@
     "copyright": "Copyright © 2026 Arka Git contributors",
     "license": "GPL-3.0-or-later",
     "homepage": "https://github.com/josAlba/Arka-git",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "windows": {
-      "nsis": { "installMode": "currentUser", "displayLanguageSelector": false }
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
     },
     "linux": {
-      "deb": { "depends": ["git"] },
-      "rpm": { "depends": ["git"] }
+      "deb": {
+        "depends": [
+          "git"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "git"
+        ]
+      }
     },
-    "macOS": { "minimumSystemVersion": "11.0" }
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
   }
 }

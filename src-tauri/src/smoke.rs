@@ -86,9 +86,19 @@ window.arkaClick = (sel, text) => {
   return !!el;
 };
 window.arkaCheck = (step, sel, min) => {
-  const n = document.querySelectorAll(sel).length;
-  const extra = n >= min ? '' : ` | url=${location.href} | texto=${(document.body.innerText || '').slice(0, 160).replace(/\s+/g, ' ')}`;
-  window.__TAURI__.core.invoke('smoke_report', { step, ok: n >= min, detail: `${sel}=${n}${extra}` });
+  // Sondea hasta 15 s: la primera carga (p. ej. tras instalar o firmar) puede tardar más.
+  const started = Date.now();
+  const t = (q) => ((document.querySelector(q) || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 200);
+  const poll = () => {
+    const n = document.querySelectorAll(sel).length;
+    if (n >= min || Date.now() - started > 15000) {
+      const extra = n >= min ? '' : ` | contenido=${t('.content') || t('main')} | avisos=${t('.toasts')}`;
+      window.__TAURI__.core.invoke('smoke_report', { step, ok: n >= min, detail: `${sel}=${n}${extra}` });
+    } else {
+      setTimeout(poll, 250);
+    }
+  };
+  poll();
 };
 "#;
 
@@ -117,9 +127,26 @@ pub fn spawn<R: Runtime>(app: AppHandle<R>, out_dir: PathBuf) {
     });
 }
 
+/// Espera (máx. 20 s) a que la UI haya informado `count` comprobaciones.
+async fn wait_for_report<R: Runtime>(win: &WebviewWindow<R>, count: usize) {
+    for _ in 0..80 {
+        let done = win
+            .app_handle()
+            .state::<SmokeReport>()
+            .0
+            .lock()
+            .map(|r| r.len() >= count)
+            .unwrap_or(true);
+        if done {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
 async fn run_steps<R: Runtime>(win: &WebviewWindow<R>) {
     let _ = win.eval(HELPERS);
-    for step in STEPS {
+    for (i, step) in STEPS.iter().enumerate() {
         if !step.action.is_empty() {
             let _ = win.eval(step.action);
         }
@@ -130,6 +157,8 @@ async fn run_steps<R: Runtime>(win: &WebviewWindow<R>) {
             step.expect.0.replace('\'', "\\'"),
             step.expect.1
         ));
+        // La comprobación sondea hasta 15 s; la captura se hace cuando ya hay resultado.
+        wait_for_report(win, i + 1).await;
         println!("ARKA_SMOKE_STEP {}", step.name);
         // Tiempo para que el script externo haga la captura de pantalla.
         tokio::time::sleep(Duration::from_millis(2500)).await;
