@@ -31,6 +31,8 @@ mac:
 dmg:
   title: Arka Git ${version}
 
+portable:
+  artifactName: Arka-Git-${version}-win-portable-${arch}.${ext}
 win:
   icon: build/icon.png
   target:
@@ -39,6 +41,8 @@ win:
     - target: portable
       arch: [x64]
 nsis:
+  # Instalador: «-setup» para no confundirlo con la versión portable (antes ambos se llamaban win-x64.exe).
+  artifactName: Arka-Git-${version}-win-setup-${arch}.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
