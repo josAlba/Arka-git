@@ -41,6 +41,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: trunk,tauri-cli@2
+      - name: wasm-bindgen desde el código fuente (Linux arm64)
+        # El binario precompilado que descarga Trunk exige glibc 2.38 y ubuntu-22.04 trae 2.35.
+        if: matrix.platform == 'linux' && matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          V=$(awk '/^name = "wasm-bindgen"$/{getline; print}' Cargo.lock | cut -d'"' -f2)
+          echo "wasm-bindgen $V"
+          cargo install wasm-bindgen-cli --version "$V" --locked
       - name: Compilar instaladores
         run: cargo tauri build --target ${{ matrix.target }}
       - name: Renombrar y publicar en el draft release
