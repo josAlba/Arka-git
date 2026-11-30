@@ -3,6 +3,8 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
+
+## [0.1.1] - 2026-11-30
 ### Cambiado
 - Nombres de los artefactos de Windows: `win-setup*.exe` (instalador) y `win-portable-x64.exe` (portable). En 0.1.0 el portable x64 sustituyó por error al instalador x64.
 
