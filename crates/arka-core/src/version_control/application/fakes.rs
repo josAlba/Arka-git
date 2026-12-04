@@ -7,11 +7,11 @@ use arka_contract::{AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFil
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway, RepoStatus,
-    WorkingTreeGateway, WorktreeGateway,
+    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway,
+    RepoStatus, RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
-use crate::version_control::domain::{Worktree, WorktreePathState};
+use crate::version_control::domain::{RepositorySize, Worktree, WorktreePathState};
 
 #[derive(Default)]
 pub struct FakeHistory {
@@ -331,5 +331,48 @@ impl RemoteGateway for FakeRemotes {
         progress: Option<Progress>,
     ) -> AppResult<()> {
         self.record(format!("push:{set_upstream}"), progress)
+    }
+}
+
+/// F-17.1: tamaño configurable y registro de la optimización (agresiva, progreso y cancelación).
+#[derive(Default)]
+pub struct FakeMaintenance {
+    pub size: RepositorySize,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+    pub cancelled: Mutex<Option<bool>>,
+}
+
+impl FakeMaintenance {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl RepositoryMaintenance for FakeMaintenance {
+    async fn size(&self, _repo: &str) -> AppResult<RepositorySize> {
+        Ok(self.size)
+    }
+
+    async fn optimize(
+        &self,
+        repo: &str,
+        aggressive: bool,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        if let Some(p) = progress {
+            p(format!("progreso optimize:{aggressive}"));
+        }
+        *self.cancelled.lock().unwrap() = Some(cancel.is_some());
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("optimize:{repo}:{aggressive}"));
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
     }
 }

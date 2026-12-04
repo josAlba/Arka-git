@@ -998,6 +998,12 @@ select {
   display: inline-grid;
   place-items: center;
 }
+.tool .tool-meta {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
 /* Pull con desplegable de tipo */
 .tool-wrap {
   position: relative;
@@ -1067,6 +1073,51 @@ select {
 .tool-menu-item .check .icon {
   width: 14px;
   height: 14px;
+}
+
+/* F-17.1: tamaño antes/después del repositorio */
+.size-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.size-total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.size-value {
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.size-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.size-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+}
+.size-stat strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.size-result {
+  padding: 14px 16px;
+  border: 1px solid var(--ok);
+  border-radius: var(--radius-lg);
+  background: rgba(63, 185, 80, 0.1);
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 .tool .badge {
   position: absolute;

@@ -5,21 +5,22 @@ use std::sync::Arc;
 
 use arka_contract::{
     AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto, CreateBranch, DeleteBranch, Discard,
-    Fetch, GraphPageDto, GraphRowDto, HashDto, Pull, Push, Stage, Stash, StashPop, StatusDto,
-    Unstage, ValidateBranchName, ValidateCommitMessage, ValidationDto, VcAuthors, VcBranches,
-    VcCommitDetail, VcCommitFileDiff, VcDiff, VcHistory, VcStatus, WorktreeChipDto,
+    Fetch, GraphPageDto, GraphRowDto, HashDto, OptimizeRepository, Pull, Push, RepoSizeDto, Stage,
+    Stash, StashPop, StatusDto, Unstage, ValidateBranchName, ValidateCommitMessage, ValidationDto,
+    VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcDiff, VcHistory, VcRepoSize,
+    VcStatus, WorktreeChipDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway, WorktreeGateway,
-    progress_of,
+    BranchGateway, CommitHistoryReader, RemoteGateway, RepositoryMaintenance, WorkingTreeGateway,
+    WorktreeGateway, progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
-    BranchName, CommitMessage, GraphCommitInput, HistoryFilter, WorkingTreeStatus, Worktree,
-    WorktreeColors, decorate_refs, layout_graph,
+    BranchName, CommitMessage, GraphCommitInput, HistoryFilter, RepositorySize, WorkingTreeStatus,
+    Worktree, WorktreeColors, decorate_refs, layout_graph,
 };
 
 /// Rangos de `rev-list` que distinguen lo local sin subir de lo remoto sin integrar (F-02.4).
@@ -228,6 +229,43 @@ impl Handler<VcStatus> for StatusQueryHandler {
             operation: s.operation,
             can_commit: status.can_commit(false),
         })
+    }
+}
+
+/// F-17.1: proyección del VO al DTO que consume la UI.
+fn repo_size_dto(size: &RepositorySize, baseline_bytes: Option<u64>) -> RepoSizeDto {
+    let savings = baseline_bytes.map(|before| size.savings_from(before));
+    RepoSizeDto {
+        loose_objects: size.loose_objects,
+        packed_objects: size.in_pack,
+        packs: size.packs,
+        loose_size_bytes: size.loose_size_kib.saturating_mul(1024),
+        pack_size_bytes: size.pack_size_kib.saturating_mul(1024),
+        prune_packable: size.prune_packable,
+        garbage_objects: size.garbage,
+        garbage_size_bytes: size.garbage_size_kib.saturating_mul(1024),
+        total_bytes: size.total_bytes(),
+        saved_bytes: savings.map(|s| s.bytes),
+        saved_percent: savings.map(|s| s.percent),
+    }
+}
+
+/// F-17.1: tamaño actual del repositorio (y ahorro si se compara con un total anterior).
+pub struct RepoSizeQueryHandler {
+    maintenance: Arc<dyn RepositoryMaintenance>,
+}
+
+impl RepoSizeQueryHandler {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+        Self { maintenance }
+    }
+}
+
+#[async_trait]
+impl Handler<VcRepoSize> for RepoSizeQueryHandler {
+    async fn handle(&self, p: VcRepoSize, _ctx: &Ctx) -> AppResult<RepoSizeDto> {
+        let size = self.maintenance.size(&p.repo).await?;
+        Ok(repo_size_dto(&size, p.baseline_bytes))
     }
 }
 
@@ -511,6 +549,37 @@ impl StashPopHandler {
 impl Handler<StashPop> for StashPopHandler {
     async fn handle(&self, p: StashPop, _ctx: &Ctx) -> AppResult<()> {
         self.tree.stash_pop(&p.repo).await
+    }
+}
+
+/// F-17.1: optimiza el almacén de objetos (`git gc --prune=now`) con progreso en streaming.
+pub struct OptimizeRepositoryHandler {
+    maintenance: Arc<dyn RepositoryMaintenance>,
+}
+
+impl OptimizeRepositoryHandler {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+        Self { maintenance }
+    }
+}
+
+#[async_trait]
+impl Handler<OptimizeRepository> for OptimizeRepositoryHandler {
+    async fn handle(&self, p: OptimizeRepository, ctx: &Ctx) -> AppResult<()> {
+        let command = if p.aggressive {
+            "git gc --prune=now --aggressive"
+        } else {
+            "git gc --prune=now"
+        };
+        ctx.emit(format!("Empaquetando objetos con {command}…"));
+        self.maintenance
+            .optimize(
+                &p.repo,
+                p.aggressive,
+                progress_of(ctx),
+                Some(ctx.cancelled.clone()),
+            )
+            .await
     }
 }
 
@@ -1205,6 +1274,94 @@ mod tests {
             *chunks.lock().unwrap(),
             ["progreso fetch", "progreso pull:true:false"]
         );
+    }
+
+    // ── F-17.1 Optimizar repositorio ──
+
+    #[test]
+    fn f_17_1_size_proyecta_el_dto_y_calcula_el_ahorro() {
+        let fake = Arc::new(FakeMaintenance {
+            size: RepositorySize {
+                loose_objects: 2,
+                loose_size_kib: 2,
+                in_pack: 10,
+                packs: 1,
+                pack_size_kib: 100,
+                prune_packable: 1,
+                garbage: 3,
+                garbage_size_kib: 4,
+            },
+            ..Default::default()
+        });
+        let dto = run(
+            &RepoSizeQueryHandler::new(fake.clone()),
+            VcRepoSize {
+                repo: "/r".into(),
+                baseline_bytes: Some(200 * 1024),
+            },
+        )
+        .unwrap();
+        assert_eq!(dto.loose_objects, 2);
+        assert_eq!(dto.packed_objects, 10);
+        assert_eq!(dto.packs, 1);
+        assert_eq!(dto.loose_size_bytes, 2 * 1024);
+        assert_eq!(dto.pack_size_bytes, 100 * 1024);
+        assert_eq!(dto.total_bytes, 102 * 1024);
+        assert_eq!(dto.garbage_objects, 3);
+        assert_eq!(dto.garbage_size_bytes, 4 * 1024);
+        assert_eq!(dto.saved_bytes, Some(98 * 1024));
+        assert_eq!(dto.saved_percent, Some(49));
+
+        let sin_base = run(
+            &RepoSizeQueryHandler::new(fake),
+            VcRepoSize {
+                repo: "/r".into(),
+                baseline_bytes: None,
+            },
+        )
+        .unwrap();
+        assert_eq!((sin_base.saved_bytes, sin_base.saved_percent), (None, None));
+    }
+
+    #[test]
+    fn f_17_1_optimize_delega_agresivo_progreso_y_cancelacion() {
+        let fake = Arc::new(FakeMaintenance::default());
+        let (ctx, chunks) = capturing_ctx();
+        run_with(
+            &OptimizeRepositoryHandler::new(fake.clone()),
+            OptimizeRepository {
+                repo: "/r".into(),
+                aggressive: true,
+            },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(fake.calls(), ["optimize:/r:true"]);
+        assert_eq!(*fake.cancelled.lock().unwrap(), Some(true));
+        let chunks = chunks.lock().unwrap();
+        assert!(
+            chunks
+                .iter()
+                .any(|l| l.contains("git gc --prune=now --aggressive"))
+        );
+        assert!(chunks.iter().any(|l| l == "progreso optimize:true"));
+    }
+
+    #[test]
+    fn f_17_1_optimize_propaga_el_error_del_puerto() {
+        let fake = Arc::new(FakeMaintenance {
+            error: Some(DomainError::new("git.failed", "boom")),
+            ..Default::default()
+        });
+        let e = run(
+            &OptimizeRepositoryHandler::new(fake),
+            OptimizeRepository {
+                repo: "/r".into(),
+                aggressive: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "git.failed");
     }
 
     #[test]

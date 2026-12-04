@@ -1,5 +1,8 @@
 //! Puertos de `version-control` (los implementa `arka-infra`).
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use arka_contract::{
     AuthorDto, BranchesDto, CommitDetailDto, FileChangeDto, HashDto, HistoryFilterDto,
     RepoOperation,
@@ -7,7 +10,7 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, Progress};
-use crate::version_control::domain::{Worktree, WorktreePathState};
+use crate::version_control::domain::{RepositorySize, Worktree, WorktreePathState};
 
 /// Entrada cruda de `git log` (antes de calcular carriles).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +133,24 @@ pub trait WorktreeGateway: Send + Sync {
     async fn path_state(&self, path: &str) -> AppResult<WorktreePathState>;
     /// Si la rama ya está mergeada en el HEAD del worktree principal.
     async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool>;
+}
+
+/// Señal cooperativa de cancelación compartida con el `Ctx` del mensaje.
+pub type CancelToken = Arc<AtomicBool>;
+
+/// F-17.1: lectura del tamaño y mantenimiento del almacén de objetos.
+#[async_trait]
+pub trait RepositoryMaintenance: Send + Sync {
+    /// Salida interpretada de `git count-objects -v`.
+    async fn size(&self, repo: &str) -> AppResult<RepositorySize>;
+    /// `git gc --prune=now` (con `--aggressive` si se pide), reportando progreso.
+    async fn optimize(
+        &self,
+        repo: &str,
+        aggressive: bool,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

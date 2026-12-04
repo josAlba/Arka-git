@@ -6,6 +6,7 @@ pub mod commit_message;
 pub mod graph_layout;
 pub mod history_filter;
 pub mod refs;
+pub mod repository_size;
 pub mod working_tree_status;
 pub mod worktree;
 pub mod worktree_color;
@@ -17,6 +18,7 @@ pub use commit_message::{CommitMessage, CommitMessageWarning, ConventionalHeader
 pub use graph_layout::{GraphCommitInput, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
 pub use refs::decorate_refs;
+pub use repository_size::{RepositorySize, SizeSavings};
 pub use working_tree_status::WorkingTreeStatus;
 pub use worktree::{
     Worktree, WorktreePathState, WorktreeSet, ensure_destination, validate_worktree_path,

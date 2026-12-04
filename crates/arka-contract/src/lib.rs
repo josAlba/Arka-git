@@ -552,6 +552,29 @@ pub struct StatusDto {
     pub can_commit: bool,
 }
 
+/// Tamaño del repositorio según `git count-objects -v` (F-17.1).
+///
+/// Los tamaños viajan en bytes (git los da en KiB) para que la UI no tenga que
+/// conocer la unidad ni repetir la conversión.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSizeDto {
+    pub loose_objects: u64,
+    pub packed_objects: u64,
+    pub packs: u32,
+    pub loose_size_bytes: u64,
+    pub pack_size_bytes: u64,
+    pub prune_packable: u64,
+    pub garbage_objects: u64,
+    pub garbage_size_bytes: u64,
+    pub total_bytes: u64,
+    /// Ahorro frente a `VcRepoSize::baseline_bytes` (solo si se pidió).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_percent: Option<u32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BranchKind {
@@ -640,6 +663,17 @@ pub struct VcDiff {
     pub staged: bool,
 }
 message!(VcDiff, "vc.diff", Query, String);
+
+/// F-17.1: tamaño actual del repositorio (`git count-objects -v`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRepoSize {
+    pub repo: String,
+    /// Total previo en bytes: si se indica, el DTO incluye el ahorro logrado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_bytes: Option<u64>,
+}
+message!(VcRepoSize, "vc.repoSize", Query, RepoSizeDto);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcBranches {
@@ -1035,6 +1069,16 @@ message!(
     ()
 );
 
+/// F-17.1: `git gc --prune=now` con progreso en streaming.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OptimizeRepository {
+    pub repo: String,
+    /// `--aggressive`: reempaqueta con ventanas mayores (más lento, más compacto).
+    #[serde(default)]
+    pub aggressive: bool,
+}
+message!(OptimizeRepository, "vc.optimizeRepository", Command, ());
+
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1427,6 +1471,7 @@ mod tests {
             VcCommitFileDiff::TYPE,
             VcStatus::TYPE,
             VcDiff::TYPE,
+            VcRepoSize::TYPE,
             VcBranches::TYPE,
             VcAuthors::TYPE,
             ValidateBranchName::TYPE,
@@ -1457,6 +1502,7 @@ mod tests {
             SetWorktreeRepoBase::TYPE,
             SetWorktreeColor::TYPE,
             EnsureWorktreeColors::TYPE,
+            OptimizeRepository::TYPE,
             InsightsActivity::TYPE,
             ListProfiles::TYPE,
             CurrentIdentity::TYPE,
@@ -1621,6 +1667,31 @@ mod tests {
         assert!(json.contains(r#""terminalApp":"iTerm""#), "{json}");
         let cmd: OpenSystemTerminal = serde_json::from_str(r#"{"cwd":"/r/wt"}"#).unwrap();
         assert_eq!(cmd.cwd, "/r/wt");
+    }
+
+    #[test]
+    fn el_tamano_del_repo_usa_camel_case_y_omite_el_ahorro_sin_baseline() {
+        let size = RepoSizeDto {
+            loose_objects: 3,
+            packed_objects: 40,
+            packs: 2,
+            loose_size_bytes: 4096,
+            pack_size_bytes: 8192,
+            prune_packable: 1,
+            garbage_objects: 0,
+            garbage_size_bytes: 0,
+            total_bytes: 12288,
+            saved_bytes: None,
+            saved_percent: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&size).unwrap(),
+            r#"{"looseObjects":3,"packedObjects":40,"packs":2,"looseSizeBytes":4096,"packSizeBytes":8192,"prunePackable":1,"garbageObjects":0,"garbageSizeBytes":0,"totalBytes":12288}"#
+        );
+        let q: VcRepoSize = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(q.baseline_bytes, None);
+        let q: VcRepoSize = serde_json::from_str(r#"{"repo":"/r","baselineBytes":12288}"#).unwrap();
+        assert_eq!(q.baseline_bytes, Some(12288));
     }
 
     #[test]

@@ -13,7 +13,8 @@ use arka_core::assistant::application::ports::RepoTextSource;
 use arka_core::identity::application::ports::{GitIdentity, IdentityConfigGateway};
 use arka_core::shared::Ctx;
 use arka_core::version_control::application::ports::{
-    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway, WorktreeGateway,
+    BranchGateway, CommitHistoryReader, RemoteGateway, RepositoryMaintenance, WorkingTreeGateway,
+    WorktreeGateway,
 };
 use arka_core::version_control::domain::WorktreePathState;
 use arka_core::workspace::application::ports::{
@@ -22,7 +23,8 @@ use arka_core::workspace::application::ports::{
 use arka_infra::git_args;
 use arka_infra::{
     GitBranches, GitHistoryReader, GitIdentityConfig, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRunner, GitWorkingTree, GitWorktrees,
+    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRunner,
+    GitWorkingTree, GitWorktrees,
 };
 use tempfile::TempDir;
 
@@ -1081,4 +1083,69 @@ async fn autores_y_fechas_de_commit() {
         dates[0].date,
         chrono::Local::now().format("%Y-%m-%d").to_string()
     );
+}
+
+#[tokio::test]
+async fn f_17_1_size_coherente_y_gc_reduce_objetos_sueltos() {
+    let sb = Sandbox::new();
+    let repo = sb.path("optimizar");
+    std::fs::create_dir(&repo).expect("repo dir");
+    sb.init(&repo).await;
+
+    let maintenance = GitRepositoryMaintenance::new(sb.git.clone());
+    let empty = maintenance.size(&repo).await.expect("size vacío");
+    assert_eq!(empty.total_bytes(), 0);
+    assert_eq!(empty.loose_objects, 0);
+    assert_eq!(empty.packs, 0);
+
+    for i in 0..20 {
+        sb.commit_file(
+            &repo,
+            &format!("f{i}.txt"),
+            &format!("contenido {i}\n"),
+            &format!("c{i}"),
+        )
+        .await;
+    }
+
+    let before = maintenance.size(&repo).await.expect("size antes");
+    assert!(
+        before.loose_objects > 0,
+        "git deja objetos sueltos tras commitear"
+    );
+    assert!(before.total_bytes() > 0);
+
+    let progress = Arc::new(Mutex::new(Vec::<String>::new()));
+    let p = progress.clone();
+    maintenance
+        .optimize(
+            &repo,
+            false,
+            Some(Arc::new(move |line| p.lock().unwrap().push(line))),
+            None,
+        )
+        .await
+        .expect("gc");
+    assert!(
+        !progress.lock().unwrap().is_empty(),
+        "el comando reporta progreso"
+    );
+
+    let after = maintenance.size(&repo).await.expect("size después");
+    assert_eq!(after.loose_objects, 0, "gc empaqueta todos los sueltos");
+    assert!(after.in_pack > 0);
+    assert!(
+        after.total_bytes() <= before.total_bytes(),
+        "gc no debe hacer crecer el repositorio"
+    );
+
+    maintenance
+        .optimize(&repo, true, None, None)
+        .await
+        .expect("gc --aggressive");
+    let aggressive = maintenance.size(&repo).await.expect("size agresivo");
+    assert!(aggressive.total_bytes() <= after.total_bytes());
+
+    let e = maintenance.size(sb.root()).await.unwrap_err();
+    assert_eq!(e.code, "git.not-a-repository");
 }
