@@ -5,7 +5,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::components::ui::{Callout, Dialog, Field, Toggle};
+use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
 use crate::format::{email_looks_valid, lane_color};
 use crate::icons::Icon;
 use crate::ipc::call;
@@ -513,25 +513,43 @@ fn Profiles() -> impl IntoView {
             .map(|p| {
                 let edit = p.clone();
                 let id = p.id.clone();
+                let label = p.label.clone();
+                let signing = p.signing_key.is_some().then(|| {
+                    view! {
+                        <span class="signature-chip" title="Firma los commits con esta clave">
+                            <Icon name="key" />
+                            {if p.signing_format == Some(SigningFormat::Gpg) { "GPG" } else { "SSH" }}
+                        </span>
+                    }
+                });
                 view! {
-                    <div class="provider-card">
-                        <span style=format!(
-                            "width: 12px; height: 12px; border-radius: 50%; background: {}",
-                            lane_color(i64::from(p.color)),
-                        )></span>
-                        <div class="grow">
-                            <strong>{p.label.clone()}</strong>
-                            <div class="muted">
-                                {format!("{} <{}>", p.user_name, p.email)}
-                                {p.signing_key.is_some().then(|| view! { <span>" "<Icon name="key" />" firma"</span> })}
+                    <div class="profile-card">
+                        <Avatar
+                            name=p.user_name.clone()
+                            email=p.email.clone()
+                            size=36
+                            color=Some(p.color)
+                        />
+                        <div class="profile-card-main grow">
+                            <div class="row" style="gap: 6px">
+                                <strong>{label.clone()}</strong>
+                                {signing}
                             </div>
+                            <span class="muted ellipsis" title=format!("{} <{}>", p.user_name, p.email)>
+                                {format!("{} · {}", p.user_name, p.email)}
+                            </span>
                         </div>
-                        <button class="btn sm" on:click=move |_| editing.set(Some(edit.clone()))>
+                        <button
+                            class="btn sm"
+                            on:click=move |_| editing.set(Some(edit.clone()))
+                            aria-label=format!("Editar el perfil {label}")
+                        >
                             "Editar"
                         </button>
                         <button
                             class="btn ghost sm"
                             title="Eliminar perfil"
+                            aria-label=format!("Eliminar el perfil {label}")
                             on:click=move |_| {
                                 let id = id.clone();
                                 spawn(async move {
@@ -552,14 +570,29 @@ fn Profiles() -> impl IntoView {
                 .iter()
                 .map(|r| {
                     let (kind, pattern) = (r.kind, r.pattern.clone());
-                    let label = d.profiles.iter().find(|p| p.id == r.profile_id).map(|p| p.label.clone()).unwrap_or_default();
+                    let target = d.profiles.iter().find(|p| p.id == r.profile_id);
+                    let label = target.map(|p| p.label.clone()).unwrap_or_default();
+                    let color = target
+                        .map(|p| lane_color(i64::from(p.color)))
+                        .unwrap_or_else(|| "var(--fg-2)".to_string());
+                    let pattern_label = pattern.clone();
                     view! {
-                        <div class="row">
-                            <span class="badge"><Icon name="folder" />{if r.kind == RuleKind::Path { " carpeta" } else { " remoto" }}</span>
-                            <code class="grow">{r.pattern.clone()}</code>
-                            <span>"→ " {label}</span>
+                        <div class="rule-row">
+                            <span class="rule-kind">
+                                <Icon name=if r.kind == RuleKind::Path { "folder" } else { "cloud" } />
+                                {if r.kind == RuleKind::Path { "Carpeta" } else { "Remoto" }}
+                            </span>
+                            <code class="rule-pattern grow ellipsis" title=pattern.clone()>
+                                {pattern.clone()}
+                            </code>
+                            <span class="identity-target" title=format!("Perfil {label}")>
+                                <span class="color-dot" style=format!("background: {color}")></span>
+                                {label.clone()}
+                            </span>
                             <button
                                 class="btn ghost sm"
+                                title="Eliminar regla"
+                                aria-label=format!("Eliminar la regla {pattern_label}")
                                 on:click=move |_| {
                                     let pattern = pattern.clone();
                                     spawn(async move {
@@ -568,7 +601,7 @@ fn Profiles() -> impl IntoView {
                                     });
                                 }
                             >
-                                "×"
+                                <Icon name="close" />
                             </button>
                         </div>
                     }
@@ -589,14 +622,27 @@ fn Profiles() -> impl IntoView {
             view! {
                 <h3 style="margin-bottom: 0">"Reglas automáticas"</h3>
                 <p class="muted" style="margin: 0">
-                    "Sugieren el perfil correcto según la carpeta o el remoto. Ej.: " <code>"/Users/tu/work/**"</code> " o "
-                    <code>"github.com/mi-empresa/*"</code>
+                    "Al abrir un repo sin identidad local se aplica la regla más específica. Admite "
+                    <code>"~/trabajo/**"</code> " para tu carpeta personal y "
+                    <code>"github.com/mi-empresa/*"</code> " para remotos."
                 </p>
-                {rules}
-                <div class="row">
+                <div class="rule-list">
+                    {rules}
+                    {d.rules
+                        .is_empty()
+                        .then(|| {
+                            view! {
+                                <div class="muted" style="font-size: 12px; padding: 2px 2px 4px">
+                                    "Todavía no hay reglas. Crea la primera debajo."
+                                </div>
+                            }
+                        })}
+                </div>
+                <div class="rule-form">
                     <select
                         class="select"
                         style="width: 130px"
+                        aria-label="Tipo de regla"
                         on:change=move |e| {
                             let k = if event_target_value(&e) == "remote" { RuleKind::Remote } else { RuleKind::Path };
                             rule.update(|r| r.kind = k);
@@ -610,16 +656,18 @@ fn Profiles() -> impl IntoView {
                         </option>
                     </select>
                     <input
-                        class="input"
+                        class="input grow"
+                        aria-label="Patrón de la regla"
                         placeholder=move || {
-                            if rule.with(|r| r.kind == RuleKind::Path) { "/Users/tu/work/**" } else { "github.com/mi-empresa/*" }
+                            if rule.with(|r| r.kind == RuleKind::Path) { "~/trabajo/**" } else { "github.com/mi-empresa/*" }
                         }
                         prop:value=move || rule.with(|r| r.pattern.clone())
                         on:input=move |e| rule.update(|r| r.pattern = event_target_value(&e))
                     />
                     <select
                         class="select"
-                        style="width: 160px"
+                        style="width: 170px"
+                        aria-label="Perfil de la regla"
                         on:change=move |e| rule.update(|r| r.profile_id = event_target_value(&e))
                     >
                         <option value="" prop:selected=move || rule.with(|r| r.profile_id.is_empty())>
@@ -632,7 +680,7 @@ fn Profiles() -> impl IntoView {
                         disabled=move || rule.with(|r| r.pattern.is_empty() || r.profile_id.is_empty())
                         on:click=move |_| add_rule()
                     >
-                        "Añadir"
+                        "Añadir regla"
                     </button>
                 </div>
             }
@@ -647,11 +695,11 @@ fn Profiles() -> impl IntoView {
                     </button>
                 </div>
                 <p class="muted" style="margin: 0">
-                    "Define quién firma tus commits (nombre y email) y cámbialo por repositorio desde la vista de Cambios."
+                    "Define quién firma tus commits y cámbialo por repositorio desde la vista de Cambios. Las reglas se aplican solas al abrir un repo sin identidad local."
                 </p>
                 {empty
                     .then(|| {
-                        view! { <Callout>"Aún no tienes perfiles. Crea uno para «Trabajo» y otro para «Personal»."</Callout> }
+                        view! { <Callout>"Aún no tienes perfiles. Crea uno para «Trabajo» y otro para «Personal»; las reglas decidirán cuál usar."</Callout> }
                     })}
                 {profiles}
                 {rules_section}

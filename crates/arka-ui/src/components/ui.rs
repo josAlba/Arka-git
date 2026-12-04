@@ -3,7 +3,7 @@
 use leptos::ev;
 use leptos::prelude::*;
 
-use crate::format::{hash_color, initials};
+use crate::format::{hash_color, initials, lane_color};
 use crate::icons::Icon;
 use crate::store::Store;
 
@@ -235,6 +235,9 @@ pub fn Avatar(
     #[prop(into)] name: String,
     #[prop(optional, into)] email: Option<String>,
     #[prop(optional)] size: Option<u32>,
+    /// Color explícito del perfil (F-20); si falta, se deriva del email/nombre.
+    #[prop(optional, into)]
+    color: MaybeProp<u8>,
 ) -> impl IntoView {
     let size = size.unwrap_or(20);
     let email = email.filter(|e| !e.is_empty());
@@ -242,13 +245,16 @@ pub fn Avatar(
         Some(e) => format!("{name} <{e}>"),
         None => name.clone(),
     };
-    let bg = hash_color(email.as_deref().unwrap_or(&name));
+    let bg = color
+        .get()
+        .map(|c| lane_color(i64::from(c)))
+        .unwrap_or_else(|| hash_color(email.as_deref().unwrap_or(&name)));
     let style = format!(
         "background: {bg}; width: {size}px; height: {size}px; font-size: {}px",
         f64::from(size) * 0.45
     );
     view! {
-        <span class="avatar" title=title style=style>
+        <span class="avatar" title=title style=style aria-hidden="true">
             {initials(&name)}
         </span>
     }

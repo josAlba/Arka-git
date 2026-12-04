@@ -98,4 +98,11 @@ impl IdentityConfigGateway for GitIdentityConfig {
         }
         Ok(urls)
     }
+
+    fn home_dir(&self) -> Option<String> {
+        std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .ok()
+            .filter(|h| !h.trim().is_empty())
+    }
 }

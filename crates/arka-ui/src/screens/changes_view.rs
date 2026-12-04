@@ -1,12 +1,13 @@
 use arka_contract::{
     ApplyProfile, Commit, CurrentIdentity, CurrentIdentityDto, Discard, FileChangeDto, FileState,
-    GenerateCommitMessage, IdentityProfileDto, IdentityScope, ListProfiles, Stage, StatusDto,
-    Unstage, VcDiff,
+    GenerateCommitMessage, IdentityProfileDto, IdentityScope, ListProfiles, SigningFormat, Stage,
+    StatusDto, Unstage, VcDiff,
 };
 use leptos::prelude::*;
 
 use crate::components::diff_view::DiffView;
-use crate::components::ui::{CommandPreview, Dialog, Empty, StatusIcon, Toggle};
+use crate::components::ui::{Avatar, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
+use crate::format::{IdentityWarning, identity_warning};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::{Active, Store};
@@ -127,6 +128,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
     let store = Store::get();
     let current = RwSignal::new(None::<CurrentIdentityDto>);
     let profiles = RwSignal::new(Vec::<IdentityProfileDto>::new());
+    let tick = store.identity_tick(&repo);
     let repo = StoredValue::new(repo);
     let load = move || {
         spawn(async move {
@@ -142,21 +144,30 @@ fn IdentityChip(repo: String) -> impl IntoView {
             }
         });
     };
-    load();
+    // Se recarga al montar y cuando F-20.3 auto-aplica una regla (sin bucles de refresco).
+    Effect::new(move |_| {
+        let _ = tick.get();
+        load();
+    });
     let apply = move |profile_id: String| {
         if profile_id == "__manage" {
             store.set_active(Active::Settings);
             return;
         }
+        if profile_id.is_empty() {
+            return;
+        }
         spawn(async move {
+            let repo = repo.get_value();
             match call(ApplyProfile {
-                repo: repo.get_value(),
+                repo: repo.clone(),
                 profile_id,
             })
             .await
             {
                 Ok(()) => {
                     store.success("Perfil aplicado a este repositorio", None);
+                    store.touch_identity(&repo);
                     load();
                 }
                 Err(e) => store.report(&e, "Algo ha fallado"),
@@ -167,40 +178,78 @@ fn IdentityChip(repo: String) -> impl IntoView {
         let sid = current.with(|c| c.as_ref().and_then(|c| c.suggested_profile_id.clone()))?;
         profiles.with(|p| p.iter().find(|p| p.id == sid).cloned())
     };
+    let current_profile = move || {
+        let id = current.with(|c| c.as_ref().and_then(|c| c.profile_id.clone()))?;
+        profiles.with(|p| p.iter().find(|p| p.id == id).cloned())
+    };
     view! {
-        <div class="col" style="gap: 4px">
-            <div class="identity-chip">
-                <span title="Quién firma el commit">
-                    <Icon name="user" />
-                </span>
-                {move || {
-                    match current.get() {
-                        Some(CurrentIdentityDto { email: Some(email), user_name, scope, .. }) => {
-                            view! {
-                                <span class="ellipsis">
-                                    {format!("{} <{email}> ", user_name.unwrap_or_default())}
-                                    <span class="muted">
-                                        {if scope == IdentityScope::Local { "(este repo)" } else { "(global)" }}
-                                    </span>
-                                </span>
-                            }
-                                .into_any()
+        <div class="col" style="gap: 6px">
+            <div class="identity-chip identity-card">
+                {move || match current.get() {
+                    Some(CurrentIdentityDto { email: Some(email), user_name, scope, .. }) => {
+                        let name = user_name.unwrap_or_default();
+                        let profile = current_profile();
+                        let signing = profile.as_ref().and_then(|p| {
+                            p.signing_key.as_ref().map(|_| p.signing_format)
+                        });
+                        let (state_class, state_label) = match scope {
+                            IdentityScope::Local => ("local", "Este repo"),
+                            IdentityScope::Global => ("global", "Global"),
+                            IdentityScope::None => ("none", "Sin identidad"),
+                        };
+                        view! {
+                            <Avatar
+                                name=name.clone()
+                                email=email.clone()
+                                size=30
+                                color=profile.as_ref().map(|p| p.color)
+                            />
+                            <div class="identity-chip-main">
+                                <div class="identity-chip-line">
+                                    <strong>{name}</strong>
+                                    <span class=format!("identity-state {state_class}")>{state_label}</span>
+                                    {signing
+                                        .map(|f| {
+                                            let format = if f == Some(SigningFormat::Gpg) { "GPG" } else { "SSH" };
+                                            view! {
+                                                <span class="signature-chip" title="Firma los commits con esta clave">
+                                                    <Icon name="key" /> {format}
+                                                </span>
+                                            }
+                                        })}
+                                </div>
+                                <span class="muted ellipsis" title=email.clone()>{email.clone()}</span>
+                            </div>
                         }
-                        _ => view! { <span style="color: var(--danger)">"Sin identidad configurada"</span> }.into_any(),
+                            .into_any()
+                    }
+                    _ => {
+                        view! {
+                            <span class="identity-avatar-empty"><Icon name="user" /></span>
+                            <div class="identity-chip-main">
+                                <div class="identity-chip-line">
+                                    <strong>"Sin identidad configurada"</strong>
+                                </div>
+                                <span class="muted">
+                                    "Elige un perfil para firmar los commits de este repositorio."
+                                </span>
+                            </div>
+                        }
+                            .into_any()
                     }
                 }}
                 <select
-                    class="input"
-                    style="width: auto; padding: 2px 6px; margin-left: auto"
+                    class="select identity-select"
                     on:change=move |e| apply(event_target_value(&e))
                     aria-label="Perfil de identidad"
+                    title="Cambiar el perfil de este repositorio"
                 >
                     <option
                         value=""
                         disabled
                         prop:selected=move || current.with(|c| c.as_ref().and_then(|c| c.profile_id.as_ref()).is_none())
                     >
-                        "Cambiar perfil…"
+                        "Elegir perfil…"
                     </option>
                     {move || {
                         let cur = current.with(|c| c.as_ref().and_then(|c| c.profile_id.clone()));
@@ -221,23 +270,83 @@ fn IdentityChip(repo: String) -> impl IntoView {
                 </select>
             </div>
             {move || {
-                let s = suggested()?;
-                let (cur_profile, email) = current.with(|c| {
-                    c.as_ref().map(|c| (c.profile_id.clone(), c.email.clone().unwrap_or_default())).unwrap_or_default()
-                });
-                if cur_profile.as_deref() == Some(s.id.as_str()) {
-                    return None;
+                let c = current.get()?;
+                let suggested = suggested();
+                let warning = identity_warning(
+                    c.scope != IdentityScope::None && c.email.is_some(),
+                    c.profile_id.as_deref(),
+                    suggested.as_ref().map(|p| p.id.as_str()),
+                );
+                match warning {
+                    IdentityWarning::None => None,
+                    IdentityWarning::Missing => {
+                        let action = match suggested {
+                            Some(s) => {
+                                let id = s.id.clone();
+                                let label = s.label.clone();
+                                view! {
+                                    <button
+                                        class="btn sm"
+                                        on:click=move |_| apply(id.clone())
+                                        aria-label=format!("Aplicar el perfil {label}")
+                                    >
+                                        "Usar «" {label.clone()} "»"
+                                    </button>
+                                }
+                                    .into_any()
+                            }
+                            None => {
+                                view! {
+                                    <button
+                                        class="btn sm"
+                                        on:click=move |_| store.set_active(Active::Settings)
+                                    >
+                                        "Configurar perfil"
+                                    </button>
+                                }
+                                    .into_any()
+                            }
+                        };
+                        Some(view! {
+                            <div class="callout warn identity-warning" role="status">
+                                <span class="identity-warning-icon"><Icon name="warn" /></span>
+                                <div class="grow">
+                                    <strong>"Aún no hay identidad configurada"</strong>
+                                    <div class="muted">
+                                        "Git usará la identidad global si existe. Aplica un perfil para no commitear con el email equivocado."
+                                    </div>
+                                </div>
+                                {action}
+                            </div>
+                        }
+                            .into_any())
+                    }
+                    IdentityWarning::Suggested => {
+                        let s = suggested?;
+                        let email = c.email.clone().unwrap_or_default();
+                        let id = s.id.clone();
+                        let label = s.label.clone();
+                        Some(view! {
+                            <div class="callout warn identity-warning" role="status">
+                                <span class="identity-warning-icon"><Icon name="warn" /></span>
+                                <div class="grow">
+                                    <strong>{format!("Vas a commitear como {email}")}</strong>
+                                    <div class="muted">
+                                        {format!("La regla sugiere «{label}» para este repositorio.")}
+                                    </div>
+                                </div>
+                                <button
+                                    class="btn sm"
+                                    on:click=move |_| apply(id.clone())
+                                    aria-label=format!("Aplicar el perfil {label}")
+                                >
+                                    "Usar «" {label.clone()} "»"
+                                </button>
+                            </div>
+                        }
+                            .into_any())
+                    }
                 }
-                let id = s.id.clone();
-                Some(view! {
-                    <div class="callout warn" style="padding: 6px 10px; font-size: 12px">
-                        {format!(" Vas a commitear como {email}, pero la regla sugiere «{}».", s.label)}
-                        <button class="btn sm" style="margin-left: 8px" on:click=move |_| apply(id.clone())>
-                            "Usar "
-                            {s.label.clone()}
-                        </button>
-                    </div>
-                })
             }}
         </div>
     }

@@ -220,7 +220,19 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<DeleteProfile, _>(identity::DeleteProfileHandler::new(profiles.clone()))
         .register::<SaveRule, _>(identity::SaveRuleHandler::new(profiles.clone()))
         .register::<DeleteRule, _>(identity::DeleteRuleHandler::new(profiles.clone()))
-        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(profiles, identity_git))
+        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
+        .register::<AutoApplyIdentity, _>(identity::AutoApplyIdentityHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
+        .register::<ImportGlobalIdentity, _>(identity::ImportGlobalIdentityHandler::new(
+            profiles,
+            Arc::new(UuidIdGenerator),
+            identity_git,
+        ))
         // Assistant
         .register::<AiSettings, _>(assistant::AiSettingsQueryHandler::new(
             ai_store.clone(),

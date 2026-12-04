@@ -3,7 +3,7 @@
 use arka_contract::{IdentityProfileDto, ProfileRuleDto, RuleKind};
 use serde::{Deserialize, Serialize};
 
-use super::matching::{glob_match, normalize_remote};
+use super::matching::{expand_home, glob_match, normalize_remote};
 use crate::shared::{AppResult, fail};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +102,18 @@ pub struct ProfilesSnapshot {
     pub profiles: Vec<IdentityProfileDto>,
     #[serde(default)]
     pub rules: Vec<ProfileRuleDto>,
+    /// F-20.6: marca de importación para no repetirla aunque se borren los perfiles.
+    #[serde(default, rename = "importedGlobal")]
+    pub imported_global: bool,
+}
+
+/// Color estable (0..8) para un perfil importado o creado sin color explícito.
+pub fn stable_profile_color(seed: &str) -> u8 {
+    let mut h: u32 = 0;
+    for c in seed.chars() {
+        h = h.wrapping_mul(31).wrapping_add(u32::from(c));
+    }
+    (h % 8) as u8
 }
 
 /// Agregado inmutable: perfiles con etiqueta única y reglas que siempre apuntan a un perfil existente.
@@ -109,6 +121,7 @@ pub struct ProfilesSnapshot {
 pub struct IdentityProfiles {
     profiles: Vec<IdentityProfile>,
     rules: Vec<ProfileRuleDto>,
+    imported_global: bool,
 }
 
 fn same_rule(r: &ProfileRuleDto, kind: RuleKind, pattern: &str) -> bool {
@@ -132,13 +145,31 @@ impl IdentityProfiles {
             .into_iter()
             .filter(|r| profiles.iter().any(|p| p.id() == r.profile_id))
             .collect();
-        Self { profiles, rules }
+        Self {
+            profiles,
+            rules,
+            imported_global: s.imported_global,
+        }
     }
 
     pub fn to_snapshot(&self) -> ProfilesSnapshot {
         ProfilesSnapshot {
             profiles: self.list(),
             rules: self.rules.clone(),
+            imported_global: self.imported_global,
+        }
+    }
+
+    pub fn imported_global(&self) -> bool {
+        self.imported_global
+    }
+
+    /// F-20.6: marca que la identidad global ya se intentó importar.
+    pub fn mark_imported(&self) -> Self {
+        Self {
+            profiles: self.profiles.clone(),
+            rules: self.rules.clone(),
+            imported_global: true,
         }
     }
 
@@ -175,6 +206,7 @@ impl IdentityProfiles {
         Ok(Self {
             profiles,
             rules: self.rules.clone(),
+            imported_global: self.imported_global,
         })
     }
 
@@ -193,6 +225,7 @@ impl IdentityProfiles {
                 .filter(|r| r.profile_id != id)
                 .cloned()
                 .collect(),
+            imported_global: self.imported_global,
         }
     }
 
@@ -212,32 +245,47 @@ impl IdentityProfiles {
                 .filter(|r| !same_rule(r, kind, pattern))
                 .cloned()
                 .collect(),
+            imported_global: self.imported_global,
         }
     }
 
     /// Perfil aplicable: reglas de remoto antes que de ruta; dentro de cada tipo, gana el patrón más largo.
     pub fn resolve_for(&self, path: &str, remotes: &[String]) -> Option<&IdentityProfile> {
+        self.resolve_for_with_home(path, remotes, None)
+    }
+
+    /// Igual que [`Self::resolve_for`], expandiendo `~` en las reglas de ruta con el home indicado.
+    pub fn resolve_for_with_home(
+        &self,
+        path: &str,
+        remotes: &[String],
+        home: Option<&str>,
+    ) -> Option<&IdentityProfile> {
         let remotes: Vec<String> = remotes.iter().map(|r| normalize_remote(r)).collect();
         let rank = |k: RuleKind| match k {
             RuleKind::Remote => 0,
             RuleKind::Path => 1,
         };
-        let mut candidates: Vec<&ProfileRuleDto> = self
+        let mut candidates: Vec<(&ProfileRuleDto, usize)> = self
             .rules
             .iter()
-            .filter(|r| match r.kind {
-                RuleKind::Path => glob_match(&r.pattern, path),
-                RuleKind::Remote => remotes.iter().any(|rm| glob_match(&r.pattern, rm)),
+            .filter_map(|r| {
+                let pattern = expand_home(&r.pattern, home);
+                let matches = match r.kind {
+                    RuleKind::Path => glob_match(&pattern, path),
+                    RuleKind::Remote => remotes.iter().any(|rm| glob_match(&pattern, rm)),
+                };
+                matches.then(|| (r, pattern.chars().count()))
             })
             .collect();
         candidates.sort_by(|a, b| {
-            rank(a.kind)
-                .cmp(&rank(b.kind))
-                .then_with(|| b.pattern.chars().count().cmp(&a.pattern.chars().count()))
+            rank(a.0.kind)
+                .cmp(&rank(b.0.kind))
+                .then_with(|| b.1.cmp(&a.1))
         });
         candidates
             .first()
-            .and_then(|winner| self.get(&winner.profile_id))
+            .and_then(|(winner, _)| self.get(&winner.profile_id))
     }
 }
 
@@ -389,6 +437,7 @@ mod tests {
                 rule("ok", RuleKind::Path, "/a/**"),
                 rule("bad", RuleKind::Path, "/b/**"),
             ],
+            ..Default::default()
         };
         let p = IdentityProfiles::from_snapshot(snap);
         assert_eq!(p.list().len(), 1);
@@ -396,10 +445,24 @@ mod tests {
         let json = serde_json::to_value(p.to_snapshot()).unwrap();
         assert_eq!(json["profiles"][0]["userName"], "Ana");
         assert_eq!(json["rules"][0]["profileId"], "ok");
+        assert!(!json["importedGlobal"].as_bool().unwrap_or(true));
         assert_eq!(
             IdentityProfiles::from_snapshot(serde_json::from_str("{}").unwrap()),
             IdentityProfiles::empty()
         );
+    }
+
+    #[test]
+    fn f_20_6_la_marca_de_importacion_sobrevive_al_snapshot() {
+        let p = IdentityProfiles::empty().mark_imported();
+        assert!(p.imported_global());
+        let json = serde_json::to_value(p.to_snapshot()).unwrap();
+        assert_eq!(json["importedGlobal"], true);
+        let restored = IdentityProfiles::from_snapshot(serde_json::from_value(json).unwrap());
+        assert!(restored.imported_global());
+        let legacy: ProfilesSnapshot =
+            serde_json::from_str(r#"{"profiles":[],"rules":[]}"#).unwrap();
+        assert!(!IdentityProfiles::from_snapshot(legacy).imported_global());
     }
 
     fn build() -> IdentityProfiles {
@@ -449,6 +512,31 @@ mod tests {
     #[test]
     fn f_20_3_devuelve_none_si_nada_coincide() {
         assert_eq!(resolved(&build(), "/tmp/x", &[]), None);
+    }
+
+    #[test]
+    fn f_20_3_resuelve_reglas_con_home_expandido() {
+        let s = build().add_rule(rule("work", RuleKind::Path, "~/work/**"));
+        let remotes: Vec<String> = vec![];
+        assert_eq!(
+            s.resolve_for_with_home("/home/ana/work/api", &remotes, Some("/home/ana"))
+                .map(|p| p.id().to_string())
+                .as_deref(),
+            Some("work")
+        );
+        assert_eq!(
+            s.resolve_for_with_home("/home/ana/work/api", &remotes, None),
+            None,
+            "sin home no se puede resolver ~"
+        );
+    }
+
+    #[test]
+    fn f_20_6_el_color_del_perfil_importado_es_estable() {
+        let a = stable_profile_color("ana@empresa.com");
+        assert_eq!(a, stable_profile_color("ana@empresa.com"));
+        assert!(a < 8);
+        assert_eq!(stable_profile_color("ana@empresa.com"), 0);
     }
 
     #[test]

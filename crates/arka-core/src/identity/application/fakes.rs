@@ -14,6 +14,8 @@ pub struct FakeGitIdentity {
     pub remotes: Vec<String>,
     pub read_error: Option<DomainError>,
     pub written: Mutex<Vec<IdentityProfileDto>>,
+    /// Home para expandir `~` en las reglas (F-20.3).
+    pub home: Option<String>,
 }
 
 impl Default for FakeGitIdentity {
@@ -40,6 +42,7 @@ impl FakeGitIdentity {
             remotes: vec![],
             read_error: None,
             written: Mutex::default(),
+            home: None,
         }
     }
 }
@@ -62,6 +65,9 @@ impl IdentityConfigGateway for FakeGitIdentity {
     }
     async fn remote_urls(&self, _repo: &str) -> AppResult<Vec<String>> {
         Ok(self.remotes.clone())
+    }
+    fn home_dir(&self) -> Option<String> {
+        self.home.clone()
     }
 }
 

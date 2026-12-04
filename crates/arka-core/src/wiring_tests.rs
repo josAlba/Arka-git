@@ -38,6 +38,7 @@ fn bus() -> Bus {
     let factory = Arc::new(FakeFactory::default());
     let recents = Arc::new(InMemoryDocumentStore::new(Vec::new()));
     let profiles = Arc::new(InMemoryDocumentStore::new(ProfilesSnapshot::default()));
+    let identity_ids: Arc<SeqIds> = Arc::new(SeqIds::default());
     let git_identity = Arc::new(FakeGitIdentity::new());
     let ai_store = Arc::new(InMemoryDocumentStore::new(AiSettingsState::default()));
     let secrets = Arc::new(MemorySecrets::default());
@@ -149,12 +150,24 @@ fn bus() -> Bus {
         ))
         .register::<SaveProfile, _>(identity::SaveProfileHandler::new(
             profiles.clone(),
-            Arc::new(SeqIds::default()),
+            identity_ids.clone(),
         ))
         .register::<DeleteProfile, _>(identity::DeleteProfileHandler::new(profiles.clone()))
         .register::<SaveRule, _>(identity::SaveRuleHandler::new(profiles.clone()))
         .register::<DeleteRule, _>(identity::DeleteRuleHandler::new(profiles.clone()))
-        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(profiles, git_identity))
+        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
+        .register::<AutoApplyIdentity, _>(identity::AutoApplyIdentityHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
+        .register::<ImportGlobalIdentity, _>(identity::ImportGlobalIdentityHandler::new(
+            profiles,
+            identity_ids,
+            git_identity,
+        ))
         .register::<AiSettings, _>(assistant::AiSettingsQueryHandler::new(
             ai_store.clone(),
             secrets.clone(),
@@ -200,7 +213,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 68 - app_only.len());
+    assert_eq!(registered.len(), 70 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
