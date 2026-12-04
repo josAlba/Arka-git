@@ -13,15 +13,16 @@ use arka_core::assistant::application::ports::RepoTextSource;
 use arka_core::identity::application::ports::{GitIdentity, IdentityConfigGateway};
 use arka_core::shared::Ctx;
 use arka_core::version_control::application::ports::{
-    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway,
+    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway, WorktreeGateway,
 };
+use arka_core::version_control::domain::WorktreePathState;
 use arka_core::workspace::application::ports::{
     CloneRequest, InitRequest, RepositoryFactory, RepositoryInspector,
 };
 use arka_infra::git_args;
 use arka_infra::{
     GitBranches, GitHistoryReader, GitIdentityConfig, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRunner, GitWorkingTree,
+    GitRepositoryFactory, GitRepositoryInspector, GitRunner, GitWorkingTree, GitWorktrees,
 };
 use tempfile::TempDir;
 
@@ -906,6 +907,121 @@ async fn texto_del_repositorio_para_la_ia() {
     write(dir, "código.rs", "fn main() { println!(\"hola\"); }\n");
     assert!(text.unstaged_diff(dir).await.unwrap().contains("println"));
     assert_eq!(text.staged_diff(dir).await.unwrap(), "");
+}
+
+#[tokio::test]
+async fn worktrees_listar_crear_bloquear_borrar_y_limpiar_huerfanos() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    sb.sh(dir, &["branch", "feature/x"]).await;
+
+    let wt = GitWorktrees::new(sb.git.clone());
+    let list = wt.list(dir).await.expect("list");
+    assert_eq!(list.len(), 1);
+    assert!(list[0].is_main);
+    assert_eq!(list[0].branch.as_deref(), Some("main"));
+
+    let missing = sb.path("app.worktrees/feature-x");
+    assert_eq!(
+        wt.path_state(&missing).await.unwrap(),
+        WorktreePathState::Missing
+    );
+    let empty = sb.path("vacia");
+    std::fs::create_dir(&empty).unwrap();
+    assert_eq!(
+        wt.path_state(&empty).await.unwrap(),
+        WorktreePathState::Empty
+    );
+    write(&empty, "a.txt", "x\n");
+    assert_eq!(
+        wt.path_state(&empty).await.unwrap(),
+        WorktreePathState::Occupied
+    );
+    assert_eq!(
+        wt.add(dir, &empty, "main", None).await.unwrap_err().code,
+        "git.already-exists"
+    );
+
+    wt.add(dir, &missing, "feature/x", None)
+        .await
+        .expect("add rama existente");
+    let list = wt.list(dir).await.unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[1].path, missing);
+    assert_eq!(list[1].branch.as_deref(), Some("feature/x"));
+    assert!(!list[1].is_main && !list[1].is_detached);
+
+    // rama nueva desde main
+    let nueva = sb.path("app.worktrees/feature-nueva");
+    wt.add(dir, &nueva, "main", Some("feature/nueva"))
+        .await
+        .expect("add rama nueva");
+    let list = wt.list(dir).await.unwrap();
+    assert!(
+        list.iter()
+            .any(|w| w.branch.as_deref() == Some("feature/nueva"))
+    );
+
+    // lock/unlock con motivo
+    wt.lock(dir, &missing, Some("en pruebas"))
+        .await
+        .expect("lock");
+    let locked = wt
+        .list(dir)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|w| w.path == missing)
+        .unwrap();
+    assert!(locked.is_locked);
+    assert_eq!(locked.lock_reason.as_deref(), Some("en pruebas"));
+    wt.unlock(dir, &missing).await.expect("unlock");
+    assert!(
+        !wt.list(dir)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|w| w.path == missing)
+            .unwrap()
+            .is_locked
+    );
+
+    // dirty: sin force git lo rechaza; con force se elimina
+    write(&missing, "sucio.txt", "x\n");
+    assert_eq!(
+        wt.remove(dir, &missing, false).await.unwrap_err().code,
+        "git.failed"
+    );
+    wt.remove(dir, &missing, true).await.expect("remove force");
+
+    // ramas mergeadas (la rama nueva no tiene commits propios)
+    assert!(wt.is_branch_merged(dir, "feature/nueva").await.unwrap());
+    wt.remove(dir, &nueva, false).await.expect("remove limpio");
+    let branched = sb.path("app.worktrees/otra");
+    wt.add(dir, &branched, "feature/nueva", None)
+        .await
+        .expect("add otra");
+    write(&branched, "c.txt", "c\n");
+    sb.sh(&branched, &["add", "--", "c.txt"]).await;
+    sb.sh(&branched, &["commit", "-q", "-m", "avance"]).await;
+    assert!(!wt.is_branch_merged(dir, "feature/nueva").await.unwrap());
+
+    // huérfano: desaparece la carpeta del worktree y prune lo limpia
+    std::fs::remove_dir_all(&branched).unwrap();
+    let huerfano = wt
+        .list(dir)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|w| w.path == branched)
+        .unwrap();
+    assert!(huerfano.is_prunable, "{huerfano:?}");
+    wt.prune(dir).await.expect("prune");
+    let after = wt.list(dir).await.unwrap();
+    assert!(after.iter().all(|w| w.path != branched));
+    assert_eq!(after[0].path, dir);
 }
 
 #[tokio::test]
