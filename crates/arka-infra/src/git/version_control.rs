@@ -464,6 +464,30 @@ impl WorkingTreeGateway for GitWorkingTree {
             .to_string();
         Ok(HashDto { hash })
     }
+
+    async fn stash(
+        &self,
+        repo: &str,
+        message: Option<&str>,
+        include_untracked: bool,
+    ) -> AppResult<()> {
+        let mut args = git_args!["stash", "push"];
+        if include_untracked {
+            args.push("--include-untracked".into());
+        }
+        if let Some(m) = message.filter(|m| !m.trim().is_empty()) {
+            args.push("-m".into());
+            args.push(m.to_string());
+        }
+        self.git.exec(repo, &args).await.map(drop)
+    }
+
+    async fn stash_pop(&self, repo: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &git_args!["stash", "pop"])
+            .await
+            .map(drop)
+    }
 }
 
 // ───────────────────────────── Ramas ─────────────────────────────
@@ -603,12 +627,21 @@ impl RemoteGateway for GitRemotes {
             .map(drop)
     }
 
-    async fn pull(&self, repo: &str, rebase: bool, progress: Option<Progress>) -> AppResult<()> {
-        let args = git_args![
-            "pull",
-            if rebase { "--rebase" } else { "--no-rebase" },
-            "--progress"
-        ];
+    async fn pull(
+        &self,
+        repo: &str,
+        rebase: bool,
+        ff_only: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let mode = if rebase {
+            "--rebase"
+        } else if ff_only {
+            "--ff-only"
+        } else {
+            "--no-rebase"
+        };
+        let args = git_args!["pull", mode, "--progress"];
         self.git
             .exec_with(Some(repo), &args, &GitOptions::with_progress(progress))
             .await

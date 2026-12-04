@@ -127,6 +127,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Stage, _>(vc::StageHandler::new(working_tree.clone()))
         .register::<Unstage, _>(vc::UnstageHandler::new(working_tree.clone()))
         .register::<Discard, _>(vc::DiscardHandler::new(working_tree.clone()))
+        .register::<Stash, _>(vc::StashHandler::new(working_tree.clone()))
+        .register::<StashPop, _>(vc::StashPopHandler::new(working_tree.clone()))
         .register::<Commit, _>(vc::CommitHandler::new(working_tree))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))

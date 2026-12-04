@@ -417,7 +417,7 @@ async fn staging_commit_historial_local_vs_remoto_y_ramas() {
         .unwrap();
     assert!(summaries(&log).contains(&"feat: desde otro clon"));
     remotes
-        .pull(&repo, true, None)
+        .pull(&repo, true, false, None)
         .await
         .expect("pull --rebase");
     remotes
@@ -527,6 +527,32 @@ async fn descartar_cambios_y_unstage() {
 
     let e = wt.discard(dir, &["../fuera".into()]).await.unwrap_err();
     assert_eq!(e.code, "vc.path-outside-repo");
+}
+
+#[tokio::test]
+async fn stash_guarda_y_pop_recupera_los_cambios() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    write(dir, "f.txt", "2\n");
+    write(dir, "nuevo.txt", "x\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    wt.stash(dir, Some("wip"), true).await.expect("stash");
+    assert!(wt.status(dir).await.unwrap().files.is_empty());
+
+    wt.stash_pop(dir).await.expect("stash pop");
+    let st = wt.status(dir).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "2\n"
+    );
+    assert!(
+        st.files.iter().any(|f| f.path == "nuevo.txt"),
+        "{:?}",
+        st.files
+    );
 }
 
 #[tokio::test]

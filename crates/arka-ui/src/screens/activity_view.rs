@@ -4,6 +4,7 @@ use leptos::prelude::*;
 use crate::components::heatmap::{HeatLegend, Heatmap};
 use crate::components::ui::{Avatar, Empty};
 use crate::format::format_day;
+use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{RepoView, Store};
 use crate::util::use_async;
@@ -48,7 +49,7 @@ pub fn ActivityView(repo: String) -> impl IntoView {
     move || {
         let Some(d) = data.data.get() else {
             return if data.loading.get() {
-                view! { <Empty icon="⏳" title="Calculando actividad…" /> }.into_any()
+                view! { <Empty title="Calculando actividad…" /> }.into_any()
             } else {
                 ().into_any()
             };
@@ -121,7 +122,7 @@ pub fn ActivityView(repo: String) -> impl IntoView {
                         <div class="l">"commits"</div>
                     </div>
                     <div class="stat">
-                        <div class="v">"🔥 " {d.streaks.current}</div>
+                        <div class="v"><Icon name="chart" /> " " {d.streaks.current}</div>
                         <div class="l">"días de racha actual"</div>
                     </div>
                     <div class="stat">

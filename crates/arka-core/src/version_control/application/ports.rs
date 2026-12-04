@@ -74,6 +74,13 @@ pub trait WorkingTreeGateway: Send + Sync {
     async fn unstage(&self, repo: &str, paths: &[String]) -> AppResult<()>;
     async fn discard(&self, repo: &str, paths: &[String]) -> AppResult<()>;
     async fn commit(&self, repo: &str, message: &str, amend: bool) -> AppResult<HashDto>;
+    async fn stash(
+        &self,
+        repo: &str,
+        message: Option<&str>,
+        include_untracked: bool,
+    ) -> AppResult<()>;
+    async fn stash_pop(&self, repo: &str) -> AppResult<()>;
 }
 
 #[async_trait]
@@ -87,7 +94,13 @@ pub trait BranchGateway: Send + Sync {
 #[async_trait]
 pub trait RemoteGateway: Send + Sync {
     async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
-    async fn pull(&self, repo: &str, rebase: bool, progress: Option<Progress>) -> AppResult<()>;
+    async fn pull(
+        &self,
+        repo: &str,
+        rebase: bool,
+        ff_only: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
     async fn push(
         &self,
         repo: &str,
