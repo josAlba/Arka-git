@@ -32,7 +32,23 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
             .filter(|dir| !dir.is_empty())
             .map(str::to_string);
     }
+    if let Some(shell) = patch.terminal_shell {
+        // F-18.5: vaciar el campo vuelve al shell del sistema ($SHELL / PowerShell).
+        next.terminal_shell = normalize_optional(shell);
+    }
+    if let Some(app) = patch.terminal_app {
+        // F-18.4: vaciar el campo vuelve a la detección automática de terminal.
+        next.terminal_app = normalize_optional(app);
+    }
     Ok(next)
+}
+
+fn normalize_optional(value: Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
 }
 
 #[cfg(test)]
@@ -101,6 +117,30 @@ mod tests {
             blank.worktrees_base_dir, None,
             "vaciar el campo vuelve al padre del repositorio"
         );
+    }
+
+    #[test]
+    fn f_18_5_mezcla_la_configuracion_de_terminal_y_permite_volver_al_valor_por_defecto() {
+        let patch = SettingsPatch {
+            terminal_shell: Some(Some("  /usr/bin/fish  ".into())),
+            terminal_app: Some(Some(" iTerm ".into())),
+            ..Default::default()
+        };
+        let next = apply_patch(&AppSettingsDto::default(), patch).unwrap();
+        assert_eq!(next.terminal_shell.as_deref(), Some("/usr/bin/fish"));
+        assert_eq!(next.terminal_app.as_deref(), Some("iTerm"));
+
+        let cleared = apply_patch(
+            &next,
+            SettingsPatch {
+                terminal_shell: Some(None),
+                terminal_app: Some(Some("   ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cleared.terminal_shell, None);
+        assert_eq!(cleared.terminal_app, None);
     }
 
     #[test]

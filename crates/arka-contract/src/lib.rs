@@ -91,6 +91,12 @@ pub struct AppSettingsDto {
     pub git_path: String,
     pub pull_mode: PullMode,
     pub worktrees_base_dir: Option<String>,
+    /// F-18.5: shell de la terminal integrada; `None` = `$SHELL` / PowerShell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_shell: Option<String>,
+    /// F-18.4: terminal del sistema con la que abrir un worktree; `None` = detección automática.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_app: Option<String>,
 }
 
 impl Default for AppSettingsDto {
@@ -101,6 +107,8 @@ impl Default for AppSettingsDto {
             git_path: "git".into(),
             pull_mode: PullMode::Merge,
             worktrees_base_dir: None,
+            terminal_shell: None,
+            terminal_app: None,
         }
     }
 }
@@ -118,6 +126,12 @@ pub struct SettingsPatch {
     pub pull_mode: Option<PullMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktrees_base_dir: Option<Option<String>>,
+    /// F-18.5: `Some(None)` o vacío vuelve al shell por defecto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_shell: Option<Option<String>>,
+    /// F-18.4: `Some(None)` o vacío vuelve a la detección automática.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_app: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1320,6 +1334,30 @@ message!(
 
 // ───────────────────────────── Shell (solo entrega; los resuelve la app) ─────────────────────────────
 
+/// F-18.1/F-18.2: resultado de abrir una pestaña de terminal integrada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalOpenedDto {
+    pub id: String,
+    pub title: String,
+}
+
+/// F-18.1: evento enviado por el hilo que espera al shell cuando la sesión termina.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalExitDto {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<u32>,
+}
+
+/// F-18.4: abre la terminal del sistema en la carpeta de un worktree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenSystemTerminal {
+    pub cwd: String,
+}
+message!(OpenSystemTerminal, "shell.openTerminal", Command, ());
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PickDirectory {
     #[serde(default)]
@@ -1412,6 +1450,7 @@ mod tests {
             PickDirectory::TYPE,
             OpenExternal::TYPE,
             ShowInFolder::TYPE,
+            OpenSystemTerminal::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
@@ -1482,6 +1521,53 @@ mod tests {
         assert_eq!(set.color, 9);
         let ensure: EnsureWorktreeColors = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
         assert_eq!(ensure.repo, "/r");
+    }
+
+    #[test]
+    fn f_18_los_terminales_serializan_en_camel_case_y_los_ajustes_son_compatibles() {
+        let opened = TerminalOpenedDto {
+            id: "t1".into(),
+            title: "feature/login · zsh".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&opened).unwrap(),
+            r#"{"id":"t1","title":"feature/login · zsh"}"#
+        );
+        let exit = TerminalExitDto {
+            id: "t1".into(),
+            code: Some(7),
+        };
+        assert_eq!(
+            serde_json::to_string(&exit).unwrap(),
+            r#"{"id":"t1","code":7}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&TerminalExitDto {
+                id: "t1".into(),
+                code: None
+            })
+            .unwrap(),
+            r#"{"id":"t1"}"#
+        );
+
+        // Los ajustes antiguos (sin campos de terminal) siguen cargando.
+        let old: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.terminal_shell, None);
+        assert_eq!(old.terminal_app, None);
+        assert_eq!(
+            serde_json::to_string(&AppSettingsDto::default()).unwrap(),
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge","worktreesBaseDir":null}"#
+        );
+
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"terminalShell":"/bin/fish","terminalApp":"iTerm"}"#).unwrap();
+        assert_eq!(patch.terminal_shell, Some(Some("/bin/fish".into())));
+        assert_eq!(patch.terminal_app, Some(Some("iTerm".into())));
+        let cmd: OpenSystemTerminal = serde_json::from_str(r#"{"cwd":"/r/wt"}"#).unwrap();
+        assert_eq!(cmd.cwd, "/r/wt");
     }
 
     #[test]
