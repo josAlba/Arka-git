@@ -60,6 +60,13 @@ struct RepoArc {
     worktree: ArcRwSignal<Option<String>>,
     /// Color estable del worktree activo (F-16.6); `None` mientras carga.
     worktree_color: ArcRwSignal<Option<u8>>,
+    /// F-18: pestañas de terminal del repositorio (sobreviven al cambio de vista).
+    terminals: ArcRwSignal<Vec<TerminalTab>>,
+    terminal_panel_open: ArcRwSignal<bool>,
+    /// F-18.3: al cambiar de worktree se filtra por él salvo que el usuario muestre todas.
+    terminal_show_all: ArcRwSignal<bool>,
+    /// F-18.2: petición de apertura lanzada desde una sub-pestaña de worktree.
+    terminal_request: ArcRwSignal<Option<TerminalRequest>>,
 }
 
 impl RepoArc {
@@ -71,8 +78,45 @@ impl RepoArc {
             tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
             worktree_color: ArcRwSignal::new(None),
+            terminals: ArcRwSignal::new(Vec::new()),
+            terminal_panel_open: ArcRwSignal::new(false),
+            terminal_show_all: ArcRwSignal::new(false),
+            terminal_request: ArcRwSignal::new(None),
         }
     }
+}
+
+/// F-18.1: pestaña de terminal ligada a un worktree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalTab {
+    /// Id local de la pestaña y de xterm (los eventos llegan antes que el id del backend).
+    pub id: String,
+    /// Id de la sesión PTY en Rust; `None` mientras se abre.
+    pub session_id: Option<String>,
+    /// Ruta del worktree (también el `cwd`).
+    pub worktree: String,
+    /// Rama visible en la pestaña.
+    pub branch: String,
+    /// Nombre del shell (`zsh`, `powershell.exe`…).
+    pub shell: String,
+    /// Índice de color F-16.6.
+    pub color: u8,
+    pub alive: bool,
+    pub exit_code: Option<u32>,
+}
+
+impl TerminalTab {
+    pub fn title(&self) -> String {
+        crate::format::terminal_title(&self.branch, &self.shell)
+    }
+}
+
+/// F-18.2: petición de abrir una terminal en un worktree concreto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalRequest {
+    pub worktree: String,
+    pub branch: String,
+    pub color: u8,
 }
 
 /// Señales de un repositorio para usar dentro de un componente.
@@ -94,6 +138,7 @@ pub struct Store {
     pub ai_wizard_open: RwSignal<bool>,
     repos: StoredValue<HashMap<String, RepoArc>>,
     toast_seq: StoredValue<u64>,
+    terminal_seq: StoredValue<u64>,
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -130,6 +175,7 @@ impl Store {
             ai_wizard_open: RwSignal::new(false),
             repos: StoredValue::new(repos),
             toast_seq: StoredValue::new(0),
+            terminal_seq: StoredValue::new(0),
         }
     }
 
@@ -222,6 +268,65 @@ impl Store {
     /// Publica el color del worktree activo para la vista y la barra de estado (F-16.6).
     pub fn set_worktree_color(&self, path: &str, color: Option<u8>) {
         self.arc(path).worktree_color.set(color);
+    }
+
+    // ───────── Terminales (F-18) ─────────
+
+    pub fn terminals(&self, repo: &str) -> RwSignal<Vec<TerminalTab>> {
+        RwSignal::from(self.arc(repo).terminals)
+    }
+
+    pub fn terminal_panel_open(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).terminal_panel_open)
+    }
+
+    pub fn terminal_show_all(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).terminal_show_all)
+    }
+
+    pub fn terminal_request(&self, repo: &str) -> RwSignal<Option<TerminalRequest>> {
+        RwSignal::from(self.arc(repo).terminal_request)
+    }
+
+    /// Id local único de pestaña (xterm y eventos).
+    pub fn next_terminal_id(&self) -> String {
+        let n = self.terminal_seq.with_value(|n| n + 1);
+        self.terminal_seq.set_value(n);
+        format!("term-{}-{n}", js_sys::Date::now() as u64)
+    }
+
+    /// F-18.2: solicita abrir una terminal en la ruta indicada y despliega el panel.
+    pub fn request_terminal(&self, repo: &str, request: TerminalRequest) {
+        let arc = self.arc(repo);
+        arc.terminal_request.set(Some(request));
+        arc.terminal_panel_open.set(true);
+    }
+
+    pub fn toggle_terminal_panel(&self, repo: &str) {
+        let arc = self.arc(repo);
+        let open = arc.terminal_panel_open.get_untracked();
+        arc.terminal_panel_open.set(!open);
+        if !open {
+            arc.terminal_show_all.set(false);
+        }
+    }
+
+    pub fn add_terminal(&self, repo: &str, tab: TerminalTab) {
+        self.arc(repo).terminals.update(|list| list.push(tab));
+    }
+
+    pub fn update_terminal(&self, repo: &str, id: &str, update: impl FnOnce(&mut TerminalTab)) {
+        self.arc(repo).terminals.update(|list| {
+            if let Some(tab) = list.iter_mut().find(|t| t.id == id) {
+                update(tab);
+            }
+        });
+    }
+
+    pub fn remove_terminal(&self, repo: &str, id: &str) {
+        self.arc(repo)
+            .terminals
+            .update(|list| list.retain(|t| t.id != id));
     }
 
     pub fn toast(&self, kind: ToastKind, title: impl Into<String>, message: Option<String>) {

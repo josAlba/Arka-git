@@ -15,6 +15,7 @@ use crate::util::{apply_theme, spawn, use_async};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
+    Terminal,
     Ai,
     Profiles,
 }
@@ -31,6 +32,7 @@ fn General() -> impl IntoView {
                 Ok(()) => {
                     if let Some(t) = theme {
                         apply_theme(&t);
+                        crate::terminal::refresh_theme();
                     }
                     data.reload();
                 }
@@ -164,6 +166,81 @@ fn General() -> impl IntoView {
                                 format!("{gh} · Arka {app}")
                             })
                     }}
+                </Callout>
+            </div>
+        })
+    }
+}
+
+#[component]
+fn TerminalSection() -> impl IntoView {
+    let store = Store::get();
+    let data = use_async(|| call(GetSettings));
+    let update = move |patch: SettingsPatch| {
+        spawn(async move {
+            match call(UpdateSettings { patch }).await {
+                Ok(()) => data.reload(),
+                Err(e) => store.report(&e, "Algo ha fallado"),
+            }
+        });
+    };
+    move || {
+        let d = data.data.get()?;
+        let shell = d.terminal_shell.clone().unwrap_or_default();
+        let app = d.terminal_app.clone().unwrap_or_default();
+        Some(view! {
+            <div class="col" style="gap: 18px">
+                <h2>"Terminal"</h2>
+                <p class="muted" style="margin: 0">
+                    "Terminales integradas por worktree. Abre el panel con "
+                    <kbd>"Ctrl/Cmd+J"</kbd>
+                    " o con el botón " <code>"＞_"</code> " de cada sub-pestaña."
+                </p>
+                <Field
+                    label="Shell de la terminal integrada"
+                    help=|| "Vacío = $SHELL en macOS/Linux y PowerShell en Windows."
+                >
+                    <input
+                        class="input mono"
+                        aria-label="Shell de la terminal integrada"
+                        value=shell.clone()
+                        placeholder="$SHELL / PowerShell"
+                        on:blur=move |e| {
+                            let value = event_target_value(&e);
+                            if value != shell {
+                                update(SettingsPatch {
+                                    terminal_shell: Some((!value.trim().is_empty()).then_some(value)),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    />
+                </Field>
+                <Field
+                    label="Terminal del sistema"
+                    help=|| {
+                        "Vacío = detección automática: Terminal/iTerm en macOS, Windows Terminal/PowerShell en Windows y x-terminal-emulator/GNOME Terminal/Konsole/xfce4-terminal/xterm en Linux."
+                    }
+                >
+                    <input
+                        class="input mono"
+                        aria-label="Terminal del sistema"
+                        value=app.clone()
+                        placeholder="Automático"
+                        on:blur=move |e| {
+                            let value = event_target_value(&e);
+                            if value != app {
+                                update(SettingsPatch {
+                                    terminal_app: Some((!value.trim().is_empty()).then_some(value)),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    />
+                </Field>
+                <Callout>
+                    "Al eliminar un worktree, Arka avisa y cierra antes sus terminales para que ningún proceso se quede usando la carpeta. "
+                    "Las terminales se ejecutan con un PTY local y nunca interpretan la ruta como una shell string."
                 </Callout>
             </div>
         })
@@ -597,6 +674,7 @@ pub fn Settings() -> impl IntoView {
     let section = RwSignal::new(Section::General);
     let items = [
         (Section::General, ("gear", "General")),
+        (Section::Terminal, ("computer", "Terminal")),
         (Section::Ai, ("sparkle", "Inteligencia artificial")),
         (Section::Profiles, ("user", "Perfiles de identidad")),
     ];
@@ -623,6 +701,7 @@ pub fn Settings() -> impl IntoView {
             <div class="pane">
                 {move || match section.get() {
                     Section::General => view! { <General /> }.into_any(),
+                    Section::Terminal => view! { <TerminalSection /> }.into_any(),
                     Section::Ai => view! { <AiSection /> }.into_any(),
                     Section::Profiles => view! { <Profiles /> }.into_any(),
                 }}

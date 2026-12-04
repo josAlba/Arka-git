@@ -19,6 +19,8 @@ mod screens;
 #[cfg(target_arch = "wasm32")]
 mod store;
 #[cfg(target_arch = "wasm32")]
+mod terminal;
+#[cfg(target_arch = "wasm32")]
 mod util;
 
 /// Punto de entrada: monta la aplicación en `<body>`.

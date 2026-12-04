@@ -1,0 +1,234 @@
+//! Puente de la terminal integrada (F-18): canales Tauri, comandos de sesión y xterm vía
+//! `window.arkaTerm`.
+//!
+//! Los eventos de xterm viajan como `CustomEvent` en el contenedor (ver `assets/terminal.js`); los
+//! bytes del PTY llegan por `Channel` de Tauri. No se usan closures globales ni `eval`.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use arka_contract::{ErrorDto, TerminalExitDto, TerminalOpenedDto};
+use js_sys::{Function, Object, Reflect};
+use leptos::prelude::GetUntracked;
+use serde::de::DeserializeOwned;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::*;
+
+use crate::ipc::{self, ChannelHandle};
+
+thread_local! {
+    /// Los canales deben seguir vivos después de que `terminal_open` retorne.
+    static CHANNELS: RefCell<HashMap<String, (ChannelHandle, ChannelHandle)>> =
+        RefCell::new(HashMap::new());
+}
+
+fn set(target: &Object, key: &str, value: &JsValue) -> Result<(), ErrorDto> {
+    Reflect::set(target, &JsValue::from_str(key), value)
+        .map(|_| ())
+        .map_err(|e| ErrorDto {
+            code: "ipc.serialize".into(),
+            message: format!("{e:?}"),
+        })
+}
+
+fn from_js<T: DeserializeOwned>(value: JsValue) -> Result<T, ErrorDto> {
+    serde_wasm_bindgen::from_value(value).map_err(|e| ErrorDto {
+        code: "ipc.deserialize".into(),
+        message: e.to_string(),
+    })
+}
+
+fn text_payload(value: &JsValue) -> Option<String> {
+    value
+        .as_string()
+        .or_else(|| js_sys::JSON::stringify(value).ok().map(String::from))
+}
+
+/// F-18.2: abre el PTY. `on_output` recibe trozos de texto y `on_exit` el código de salida.
+pub async fn open_session(
+    tab_id: String,
+    cwd: String,
+    shell: Option<String>,
+    cols: u16,
+    rows: u16,
+    on_output: impl Fn(String) + 'static,
+    on_exit: impl Fn(TerminalExitDto) + 'static,
+) -> Result<TerminalOpenedDto, ErrorDto> {
+    let output = ipc::channel(move |value| {
+        if let Some(text) = text_payload(&value) {
+            on_output(text);
+        }
+    })?;
+    let exit = ipc::channel(move |value| {
+        if let Some(raw) = value.as_string()
+            && let Ok(parsed) = js_sys::JSON::parse(&raw)
+            && let Ok(dto) = serde_wasm_bindgen::from_value::<TerminalExitDto>(parsed)
+        {
+            on_exit(dto);
+        }
+    })?;
+
+    let args = Object::new();
+    set(&args, "cwd", &JsValue::from_str(&cwd))?;
+    match &shell {
+        Some(shell) => set(&args, "shell", &JsValue::from_str(shell))?,
+        None => set(&args, "shell", &JsValue::NULL)?,
+    }
+    set(&args, "cols", &JsValue::from_f64(f64::from(cols)))?;
+    set(&args, "rows", &JsValue::from_f64(f64::from(rows)))?;
+    set(&args, "onOutput", output.value())?;
+    set(&args, "onExit", exit.value())?;
+
+    let result = ipc::invoke("terminal_open", &args).await;
+    match result {
+        Ok(value) => {
+            CHANNELS.with(|c| {
+                c.borrow_mut().insert(tab_id, (output, exit));
+            });
+            from_js(value)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+pub async fn write(session_id: String, data: String) {
+    let args = Object::new();
+    if set(&args, "id", &JsValue::from_str(&session_id)).is_err()
+        || set(&args, "data", &JsValue::from_str(&data)).is_err()
+    {
+        return;
+    }
+    let _ = ipc::invoke("terminal_write", &args).await;
+}
+
+pub async fn resize(session_id: String, cols: u16, rows: u16) {
+    let args = Object::new();
+    if set(&args, "id", &JsValue::from_str(&session_id)).is_err()
+        || set(&args, "cols", &JsValue::from_f64(f64::from(cols))).is_err()
+        || set(&args, "rows", &JsValue::from_f64(f64::from(rows))).is_err()
+    {
+        return;
+    }
+    let _ = ipc::invoke("terminal_resize", &args).await;
+}
+
+/// Cierra la sesión en Rust y libera los canales de la pestaña.
+pub async fn close(tab_id: String, session_id: Option<String>) {
+    CHANNELS.with(|c| {
+        c.borrow_mut().remove(&tab_id);
+    });
+    let Some(session_id) = session_id else { return };
+    let args = Object::new();
+    if set(&args, "id", &JsValue::from_str(&session_id)).is_err() {
+        return;
+    }
+    let _ = ipc::invoke("terminal_close", &args).await;
+}
+
+fn arka_term() -> Option<JsValue> {
+    let window = web_sys::window()?;
+    Reflect::get(&window, &JsValue::from_str("arkaTerm"))
+        .ok()
+        .filter(|value| !value.is_undefined() && !value.is_null())
+}
+
+fn call(method: &str, id: &str, element: Option<&web_sys::HtmlElement>) -> bool {
+    let Some(api) = arka_term() else { return false };
+    let Ok(function) = Reflect::get(&api, &JsValue::from_str(method)) else {
+        return false;
+    };
+    let Ok(function) = function.dyn_into::<Function>() else {
+        return false;
+    };
+    let id = JsValue::from_str(id);
+    let result = match element {
+        Some(element) => function.call2(&api, &id, element),
+        None => function.call1(&api, &id),
+    };
+    result.map(|v| v.as_bool().unwrap_or(true)).unwrap_or(false)
+}
+
+/// Monta xterm en el contenedor de la pestaña (idempotente).
+pub fn mount(id: &str, element: &web_sys::HtmlElement) -> bool {
+    call("create", id, Some(element))
+}
+
+pub fn fit(id: &str) {
+    call("fit", id, None);
+}
+
+pub fn focus(id: &str) {
+    call("focus", id, None);
+}
+
+pub fn write_output(id: &str, data: &str) {
+    let Some(api) = arka_term() else { return };
+    if let Ok(function) = Reflect::get(&api, &JsValue::from_str("write"))
+        && let Ok(function) = function.dyn_into::<Function>()
+    {
+        let _ = function.call2(&api, &JsValue::from_str(id), &JsValue::from_str(data));
+    }
+}
+
+pub fn dispose(id: &str) {
+    call("dispose", id, None);
+}
+
+pub fn refresh_theme() {
+    let Some(api) = arka_term() else { return };
+    if let Ok(function) = Reflect::get(&api, &JsValue::from_str("refreshTheme"))
+        && let Ok(function) = function.dyn_into::<Function>()
+    {
+        let _ = function.call0(&api);
+    }
+}
+
+/// Extrae `{ id, data }` de un `CustomEvent` de xterm.
+pub fn data_event(event: &web_sys::Event) -> Option<(String, String)> {
+    let detail = Reflect::get(&JsValue::from(event), &JsValue::from_str("detail")).ok()?;
+    let id = Reflect::get(&detail, &JsValue::from_str("id"))
+        .ok()?
+        .as_string()?;
+    let data = Reflect::get(&detail, &JsValue::from_str("data"))
+        .ok()?
+        .as_string()?;
+    Some((id, data))
+}
+
+/// Extrae `{ id, cols, rows }` de un `CustomEvent` de xterm.
+pub fn resize_event(event: &web_sys::Event) -> Option<(String, u16, u16)> {
+    let detail = Reflect::get(&JsValue::from(event), &JsValue::from_str("detail")).ok()?;
+    let id = Reflect::get(&detail, &JsValue::from_str("id"))
+        .ok()?
+        .as_string()?;
+    let cols = Reflect::get(&detail, &JsValue::from_str("cols"))
+        .ok()?
+        .as_f64()?;
+    let rows = Reflect::get(&detail, &JsValue::from_str("rows"))
+        .ok()?
+        .as_f64()?;
+    Some((
+        id,
+        cols.clamp(1.0, 65535.0) as u16,
+        rows.clamp(1.0, 65535.0) as u16,
+    ))
+}
+
+/// F-18.6: cierra todas las terminales de un worktree antes de borrarlo.
+/// Devuelve cuántas pestañas se han cerrado.
+pub fn close_worktree(repo: &str, worktree: &str) -> usize {
+    let store = crate::store::Store::get();
+    let tabs = store
+        .terminals(repo)
+        .get_untracked()
+        .into_iter()
+        .filter(|tab| tab.worktree == worktree)
+        .collect::<Vec<_>>();
+    for tab in &tabs {
+        dispose(&tab.id);
+        let (tab_id, session_id) = (tab.id.clone(), tab.session_id.clone());
+        crate::util::spawn(close(tab_id, session_id));
+        store.remove_terminal(repo, &tab.id);
+    }
+    tabs.len()
+}

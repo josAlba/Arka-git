@@ -217,6 +217,11 @@ pub fn join_target(parent: &str, name: &str) -> String {
     format!("{trimmed}{sep}{name}")
 }
 
+/// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
+pub fn terminal_title(branch: &str, shell: &str) -> String {
+    format!("{branch} · {shell}")
+}
+
 /// Porcentaje de una línea de progreso de git (`Receiving objects:  42% …`).
 pub fn progress_percent(line: &str) -> Option<u32> {
     let pct = line.find('%')?;
@@ -285,6 +290,18 @@ mod tests {
         assert_eq!(lane_color(3), "var(--lane-3)");
         assert_eq!(lane_color(9), "var(--lane-1)");
         assert_eq!(lane_color(-1), "var(--lane-7)");
+    }
+
+    #[test]
+    fn f_18_1_el_titulo_de_la_pestana_combina_rama_y_shell() {
+        assert_eq!(
+            terminal_title("feature/login", "zsh"),
+            "feature/login · zsh"
+        );
+        assert_eq!(
+            terminal_title("fix/123", "powershell.exe"),
+            "fix/123 · powershell.exe"
+        );
     }
 
     #[test]
