@@ -998,6 +998,76 @@ select {
   display: inline-grid;
   place-items: center;
 }
+/* Pull con desplegable de tipo */
+.tool-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+.tool-caret {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  border: 0;
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+  border-radius: var(--radius-md);
+}
+.tool-caret:hover {
+  color: var(--fg-0);
+  background: var(--bg-3);
+}
+.tool-caret .icon {
+  width: 12px;
+  height: 12px;
+}
+.tool-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 45;
+  min-width: 264px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-md);
+}
+.tool-menu-head {
+  padding: 6px 8px;
+  font-size: 11px;
+  color: var(--fg-2);
+}
+.tool-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tool-menu-item:hover,
+.tool-menu-item.active {
+  background: var(--bg-3);
+}
+.tool-menu-item .check {
+  width: 16px;
+  height: 16px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--accent);
+}
+.tool-menu-item .check .icon {
+  width: 14px;
+  height: 14px;
+}
 .tool .badge {
   position: absolute;
   top: -2px;

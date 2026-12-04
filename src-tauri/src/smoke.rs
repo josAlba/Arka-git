@@ -57,6 +57,11 @@ const STEPS: &[Step] = &[
         expect: (".graph-row", 5),
     },
     Step {
+        name: "02b-pull-menu",
+        action: "arkaClick('.tool-caret'); setTimeout(() => arkaClick('.tool-caret'), 3500)",
+        expect: (".tool-menu", 1),
+    },
+    Step {
         name: "03-detalle-commit",
         action: "arkaClick('.graph-row')",
         expect: (".detail", 1),

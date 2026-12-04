@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use arka_contract::{
     AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto, CreateBranch, DeleteBranch, Discard,
-    Fetch, GraphPageDto, GraphRowDto, HashDto, Pull, Push, Stage, StatusDto, Unstage,
-    ValidateBranchName, ValidateCommitMessage, ValidationDto, VcAuthors, VcBranches,
+    Fetch, GraphPageDto, GraphRowDto, HashDto, Pull, Push, Stage, Stash, StashPop, StatusDto,
+    Unstage, ValidateBranchName, ValidateCommitMessage, ValidationDto, VcAuthors, VcBranches,
     VcCommitDetail, VcCommitFileDiff, VcDiff, VcHistory, VcStatus,
 };
 use async_trait::async_trait;
@@ -415,7 +415,47 @@ impl PullHandler {
 #[async_trait]
 impl Handler<Pull> for PullHandler {
     async fn handle(&self, p: Pull, ctx: &Ctx) -> AppResult<()> {
-        self.remotes.pull(&p.repo, p.rebase, progress_of(ctx)).await
+        self.remotes
+            .pull(&p.repo, p.rebase, p.ff_only, progress_of(ctx))
+            .await
+    }
+}
+
+/// F-06: guarda los cambios en el stash.
+pub struct StashHandler {
+    tree: Arc<dyn WorkingTreeGateway>,
+}
+
+impl StashHandler {
+    pub fn new(tree: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { tree }
+    }
+}
+
+#[async_trait]
+impl Handler<Stash> for StashHandler {
+    async fn handle(&self, p: Stash, _ctx: &Ctx) -> AppResult<()> {
+        self.tree
+            .stash(&p.repo, p.message.as_deref(), p.include_untracked)
+            .await
+    }
+}
+
+/// F-06: recupera el último stash.
+pub struct StashPopHandler {
+    tree: Arc<dyn WorkingTreeGateway>,
+}
+
+impl StashPopHandler {
+    pub fn new(tree: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { tree }
+    }
+}
+
+#[async_trait]
+impl Handler<StashPop> for StashPopHandler {
+    async fn handle(&self, p: StashPop, _ctx: &Ctx) -> AppResult<()> {
+        self.tree.stash_pop(&p.repo).await
     }
 }
 
@@ -1031,6 +1071,7 @@ mod tests {
             Pull {
                 repo: "/r".into(),
                 rebase: true,
+                ff_only: false,
             },
             &ctx,
         )
@@ -1046,11 +1087,34 @@ mod tests {
         .unwrap();
         assert_eq!(
             *r.calls.lock().unwrap(),
-            ["fetch", "pull:true", "push:true"]
+            ["fetch", "pull:true:false", "push:true"]
         );
         assert_eq!(
             *chunks.lock().unwrap(),
-            ["progreso fetch", "progreso pull:true"]
+            ["progreso fetch", "progreso pull:true:false"]
         );
+    }
+
+    #[test]
+    fn f_06_stash_y_stash_pop_delegan_en_el_puerto() {
+        let tree = Arc::new(FakeWorkingTree::new());
+        let ctx = Ctx::default();
+        run_with(
+            &StashHandler::new(tree.clone()),
+            Stash {
+                repo: "/r".into(),
+                message: Some("wip".into()),
+                include_untracked: true,
+            },
+            &ctx,
+        )
+        .unwrap();
+        run_with(
+            &StashPopHandler::new(tree.clone()),
+            StashPop { repo: "/r".into() },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(tree.calls(), ["stash:wip:true", "stashPop"]);
     }
 }

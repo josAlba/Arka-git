@@ -146,6 +146,22 @@ impl WorkingTreeGateway for FakeWorkingTree {
             hash: "f".repeat(40),
         })
     }
+    async fn stash(
+        &self,
+        _repo: &str,
+        message: Option<&str>,
+        include_untracked: bool,
+    ) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!(
+            "stash:{}:{include_untracked}",
+            message.unwrap_or("")
+        ));
+        Ok(())
+    }
+    async fn stash_pop(&self, _repo: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push("stashPop".into());
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -209,8 +225,14 @@ impl RemoteGateway for FakeRemotes {
     async fn fetch(&self, _repo: &str, progress: Option<Progress>) -> AppResult<()> {
         self.record("fetch".into(), progress)
     }
-    async fn pull(&self, _repo: &str, rebase: bool, progress: Option<Progress>) -> AppResult<()> {
-        self.record(format!("pull:{rebase}"), progress)
+    async fn pull(
+        &self,
+        _repo: &str,
+        rebase: bool,
+        ff_only: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.record(format!("pull:{rebase}:{ff_only}"), progress)
     }
     async fn push(
         &self,
