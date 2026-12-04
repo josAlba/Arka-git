@@ -168,6 +168,7 @@ impl IdGenerator for UuidIdGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arka_core::version_control::domain::WorktreeColors;
     use serde::Deserialize;
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -218,6 +219,24 @@ mod tests {
                 .unwrap(),
             defaults()
         );
+    }
+
+    #[tokio::test]
+    async fn f_16_6_los_colores_de_worktree_se_persisten_por_ruta() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("worktree-colors.json");
+        let store = JsonDocumentStore::new(&file, WorktreeColors::default());
+        let mut colors = WorktreeColors::default();
+        colors.set("/repos/app", 5);
+        colors.set("/repos/app.worktrees/feature", 2);
+        store.save(&colors).await.unwrap();
+        assert_eq!(store.load().await.unwrap(), colors);
+
+        // Reinicio: un store nuevo sobre el mismo fichero conserva ruta → color.
+        let reopened = JsonDocumentStore::new(&file, WorktreeColors::default());
+        let loaded = reopened.load().await.unwrap();
+        assert_eq!(loaded.color_of("/repos/app"), Some(5));
+        assert_eq!(loaded.color_of("/repos/app.worktrees/feature"), Some(2));
     }
 
     #[tokio::test]

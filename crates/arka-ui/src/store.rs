@@ -58,6 +58,8 @@ struct RepoArc {
     tick: ArcRwSignal<u32>,
     /// Worktree activo de la pestaña (`None` = el principal del repositorio).
     worktree: ArcRwSignal<Option<String>>,
+    /// Color estable del worktree activo (F-16.6); `None` mientras carga.
+    worktree_color: ArcRwSignal<Option<u8>>,
 }
 
 impl RepoArc {
@@ -68,6 +70,7 @@ impl RepoArc {
             selected: ArcRwSignal::new(None),
             tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
+            worktree_color: ArcRwSignal::new(None),
         }
     }
 }
@@ -80,6 +83,7 @@ pub struct RepoState {
     pub selected: RwSignal<Option<String>>,
     pub tick: RwSignal<u32>,
     pub worktree: RwSignal<Option<String>>,
+    pub worktree_color: RwSignal<Option<u8>>,
 }
 
 #[derive(Clone, Copy)]
@@ -154,7 +158,13 @@ impl Store {
             selected: RwSignal::from(r.selected),
             tick: RwSignal::from(r.tick),
             worktree: RwSignal::from(r.worktree),
+            worktree_color: RwSignal::from(r.worktree_color),
         }
+    }
+
+    /// Color del worktree activo de una pestaña, para la barra de estado (F-16.6).
+    pub fn worktree_color(&self, path: &str) -> RwSignal<Option<u8>> {
+        RwSignal::from(self.arc(path).worktree_color)
     }
 
     pub fn open_repo(&self, path: &str) {
@@ -207,6 +217,11 @@ impl Store {
     /// Cambia el worktree activo de la pestaña del repositorio (F-16.1).
     pub fn set_worktree(&self, path: &str, worktree: Option<String>) {
         self.arc(path).worktree.set(worktree);
+    }
+
+    /// Publica el color del worktree activo para la vista y la barra de estado (F-16.6).
+    pub fn set_worktree_color(&self, path: &str, color: Option<u8>) {
+        self.arc(path).worktree_color.set(color);
     }
 
     pub fn toast(&self, kind: ToastKind, title: impl Into<String>, message: Option<String>) {

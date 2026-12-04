@@ -1,18 +1,121 @@
 //! Worktrees como sub-pestañas y sus wizards (F-16).
 
 use arka_contract::{
-    BranchesDto, CreateWorktree, LockWorktree, PickDirectory, PruneWorktrees, RemoveWorktree,
-    UnlockWorktree, VcBranches, VcValidateWorktreeCreate, VcWorktreeDeletePreview,
-    VcWorktreePrunePreview, VcWorktrees, WorktreeCreateValidationDto, WorktreeDto,
+    BranchesDto, CreateWorktree, EnsureWorktreeColors, LockWorktree, PickDirectory, PruneWorktrees,
+    RemoveWorktree, SetWorktreeColor, UnlockWorktree, VcBranches, VcValidateWorktreeCreate,
+    VcWorktreeDeletePreview, VcWorktreePrunePreview, VcWorktrees, WorktreeCreateValidationDto,
+    WorktreeDto,
 };
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::format::{basename, branch_path_segment};
+use crate::format::{basename, branch_path_segment, worktree_color};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{spawn, use_async};
+
+/// F-16.6: selector de color editable y accesible de un worktree.
+#[component]
+fn WorktreeColorPicker(
+    repo: String,
+    worktree: WorktreeDto,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let open = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let current = RwSignal::new(worktree.color);
+    let path = StoredValue::new(worktree.path);
+    let repo = StoredValue::new(repo);
+
+    let select = Callback::new(move |color: u8| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let msg = SetWorktreeColor {
+            repo: repo.get_value(),
+            path: path.get_value(),
+            color,
+        };
+        spawn(async move {
+            match call(msg).await {
+                Ok(()) => {
+                    current.try_set(color);
+                    open.try_set(false);
+                    on_changed.run(());
+                }
+                Err(e) => store.report(&e, "No se pudo cambiar el color del worktree"),
+            }
+            busy.try_set(false);
+        });
+    });
+
+    view! {
+        <span class="worktree-color" on:click=move |e| e.stop_propagation()>
+            <button
+                class="btn ghost sm worktree-color-btn"
+                type="button"
+                aria-label="Cambiar color del worktree"
+                aria-haspopup="listbox"
+                aria-expanded=move || if open.get() { "true" } else { "false" }
+                title="Color del worktree"
+                disabled=move || busy.get()
+                on:click=move |e| {
+                    e.stop_propagation();
+                    open.update(|o| *o = !*o);
+                }
+            >
+                <span
+                    class="worktree-dot"
+                    style=move || format!("background: {}", worktree_color(current.get()))
+                    data-worktree-color=move || worktree_color(current.get())
+                ></span>
+            </button>
+            {move || {
+                open.get()
+                    .then(|| {
+                        view! {
+                            <div
+                                class="color-backdrop"
+                                on:click=move |_| open.set(false)
+                            ></div>
+                            <div class="color-pop" role="listbox" aria-label="Color del worktree">
+                                {(0u8..8)
+                                    .map(|i| {
+                                        let selected = move || current.get() == i;
+                                        view! {
+                                            <button
+                                                type="button"
+                                                class=move || {
+                                                    if selected() { "color-swatch selected" } else { "color-swatch" }
+                                                }
+                                                style=format!("background: {}", worktree_color(i))
+                                                role="option"
+                                                aria-selected=move || if selected() { "true" } else { "false" }
+                                                aria-label=format!("Color {}", i + 1)
+                                                title=format!("Color {}", i + 1)
+                                                on:click=move |e| {
+                                                    e.stop_propagation();
+                                                    select.run(i);
+                                                }
+                                            >
+                                                {move || {
+                                                    selected()
+                                                        .then(|| view! { <Icon name="check" /> })
+                                                }}
+                                            </button>
+                                        }
+                                    })
+                                    .collect_view()}
+                            </div>
+                        }
+                    })
+            }}
+        </span>
+    }
+}
 
 #[component]
 pub fn WorktreeBar(
@@ -29,6 +132,46 @@ pub fn WorktreeBar(
         call(VcWorktrees {
             repo: base.get_value(),
         })
+    });
+
+    // F-16.6: si algún worktree no tiene color persistido, el command asigna el primero libre.
+    // Es idempotente: tras guardar, `color_persisted` pasa a `true` y el efecto se detiene.
+    let ensuring = StoredValue::new(false);
+    Effect::new(move |_| {
+        let missing = list.data.with(|data| {
+            data.as_ref()
+                .is_some_and(|items| items.iter().any(|w| !w.color_persisted))
+        });
+        if !missing || ensuring.get_value() {
+            return;
+        }
+        ensuring.set_value(true);
+        let repo = base.get_value();
+        spawn(async move {
+            let result = call(EnsureWorktreeColors { repo }).await;
+            ensuring.set_value(false);
+            match result {
+                Ok(()) => on_changed.run(()),
+                Err(e) => store.report(&e, "No se pudo guardar el color de los worktrees"),
+            }
+        });
+    });
+
+    // Publica el color del worktree activo para el borde superior y la barra de estado.
+    Effect::new(move |_| {
+        let selected = active.get();
+        let color = list.data.with(|data| {
+            data.as_ref().and_then(|items| {
+                items
+                    .iter()
+                    .find(|w| match selected.as_deref() {
+                        Some(path) => w.path == path,
+                        None => w.is_main,
+                    })
+                    .map(|w| w.color)
+            })
+        });
+        store.set_worktree_color(&base.get_value(), color);
     });
 
     let create_open = RwSignal::new(false);
@@ -57,6 +200,8 @@ pub fn WorktreeBar(
                 let is_main = w.is_main;
                 let locked = w.is_locked;
                 let dirty = w.dirty_count;
+                let color = w.color;
+                let color_dto = w.clone();
                 let dirty_title = format!("{dirty} cambios sin commit");
                 let select = path.clone();
                 let keyboard_select = path.clone();
@@ -64,6 +209,7 @@ pub fn WorktreeBar(
                 let delete_target_dto = w.clone();
                 let tab_title = path.clone();
                 let selected_path = path.clone();
+                let tab_color = worktree_color(color);
                 let selected = Signal::derive(move || {
                     active
                         .get()
@@ -77,6 +223,8 @@ pub fn WorktreeBar(
                         aria-selected=move || if selected.get() { "true" } else { "false" }
                         tabindex="0"
                         title=tab_title
+                        style=format!("--worktree-color: {tab_color};")
+                        data-worktree-color=tab_color.clone()
                         on:click=move |_| on_select.run(select.clone())
                         on:keydown=move |e| {
                             if e.key() == "Enter" || e.key() == " " {
@@ -85,6 +233,7 @@ pub fn WorktreeBar(
                             }
                         }
                     >
+                        <span class="worktree-dot" style=format!("background: {tab_color}")></span>
                         <Icon name="branch" />
                         <span class="ellipsis">{label}</span>
                         {is_main.then(|| view! { <span class="worktab-main">"principal"</span> })}
@@ -96,6 +245,11 @@ pub fn WorktreeBar(
                                     </span>
                                 }
                             })}
+                        <WorktreeColorPicker
+                            repo=base.get_value()
+                            worktree=color_dto
+                            on_changed=on_changed
+                        />
                         {(!is_main)
                             .then(|| {
                                 view! {

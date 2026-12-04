@@ -3,20 +3,23 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    CreateWorktree, FileChangeDto, LockWorktree, PrunableWorktreeDto, PruneWorktrees,
-    RemoveWorktree, UnlockWorktree, VcValidateWorktreeCreate, VcWorktreeDeletePreview,
-    VcWorktreePrunePreview, VcWorktreeSuggestedPath, VcWorktrees, WorktreeCreateValidationDto,
-    WorktreeDeletePreviewDto, WorktreeDto,
+    CreateWorktree, EnsureWorktreeColors, FileChangeDto, LockWorktree, PrunableWorktreeDto,
+    PruneWorktrees, RemoveWorktree, SetWorktreeColor, UnlockWorktree, VcValidateWorktreeCreate,
+    VcWorktreeDeletePreview, VcWorktreePrunePreview, VcWorktreeSuggestedPath, VcWorktrees,
+    WorktreeCreateValidationDto, WorktreeDeletePreviewDto, WorktreeDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{BranchGateway, WorkingTreeGateway, WorktreeGateway};
-use crate::shared::{AppResult, Ctx, Handler, fail};
+use crate::shared::{AppResult, Ctx, DocumentStore, Handler, fail};
 use crate::version_control::domain::{
-    BranchName, Worktree, WorktreeSet, ensure_destination, validate_worktree_path,
+    BranchName, Worktree, WorktreeColors, WorktreeSet, ensure_destination, validate_worktree_path,
 };
 
-fn dto(worktree: &Worktree, dirty_count: u32) -> WorktreeDto {
+/// F-16.6: almacén de colores por ruta de worktree.
+pub type WorktreeColorStore = dyn DocumentStore<WorktreeColors>;
+
+fn dto(worktree: &Worktree, dirty_count: u32, color: u8, color_persisted: bool) -> WorktreeDto {
     WorktreeDto {
         path: worktree.path.clone(),
         head: worktree.head.clone(),
@@ -28,26 +31,42 @@ fn dto(worktree: &Worktree, dirty_count: u32) -> WorktreeDto {
         prunable_reason: worktree.prunable_reason.clone(),
         is_detached: worktree.is_detached,
         dirty_count,
+        color,
+        color_persisted,
     }
 }
 
 /// F-16.1: worktrees del repositorio con el indicador de cambios sin commit.
+/// F-16.6: incluye el color estable; si falta, lo resuelve sin persistir (CQRS).
 pub struct WorktreesQueryHandler {
     worktrees: Arc<dyn WorktreeGateway>,
     tree: Arc<dyn WorkingTreeGateway>,
+    colors: Arc<WorktreeColorStore>,
 }
 
 impl WorktreesQueryHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>, tree: Arc<dyn WorkingTreeGateway>) -> Self {
-        Self { worktrees, tree }
+    pub fn new(
+        worktrees: Arc<dyn WorktreeGateway>,
+        tree: Arc<dyn WorkingTreeGateway>,
+        colors: Arc<WorktreeColorStore>,
+    ) -> Self {
+        Self {
+            worktrees,
+            tree,
+            colors,
+        }
     }
 }
 
 #[async_trait]
 impl Handler<VcWorktrees> for WorktreesQueryHandler {
     async fn handle(&self, p: VcWorktrees, _ctx: &Ctx) -> AppResult<Vec<WorktreeDto>> {
-        let mut out = Vec::new();
-        for w in self.worktrees.list(&p.repo).await? {
+        let items = self.worktrees.list(&p.repo).await?;
+        let colors = self.colors.load().await?;
+        let paths: Vec<String> = items.iter().map(|w| w.path.clone()).collect();
+        let resolved = colors.resolve(&paths);
+        let mut out = Vec::with_capacity(items.len());
+        for (w, resolved) in items.iter().zip(resolved) {
             // Un worktree puede estar desconectado (F-16.7): sin estado no hay ●.
             let dirty = self
                 .tree
@@ -55,9 +74,58 @@ impl Handler<VcWorktrees> for WorktreesQueryHandler {
                 .await
                 .map(|s| s.files.len() as u32)
                 .unwrap_or(0);
-            out.push(dto(&w, dirty));
+            out.push(dto(w, dirty, resolved.color, resolved.persisted));
         }
         Ok(out)
+    }
+}
+
+/// F-16.6: persiste el primer color libre para los worktrees que aún no tienen uno.
+pub struct EnsureWorktreeColorsHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+    colors: Arc<WorktreeColorStore>,
+}
+
+impl EnsureWorktreeColorsHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>, colors: Arc<WorktreeColorStore>) -> Self {
+        Self { worktrees, colors }
+    }
+}
+
+#[async_trait]
+impl Handler<EnsureWorktreeColors> for EnsureWorktreeColorsHandler {
+    async fn handle(&self, p: EnsureWorktreeColors, _ctx: &Ctx) -> AppResult<()> {
+        let items = self.worktrees.list(&p.repo).await?;
+        let paths: Vec<String> = items.iter().map(|w| w.path.clone()).collect();
+        let mut colors = self.colors.load().await?;
+        if colors.assign_defaults(&paths) {
+            self.colors.save(&colors).await?;
+        }
+        Ok(())
+    }
+}
+
+/// F-16.6: cambia el color de un worktree existente (validado en dominio).
+pub struct SetWorktreeColorHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+    colors: Arc<WorktreeColorStore>,
+}
+
+impl SetWorktreeColorHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>, colors: Arc<WorktreeColorStore>) -> Self {
+        Self { worktrees, colors }
+    }
+}
+
+#[async_trait]
+impl Handler<SetWorktreeColor> for SetWorktreeColorHandler {
+    async fn handle(&self, p: SetWorktreeColor, _ctx: &Ctx) -> AppResult<()> {
+        let path = validate_worktree_path(&p.path)?.to_string();
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        set.require(&path)?;
+        let mut colors = self.colors.load().await?;
+        colors.set(&path, i64::from(p.color));
+        self.colors.save(&colors).await
     }
 }
 
@@ -395,12 +463,19 @@ mod tests {
     use arka_contract::*;
     use std::sync::Arc;
 
+    use futures::executor::block_on;
+
     use super::*;
     use crate::shared::testing::run;
+    use crate::shared::{DocumentStore, InMemoryDocumentStore};
     use crate::version_control::application::fakes::{
         FakeBranches, FakeWorkingTree, FakeWorktrees,
     };
-    use crate::version_control::domain::{Worktree, WorktreePathState};
+    use crate::version_control::domain::{Worktree, WorktreeColors, WorktreePathState};
+
+    fn colors_store() -> Arc<InMemoryDocumentStore<WorktreeColors>> {
+        Arc::new(InMemoryDocumentStore::new(WorktreeColors::default()))
+    }
 
     fn wt(path: &str, branch: Option<&str>, is_main: bool) -> Worktree {
         Worktree {
@@ -455,7 +530,7 @@ mod tests {
         let tree = Arc::new(FakeWorkingTree::new());
         tree.current.lock().unwrap().files = vec![file("a"), file("b")];
         let list = run(
-            &WorktreesQueryHandler::new(ws, tree),
+            &WorktreesQueryHandler::new(ws, tree, colors_store()),
             VcWorktrees {
                 repo: "/repo".into(),
             },
@@ -467,6 +542,8 @@ mod tests {
         assert_eq!(list[1].path, "/repo-wt");
         assert_eq!(list[1].dirty_count, 2);
         assert!(!list[1].is_detached);
+        assert_eq!((list[0].color, list[0].color_persisted), (0, false));
+        assert_eq!((list[1].color, list[1].color_persisted), (1, false));
     }
 
     #[test]
@@ -511,6 +588,7 @@ mod tests {
             &WorktreesQueryHandler::new(
                 Arc::new(FakeWorktrees::new(vec![wt("/missing", Some("x"), false)])),
                 Arc::new(FailingTree),
+                colors_store(),
             ),
             VcWorktrees {
                 repo: "/repo".into(),
@@ -518,6 +596,132 @@ mod tests {
         )
         .unwrap();
         assert_eq!(list[0].dirty_count, 0);
+    }
+
+    // ── F-16.6 Color estable por worktree ──
+
+    #[test]
+    fn f_16_6_la_query_resuelve_colores_sin_mutar_el_almacen() {
+        let colors = colors_store();
+        let list = run(
+            &WorktreesQueryHandler::new(
+                Arc::new(FakeWorktrees::new(base_set())),
+                Arc::new(FakeWorkingTree::new()),
+                colors.clone(),
+            ),
+            VcWorktrees {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(list.iter().map(|w| w.color).collect::<Vec<_>>(), [0, 1]);
+        assert!(list.iter().all(|w| !w.color_persisted));
+        assert_eq!(
+            block_on(colors.load()).unwrap().color_of("/repo"),
+            None,
+            "la query no guarda"
+        );
+    }
+
+    #[test]
+    fn f_16_6_el_command_persiste_los_defaults_y_es_idempotente() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let colors = colors_store();
+        let handler = EnsureWorktreeColorsHandler::new(ws.clone(), colors.clone());
+        run(
+            &handler,
+            EnsureWorktreeColors {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        let saved = block_on(colors.load()).unwrap();
+        assert_eq!(saved.color_of("/repo"), Some(0));
+        assert_eq!(saved.color_of("/repo-wt"), Some(1));
+        // Segunda vez: no vuelve a guardar ni cambia los colores.
+        run(
+            &handler,
+            EnsureWorktreeColors {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(block_on(colors.load()).unwrap(), saved);
+        let list = run(
+            &WorktreesQueryHandler::new(ws, Arc::new(FakeWorkingTree::new()), colors),
+            VcWorktrees {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert!(list.iter().all(|w| w.color_persisted));
+        assert_eq!(list.iter().map(|w| w.color).collect::<Vec<_>>(), [0, 1]);
+    }
+
+    #[test]
+    fn f_16_6_el_color_editado_se_guarda_por_ruta_y_normaliza() {
+        let colors = colors_store();
+        let handler =
+            SetWorktreeColorHandler::new(Arc::new(FakeWorktrees::new(base_set())), colors.clone());
+        run(
+            &handler,
+            SetWorktreeColor {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                color: 9,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            block_on(colors.load()).unwrap().color_of("/repo-wt"),
+            Some(1)
+        );
+        run(
+            &handler,
+            SetWorktreeColor {
+                repo: "/repo".into(),
+                path: " /repo ".into(),
+                color: 5,
+            },
+        )
+        .unwrap();
+        let saved = block_on(colors.load()).unwrap();
+        assert_eq!(saved.color_of("/repo"), Some(5));
+        assert_eq!(saved.color_of("/repo-wt"), Some(1));
+    }
+
+    #[test]
+    fn f_16_6_no_asigna_color_a_una_ruta_que_no_es_worktree() {
+        let colors = colors_store();
+        let handler =
+            SetWorktreeColorHandler::new(Arc::new(FakeWorktrees::new(base_set())), colors.clone());
+        let e = run(
+            &handler,
+            SetWorktreeColor {
+                repo: "/repo".into(),
+                path: "/no-existe".into(),
+                color: 3,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "worktree.not-found");
+        assert_eq!(
+            block_on(colors.load()).unwrap().color_of("/no-existe"),
+            None
+        );
+        assert_eq!(
+            run(
+                &handler,
+                SetWorktreeColor {
+                    repo: "/repo".into(),
+                    path: " ".into(),
+                    color: 3,
+                },
+            )
+            .unwrap_err()
+            .code,
+            "worktree.invalid-path"
+        );
     }
 
     // ── F-16.2 y F-16.5 ──

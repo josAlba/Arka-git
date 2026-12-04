@@ -9,7 +9,7 @@ use super::activity_view::ActivityView;
 use super::changes_view::ChangesView;
 use super::graph_view::GraphView;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::format::basename;
+use crate::format::{basename, worktree_color};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::screens::worktrees::WorktreeBar;
@@ -689,7 +689,18 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let branches_signal = Signal::derive(move || branches.data.get());
 
     view! {
-        <div class="repo">
+        <div
+            class="repo"
+            style=move || {
+                state
+                    .worktree_color
+                    .get()
+                    .map(|color| {
+                        format!("box-shadow: inset 0 3px 0 {}", worktree_color(color))
+                    })
+                    .unwrap_or_default()
+            }
+        >
             {move || {
                 (initializing.get() && status.loading.get())
                     .then(|| {

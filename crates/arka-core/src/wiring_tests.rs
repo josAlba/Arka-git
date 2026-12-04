@@ -18,6 +18,7 @@ use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeHistory, FakeRemotes, FakeWorkingTree, FakeWorktrees,
 };
+use crate::version_control::domain::WorktreeColors;
 use crate::workspace::application as ws;
 use crate::workspace::application::fakes::{FakeFactory, FakeInspector};
 
@@ -27,6 +28,7 @@ fn bus() -> Bus {
     let wt = Arc::new(FakeWorkingTree::new());
     let branches = Arc::new(FakeBranches::default());
     let worktrees = Arc::new(FakeWorktrees::default());
+    let worktree_colors = Arc::new(InMemoryDocumentStore::new(WorktreeColors::default()));
     let remotes = Arc::new(FakeRemotes::default());
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
@@ -63,7 +65,10 @@ fn bus() -> Bus {
         ))
         .register::<ToggleFavorite, _>(ws::ToggleFavoriteHandler::new(recents.clone()))
         .register::<RemoveRecent, _>(ws::RemoveRecentHandler::new(recents))
-        .register::<VcHistory, _>(vc::HistoryQueryHandler::new(history.clone()))
+        .register::<VcHistory, _>(
+            vc::HistoryQueryHandler::new(history.clone())
+                .with_worktrees(worktrees.clone(), worktree_colors.clone()),
+        )
         .register::<VcCommitDetail, _>(vc::CommitDetailQueryHandler::new(history.clone()))
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(wt.clone()))
@@ -84,6 +89,7 @@ fn bus() -> Bus {
         .register::<VcWorktrees, _>(vc::WorktreesQueryHandler::new(
             worktrees.clone(),
             wt.clone(),
+            worktree_colors.clone(),
         ))
         .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler)
         .register::<VcValidateWorktreeCreate, _>(vc::ValidateWorktreeCreateHandler::new(
@@ -104,6 +110,14 @@ fn bus() -> Bus {
         ))
         .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
         .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
+        .register::<SetWorktreeColor, _>(vc::SetWorktreeColorHandler::new(
+            worktrees.clone(),
+            worktree_colors.clone(),
+        ))
+        .register::<EnsureWorktreeColors, _>(vc::EnsureWorktreeColorsHandler::new(
+            worktrees.clone(),
+            worktree_colors,
+        ))
         .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
@@ -167,7 +181,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 61 - app_only.len());
+    assert_eq!(registered.len(), 63 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

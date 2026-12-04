@@ -1,23 +1,25 @@
 //! Casos de uso de `version_control` (un handler por mensaje, constitución IV-V).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use arka_contract::{
     AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto, CreateBranch, DeleteBranch, Discard,
     Fetch, GraphPageDto, GraphRowDto, HashDto, Pull, Push, Stage, Stash, StashPop, StatusDto,
     Unstage, ValidateBranchName, ValidateCommitMessage, ValidationDto, VcAuthors, VcBranches,
-    VcCommitDetail, VcCommitFileDiff, VcDiff, VcHistory, VcStatus,
+    VcCommitDetail, VcCommitFileDiff, VcDiff, VcHistory, VcStatus, WorktreeChipDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway, progress_of,
+    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway, WorktreeGateway,
+    progress_of,
 };
+use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
-    BranchName, CommitMessage, GraphCommitInput, HistoryFilter, WorkingTreeStatus, decorate_refs,
-    layout_graph,
+    BranchName, CommitMessage, GraphCommitInput, HistoryFilter, WorkingTreeStatus, Worktree,
+    WorktreeColors, decorate_refs, layout_graph,
 };
 
 /// Rangos de `rev-list` que distinguen lo local sin subir de lo remoto sin integrar (F-02.4).
@@ -50,14 +52,57 @@ macro_rules! delegating_query {
 
 // ─────────────── Queries ───────────────
 
+/// Agrupa los worktrees por el hash de su HEAD para pintar el chip de color (F-16.6).
+fn worktree_chips(
+    worktrees: &[Worktree],
+    colors: &WorktreeColors,
+) -> HashMap<String, Vec<WorktreeChipDto>> {
+    let paths: Vec<String> = worktrees.iter().map(|w| w.path.clone()).collect();
+    let resolved = colors.resolve(&paths);
+    let mut chips: HashMap<String, Vec<WorktreeChipDto>> = HashMap::new();
+    for (worktree, color) in worktrees.iter().zip(resolved) {
+        if worktree.head.is_empty() {
+            continue;
+        }
+        chips
+            .entry(worktree.head.clone())
+            .or_default()
+            .push(WorktreeChipDto {
+                path: worktree.path.clone(),
+                branch: worktree.branch.clone(),
+                is_main: worktree.is_main,
+                color: color.color,
+            });
+    }
+    chips
+}
+
 /// F-02.1, F-02.2, F-02.4: página del grafo con carriles, chips y marcas local/remoto.
 pub struct HistoryQueryHandler {
     history: Arc<dyn CommitHistoryReader>,
+    /// F-16.6: worktrees y colores para etiquetar el HEAD de cada uno en el grafo.
+    worktrees: Option<Arc<dyn WorktreeGateway>>,
+    worktree_colors: Option<Arc<WorktreeColorStore>>,
 }
 
 impl HistoryQueryHandler {
     pub fn new(history: Arc<dyn CommitHistoryReader>) -> Self {
-        Self { history }
+        Self {
+            history,
+            worktrees: None,
+            worktree_colors: None,
+        }
+    }
+
+    /// Añade los chips de color de los worktrees al grafo (F-16.6).
+    pub fn with_worktrees(
+        mut self,
+        worktrees: Arc<dyn WorktreeGateway>,
+        colors: Arc<WorktreeColorStore>,
+    ) -> Self {
+        self.worktrees = Some(worktrees);
+        self.worktree_colors = Some(colors);
+        self
     }
 }
 
@@ -78,6 +123,15 @@ impl Handler<VcHistory> for HistoryQueryHandler {
         let remotes = remotes.unwrap_or_default();
         let unpushed: HashSet<String> = unpushed.unwrap_or_default().into_iter().collect();
         let remote_only: HashSet<String> = remote_only.unwrap_or_default().into_iter().collect();
+        // Un fallo al listar worktrees no debe romper el historial.
+        let chips = match (&self.worktrees, &self.worktree_colors) {
+            (Some(worktrees), Some(colors)) => {
+                let list = worktrees.list(&p.repo).await.unwrap_or_default();
+                let colors = colors.load().await.unwrap_or_default();
+                worktree_chips(&list, &colors)
+            }
+            _ => HashMap::new(),
+        };
 
         let has_more = log.len() > wanted as usize;
         let entries = &log[..log.len().min(wanted as usize)];
@@ -106,6 +160,7 @@ impl Handler<VcHistory> for HistoryQueryHandler {
                 color: l.color,
                 edges: l.edges,
                 width: l.width,
+                worktrees: chips.get(&e.hash).cloned().unwrap_or_default(),
                 unpushed: unpushed.contains(&e.hash),
                 remote_only: remote_only.contains(&e.hash),
             })
@@ -485,11 +540,14 @@ mod tests {
 
     use arka_contract::*;
 
+    use futures::executor::block_on;
+
     use super::*;
     use crate::shared::testing::{capturing_ctx, run, run_with};
-    use crate::shared::{Ctx, DomainError};
+    use crate::shared::{Ctx, DocumentStore, DomainError, InMemoryDocumentStore};
     use crate::version_control::application::fakes::*;
     use crate::version_control::application::ports::{LogEntry, RepoStatus};
+    use crate::version_control::domain::{Worktree, WorktreeColors};
 
     fn entry(hash: &str, parents: &[&str], decoration: &str) -> LogEntry {
         LogEntry {
@@ -514,6 +572,20 @@ mod tests {
 
     fn history(h: FakeHistory) -> HistoryQueryHandler {
         HistoryQueryHandler::new(Arc::new(h))
+    }
+
+    fn wt(path: &str, head: &str, branch: &str, is_main: bool) -> Worktree {
+        Worktree {
+            path: path.into(),
+            head: head.into(),
+            branch: Some(branch.into()),
+            is_main,
+            is_locked: false,
+            lock_reason: None,
+            is_prunable: false,
+            prunable_reason: None,
+            is_detached: false,
+        }
     }
 
     fn vc_history(filter: HistoryFilterDto, skip: u32, limit: u32) -> VcHistory {
@@ -586,6 +658,46 @@ mod tests {
                 kind: EdgeKind::Straight
             }]
         );
+    }
+
+    #[test]
+    fn f_16_6_el_head_de_cada_worktree_lleva_su_chip_de_color() {
+        let mut h = FakeHistory::new();
+        h.entries = vec![
+            entry("c3", &["c2"], "HEAD -> main"),
+            entry("c2", &["c1"], "HEAD -> feature/x"),
+            entry("c1", &[], ""),
+        ];
+        let worktrees = Arc::new(FakeWorktrees::new(vec![
+            wt("/repo", "c3", "main", true),
+            wt("/repo-wt", "c2", "feature/x", false),
+        ]));
+        let colors = Arc::new(InMemoryDocumentStore::new(WorktreeColors::default()));
+        let page = run(
+            &history(h).with_worktrees(worktrees, colors.clone()),
+            vc_history(HistoryFilterDto::default(), 0, 50),
+        )
+        .unwrap();
+        let main = &page.rows[0].worktrees;
+        assert_eq!(main.len(), 1);
+        assert_eq!(main[0].color, 0);
+        assert!(main[0].is_main);
+        assert_eq!(main[0].branch.as_deref(), Some("main"));
+        let feature = &page.rows[1].worktrees;
+        assert_eq!(feature.len(), 1);
+        assert_eq!(feature[0].color, 1);
+        assert!(!feature[0].is_main);
+        assert!(page.rows[2].worktrees.is_empty());
+        // La query solo resuelve: no persiste los defaults.
+        assert_eq!(block_on(colors.load()).unwrap(), WorktreeColors::default());
+    }
+
+    #[test]
+    fn f_16_6_sin_worktrees_el_grafo_sigue_funcionando() {
+        let mut h = FakeHistory::new();
+        h.entries = vec![entry("c1", &[], "")];
+        let page = run(&history(h), vc_history(HistoryFilterDto::default(), 0, 50)).unwrap();
+        assert!(page.rows[0].worktrees.is_empty());
     }
 
     #[test]
