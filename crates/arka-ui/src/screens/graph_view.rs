@@ -1,14 +1,15 @@
 use arka_contract::{
-    CommitDetailDto, FilterChipDto, FilterKey, GraphRowDto, HistoryFilterDto, MergesFilter,
-    VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcHistory,
+    Checkout, CommitDetailDto, FilterChipDto, FilterKey, GraphRowDto, HistoryFilterDto,
+    MergesFilter, VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcHistory,
 };
 use leptos::prelude::*;
 
 use crate::components::commit_graph::CommitGraph;
 use crate::components::diff_view::DiffView;
 use crate::components::ui::{Avatar, Empty, StatusIcon};
+use crate::icons::Icon;
 use crate::ipc::call;
-use crate::store::Store;
+use crate::store::{Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
 const PAGE: u32 = 400;
@@ -108,7 +109,7 @@ fn FilterBar(
 
     view! {
         <div class="filterbar">
-            <span class="muted">"🔎"</span>
+            <span class="muted"><Icon name="menu" /></span>
             {input(FilterKey::Text, "Mensaje…", 160, "text")}
             <input
                 class="input"
@@ -155,13 +156,13 @@ fn FilterBar(
                     let current = draft.with(|d| d.branches.first().cloned());
                     b.local
                         .into_iter()
-                        .map(|b| ("💻", b.short_name))
-                        .chain(b.remote.into_iter().map(|b| ("☁️", b.short_name)))
-                        .map(|(icon, name)| {
+                        .map(|b| ("", b.short_name))
+                        .chain(b.remote.into_iter().map(|b| ("(remoto) ", b.short_name)))
+                        .map(|(prefix, name)| {
                             let selected = current.as_deref() == Some(name.as_str());
                             view! {
                                 <option value=name.clone() prop:selected=selected>
-                                    {format!("{icon} {name}")}
+                                    {format!("{prefix}{name}")}
                                 </option>
                             }
                         })
@@ -213,7 +214,9 @@ fn FilterBar(
                                                     aria-label=format!("Quitar filtro {}", c.label)
                                                     on:click=move |_| remove(key)
                                                 >
-                                                    "✕"
+                                                    <span class="icon">
+                                                        <Icon name="close" />
+                                                    </span>
                                                 </button>
                                             </span>
                                         }
@@ -274,7 +277,7 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
         let Some(d) = detail.get() else {
             return view! {
                 <aside class="detail">
-                    <Empty icon="⏳" title="Cargando…" />
+                    <Empty icon="sparkle" title="Cargando historial…" />
                 </aside>
             }
             .into_any();
@@ -293,7 +296,7 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
                         title="Ir al commit padre"
                         on:click=move |_| store.select_commit(&repo.get_value(), Some(target.clone()))
                     >
-                        "↳ "
+                        " "
                         {p.chars().take(7).collect::<String>()}
                     </button>
                 }
@@ -381,6 +384,7 @@ pub fn GraphView(repo: String) -> impl IntoView {
     let loading = RwSignal::new(true);
     let loading_more = StoredValue::new(false);
     let seq = StoredValue::new(0u64);
+    let ctx_menu = RwSignal::new(None::<(String, f64, f64)>);
 
     let load = move |skip: u32| {
         let id = seq.with_value(|n| n + 1);
@@ -421,9 +425,9 @@ pub fn GraphView(repo: String) -> impl IntoView {
             <div class="graph-wrap">
                 <FilterBar repo=repo.clone() filter=state.filter chips=chips />
                 <div class="row muted" style="padding: 4px 12px; font-size: 11px; gap: 14px">
-                    <span>"💻 local"</span>
-                    <span>"☁️ remoto"</span>
-                    <span>"💻☁️ sincronizado"</span>
+                    <span class="row" style="gap: 4px"><Icon name="computer" /> " local"</span>
+                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " remoto"</span>
+                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " sincronizado"</span>
                     <span style="color: var(--accent)">"◌ sin subir"</span>
                     <span style="color: var(--warn)">"↓ en remoto, sin bajar"</span>
                     <span class="grow"></span>
@@ -431,14 +435,14 @@ pub fn GraphView(repo: String) -> impl IntoView {
                 </div>
                 {move || {
                     if loading.get() {
-                        view! { <Empty icon="⏳" title="Cargando historial…" /> }.into_any()
+                        view! { <Empty title="Cargando historial…" /> }.into_any()
                     } else if rows.with(Vec::is_empty) {
                         let title = if chips.with(Vec::is_empty) {
                             "Este repositorio aún no tiene commits"
                         } else {
                             "Ningún commit coincide con los filtros"
                         };
-                        view! { <Empty icon="🌱" title=title /> }.into_any()
+                        view! { <Empty title=title /> }.into_any()
                     } else {
                         ().into_any()
                     }
@@ -448,6 +452,7 @@ pub fn GraphView(repo: String) -> impl IntoView {
                         rows=rows
                         selected=state.selected
                         on_select=move |h: String| store.select_commit(&path.get_value(), Some(h))
+                        on_context=move |(h, x, y)| ctx_menu.set(Some((h, x, y)))
                         on_end_reached=move |()| {
                             if has_more.get_untracked() && !loading_more.get_value() {
                                 loading_more.set_value(true);
@@ -456,6 +461,65 @@ pub fn GraphView(repo: String) -> impl IntoView {
                         }
                     />
                 </Show>
+                {move || {
+                    ctx_menu
+                        .get()
+                        .map(|(h, x, y)| {
+                            let checkout_hash = h.clone();
+                            let copy_hash = h.clone();
+                            let detail_hash = h.clone();
+                            view! {
+                                <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
+                                <div
+                                    class="ctx-menu"
+                                    style=format!("left: {x}px; top: {y}px")
+                                    role="menu"
+                                >
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            let repo = path.get_value();
+                                            let reference = checkout_hash.clone();
+                                            ctx_menu.set(None);
+                                            spawn(async move {
+                                                match call(Checkout { repo: repo.clone(), reference }).await {
+                                                    Ok(()) => {
+                                                        store.toast(ToastKind::Success, "Checkout hecho", Some("HEAD movido al commit".into()));
+                                                        store.refresh(&repo);
+                                                    }
+                                                    Err(e) => store.report(&e, "No se pudo hacer checkout"),
+                                                }
+                                            });
+                                        }
+                                    >
+                                        "Checkout this commit"
+                                    </button>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            copy_to_clipboard(&copy_hash);
+                                            store.toast(ToastKind::Info, "SHA copiado", None);
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        "Copy commit sha"
+                                    </button>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            store.select_commit(&path.get_value(), Some(detail_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        "View commit detail"
+                                    </button>
+                                </div>
+                            }
+                        })
+                }}
             </div>
             {move || {
                 state.selected.get().map(|h| view! { <CommitDetail repo=path.get_value() hash=h /> })

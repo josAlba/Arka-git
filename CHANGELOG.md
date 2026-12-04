@@ -4,6 +4,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.3.0] - 2026-12-04
+### Añadido
+- **Rediseño visual completo**: sistema de diseño con contraste AA, iconografía SVG (sin emojis), componentes y
+  pantallas renovados, estados vacíos con ilustración y microinteracciones.
+- **Barra superior estilo GitKraken**: notificaciones, ajustes y perfil; barra lateral con secciones colapsables
+  (LOCAL / REMOTE / TAGS) con icono y contador.
+- **Menú contextual de commit** (clic derecho): checkout, copiar SHA y ver detalle.
+- **Pull con tipo**: fast-forward si es posible, solo fast-forward o rebase.
+- **Branch / Stash / Pop** en la barra del repositorio (con soporte en el backend).
+- **Wizard de identidad** por pasos (Identidad → Firma → Resumen) y **overlay de carga** al abrir repositorios.
+
+### Corregido
+- **macOS**: arrastrar la barra superior mueve la ventana (`data-tauri-drag-region`) en lugar de seleccionar texto.
+
 ## [0.2.2] - 2026-11-30
 ### Corregido
 - **macOS:** al abrir la app en Apple Silicon aparecía «está dañada». El binario se publicaba sin firma (el `strip`

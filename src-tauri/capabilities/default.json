@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permisos mínimos de la ventana principal",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "opener:allow-open-url", "opener:allow-reveal-item-in-dir"]
+  "permissions": ["core:default", "core:window:allow-start-dragging", "dialog:allow-open", "opener:allow-open-url", "opener:allow-reveal-item-in-dir"]
 }

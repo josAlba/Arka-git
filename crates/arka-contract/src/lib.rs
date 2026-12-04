@@ -688,6 +688,9 @@ message!(Fetch, "vc.fetch", Command, ());
 pub struct Pull {
     pub repo: String,
     pub rebase: bool,
+    /// `git pull --ff-only` (solo avance rápido).
+    #[serde(default)]
+    pub ff_only: bool,
 }
 message!(Pull, "vc.pull", Command, ());
 
@@ -699,6 +702,25 @@ pub struct Push {
     pub set_upstream: bool,
 }
 message!(Push, "vc.push", Command, ());
+
+/// Guarda los cambios sin commit en el stash.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stash {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub include_untracked: bool,
+}
+message!(Stash, "vc.stash", Command, ());
+
+/// Recupera (y elimina) el último stash.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StashPop {
+    pub repo: String,
+}
+message!(StashPop, "vc.stashPop", Command, ());
 
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
@@ -1081,6 +1103,8 @@ mod tests {
             Fetch::TYPE,
             Pull::TYPE,
             Push::TYPE,
+            Stash::TYPE,
+            StashPop::TYPE,
             InsightsActivity::TYPE,
             ListProfiles::TYPE,
             CurrentIdentity::TYPE,

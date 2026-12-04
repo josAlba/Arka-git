@@ -195,7 +195,7 @@ pub fn InitWizard(
                 if any { "\ngit add … && git commit -m \"chore: initial commit\"" } else { "" }
             );
             view! {
-                <Callout kind="info" icon="📦">
+                <Callout kind="info">
                     "Se va a crear "
                     <strong>{target.get()}</strong>
                 </Callout>

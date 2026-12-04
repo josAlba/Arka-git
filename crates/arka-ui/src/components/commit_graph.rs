@@ -44,16 +44,16 @@ fn edge_path(e: &GraphEdgeDto, y1: f64, y2: f64) -> String {
 fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
     match r.kind {
         RefKind::Tag => {
-            view! { <span class="ref tag" title="Etiqueta">"🏷 " {r.name.clone()}</span> }.into_any()
+            view! { <span class="ref tag" title="Etiqueta">" " {r.name.clone()}</span> }.into_any()
         }
         RefKind::Head => {
             view! { <span class="ref" style="color: var(--fg-1)">"HEAD"</span> }.into_any()
         }
         _ => {
             let (icon, title) = match r.location {
-                Some(RefLocation::Both) => ("💻☁️", "Local y remoto sincronizados"),
-                Some(RefLocation::Remote) => ("☁️", "Solo en el remoto"),
-                _ => ("💻", "Solo local"),
+                Some(RefLocation::Both) => ("", "Local y remoto sincronizados"),
+                Some(RefLocation::Remote) => ("", "Solo en el remoto"),
+                _ => ("", "Solo local"),
             };
             view! {
                 <span
@@ -77,6 +77,7 @@ pub fn CommitGraph(
     #[prop(into)] rows: Signal<Vec<GraphRowDto>>,
     #[prop(into)] selected: Signal<Option<String>>,
     #[prop(into)] on_select: Callback<String>,
+    #[prop(into)] on_context: Callback<(String, f64, f64)>,
     #[prop(into)] on_end_reached: Callback<()>,
 ) -> impl IntoView {
     let scroller = NodeRef::<Div>::new();
@@ -280,6 +281,7 @@ pub fn CommitGraph(
                     children=move |(idx, r)| {
                         let hash = r.hash.clone();
                         let hash_sel = r.hash.clone();
+                        let hash_ctx = r.hash.clone();
                         let remote_only = r.remote_only;
                         let color = lane_color(i64::from(r.color));
                         let refs = r.refs.iter().map(|rf| ref_chip(rf, &color)).collect_view();
@@ -298,6 +300,15 @@ pub fn CommitGraph(
                                     format!("top: {}px; padding-left: {}px", idx as f64 * ROW, graph_width.get())
                                 }
                                 on:click=move |_| on_select.run(hash.clone())
+                                on:contextmenu=move |e: web_sys::MouseEvent| {
+                                    e.prevent_default();
+                                    on_select.run(hash_ctx.clone());
+                                    on_context.run((
+                                        hash_ctx.clone(),
+                                        f64::from(e.client_x()),
+                                        f64::from(e.client_y()),
+                                    ));
+                                }
                             >
                                 <span class="summary ellipsis">
                                     {r

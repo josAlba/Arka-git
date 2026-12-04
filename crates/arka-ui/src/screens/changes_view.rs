@@ -7,6 +7,7 @@ use leptos::prelude::*;
 
 use crate::components::diff_view::DiffView;
 use crate::components::ui::{CommandPreview, Dialog, Empty, StatusIcon, Toggle};
+use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::{Active, Store};
 use crate::util::spawn;
@@ -49,7 +50,9 @@ fn FileList(
                         .map(|d| {
                             view! {
                                 <button class="btn ghost sm" title="Descartar todos" on:click=move |_| d.run(all())>
-                                    "↺"
+                                    <span class="icon">
+                                        <Icon name="swap" />
+                                    </span>
                                 </button>
                             }
                         })}
@@ -95,7 +98,9 @@ fn FileList(
                                                 d.run(vec![p3.clone()]);
                                             }
                                         >
-                                            "↺"
+                                            <span class="icon">
+                                                <Icon name="swap" />
+                                            </span>
                                         </button>
                                     }
                                 })}
@@ -165,7 +170,9 @@ fn IdentityChip(repo: String) -> impl IntoView {
     view! {
         <div class="col" style="gap: 4px">
             <div class="identity-chip">
-                <span title="Quién firma el commit">"👤"</span>
+                <span title="Quién firma el commit">
+                    <Icon name="user" />
+                </span>
                 {move || {
                     match current.get() {
                         Some(CurrentIdentityDto { email: Some(email), user_name, scope, .. }) => {
@@ -210,7 +217,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                             })
                             .collect_view()
                     }}
-                    <option value="__manage">"⚙ Gestionar perfiles…"</option>
+                    <option value="__manage">"Gestionar perfiles…"</option>
                 </select>
             </div>
             {move || {
@@ -224,7 +231,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                 let id = s.id.clone();
                 Some(view! {
                     <div class="callout warn" style="padding: 6px 10px; font-size: 12px">
-                        {format!("⚠ Vas a commitear como {email}, pero la regla sugiere «{}».", s.label)}
+                        {format!(" Vas a commitear como {email}, pero la regla sugiere «{}».", s.label)}
                         <button class="btn sm" style="margin-left: 8px" on:click=move |_| apply(id.clone())>
                             "Usar "
                             {s.label.clone()}
@@ -393,12 +400,12 @@ pub fn ChangesView(
     let has_status = move || status.with(Option::is_some);
 
     view! {
-        <Show when=has_status fallback=|| view! { <Empty icon="⏳" title="Cargando cambios…" /> }>
+        <Show when=has_status fallback=|| view! { <Empty title="Cargando cambios…" /> }>
             <div class="changes">
                 <div class="lists">
                     <Show when=move || { conflicts() > 0 }>
                         <FileList
-                            title="⚠ En conflicto"
+                            title="En conflicto"
                             files=conflicted
                             staged=false
                             sel=sel
@@ -484,7 +491,10 @@ pub fn ChangesView(
                                                 "Generar título y descripción a partir de los cambios preparados"
                                             }
                                         >
-                                            "✨ Generar con IA"
+                                            <span class="icon">
+                                                <Icon name="sparkle" />
+                                            </span>
+                                            " Generar con IA"
                                         </button>
                                     }
                                         .into_any()
@@ -571,7 +581,7 @@ pub fn ChangesView(
                                     })
                                 >
                                     <div class="callout danger">
-                                        "⛔ Los cambios sin commit de estos archivos se perderán y no se pueden recuperar."
+                                        " Los cambios sin commit de estos archivos se perderán y no se pueden recuperar."
                                     </div>
                                     <ul class="summary-list mono" style="font-size: 12px">
                                         {shown}
