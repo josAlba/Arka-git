@@ -1,7 +1,6 @@
 //! Worktrees como agregado de lectura y sus validaciones puras (F-16.5).
 
-use std::path::Path;
-
+use super::worktree_location::{effective_base, suggest_path_with_base};
 use crate::shared::{AppResult, fail};
 
 /// Un worktree de `git worktree list --porcelain`.
@@ -104,26 +103,12 @@ impl WorktreeSet {
     }
 
     /// Sugiere una carpeta hermana: `<padre>/<repo>.worktrees/<rama-con-/-como-->`.
+    ///
+    /// F-16.7: la base por defecto es el padre del repositorio; la base configurada se resuelve
+    /// en [`effective_base`] y se aplica con [`suggest_path_with_base`].
     pub fn suggest_path(repo_path: &str, branch: &str) -> String {
-        let repo = Path::new(repo_path);
-        let parent = repo.parent().unwrap_or_else(|| Path::new(""));
-        let name = repo
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| !n.is_empty())
-            .unwrap_or("repo");
-        let flat: String = branch
-            .trim()
-            .trim_matches('/')
-            .replace('/', "-")
-            .chars()
-            .map(|c| if c.is_whitespace() { '-' } else { c })
-            .collect();
-        parent
-            .join(format!("{name}.worktrees"))
-            .join(flat)
-            .to_string_lossy()
-            .into_owned()
+        let base = effective_base(None, None, repo_path);
+        suggest_path_with_base(&base, repo_path, branch)
     }
 }
 

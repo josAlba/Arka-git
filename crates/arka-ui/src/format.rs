@@ -1,5 +1,7 @@
 //! Formato de fechas, iniciales y colores (port de `lib/format.ts`). Lógica pura, sin DOM.
 
+use arka_contract::VolumeDto;
+
 /// Meses abreviados como los escribe `Intl` en español.
 const MONTHS_SHORT: [&str; 12] = [
     "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
@@ -165,6 +167,46 @@ pub fn parent_dir(path: &str) -> String {
     parts.join(&sep.to_string())
 }
 
+/// Espacio legible en GB/TB con coma decimal (`4,6 GB`, `512 GB`, `2,0 TB`).
+pub fn format_bytes(bytes: u64) -> String {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const TB: f64 = GB * 1024.0;
+    let value = bytes as f64;
+    let text = if value >= TB {
+        format!("{:.1} TB", value / TB)
+    } else if value >= 10.0 * GB {
+        format!("{:.0} GB", value / GB)
+    } else {
+        format!("{:.1} GB", value / GB)
+    };
+    text.replace('.', ",")
+}
+
+/// Unidad que contiene una ruta (gana el punto de montaje más específico, F-16.7).
+pub fn volume_for_path<'a>(volumes: &'a [VolumeDto], path: &str) -> Option<&'a VolumeDto> {
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    volumes
+        .iter()
+        .filter(|volume| contains_path(path, &volume.mount_point))
+        .max_by_key(|volume| volume.mount_point.len())
+}
+
+fn contains_path(path: &str, mount: &str) -> bool {
+    if path == mount {
+        return true;
+    }
+    let mount = mount.trim_end_matches(['/', '\\']);
+    if mount.is_empty() {
+        // La raíz `/` o `\` contiene cualquier ruta absoluta.
+        return path.starts_with('/') || path.starts_with('\\');
+    }
+    path.strip_prefix(mount)
+        .is_some_and(|rest| rest.starts_with('/') || rest.starts_with('\\'))
+}
+
 /// Ruta destino `padre/nombre` (vacía si falta alguno).
 pub fn join_target(parent: &str, name: &str) -> String {
     if parent.is_empty() || name.is_empty() {
@@ -291,6 +333,50 @@ mod tests {
         assert_eq!(join_target("", "repo"), "");
         assert_eq!(branch_path_segment("feature/login"), "feature-login");
         assert_eq!(branch_path_segment(" fix/32 bug "), "fix-32-bug");
+    }
+
+    #[test]
+    fn f_16_7_espacio_legible_en_gb_y_tb() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(format_bytes(0), "0,0 GB");
+        assert_eq!(format_bytes(5 * GB), "5,0 GB");
+        assert_eq!(format_bytes(512 * GB), "512 GB");
+        assert_eq!(format_bytes(2 * 1024 * GB), "2,0 TB");
+        assert_eq!(format_bytes(GB / 2), "0,5 GB");
+    }
+
+    #[test]
+    fn f_16_7_elige_la_unidad_mas_especifica() {
+        let volumes = vec![
+            VolumeDto {
+                name: "Sistema".into(),
+                mount_point: "/".into(),
+                total_bytes: 1,
+                available_bytes: 1,
+                is_low_space: false,
+            },
+            VolumeDto {
+                name: "Externo".into(),
+                mount_point: "/Volumes/Externo".into(),
+                total_bytes: 2,
+                available_bytes: 2,
+                is_low_space: false,
+            },
+        ];
+        assert_eq!(
+            volume_for_path(&volumes, "/Volumes/Externo/app.worktrees/x").map(|v| v.name.as_str()),
+            Some("Externo")
+        );
+        assert_eq!(
+            volume_for_path(&volumes, "/home/ana/app").map(|v| v.name.as_str()),
+            Some("Sistema")
+        );
+        assert_eq!(volume_for_path(&volumes, ""), None);
+        // Rutas que solo comparten prefijo textual no deben coincidir.
+        assert_eq!(
+            volume_for_path(&volumes, "/Volumes/Externo2/x").map(|v| v.name.as_str()),
+            Some("Sistema")
+        );
     }
 
     #[test]

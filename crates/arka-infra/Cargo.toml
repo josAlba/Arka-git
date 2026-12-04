@@ -17,6 +17,7 @@ reqwest.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 uuid.workspace = true
 keyring = { workspace = true, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+sysinfo.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

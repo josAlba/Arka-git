@@ -1,7 +1,7 @@
 use arka_contract::{
     AiSettings, DeleteProfile, DeleteRule, GetSettings, IdentityProfileDto, Language, ListProfiles,
-    ProfileRuleDto, PullMode, RuleKind, SaveProfile, SaveRule, SettingsPatch, SigningFormat,
-    SystemEnvironment, Theme, UpdateAiPreferences, UpdateSettings,
+    PickDirectory, ProfileRuleDto, PullMode, RuleKind, SaveProfile, SaveRule, SettingsPatch,
+    SigningFormat, SystemEnvironment, Theme, UpdateAiPreferences, UpdateSettings,
 };
 use leptos::prelude::*;
 
@@ -43,6 +43,7 @@ fn General() -> impl IntoView {
         let git_path = d.git_path.clone();
         let theme = d.theme.clone();
         let pull = d.pull_mode;
+        let worktrees_base = d.worktrees_base_dir.clone().unwrap_or_default();
         Some(view! {
             <div class="col" style="gap: 18px">
                 <h2>"General"</h2>
@@ -98,6 +99,57 @@ fn General() -> impl IntoView {
                         <option value="merge" selected=pull == PullMode::Merge>"Merge (por defecto)"</option>
                         <option value="rebase" selected=pull == PullMode::Rebase>"Rebase"</option>
                     </select>
+                </Field>
+                <Field
+                    label="Carpeta base de los worktrees"
+                    help=|| "Se usa para todos los repositorios salvo que uno tenga su propia carpeta. Por defecto, junto al repositorio."
+                >
+                    <div class="row">
+                        <input
+                            class="input mono"
+                            aria-label="Carpeta base de los worktrees"
+                            value=worktrees_base.clone()
+                            placeholder="Por defecto: junto al repositorio"
+                            on:blur=move |e| {
+                                let v = event_target_value(&e);
+                                update(SettingsPatch {
+                                    worktrees_base_dir: Some((!v.trim().is_empty()).then_some(v)),
+                                    ..Default::default()
+                                });
+                            }
+                        />
+                        <button
+                            class="btn"
+                            on:click=move |_| {
+                                spawn(async move {
+                                    if let Ok(Some(dir)) = call(PickDirectory {
+                                        title: Some("Carpeta base para los worktrees".into()),
+                                    })
+                                    .await
+                                    {
+                                        update(SettingsPatch {
+                                            worktrees_base_dir: Some(Some(dir)),
+                                            ..Default::default()
+                                        });
+                                    }
+                                });
+                            }
+                        >
+                            "Elegir carpeta…"
+                        </button>
+                        <button
+                            class="btn ghost"
+                            disabled=move || worktrees_base.is_empty()
+                            on:click=move |_| {
+                                update(SettingsPatch {
+                                    worktrees_base_dir: Some(None),
+                                    ..Default::default()
+                                });
+                            }
+                        >
+                            "Quitar"
+                        </button>
+                    </div>
                 </Field>
                 <Callout>
                     "GitHub CLI (" <code>"gh"</code> "): "

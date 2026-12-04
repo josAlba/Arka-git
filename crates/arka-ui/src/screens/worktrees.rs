@@ -2,14 +2,14 @@
 
 use arka_contract::{
     BranchesDto, CreateWorktree, EnsureWorktreeColors, LockWorktree, PickDirectory, PruneWorktrees,
-    RemoveWorktree, SetWorktreeColor, UnlockWorktree, VcBranches, VcValidateWorktreeCreate,
-    VcWorktreeDeletePreview, VcWorktreePrunePreview, VcWorktrees, WorktreeCreateValidationDto,
-    WorktreeDto,
+    RemoveWorktree, SetWorktreeColor, SetWorktreeRepoBase, SystemVolumes, UnlockWorktree,
+    VcBranches, VcValidateWorktreeCreate, VcWorktreeDeletePreview, VcWorktreeLocation,
+    VcWorktreePrunePreview, VcWorktrees, WorktreeCreateValidationDto, WorktreeDto,
 };
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::format::{basename, branch_path_segment, worktree_color};
+use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
@@ -200,6 +200,7 @@ pub fn WorktreeBar(
                 let is_main = w.is_main;
                 let locked = w.is_locked;
                 let dirty = w.dirty_count;
+                let is_offline = w.is_offline;
                 let color = w.color;
                 let color_dto = w.clone();
                 let dirty_title = format!("{dirty} cambios sin commit");
@@ -237,7 +238,18 @@ pub fn WorktreeBar(
                         <Icon name="branch" />
                         <span class="ellipsis">{label}</span>
                         {is_main.then(|| view! { <span class="worktab-main">"principal"</span> })}
-                        {(dirty > 0)
+                        {is_offline
+                            .then(|| {
+                                view! {
+                                    <span
+                                        class="worktab-offline"
+                                        title="La carpeta no existe: la unidad puede estar desconectada. El worktree no se borra."
+                                    >
+                                        "🔌 unidad desconectada"
+                                    </span>
+                                }
+                            })}
+                        {(!is_offline && dirty > 0)
                             .then(|| {
                                 view! {
                                     <span class="worktab-dirty" title=dirty_title.clone()>
@@ -250,7 +262,37 @@ pub fn WorktreeBar(
                             worktree=color_dto
                             on_changed=on_changed
                         />
-                        {(!is_main)
+                        {is_offline
+                            .then(|| {
+                                view! {
+                                    <span class="actions always">
+                                        <button
+                                            class="btn ghost sm"
+                                            title="Reintentar: recargar los worktrees"
+                                            aria-label="Reintentar y recargar el worktree"
+                                            on:click=move |e| {
+                                                e.stop_propagation();
+                                                list.reload();
+                                                on_changed.run(());
+                                            }
+                                        >
+                                            <Icon name="refresh" />
+                                        </button>
+                                        <button
+                                            class="btn ghost sm"
+                                            title="Limpiar worktrees huérfanos (git worktree prune)"
+                                            aria-label="Limpiar worktrees huérfanos"
+                                            on:click=move |e| {
+                                                e.stop_propagation();
+                                                prune_open.set(true);
+                                            }
+                                        >
+                                            <Icon name="close" />
+                                        </button>
+                                    </span>
+                                }
+                            })}
+                        {(!is_main && !is_offline)
                             .then(|| {
                                 view! {
                                     <span class="actions">
@@ -418,6 +460,8 @@ fn CreateWorktreeWizard(
     let from = RwSignal::new(String::new());
     let path = RwSignal::new(String::new());
     let path_touched = RwSignal::new(false);
+    let base_dir = RwSignal::new(String::new());
+    let remember_base = RwSignal::new(false);
     let validation = RwSignal::new(None::<WorktreeCreateValidationDto>);
     let busy = RwSignal::new(false);
 
@@ -426,6 +470,12 @@ fn CreateWorktreeWizard(
             repo: base.get_value(),
         })
     });
+    let location = use_async(move || {
+        call(VcWorktreeLocation {
+            repo: base.get_value(),
+        })
+    });
+    let volumes = use_async(|| call(SystemVolumes));
 
     // Rama de partida por defecto: la actual del worktree principal.
     Effect::new(move |_| {
@@ -440,11 +490,22 @@ fn CreateWorktreeWizard(
         }
     });
 
+    // F-16.7: la base efectiva (global → override del repo → padre) llega del backend.
+    Effect::new(move |_| {
+        if let Some(location) = location.data.get()
+            && base_dir.get_untracked().is_empty()
+        {
+            base_dir.set(location.effective_base);
+            remember_base.set(location.repo_base.is_some());
+        }
+    });
+
     Effect::new(move |_| {
         let b = branch.get();
         let p = path.get();
         let n = create_new.get();
         let f = from.get();
+        let chosen_base = base_dir.get();
         if b.trim().is_empty() {
             validation.set(None);
             return;
@@ -457,6 +518,7 @@ fn CreateWorktreeWizard(
                 from: n.then_some(f),
                 path: p,
                 create_branch: n,
+                base: Some(chosen_base).filter(|b| !b.trim().is_empty()),
             })
             .await
             {
@@ -489,31 +551,42 @@ fn CreateWorktreeWizard(
         })
     });
 
-    let pick = move |_| {
-        let b = branch.get_untracked();
-        let repo = base.get_value();
+    // Al cambiar la base se recalcula la ruta sugerida (salvo que el usuario la haya fijado).
+    let set_base = move |value: String| {
+        base_dir.set(value);
+        path_touched.set(false);
+    };
+
+    let pick_base = move |_| {
         spawn(async move {
             if let Ok(Some(parent)) = call(PickDirectory {
                 title: Some("Carpeta base para los worktrees".into()),
             })
             .await
             {
-                let name = basename(&repo).to_string();
-                let next = if b.trim().is_empty() {
-                    parent
-                } else {
-                    format!("{parent}/{name}.worktrees/{}", branch_path_segment(&b))
-                };
-                path.set(next);
-                path_touched.set(true);
+                set_base(parent);
             }
         });
     };
 
+    let selected_volume = Signal::derive(move || {
+        volumes.data.with(|data| {
+            data.as_ref()
+                .and_then(|list| volume_for_path(list, &base_dir.get()).cloned())
+        })
+    });
+
     let create = move || {
         busy.set(true);
+        let repo = base.get_value();
+        let base = base_dir.get_untracked().trim().to_string();
+        let remember = remember_base.get_untracked() && !base.is_empty();
+        let repo_base = location
+            .data
+            .with_untracked(|data| data.as_ref().and_then(|data| data.repo_base.clone()));
+        let override_to_save = remember.then_some(base);
         let msg = CreateWorktree {
-            repo: base.get_value(),
+            repo: repo.clone(),
             branch: branch.get_untracked().trim().to_string(),
             from: create_new
                 .get_untracked()
@@ -524,6 +597,17 @@ fn CreateWorktreeWizard(
         let created = msg.path.clone();
         let branch_name = msg.branch.clone();
         spawn(async move {
+            if override_to_save != repo_base
+                && let Err(e) = call(SetWorktreeRepoBase {
+                    repo: repo.clone(),
+                    base_dir: override_to_save,
+                })
+                .await
+            {
+                store.report(&e, "No se pudo recordar la carpeta base del repositorio");
+                busy.try_set(false);
+                return;
+            }
             match call(msg).await {
                 Ok(()) => {
                     store.success(
@@ -649,24 +733,118 @@ fn CreateWorktreeWizard(
         view! {
             <div class="col">
                 <Field
-                    label="Carpeta del worktree"
-                    error=path_error
-                    help=|| "Debe no existir o estar vacía"
+                    label="Carpeta base de los worktrees"
+                    help=|| "La carpeta del worktree será <base>/<repo>.worktrees/<rama>"
                 >
                     <div class="row">
                         <input
                             class="input mono"
-                            prop:value=move || path.get()
-                            on:input=move |e| {
-                                path_touched.set(true);
-                                path.set(event_target_value(&e));
-                            }
-                            placeholder="/ruta/al/worktree"
+                            aria-label="Carpeta base de los worktrees"
+                            prop:value=move || base_dir.get()
+                            on:input=move |e| set_base(event_target_value(&e))
+                            placeholder="/Volumes/Externo"
                         />
-                        <button class="btn" on:click=pick>
-                            "Elegir base…"
+                        <button class="btn" on:click=pick_base>
+                            "Elegir carpeta…"
                         </button>
                     </div>
+                </Field>
+                <Toggle
+                    checked=remember_base
+                    on_change=move |v| remember_base.set(v)
+                    label="Usar esta carpeta solo para este repositorio"
+                />
+                <div class="col" style="gap: 6px">
+                    <span class="muted">"Unidades disponibles y espacio libre"</span>
+                    <div class="volume-list" role="group" aria-label="Unidades disponibles">
+                        {move || {
+                            volumes
+                                .data
+                                .get()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|volume| {
+                                    let mount = volume.mount_point.clone();
+                                    let class_mount = mount.clone();
+                                    let aria_mount = mount.clone();
+                                    let click_mount = mount.clone();
+                                    let label_mount = mount.clone();
+                                    let name = volume.name.clone();
+                                    let title = format!("Usar {name} como carpeta base");
+                                    let low = volume.is_low_space;
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class=move || {
+                                                let selected = base_dir.get().trim() == class_mount.trim();
+                                                let base = if selected { "volume-item selected" } else { "volume-item" };
+                                                if low { format!("{base} low") } else { base.to_string() }
+                                            }
+                                            aria-pressed=move || {
+                                                if base_dir.get().trim() == aria_mount.trim() { "true" } else { "false" }
+                                            }
+                                            title=title
+                                            on:click=move |_| set_base(click_mount.clone())
+                                        >
+                                            <Icon name="computer" />
+                                            <span class="grow volume-label">
+                                                <strong>{name.clone()}</strong>
+                                                <span class="muted mono">{label_mount}</span>
+                                            </span>
+                                            <span class=move || if low { "badge low" } else { "badge" }>
+                                                {format_bytes(volume.available_bytes)} " libres"
+                                            </span>
+                                        </button>
+                                    }
+                                })
+                                .collect_view()
+                        }}
+                    </div>
+                    {move || {
+                        (volumes.loading.get() && volumes.data.with(Option::is_none))
+                            .then(|| view! { <span class="muted">"Buscando unidades…"</span> })
+                    }}
+                    {move || {
+                        volumes
+                            .data
+                            .with(|data| data.as_ref().is_some_and(Vec::is_empty))
+                            .then(|| {
+                                view! {
+                                    <span class="muted">
+                                        "No se han detectado unidades; escribe la carpeta base a mano."
+                                    </span>
+                                }
+                            })
+                    }}
+                </div>
+                {move || {
+                    selected_volume
+                        .get()
+                        .filter(|volume| volume.is_low_space)
+                        .map(|volume| {
+                            view! {
+                                <Callout kind="warn">
+                                    "Quedan " <strong>{format_bytes(volume.available_bytes)}</strong>
+                                    " libres en " <strong>{volume.name}</strong>
+                                    " (menos de 5 GB). Puedes crear el worktree igualmente, pero elige otra unidad si vas a compilar."
+                                </Callout>
+                            }
+                        })
+                }}
+                <Field
+                    label="Carpeta del worktree"
+                    error=path_error
+                    help=|| "Debe no existir o estar vacía"
+                >
+                    <input
+                        class="input mono"
+                        prop:value=move || path.get()
+                        on:input=move |e| {
+                            path_touched.set(true);
+                            path.set(event_target_value(&e));
+                        }
+                        placeholder="/ruta/al/worktree"
+                    />
                 </Field>
                 <div class="row">
                     <button
@@ -712,6 +890,14 @@ fn CreateWorktreeWizard(
                     }}
                 </li>
                 <li>"Carpeta: " <span class="mono">{move || path.get()}</span></li>
+                <li>
+                    "Carpeta base: " <span class="mono">{move || base_dir.get()}</span>
+                    {move || {
+                        remember_base
+                            .get()
+                            .then_some(" (recordada solo para este repositorio)")
+                    }}
+                </li>
                 <li>"Se abrirá una sub-pestaña para este worktree."</li>
             </ul>
             <CommandPreview>

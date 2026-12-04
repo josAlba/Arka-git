@@ -9,6 +9,7 @@ pub mod assistant;
 pub mod identity;
 pub mod insights;
 pub mod settings;
+pub mod system;
 pub mod version_control;
 pub mod workspace;
 

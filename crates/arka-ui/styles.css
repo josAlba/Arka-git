@@ -1240,6 +1240,14 @@ select {
   color: var(--warn);
   font-size: 10px;
 }
+.worktab-offline {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
 .worktree-dot {
   width: 8px;
   height: 8px;
@@ -1310,6 +1318,9 @@ select {
 .worktab:focus-within .actions {
   display: flex;
 }
+.worktab .actions.always {
+  display: flex;
+}
 .worktab .actions .btn {
   height: 20px;
   padding: 0 3px;
@@ -1320,6 +1331,51 @@ select {
 .worktabs-empty {
   padding: 0 8px;
   font-size: 12px;
+}
+/* F-16.7: unidades con espacio libre en el wizard de creación. */
+.volume-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.volume-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  text-align: left;
+  cursor: pointer;
+}
+.volume-item:hover,
+.volume-item:focus-visible {
+  border-color: var(--accent);
+  background: var(--bg-3);
+  outline: none;
+}
+.volume-item.selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.volume-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.volume-label .mono {
+  font-size: 11px;
+  color: var(--fg-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.badge.low {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
 }
 .main {
   display: flex;

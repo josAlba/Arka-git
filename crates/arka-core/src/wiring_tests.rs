@@ -14,11 +14,13 @@ use crate::identity::domain::ProfilesSnapshot;
 use crate::insights::application as insights;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
+use crate::system::application as system;
+use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeHistory, FakeRemotes, FakeWorkingTree, FakeWorktrees,
 };
-use crate::version_control::domain::WorktreeColors;
+use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
 use crate::workspace::application::fakes::{FakeFactory, FakeInspector};
 
@@ -29,6 +31,7 @@ fn bus() -> Bus {
     let branches = Arc::new(FakeBranches::default());
     let worktrees = Arc::new(FakeWorktrees::default());
     let worktree_colors = Arc::new(InMemoryDocumentStore::new(WorktreeColors::default()));
+    let worktree_locations = Arc::new(InMemoryDocumentStore::new(WorktreeLocations::default()));
     let remotes = Arc::new(FakeRemotes::default());
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
@@ -42,8 +45,11 @@ fn bus() -> Bus {
     let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
 
     Bus::new()
+        .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
+            FakeVolumes::default(),
+        )))
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
-        .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings))
+        .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings.clone()))
         .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
         .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
         .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
@@ -91,9 +97,18 @@ fn bus() -> Bus {
             wt.clone(),
             worktree_colors.clone(),
         ))
-        .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler)
+        .register::<VcWorktreeLocation, _>(vc::WorktreeLocationQueryHandler::new(
+            app_settings.clone(),
+            worktree_locations.clone(),
+        ))
+        .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler::new(
+            app_settings.clone(),
+            worktree_locations.clone(),
+        ))
         .register::<VcValidateWorktreeCreate, _>(vc::ValidateWorktreeCreateHandler::new(
             worktrees.clone(),
+            app_settings,
+            worktree_locations.clone(),
         ))
         .register::<VcWorktreeDeletePreview, _>(vc::WorktreeDeletePreviewHandler::new(
             worktrees.clone(),
@@ -118,6 +133,7 @@ fn bus() -> Bus {
             worktrees.clone(),
             worktree_colors,
         ))
+        .register::<SetWorktreeRepoBase, _>(vc::SetWorktreeRepoBaseHandler::new(worktree_locations))
         .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
@@ -181,7 +197,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 63 - app_only.len());
+    assert_eq!(registered.len(), 66 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

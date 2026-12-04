@@ -8,6 +8,7 @@ pub mod env;
 pub mod git;
 pub mod process;
 pub mod store;
+pub mod system;
 
 pub use ai::{AnthropicProvider, OpenAiCompatibleProvider};
 pub use env::{EnvironmentProbe, ToolVersions};
@@ -20,3 +21,4 @@ pub use process::{ProcessOutput, RunOptions};
 pub use store::{
     JsonDocumentStore, KEYRING_SERVICE, KeyringSecretStore, SystemClock, UuidIdGenerator,
 };
+pub use system::SystemVolumesProbe;
