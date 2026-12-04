@@ -1019,13 +1019,20 @@ async fn worktrees_listar_crear_bloquear_borrar_y_limpiar_huerfanos() {
         .await
         .unwrap()
         .into_iter()
-        .find(|w| w.path == branched)
+        .find(|w| std::path::Path::new(&w.path) == std::path::Path::new(&branched))
         .unwrap();
     assert!(huerfano.is_prunable, "{huerfano:?}");
     wt.prune(dir).await.expect("prune");
     let after = wt.list(dir).await.unwrap();
-    assert!(after.iter().all(|w| w.path != branched));
-    assert_eq!(after[0].path, dir);
+    assert!(
+        after
+            .iter()
+            .all(|w| std::path::Path::new(&w.path) != std::path::Path::new(&branched))
+    );
+    assert_eq!(
+        std::path::Path::new(&after[0].path),
+        std::path::Path::new(&dir)
+    );
 }
 
 #[tokio::test]
