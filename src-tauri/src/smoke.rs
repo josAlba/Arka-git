@@ -62,6 +62,11 @@ const STEPS: &[Step] = &[
         expect: (".detail", 1),
     },
     Step {
+        name: "03b-menu-contexto",
+        action: "arkaContext('.graph-row'); setTimeout(() => arkaClick('.ctx-backdrop'), 3500)",
+        expect: (".ctx-menu", 1),
+    },
+    Step {
         name: "04-cambios",
         action: "arkaClick('.viewtab','Cambios'); setTimeout(() => arkaClick('.file-row'), 1200)",
         expect: (".diff .ln", 1),
@@ -89,6 +94,12 @@ window.arkaClick = (sel, text) => {
   const el = text ? els.find(e => e.textContent.includes(text)) : els[0];
   if (el) el.click();
   return !!el;
+};
+window.arkaContext = (sel) => {
+  const el = document.querySelector(sel);
+  if (!el) return false;
+  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 520, clientY: 300 }));
+  return true;
 };
 window.arkaCheck = (step, sel, min) => {
   // Sondea hasta 15 s: la primera carga (p. ej. tras instalar o firmar) puede tardar más.
