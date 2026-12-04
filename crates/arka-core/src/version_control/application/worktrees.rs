@@ -1,0 +1,852 @@
+//! Casos de uso de worktrees (F-16.1–F-16.5).
+
+use std::sync::Arc;
+
+use arka_contract::{
+    CreateWorktree, FileChangeDto, LockWorktree, PrunableWorktreeDto, PruneWorktrees,
+    RemoveWorktree, UnlockWorktree, VcValidateWorktreeCreate, VcWorktreeDeletePreview,
+    VcWorktreePrunePreview, VcWorktreeSuggestedPath, VcWorktrees, WorktreeCreateValidationDto,
+    WorktreeDeletePreviewDto, WorktreeDto,
+};
+use async_trait::async_trait;
+
+use super::ports::{BranchGateway, WorkingTreeGateway, WorktreeGateway};
+use crate::shared::{AppResult, Ctx, Handler, fail};
+use crate::version_control::domain::{
+    BranchName, Worktree, WorktreeSet, ensure_destination, validate_worktree_path,
+};
+
+fn dto(worktree: &Worktree, dirty_count: u32) -> WorktreeDto {
+    WorktreeDto {
+        path: worktree.path.clone(),
+        head: worktree.head.clone(),
+        branch: worktree.branch.clone(),
+        is_main: worktree.is_main,
+        is_locked: worktree.is_locked,
+        lock_reason: worktree.lock_reason.clone(),
+        is_prunable: worktree.is_prunable,
+        prunable_reason: worktree.prunable_reason.clone(),
+        is_detached: worktree.is_detached,
+        dirty_count,
+    }
+}
+
+/// F-16.1: worktrees del repositorio con el indicador de cambios sin commit.
+pub struct WorktreesQueryHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+    tree: Arc<dyn WorkingTreeGateway>,
+}
+
+impl WorktreesQueryHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>, tree: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { worktrees, tree }
+    }
+}
+
+#[async_trait]
+impl Handler<VcWorktrees> for WorktreesQueryHandler {
+    async fn handle(&self, p: VcWorktrees, _ctx: &Ctx) -> AppResult<Vec<WorktreeDto>> {
+        let mut out = Vec::new();
+        for w in self.worktrees.list(&p.repo).await? {
+            // Un worktree puede estar desconectado (F-16.7): sin estado no hay ●.
+            let dirty = self
+                .tree
+                .status(&w.path)
+                .await
+                .map(|s| s.files.len() as u32)
+                .unwrap_or(0);
+            out.push(dto(&w, dirty));
+        }
+        Ok(out)
+    }
+}
+
+/// F-16.2: carpeta sugerida para una rama.
+pub struct SuggestedPathQueryHandler;
+
+#[async_trait]
+impl Handler<VcWorktreeSuggestedPath> for SuggestedPathQueryHandler {
+    async fn handle(&self, p: VcWorktreeSuggestedPath, _ctx: &Ctx) -> AppResult<String> {
+        Ok(WorktreeSet::suggest_path(&p.repo, &p.branch))
+    }
+}
+
+fn validate_branch_input(p: &VcValidateWorktreeCreate) -> AppResult<String> {
+    let branch = BranchName::new(&p.branch)?.value().to_string();
+    if p.create_branch {
+        let from = p.from.as_deref().unwrap_or_default().trim();
+        if from.is_empty() {
+            return fail(
+                "worktree.invalid-from",
+                "Indica desde qué rama crear la nueva",
+            );
+        }
+        BranchName::new(from)?;
+    }
+    Ok(branch)
+}
+
+/// F-16.5: validación en vivo de rama y carpeta destino.
+pub struct ValidateWorktreeCreateHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+}
+
+impl ValidateWorktreeCreateHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
+        Self { worktrees }
+    }
+}
+
+#[async_trait]
+impl Handler<VcValidateWorktreeCreate> for ValidateWorktreeCreateHandler {
+    async fn handle(
+        &self,
+        p: VcValidateWorktreeCreate,
+        _ctx: &Ctx,
+    ) -> AppResult<WorktreeCreateValidationDto> {
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        let suggested_path = WorktreeSet::suggest_path(&p.repo, &p.branch);
+
+        let (branch_valid, branch_error, branch_in_use_path) = match validate_branch_input(&p) {
+            Err(e) => (false, Some(e.message), None),
+            Ok(branch) => match set.ensure_branch_free(&branch) {
+                Ok(()) => (true, None, None),
+                Err(e) => (
+                    false,
+                    Some(e.message),
+                    set.find_branch(&branch).map(|w| w.path.clone()),
+                ),
+            },
+        };
+
+        let (path_valid, path_error) = match validate_worktree_path(&p.path) {
+            Err(e) => (false, Some(e.message)),
+            Ok(path) => match self.worktrees.path_state(path).await {
+                Err(e) => (false, Some(e.message)),
+                Ok(state) => match ensure_destination(state, path) {
+                    Ok(()) => (true, None),
+                    Err(e) => (false, Some(e.message)),
+                },
+            },
+        };
+
+        Ok(WorktreeCreateValidationDto {
+            valid: branch_valid && path_valid,
+            branch_valid,
+            branch_error,
+            path_valid,
+            path_error,
+            branch_in_use_path,
+            suggested_path,
+        })
+    }
+}
+
+/// F-16.2: crea el worktree (rama existente o nueva desde otra).
+pub struct CreateWorktreeHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+}
+
+impl CreateWorktreeHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
+        Self { worktrees }
+    }
+}
+
+#[async_trait]
+impl Handler<CreateWorktree> for CreateWorktreeHandler {
+    async fn handle(&self, p: CreateWorktree, _ctx: &Ctx) -> AppResult<()> {
+        let branch = BranchName::new(&p.branch)?.value().to_string();
+        let from = if p.create_branch {
+            let raw = p.from.as_deref().unwrap_or_default().trim();
+            if raw.is_empty() {
+                return fail(
+                    "worktree.invalid-from",
+                    "Indica desde qué rama crear la nueva",
+                );
+            }
+            Some(BranchName::new(raw)?.value().to_string())
+        } else {
+            None
+        };
+        let path = validate_worktree_path(&p.path)?.to_string();
+
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        set.ensure_branch_free(&branch)?;
+        let state = self.worktrees.path_state(&path).await?;
+        ensure_destination(state, &path)?;
+
+        let reference = from.as_deref().unwrap_or(&branch);
+        self.worktrees
+            .add(
+                &p.repo,
+                &path,
+                reference,
+                p.create_branch.then_some(branch.as_str()),
+            )
+            .await
+    }
+}
+
+/// F-16.3: cambios que se perderían y si la rama se puede borrar con seguridad.
+pub struct WorktreeDeletePreviewHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+    tree: Arc<dyn WorkingTreeGateway>,
+}
+
+impl WorktreeDeletePreviewHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>, tree: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { worktrees, tree }
+    }
+}
+
+#[async_trait]
+impl Handler<VcWorktreeDeletePreview> for WorktreeDeletePreviewHandler {
+    async fn handle(
+        &self,
+        p: VcWorktreeDeletePreview,
+        _ctx: &Ctx,
+    ) -> AppResult<WorktreeDeletePreviewDto> {
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        let target = set.ensure_removable(&p.path)?.clone();
+        let dirty_files: Vec<FileChangeDto> = self
+            .tree
+            .status(&target.path)
+            .await
+            .map(|s| s.files)
+            .unwrap_or_default();
+        let branch_merged = match target.branch.as_deref() {
+            Some(branch) => self.worktrees.is_branch_merged(&p.repo, branch).await?,
+            None => false,
+        };
+        Ok(WorktreeDeletePreviewDto {
+            path: target.path,
+            branch: target.branch,
+            dirty_files,
+            branch_merged,
+            is_locked: target.is_locked,
+        })
+    }
+}
+
+/// F-16.3: elimina un worktree; solo borra su rama si está mergeada.
+pub struct RemoveWorktreeHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+    tree: Arc<dyn WorkingTreeGateway>,
+    branches: Arc<dyn BranchGateway>,
+}
+
+impl RemoveWorktreeHandler {
+    pub fn new(
+        worktrees: Arc<dyn WorktreeGateway>,
+        tree: Arc<dyn WorkingTreeGateway>,
+        branches: Arc<dyn BranchGateway>,
+    ) -> Self {
+        Self {
+            worktrees,
+            tree,
+            branches,
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
+    async fn handle(&self, p: RemoveWorktree, _ctx: &Ctx) -> AppResult<()> {
+        let path = validate_worktree_path(&p.path)?.to_string();
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        let target = set.ensure_removable(&path)?.clone();
+        if target.is_locked {
+            return fail(
+                "worktree.locked",
+                "El worktree está bloqueado. Desbloquéalo antes de eliminarlo.",
+            );
+        }
+
+        let dirty = self
+            .tree
+            .status(&path)
+            .await
+            .map(|s| s.files.len())
+            .unwrap_or(0);
+        if dirty > 0 && !p.force {
+            return fail(
+                "worktree.dirty",
+                format!(
+                    "Este worktree tiene {dirty} cambios sin commit. Marca forzar para perderlos."
+                ),
+            );
+        }
+
+        let branch = target.branch.clone();
+        if p.delete_branch
+            && let Some(branch) = branch.as_deref()
+            && !self.worktrees.is_branch_merged(&p.repo, branch).await?
+        {
+            return fail(
+                "worktree.branch-not-merged",
+                "La rama no está mergeada; no se puede borrar con seguridad.",
+            );
+        }
+
+        self.worktrees.remove(&p.repo, &path, p.force).await?;
+        if p.delete_branch
+            && let Some(branch) = branch
+        {
+            self.branches.delete(&p.repo, &branch, false).await?;
+        }
+        Ok(())
+    }
+}
+
+/// F-16.4: bloquear un worktree con un motivo opcional.
+pub struct LockWorktreeHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+}
+
+impl LockWorktreeHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
+        Self { worktrees }
+    }
+}
+
+#[async_trait]
+impl Handler<LockWorktree> for LockWorktreeHandler {
+    async fn handle(&self, p: LockWorktree, _ctx: &Ctx) -> AppResult<()> {
+        let path = validate_worktree_path(&p.path)?.to_string();
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        set.require(&path)?;
+        let reason = p.reason.as_deref().map(str::trim).filter(|r| !r.is_empty());
+        self.worktrees.lock(&p.repo, &path, reason).await
+    }
+}
+
+/// F-16.4: desbloquear un worktree.
+pub struct UnlockWorktreeHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+}
+
+impl UnlockWorktreeHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
+        Self { worktrees }
+    }
+}
+
+#[async_trait]
+impl Handler<UnlockWorktree> for UnlockWorktreeHandler {
+    async fn handle(&self, p: UnlockWorktree, _ctx: &Ctx) -> AppResult<()> {
+        let path = validate_worktree_path(&p.path)?.to_string();
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        set.require(&path)?;
+        self.worktrees.unlock(&p.repo, &path).await
+    }
+}
+
+/// F-16.4: qué eliminaría `git worktree prune`.
+pub struct WorktreePrunePreviewHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+}
+
+impl WorktreePrunePreviewHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
+        Self { worktrees }
+    }
+}
+
+#[async_trait]
+impl Handler<VcWorktreePrunePreview> for WorktreePrunePreviewHandler {
+    async fn handle(
+        &self,
+        p: VcWorktreePrunePreview,
+        _ctx: &Ctx,
+    ) -> AppResult<Vec<PrunableWorktreeDto>> {
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        Ok(set
+            .prunable()
+            .into_iter()
+            .map(|w| PrunableWorktreeDto {
+                path: w.path.clone(),
+                reason: w.prunable_reason.clone(),
+            })
+            .collect())
+    }
+}
+
+/// F-16.4: `git worktree prune`.
+pub struct PruneWorktreesHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+}
+
+impl PruneWorktreesHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
+        Self { worktrees }
+    }
+}
+
+#[async_trait]
+impl Handler<PruneWorktrees> for PruneWorktreesHandler {
+    async fn handle(&self, p: PruneWorktrees, _ctx: &Ctx) -> AppResult<()> {
+        self.worktrees.prune(&p.repo).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use arka_contract::*;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::shared::testing::run;
+    use crate::version_control::application::fakes::{
+        FakeBranches, FakeWorkingTree, FakeWorktrees,
+    };
+    use crate::version_control::domain::{Worktree, WorktreePathState};
+
+    fn wt(path: &str, branch: Option<&str>, is_main: bool) -> Worktree {
+        Worktree {
+            path: path.into(),
+            head: "abc1234".into(),
+            branch: branch.map(str::to_string),
+            is_main,
+            is_locked: false,
+            lock_reason: None,
+            is_prunable: false,
+            prunable_reason: None,
+            is_detached: branch.is_none(),
+        }
+    }
+
+    fn base_set() -> Vec<Worktree> {
+        vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-wt", Some("feature/x"), false),
+        ]
+    }
+
+    fn validate(
+        branch: &str,
+        from: Option<&str>,
+        path: &str,
+        create_branch: bool,
+    ) -> VcValidateWorktreeCreate {
+        VcValidateWorktreeCreate {
+            repo: "/repo".into(),
+            branch: branch.into(),
+            from: from.map(str::to_string),
+            path: path.into(),
+            create_branch,
+        }
+    }
+
+    fn file(path: &str) -> FileChangeDto {
+        FileChangeDto {
+            path: path.into(),
+            original_path: None,
+            index: FileState::Unmodified,
+            worktree: FileState::Modified,
+        }
+    }
+
+    // ── F-16.1 ──
+
+    #[test]
+    fn f_16_1_lista_worktrees_con_rama_principal_y_cambios() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a"), file("b")];
+        let list = run(
+            &WorktreesQueryHandler::new(ws, tree),
+            VcWorktrees {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list[0].is_main);
+        assert_eq!(list[0].branch.as_deref(), Some("main"));
+        assert_eq!(list[1].path, "/repo-wt");
+        assert_eq!(list[1].dirty_count, 2);
+        assert!(!list[1].is_detached);
+    }
+
+    #[test]
+    fn f_16_1_un_worktree_desconectado_no_rompe_el_listado() {
+        struct FailingTree;
+        #[async_trait]
+        impl WorkingTreeGateway for FailingTree {
+            async fn status(&self, _repo: &str) -> AppResult<super::super::ports::RepoStatus> {
+                fail("git.not-a-repository", "no existe")
+            }
+            async fn diff(&self, _: &str, _: &str, _: bool) -> AppResult<String> {
+                Ok(String::new())
+            }
+            async fn staged_diff(&self, _: &str) -> AppResult<String> {
+                Ok(String::new())
+            }
+            async fn unstaged_diff(&self, _: &str) -> AppResult<String> {
+                Ok(String::new())
+            }
+            async fn stage(&self, _: &str, _: &[String]) -> AppResult<()> {
+                Ok(())
+            }
+            async fn unstage(&self, _: &str, _: &[String]) -> AppResult<()> {
+                Ok(())
+            }
+            async fn discard(&self, _: &str, _: &[String]) -> AppResult<()> {
+                Ok(())
+            }
+            async fn commit(&self, _: &str, _: &str, _: bool) -> AppResult<HashDto> {
+                Ok(HashDto {
+                    hash: String::new(),
+                })
+            }
+            async fn stash(&self, _: &str, _: Option<&str>, _: bool) -> AppResult<()> {
+                Ok(())
+            }
+            async fn stash_pop(&self, _: &str) -> AppResult<()> {
+                Ok(())
+            }
+        }
+        let list = run(
+            &WorktreesQueryHandler::new(
+                Arc::new(FakeWorktrees::new(vec![wt("/missing", Some("x"), false)])),
+                Arc::new(FailingTree),
+            ),
+            VcWorktrees {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(list[0].dirty_count, 0);
+    }
+
+    // ── F-16.2 y F-16.5 ──
+
+    #[test]
+    fn f_16_5_rama_ya_extraida_devuelve_la_ruta_para_ir_a_ella() {
+        let v = run(
+            &ValidateWorktreeCreateHandler::new(Arc::new(FakeWorktrees::new(base_set()))),
+            validate("feature/x", None, "/tmp/nuevo", false),
+        )
+        .unwrap();
+        assert!(!v.valid && !v.branch_valid);
+        assert_eq!(v.branch_in_use_path.as_deref(), Some("/repo-wt"));
+        assert!(
+            v.branch_error
+                .unwrap()
+                .contains("Esta rama ya está abierta en /repo-wt")
+        );
+        assert!(v.path_valid, "la carpeta no existe: es válida");
+    }
+
+    #[test]
+    fn f_16_5_carpeta_ocupada_y_sugerencia_de_ruta() {
+        let ws = Arc::new(FakeWorktrees {
+            path_state: WorktreePathState::Occupied,
+            ..FakeWorktrees::new(base_set())
+        });
+        let v = run(
+            &ValidateWorktreeCreateHandler::new(ws),
+            validate(
+                "feature/nueva",
+                Some("main"),
+                "/repo.worktrees/feature-nueva",
+                true,
+            ),
+        )
+        .unwrap();
+        assert!(v.branch_valid);
+        assert!(!v.path_valid);
+        assert_eq!(
+            v.suggested_path, "/repo.worktrees/feature-nueva",
+            "la ruta sugerida no depende de la carpeta escrita"
+        );
+        assert!(v.path_error.unwrap().contains("no está vacía"));
+    }
+
+    #[test]
+    fn f_16_2_crea_rama_nueva_desde_la_indicada() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        run(
+            &CreateWorktreeHandler::new(ws.clone()),
+            CreateWorktree {
+                repo: "/repo".into(),
+                branch: " feature/nueva ".into(),
+                from: Some("main".into()),
+                path: " /repo.worktrees/feature-nueva ".into(),
+                create_branch: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            ws.calls(),
+            ["add:/repo.worktrees/feature-nueva:main:feature/nueva"]
+        );
+    }
+
+    #[test]
+    fn f_16_2_crea_worktree_de_una_rama_existente() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        run(
+            &CreateWorktreeHandler::new(ws.clone()),
+            CreateWorktree {
+                repo: "/repo".into(),
+                branch: "otros".into(),
+                from: None,
+                path: "/repo.worktrees/otros".into(),
+                create_branch: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["add:/repo.worktrees/otros:otros:"]);
+    }
+
+    #[test]
+    fn f_16_5_no_crea_si_la_rama_esta_en_uso_o_la_carpeta_ocupada() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let h = CreateWorktreeHandler::new(ws.clone());
+        let in_use = CreateWorktree {
+            repo: "/repo".into(),
+            branch: "feature/x".into(),
+            from: None,
+            path: "/tmp/x".into(),
+            create_branch: false,
+        };
+        assert_eq!(run(&h, in_use).unwrap_err().code, "worktree.branch-in-use");
+        let occupied = Arc::new(FakeWorktrees {
+            path_state: WorktreePathState::Occupied,
+            ..FakeWorktrees::new(base_set())
+        });
+        let msg = CreateWorktree {
+            repo: "/repo".into(),
+            branch: "otros".into(),
+            from: None,
+            path: "/tmp/x".into(),
+            create_branch: false,
+        };
+        assert_eq!(
+            run(&CreateWorktreeHandler::new(occupied.clone()), msg)
+                .unwrap_err()
+                .code,
+            "worktree.path-occupied"
+        );
+        assert!(ws.calls().is_empty());
+        assert!(occupied.calls().is_empty());
+    }
+
+    #[test]
+    fn f_16_5_valida_nombre_de_rama_y_origen() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let h = ValidateWorktreeCreateHandler::new(ws.clone());
+        let bad = run(&h, validate("mal nombre", Some("main"), "/tmp/x", true)).unwrap();
+        assert!(!bad.branch_valid && !bad.valid);
+        let no_from = run(&h, validate("feature/nueva", None, "/tmp/x", true)).unwrap();
+        assert!(!no_from.branch_valid);
+        assert!(no_from.branch_error.unwrap().contains("desde qué rama"));
+    }
+
+    #[test]
+    fn f_16_2_sugiere_carpeta() {
+        assert_eq!(
+            run(
+                &SuggestedPathQueryHandler,
+                VcWorktreeSuggestedPath {
+                    repo: "/home/ana/app".into(),
+                    branch: "feature/login".into()
+                }
+            )
+            .unwrap(),
+            "/home/ana/app.worktrees/feature-login"
+        );
+    }
+
+    // ── F-16.3 ──
+
+    #[test]
+    fn f_16_3_previsualiza_cambios_y_rama_mergeada() {
+        let ws = Arc::new(FakeWorktrees {
+            merged_branches: vec!["feature/x".into()],
+            ..FakeWorktrees::new(base_set())
+        });
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a")];
+        let p = run(
+            &WorktreeDeletePreviewHandler::new(ws, tree),
+            VcWorktreeDeletePreview {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(p.branch.as_deref(), Some("feature/x"));
+        assert_eq!(p.dirty_files.len(), 1);
+        assert!(p.branch_merged && !p.is_locked);
+    }
+
+    #[test]
+    fn f_16_3_no_elimina_sin_forzar_si_hay_cambios() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a")];
+        let e = run(
+            &RemoveWorktreeHandler::new(ws, tree, Arc::new(FakeBranches::default())),
+            RemoveWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                force: false,
+                delete_branch: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "worktree.dirty");
+    }
+
+    #[test]
+    fn f_16_3_fuerza_el_borrado_y_borra_la_rama_solo_si_esta_mergeada() {
+        let ws = Arc::new(FakeWorktrees {
+            merged_branches: vec!["feature/x".into()],
+            ..FakeWorktrees::new(base_set())
+        });
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a")];
+        let branches = Arc::new(FakeBranches::default());
+        run(
+            &RemoveWorktreeHandler::new(ws.clone(), tree, branches.clone()),
+            RemoveWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                force: true,
+                delete_branch: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["remove:/repo-wt:true"]);
+        assert_eq!(branches.calls(), ["delete:feature/x:false"]);
+    }
+
+    #[test]
+    fn f_16_3_no_borra_la_rama_no_mergeada_ni_el_worktree_principal() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        let h = RemoveWorktreeHandler::new(ws.clone(), tree, Arc::new(FakeBranches::default()));
+        let e = run(
+            &h,
+            RemoveWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                force: true,
+                delete_branch: true,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "worktree.branch-not-merged");
+        let main = run(
+            &h,
+            RemoveWorktree {
+                repo: "/repo".into(),
+                path: "/repo".into(),
+                force: false,
+                delete_branch: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(main.code, "worktree.main");
+        assert!(ws.calls().is_empty());
+    }
+
+    #[test]
+    fn f_16_3_un_worktree_bloqueado_se_desbloquea_antes_de_eliminar() {
+        let mut locked = wt("/repo-wt", Some("feature/x"), false);
+        locked.is_locked = true;
+        let ws = Arc::new(FakeWorktrees::new(vec![
+            wt("/repo", Some("main"), true),
+            locked,
+        ]));
+        let e = run(
+            &RemoveWorktreeHandler::new(
+                ws,
+                Arc::new(FakeWorkingTree::new()),
+                Arc::new(FakeBranches::default()),
+            ),
+            RemoveWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                force: true,
+                delete_branch: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "worktree.locked");
+    }
+
+    // ── F-16.4 ──
+
+    #[test]
+    fn f_16_4_bloquea_con_motivo_y_desbloquea() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        run(
+            &LockWorktreeHandler::new(ws.clone()),
+            LockWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                reason: Some("  en pruebas  ".into()),
+            },
+        )
+        .unwrap();
+        run(
+            &UnlockWorktreeHandler::new(ws.clone()),
+            UnlockWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["lock:/repo-wt:en pruebas", "unlock:/repo-wt"]);
+    }
+
+    #[test]
+    fn f_16_4_un_motivo_vacio_no_se_pasa_a_git() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        run(
+            &LockWorktreeHandler::new(ws.clone()),
+            LockWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                reason: Some("   ".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["lock:/repo-wt:"]);
+    }
+
+    #[test]
+    fn f_16_4_la_previsualizacion_de_prune_lista_solo_huerfanos() {
+        let mut gone = wt("/repo-viejo", Some("viejo"), false);
+        gone.is_prunable = true;
+        gone.prunable_reason = Some("gitdir no existe".into());
+        let set = vec![wt("/repo", Some("main"), true), gone];
+        let list = run(
+            &WorktreePrunePreviewHandler::new(Arc::new(FakeWorktrees::new(set))),
+            VcWorktreePrunePreview {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].path, "/repo-viejo");
+        assert_eq!(list[0].reason.as_deref(), Some("gitdir no existe"));
+    }
+
+    #[test]
+    fn f_16_4_prune_delega_en_el_puerto() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        run(
+            &PruneWorktreesHandler::new(ws.clone()),
+            PruneWorktrees {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["prune"]);
+    }
+}
