@@ -1,8 +1,11 @@
 //! Handlers de entrega que necesitan la ventana o el sistema (diálogos, abrir enlaces).
 
-use arka_contract::{OpenExternal, PickDirectory, ShowInFolder};
-use arka_core::shared::{AppResult, Ctx, DomainError, Handler};
+use arka_contract::{
+    AppSettingsDto, OpenExternal, OpenSystemTerminal, PickDirectory, ShowInFolder,
+};
+use arka_core::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler};
 use async_trait::async_trait;
+use std::sync::Arc;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -57,5 +60,33 @@ impl<R: Runtime> Handler<ShowInFolder> for ShowInFolderHandler<R> {
             .opener()
             .reveal_item_in_dir(&msg.path)
             .map_err(|e| DomainError::new("shell.reveal", e.to_string()))
+    }
+}
+
+/// F-18.4: abre la terminal del sistema en la carpeta del worktree.
+///
+/// La detección pura por SO vive en `arka-infra::terminal`; aquí solo se aplica la preferencia de
+/// Ajustes (`terminal_app`) y se ejecuta con `current_dir` y argumentos en array.
+pub struct OpenSystemTerminalHandler {
+    settings: Arc<dyn DocumentStore<AppSettingsDto>>,
+}
+
+impl OpenSystemTerminalHandler {
+    pub fn new(settings: Arc<dyn DocumentStore<AppSettingsDto>>) -> Self {
+        Self { settings }
+    }
+}
+
+#[async_trait]
+impl Handler<OpenSystemTerminal> for OpenSystemTerminalHandler {
+    async fn handle(&self, msg: OpenSystemTerminal, _ctx: &Ctx) -> AppResult<()> {
+        let settings = self.settings.load().await?;
+        arka_infra::terminal::open_system_terminal(
+            std::env::consts::OS,
+            settings.terminal_app.as_deref(),
+            &msg.cwd,
+        )
+        .await
+        .map(|_| ())
     }
 }

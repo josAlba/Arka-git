@@ -9,6 +9,7 @@ pub mod git;
 pub mod process;
 pub mod store;
 pub mod system;
+pub mod terminal;
 
 pub use ai::{AnthropicProvider, OpenAiCompatibleProvider};
 pub use env::{EnvironmentProbe, ToolVersions};
@@ -22,3 +23,7 @@ pub use store::{
     JsonDocumentStore, KEYRING_SERVICE, KeyringSecretStore, SystemClock, UuidIdGenerator,
 };
 pub use system::SystemVolumesProbe;
+pub use terminal::{
+    DEFAULT_COLS, DEFAULT_ROWS, PtyOptions, PtySession, SystemTerminalCommand,
+    open_system_terminal, resolve_shell, system_terminal_candidates, terminal_title,
+};

@@ -950,7 +950,7 @@ select {
 .repo {
   display: grid;
   grid-template-columns: 250px 1fr;
-  grid-template-rows: 48px auto 1fr;
+  grid-template-rows: 48px auto 1fr auto;
   height: 100%;
   min-height: 0;
 }
@@ -1410,6 +1410,170 @@ select {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+
+/* ───────── Terminal integrada (F-18) ───────── */
+.terminal-panel {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 280px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.terminal-panel.collapsed {
+  display: none;
+}
+.terminal-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.terminal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-0);
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+.terminal-title:hover {
+  background: var(--bg-3);
+}
+.terminal-prompt {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  letter-spacing: -0.06em;
+}
+.terminal-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-0);
+  color: var(--fg-2);
+  font-size: 10px;
+  font-weight: 500;
+  text-align: center;
+}
+.terminal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.terminal-tab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  padding: 3px 6px 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--fg-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.terminal-tab:hover {
+  background: var(--bg-3);
+  color: var(--fg-0);
+}
+.terminal-tab.active {
+  color: var(--fg-0);
+  background: var(--bg-0);
+  border-color: var(--border);
+  box-shadow: inset 0 -2px 0 var(--worktree-color, var(--accent));
+}
+.terminal-tab .ellipsis {
+  max-width: 170px;
+}
+.terminal-exit {
+  color: var(--warn);
+  font-size: 11px;
+}
+.terminal-close {
+  height: 18px;
+  padding: 0 2px;
+  opacity: 0.55;
+}
+.terminal-tab:hover .terminal-close {
+  opacity: 1;
+}
+.terminal-context {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.terminal-showall {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-2);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.terminal-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-0);
+}
+.terminal-host {
+  position: absolute;
+  inset: 0;
+  display: none;
+  padding: 6px 8px;
+  background: var(--bg-0);
+}
+.terminal-host.active {
+  display: block;
+}
+.terminal-host.filtered {
+  display: none !important;
+}
+.terminal-host .xterm {
+  height: 100%;
+}
+.terminal-host .xterm-viewport {
+  border-radius: var(--radius-sm);
+}
+.terminal-empty {
+  padding: 18px 16px;
+  font-size: 12px;
+}
+.worktab-terminal {
+  height: 20px;
+  padding: 0 4px;
+  opacity: 0.7;
+}
+.worktab:hover .worktab-terminal,
+.worktab.active .worktab-terminal {
+  opacity: 1;
+}
+kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
 }
 
 /* ───────── Grafo ───────── */

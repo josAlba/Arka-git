@@ -12,7 +12,8 @@ use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wiza
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
 use crate::icons::Icon;
 use crate::ipc::call;
-use crate::store::Store;
+use crate::store::{Store, TerminalRequest};
+use crate::terminal;
 use crate::util::{spawn, use_async};
 
 /// F-16.6: selector de color editable y accesible de un worktree.
@@ -211,6 +212,10 @@ pub fn WorktreeBar(
                 let tab_title = path.clone();
                 let selected_path = path.clone();
                 let tab_color = worktree_color(color);
+                let terminal_path = path.clone();
+                let terminal_select = path.clone();
+                let terminal_branch = branch.clone();
+                let terminal_title = format!("Abrir terminal en {branch}");
                 let selected = Signal::derive(move || {
                     active
                         .get()
@@ -237,6 +242,25 @@ pub fn WorktreeBar(
                         <span class="worktree-dot" style=format!("background: {tab_color}")></span>
                         <Icon name="branch" />
                         <span class="ellipsis">{label}</span>
+                        <button
+                            class="btn ghost sm worktab-terminal"
+                            title=terminal_title.clone()
+                            aria-label=terminal_title
+                            on:click=move |e| {
+                                e.stop_propagation();
+                                on_select.run(terminal_select.clone());
+                                store.request_terminal(
+                                    &base.get_value(),
+                                    TerminalRequest {
+                                        worktree: terminal_path.clone(),
+                                        branch: terminal_branch.clone(),
+                                        color,
+                                    },
+                                );
+                            }
+                        >
+                            <span class="terminal-prompt">"＞_"</span>
+                        </button>
                         {is_main.then(|| view! { <span class="worktab-main">"principal"</span> })}
                         {is_offline
                             .then(|| {
@@ -992,6 +1016,14 @@ fn DeleteWorktreeWizard(
 
     let path = target.with_value(|w| w.path.clone());
     let path_sv = StoredValue::new(path.clone());
+    let terminals = store.terminals(&base.get_value());
+    let live_terminals = move || {
+        terminals.with(|list| {
+            list.iter()
+                .filter(|t| t.worktree == path_sv.get_value() && t.alive)
+                .count()
+        })
+    };
     let preview_path = path.clone();
     let preview = use_async(move || {
         call(VcWorktreeDeletePreview {
@@ -1030,7 +1062,11 @@ fn DeleteWorktreeWizard(
             delete_branch: delete_branch.get_untracked() && merged(),
         };
         let removed = path_sv.get_value();
+        let repo = base.get_value();
         spawn(async move {
+            // F-18.6: espera a que el backend mate los PTY; si no, Windows puede negar el borrado
+            // de la carpeta del worktree porque un shell sigue usándola.
+            terminal::close_worktree(&repo, &removed).await;
             match call(msg).await {
                 Ok(()) => {
                     store.success("Worktree eliminado", Some(removed.clone()));
@@ -1054,6 +1090,18 @@ fn DeleteWorktreeWizard(
                     </strong>
                 </li>
             </ul>
+            {move || {
+                (live_terminals() > 0)
+                    .then(|| {
+                        let n = live_terminals();
+                        view! {
+                            <Callout kind="warn">
+                                "Este worktree tiene " <strong>{n}</strong>
+                                " terminal(es) abierta(s). Se cerrarán antes de eliminarlo."
+                            </Callout>
+                        }
+                    })
+            }}
             {move || {
                 preview
                     .error
@@ -1140,6 +1188,16 @@ fn DeleteWorktreeWizard(
 
     let step1 = Callback::new(move |()| {
         view! {
+            {(live_terminals() > 0)
+                .then(|| {
+                    let n = live_terminals();
+                    view! {
+                        <Callout kind="warn">
+                            "Se cerrarán " <strong>{n}</strong>
+                            " terminal(es) de este worktree antes de eliminarlo."
+                        </Callout>
+                    }
+                })}
             {(dirty() > 0)
                 .then(|| {
                     view! {

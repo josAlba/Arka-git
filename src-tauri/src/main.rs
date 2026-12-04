@@ -6,6 +6,7 @@ mod container;
 mod ipc;
 mod shell;
 mod smoke;
+mod terminal;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use tauri::Manager;
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(smoke::SmokeReport::default())
@@ -34,8 +35,20 @@ fn main() {
             ipc::dispatch,
             ipc::dispatch_stream,
             ipc::cancel_stream,
-            smoke::smoke_report
+            smoke::smoke_report,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close
         ])
-        .run(tauri::generate_context!())
-        .expect("no se pudo iniciar Arka Git");
+        .build(tauri::generate_context!())
+        .expect("no se pudo construir Arka Git");
+    app.run(|handle, event| {
+        // F-18.5/F-18.6: ninguna terminal debe sobrevivir al cierre de la app.
+        if matches!(event, tauri::RunEvent::Exit)
+            && let Some(state) = handle.try_state::<Arc<ipc::AppState>>()
+        {
+            state.close_all_terminals();
+        }
+    });
 }

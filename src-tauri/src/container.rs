@@ -25,7 +25,9 @@ use arka_infra::{
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
-use crate::shell::{OpenExternalHandler, PickDirectoryHandler, ShowInFolderHandler};
+use crate::shell::{
+    OpenExternalHandler, OpenSystemTerminalHandler, PickDirectoryHandler, ShowInFolderHandler,
+};
 
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let data = |f: &str| data_dir.join(f);
@@ -97,6 +99,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
+        // F-18.4: abrir en la terminal del sistema (preferencia en Ajustes).
+        .register::<OpenSystemTerminal, _>(OpenSystemTerminalHandler::new(settings_store.clone()))
         // Sistema: unidades con espacio libre (F-16.7)
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             SystemVolumesProbe,

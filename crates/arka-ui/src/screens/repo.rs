@@ -8,6 +8,7 @@ use leptos::prelude::*;
 use super::activity_view::ActivityView;
 use super::changes_view::ChangesView;
 use super::graph_view::GraphView;
+use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::format::{basename, worktree_color};
 use crate::icons::Icon;
@@ -928,6 +929,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     }}
                 </div>
             </div>
+            <TerminalPanel repo=repo.clone() active_worktree=active_signal />
             {move || {
                 branch_from
                     .get()
