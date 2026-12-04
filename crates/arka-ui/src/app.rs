@@ -1,9 +1,10 @@
-use arka_contract::{EnvironmentDto, GetSettings, OpenExternal, SystemEnvironment};
+use arka_contract::{EnvironmentDto, GetSettings, Language, OpenExternal, SystemEnvironment};
 use leptos::prelude::*;
 
 use crate::components::ui::Toasts;
 use crate::format::basename;
 use crate::ipc::call;
+use crate::renderer::i18n::{set_language, t, UseI18n};
 use crate::screens::projects::Projects;
 use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
@@ -17,18 +18,30 @@ pub fn App() -> impl IntoView {
     provide_context(store);
     let env = RwSignal::new(None::<EnvironmentDto>);
 
+    // Cargar idioma guardado en configuración al iniciar
+    spawn(async move {
+        if let Ok(s) = call(GetSettings).await {
+            if let Language::En = s.language {
+                set_language(Language::En);
+            } else {
+                set_language(Language::Es);
+            }
+            apply_theme(&s.theme);
+        }
+    });
+
     // Tema y plataforma en <html> al arrancar.
     spawn(async move {
         if let Ok(e) = call(SystemEnvironment).await {
             apply_platform(&e.platform);
             env.set(Some(e));
         }
-        if let Ok(s) = call(GetSettings).await {
-            apply_theme(&s.theme);
-        }
     });
 
     let is_active = move |a: &Active| store.active.with(|x| x == a);
+
+    // Hook i18n para componentes anidados
+    let i18n = UseI18n();
 
     view! {
         <div class="app">
@@ -39,7 +52,7 @@ pub fn App() -> impl IntoView {
                     role="tab"
                     aria-selected=move || if is_active(&Active::Projects) { "true" } else { "false" }
                 >
-                    "🗂 Proyectos"
+                    {i18n("app.projects")}
                 </button>
                 <For
                     each=move || store.open_repos.get()
@@ -78,7 +91,7 @@ pub fn App() -> impl IntoView {
                     aria-label="Ajustes"
                     style="border-left: 1px solid var(--border); border-right: 0"
                 >
-                    "⚙️"
+                    {i18n("app.settings")}
                 </button>
             </div>
             <main style="min-height: 0; overflow: hidden">
@@ -98,12 +111,12 @@ pub fn App() -> impl IntoView {
                 <span>
                     {move || {
                         env.with(|e| match e.as_ref().and_then(|e| e.git_version.as_ref()) {
-                            Some(v) => format!("git {v}"),
-                            None => "⚠ git no encontrado".to_string(),
+                            Some(v) => format!("{} {}", i18n("statusbar.git_prefix"), v),
+                            None => i18n("app.git_not_found").to_string(),
                         })
                     }}
                 </span>
-                {move || env.with(|e| e.as_ref().and_then(|e| e.gh_version.clone())).map(|v| view! { <span>"gh " {v}</span> })}
+                {move || env.with(|e| e.as_ref().and_then(|e| e.gh_version.clone()).map(|v| view! { <span>"gh " {v}</span> }))}
                 <span class="grow"></span>
                 <span>"Arka Git " {move || env.with(|e| e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default())}</span>
             </footer>
@@ -114,10 +127,10 @@ pub fn App() -> impl IntoView {
                             <div class="overlay">
                                 <div class="dialog">
                                     <header>
-                                        <h2>"Arka necesita git"</h2>
+                                        <h2>{i18n("app.git_needed_title")}</h2>
                                     </header>
                                     <div class="body">
-                                        <p>"No se ha encontrado el programa " <code>"git"</code> " en tu sistema."</p>
+                                        <p>{i18n("app.git_needed_body")}</p>
                                         <button
                                             class="btn primary"
                                             on:click=move |_| {
@@ -126,10 +139,10 @@ pub fn App() -> impl IntoView {
                                                 });
                                             }
                                         >
-                                            "Descargar git"
+                                            {i18n("app.download_git")}
                                         </button>
                                         <button class="btn" on:click=move |_| store.set_active(Active::Settings)>
-                                            "Indicar la ruta en Ajustes"
+                                            {i18n("app.git_path_settings")}
                                         </button>
                                     </div>
                                 </div>

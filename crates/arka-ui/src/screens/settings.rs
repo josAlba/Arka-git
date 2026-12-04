@@ -3,6 +3,7 @@ use arka_contract::{
     ProfileRuleDto, PullMode, RuleKind, SaveProfile, SaveRule, SettingsPatch, SigningFormat,
     SystemEnvironment, Theme, UpdateAiPreferences, UpdateSettings,
 };
+use crate::renderer::i18n::{set_language, t, UseI18n};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Dialog, Field, Toggle};
@@ -96,6 +97,19 @@ fn General() -> impl IntoView {
                     >
                         <option value="merge" selected=pull == PullMode::Merge>"Merge (por defecto)"</option>
                         <option value="rebase" selected=pull == PullMode::Rebase>"Rebase"</option>
+                    </select>
+                </Field>
+                <Field label="Idioma de la UI">
+                    <select
+                        class="select"
+                        on:change=move |e| {
+                            let l = if event_target_value(&e) == "en" { Language::En } else { Language::Es };
+                            update(SettingsPatch { language: Some(l), ..Default::default() });
+                            if l == Language::En { crate::renderer::i18n::set_language(Language::En); } else { crate::renderer::i18n::set_language(Language::Es); }
+                        }
+                    >
+                        <option value="es" selected=crate::renderer::i18n::current_language() == Language::Es>"Español"</option>
+                        <option value="en" selected=crate::renderer::i18n::current_language() == Language::En>"English"</option>
                     </select>
                 </Field>
                 <Callout>
