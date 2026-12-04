@@ -722,6 +722,176 @@ pub struct StashPop {
 }
 message!(StashPop, "vc.stashPop", Command, ());
 
+// ───────────────────────────── Worktrees (F-16) ─────────────────────────────
+
+/// Un worktree tal y como lo devuelve `git worktree list --porcelain`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeDto {
+    pub path: String,
+    pub head: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub is_main: bool,
+    pub is_locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_reason: Option<String>,
+    pub is_prunable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prunable_reason: Option<String>,
+    pub is_detached: bool,
+    /// Archivos con cambios sin commit en ese worktree (indicador ● de F-16.1).
+    pub dirty_count: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorktreePathStateDto {
+    Missing,
+    Empty,
+    Occupied,
+}
+
+/// Validación en vivo del wizard de creación (F-16.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeCreateValidationDto {
+    pub valid: bool,
+    pub branch_valid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_error: Option<String>,
+    pub path_valid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_error: Option<String>,
+    /// Ruta del worktree que ya tiene extraída la rama, para «Ir a ese worktree».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_in_use_path: Option<String>,
+    pub suggested_path: String,
+}
+
+/// Datos que el wizard de borrado muestra antes de confirmar (F-16.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeDeletePreviewDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub dirty_files: Vec<FileChangeDto>,
+    /// La rama está mergeada en el HEAD del worktree principal.
+    pub branch_merged: bool,
+    pub is_locked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrunableWorktreeDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktrees {
+    pub repo: String,
+}
+message!(VcWorktrees, "vc.worktrees", Query, Vec<WorktreeDto>);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktreeSuggestedPath {
+    pub repo: String,
+    pub branch: String,
+}
+message!(
+    VcWorktreeSuggestedPath,
+    "vc.worktree.suggestPath",
+    Query,
+    String
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcValidateWorktreeCreate {
+    pub repo: String,
+    pub branch: String,
+    #[serde(default)]
+    pub from: Option<String>,
+    pub path: String,
+    pub create_branch: bool,
+}
+message!(
+    VcValidateWorktreeCreate,
+    "vc.worktree.validateCreate",
+    Query,
+    WorktreeCreateValidationDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktreeDeletePreview {
+    pub repo: String,
+    pub path: String,
+}
+message!(
+    VcWorktreeDeletePreview,
+    "vc.worktree.deletePreview",
+    Query,
+    WorktreeDeletePreviewDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktreePrunePreview {
+    pub repo: String,
+}
+message!(
+    VcWorktreePrunePreview,
+    "vc.worktree.prunePreview",
+    Query,
+    Vec<PrunableWorktreeDto>
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateWorktree {
+    pub repo: String,
+    pub branch: String,
+    #[serde(default)]
+    pub from: Option<String>,
+    pub path: String,
+    pub create_branch: bool,
+}
+message!(CreateWorktree, "vc.worktree.create", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveWorktree {
+    pub repo: String,
+    pub path: String,
+    pub force: bool,
+    pub delete_branch: bool,
+}
+message!(RemoveWorktree, "vc.worktree.remove", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LockWorktree {
+    pub repo: String,
+    pub path: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+message!(LockWorktree, "vc.worktree.lock", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnlockWorktree {
+    pub repo: String,
+    pub path: String,
+}
+message!(UnlockWorktree, "vc.worktree.unlock", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PruneWorktrees {
+    pub repo: String,
+}
+message!(PruneWorktrees, "vc.worktree.prune", Command, ());
+
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1105,6 +1275,16 @@ mod tests {
             Push::TYPE,
             Stash::TYPE,
             StashPop::TYPE,
+            VcWorktrees::TYPE,
+            VcWorktreeSuggestedPath::TYPE,
+            VcValidateWorktreeCreate::TYPE,
+            VcWorktreeDeletePreview::TYPE,
+            VcWorktreePrunePreview::TYPE,
+            CreateWorktree::TYPE,
+            RemoveWorktree::TYPE,
+            LockWorktree::TYPE,
+            UnlockWorktree::TYPE,
+            PruneWorktrees::TYPE,
             InsightsActivity::TYPE,
             ListProfiles::TYPE,
             CurrentIdentity::TYPE,
@@ -1135,6 +1315,34 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&HistoryFilterDto::default()).unwrap(),
             r#"{"merges":"all"}"#
+        );
+    }
+
+    #[test]
+    fn los_worktrees_serializan_en_camel_case() {
+        let wt = WorktreeDto {
+            path: "/r/wt".into(),
+            head: "abc".into(),
+            branch: Some("feature/x".into()),
+            is_main: false,
+            is_locked: true,
+            lock_reason: Some("en uso".into()),
+            is_prunable: false,
+            prunable_reason: None,
+            is_detached: false,
+            dirty_count: 2,
+        };
+        let json = serde_json::to_string(&wt).unwrap();
+        assert!(json.contains(r#""isMain":false"#), "{json}");
+        assert!(json.contains(r#""lockReason":"en uso""#), "{json}");
+        assert!(json.contains(r#""dirtyCount":2"#), "{json}");
+        let v: VcValidateWorktreeCreate =
+            serde_json::from_str(r#"{"repo":"/r","branch":"x","path":"/p","createBranch":true}"#)
+                .unwrap();
+        assert!(v.create_branch && v.from.is_none());
+        assert_eq!(
+            serde_json::to_string(&WorktreePathStateDto::Occupied).unwrap(),
+            r#""occupied""#
         );
     }
 
