@@ -9,6 +9,7 @@ pub mod refs;
 pub mod working_tree_status;
 pub mod worktree;
 pub mod worktree_color;
+pub mod worktree_location;
 
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
@@ -22,4 +23,8 @@ pub use worktree::{
 };
 pub use worktree_color::{
     ResolvedColor, WORKTREE_PALETTE_SIZE, WorktreeColors, first_free_color, normalize_color,
+};
+pub use worktree_location::{
+    WorktreeLocations, effective_base, normalize_base, repo_parent, suggest_path_with_base,
+    validate_base_dir,
 };

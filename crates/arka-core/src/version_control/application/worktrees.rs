@@ -4,22 +4,35 @@ use std::sync::Arc;
 
 use arka_contract::{
     CreateWorktree, EnsureWorktreeColors, FileChangeDto, LockWorktree, PrunableWorktreeDto,
-    PruneWorktrees, RemoveWorktree, SetWorktreeColor, UnlockWorktree, VcValidateWorktreeCreate,
-    VcWorktreeDeletePreview, VcWorktreePrunePreview, VcWorktreeSuggestedPath, VcWorktrees,
-    WorktreeCreateValidationDto, WorktreeDeletePreviewDto, WorktreeDto,
+    PruneWorktrees, RemoveWorktree, SetWorktreeColor, SetWorktreeRepoBase, UnlockWorktree,
+    VcValidateWorktreeCreate, VcWorktreeDeletePreview, VcWorktreeLocation, VcWorktreePrunePreview,
+    VcWorktreeSuggestedPath, VcWorktrees, WorktreeCreateValidationDto, WorktreeDeletePreviewDto,
+    WorktreeDto, WorktreeLocationDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{BranchGateway, WorkingTreeGateway, WorktreeGateway};
+use crate::settings::application::SettingsStore;
 use crate::shared::{AppResult, Ctx, DocumentStore, Handler, fail};
 use crate::version_control::domain::{
-    BranchName, Worktree, WorktreeColors, WorktreeSet, ensure_destination, validate_worktree_path,
+    BranchName, Worktree, WorktreeColors, WorktreeLocations, WorktreePathState, WorktreeSet,
+    effective_base, ensure_destination, normalize_base, suggest_path_with_base, validate_base_dir,
+    validate_worktree_path,
 };
 
 /// F-16.6: almacén de colores por ruta de worktree.
 pub type WorktreeColorStore = dyn DocumentStore<WorktreeColors>;
 
-fn dto(worktree: &Worktree, dirty_count: u32, color: u8, color_persisted: bool) -> WorktreeDto {
+/// F-16.7: overrides de carpeta base por ruta de repositorio.
+pub type WorktreeLocationStore = dyn DocumentStore<WorktreeLocations>;
+
+fn dto(
+    worktree: &Worktree,
+    dirty_count: u32,
+    is_offline: bool,
+    color: u8,
+    color_persisted: bool,
+) -> WorktreeDto {
     WorktreeDto {
         path: worktree.path.clone(),
         head: worktree.head.clone(),
@@ -31,9 +44,26 @@ fn dto(worktree: &Worktree, dirty_count: u32, color: u8, color_persisted: bool) 
         prunable_reason: worktree.prunable_reason.clone(),
         is_detached: worktree.is_detached,
         dirty_count,
+        is_offline,
         color,
         color_persisted,
     }
+}
+
+/// Resuelve la base efectiva con los dos documentos (global y override del repo).
+async fn resolve_base(
+    settings: &SettingsStore,
+    locations: &WorktreeLocationStore,
+    repo: &str,
+) -> AppResult<(Option<String>, Option<String>, String)> {
+    let global = normalize_base(settings.load().await?.worktrees_base_dir.as_deref());
+    let repo_base = locations
+        .load()
+        .await?
+        .override_for(repo)
+        .map(str::to_string);
+    let effective = effective_base(global.as_deref(), repo_base.as_deref(), repo);
+    Ok((global, repo_base, effective))
 }
 
 /// F-16.1: worktrees del repositorio con el indicador de cambios sin commit.
@@ -67,14 +97,28 @@ impl Handler<VcWorktrees> for WorktreesQueryHandler {
         let resolved = colors.resolve(&paths);
         let mut out = Vec::with_capacity(items.len());
         for (w, resolved) in items.iter().zip(resolved) {
-            // Un worktree puede estar desconectado (F-16.7): sin estado no hay ●.
-            let dirty = self
-                .tree
-                .status(&w.path)
-                .await
-                .map(|s| s.files.len() as u32)
-                .unwrap_or(0);
-            out.push(dto(w, dirty, resolved.color, resolved.persisted));
+            // F-16.7: si la carpeta no existe (unidad desmontada) el worktree está desconectado.
+            // No se borra y no se consulta su estado: sin carpeta no hay ●.
+            let is_offline = matches!(
+                self.worktrees.path_state(&w.path).await,
+                Ok(WorktreePathState::Missing)
+            );
+            let dirty = if is_offline {
+                0
+            } else {
+                self.tree
+                    .status(&w.path)
+                    .await
+                    .map(|s| s.files.len() as u32)
+                    .unwrap_or(0)
+            };
+            out.push(dto(
+                w,
+                dirty,
+                is_offline,
+                resolved.color,
+                resolved.persisted,
+            ));
         }
         Ok(out)
     }
@@ -129,13 +173,95 @@ impl Handler<SetWorktreeColor> for SetWorktreeColorHandler {
     }
 }
 
-/// F-16.2: carpeta sugerida para una rama.
-pub struct SuggestedPathQueryHandler;
+/// F-16.7: base efectiva del repositorio (global, override o padre).
+pub struct WorktreeLocationQueryHandler {
+    settings: Arc<SettingsStore>,
+    locations: Arc<WorktreeLocationStore>,
+}
+
+impl WorktreeLocationQueryHandler {
+    pub fn new(settings: Arc<SettingsStore>, locations: Arc<WorktreeLocationStore>) -> Self {
+        Self {
+            settings,
+            locations,
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<VcWorktreeLocation> for WorktreeLocationQueryHandler {
+    async fn handle(&self, p: VcWorktreeLocation, _ctx: &Ctx) -> AppResult<WorktreeLocationDto> {
+        let (global_base, repo_base, effective_base) =
+            resolve_base(&*self.settings, &*self.locations, &p.repo).await?;
+        Ok(WorktreeLocationDto {
+            global_base,
+            repo_base,
+            effective_base,
+        })
+    }
+}
+
+/// F-16.7: guarda o elimina el override de carpeta base de un repositorio.
+pub struct SetWorktreeRepoBaseHandler {
+    locations: Arc<WorktreeLocationStore>,
+}
+
+impl SetWorktreeRepoBaseHandler {
+    pub fn new(locations: Arc<WorktreeLocationStore>) -> Self {
+        Self { locations }
+    }
+}
+
+#[async_trait]
+impl Handler<SetWorktreeRepoBase> for SetWorktreeRepoBaseHandler {
+    async fn handle(&self, p: SetWorktreeRepoBase, _ctx: &Ctx) -> AppResult<()> {
+        let repo = p.repo.trim();
+        if repo.is_empty() {
+            return fail(
+                "worktree.invalid-repo",
+                "No se pudo identificar el repositorio del worktree",
+            );
+        }
+        let base = validate_base_dir(p.base_dir.as_deref())?;
+        let mut locations = self.locations.load().await?;
+        let changed = match base {
+            Some(base) => locations.set(repo, &base),
+            None => locations.clear(repo),
+        };
+        if changed {
+            self.locations.save(&locations).await?;
+        }
+        Ok(())
+    }
+}
+
+/// F-16.2: carpeta sugerida para una rama, sobre la base efectiva (F-16.7).
+pub struct SuggestedPathQueryHandler {
+    settings: Arc<SettingsStore>,
+    locations: Arc<WorktreeLocationStore>,
+}
+
+impl SuggestedPathQueryHandler {
+    pub fn new(settings: Arc<SettingsStore>, locations: Arc<WorktreeLocationStore>) -> Self {
+        Self {
+            settings,
+            locations,
+        }
+    }
+}
 
 #[async_trait]
 impl Handler<VcWorktreeSuggestedPath> for SuggestedPathQueryHandler {
     async fn handle(&self, p: VcWorktreeSuggestedPath, _ctx: &Ctx) -> AppResult<String> {
-        Ok(WorktreeSet::suggest_path(&p.repo, &p.branch))
+        let base = match normalize_base(p.base.as_deref()) {
+            Some(base) => base,
+            None => {
+                resolve_base(&*self.settings, &*self.locations, &p.repo)
+                    .await?
+                    .2
+            }
+        };
+        Ok(suggest_path_with_base(&base, &p.repo, &p.branch))
     }
 }
 
@@ -157,11 +283,21 @@ fn validate_branch_input(p: &VcValidateWorktreeCreate) -> AppResult<String> {
 /// F-16.5: validación en vivo de rama y carpeta destino.
 pub struct ValidateWorktreeCreateHandler {
     worktrees: Arc<dyn WorktreeGateway>,
+    settings: Arc<SettingsStore>,
+    locations: Arc<WorktreeLocationStore>,
 }
 
 impl ValidateWorktreeCreateHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
-        Self { worktrees }
+    pub fn new(
+        worktrees: Arc<dyn WorktreeGateway>,
+        settings: Arc<SettingsStore>,
+        locations: Arc<WorktreeLocationStore>,
+    ) -> Self {
+        Self {
+            worktrees,
+            settings,
+            locations,
+        }
     }
 }
 
@@ -173,7 +309,15 @@ impl Handler<VcValidateWorktreeCreate> for ValidateWorktreeCreateHandler {
         _ctx: &Ctx,
     ) -> AppResult<WorktreeCreateValidationDto> {
         let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
-        let suggested_path = WorktreeSet::suggest_path(&p.repo, &p.branch);
+        let base = match normalize_base(p.base.as_deref()) {
+            Some(base) => base,
+            None => {
+                resolve_base(&*self.settings, &*self.locations, &p.repo)
+                    .await?
+                    .2
+            }
+        };
+        let suggested_path = suggest_path_with_base(&base, &p.repo, &p.branch);
 
         let (branch_valid, branch_error, branch_in_use_path) = match validate_branch_input(&p) {
             Err(e) => (false, Some(e.message), None),
@@ -330,6 +474,17 @@ impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
                 "El worktree está bloqueado. Desbloquéalo antes de eliminarlo.",
             );
         }
+        if matches!(
+            self.worktrees.path_state(&path).await,
+            Ok(WorktreePathState::Missing)
+        ) {
+            return fail(
+                "worktree.offline",
+                format!(
+                    "La carpeta {path} no está disponible (¿unidad desconectada?). No se puede eliminar el worktree mientras tanto; reconecta la unidad o usa «Limpiar huérfanos»."
+                ),
+            );
+        }
 
         let dirty = self
             .tree
@@ -477,6 +632,22 @@ mod tests {
         Arc::new(InMemoryDocumentStore::new(WorktreeColors::default()))
     }
 
+    fn settings_store() -> Arc<InMemoryDocumentStore<AppSettingsDto>> {
+        Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()))
+    }
+
+    fn locations_store() -> Arc<InMemoryDocumentStore<WorktreeLocations>> {
+        Arc::new(InMemoryDocumentStore::new(WorktreeLocations::default()))
+    }
+
+    fn validate_handler(worktrees: Arc<FakeWorktrees>) -> ValidateWorktreeCreateHandler {
+        ValidateWorktreeCreateHandler::new(worktrees, settings_store(), locations_store())
+    }
+
+    fn suggested_handler() -> SuggestedPathQueryHandler {
+        SuggestedPathQueryHandler::new(settings_store(), locations_store())
+    }
+
     fn wt(path: &str, branch: Option<&str>, is_main: bool) -> Worktree {
         Worktree {
             path: path.into(),
@@ -510,6 +681,7 @@ mod tests {
             from: from.map(str::to_string),
             path: path.into(),
             create_branch,
+            base: None,
         }
     }
 
@@ -544,6 +716,7 @@ mod tests {
         assert!(!list[1].is_detached);
         assert_eq!((list[0].color, list[0].color_persisted), (0, false));
         assert_eq!((list[1].color, list[1].color_persisted), (1, false));
+        assert!(list.iter().all(|w| !w.is_offline));
     }
 
     #[test]
@@ -729,7 +902,7 @@ mod tests {
     #[test]
     fn f_16_5_rama_ya_extraida_devuelve_la_ruta_para_ir_a_ella() {
         let v = run(
-            &ValidateWorktreeCreateHandler::new(Arc::new(FakeWorktrees::new(base_set()))),
+            &validate_handler(Arc::new(FakeWorktrees::new(base_set()))),
             validate("feature/x", None, "/tmp/nuevo", false),
         )
         .unwrap();
@@ -750,7 +923,7 @@ mod tests {
             ..FakeWorktrees::new(base_set())
         });
         let v = run(
-            &ValidateWorktreeCreateHandler::new(ws),
+            &validate_handler(ws),
             validate(
                 "feature/nueva",
                 Some("main"),
@@ -845,7 +1018,7 @@ mod tests {
     #[test]
     fn f_16_5_valida_nombre_de_rama_y_origen() {
         let ws = Arc::new(FakeWorktrees::new(base_set()));
-        let h = ValidateWorktreeCreateHandler::new(ws.clone());
+        let h = validate_handler(ws.clone());
         let bad = run(&h, validate("mal nombre", Some("main"), "/tmp/x", true)).unwrap();
         assert!(!bad.branch_valid && !bad.valid);
         let no_from = run(&h, validate("feature/nueva", None, "/tmp/x", true)).unwrap();
@@ -857,10 +1030,11 @@ mod tests {
     fn f_16_2_sugiere_carpeta() {
         assert_eq!(
             run(
-                &SuggestedPathQueryHandler,
+                &suggested_handler(),
                 VcWorktreeSuggestedPath {
                     repo: "/home/ana/app".into(),
-                    branch: "feature/login".into()
+                    branch: "feature/login".into(),
+                    base: None,
                 }
             )
             .unwrap(),
@@ -868,6 +1042,168 @@ mod tests {
                 .join("app.worktrees")
                 .join("feature-login")
                 .to_string_lossy()
+        );
+    }
+
+    // ── F-16.7 Ubicación en otro disco ──
+
+    #[test]
+    fn f_16_7_un_worktree_sin_carpeta_aparece_offline_y_sin_contador() {
+        let ws = Arc::new(FakeWorktrees {
+            offline_paths: vec!["/repo-wt".into()],
+            ..FakeWorktrees::new(base_set())
+        });
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a")];
+        let list = run(
+            &WorktreesQueryHandler::new(ws, tree, colors_store()),
+            VcWorktrees {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert!(!list[0].is_offline);
+        assert!(list[1].is_offline);
+        assert_eq!(list[1].dirty_count, 0);
+    }
+
+    #[test]
+    fn f_16_7_no_elimina_un_worktree_offline_y_remite_a_limpiar() {
+        let ws = Arc::new(FakeWorktrees {
+            offline_paths: vec!["/repo-wt".into()],
+            ..FakeWorktrees::new(base_set())
+        });
+        let e = run(
+            &RemoveWorktreeHandler::new(
+                ws.clone(),
+                Arc::new(FakeWorkingTree::new()),
+                Arc::new(FakeBranches::default()),
+            ),
+            RemoveWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                force: true,
+                delete_branch: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "worktree.offline");
+        assert!(e.message.contains("Limpiar huérfanos"), "{}", e.message);
+        assert!(ws.calls().is_empty());
+    }
+
+    #[test]
+    fn f_16_7_la_base_efectiva_prioriza_el_override_del_repositorio() {
+        let settings = settings_store();
+        block_on(settings.save(&AppSettingsDto {
+            worktrees_base_dir: Some("/Volumes/Grande".into()),
+            ..Default::default()
+        }))
+        .unwrap();
+        let locations = locations_store();
+        run(
+            &SetWorktreeRepoBaseHandler::new(locations.clone()),
+            SetWorktreeRepoBase {
+                repo: "/home/ana/app".into(),
+                base_dir: Some(" /Volumes/Rapido ".into()),
+            },
+        )
+        .unwrap();
+
+        let location = run(
+            &WorktreeLocationQueryHandler::new(settings.clone(), locations.clone()),
+            VcWorktreeLocation {
+                repo: "/home/ana/app".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(location.global_base.as_deref(), Some("/Volumes/Grande"));
+        assert_eq!(location.repo_base.as_deref(), Some("/Volumes/Rapido"));
+        assert_eq!(location.effective_base, "/Volumes/Rapido");
+
+        let path = run(
+            &SuggestedPathQueryHandler::new(settings, locations),
+            VcWorktreeSuggestedPath {
+                repo: "/home/ana/app".into(),
+                branch: "feature/login".into(),
+                base: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(path, "/Volumes/Rapido/app.worktrees/feature-login");
+    }
+
+    #[test]
+    fn f_16_7_el_override_por_repo_se_guarda_y_se_quita() {
+        let locations = locations_store();
+        let handler = SetWorktreeRepoBaseHandler::new(locations.clone());
+        run(
+            &handler,
+            SetWorktreeRepoBase {
+                repo: " /repo ".into(),
+                base_dir: Some("/Volumes/X".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            block_on(locations.load()).unwrap().override_for("/repo"),
+            Some("/Volumes/X")
+        );
+        run(
+            &handler,
+            SetWorktreeRepoBase {
+                repo: "/repo".into(),
+                base_dir: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            block_on(locations.load()).unwrap().override_for("/repo"),
+            None
+        );
+        assert_eq!(
+            run(
+                &handler,
+                SetWorktreeRepoBase {
+                    repo: " ".into(),
+                    base_dir: Some("/Volumes/X".into()),
+                },
+            )
+            .unwrap_err()
+            .code,
+            "worktree.invalid-repo"
+        );
+    }
+
+    #[test]
+    fn f_16_7_la_validacion_sugiere_sobre_la_base_configurada_o_la_elegida() {
+        let settings = settings_store();
+        block_on(settings.save(&AppSettingsDto {
+            worktrees_base_dir: Some("/Volumes/Grande".into()),
+            ..Default::default()
+        }))
+        .unwrap();
+        let handler = ValidateWorktreeCreateHandler::new(
+            Arc::new(FakeWorktrees::new(base_set())),
+            settings,
+            locations_store(),
+        );
+        let v = run(
+            &handler,
+            validate("feature/nueva", Some("main"), "/tmp/nuevo", true),
+        )
+        .unwrap();
+        assert_eq!(
+            v.suggested_path,
+            "/Volumes/Grande/repo.worktrees/feature-nueva"
+        );
+
+        let mut explicit = validate("feature/nueva", Some("main"), "/tmp/nuevo", true);
+        explicit.base = Some("/Volumes/Elegida".into());
+        let v = run(&handler, explicit).unwrap();
+        assert_eq!(
+            v.suggested_path, "/Volumes/Elegida/repo.worktrees/feature-nueva",
+            "la base elegida en el wizard manda sobre la configurada"
         );
     }
 

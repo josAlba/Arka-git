@@ -25,7 +25,12 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
         next.pull_mode = pull_mode;
     }
     if let Some(dir) = patch.worktrees_base_dir {
-        next.worktrees_base_dir = dir;
+        // F-16.7: vaciar el campo equivale a volver a la carpeta por defecto (padre del repo).
+        next.worktrees_base_dir = dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|dir| !dir.is_empty())
+            .map(str::to_string);
     }
     Ok(next)
 }
@@ -75,6 +80,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cleared.worktrees_base_dir, None);
+        let trimmed = apply_patch(
+            &next,
+            SettingsPatch {
+                worktrees_base_dir: Some(Some("  /Volumes/Y  ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(trimmed.worktrees_base_dir.as_deref(), Some("/Volumes/Y"));
+        let blank = apply_patch(
+            &trimmed,
+            SettingsPatch {
+                worktrees_base_dir: Some(Some("   ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            blank.worktrees_base_dir, None,
+            "vaciar el campo vuelve al padre del repositorio"
+        );
     }
 
     #[test]

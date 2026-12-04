@@ -240,6 +240,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn f_16_7_la_carpeta_base_por_repositorio_se_persiste() {
+        use arka_core::version_control::domain::WorktreeLocations;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("worktree-locations.json");
+        let store = JsonDocumentStore::new(&file, WorktreeLocations::default());
+        let mut locations = WorktreeLocations::default();
+        locations.set("/repos/app", "/Volumes/Externo");
+        store.save(&locations).await.unwrap();
+        assert_eq!(store.load().await.unwrap(), locations);
+
+        let reopened = JsonDocumentStore::new(&file, WorktreeLocations::default());
+        assert_eq!(
+            reopened.load().await.unwrap().override_for("/repos/app"),
+            Some("/Volumes/Externo")
+        );
+        assert_eq!(
+            reopened.load().await.unwrap().override_for("/repos/otro"),
+            None
+        );
+    }
+
+    #[tokio::test]
     async fn llavero_sin_entrada_devuelve_none_y_borrar_no_falla() {
         // Credenciales simuladas: el test no toca el llavero real (en CI puede no haberlo).
         keyring::set_default_credential_builder(keyring::mock::default_credential_builder());

@@ -208,7 +208,10 @@ impl BranchGateway for FakeBranches {
 #[derive(Default)]
 pub struct FakeWorktrees {
     pub items: Vec<Worktree>,
+    /// Estado de las rutas que no son worktrees (validación de la carpeta destino).
     pub path_state: WorktreePathState,
+    /// Rutas de worktrees cuya carpeta no existe (F-16.7: unidad desconectada).
+    pub offline_paths: Vec<String>,
     pub merged_branches: Vec<String>,
     pub list_error: Option<DomainError>,
     pub add_error: Option<DomainError>,
@@ -275,7 +278,15 @@ impl WorktreeGateway for FakeWorktrees {
         self.calls.lock().unwrap().push("prune".into());
         Ok(())
     }
-    async fn path_state(&self, _path: &str) -> AppResult<WorktreePathState> {
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
+        if self.offline_paths.iter().any(|offline| offline == path) {
+            return Ok(WorktreePathState::Missing);
+        }
+        // Las rutas de worktrees ya listados existen salvo que se marquen como desconectadas;
+        // el resto son candidatas a carpeta destino y usan el estado configurado en el test.
+        if self.items.iter().any(|item| item.path == path) {
+            return Ok(WorktreePathState::Occupied);
+        }
         Ok(self.path_state)
     }
     async fn is_branch_merged(&self, _repo: &str, branch: &str) -> AppResult<bool> {

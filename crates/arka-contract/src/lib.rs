@@ -129,6 +129,24 @@ message!(
     EnvironmentDto
 );
 
+/// Unidad o punto de montaje con espacio disponible (F-16.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeDto {
+    /// Nombre legible de la unidad (p. ej. «Macintosh HD», «C:» o el dispositivo).
+    pub name: String,
+    /// Punto de montaje normalizado por el sistema.
+    pub mount_point: String,
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+    /// `available_bytes` por debajo del umbral de poco espacio (5 GB).
+    pub is_low_space: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SystemVolumes;
+message!(SystemVolumes, "system.volumes", Query, Vec<VolumeDto>);
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GetSettings;
 message!(GetSettings, "settings.get", Query, AppSettingsDto);
@@ -745,6 +763,9 @@ pub struct WorktreeDto {
     pub is_detached: bool,
     /// Archivos con cambios sin commit en ese worktree (indicador ● de F-16.1).
     pub dirty_count: u32,
+    /// La carpeta no existe (p. ej. unidad desmontada, F-16.7): no se borra, se ofrece «Limpiar».
+    #[serde(default)]
+    pub is_offline: bool,
     /// Índice `0..8` de la paleta estable de worktrees (F-16.6).
     pub color: u8,
     /// `false` si el color se ha resuelto como default y aún no está guardado.
@@ -815,10 +836,38 @@ pub struct VcWorktrees {
 }
 message!(VcWorktrees, "vc.worktrees", Query, Vec<WorktreeDto>);
 
+/// Carpeta base efectiva de los worktrees de un repositorio (F-16.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeLocationDto {
+    /// Base configurada en Ajustes para todos los repositorios.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global_base: Option<String>,
+    /// Override guardado solo para este repositorio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_base: Option<String>,
+    /// Base que se usa para sugerir la carpeta.
+    pub effective_base: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktreeLocation {
+    pub repo: String,
+}
+message!(
+    VcWorktreeLocation,
+    "vc.worktree.location",
+    Query,
+    WorktreeLocationDto
+);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcWorktreeSuggestedPath {
     pub repo: String,
     pub branch: String,
+    /// F-16.7: base elegida en el wizard; si falta, se resuelve la efectiva.
+    #[serde(default)]
+    pub base: Option<String>,
 }
 message!(
     VcWorktreeSuggestedPath,
@@ -836,6 +885,9 @@ pub struct VcValidateWorktreeCreate {
     pub from: Option<String>,
     pub path: String,
     pub create_branch: bool,
+    /// F-16.7: base elegida en el wizard; si falta, se resuelve la efectiva.
+    #[serde(default)]
+    pub base: Option<String>,
 }
 message!(
     VcValidateWorktreeCreate,
@@ -910,6 +962,17 @@ pub struct PruneWorktrees {
     pub repo: String,
 }
 message!(PruneWorktrees, "vc.worktree.prune", Command, ());
+
+/// F-16.7: guarda (o quita) la carpeta base solo para un repositorio.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetWorktreeRepoBase {
+    pub repo: String,
+    /// `None` o vacío elimina el override y vuelve a la base global.
+    #[serde(default)]
+    pub base_dir: Option<String>,
+}
+message!(SetWorktreeRepoBase, "vc.worktree.setRepoBase", Command, ());
 
 /// F-16.6: el usuario elige un color de la paleta para un worktree.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1284,6 +1347,7 @@ mod tests {
     fn los_tipos_de_mensaje_son_unicos() {
         let types = [
             SystemEnvironment::TYPE,
+            SystemVolumes::TYPE,
             GetSettings::TYPE,
             UpdateSettings::TYPE,
             WorkspaceRecents::TYPE,
@@ -1317,6 +1381,7 @@ mod tests {
             Stash::TYPE,
             StashPop::TYPE,
             VcWorktrees::TYPE,
+            VcWorktreeLocation::TYPE,
             VcWorktreeSuggestedPath::TYPE,
             VcValidateWorktreeCreate::TYPE,
             VcWorktreeDeletePreview::TYPE,
@@ -1326,6 +1391,7 @@ mod tests {
             LockWorktree::TYPE,
             UnlockWorktree::TYPE,
             PruneWorktrees::TYPE,
+            SetWorktreeRepoBase::TYPE,
             SetWorktreeColor::TYPE,
             EnsureWorktreeColors::TYPE,
             InsightsActivity::TYPE,
@@ -1374,6 +1440,7 @@ mod tests {
             prunable_reason: None,
             is_detached: false,
             dirty_count: 2,
+            is_offline: true,
             color: 3,
             color_persisted: true,
         };
@@ -1381,8 +1448,27 @@ mod tests {
         assert!(json.contains(r#""isMain":false"#), "{json}");
         assert!(json.contains(r#""lockReason":"en uso""#), "{json}");
         assert!(json.contains(r#""dirtyCount":2"#), "{json}");
+        assert!(json.contains(r#""isOffline":true"#), "{json}");
         assert!(json.contains(r#""color":3"#), "{json}");
         assert!(json.contains(r#""colorPersisted":true"#), "{json}");
+        let volume = VolumeDto {
+            name: "Externo".into(),
+            mount_point: "/Volumes/Externo".into(),
+            total_bytes: 2_000_000_000_000,
+            available_bytes: 4_000_000_000,
+            is_low_space: true,
+        };
+        let volume_json = serde_json::to_string(&volume).unwrap();
+        assert!(volume_json.contains(r#""mountPoint":"/Volumes/Externo""#));
+        assert!(volume_json.contains(r#""availableBytes":4000000000"#));
+        let location: WorktreeLocationDto =
+            serde_json::from_str(r#"{"repoBase":"/Volumes/X","effectiveBase":"/Volumes/X"}"#)
+                .unwrap();
+        assert_eq!(location.global_base, None);
+        assert_eq!(location.repo_base.as_deref(), Some("/Volumes/X"));
+        let set: SetWorktreeRepoBase =
+            serde_json::from_str(r#"{"repo":"/r","baseDir":"/Volumes/X"}"#).unwrap();
+        assert_eq!(set.base_dir.as_deref(), Some("/Volumes/X"));
         let v: VcValidateWorktreeCreate =
             serde_json::from_str(r#"{"repo":"/r","branch":"x","path":"/p","createBranch":true}"#)
                 .unwrap();

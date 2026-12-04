@@ -12,6 +12,7 @@ use arka_core::identity::domain::ProfilesSnapshot;
 use arka_core::insights::application as insights;
 use arka_core::settings::application as settings;
 use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
+use arka_core::system::application as system;
 use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::RecentRepository;
@@ -19,7 +20,7 @@ use arka_infra::{
     AnthropicProvider, EnvironmentProbe, GitBranches, GitHistoryReader, GitIdentityConfig,
     GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRunner,
     GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
-    SystemClock, UuidIdGenerator,
+    SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -65,6 +66,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         data("worktree-colors.json"),
         arka_core::version_control::domain::WorktreeColors::default(),
     ));
+    // F-16.7: carpeta base por repositorio (el global vive en settings.json).
+    let worktree_locations = Arc::new(JsonDocumentStore::new(
+        data("worktree-locations.json"),
+        arka_core::version_control::domain::WorktreeLocations::default(),
+    ));
     let profiles = Arc::new(JsonDocumentStore::new(
         data("profiles.json"),
         ProfilesSnapshot::default(),
@@ -91,11 +97,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
+        // Sistema: unidades con espacio libre (F-16.7)
+        .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
+            SystemVolumesProbe,
+        )))
         // Ajustes
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(settings_store.clone()))
         .register::<UpdateSettings, _>(UpdateSettingsAndGitPath {
             inner: settings::UpdateSettingsHandler::new(settings_store.clone()),
-            store: settings_store,
+            store: settings_store.clone(),
             git,
         })
         // Workspace
@@ -147,9 +157,18 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             working_tree.clone(),
             worktree_colors.clone(),
         ))
-        .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler)
+        .register::<VcWorktreeLocation, _>(vc::WorktreeLocationQueryHandler::new(
+            settings_store.clone(),
+            worktree_locations.clone(),
+        ))
+        .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler::new(
+            settings_store.clone(),
+            worktree_locations.clone(),
+        ))
         .register::<VcValidateWorktreeCreate, _>(vc::ValidateWorktreeCreateHandler::new(
             worktrees.clone(),
+            settings_store,
+            worktree_locations.clone(),
         ))
         .register::<VcWorktreeDeletePreview, _>(vc::WorktreeDeletePreviewHandler::new(
             worktrees.clone(),
@@ -166,6 +185,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
         .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
+        .register::<SetWorktreeRepoBase, _>(vc::SetWorktreeRepoBaseHandler::new(worktree_locations))
         .register::<SetWorktreeColor, _>(vc::SetWorktreeColorHandler::new(
             worktrees.clone(),
             worktree_colors.clone(),
