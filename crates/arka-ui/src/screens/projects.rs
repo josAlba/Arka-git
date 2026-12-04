@@ -7,8 +7,8 @@ use leptos::prelude::*;
 use super::wizards::{clone::CloneWizard, init::InitWizard};
 use crate::components::heatmap::MiniHeat;
 use crate::components::ui::Empty;
-use crate::icons::Icon;
 use crate::format::parent_dir;
+use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{relative_time, spawn, use_async};
@@ -59,6 +59,9 @@ fn ProjectCard(repo: RecentRepositoryDto, #[prop(into)] on_changed: Callback<()>
                         });
                     }
                 >
+                    <span class=if favorite { "icon star on" } else { "icon star" }>
+                        <Icon name="star" />
+                    </span>
                 </button>
                 <button
                     class="btn ghost sm"
@@ -72,7 +75,7 @@ fn ProjectCard(repo: RecentRepositoryDto, #[prop(into)] on_changed: Callback<()>
                         });
                     }
                 >
-                    "×"
+                    <Icon name="close" />
                 </button>
             </div>
             <div class="path ellipsis mono" title=repo.path.clone()>
@@ -113,7 +116,7 @@ fn ProjectCard(repo: RecentRepositoryDto, #[prop(into)] on_changed: Callback<()>
                 let heat = s.map(|s| view! { <MiniHeat days=s.recent_activity /> });
                 view! {
                     <div class="row" style="flex-wrap: wrap">
-                        <span class="badge">"⎇ " {branch}</span>
+                        <span class="badge"><Icon name="branch" /> " " {branch}</span>
                         {badges}
                     </div>
                     <div class="muted ellipsis" style="font-size: 12px">

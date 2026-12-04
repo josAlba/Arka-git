@@ -225,6 +225,36 @@ select {
   font-size: 12px;
 }
 
+/* ───────── Iconos ───────── */
+.icon {
+  display: inline-grid;
+  place-items: center;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  line-height: 1;
+  vertical-align: -0.125em;
+}
+.icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-3, var(--fg-2));
+}
+.dot.current {
+  background: var(--accent);
+}
+.icon.star.on svg {
+  fill: var(--warn);
+  stroke: var(--warn);
+}
+
 /* ───────── Botones y formularios ───────── */
 .btn {
   display: inline-flex;
@@ -1141,6 +1171,20 @@ select {
 }
 .empty .big {
   font-size: 36px;
+}
+.empty .empty-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--bg-2);
+  color: var(--fg-2);
+  margin-bottom: 4px;
+}
+.empty .empty-icon .icon {
+  width: 26px;
+  height: 26px;
 }
 .spinner {
   width: 14px;

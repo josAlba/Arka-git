@@ -4,6 +4,7 @@ use leptos::ev;
 use leptos::prelude::*;
 
 use crate::format::{hash_color, initials};
+use crate::icons::Icon;
 use crate::store::Store;
 
 #[component]
@@ -86,7 +87,11 @@ pub fn Wizard(
                             )
                         }>
                             <span class="num">
-                                {move || if i < step.get() { "".to_string() } else { (i + 1).to_string() }}
+                                {move || if i < step.get() {
+                                    view! { <Icon name="check" /> }.into_any()
+                                } else {
+                                    (i + 1).to_string().into_any()
+                                }}
                             </span>
                             {s}
                         </div>
@@ -216,11 +221,7 @@ pub fn CommandPreview(children: Children) -> impl IntoView {
 }
 
 #[component]
-pub fn Callout(
-    #[prop(optional)] kind: Option<&'static str>,
-    #[prop(optional)] icon: Option<&'static str>,
-    children: Children,
-) -> impl IntoView {
+pub fn Callout(#[prop(optional)] kind: Option<&'static str>, children: Children) -> impl IntoView {
     let kind = kind.unwrap_or("info");
     view! {
         <div class=format!("callout {kind}")>
@@ -276,8 +277,8 @@ pub fn StatusIcon(#[prop(into)] status: String) -> impl IntoView {
     }
 }
 
-/// Estado vacío con ilustración decorativa (sin emojis como icono).
-/// El ícono es un elemento gráfico simple integrado en el diseño.
+/// Estado vacío con ilustración. Si se indica un icono, se dibuja un SVG
+/// consistente con el resto de la UI (nunca un emoji).
 #[component]
 pub fn Empty(
     #[prop(into)] title: String,
@@ -286,8 +287,9 @@ pub fn Empty(
 ) -> impl IntoView {
     view! {
         <div class="empty">
-            {/* Ilustración: un círculo pequeño como indicador visual, sin emoji */}
-            <div class="empty-icon"></div>
+            {icon.map(|name| {
+                view! { <div class="empty-icon"><Icon name=name /></div> }
+            })}
             <strong>{title}</strong>
             {children.map(|c| c())}
         </div>

@@ -217,7 +217,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                             })
                             .collect_view()
                     }}
-                    <option value="__manage"><Icon name="gear" /> " Gestionar perfiles…"</option>
+                    <option value="__manage">"Gestionar perfiles…"</option>
                 </select>
             </div>
             {move || {
@@ -491,11 +491,10 @@ pub fn ChangesView(
                                                 "Generar título y descripción a partir de los cambios preparados"
                                             }
                                         >
-                                            " Generar con IA"
-                                        >
                                             <span class="icon">
                                                 <Icon name="sparkle" />
                                             </span>
+                                            " Generar con IA"
                                         </button>
                                     }
                                         .into_any()

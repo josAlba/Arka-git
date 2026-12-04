@@ -81,6 +81,7 @@ pub fn App() -> impl IntoView {
                 <button
                     class=move || if is_active(&Active::Settings) { "tab active" } else { "tab " }
                     on:click=move |_| store.set_active(Active::Settings)
+                    aria-label="Ajustes"
                     title="Ajustes"
                 >
                     <span class="icon gear">

@@ -156,18 +156,13 @@ fn FilterBar(
                     let current = draft.with(|d| d.branches.first().cloned());
                     b.local
                         .into_iter()
-                        .map(|b| ("computer", b.short_name))
-                        .chain(b.remote.into_iter().map(|b| ("cloud", b.short_name)))
-                        .map(|(icon, name)| {
+                        .map(|b| ("", b.short_name))
+                        .chain(b.remote.into_iter().map(|b| ("(remoto) ", b.short_name)))
+                        .map(|(prefix, name)| {
                             let selected = current.as_deref() == Some(name.as_str());
                             view! {
                                 <option value=name.clone() prop:selected=selected>
-                                    <span class="row">
-                                        <span class="icon">
-                                            <Icon name=icon />
-                                        </span>
-                                        {name}
-                                    </span>
+                                    {format!("{prefix}{name}")}
                                 </option>
                             }
                         })
@@ -429,9 +424,9 @@ pub fn GraphView(repo: String) -> impl IntoView {
             <div class="graph-wrap">
                 <FilterBar repo=repo.clone() filter=state.filter chips=chips />
                 <div class="row muted" style="padding: 4px 12px; font-size: 11px; gap: 14px">
-                    <span>" local"</span>
-                    <span>" remoto"</span>
-                    <span>" sincronizado"</span>
+                    <span class="row" style="gap: 4px"><Icon name="computer" /> " local"</span>
+                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " remoto"</span>
+                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " sincronizado"</span>
                     <span style="color: var(--accent)">"◌ sin subir"</span>
                     <span style="color: var(--warn)">"↓ en remoto, sin bajar"</span>
                     <span class="grow"></span>

@@ -6,8 +6,8 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Dialog, Field, Toggle};
-use crate::icons::Icon;
 use crate::format::{email_looks_valid, lane_color};
+use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{apply_theme, spawn, use_async};
@@ -393,7 +393,8 @@ fn Profiles() -> impl IntoView {
                         <div class="grow">
                             <strong>{p.label.clone()}</strong>
                             <div class="muted">
-                                {format!("{} <{}> {}", p.user_name, p.email, if p.signing_key.is_some() { " <Icon name=\"key\" /> firma" } else { "" })}
+                                {format!("{} <{}>", p.user_name, p.email)}
+                                {p.signing_key.is_some().then(|| view! { <span>" "<Icon name="key" />" firma"</span> })}
                             </div>
                         </div>
                         <button class="btn sm" on:click=move |_| editing.set(Some(edit.clone()))>
@@ -401,6 +402,7 @@ fn Profiles() -> impl IntoView {
                         </button>
                         <button
                             class="btn ghost sm"
+                            title="Eliminar perfil"
                             on:click=move |_| {
                                 let id = id.clone();
                                 spawn(async move {
@@ -409,9 +411,7 @@ fn Profiles() -> impl IntoView {
                                 });
                             }
                         >
-                            <span class="icon card">
-                                <Icon name="card" />
-                            </span>
+                            <Icon name="close" />
                         </button>
                     </div>
                 }

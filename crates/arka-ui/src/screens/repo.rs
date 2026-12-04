@@ -9,8 +9,8 @@ use super::activity_view::ActivityView;
 use super::changes_view::ChangesView;
 use super::graph_view::GraphView;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::icons::Icon;
 use crate::format::basename;
+use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::store::{RepoView, Store};
 use crate::util::{spawn, use_async};
@@ -276,16 +276,22 @@ fn Sidebar(
                     }
                     title="Doble clic para cambiar a esta rama"
                 >
-                    <span>{if current { "●" } else { "⎇" }}</span>
+                    <span>
+                        {if current {
+                            view! { <span class="dot current" /> }.into_any()
+                        } else {
+                            view! { <Icon name="branch" /> }.into_any()
+                        }}
+                    </span>
                     <span class="grow ellipsis">{short.clone()}</span>
                     <span title=if b.counterpart { "También en el remoto" } else { "Solo local" }>
-                        {if b.counterpart { "" } else { "" }}
+                        {b.counterpart.then(|| view! { <Icon name="cloud" /> })}
                     </span>
                     {(b.ahead > 0).then(|| view! { <span class="badge up">"↑" {b.ahead}</span> })}
                     {(b.behind > 0).then(|| view! { <span class="badge down">"↓" {b.behind}</span> })}
                     <span class="actions">
                         <button class="btn ghost sm" title="Ver solo esta rama" on:click=move |_| show_only(s2.clone())>
-                            ""
+                            <Icon name="target" />
                         </button>
                         <button class="btn ghost sm" title="Nueva rama desde aquí" on:click=move |_| new_from.set(Some(s3.clone()))>
                             "+"
@@ -294,7 +300,7 @@ fn Sidebar(
                             .then(|| {
                                 view! {
                                     <button class="btn ghost sm" title="Borrar rama" on:click=move |_| del.set(Some(bd.clone()))>
-                                        ""
+                                        <Icon name="close" />
                                     </button>
                                 }
                             })}
@@ -329,12 +335,12 @@ fn Sidebar(
                                 on:dblclick=move |_| checkout(s1.clone())
                                 title="Doble clic para crear una rama local que la siga"
                             >
-                                <span>"⎇"</span>
+                                <span><Icon name="branch" /></span>
                                 <span class="grow ellipsis">{label}</span>
-                                {b.counterpart.then(|| view! { <span title="Tienes una rama local que la sigue">""</span> })}
+                                {b.counterpart.then(|| view! { <span title="Tienes una rama local que la sigue"><Icon name="computer" /></span> })}
                                 <span class="actions">
                                     <button class="btn ghost sm" title="Ver solo esta rama" on:click=move |_| show_only(s2.clone())>
-                                        ""
+                                        <Icon name="target" />
                                     </button>
                                 </span>
                             </div>
@@ -343,7 +349,7 @@ fn Sidebar(
                     .collect_view();
                 view! {
                     <div>
-                        <h4>" " {remote.clone()}</h4>
+                        <h4><Icon name="cloud" /> " " {remote.clone()}</h4>
                         {items}
                     </div>
                 }
@@ -353,7 +359,7 @@ fn Sidebar(
 
     let tags = move || {
         let tags = branches.get().map(|b| b.tags).unwrap_or_default();
-        let header = (!tags.is_empty()).then(|| view! { <h4>" Tags"</h4> });
+        let header = (!tags.is_empty()).then(|| view! { <h4><Icon name="menu" /> " Tags"</h4> });
         let items = tags
             .into_iter()
             .map(|t| {
@@ -374,7 +380,7 @@ fn Sidebar(
     view! {
         <aside class="sidebar" aria-label="Ramas">
             <h4>
-                " Local"
+                <Icon name="computer" /> " Local"
                 <button
                     class="btn ghost sm"
                     title="Nueva rama"
@@ -526,7 +532,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
         }
     };
-    let view_tab = move |v: RepoView, label: Signal<String>| {
+    let view_tab = move |v: RepoView, icon: &'static str, label: Signal<String>| {
         view! {
             <button
                 role="tab"
@@ -534,7 +540,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 class=move || if state.view.get() == v { "viewtab active" } else { "viewtab " }
                 on:click=move |_| state.view.set(v)
             >
-                {move || label.get()}
+                <Icon name=icon /> " " {move || label.get()}
             </button>
         }
     };
@@ -546,7 +552,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             <div class="toolbar">
                 <strong style="margin-right: 8px">{basename(&repo).to_string()}</strong>
                 <span class="badge" title="Rama actual">
-                    "⎇ "
+                    <Icon name="branch" /> " "
                     {move || {
                         status
                             .data
@@ -562,9 +568,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         .with(|s| {
                             let s = s.as_ref()?;
                             Some(match &s.upstream {
-                                Some(u) => view! { <span class="muted" style="font-size: 12px">" " {u.clone()}</span> }.into_any(),
+                                Some(u) => view! { <span class="muted" style="font-size: 12px"><Icon name="swap" /> " " {u.clone()}</span> }.into_any(),
                                 None if s.branch.is_some() => {
-                                    view! { <span class="badge" title="La rama no está publicada">" solo local"</span> }.into_any()
+                                    view! { <span class="badge" title="La rama no está publicada"><Icon name="computer" /> " solo local"</span> }.into_any()
                                 }
                                 None => ().into_any(),
                             })
@@ -577,7 +583,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     on:click=move |_| remote_op(RemoteOp::Fetch)
                     title="Descargar novedades del remoto sin tocar tus ramas"
                 >
-                    <span class="ico">{spinner_or(&[RemoteOp::Fetch], "")}</span>
+                    <span class="ico">{spinner_or(&[RemoteOp::Fetch], "↻")}</span>
                     "Fetch"
                 </button>
                 <button
@@ -617,7 +623,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     }
                     title="Abrir en el explorador de archivos"
                 >
-                    <span class="ico">""</span>
+                    <span class="ico"><Icon name="folder" /></span>
                     "Carpeta"
                 </button>
             </div>
@@ -643,15 +649,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         })
                 }}
                 <div class="viewtabs" role="tablist">
-                    {view_tab(RepoView::Graph, Signal::derive(|| " Historial".to_string()))}
+                    {view_tab(RepoView::Graph, "branch", Signal::derive(|| "Historial".to_string()))}
                     {view_tab(
                         RepoView::Changes,
+                        "file",
                         Signal::derive(move || {
                             let n = changes();
-                            if n > 0 { format!(" Cambios ({n})") } else { " Cambios".to_string() }
+                            if n > 0 { format!("Cambios ({n})") } else { "Cambios".to_string() }
                         }),
                     )}
-                    {view_tab(RepoView::Activity, Signal::derive(|| " Actividad".to_string()))}
+                    {view_tab(RepoView::Activity, "chart", Signal::derive(|| "Actividad".to_string()))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
