@@ -113,6 +113,19 @@ impl Default for AppSettingsDto {
     }
 }
 
+/// Deserializa un `Option<Option<T>>` distinguiendo «campo ausente» de `null`.
+///
+/// Sin esto, serde convierte `null` en `None` también en el `Option` exterior y un patch no puede
+/// pedir «vuelve al valor por defecto» (`Some(None)`), que es justo lo que envían los botones de
+/// Ajustes al vaciar un campo.
+fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
@@ -124,13 +137,25 @@ pub struct SettingsPatch {
     pub git_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_mode: Option<PullMode>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
     pub worktrees_base_dir: Option<Option<String>>,
     /// F-18.5: `Some(None)` o vacío vuelve al shell por defecto.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
     pub terminal_shell: Option<Option<String>>,
     /// F-18.4: `Some(None)` o vacío vuelve a la detección automática.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
     pub terminal_app: Option<Option<String>>,
 }
 
@@ -1575,6 +1600,17 @@ mod tests {
             r#"{"terminalShell":null}"#,
             "el patch debe poder volver al valor por defecto"
         );
+        // `null` debe llegar como «vaciar» (Some(None)), no confundirse con un campo ausente.
+        let clear: SettingsPatch = serde_json::from_str(r#"{"terminalShell":null}"#).unwrap();
+        assert_eq!(clear.terminal_shell, Some(None));
+        assert_eq!(clear.terminal_app, None);
+        let clear: SettingsPatch = serde_json::from_str(r#"{"terminalApp":null}"#).unwrap();
+        assert_eq!(clear.terminal_app, Some(None));
+        let clear: SettingsPatch = serde_json::from_str(r#"{"worktreesBaseDir":null}"#).unwrap();
+        assert_eq!(clear.worktrees_base_dir, Some(None));
+        let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.terminal_shell, None);
+        assert_eq!(absent.worktrees_base_dir, None);
         let configured = AppSettingsDto {
             terminal_shell: Some("/bin/fish".into()),
             terminal_app: Some("iTerm".into()),
