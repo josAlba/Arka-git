@@ -558,7 +558,11 @@ mod tests {
         assert!(v.branch_valid);
         assert!(!v.path_valid);
         assert_eq!(
-            v.suggested_path, "/repo.worktrees/feature-nueva",
+            v.suggested_path,
+            std::path::Path::new("/")
+                .join("repo.worktrees")
+                .join("feature-nueva")
+                .to_string_lossy(),
             "la ruta sugerida no depende de la carpeta escrita"
         );
         assert!(v.path_error.unwrap().contains("no está vacía"));
@@ -656,7 +660,10 @@ mod tests {
                 }
             )
             .unwrap(),
-            "/home/ana/app.worktrees/feature-login"
+            std::path::Path::new("/home/ana")
+                .join("app.worktrees")
+                .join("feature-login")
+                .to_string_lossy()
         );
     }
 

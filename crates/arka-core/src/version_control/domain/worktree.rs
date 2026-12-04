@@ -229,13 +229,15 @@ mod tests {
 
     #[test]
     fn f_16_2_sugiere_carpeta_hermana_con_la_rama_aplanada() {
+        // La ruta es nativa de cada SO: se compara con `Path` para no atarse a `/` vs `\`.
+        let base = std::path::Path::new("/home/ana").join("app.worktrees");
         assert_eq!(
             WorktreeSet::suggest_path("/home/ana/app", "feature/login"),
-            "/home/ana/app.worktrees/feature-login"
+            base.join("feature-login").to_string_lossy()
         );
         assert_eq!(
             WorktreeSet::suggest_path("/home/ana/app", " fix/32 bug "),
-            "/home/ana/app.worktrees/fix-32-bug"
+            base.join("fix-32-bug").to_string_lossy()
         );
     }
 
