@@ -237,6 +237,7 @@ pub fn Avatar(
     #[prop(optional)] size: Option<u32>,
 ) -> impl IntoView {
     let size = size.unwrap_or(20);
+    let email = email.filter(|e| !e.is_empty());
     let title = match &email {
         Some(e) => format!("{name} <{e}>"),
         None => name.clone(),

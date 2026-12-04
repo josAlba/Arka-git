@@ -1,7 +1,7 @@
-use arka_contract::{EnvironmentDto, GetSettings, OpenExternal, SystemEnvironment};
+use arka_contract::{EnvironmentDto, GetSettings, ListProfiles, OpenExternal, SystemEnvironment};
 use leptos::prelude::*;
 
-use crate::components::ui::Toasts;
+use crate::components::ui::{Avatar, Toasts};
 use crate::format::basename;
 use crate::icons::Icon;
 use crate::ipc::call;
@@ -17,6 +17,9 @@ pub fn App() -> impl IntoView {
     let store = Store::new();
     provide_context(store);
     let env = RwSignal::new(None::<EnvironmentDto>);
+    let profile_name = RwSignal::new(None::<String>);
+    let profile_email = RwSignal::new(None::<String>);
+    let notif_open = RwSignal::new(false);
 
     // Tema y plataforma en <html> al arrancar.
     spawn(async move {
@@ -26,6 +29,12 @@ pub fn App() -> impl IntoView {
         }
         if let Ok(s) = call(GetSettings).await {
             apply_theme(&s.theme);
+        }
+        if let Ok(p) = call(ListProfiles).await
+            && let Some(first) = p.profiles.first()
+        {
+            profile_name.set(Some(first.user_name.clone()));
+            profile_email.set(Some(first.email.clone()));
         }
     });
 
@@ -42,8 +51,8 @@ pub fn App() -> impl IntoView {
                 >
                     <span class="icon folder">
                         <Icon name="folder" />
-                        Proyectos
                     </span>
+                    "Proyectos"
                 </button>
                 <For
                     each=move || store.open_repos.get()
@@ -61,7 +70,7 @@ pub fn App() -> impl IntoView {
                                 title=p.clone()
                             >
                                 <span class="ellipsis">
-                                    <Icon name="menu" /> {basename(&p).to_string()}
+                                    <Icon name="branch" /> {basename(&p).to_string()}
                                 </span>
                                 <button
                                     class="close"
@@ -78,16 +87,87 @@ pub fn App() -> impl IntoView {
                     }
                 />
                 <div class="grow" data-tauri-drag-region></div>
-                <button
-                    class=move || if is_active(&Active::Settings) { "tab active" } else { "tab " }
-                    on:click=move |_| store.set_active(Active::Settings)
-                    aria-label="Ajustes"
-                    title="Ajustes"
-                >
-                    <span class="icon gear">
-                        <Icon name="gear" />
-                    </span>
-                </button>
+                <div class="topbar-actions">
+                    <div class="notif-wrap">
+                        <button
+                            class=move || if notif_open.get() { "icon-btn active" } else { "icon-btn " }
+                            on:click=move |_| notif_open.update(|o| *o = !*o)
+                            aria-label="Notificaciones"
+                            title="Notificaciones"
+                        >
+                            <span class="icon"><Icon name="bell" /></span>
+                            {move || {
+                                let n = store.toasts.with(Vec::len);
+                                (n > 0).then(|| view! { <span class="notif-badge">{n}</span> })
+                            }}
+                        </button>
+                        <Show when=move || notif_open.get() fallback=|| ()>
+                            <div class="popover">
+                                <div class="popover-head">"Notificaciones"</div>
+                                {move || {
+                                    let list = store.toasts.get();
+                                    if list.is_empty() {
+                                        view! { <div class="popover-empty">"Sin notificaciones"</div> }.into_any()
+                                    } else {
+                                        list
+                                            .into_iter()
+                                            .map(|t| {
+                                                let id = t.id;
+                                                view! {
+                                                    <div class="notif-item">
+                                                        <span class=format!("notif-dot {}", t.kind.class())></span>
+                                                        <div class="grow">
+                                                            <strong>{t.title}</strong>
+                                                            {t.message.clone().map(|m| view! { <div class="muted">{m}</div> })}
+                                                        </div>
+                                                        <button
+                                                            class="btn ghost sm"
+                                                            aria-label="Descartar notificación"
+                                                            on:click=move |_| store.dismiss(id)
+                                                        >
+                                                            <Icon name="close" />
+                                                        </button>
+                                                    </div>
+                                                }
+                                            })
+                                            .collect_view()
+                                            .into_any()
+                                    }
+                                }}
+                            </div>
+                        </Show>
+                    </div>
+                    <button
+                        class=move || if is_active(&Active::Settings) { "tab active" } else { "tab " }
+                        on:click=move |_| store.set_active(Active::Settings)
+                        aria-label="Ajustes"
+                        title="Ajustes"
+                    >
+                        <span class="icon gear">
+                            <Icon name="gear" />
+                        </span>
+                    </button>
+                    <button
+                        class="profile-btn"
+                        on:click=move |_| store.set_active(Active::Settings)
+                        title="Perfil e identidad"
+                        aria-label="Perfil"
+                    >
+                        {move || {
+                            view! {
+                                <Avatar
+                                    name=profile_name.get().unwrap_or_else(|| "Perfil".to_string())
+                                    email=profile_email.get().unwrap_or_default()
+                                    size=24
+                                />
+                            }
+                        }}
+                        <span class="profile-name">
+                            {move || profile_name.get().unwrap_or_else(|| "Perfil".to_string())}
+                        </span>
+                        <span class="icon"><Icon name="chevron-down" /></span>
+                    </button>
+                </div>
             </div>
             <main style="min-height: 0; overflow: hidden">
                 {move || match store.active.get() {

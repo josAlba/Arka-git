@@ -230,6 +230,9 @@ fn Sidebar(
     let store = Store::get();
     let new_from = RwSignal::new(None::<String>);
     let del = RwSignal::new(None::<BranchDto>);
+    let open_local = RwSignal::new(true);
+    let open_remote = RwSignal::new(true);
+    let open_tags = RwSignal::new(true);
     let repo = StoredValue::new(repo);
 
     let checkout = move |reference: String| {
@@ -349,7 +352,9 @@ fn Sidebar(
                     .collect_view();
                 view! {
                     <div>
-                        <h4><Icon name="cloud" /> " " {remote.clone()}</h4>
+                        <div class="side-sub">
+                            <Icon name="cloud" /> " " {remote.clone()}
+                        </div>
                         {items}
                     </div>
                 }
@@ -359,30 +364,43 @@ fn Sidebar(
 
     let tags = move || {
         let tags = branches.get().map(|b| b.tags).unwrap_or_default();
-        let header = (!tags.is_empty()).then(|| view! { <h4><Icon name="menu" /> " Tags"</h4> });
         let items = tags
             .into_iter()
             .map(|t| {
                 let n = t.name.clone();
                 view! {
                     <div class="side-item" on:click=move |_| show_only(n.clone())>
+                        <span><Icon name="menu" /></span>
                         <span class="grow ellipsis">{t.name.clone()}</span>
                     </div>
                 }
             })
             .collect_view();
-        view! {
-            {header}
-            {items}
-        }
+        view! { {items} }
     };
 
     view! {
         <aside class="sidebar" aria-label="Ramas">
-            <h4>
-                <Icon name="computer" /> " Local"
+            <div class="side-section">
                 <button
-                    class="btn ghost sm"
+                    class="side-section-toggle"
+                    on:click=move |_| open_local.update(|o| *o = !*o)
+                >
+                    <span class="icon chevron">
+                        {move || if open_local.get() {
+                            view! { <Icon name="chevron-down" /> }.into_any()
+                        } else {
+                            view! { <Icon name="chevron-right" /> }.into_any()
+                        }}
+                    </span>
+                    <span class="icon"><Icon name="computer" /></span>
+                    <span class="grow sec-label">"Local"</span>
+                    <span class="sec-count">
+                        {move || branches.get().map(|b| b.local.len()).unwrap_or(0)}
+                    </span>
+                </button>
+                <button
+                    class="btn ghost sm sec-action"
                     title="Nueva rama"
                     on:click=move |_| {
                         new_from.set(Some(status.with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone())).unwrap_or_else(|| "HEAD".into())))
@@ -390,10 +408,56 @@ fn Sidebar(
                 >
                     "+"
                 </button>
-            </h4>
-            {local}
-            {remotes}
-            {tags}
+            </div>
+            <Show when=move || open_local.get() fallback=|| ()>
+                {local}
+            </Show>
+
+            <div class="side-section">
+                <button
+                    class="side-section-toggle"
+                    on:click=move |_| open_remote.update(|o| *o = !*o)
+                >
+                    <span class="icon chevron">
+                        {move || if open_remote.get() {
+                            view! { <Icon name="chevron-down" /> }.into_any()
+                        } else {
+                            view! { <Icon name="chevron-right" /> }.into_any()
+                        }}
+                    </span>
+                    <span class="icon"><Icon name="cloud" /></span>
+                    <span class="grow sec-label">"Remote"</span>
+                    <span class="sec-count">
+                        {move || branches.get().map(|b| b.remote.len()).unwrap_or(0)}
+                    </span>
+                </button>
+            </div>
+            <Show when=move || open_remote.get() fallback=|| ()>
+                {remotes}
+            </Show>
+
+            <div class="side-section">
+                <button
+                    class="side-section-toggle"
+                    on:click=move |_| open_tags.update(|o| *o = !*o)
+                >
+                    <span class="icon chevron">
+                        {move || if open_tags.get() {
+                            view! { <Icon name="chevron-down" /> }.into_any()
+                        } else {
+                            view! { <Icon name="chevron-right" /> }.into_any()
+                        }}
+                    </span>
+                    <span class="icon"><Icon name="menu" /></span>
+                    <span class="grow sec-label">"Tags"</span>
+                    <span class="sec-count">
+                        {move || branches.get().map(|b| b.tags.len()).unwrap_or(0)}
+                    </span>
+                </button>
+            </div>
+            <Show when=move || open_tags.get() fallback=|| ()>
+                {tags}
+            </Show>
             {move || {
                 new_from
                     .get()
@@ -528,7 +592,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             if busy.get().is_some_and(|b| ops.contains(&b)) {
                 view! { <span class="spinner"></span> }.into_any()
             } else {
-                icon.into_any()
+                view! { <Icon name=icon /> }.into_any()
             }
         }
     };
@@ -583,7 +647,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     on:click=move |_| remote_op(RemoteOp::Fetch)
                     title="Descargar novedades del remoto sin tocar tus ramas"
                 >
-                    <span class="ico">{spinner_or(&[RemoteOp::Fetch], "↻")}</span>
+                    <span class="ico">{spinner_or(&[RemoteOp::Fetch], "refresh")}</span>
                     "Fetch"
                 </button>
                 <button
@@ -592,7 +656,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     on:click=move |_| remote_op(RemoteOp::Pull)
                     title="Traer e integrar los cambios del remoto"
                 >
-                    <span class="ico">{spinner_or(&[RemoteOp::Pull], "↓")}</span>
+                    <span class="ico">{spinner_or(&[RemoteOp::Pull], "arrow-down")}</span>
                     "Pull"
                     {move || {
                         let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.behind));
@@ -605,7 +669,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     on:click=move |_| remote_op(if st(|s| s.upstream.is_some()) { RemoteOp::Push } else { RemoteOp::Publish })
                     title=move || if st(|s| s.upstream.is_some()) { "Subir tus commits" } else { "Publicar la rama en el remoto" }
                 >
-                    <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "↑")}</span>
+                    <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "arrow-up")}</span>
                     {move || if st(|s| s.upstream.is_some()) { "Push" } else { "Publicar" }}
                     {move || {
                         let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.ahead));
