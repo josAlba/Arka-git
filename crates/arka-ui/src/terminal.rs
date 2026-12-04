@@ -215,8 +215,9 @@ pub fn resize_event(event: &web_sys::Event) -> Option<(String, u16, u16)> {
 }
 
 /// F-18.6: cierra todas las terminales de un worktree antes de borrarlo.
+/// Espera a que el backend haya matado los PTY para que la carpeta quede libre.
 /// Devuelve cuántas pestañas se han cerrado.
-pub fn close_worktree(repo: &str, worktree: &str) -> usize {
+pub async fn close_worktree(repo: &str, worktree: &str) -> usize {
     let store = crate::store::Store::get();
     let tabs = store
         .terminals(repo)
@@ -226,8 +227,7 @@ pub fn close_worktree(repo: &str, worktree: &str) -> usize {
         .collect::<Vec<_>>();
     for tab in &tabs {
         dispose(&tab.id);
-        let (tab_id, session_id) = (tab.id.clone(), tab.session_id.clone());
-        crate::util::spawn(close(tab_id, session_id));
+        close(tab.id.clone(), tab.session_id.clone()).await;
         store.remove_terminal(repo, &tab.id);
     }
     tabs.len()

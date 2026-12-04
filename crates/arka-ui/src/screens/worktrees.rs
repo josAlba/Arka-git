@@ -1055,8 +1055,6 @@ fn DeleteWorktreeWizard(
 
     let remove = move || {
         busy.set(true);
-        // F-18.6: el worktree no se puede borrar con procesos usando su carpeta.
-        terminal::close_worktree(&base.get_value(), &path_sv.get_value());
         let msg = RemoveWorktree {
             repo: base.get_value(),
             path: path_sv.get_value(),
@@ -1064,7 +1062,11 @@ fn DeleteWorktreeWizard(
             delete_branch: delete_branch.get_untracked() && merged(),
         };
         let removed = path_sv.get_value();
+        let repo = base.get_value();
         spawn(async move {
+            // F-18.6: espera a que el backend mate los PTY; si no, Windows puede negar el borrado
+            // de la carpeta del worktree porque un shell sigue usándola.
+            terminal::close_worktree(&repo, &removed).await;
             match call(msg).await {
                 Ok(()) => {
                     store.success("Worktree eliminado", Some(removed.clone()));
