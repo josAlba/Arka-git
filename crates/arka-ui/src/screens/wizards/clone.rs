@@ -217,7 +217,7 @@ pub fn CloneWizard(
                 </button>
             </Show>
             <Show when=move || status.get() == Status::Error>
-                <div class="callout danger">"⛔ " {move || error.get().unwrap_or_default()}</div>
+                <div class="callout danger">" " {move || error.get().unwrap_or_default()}</div>
             </Show>
         }
         .into_any(),

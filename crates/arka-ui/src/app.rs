@@ -3,6 +3,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::Toasts;
 use crate::format::basename;
+use crate::icons::Icon;
 use crate::ipc::call;
 use crate::screens::projects::Projects;
 use crate::screens::repo::RepoScreen;
@@ -39,7 +40,10 @@ pub fn App() -> impl IntoView {
                     role="tab"
                     aria-selected=move || if is_active(&Active::Projects) { "true" } else { "false" }
                 >
-                    "🗂 Proyectos"
+                    <span class="icon folder">
+                        <Icon name="folder" />
+                        Proyectos
+                    </span>
                 </button>
                 <For
                     each=move || store.open_repos.get()
@@ -56,7 +60,9 @@ pub fn App() -> impl IntoView {
                                 on:click=move |_| store.set_active(Active::Repo(p1.clone()))
                                 title=p.clone()
                             >
-                                <span class="ellipsis">"⎇ " {basename(&p).to_string()}</span>
+                                <span class="ellipsis">
+                                    <Icon name="menu" /> {basename(&p).to_string()}
+                                </span>
                                 <button
                                     class="close"
                                     aria-label="Cerrar pestaña"
@@ -65,7 +71,7 @@ pub fn App() -> impl IntoView {
                                         store.close_repo(&p2);
                                     }
                                 >
-                                    "✕"
+                                    <Icon name="close" />
                                 </button>
                             </div>
                         }
@@ -75,10 +81,11 @@ pub fn App() -> impl IntoView {
                 <button
                     class=move || if is_active(&Active::Settings) { "tab active" } else { "tab " }
                     on:click=move |_| store.set_active(Active::Settings)
-                    aria-label="Ajustes"
-                    style="border-left: 1px solid var(--border); border-right: 0"
+                    title="Ajustes"
                 >
-                    "⚙️"
+                    <span class="icon gear">
+                        <Icon name="gear" />
+                    </span>
                 </button>
             </div>
             <main style="min-height: 0; overflow: hidden">
@@ -99,7 +106,7 @@ pub fn App() -> impl IntoView {
                     {move || {
                         env.with(|e| match e.as_ref().and_then(|e| e.git_version.as_ref()) {
                             Some(v) => format!("git {v}"),
-                            None => "⚠ git no encontrado".to_string(),
+                            None => "git no encontrado".to_string(),
                         })
                     }}
                 </span>

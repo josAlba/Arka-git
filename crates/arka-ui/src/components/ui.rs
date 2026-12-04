@@ -86,7 +86,7 @@ pub fn Wizard(
                             )
                         }>
                             <span class="num">
-                                {move || if i < step.get() { "✓".to_string() } else { (i + 1).to_string() }}
+                                {move || if i < step.get() { "".to_string() } else { (i + 1).to_string() }}
                             </span>
                             {s}
                         </div>
@@ -197,9 +197,9 @@ pub fn Field(
             {children()}
             {move || {
                 if let Some(e) = error.get().filter(|e| !e.is_empty()) {
-                    view! { <span class="error">"⚠ " {e}</span> }.into_any()
+                    view! { <span class="error">" " {e}</span> }.into_any()
                 } else if let Some(o) = ok.get().filter(|o| !o.is_empty()) {
-                    view! { <span class="ok">"✓ " {o}</span> }.into_any()
+                    view! { <span class="ok">" " {o}</span> }.into_any()
                 } else if let Some(h) = help.clone() {
                     view! { <span class="help">{h.run()}</span> }.into_any()
                 } else {
@@ -222,14 +222,8 @@ pub fn Callout(
     children: Children,
 ) -> impl IntoView {
     let kind = kind.unwrap_or("info");
-    let icon = icon.unwrap_or(match kind {
-        "danger" => "⛔",
-        "warn" => "⚠️",
-        _ => "ℹ️",
-    });
     view! {
         <div class=format!("callout {kind}")>
-            <span>{icon}</span>
             <div>{children()}</div>
         </div>
     }
@@ -282,15 +276,18 @@ pub fn StatusIcon(#[prop(into)] status: String) -> impl IntoView {
     }
 }
 
+/// Estado vacío con ilustración decorativa (sin emojis como icono).
+/// El ícono es un elemento gráfico simple integrado en el diseño.
 #[component]
 pub fn Empty(
-    icon: &'static str,
     #[prop(into)] title: String,
+    #[prop(optional)] icon: Option<&'static str>,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     view! {
         <div class="empty">
-            <div class="big">{icon}</div>
+            {/* Ilustración: un círculo pequeño como indicador visual, sin emoji */}
+            <div class="empty-icon"></div>
             <strong>{title}</strong>
             {children.map(|c| c())}
         </div>

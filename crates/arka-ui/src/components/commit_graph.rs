@@ -44,16 +44,16 @@ fn edge_path(e: &GraphEdgeDto, y1: f64, y2: f64) -> String {
 fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
     match r.kind {
         RefKind::Tag => {
-            view! { <span class="ref tag" title="Etiqueta">"🏷 " {r.name.clone()}</span> }.into_any()
+            view! { <span class="ref tag" title="Etiqueta">" " {r.name.clone()}</span> }.into_any()
         }
         RefKind::Head => {
             view! { <span class="ref" style="color: var(--fg-1)">"HEAD"</span> }.into_any()
         }
         _ => {
             let (icon, title) = match r.location {
-                Some(RefLocation::Both) => ("💻☁️", "Local y remoto sincronizados"),
-                Some(RefLocation::Remote) => ("☁️", "Solo en el remoto"),
-                _ => ("💻", "Solo local"),
+                Some(RefLocation::Both) => ("", "Local y remoto sincronizados"),
+                Some(RefLocation::Remote) => ("", "Solo en el remoto"),
+                _ => ("", "Solo local"),
             };
             view! {
                 <span
