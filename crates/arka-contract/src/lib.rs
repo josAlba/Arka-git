@@ -1566,6 +1566,23 @@ mod tests {
             serde_json::from_str(r#"{"terminalShell":"/bin/fish","terminalApp":"iTerm"}"#).unwrap();
         assert_eq!(patch.terminal_shell, Some(Some("/bin/fish".into())));
         assert_eq!(patch.terminal_app, Some(Some("iTerm".into())));
+        let clear = SettingsPatch {
+            terminal_shell: Some(None),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&clear).unwrap(),
+            r#"{"terminalShell":null}"#,
+            "el patch debe poder volver al valor por defecto"
+        );
+        let configured = AppSettingsDto {
+            terminal_shell: Some("/bin/fish".into()),
+            terminal_app: Some("iTerm".into()),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&configured).unwrap();
+        assert!(json.contains(r#""terminalShell":"/bin/fish""#), "{json}");
+        assert!(json.contains(r#""terminalApp":"iTerm""#), "{json}");
         let cmd: OpenSystemTerminal = serde_json::from_str(r#"{"cwd":"/r/wt"}"#).unwrap();
         assert_eq!(cmd.cwd, "/r/wt");
     }
