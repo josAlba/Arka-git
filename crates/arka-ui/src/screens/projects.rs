@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use super::wizards::{clone::CloneWizard, init::InitWizard};
 use crate::components::heatmap::MiniHeat;
 use crate::components::ui::Empty;
+use crate::icons::Icon;
 use crate::format::parent_dir;
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
@@ -58,7 +59,6 @@ fn ProjectCard(repo: RecentRepositoryDto, #[prop(into)] on_changed: Callback<()>
                         });
                     }
                 >
-                    {if favorite { "★" } else { "☆" }}
                 </button>
                 <button
                     class="btn ghost sm"
@@ -72,7 +72,7 @@ fn ProjectCard(repo: RecentRepositoryDto, #[prop(into)] on_changed: Callback<()>
                         });
                     }
                 >
-                    "✕"
+                    "×"
                 </button>
             </div>
             <div class="path ellipsis mono" title=repo.path.clone()>
@@ -80,7 +80,7 @@ fn ProjectCard(repo: RecentRepositoryDto, #[prop(into)] on_changed: Callback<()>
             </div>
             {move || {
                 if missing() {
-                    return view! { <div class="callout warn">"📁 No encontrado en el disco"</div> }.into_any();
+                    return view! { <div class="callout warn">" No encontrado en el disco"</div> }.into_any();
                 }
                 let s = snap.get();
                 let badges = s
@@ -99,7 +99,7 @@ fn ProjectCard(repo: RecentRepositoryDto, #[prop(into)] on_changed: Callback<()>
                                 .then(|| {
                                     view! {
                                         <span class="badge" title="La rama no está publicada">
-                                            "💻 solo local"
+                                            " solo local"
                                         </span>
                                     }
                                 })}
@@ -191,14 +191,18 @@ pub fn Projects() -> impl IntoView {
             <h1>"Proyectos"</h1>
             <div class="hero-actions">
                 <button class="hero-action" on:click=open>
-                    <span class="icon">"📂"</span>
+                    <span class="icon folder">
+                        <Icon name="folder" />
+                    </span>
                     <span>
                         <strong>"Abrir repositorio"</strong>
                         <div class="muted">"Una carpeta que ya usa git"</div>
                     </span>
                 </button>
                 <button class="hero-action" on:click=move |_| wizard.set(Some(WizardKind::Clone))>
-                    <span class="icon">"⬇️"</span>
+                    <span class="icon download">
+                        <Icon name="download" />
+                    </span>
                     <span>
                         <strong>"Clonar"</strong>
                         <div class="muted">"Desde GitHub, GitLab o cualquier URL"</div>
@@ -211,7 +215,9 @@ pub fn Projects() -> impl IntoView {
                         wizard.set(Some(WizardKind::Init));
                     }
                 >
-                    <span class="icon">"✨"</span>
+                    <span class="icon sparkle">
+                        <Icon name="sparkle" />
+                    </span>
                     <span>
                         <strong>"Crear nuevo"</strong>
                         <div class="muted">"Inicializa un repositorio paso a paso"</div>
@@ -236,7 +242,7 @@ pub fn Projects() -> impl IntoView {
                 empty
                     .then(|| {
                         view! {
-                            <Empty icon="🗂" title=if any { "Ningún proyecto coincide" } else { "Aún no hay proyectos" }>
+                            <Empty icon="folder" title=if any { "Ningún proyecto coincide" } else { "Aún no hay proyectos" }>
                                 <span>"Abre, clona o crea un repositorio para empezar."</span>
                             </Empty>
                         }

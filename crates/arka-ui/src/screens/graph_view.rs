@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use crate::components::commit_graph::CommitGraph;
 use crate::components::diff_view::DiffView;
 use crate::components::ui::{Avatar, Empty, StatusIcon};
+use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
@@ -108,7 +109,7 @@ fn FilterBar(
 
     view! {
         <div class="filterbar">
-            <span class="muted">"🔎"</span>
+            <span class="muted"><Icon name="menu" /></span>
             {input(FilterKey::Text, "Mensaje…", 160, "text")}
             <input
                 class="input"
@@ -155,13 +156,18 @@ fn FilterBar(
                     let current = draft.with(|d| d.branches.first().cloned());
                     b.local
                         .into_iter()
-                        .map(|b| ("💻", b.short_name))
-                        .chain(b.remote.into_iter().map(|b| ("☁️", b.short_name)))
+                        .map(|b| ("computer", b.short_name))
+                        .chain(b.remote.into_iter().map(|b| ("cloud", b.short_name)))
                         .map(|(icon, name)| {
                             let selected = current.as_deref() == Some(name.as_str());
                             view! {
                                 <option value=name.clone() prop:selected=selected>
-                                    {format!("{icon} {name}")}
+                                    <span class="row">
+                                        <span class="icon">
+                                            <Icon name=icon />
+                                        </span>
+                                        {name}
+                                    </span>
                                 </option>
                             }
                         })
@@ -213,7 +219,9 @@ fn FilterBar(
                                                     aria-label=format!("Quitar filtro {}", c.label)
                                                     on:click=move |_| remove(key)
                                                 >
-                                                    "✕"
+                                                    <span class="icon">
+                                                        <Icon name="close" />
+                                                    </span>
                                                 </button>
                                             </span>
                                         }
@@ -274,7 +282,7 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
         let Some(d) = detail.get() else {
             return view! {
                 <aside class="detail">
-                    <Empty icon="⏳" title="Cargando…" />
+                    <Empty icon="sparkle" title="Cargando historial…" />
                 </aside>
             }
             .into_any();
@@ -293,7 +301,7 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
                         title="Ir al commit padre"
                         on:click=move |_| store.select_commit(&repo.get_value(), Some(target.clone()))
                     >
-                        "↳ "
+                        " "
                         {p.chars().take(7).collect::<String>()}
                     </button>
                 }
@@ -421,9 +429,9 @@ pub fn GraphView(repo: String) -> impl IntoView {
             <div class="graph-wrap">
                 <FilterBar repo=repo.clone() filter=state.filter chips=chips />
                 <div class="row muted" style="padding: 4px 12px; font-size: 11px; gap: 14px">
-                    <span>"💻 local"</span>
-                    <span>"☁️ remoto"</span>
-                    <span>"💻☁️ sincronizado"</span>
+                    <span>" local"</span>
+                    <span>" remoto"</span>
+                    <span>" sincronizado"</span>
                     <span style="color: var(--accent)">"◌ sin subir"</span>
                     <span style="color: var(--warn)">"↓ en remoto, sin bajar"</span>
                     <span class="grow"></span>
@@ -431,14 +439,14 @@ pub fn GraphView(repo: String) -> impl IntoView {
                 </div>
                 {move || {
                     if loading.get() {
-                        view! { <Empty icon="⏳" title="Cargando historial…" /> }.into_any()
+                        view! { <Empty title="Cargando historial…" /> }.into_any()
                     } else if rows.with(Vec::is_empty) {
                         let title = if chips.with(Vec::is_empty) {
                             "Este repositorio aún no tiene commits"
                         } else {
                             "Ningún commit coincide con los filtros"
                         };
-                        view! { <Empty icon="🌱" title=title /> }.into_any()
+                        view! { <Empty title=title /> }.into_any()
                     } else {
                         ().into_any()
                     }

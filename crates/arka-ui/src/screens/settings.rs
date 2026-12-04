@@ -6,6 +6,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Dialog, Field, Toggle};
+use crate::icons::Icon;
 use crate::format::{email_looks_valid, lane_color};
 use crate::ipc::call;
 use crate::store::Store;
@@ -162,7 +163,7 @@ fn AiSection() -> impl IntoView {
                                 }}
                             </div>
                         </div>
-                        <span class="muted">{if p.configured { "🔒 clave guardada" } else { "Sin configurar" }}</span>
+                        <span class="muted"><Icon name="key" />{if p.configured { " clave guardada" } else { " Sin configurar" }}</span>
                     </div>
                 }
             })
@@ -173,7 +174,10 @@ fn AiSection() -> impl IntoView {
                 <div class="row">
                     <h2 class="grow">"Asistente de IA"</h2>
                     <button class="btn ai" on:click=move |_| store.set_ai_wizard(true)>
-                        "✨ Conectar proveedor"
+                        <span class="icon sparkle">
+                            <Icon name="sparkle" />
+                        </span>
+                        " Conectar proveedor"
                     </button>
                 </div>
                 {providers}
@@ -389,7 +393,7 @@ fn Profiles() -> impl IntoView {
                         <div class="grow">
                             <strong>{p.label.clone()}</strong>
                             <div class="muted">
-                                {format!("{} <{}> {}", p.user_name, p.email, if p.signing_key.is_some() { "· 🔏 firma" } else { "" })}
+                                {format!("{} <{}> {}", p.user_name, p.email, if p.signing_key.is_some() { " <Icon name=\"key\" /> firma" } else { "" })}
                             </div>
                         </div>
                         <button class="btn sm" on:click=move |_| editing.set(Some(edit.clone()))>
@@ -405,7 +409,9 @@ fn Profiles() -> impl IntoView {
                                 });
                             }
                         >
-                            "🗑"
+                            <span class="icon card">
+                                <Icon name="card" />
+                            </span>
                         </button>
                     </div>
                 }
@@ -420,7 +426,7 @@ fn Profiles() -> impl IntoView {
                     let label = d.profiles.iter().find(|p| p.id == r.profile_id).map(|p| p.label.clone()).unwrap_or_default();
                     view! {
                         <div class="row">
-                            <span class="badge">{if r.kind == RuleKind::Path { "📁 carpeta" } else { "☁️ remoto" }}</span>
+                            <span class="badge"><Icon name="folder" />{if r.kind == RuleKind::Path { " carpeta" } else { " remoto" }}</span>
                             <code class="grow">{r.pattern.clone()}</code>
                             <span>"→ " {label}</span>
                             <button
@@ -433,7 +439,7 @@ fn Profiles() -> impl IntoView {
                                     });
                                 }
                             >
-                                "✕"
+                                "×"
                             </button>
                         </div>
                     }
@@ -538,9 +544,9 @@ fn Profiles() -> impl IntoView {
 pub fn Settings() -> impl IntoView {
     let section = RwSignal::new(Section::General);
     let items = [
-        (Section::General, "⚙️ General"),
-        (Section::Ai, "✨ Inteligencia artificial"),
-        (Section::Profiles, "👤 Perfiles de identidad"),
+        (Section::General, ("gear", "General")),
+        (Section::Ai, ("sparkle", "Inteligencia artificial")),
+        (Section::Profiles, ("user", "Perfiles de identidad")),
     ];
     view! {
         <div class="settings">
@@ -553,7 +559,10 @@ pub fn Settings() -> impl IntoView {
                                 class=move || if section.get() == id { "side-item current" } else { "side-item " }
                                 on:click=move |_| section.set(id)
                             >
-                                {label}
+                                <span class="icon">
+                                    <Icon name=label.0 />
+                                </span>
+                                {label.1}
                             </button>
                         }
                     })

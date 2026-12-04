@@ -1,0 +1,30 @@
+use leptos::prelude::*;
+
+/// Render an icon by name. Each icon is a Lucide SVG (stroke=currentColor,
+/// fill=none) placed inline. The SVG lives in crates/arka-ui/src/icons/.
+#[component]
+pub fn Icon(name: &'static str) -> impl IntoView {
+    let svg: &str = match name {
+        "folder" => include_str!("icons/folder.svg"),
+        "download" => include_str!("icons/download.svg"),
+        "sparkle" => include_str!("icons/sparkle.svg"),
+        "card" => include_str!("icons/card.svg"),
+        "menu" => include_str!("icons/menu.svg"),
+        "computer" => include_str!("icons/computer.svg"),
+        "cloud" => include_str!("icons/cloud.svg"),
+        "gear" => include_str!("icons/gear.svg"),
+        "key" => include_str!("icons/key.svg"),
+        "list" => include_str!("icons/list.svg"),
+        "file" => include_str!("icons/file.svg"),
+        "target" => include_str!("icons/target.svg"),
+        "user" => include_str!("icons/user.svg"),
+        "rocket" => include_str!("icons/rocket.svg"),
+        "swap" => include_str!("icons/swap.svg"),
+        "note" => include_str!("icons/note.svg"),
+        "chart" => include_str!("icons/chart.svg"),
+        _ => panic!("unknown icon name: {name}"),
+    };
+    view! {
+        <span class="icon" inner_html={svg}></span>
+    }
+}

@@ -147,7 +147,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                             <div class="row">
                                 <strong>{p.label.clone()}</strong>
                                 {p.recommended.then(|| view! { <span class="badge up">"Recomendado"</span> })}
-                                {p.configured.then(|| view! { <span class="badge">"✓ configurado"</span> })}
+                                {p.configured.then(|| view! { <span class="badge">" configurado"</span> })}
                             </div>
                             <div class="muted">{p.description.clone()}</div>
                         </div>
@@ -207,7 +207,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                         autofocus
                     />
                 </Field>
-                <Callout kind="info" icon="🔒">
+                <Callout kind="info">
                     "Arka solo envía datos a la IA cuando tú lo pides (por ejemplo, al pulsar «Generar con IA»). Los archivos sensibles como "
                     <code>".env"</code>
                     " o claves privadas se excluyen siempre."
@@ -270,7 +270,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                     test.get()
                         .map(|(ok, text)| {
                             view! {
-                                <Callout kind=if ok { "info" } else { "danger" } icon=if ok { "✅" } else { "⛔" }>
+                                <Callout kind=if ok { "info" } else { "danger" }>
                                     {text}
                                 </Callout>
                                 {(!ok)
