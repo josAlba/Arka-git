@@ -1130,7 +1130,13 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(path, "/Volumes/Rapido/app.worktrees/feature-login");
+        assert_eq!(
+            path,
+            std::path::Path::new("/Volumes/Rapido")
+                .join("app.worktrees")
+                .join("feature-login")
+                .to_string_lossy()
+        );
     }
 
     #[test]
@@ -1195,14 +1201,21 @@ mod tests {
         .unwrap();
         assert_eq!(
             v.suggested_path,
-            "/Volumes/Grande/repo.worktrees/feature-nueva"
+            std::path::Path::new("/Volumes/Grande")
+                .join("repo.worktrees")
+                .join("feature-nueva")
+                .to_string_lossy()
         );
 
         let mut explicit = validate("feature/nueva", Some("main"), "/tmp/nuevo", true);
         explicit.base = Some("/Volumes/Elegida".into());
         let v = run(&handler, explicit).unwrap();
         assert_eq!(
-            v.suggested_path, "/Volumes/Elegida/repo.worktrees/feature-nueva",
+            v.suggested_path,
+            std::path::Path::new("/Volumes/Elegida")
+                .join("repo.worktrees")
+                .join("feature-nueva")
+                .to_string_lossy(),
             "la base elegida en el wizard manda sobre la configurada"
         );
     }
