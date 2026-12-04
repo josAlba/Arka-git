@@ -949,7 +949,11 @@ async fn worktrees_listar_crear_bloquear_borrar_y_limpiar_huerfanos() {
         .expect("add rama existente");
     let list = wt.list(dir).await.unwrap();
     assert_eq!(list.len(), 2);
-    assert_eq!(list[1].path, missing);
+    // git puede devolver la ruta con `/` aunque el sandbox use `\`; Path las equipara.
+    assert_eq!(
+        std::path::Path::new(&list[1].path),
+        std::path::Path::new(&missing)
+    );
     assert_eq!(list[1].branch.as_deref(), Some("feature/x"));
     assert!(!list[1].is_main && !list[1].is_detached);
 
@@ -973,7 +977,7 @@ async fn worktrees_listar_crear_bloquear_borrar_y_limpiar_huerfanos() {
         .await
         .unwrap()
         .into_iter()
-        .find(|w| w.path == missing)
+        .find(|w| std::path::Path::new(&w.path) == std::path::Path::new(&missing))
         .unwrap();
     assert!(locked.is_locked);
     assert_eq!(locked.lock_reason.as_deref(), Some("en pruebas"));
@@ -983,7 +987,7 @@ async fn worktrees_listar_crear_bloquear_borrar_y_limpiar_huerfanos() {
             .await
             .unwrap()
             .into_iter()
-            .find(|w| w.path == missing)
+            .find(|w| std::path::Path::new(&w.path) == std::path::Path::new(&missing))
             .unwrap()
             .is_locked
     );
