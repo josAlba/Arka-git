@@ -18,8 +18,8 @@ use arka_core::workspace::domain::RecentRepository;
 use arka_infra::{
     AnthropicProvider, EnvironmentProbe, GitBranches, GitHistoryReader, GitIdentityConfig,
     GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRunner,
-    GitWorkingTree, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
-    UuidIdGenerator,
+    GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
+    SystemClock, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -49,6 +49,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let history = Arc::new(GitHistoryReader::new(git.clone()));
     let working_tree = Arc::new(GitWorkingTree::new(git.clone()));
     let branches = Arc::new(GitBranches::new(git.clone()));
+    let worktrees = Arc::new(GitWorktrees::new(git.clone()));
     let remotes = Arc::new(GitRemotes::new(git.clone()));
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
@@ -129,10 +130,34 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Discard, _>(vc::DiscardHandler::new(working_tree.clone()))
         .register::<Stash, _>(vc::StashHandler::new(working_tree.clone()))
         .register::<StashPop, _>(vc::StashPopHandler::new(working_tree.clone()))
-        .register::<Commit, _>(vc::CommitHandler::new(working_tree))
+        .register::<Commit, _>(vc::CommitHandler::new(working_tree.clone()))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
-        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches))
+        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches.clone()))
+        .register::<VcWorktrees, _>(vc::WorktreesQueryHandler::new(
+            worktrees.clone(),
+            working_tree.clone(),
+        ))
+        .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler)
+        .register::<VcValidateWorktreeCreate, _>(vc::ValidateWorktreeCreateHandler::new(
+            worktrees.clone(),
+        ))
+        .register::<VcWorktreeDeletePreview, _>(vc::WorktreeDeletePreviewHandler::new(
+            worktrees.clone(),
+            working_tree.clone(),
+        ))
+        .register::<VcWorktreePrunePreview, _>(vc::WorktreePrunePreviewHandler::new(
+            worktrees.clone(),
+        ))
+        .register::<CreateWorktree, _>(vc::CreateWorktreeHandler::new(worktrees.clone()))
+        .register::<RemoveWorktree, _>(vc::RemoveWorktreeHandler::new(
+            worktrees.clone(),
+            working_tree.clone(),
+            branches,
+        ))
+        .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
+        .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
+        .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
         .register::<Push, _>(vc::PushHandler::new(remotes))
