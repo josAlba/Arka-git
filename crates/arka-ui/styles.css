@@ -950,12 +950,12 @@ select {
 .repo {
   display: grid;
   grid-template-columns: 250px 1fr;
-  grid-template-rows: 48px 1fr;
+  grid-template-rows: 48px auto 1fr;
   height: 100%;
   min-height: 0;
 }
 .toolbar {
-  grid-column: 1 / 3;
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1177,6 +1177,87 @@ select {
 }
 .side-item:hover .actions {
   display: flex;
+}
+/* ───────── Worktrees (F-16) ───────── */
+.worktabs {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 3px 10px;
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.worktabs-list {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.worktab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--fg-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.worktab:hover,
+.worktab:focus-visible {
+  background: var(--bg-3);
+  color: var(--fg-0);
+  outline: none;
+}
+.worktab.active {
+  color: var(--fg-0);
+  background: var(--bg-3);
+  border-color: var(--border);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.worktab .icon {
+  width: 12px;
+  height: 12px;
+}
+.worktab .ellipsis {
+  max-width: 150px;
+}
+.worktab-main {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-0);
+  color: var(--fg-2);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.worktab-dirty {
+  color: var(--warn);
+  font-size: 10px;
+}
+.worktab .actions {
+  display: none;
+  gap: 1px;
+}
+.worktab:hover .actions,
+.worktab:focus-within .actions {
+  display: flex;
+}
+.worktab .actions .btn {
+  height: 20px;
+  padding: 0 3px;
+}
+.worktabs-action {
+  flex: none;
+}
+.worktabs-empty {
+  padding: 0 8px;
+  font-size: 12px;
 }
 .main {
   display: flex;
