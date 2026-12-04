@@ -401,6 +401,9 @@ pub struct GraphRowDto {
     pub color: u32,
     pub edges: Vec<GraphEdgeDto>,
     pub width: u32,
+    /// Worktrees cuyo HEAD es este commit, con su color estable (F-16.6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worktrees: Vec<WorktreeChipDto>,
     /// Commit local aún no subido al upstream.
     pub unpushed: bool,
     /// Commit del remoto aún no integrado en local.
@@ -742,6 +745,22 @@ pub struct WorktreeDto {
     pub is_detached: bool,
     /// Archivos con cambios sin commit en ese worktree (indicador ● de F-16.1).
     pub dirty_count: u32,
+    /// Índice `0..8` de la paleta estable de worktrees (F-16.6).
+    pub color: u8,
+    /// `false` si el color se ha resuelto como default y aún no está guardado.
+    pub color_persisted: bool,
+}
+
+/// Chip de color de un worktree en el grafo (el commit HEAD de cada worktree, F-16.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeChipDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub is_main: bool,
+    /// Índice `0..8` de la paleta estable de worktrees.
+    pub color: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -891,6 +910,28 @@ pub struct PruneWorktrees {
     pub repo: String,
 }
 message!(PruneWorktrees, "vc.worktree.prune", Command, ());
+
+/// F-16.6: el usuario elige un color de la paleta para un worktree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetWorktreeColor {
+    pub repo: String,
+    pub path: String,
+    /// Índice de la paleta; el dominio lo normaliza de forma segura.
+    pub color: u8,
+}
+message!(SetWorktreeColor, "vc.worktree.setColor", Command, ());
+
+/// F-16.6: persiste el primer color libre de los worktrees que aún no tienen uno.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnsureWorktreeColors {
+    pub repo: String,
+}
+message!(
+    EnsureWorktreeColors,
+    "vc.worktree.ensureColors",
+    Command,
+    ()
+);
 
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
@@ -1285,6 +1326,8 @@ mod tests {
             LockWorktree::TYPE,
             UnlockWorktree::TYPE,
             PruneWorktrees::TYPE,
+            SetWorktreeColor::TYPE,
+            EnsureWorktreeColors::TYPE,
             InsightsActivity::TYPE,
             ListProfiles::TYPE,
             CurrentIdentity::TYPE,
@@ -1331,11 +1374,15 @@ mod tests {
             prunable_reason: None,
             is_detached: false,
             dirty_count: 2,
+            color: 3,
+            color_persisted: true,
         };
         let json = serde_json::to_string(&wt).unwrap();
         assert!(json.contains(r#""isMain":false"#), "{json}");
         assert!(json.contains(r#""lockReason":"en uso""#), "{json}");
         assert!(json.contains(r#""dirtyCount":2"#), "{json}");
+        assert!(json.contains(r#""color":3"#), "{json}");
+        assert!(json.contains(r#""colorPersisted":true"#), "{json}");
         let v: VcValidateWorktreeCreate =
             serde_json::from_str(r#"{"repo":"/r","branch":"x","path":"/p","createBranch":true}"#)
                 .unwrap();
@@ -1344,6 +1391,11 @@ mod tests {
             serde_json::to_string(&WorktreePathStateDto::Occupied).unwrap(),
             r#""occupied""#
         );
+        let set: SetWorktreeColor =
+            serde_json::from_str(r#"{"repo":"/r","path":"/r/wt","color":9}"#).unwrap();
+        assert_eq!(set.color, 9);
+        let ensure: EnsureWorktreeColors = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(ensure.repo, "/r");
     }
 
     #[test]

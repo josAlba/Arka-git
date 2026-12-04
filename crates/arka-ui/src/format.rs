@@ -88,6 +88,14 @@ pub fn lane_color(index: i64) -> String {
     format!("var(--lane-{})", index.rem_euclid(8))
 }
 
+/// Color estable de un worktree (F-16.6).
+///
+/// Es la función que deben usar también las pestañas de terminal de F-18 (#35): reciben
+/// `WorktreeDto.color` y pintan el borde/indicador con este mismo color.
+pub fn worktree_color(index: u8) -> String {
+    lane_color(i64::from(index))
+}
+
 /// Color estable a partir de un texto (mismo hash que el renderer original).
 pub fn hash_color(text: &str) -> String {
     let mut h: i32 = 0;
@@ -235,6 +243,13 @@ mod tests {
         assert_eq!(lane_color(3), "var(--lane-3)");
         assert_eq!(lane_color(9), "var(--lane-1)");
         assert_eq!(lane_color(-1), "var(--lane-7)");
+    }
+
+    #[test]
+    fn f_16_6_color_de_worktree_reutiliza_la_paleta() {
+        assert_eq!(worktree_color(0), "var(--lane-0)");
+        assert_eq!(worktree_color(7), "var(--lane-7)");
+        assert_eq!(worktree_color(9), "var(--lane-1)");
     }
 
     #[test]

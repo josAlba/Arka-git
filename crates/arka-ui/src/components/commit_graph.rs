@@ -5,7 +5,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
 use super::ui::Avatar;
-use crate::format::lane_color;
+use crate::format::{basename, lane_color, worktree_color};
 use crate::util::{locale_string, relative_time};
 
 const ROW: f64 = 30.0;
@@ -285,6 +285,31 @@ pub fn CommitGraph(
                         let remote_only = r.remote_only;
                         let color = lane_color(i64::from(r.color));
                         let refs = r.refs.iter().map(|rf| ref_chip(rf, &color)).collect_view();
+                        let worktrees = r
+                            .worktrees
+                            .iter()
+                            .map(|w| {
+                                let color = worktree_color(w.color);
+                                let label = w
+                                    .branch
+                                    .clone()
+                                    .unwrap_or_else(|| basename(&w.path).to_string());
+                                view! {
+                                    <span
+                                        class="ref worktree"
+                                        style=format!("color: {color}; border-color: {color}")
+                                        title=format!("Worktree {}", w.path)
+                                    >
+                                        <span
+                                            class="worktree-dot"
+                                            style=format!("background: {color}")
+                                        ></span>
+                                        {if w.is_main { "⌂ " } else { "" }}
+                                        {label}
+                                    </span>
+                                }
+                            })
+                            .collect_view();
                         view! {
                             <div
                                 role="listitem"
@@ -336,6 +361,7 @@ pub fn CommitGraph(
                                             }
                                         })}
                                     {refs}
+                                    {worktrees}
                                     {r.summary.clone()}
                                 </span>
                                 <Avatar name=r.author_name.clone() email=r.author_email.clone() />

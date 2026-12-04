@@ -8,6 +8,7 @@ pub mod history_filter;
 pub mod refs;
 pub mod working_tree_status;
 pub mod worktree;
+pub mod worktree_color;
 
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
@@ -18,4 +19,7 @@ pub use refs::decorate_refs;
 pub use working_tree_status::WorkingTreeStatus;
 pub use worktree::{
     Worktree, WorktreePathState, WorktreeSet, ensure_destination, validate_worktree_path,
+};
+pub use worktree_color::{
+    ResolvedColor, WORKTREE_PALETTE_SIZE, WorktreeColors, first_free_color, normalize_color,
 };

@@ -4,7 +4,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Avatar, Toasts};
-use crate::format::basename;
+use crate::format::{basename, worktree_color};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::screens::projects::Projects;
@@ -61,6 +61,12 @@ pub fn App() -> impl IntoView {
     };
 
     let is_active = move |a: &Active| store.active.with(|x| x == a);
+
+    // F-16.6: color del worktree activo para la barra de estado.
+    let active_worktree_color = Memo::new(move |_| match store.active.get() {
+        Active::Repo(path) => store.worktree_color(&path).get(),
+        _ => None,
+    });
 
     view! {
         <div class="app">
@@ -223,6 +229,21 @@ pub fn App() -> impl IntoView {
                     }}
                 </span>
                 {move || env.with(|e| e.as_ref().and_then(|e| e.gh_version.clone())).map(|v| view! { <span>"gh " {v}</span> })}
+                {move || {
+                    active_worktree_color
+                        .get()
+                        .map(|color| {
+                            view! {
+                                <span class="statusbar-worktree" title="Color del worktree activo">
+                                    <span
+                                        class="worktree-dot"
+                                        style=format!("background: {}", worktree_color(color))
+                                    ></span>
+                                    "worktree"
+                                </span>
+                            }
+                        })
+                }}
                 <span class="grow"></span>
                 <span>"Arka Git " {move || env.with(|e| e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default())}</span>
             </footer>

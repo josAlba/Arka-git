@@ -60,6 +60,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         data("recents.json"),
         Vec::new(),
     ));
+    // F-16.6: color estable por ruta de worktree; sobrevive a reinicios.
+    let worktree_colors = Arc::new(JsonDocumentStore::new(
+        data("worktree-colors.json"),
+        arka_core::version_control::domain::WorktreeColors::default(),
+    ));
     let profiles = Arc::new(JsonDocumentStore::new(
         data("profiles.json"),
         ProfilesSnapshot::default(),
@@ -116,7 +121,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<ToggleFavorite, _>(ws::ToggleFavoriteHandler::new(recents.clone()))
         .register::<RemoveRecent, _>(ws::RemoveRecentHandler::new(recents))
         // Version control
-        .register::<VcHistory, _>(vc::HistoryQueryHandler::new(history.clone()))
+        .register::<VcHistory, _>(
+            vc::HistoryQueryHandler::new(history.clone())
+                .with_worktrees(worktrees.clone(), worktree_colors.clone()),
+        )
         .register::<VcCommitDetail, _>(vc::CommitDetailQueryHandler::new(history.clone()))
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(working_tree.clone()))
@@ -137,6 +145,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcWorktrees, _>(vc::WorktreesQueryHandler::new(
             worktrees.clone(),
             working_tree.clone(),
+            worktree_colors.clone(),
         ))
         .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler)
         .register::<VcValidateWorktreeCreate, _>(vc::ValidateWorktreeCreateHandler::new(
@@ -157,6 +166,14 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
         .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
+        .register::<SetWorktreeColor, _>(vc::SetWorktreeColorHandler::new(
+            worktrees.clone(),
+            worktree_colors.clone(),
+        ))
+        .register::<EnsureWorktreeColors, _>(vc::EnsureWorktreeColorsHandler::new(
+            worktrees.clone(),
+            worktree_colors,
+        ))
         .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
