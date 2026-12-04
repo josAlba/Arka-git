@@ -1,4 +1,6 @@
-use arka_contract::{EnvironmentDto, GetSettings, ListProfiles, OpenExternal, SystemEnvironment};
+use arka_contract::{
+    CurrentIdentity, EnvironmentDto, GetSettings, ListProfiles, OpenExternal, SystemEnvironment,
+};
 use leptos::prelude::*;
 
 use crate::components::ui::{Avatar, Toasts};
@@ -9,6 +11,7 @@ use crate::screens::projects::Projects;
 use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
 use crate::screens::wizards::ai_setup::AiSetupWizard;
+use crate::screens::wizards::profile_setup::ProfileSetupWizard;
 use crate::store::{Active, Store};
 use crate::util::{apply_platform, apply_theme, spawn};
 
@@ -19,6 +22,9 @@ pub fn App() -> impl IntoView {
     let env = RwSignal::new(None::<EnvironmentDto>);
     let profile_name = RwSignal::new(None::<String>);
     let profile_email = RwSignal::new(None::<String>);
+    let prefill_name = RwSignal::new(None::<String>);
+    let prefill_email = RwSignal::new(None::<String>);
+    let profile_setup_open = RwSignal::new(false);
     let notif_open = RwSignal::new(false);
 
     // Tema y plataforma en <html> al arrancar.
@@ -37,6 +43,22 @@ pub fn App() -> impl IntoView {
             profile_email.set(Some(first.email.clone()));
         }
     });
+
+    // Precarga la identidad desde git (repo abierto) para el wizard de perfil.
+    let load_identity_prefill = move || {
+        if let Some(repo) = store.open_repos.with_untracked(|r| r.first().cloned()) {
+            spawn(async move {
+                if let Ok(ci) = call(CurrentIdentity { repo }).await {
+                    if let Some(n) = ci.user_name {
+                        prefill_name.set(Some(n));
+                    }
+                    if let Some(e) = ci.email {
+                        prefill_email.set(Some(e));
+                    }
+                }
+            });
+        }
+    };
 
     let is_active = move |a: &Active| store.active.with(|x| x == a);
 
@@ -149,21 +171,30 @@ pub fn App() -> impl IntoView {
                     </button>
                     <button
                         class="profile-btn"
-                        on:click=move |_| store.set_active(Active::Settings)
+                        on:click=move |_| {
+                            if profile_name.with(Option::is_none) {
+                                load_identity_prefill();
+                                profile_setup_open.set(true);
+                            } else {
+                                store.set_active(Active::Settings);
+                            }
+                        }
                         title="Perfil e identidad"
                         aria-label="Perfil"
                     >
                         {move || {
                             view! {
                                 <Avatar
-                                    name=profile_name.get().unwrap_or_else(|| "Perfil".to_string())
+                                    name=profile_name
+                                        .get()
+                                        .unwrap_or_else(|| "Configurar perfil".to_string())
                                     email=profile_email.get().unwrap_or_default()
                                     size=24
                                 />
                             }
                         }}
                         <span class="profile-name">
-                            {move || profile_name.get().unwrap_or_else(|| "Perfil".to_string())}
+                            {move || profile_name.get().unwrap_or_else(|| "Configurar perfil".to_string())}
                         </span>
                         <span class="icon"><Icon name="chevron-down" /></span>
                     </button>
@@ -226,6 +257,29 @@ pub fn App() -> impl IntoView {
                     })
             }}
             {move || store.ai_wizard_open.get().then(|| view! { <AiSetupWizard on_close=move |()| store.set_ai_wizard(false) /> })}
+            {move || {
+                profile_setup_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <ProfileSetupWizard
+                                prefill_name=prefill_name.get().unwrap_or_default()
+                                prefill_email=prefill_email.get().unwrap_or_default()
+                                on_saved=move |()| {
+                                    spawn(async move {
+                                        if let Ok(p) = call(ListProfiles).await
+                                            && let Some(f) = p.profiles.first()
+                                        {
+                                            profile_name.set(Some(f.user_name.clone()));
+                                            profile_email.set(Some(f.email.clone()));
+                                        }
+                                    });
+                                }
+                                on_close=move |()| profile_setup_open.set(false)
+                            />
+                        }
+                    })
+            }}
             <Toasts />
         </div>
     }

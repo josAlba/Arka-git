@@ -522,6 +522,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             repo: path.get_value(),
         })
     });
+    // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
+    let initializing = RwSignal::new(true);
+    Effect::new(move |_| {
+        if status.data.with(Option::is_some) {
+            initializing.set(false);
+        }
+    });
 
     let handle = window_event_listener(ev::focus, move |_| reload.run(()));
     on_cleanup(move || handle.remove());
@@ -613,6 +620,20 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
 
     view! {
         <div class="repo">
+            {move || {
+                (initializing.get() && status.loading.get())
+                    .then(|| {
+                        view! {
+                            <div class="loading-overlay" role="status" aria-live="polite">
+                                <div class="loading-card">
+                                    <img class="loading-logo" src="/logo.png" alt="" />
+                                    <div class="loading-title">"Abriendo repositorio…"</div>
+                                    <div class="loading-bar"><span></span></div>
+                                </div>
+                            </div>
+                        }
+                    })
+            }}
             <div class="toolbar">
                 <strong style="margin-right: 8px">{basename(&repo).to_string()}</strong>
                 <span class="badge" title="Rama actual">
