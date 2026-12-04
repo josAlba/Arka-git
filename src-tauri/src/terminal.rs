@@ -1,0 +1,217 @@
+//! Comandos Tauri de la terminal integrada (F-18.1–F-18.3).
+//!
+//! **Por qué no va por el bus CQRS**: esto no es un caso de uso del dominio, es transporte
+//! bidireccional de bytes de un PTY con una vida útil propia (mientras la pestaña siga abierta).
+//! El bus despacha mensajes con un resultado único; aquí el resultado inicial es `{ id, title }`
+//! y después llegan flujos por `Channel` y comandos sueltos (`write`, `resize`, `close`). Por eso
+//! vive en la capa de composición, junto al resto de comandos de infraestructura de la ventana.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use arka_contract::{ErrorDto, TerminalExitDto, TerminalOpenedDto};
+use arka_core::shared::AppResult;
+use arka_infra::terminal::{
+    DEFAULT_COLS, DEFAULT_ROWS, PtyOptions, PtySession, resolve_shell, terminal_title,
+};
+use tauri::State;
+use tauri::ipc::Channel;
+
+use crate::ipc::AppState;
+
+/// Sesiones PTY vivas, compartidas por todos los comandos de terminal.
+#[derive(Default)]
+pub struct TerminalSessions {
+    sessions: Mutex<HashMap<String, Arc<PtySession>>>,
+}
+
+impl TerminalSessions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn put(&self, id: String, session: Arc<PtySession>) -> AppResult<()> {
+        let mut sessions = self.sessions.lock().map_err(|_| {
+            arka_core::shared::DomainError::new("terminal.lock", "Terminal no disponible")
+        })?;
+        sessions.insert(id, session);
+        Ok(())
+    }
+
+    fn get(&self, id: &str) -> AppResult<Arc<PtySession>> {
+        self.sessions
+            .lock()
+            .map_err(|_| {
+                arka_core::shared::DomainError::new("terminal.lock", "Terminal no disponible")
+            })?
+            .get(id)
+            .cloned()
+            .ok_or_else(|| {
+                arka_core::shared::DomainError::new(
+                    "terminal.not-found",
+                    "La terminal ya no está abierta",
+                )
+            })
+    }
+
+    pub fn write(&self, id: &str, data: &str) -> AppResult<()> {
+        self.get(id)?.write(data.as_bytes())
+    }
+
+    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
+        self.get(id)?.resize(cols, rows)
+    }
+
+    /// Cierra una sesión: la quita del mapa y mata el shell. El hilo lector termina al recibir EOF.
+    pub fn close(&self, id: &str) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(session) = sessions.remove(id)
+        {
+            session.kill();
+        }
+    }
+
+    /// Cierra todas las terminales (al salir de la app).
+    pub fn close_all(&self) {
+        if let Ok(mut sessions) = self.sessions.lock() {
+            for (_, session) in sessions.drain() {
+                session.kill();
+            }
+        }
+    }
+
+    fn remove_finished(&self, id: &str) {
+        if let Ok(mut sessions) = self.sessions.lock() {
+            sessions.remove(id);
+        }
+    }
+
+    /// Abre el PTY, guarda la sesión y lanza los hilos de salida/espera.
+    fn open(
+        self: &Arc<Self>,
+        id: String,
+        opts: PtyOptions,
+        on_output: Channel<String>,
+        on_exit: Channel<String>,
+    ) -> AppResult<()> {
+        let session = Arc::new(PtySession::spawn(opts)?);
+        self.put(id.clone(), session.clone())?;
+
+        let mut reader = match session.take_reader() {
+            Some(reader) => reader,
+            None => {
+                self.close(&id);
+                return Err(arka_core::shared::DomainError::new(
+                    "terminal.reader",
+                    "No se pudo leer de la terminal",
+                ));
+            }
+        };
+        thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        if on_output.send(text).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
+        // La espera va en su propio hilo: el lector puede bloquearse si un nieto mantiene el PTY
+        // abierto, pero el evento de salida del shell debe llegar en cuanto el shell termina.
+        let waiter_sessions = Arc::clone(self);
+        let waiter_session = session;
+        let exit_id = id.clone();
+        thread::spawn(move || {
+            let code = loop {
+                match waiter_session.try_wait() {
+                    Ok(Some(code)) => break Some(code),
+                    Ok(None) => thread::sleep(Duration::from_millis(25)),
+                    Err(_) => break None,
+                }
+            };
+            if let Ok(payload) = serde_json::to_string(&TerminalExitDto {
+                id: exit_id.clone(),
+                code,
+            }) {
+                let _ = on_exit.send(payload);
+            }
+            waiter_sessions.remove_finished(&exit_id);
+        });
+
+        Ok(())
+    }
+}
+
+/// Abre una pestaña de terminal en `cwd` (F-18.2).
+///
+/// `shell` es el valor de Ajustes; si falta se usa `$SHELL` (Unix) o PowerShell (Windows).
+/// Los datos llegan por `on_output` y el código de salida por `on_exit` aunque este comando ya
+/// haya retornado.
+#[tauri::command]
+pub async fn terminal_open(
+    state: State<'_, Arc<AppState>>,
+    cwd: String,
+    shell: Option<String>,
+    cols: u16,
+    rows: u16,
+    on_output: Channel<String>,
+    on_exit: Channel<String>,
+) -> Result<TerminalOpenedDto, ErrorDto> {
+    let platform = std::env::consts::OS;
+    let env_shell = std::env::var("SHELL").ok();
+    let shell = resolve_shell(platform, shell.as_deref(), env_shell.as_deref());
+    let title = terminal_title(&cwd, &shell);
+    let id = uuid::Uuid::new_v4().to_string();
+    let opts = PtyOptions {
+        shell: shell.clone(),
+        cwd: std::path::PathBuf::from(&cwd),
+        cols: if cols == 0 { DEFAULT_COLS } else { cols },
+        rows: if rows == 0 { DEFAULT_ROWS } else { rows },
+        env: Vec::new(),
+    };
+    state
+        .terminals
+        .open(id.clone(), opts, on_output, on_exit)
+        .map_err(ErrorDto::from)?;
+    Ok(TerminalOpenedDto { id, title })
+}
+
+/// Envía texto al PTY (teclado y pegado de xterm).
+#[tauri::command]
+pub fn terminal_write(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    data: String,
+) -> Result<(), ErrorDto> {
+    state.terminals.write(&id, &data).map_err(ErrorDto::from)
+}
+
+/// Redimensiona el PTY cuando cambia el panel (SIGWINCH a los programas TUI).
+#[tauri::command]
+pub fn terminal_resize(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), ErrorDto> {
+    state
+        .terminals
+        .resize(&id, cols, rows)
+        .map_err(ErrorDto::from)
+}
+
+/// Cierra la sesión y mata el shell.
+#[tauri::command]
+pub fn terminal_close(state: State<'_, Arc<AppState>>, id: String) -> Result<(), ErrorDto> {
+    state.terminals.close(&id);
+    Ok(())
+}
