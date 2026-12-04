@@ -8,9 +8,10 @@ use async_trait::async_trait;
 
 use super::ports::{
     BranchGateway, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway, RepoStatus,
-    WorkingTreeGateway,
+    WorkingTreeGateway, WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
+use crate::version_control::domain::{Worktree, WorktreePathState};
 
 #[derive(Default)]
 pub struct FakeHistory {
@@ -201,6 +202,84 @@ impl BranchGateway for FakeBranches {
             .unwrap()
             .push(format!("delete:{name}:{force}"));
         Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeWorktrees {
+    pub items: Vec<Worktree>,
+    pub path_state: WorktreePathState,
+    pub merged_branches: Vec<String>,
+    pub list_error: Option<DomainError>,
+    pub add_error: Option<DomainError>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeWorktrees {
+    pub fn new(items: Vec<Worktree>) -> Self {
+        Self {
+            items,
+            path_state: WorktreePathState::Missing,
+            ..Default::default()
+        }
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl WorktreeGateway for FakeWorktrees {
+    async fn list(&self, _repo: &str) -> AppResult<Vec<Worktree>> {
+        if let Some(e) = &self.list_error {
+            return Err(e.clone());
+        }
+        Ok(self.items.clone())
+    }
+    async fn add(
+        &self,
+        _repo: &str,
+        path: &str,
+        reference: &str,
+        new_branch: Option<&str>,
+    ) -> AppResult<()> {
+        if let Some(e) = &self.add_error {
+            return Err(e.clone());
+        }
+        self.calls.lock().unwrap().push(format!(
+            "add:{path}:{reference}:{}",
+            new_branch.unwrap_or("")
+        ));
+        Ok(())
+    }
+    async fn remove(&self, _repo: &str, path: &str, force: bool) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("remove:{path}:{force}"));
+        Ok(())
+    }
+    async fn lock(&self, _repo: &str, path: &str, reason: Option<&str>) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("lock:{path}:{}", reason.unwrap_or("")));
+        Ok(())
+    }
+    async fn unlock(&self, _repo: &str, path: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("unlock:{path}"));
+        Ok(())
+    }
+    async fn prune(&self, _repo: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push("prune".into());
+        Ok(())
+    }
+    async fn path_state(&self, _path: &str) -> AppResult<WorktreePathState> {
+        Ok(self.path_state)
+    }
+    async fn is_branch_merged(&self, _repo: &str, branch: &str) -> AppResult<bool> {
+        Ok(self.merged_branches.iter().any(|b| b == branch))
     }
 }
 

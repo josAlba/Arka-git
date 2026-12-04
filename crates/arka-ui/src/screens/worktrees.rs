@@ -1,0 +1,1099 @@
+//! Worktrees como sub-pestañas y sus wizards (F-16).
+
+use arka_contract::{
+    BranchesDto, CreateWorktree, LockWorktree, PickDirectory, PruneWorktrees, RemoveWorktree,
+    UnlockWorktree, VcBranches, VcValidateWorktreeCreate, VcWorktreeDeletePreview,
+    VcWorktreePrunePreview, VcWorktrees, WorktreeCreateValidationDto, WorktreeDto,
+};
+use leptos::prelude::*;
+
+use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
+use crate::format::{basename, branch_path_segment};
+use crate::icons::Icon;
+use crate::ipc::call;
+use crate::store::Store;
+use crate::util::{spawn, use_async};
+
+#[component]
+pub fn WorktreeBar(
+    repo: String,
+    #[prop(into)] active: Signal<Option<String>>,
+    #[prop(into)] on_select: Callback<String>,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let base = StoredValue::new(repo.clone());
+    let state = store.repo(&repo);
+    let list = use_async(move || {
+        state.tick.track();
+        call(VcWorktrees {
+            repo: base.get_value(),
+        })
+    });
+
+    let create_open = RwSignal::new(false);
+    let delete_target = RwSignal::new(None::<WorktreeDto>);
+    let lock_target = RwSignal::new(None::<WorktreeDto>);
+    let prune_open = RwSignal::new(false);
+
+    let main_path = move || {
+        list.data.with(|d| {
+            d.as_ref()
+                .and_then(|v| v.iter().find(|w| w.is_main).map(|w| w.path.clone()))
+        })
+    };
+
+    let tabs = move || {
+        let items = list.data.get().unwrap_or_default();
+        items
+            .into_iter()
+            .map(|w| {
+                let path = w.path.clone();
+                let branch = w
+                    .branch
+                    .clone()
+                    .unwrap_or_else(|| "HEAD desacoplado".into());
+                let label = branch.clone();
+                let is_main = w.is_main;
+                let locked = w.is_locked;
+                let dirty = w.dirty_count;
+                let dirty_title = format!("{dirty} cambios sin commit");
+                let select = path.clone();
+                let keyboard_select = path.clone();
+                let lock_target_dto = w.clone();
+                let delete_target_dto = w.clone();
+                let tab_title = path.clone();
+                let selected_path = path.clone();
+                let selected = Signal::derive(move || {
+                    active
+                        .get()
+                        .as_deref()
+                        .map_or(is_main, |current| current == selected_path)
+                });
+                view! {
+                    <div
+                        class=move || if selected.get() { "worktab active" } else { "worktab" }
+                        role="tab"
+                        aria-selected=move || if selected.get() { "true" } else { "false" }
+                        tabindex="0"
+                        title=tab_title
+                        on:click=move |_| on_select.run(select.clone())
+                        on:keydown=move |e| {
+                            if e.key() == "Enter" || e.key() == " " {
+                                e.prevent_default();
+                                on_select.run(keyboard_select.clone());
+                            }
+                        }
+                    >
+                        <Icon name="branch" />
+                        <span class="ellipsis">{label}</span>
+                        {is_main.then(|| view! { <span class="worktab-main">"principal"</span> })}
+                        {(dirty > 0)
+                            .then(|| {
+                                view! {
+                                    <span class="worktab-dirty" title=dirty_title.clone()>
+                                        "●"
+                                    </span>
+                                }
+                            })}
+                        {(!is_main)
+                            .then(|| {
+                                view! {
+                                    <span class="actions">
+                                        <button
+                                            class="btn ghost sm"
+                                            title=if locked { "Desbloquear worktree" } else { "Bloquear worktree" }
+                                            aria-label=if locked { "Desbloquear worktree" } else { "Bloquear worktree" }
+                                            on:click=move |e| {
+                                                e.stop_propagation();
+                                                lock_target.set(Some(lock_target_dto.clone()));
+                                            }
+                                        >
+                                            <Icon name="lock" />
+                                        </button>
+                                        <button
+                                            class="btn ghost sm"
+                                            title="Eliminar worktree"
+                                            aria-label="Eliminar worktree"
+                                            on:click=move |e| {
+                                                e.stop_propagation();
+                                                delete_target.set(Some(delete_target_dto.clone()));
+                                            }
+                                        >
+                                            <Icon name="close" />
+                                        </button>
+                                    </span>
+                                }
+                            })}
+                    </div>
+                }
+            })
+            .collect_view()
+    };
+
+    let empty = move || {
+        (!list.loading.get() && list.data.with(|d| d.as_ref().is_some_and(Vec::is_empty)))
+            .then(|| view! { <span class="muted worktabs-empty">"Sin worktrees"</span> })
+    };
+
+    view! {
+        <div class="worktabs" role="tablist" aria-label="Worktrees">
+            <div class="worktabs-list" role="presentation">
+                {tabs}
+                {empty}
+            </div>
+            <span class="grow"></span>
+            <button
+                class="btn ghost sm worktabs-action"
+                title="Crear un worktree"
+                on:click=move |_| create_open.set(true)
+            >
+                "+ Worktree"
+            </button>
+            <button
+                class="btn ghost sm worktabs-action"
+                title="Limpiar worktrees huérfanos"
+                on:click=move |_| prune_open.set(true)
+            >
+                "Limpiar huérfanos"
+            </button>
+        </div>
+        {move || {
+            create_open
+                .get()
+                .then(|| {
+                    view! {
+                        <CreateWorktreeWizard
+                            repo=base.get_value()
+                            on_close=move |()| create_open.set(false)
+                            on_done=move |path| {
+                                on_select.run(path);
+                                on_changed.run(());
+                            }
+                        />
+                    }
+                })
+        }}
+        {move || {
+            delete_target
+                .get()
+                .map(|w| {
+                    view! {
+                        <DeleteWorktreeWizard
+                            repo=base.get_value()
+                            worktree=w
+                            on_close=move |()| delete_target.set(None)
+                            on_done=move |path: String| {
+                                if active.get_untracked().as_deref() == Some(path.as_str())
+                                    && let Some(main) = main_path()
+                                {
+                                    on_select.run(main);
+                                }
+                                on_changed.run(());
+                            }
+                        />
+                    }
+                })
+        }}
+        {move || {
+            lock_target
+                .get()
+                .map(|w| {
+                    view! {
+                        <LockWorktreeDialog
+                            repo=base.get_value()
+                            worktree=w
+                            on_close=move |()| lock_target.set(None)
+                            on_done=move |()| {
+                                on_changed.run(());
+                            }
+                        />
+                    }
+                })
+        }}
+        {move || {
+            prune_open
+                .get()
+                .then(|| {
+                    view! {
+                        <PruneWorktreesDialog
+                            repo=base.get_value()
+                            on_close=move |()| prune_open.set(false)
+                            on_done=move |()| {
+                                on_changed.run(());
+                            }
+                        />
+                    }
+                })
+        }}
+    }
+}
+
+fn command_for(branch: &str, from: &str, path: &str, create_branch: bool) -> String {
+    let branch = branch.trim();
+    let path = path.trim();
+    let reference = if create_branch { from.trim() } else { branch };
+    let path = if path.is_empty() {
+        "<ruta>".to_string()
+    } else {
+        path.to_string()
+    };
+    let reference = if reference.is_empty() {
+        "<ref>".to_string()
+    } else {
+        reference.to_string()
+    };
+    if create_branch {
+        format!("git worktree add -b {branch} {path} {reference}")
+    } else {
+        format!("git worktree add {path} {reference}")
+    }
+}
+
+#[component]
+fn CreateWorktreeWizard(
+    repo: String,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_done: Callback<String>,
+) -> impl IntoView {
+    let store = Store::get();
+    let base = StoredValue::new(repo);
+    let step = RwSignal::new(0usize);
+    let create_new = RwSignal::new(true);
+    let branch = RwSignal::new(String::new());
+    let from = RwSignal::new(String::new());
+    let path = RwSignal::new(String::new());
+    let path_touched = RwSignal::new(false);
+    let validation = RwSignal::new(None::<WorktreeCreateValidationDto>);
+    let busy = RwSignal::new(false);
+
+    let branches = use_async(move || {
+        call(VcBranches {
+            repo: base.get_value(),
+        })
+    });
+
+    // Rama de partida por defecto: la actual del worktree principal.
+    Effect::new(move |_| {
+        if from.get_untracked().is_empty()
+            && let Some(current) = branches.data.with(|d| {
+                d.as_ref()
+                    .and_then(|b| b.local.iter().find(|b| b.is_current))
+                    .map(|b| b.short_name.clone())
+            })
+        {
+            from.set(current);
+        }
+    });
+
+    Effect::new(move |_| {
+        let b = branch.get();
+        let p = path.get();
+        let n = create_new.get();
+        let f = from.get();
+        if b.trim().is_empty() {
+            validation.set(None);
+            return;
+        }
+        let repo = base.get_value();
+        spawn(async move {
+            if let Ok(v) = call(VcValidateWorktreeCreate {
+                repo,
+                branch: b,
+                from: n.then_some(f),
+                path: p,
+                create_branch: n,
+            })
+            .await
+            {
+                if !path_touched.get_untracked()
+                    && !v.suggested_path.is_empty()
+                    && path.get_untracked() != v.suggested_path
+                {
+                    path.set(v.suggested_path.clone());
+                }
+                validation.try_set(Some(v));
+            }
+        });
+    });
+
+    let branch_ok = move || validation.with(|v| v.as_ref().is_some_and(|v| v.branch_valid));
+    let path_ok = move || validation.with(|v| v.as_ref().is_some_and(|v| v.path_valid));
+    let branch_error = Signal::derive(move || {
+        validation.with(|v| v.as_ref().and_then(|v| v.branch_error.clone()))
+    });
+    let path_error =
+        Signal::derive(move || validation.with(|v| v.as_ref().and_then(|v| v.path_error.clone())));
+    let in_use = Signal::derive(move || {
+        validation.with(|v| v.as_ref().and_then(|v| v.branch_in_use_path.clone()))
+    });
+    let suggested = Signal::derive(move || {
+        validation.with(|v| {
+            v.as_ref()
+                .map(|v| v.suggested_path.clone())
+                .unwrap_or_default()
+        })
+    });
+
+    let pick = move |_| {
+        let b = branch.get_untracked();
+        let repo = base.get_value();
+        spawn(async move {
+            if let Ok(Some(parent)) = call(PickDirectory {
+                title: Some("Carpeta base para los worktrees".into()),
+            })
+            .await
+            {
+                let name = basename(&repo).to_string();
+                let next = if b.trim().is_empty() {
+                    parent
+                } else {
+                    format!("{parent}/{name}.worktrees/{}", branch_path_segment(&b))
+                };
+                path.set(next);
+                path_touched.set(true);
+            }
+        });
+    };
+
+    let create = move || {
+        busy.set(true);
+        let msg = CreateWorktree {
+            repo: base.get_value(),
+            branch: branch.get_untracked().trim().to_string(),
+            from: create_new
+                .get_untracked()
+                .then(|| from.get_untracked().trim().to_string()),
+            path: path.get_untracked().trim().to_string(),
+            create_branch: create_new.get_untracked(),
+        };
+        let created = msg.path.clone();
+        let branch_name = msg.branch.clone();
+        spawn(async move {
+            match call(msg).await {
+                Ok(()) => {
+                    store.success(
+                        format!("Worktree {branch_name} creado"),
+                        Some(created.clone()),
+                    );
+                    on_done.run(created);
+                    on_close.run(());
+                }
+                Err(e) => store.report(&e, "No se pudo crear el worktree"),
+            }
+            busy.try_set(false);
+        });
+    };
+
+    let step0 = move || {
+        view! {
+            <div class="col">
+                <div class="row" role="radiogroup" aria-label="Tipo de rama">
+                    <label class="toggle">
+                        <input
+                            type="radio"
+                            name="wt-branch-mode"
+                            prop:checked=move || !create_new.get()
+                            on:change=move |_| create_new.set(false)
+                        />
+                        "Rama existente"
+                    </label>
+                    <label class="toggle">
+                        <input
+                            type="radio"
+                            name="wt-branch-mode"
+                            prop:checked=move || create_new.get()
+                            on:change=move |_| create_new.set(true)
+                        />
+                        "Rama nueva"
+                    </label>
+                </div>
+                {move || {
+                    if create_new.get() {
+                        view! {
+                            <Field
+                                label="Nombre de la rama nueva"
+                                error=branch_error
+                                help=|| "Ejemplos: feature/login, fix/123-bug"
+                            >
+                                <input
+                                    class=move || if branch_error.get().is_some() { "input invalid" } else { "input" }
+                                    prop:value=move || branch.get()
+                                    on:input=move |e| branch.set(event_target_value(&e))
+                                    placeholder="feature/login"
+                                    autofocus
+                                />
+                            </Field>
+                            <Field label="Desde" help=|| "La rama nueva parte de este punto">
+                                <select
+                                    class="input"
+                                    prop:value=move || from.get()
+                                    on:change=move |e| from.set(event_target_value(&e))
+                                >
+                                    {move || local_branches(branches.data.get(), from.get())}
+                                </select>
+                            </Field>
+                        }
+                            .into_any()
+                    } else {
+                        view! {
+                            <Field
+                                label="Rama existente"
+                                error=branch_error
+                                help=|| "Se extrae en una carpeta nueva; no se mueve la actual"
+                            >
+                                <select
+                                    class="input"
+                                    prop:value=move || branch.get()
+                                    on:change=move |e| branch.set(event_target_value(&e))
+                                >
+                                    <option value="">"Elige una rama…"</option>
+                                    {move || local_branches(branches.data.get(), branch.get())}
+                                </select>
+                            </Field>
+                        }
+                            .into_any()
+                    }
+                }}
+                {move || {
+                    in_use
+                        .get()
+                        .map(|target| {
+                            view! {
+                                <Callout kind="warn">
+                                    <div>
+                                        "Esta rama ya está abierta en " <span class="mono">{target.clone()}</span>
+                                    </div>
+                                    <button
+                                        class="btn sm"
+                                        on:click=move |_| {
+                                            on_done.run(target.clone());
+                                            on_close.run(());
+                                        }
+                                    >
+                                        "Ir a ese worktree"
+                                    </button>
+                                </Callout>
+                            }
+                        })
+                }}
+                <CommandPreview>
+                    {move || {
+                        command_for(
+                            &branch.get(),
+                            &from.get(),
+                            &path.get(),
+                            create_new.get(),
+                        )
+                    }}
+                </CommandPreview>
+            </div>
+        }
+    };
+
+    let step1 = move || {
+        view! {
+            <div class="col">
+                <Field
+                    label="Carpeta del worktree"
+                    error=path_error
+                    help=|| "Debe no existir o estar vacía"
+                >
+                    <div class="row">
+                        <input
+                            class="input mono"
+                            prop:value=move || path.get()
+                            on:input=move |e| {
+                                path_touched.set(true);
+                                path.set(event_target_value(&e));
+                            }
+                            placeholder="/ruta/al/worktree"
+                        />
+                        <button class="btn" on:click=pick>
+                            "Elegir base…"
+                        </button>
+                    </div>
+                </Field>
+                <div class="row">
+                    <button
+                        class="btn ghost sm"
+                        on:click=move |_| {
+                            path_touched.set(false);
+                            let s = suggested.get_untracked();
+                            if !s.is_empty() {
+                                path.set(s);
+                            }
+                        }
+                    >
+                        "Usar carpeta sugerida"
+                    </button>
+                </div>
+                <Callout kind="info">
+                    "Sugerida: " <span class="mono">{move || suggested.get()}</span>
+                </Callout>
+                <CommandPreview>
+                    {move || {
+                        command_for(
+                            &branch.get(),
+                            &from.get(),
+                            &path.get(),
+                            create_new.get(),
+                        )
+                    }}
+                </CommandPreview>
+            </div>
+        }
+    };
+
+    let step2 = move || {
+        view! {
+            <ul class="summary-list">
+                <li>
+                    {move || if create_new.get() { "Rama nueva " } else { "Rama existente " }}
+                    <strong class="mono">{move || branch.get()}</strong>
+                    {move || {
+                        create_new
+                            .get()
+                            .then(|| format!(" desde {}", from.get()))
+                    }}
+                </li>
+                <li>"Carpeta: " <span class="mono">{move || path.get()}</span></li>
+                <li>"Se abrirá una sub-pestaña para este worktree."</li>
+            </ul>
+            <CommandPreview>
+                {move || {
+                    command_for(
+                        &branch.get(),
+                        &from.get(),
+                        &path.get(),
+                        create_new.get(),
+                    )
+                }}
+            </CommandPreview>
+        }
+    };
+
+    let body = move || match step.get() {
+        0 => step0().into_any(),
+        1 => step1().into_any(),
+        _ => step2().into_any(),
+    };
+
+    view! {
+        <Wizard
+            title="Crear worktree"
+            steps=vec!["Rama", "Carpeta", "Resumen"]
+            step=step
+            on_close=on_close
+            on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
+            on_next=move |()| {
+                match step.get_untracked() {
+                    0 => step.set(1),
+                    1 => step.set(2),
+                    _ => create(),
+                }
+            }
+            next_disabled=Signal::derive(move || match step.get() {
+                0 => !branch_ok(),
+                1 => !path_ok(),
+                _ => !branch_ok() || !path_ok(),
+            })
+            next_label=Signal::derive(move || {
+                (step.get() == 2).then(|| "Crear worktree".to_string())
+            })
+            busy=busy
+        >
+            {body}
+        </Wizard>
+    }
+}
+
+fn local_branches(branches: Option<BranchesDto>, selected: String) -> impl IntoView {
+    let list = branches.map(|b| b.local).unwrap_or_default();
+    list.into_iter()
+        .map(|b| {
+            let name = b.short_name.clone();
+            let label = if b.is_current {
+                format!("{} (actual)", b.short_name)
+            } else {
+                b.short_name
+            };
+            let is_selected = name == selected;
+            view! {
+                <option value=name.clone() selected=is_selected>
+                    {label}
+                </option>
+            }
+        })
+        .collect_view()
+}
+
+fn worktree_title(w: &WorktreeDto) -> String {
+    w.branch
+        .clone()
+        .unwrap_or_else(|| basename(&w.path).to_string())
+}
+
+#[component]
+fn DeleteWorktreeWizard(
+    repo: String,
+    worktree: WorktreeDto,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_done: Callback<String>,
+) -> impl IntoView {
+    let store = Store::get();
+    let base = StoredValue::new(repo);
+    let target = StoredValue::new(worktree);
+    let step = RwSignal::new(0usize);
+    let force = RwSignal::new(false);
+    let delete_branch = RwSignal::new(false);
+    let typed = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+
+    let path = target.with_value(|w| w.path.clone());
+    let path_sv = StoredValue::new(path.clone());
+    let preview_path = path.clone();
+    let preview = use_async(move || {
+        call(VcWorktreeDeletePreview {
+            repo: base.get_value(),
+            path: preview_path.clone(),
+        })
+    });
+
+    let dirty = move || {
+        preview
+            .data
+            .with(|p| p.as_ref().map_or(0, |p| p.dirty_files.len()))
+    };
+    let branch = move || {
+        preview
+            .data
+            .with(|p| p.as_ref().and_then(|p| p.branch.clone()))
+            .or_else(|| target.with_value(|w| w.branch.clone()))
+    };
+    let confirm_name = move || {
+        branch().unwrap_or_else(|| basename(&target.with_value(|w| w.path.clone())).to_string())
+    };
+    let merged = move || {
+        preview
+            .data
+            .with(|p| p.as_ref().is_some_and(|p| p.branch_merged))
+    };
+    let force_required = move || dirty() > 0;
+
+    let remove = move || {
+        busy.set(true);
+        let msg = RemoveWorktree {
+            repo: base.get_value(),
+            path: path_sv.get_value(),
+            force: force_required() && force.get_untracked(),
+            delete_branch: delete_branch.get_untracked() && merged(),
+        };
+        let removed = path_sv.get_value();
+        spawn(async move {
+            match call(msg).await {
+                Ok(()) => {
+                    store.success("Worktree eliminado", Some(removed.clone()));
+                    on_done.run(removed);
+                    on_close.run(());
+                }
+                Err(e) => store.report(&e, "No se pudo eliminar el worktree"),
+            }
+            busy.try_set(false);
+        });
+    };
+
+    let step0 = Callback::new(move |()| {
+        view! {
+            <ul class="summary-list">
+                <li>"Carpeta: " <span class="mono">{path_sv.get_value()}</span></li>
+                <li>
+                    "Rama: "
+                    <strong class="mono">
+                        {move || branch().unwrap_or_else(|| "HEAD desacoplado".into())}
+                    </strong>
+                </li>
+            </ul>
+            {move || {
+                preview
+                    .error
+                    .get()
+                    .map(|e| {
+                        view! {
+                            <Callout kind="danger">{e.message}</Callout>
+                        }
+                    })
+            }}
+            {(dirty() > 0)
+                .then(|| {
+                    let files = preview
+                        .data
+                        .with(|p| p.as_ref().map(|p| p.dirty_files.clone()).unwrap_or_default());
+                    let shown = files.iter().take(12).cloned().collect::<Vec<_>>();
+                    let hidden = files.len().saturating_sub(shown.len());
+                    view! {
+                        <Callout kind="warn">
+                            <div>
+                                "Se perderán " <strong>{files.len()}</strong>
+                                " cambios sin commit si fuerzas el borrado."
+                            </div>
+                            <ul class="summary-list">
+                                {shown
+                                    .into_iter()
+                                    .map(|f| view! { <li class="mono">{f.path}</li> })
+                                    .collect_view()}
+                                {(hidden > 0).then(|| view! { <li>"y " {hidden} " más…"</li> })}
+                            </ul>
+                        </Callout>
+                        <Toggle
+                            checked=force
+                            on_change=move |v| force.set(v)
+                            label="Forzar el borrado (se perderán esos cambios)"
+                        />
+                    }
+                })}
+            {move || {
+                (dirty() > 0 && !force.get())
+                    .then(|| {
+                        view! {
+                            <Callout kind="warn">
+                                "Marca «forzar» para poder eliminar un worktree con cambios."
+                            </Callout>
+                        }
+                    })
+            }}
+            {move || {
+                merged()
+                    .then(|| {
+                        view! {
+                            <Toggle
+                                checked=delete_branch
+                                on_change=move |v| delete_branch.set(v)
+                                label=format!(
+                                    "Borrar también la rama {} (está mergeada)",
+                                    branch().unwrap_or_default(),
+                                )
+                            />
+                        }
+                    })
+            }}
+            <CommandPreview>
+                {move || {
+                    let path = path_sv.get_value();
+                    let mut cmd = if force.get() {
+                        format!("git worktree remove --force {path}")
+                    } else {
+                        format!("git worktree remove {path}")
+                    };
+                    if delete_branch.get() && merged() {
+                        cmd.push_str(&format!(
+                            "\ngit branch -d {}",
+                            branch().unwrap_or_default()
+                        ));
+                    }
+                    cmd
+                }}
+            </CommandPreview>
+        }
+        .into_any()
+    });
+
+    let step1 = Callback::new(move |()| {
+        view! {
+            {(dirty() > 0)
+                .then(|| {
+                    view! {
+                        <Callout kind="danger">
+                            "El borrado forzado descarta los cambios sin commit de este worktree."
+                        </Callout>
+                    }
+                })}
+            {(force_required() && force.get())
+                .then(|| {
+                    view! {
+                        <Field label=format!("Escribe \"{}\" para confirmar", confirm_name())>
+                            <input
+                                class="input mono"
+                                prop:value=move || typed.get()
+                                on:input=move |e| typed.set(event_target_value(&e))
+                                autofocus
+                            />
+                        </Field>
+                    }
+                })}
+            <CommandPreview>
+                {move || {
+                    let path = path_sv.get_value();
+                    let mut cmd = if force.get() {
+                        format!("git worktree remove --force {path}")
+                    } else {
+                        format!("git worktree remove {path}")
+                    };
+                    if delete_branch.get() && merged() {
+                        cmd.push_str(&format!(
+                            "\ngit branch -d {}",
+                            branch().unwrap_or_default()
+                        ));
+                    }
+                    cmd
+                }}
+            </CommandPreview>
+        }
+        .into_any()
+    });
+
+    let body = move || {
+        if step.get() == 0 {
+            step0.run(())
+        } else {
+            step1.run(())
+        }
+    };
+
+    view! {
+        <Wizard
+            title=format!("Eliminar worktree {}", target.with_value(worktree_title))
+            steps=vec!["Revisar", "Confirmar"]
+            step=step
+            on_close=on_close
+            on_back=move |()| step.set(0)
+            on_next=move |()| {
+                if step.get_untracked() == 0 { step.set(1) } else { remove() }
+            }
+            next_danger=Signal::derive(move || step.get() == 1)
+            next_label=Signal::derive(move || {
+                (step.get() == 1).then(|| "Eliminar worktree".to_string())
+            })
+            next_disabled=Signal::derive(move || {
+                if step.get() == 0 {
+                    preview.data.with(Option::is_none) || (dirty() > 0 && !force.get())
+                } else {
+                    force_required() && (!force.get() || typed.get() != confirm_name())
+                }
+            })
+            busy=busy
+        >
+            {body}
+        </Wizard>
+    }
+}
+
+#[component]
+fn LockWorktreeDialog(
+    repo: String,
+    worktree: WorktreeDto,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_done: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let base = StoredValue::new(repo);
+    let target = StoredValue::new(worktree);
+    let locked = target.with_value(|w| w.is_locked);
+    let reason = RwSignal::new(target.with_value(|w| w.lock_reason.clone().unwrap_or_default()));
+    let busy = RwSignal::new(false);
+
+    let run = move || {
+        busy.set(true);
+        let path = target.with_value(|w| w.path.clone());
+        let repo = base.get_value();
+        spawn(async move {
+            let result = if locked {
+                call(UnlockWorktree {
+                    repo,
+                    path: path.clone(),
+                })
+                .await
+            } else {
+                call(LockWorktree {
+                    repo,
+                    path: path.clone(),
+                    reason: Some(reason.get_untracked()).filter(|r| !r.trim().is_empty()),
+                })
+                .await
+            };
+            match result {
+                Ok(()) => {
+                    store.success(
+                        if locked {
+                            "Worktree desbloqueado"
+                        } else {
+                            "Worktree bloqueado"
+                        },
+                        Some(path),
+                    );
+                    on_done.run(());
+                    on_close.run(());
+                }
+                Err(e) => store.report(&e, "No se pudo cambiar el bloqueo"),
+            }
+            busy.try_set(false);
+        });
+    };
+
+    let command = move || {
+        let path = target.with_value(|w| w.path.clone());
+        if locked {
+            format!("git worktree unlock {path}")
+        } else {
+            let r = reason.get();
+            if r.trim().is_empty() {
+                format!("git worktree lock {path}")
+            } else {
+                format!("git worktree lock --reason \"{}\" {path}", r.trim())
+            }
+        }
+    };
+
+    let body = move || {
+        if locked {
+            view! {
+                <Callout kind="info">
+                    "Este worktree está bloqueado"
+                    {target
+                        .with_value(|w| w.lock_reason.clone())
+                        .map(|r| format!(": {r}"))}
+                    ". Un worktree bloqueado no se elimina por accidente."
+                </Callout>
+            }
+            .into_any()
+        } else {
+            view! {
+                <Field
+                    label="Motivo (opcional)"
+                    help=|| "Se guarda junto al bloqueo para recordar por qué está protegido"
+                >
+                    <input
+                        class="input"
+                        prop:value=move || reason.get()
+                        on:input=move |e| reason.set(event_target_value(&e))
+                        placeholder="p. ej. en pruebas manuales"
+                        autofocus
+                    />
+                </Field>
+            }
+            .into_any()
+        }
+    };
+
+    view! {
+        <Dialog
+            title=if locked { "Desbloquear worktree" } else { "Bloquear worktree" }
+            on_close=on_close
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
+                        "Cancelar"
+                    </button>
+                    <div class="grow"></div>
+                    <button
+                        class=if locked { "btn primary" } else { "btn" }
+                        on:click=move |_| run()
+                        disabled=move || busy.get()
+                    >
+                        {if locked { "Desbloquear" } else { "Bloquear" }}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            {body}
+            <CommandPreview>{command}</CommandPreview>
+        </Dialog>
+    }
+}
+
+#[component]
+fn PruneWorktreesDialog(
+    repo: String,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_done: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let base = StoredValue::new(repo);
+    let busy = RwSignal::new(false);
+    let preview = use_async(move || {
+        call(VcWorktreePrunePreview {
+            repo: base.get_value(),
+        })
+    });
+    let count = move || preview.data.with(|p| p.as_ref().map_or(0, Vec::len));
+    let run = move || {
+        busy.set(true);
+        spawn(async move {
+            match call(PruneWorktrees {
+                repo: base.get_value(),
+            })
+            .await
+            {
+                Ok(()) => {
+                    store.success("Worktrees huérfanos limpiados", None);
+                    on_done.run(());
+                    on_close.run(());
+                }
+                Err(e) => store.report(&e, "No se pudieron limpiar los worktrees"),
+            }
+            busy.try_set(false);
+        });
+    };
+
+    view! {
+        <Dialog
+            title="Limpiar worktrees huérfanos"
+            on_close=on_close
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
+                        "Cancelar"
+                    </button>
+                    <div class="grow"></div>
+                    <button
+                        class="btn danger solid"
+                        on:click=move |_| run()
+                        disabled=move || busy.get() || count() == 0
+                    >
+                        "Limpiar"
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            {move || {
+                if preview.loading.get() {
+                    view! { <Callout kind="info">"Buscando worktrees huérfanos…"</Callout> }
+                        .into_any()
+                } else if let Some(e) = preview.error.get() {
+                    view! { <Callout kind="danger">{e.message}</Callout> }.into_any()
+                } else if count() == 0 {
+                    view! {
+                        <Callout kind="info">"No hay worktrees huérfanos que limpiar."</Callout>
+                    }
+                        .into_any()
+                } else {
+                    view! {
+                        <p class="muted">
+                            "Se eliminará la referencia de estos worktrees cuya carpeta ya no existe:"
+                        </p>
+                        <ul class="summary-list">
+                            {preview
+                                .data
+                                .get()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|p| {
+                                    view! {
+                                        <li>
+                                            <span class="mono">{p.path}</span>
+                                            {p.reason.map(|r| view! { <span class="muted"> " — " {r}</span> })}
+                                        </li>
+                                    }
+                                })
+                                .collect_view()}
+                        </ul>
+                    }
+                        .into_any()
+                }
+            }}
+            <CommandPreview>"git worktree prune"</CommandPreview>
+        </Dialog>
+    }
+}

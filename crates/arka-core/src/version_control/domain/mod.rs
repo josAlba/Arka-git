@@ -7,6 +7,7 @@ pub mod graph_layout;
 pub mod history_filter;
 pub mod refs;
 pub mod working_tree_status;
+pub mod worktree;
 
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
@@ -15,3 +16,6 @@ pub use graph_layout::{GraphCommitInput, GraphRowLayout, PALETTE_SIZE, layout_gr
 pub use history_filter::HistoryFilter;
 pub use refs::decorate_refs;
 pub use working_tree_status::WorkingTreeStatus;
+pub use worktree::{
+    Worktree, WorktreePathState, WorktreeSet, ensure_destination, validate_worktree_path,
+};

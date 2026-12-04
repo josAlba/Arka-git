@@ -138,6 +138,17 @@ pub fn basename(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+/// Segmento de carpeta para una rama: `feature/login` → `feature-login`.
+pub fn branch_path_segment(branch: &str) -> String {
+    branch
+        .trim()
+        .trim_matches('/')
+        .replace('/', "-")
+        .chars()
+        .map(|c| if c.is_whitespace() { '-' } else { c })
+        .collect()
+}
+
 /// Carpeta padre conservando el separador de la ruta.
 pub fn parent_dir(path: &str) -> String {
     let sep = if path.contains('\\') { '\\' } else { '/' };
@@ -263,6 +274,8 @@ mod tests {
         assert_eq!(join_target("/tmp/", "repo"), "/tmp/repo");
         assert_eq!(join_target(r"C:\dev", "repo"), r"C:\dev\repo");
         assert_eq!(join_target("", "repo"), "");
+        assert_eq!(branch_path_segment("feature/login"), "feature-login");
+        assert_eq!(branch_path_segment(" fix/32 bug "), "fix-32-bug");
     }
 
     #[test]

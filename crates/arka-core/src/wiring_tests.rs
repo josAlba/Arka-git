@@ -16,7 +16,7 @@ use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeHistory, FakeRemotes, FakeWorkingTree,
+    FakeBranches, FakeHistory, FakeRemotes, FakeWorkingTree, FakeWorktrees,
 };
 use crate::workspace::application as ws;
 use crate::workspace::application::fakes::{FakeFactory, FakeInspector};
@@ -26,6 +26,7 @@ fn bus() -> Bus {
     let history = Arc::new(FakeHistory::new());
     let wt = Arc::new(FakeWorkingTree::new());
     let branches = Arc::new(FakeBranches::default());
+    let worktrees = Arc::new(FakeWorktrees::default());
     let remotes = Arc::new(FakeRemotes::default());
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
@@ -74,10 +75,36 @@ fn bus() -> Bus {
         .register::<Stage, _>(vc::StageHandler::new(wt.clone()))
         .register::<Unstage, _>(vc::UnstageHandler::new(wt.clone()))
         .register::<Discard, _>(vc::DiscardHandler::new(wt.clone()))
-        .register::<Commit, _>(vc::CommitHandler::new(wt))
+        .register::<Commit, _>(vc::CommitHandler::new(wt.clone()))
+        .register::<Stash, _>(vc::StashHandler::new(wt.clone()))
+        .register::<StashPop, _>(vc::StashPopHandler::new(wt.clone()))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
-        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches))
+        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches.clone()))
+        .register::<VcWorktrees, _>(vc::WorktreesQueryHandler::new(
+            worktrees.clone(),
+            wt.clone(),
+        ))
+        .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler)
+        .register::<VcValidateWorktreeCreate, _>(vc::ValidateWorktreeCreateHandler::new(
+            worktrees.clone(),
+        ))
+        .register::<VcWorktreeDeletePreview, _>(vc::WorktreeDeletePreviewHandler::new(
+            worktrees.clone(),
+            wt.clone(),
+        ))
+        .register::<VcWorktreePrunePreview, _>(vc::WorktreePrunePreviewHandler::new(
+            worktrees.clone(),
+        ))
+        .register::<CreateWorktree, _>(vc::CreateWorktreeHandler::new(worktrees.clone()))
+        .register::<RemoveWorktree, _>(vc::RemoveWorktreeHandler::new(
+            worktrees.clone(),
+            Arc::new(FakeWorkingTree::new()),
+            branches,
+        ))
+        .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
+        .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
+        .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
         .register::<Push, _>(vc::PushHandler::new(remotes))
@@ -140,7 +167,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 49 - app_only.len());
+    assert_eq!(registered.len(), 61 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

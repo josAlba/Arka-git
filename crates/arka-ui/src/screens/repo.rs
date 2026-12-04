@@ -12,6 +12,7 @@ use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wiza
 use crate::format::basename;
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
+use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoView, Store};
 use crate::util::{spawn, use_async};
 
@@ -223,6 +224,7 @@ fn DeleteBranchWizard(
 #[component]
 fn Sidebar(
     repo: String,
+    #[prop(into)] active: Signal<Option<String>>,
     #[prop(into)] branches: Signal<Option<BranchesDto>>,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
@@ -233,12 +235,14 @@ fn Sidebar(
     let open_local = RwSignal::new(true);
     let open_remote = RwSignal::new(true);
     let open_tags = RwSignal::new(true);
-    let repo = StoredValue::new(repo);
+    let base = StoredValue::new(repo);
+    let current = move || active.get().unwrap_or_else(|| base.get_value());
 
     let checkout = move |reference: String| {
+        let repo = current();
         spawn(async move {
             match call(Checkout {
-                repo: repo.get_value(),
+                repo,
                 reference: reference.clone(),
             })
             .await
@@ -252,7 +256,7 @@ fn Sidebar(
         });
     };
     let show_only = move |name: String| {
-        let path = repo.get_value();
+        let path = current();
         store.set_filter(
             &path,
             HistoryFilterDto {
@@ -464,7 +468,7 @@ fn Sidebar(
                     .map(|from| {
                         view! {
                             <NewBranchDialog
-                                repo=repo.get_value()
+                                repo=current()
                                 from=from
                                 on_close=move |()| new_from.set(None)
                                 on_done=on_changed
@@ -476,7 +480,7 @@ fn Sidebar(
                 del.get()
                     .map(|b| {
                         view! {
-                            <DeleteBranchWizard repo=repo.get_value() branch=b on_close=move |()| del.set(None) on_done=on_changed />
+                            <DeleteBranchWizard repo=current() branch=b on_close=move |()| del.set(None) on_done=on_changed />
                         }
                     })
             }}
@@ -536,19 +540,22 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let pull_kind = RwSignal::new(PullKind::FfIfPossible);
     let pull_menu = RwSignal::new(false);
     let branch_from = RwSignal::new(None::<String>);
-    let path = StoredValue::new(repo.clone());
-    let reload = Callback::new(move |()| store.refresh(&path.get_value()));
+    let base = StoredValue::new(repo.clone());
+    let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
+    let active_signal = Signal::derive(move || state.worktree.get());
+    let reload = Callback::new(move |()| {
+        store.refresh(&base.get_value());
+        if let Some(worktree) = state.worktree.get_untracked() {
+            store.refresh(&worktree);
+        }
+    });
     let status = use_async(move || {
         state.tick.track();
-        call(VcStatus {
-            repo: path.get_value(),
-        })
+        call(VcStatus { repo: current() })
     });
     let branches = use_async(move || {
         state.tick.track();
-        call(VcBranches {
-            repo: path.get_value(),
-        })
+        call(VcBranches { repo: current() })
     });
     // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
     let initializing = RwSignal::new(true);
@@ -563,7 +570,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
 
     let remote_op = move |op: RemoteOp| {
         busy.set(Some(op));
-        let repo = path.get_value();
+        let repo = current();
         let fut: std::pin::Pin<
             Box<dyn std::future::Future<Output = Result<(), arka_contract::ErrorDto>>>,
         > = match op {
@@ -614,7 +621,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     };
 
     let stash = move || {
-        let repo = path.get_value();
+        let repo = current();
         spawn(async move {
             match call(Stash {
                 repo,
@@ -632,7 +639,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         });
     };
     let stash_pop = move || {
-        let repo = path.get_value();
+        let repo = current();
         spawn(async move {
             match call(StashPop { repo }).await {
                 Ok(()) => {
@@ -844,7 +851,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <button
                     class="tool"
                     on:click=move |_| {
-                        let p = path.get_value();
+                        let p = current();
                         spawn(async move {
                             let _ = call(ShowInFolder { path: p }).await;
                         });
@@ -855,7 +862,19 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     "Carpeta"
                 </button>
             </div>
-            <Sidebar repo=repo.clone() branches=branches_signal status=status_signal on_changed=reload />
+            <WorktreeBar
+                repo=repo.clone()
+                active=active_signal
+                on_select=move |path| store.set_worktree(&base.get_value(), Some(path))
+                on_changed=reload
+            />
+            <Sidebar
+                repo=repo.clone()
+                active=active_signal
+                branches=branches_signal
+                status=status_signal
+                on_changed=reload
+            />
             <div class="main">
                 {move || {
                     status
@@ -890,11 +909,11 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
-                        RepoView::Graph => view! { <GraphView repo=path.get_value() /> }.into_any(),
+                        RepoView::Graph => view! { <GraphView repo=current() /> }.into_any(),
                         RepoView::Changes => {
-                            view! { <ChangesView repo=path.get_value() status=status_signal on_changed=reload /> }.into_any()
+                            view! { <ChangesView repo=current() status=status_signal on_changed=reload /> }.into_any()
                         }
-                        RepoView::Activity => view! { <ActivityView repo=path.get_value() /> }.into_any(),
+                        RepoView::Activity => view! { <ActivityView repo=current() /> }.into_any(),
                     }}
                 </div>
             </div>
@@ -904,7 +923,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     .map(|from| {
                         view! {
                             <NewBranchDialog
-                                repo=path.get_value()
+                                repo=current()
                                 from=from
                                 on_close=move |()| branch_from.set(None)
                                 on_done=reload

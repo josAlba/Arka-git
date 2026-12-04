@@ -7,6 +7,7 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, Progress};
+use crate::version_control::domain::{Worktree, WorktreePathState};
 
 /// Entrada cruda de `git log` (antes de calcular carriles).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +108,28 @@ pub trait RemoteGateway: Send + Sync {
         set_upstream: bool,
         progress: Option<Progress>,
     ) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait WorktreeGateway: Send + Sync {
+    /// Worktrees del repositorio en el orden de `git worktree list`.
+    async fn list(&self, repo: &str) -> AppResult<Vec<Worktree>>;
+    /// `git worktree add [-b nueva] <ruta> <ref>`.
+    async fn add(
+        &self,
+        repo: &str,
+        path: &str,
+        reference: &str,
+        new_branch: Option<&str>,
+    ) -> AppResult<()>;
+    async fn remove(&self, repo: &str, path: &str, force: bool) -> AppResult<()>;
+    async fn lock(&self, repo: &str, path: &str, reason: Option<&str>) -> AppResult<()>;
+    async fn unlock(&self, repo: &str, path: &str) -> AppResult<()>;
+    async fn prune(&self, repo: &str) -> AppResult<()>;
+    /// Si la carpeta no existe, está vacía o ya tiene contenido.
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState>;
+    /// Si la rama ya está mergeada en el HEAD del worktree principal.
+    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

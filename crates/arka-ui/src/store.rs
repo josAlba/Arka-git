@@ -56,6 +56,8 @@ struct RepoArc {
     filter: ArcRwSignal<HistoryFilterDto>,
     selected: ArcRwSignal<Option<String>>,
     tick: ArcRwSignal<u32>,
+    /// Worktree activo de la pestaña (`None` = el principal del repositorio).
+    worktree: ArcRwSignal<Option<String>>,
 }
 
 impl RepoArc {
@@ -65,6 +67,7 @@ impl RepoArc {
             filter: ArcRwSignal::new(HistoryFilterDto::default()),
             selected: ArcRwSignal::new(None),
             tick: ArcRwSignal::new(0),
+            worktree: ArcRwSignal::new(None),
         }
     }
 }
@@ -76,6 +79,7 @@ pub struct RepoState {
     pub filter: RwSignal<HistoryFilterDto>,
     pub selected: RwSignal<Option<String>>,
     pub tick: RwSignal<u32>,
+    pub worktree: RwSignal<Option<String>>,
 }
 
 #[derive(Clone, Copy)]
@@ -149,6 +153,7 @@ impl Store {
             filter: RwSignal::from(r.filter),
             selected: RwSignal::from(r.selected),
             tick: RwSignal::from(r.tick),
+            worktree: RwSignal::from(r.worktree),
         }
     }
 
@@ -197,6 +202,11 @@ impl Store {
 
     pub fn refresh(&self, path: &str) {
         self.arc(path).tick.update(|t| *t += 1);
+    }
+
+    /// Cambia el worktree activo de la pestaña del repositorio (F-16.1).
+    pub fn set_worktree(&self, path: &str, worktree: Option<String>) {
+        self.arc(path).worktree.set(worktree);
     }
 
     pub fn toast(&self, kind: ToastKind, title: impl Into<String>, message: Option<String>) {
