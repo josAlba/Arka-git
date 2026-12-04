@@ -22,6 +22,8 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "swap" => include_str!("icons/swap.svg"),
         "note" => include_str!("icons/note.svg"),
         "chart" => include_str!("icons/chart.svg"),
+        "close" => include_str!("icons/close.svg"),
+        "warn" => include_str!("icons/warn.svg"),
         _ => panic!("unknown icon name: {name}"),
     };
     view! {
