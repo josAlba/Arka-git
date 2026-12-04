@@ -153,20 +153,26 @@ mod tests {
 
     #[test]
     fn f_16_7_la_ruta_sugerida_cuelga_de_la_base() {
-        let base = std::path::Path::new("/Volumes/Externo").join("app.worktrees");
+        // Se comparan rutas, no cadenas: Windows acepta `/` y `\` como separadores.
+        let expected = |branch: &str| {
+            std::path::Path::new("/Volumes/Externo")
+                .join("app.worktrees")
+                .join(branch)
+        };
+        let suggested = |base: &str, branch: &str| {
+            std::path::PathBuf::from(suggest_path_with_base(base, "/home/ana/app", branch))
+        };
         assert_eq!(
-            suggest_path_with_base("/Volumes/Externo", "/home/ana/app", "feature/login"),
-            base.join("feature-login").to_string_lossy()
+            suggested("/Volumes/Externo", "feature/login"),
+            expected("feature-login")
         );
         assert_eq!(
-            suggest_path_with_base("/Volumes/Externo/", "/home/ana/app", " fix/32 bug "),
-            base.join("fix-32-bug").to_string_lossy()
+            suggested("/Volumes/Externo/", " fix/32 bug "),
+            expected("fix-32-bug")
         );
         assert_eq!(
-            suggest_path_with_base("", "app", "main"),
-            std::path::Path::new("app.worktrees")
-                .join("main")
-                .to_string_lossy(),
+            std::path::PathBuf::from(suggest_path_with_base("", "app", "main")),
+            std::path::Path::new("app.worktrees").join("main"),
             "sin base relativa se mantiene la carpeta hermana"
         );
     }
