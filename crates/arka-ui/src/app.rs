@@ -32,7 +32,7 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div class="app">
-            <div class="titlebar" role="tablist" aria-label="Pestañas">
+            <div class="titlebar" role="tablist" aria-label="Pestañas" data-tauri-drag-region>
                 <button
                     class=move || if is_active(&Active::Projects) { "tab active" } else { "tab " }
                     on:click=move |_| store.set_active(Active::Projects)
@@ -71,7 +71,7 @@ pub fn App() -> impl IntoView {
                         }
                     }
                 />
-                <div class="grow"></div>
+                <div class="grow" data-tauri-drag-region></div>
                 <button
                     class=move || if is_active(&Active::Settings) { "tab active" } else { "tab " }
                     on:click=move |_| store.set_active(Active::Settings)

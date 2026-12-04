@@ -118,15 +118,19 @@ select {
   align-items: stretch;
   background: var(--bg-1);
   border-bottom: 1px solid var(--border);
-  -webkit-app-region: drag;
   padding-left: 78px;
+  user-select: none;
+  -webkit-user-select: none;
 }
 :root[data-platform='win32'] .titlebar,
 :root[data-platform='linux'] .titlebar {
   padding-left: 8px;
 }
+.titlebar .tab,
+.titlebar .tab .close,
 .titlebar button {
-  -webkit-app-region: no-drag;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .tab {
   display: flex;

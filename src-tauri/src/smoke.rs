@@ -42,6 +42,11 @@ struct Step {
 
 const STEPS: &[Step] = &[
     Step {
+        name: "00-arrastre-drag-region",
+        action: "",
+        expect: (".titlebar[data-tauri-drag-region]", 1),
+    },
+    Step {
         name: "01-proyectos",
         action: "",
         expect: (".card", 1),
