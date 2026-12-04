@@ -18,7 +18,7 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeHistory, FakeRemotes, FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeHistory, FakeMaintenance, FakeRemotes, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -33,6 +33,7 @@ fn bus() -> Bus {
     let worktree_colors = Arc::new(InMemoryDocumentStore::new(WorktreeColors::default()));
     let worktree_locations = Arc::new(InMemoryDocumentStore::new(WorktreeLocations::default()));
     let remotes = Arc::new(FakeRemotes::default());
+    let maintenance = Arc::new(FakeMaintenance::default());
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
     let recents = Arc::new(InMemoryDocumentStore::new(Vec::new()));
@@ -79,6 +80,7 @@ fn bus() -> Bus {
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(wt.clone()))
         .register::<VcDiff, _>(vc::DiffQueryHandler::new(wt.clone()))
+        .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
         .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
@@ -138,6 +140,7 @@ fn bus() -> Bus {
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
         .register::<Push, _>(vc::PushHandler::new(remotes))
+        .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
         .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
         .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
@@ -197,7 +200,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 66 - app_only.len());
+    assert_eq!(registered.len(), 68 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

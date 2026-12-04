@@ -15,8 +15,8 @@ pub use ai::{AnthropicProvider, OpenAiCompatibleProvider};
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
     GitBranches, GitHistoryReader, GitIdentityConfig, GitOptions, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRunner, GitWorkingTree, GitWorktrees,
-    map_git_error,
+    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRunner,
+    GitWorkingTree, GitWorktrees, map_git_error,
 };
 pub use process::{ProcessOutput, RunOptions};
 pub use store::{

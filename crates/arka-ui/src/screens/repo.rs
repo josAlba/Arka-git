@@ -1,6 +1,7 @@
 use arka_contract::{
     BranchDto, BranchesDto, Checkout, CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull,
-    Push, ShowInFolder, Stash, StashPop, StatusDto, ValidateBranchName, VcBranches, VcStatus,
+    Push, ShowInFolder, Stash, StashPop, StatusDto, ValidateBranchName, VcBranches, VcRepoSize,
+    VcStatus,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -8,9 +9,10 @@ use leptos::prelude::*;
 use super::activity_view::ActivityView;
 use super::changes_view::ChangesView;
 use super::graph_view::GraphView;
+use super::wizards::optimize::OptimizeWizard;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::format::{basename, worktree_color};
+use crate::format::{basename, format_size, worktree_color};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::screens::worktrees::WorktreeBar;
@@ -542,6 +544,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let pull_menu = RwSignal::new(false);
     let branch_from = RwSignal::new(None::<String>);
     let base = StoredValue::new(repo.clone());
+    let optimize_open = RwSignal::new(false);
+    let path = StoredValue::new(repo.clone());
     let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
     let active_signal = Signal::derive(move || state.worktree.get());
     let reload = Callback::new(move |()| {
@@ -558,6 +562,20 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         state.tick.track();
         call(VcBranches { repo: current() })
     });
+    let size = use_async(move || {
+        state.tick.track();
+        call(VcRepoSize {
+            repo: path.get_value(),
+            baseline_bytes: None,
+        })
+    });
+    let size_label = move || {
+        size.data.with(|s| {
+            s.as_ref()
+                .map(|s| format_size(s.total_bytes))
+                .unwrap_or_else(|| "…".into())
+        })
+    };
     // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
     let initializing = RwSignal::new(true);
     Effect::new(move |_| {
@@ -859,6 +877,22 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     <span class="ico"><Icon name="pop" /></span>
                     "Pop"
                 </button>
+                <button
+                    class="tool"
+                    disabled=move || busy.get().is_some() || optimize_open.get()
+                    on:click=move |_| optimize_open.set(true)
+                    title=move || format!("Optimizar repositorio · tamaño actual: {}", size_label())
+                >
+                    <span class="ico"><Icon name="sparkle" /></span>
+                    "Optimizar"
+                    {move || {
+                        size.data
+                            .with(|s| {
+                                s.as_ref()
+                                    .map(|s| view! { <span class="tool-meta">{format_size(s.total_bytes)}</span> })
+                            })
+                    }}
+                </button>
                 <span class="sep"></span>
                 <button
                     class="tool"
@@ -939,6 +973,19 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                 repo=current()
                                 from=from
                                 on_close=move |()| branch_from.set(None)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                optimize_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <OptimizeWizard
+                                repo=path.get_value()
+                                on_close=move |()| optimize_open.set(false)
                                 on_done=reload
                             />
                         }

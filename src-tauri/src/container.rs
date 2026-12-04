@@ -18,9 +18,9 @@ use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::RecentRepository;
 use arka_infra::{
     AnthropicProvider, EnvironmentProbe, GitBranches, GitHistoryReader, GitIdentityConfig,
-    GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRunner,
-    GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
-    SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
+    GitRepositoryMaintenance, GitRunner, GitWorkingTree, GitWorktrees, JsonDocumentStore,
+    KeyringSecretStore, OpenAiCompatibleProvider, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -54,6 +54,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let branches = Arc::new(GitBranches::new(git.clone()));
     let worktrees = Arc::new(GitWorktrees::new(git.clone()));
     let remotes = Arc::new(GitRemotes::new(git.clone()));
+    let maintenance = Arc::new(GitRepositoryMaintenance::new(git.clone()));
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
@@ -143,6 +144,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(working_tree.clone()))
         .register::<VcDiff, _>(vc::DiffQueryHandler::new(working_tree.clone()))
+        .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
         .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
@@ -152,6 +154,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Discard, _>(vc::DiscardHandler::new(working_tree.clone()))
         .register::<Stash, _>(vc::StashHandler::new(working_tree.clone()))
         .register::<StashPop, _>(vc::StashPopHandler::new(working_tree.clone()))
+        .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
         .register::<Commit, _>(vc::CommitHandler::new(working_tree.clone()))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))

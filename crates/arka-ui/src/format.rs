@@ -222,6 +222,46 @@ pub fn terminal_title(branch: &str, shell: &str) -> String {
     format!("{branch} · {shell}")
 }
 
+/// Tamaño legible en base 1024 (`120 MB`, `1.5 MB`, `0 B`) para F-17.1.
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if value >= 10.0 || (value - value.round()).abs() < 0.05 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Resumen del Gherkin: `120 MB → 84 MB (−30 %)`.
+pub fn format_savings(before: u64, after: u64, percent: u32) -> String {
+    if before == 0 || after >= before {
+        return format!(
+            "{} → {} (sin cambios)",
+            format_size(before),
+            format_size(after)
+        );
+    }
+    let percent = if percent == 0 {
+        "−<1 %".to_string()
+    } else {
+        format!("−{} %", percent.min(100))
+    };
+    format!(
+        "{} → {} ({percent})",
+        format_size(before),
+        format_size(after)
+    )
+}
+
 /// Porcentaje de una línea de progreso de git (`Receiving objects:  42% …`).
 pub fn progress_percent(line: &str) -> Option<u32> {
     let pct = line.find('%')?;
@@ -394,6 +434,22 @@ mod tests {
             volume_for_path(&volumes, "/Volumes/Externo2/x").map(|v| v.name.as_str()),
             Some("Sistema")
         );
+    }
+
+    #[test]
+    fn f_17_1_tamanos_y_ahorro_formateados() {
+        assert_eq!(format_size(0), "0 B");
+        assert_eq!(format_size(512), "512 B");
+        assert_eq!(format_size(1024), "1 KB");
+        assert_eq!(format_size(1536), "1.5 KB");
+        assert_eq!(format_size(120 * 1024 * 1024), "120 MB");
+        assert_eq!(format_size(84 * 1024 * 1024), "84 MB");
+        assert_eq!(
+            format_savings(120 * 1024 * 1024, 84 * 1024 * 1024, 30),
+            "120 MB → 84 MB (−30 %)"
+        );
+        assert_eq!(format_savings(1024, 1024, 0), "1 KB → 1 KB (sin cambios)");
+        assert_eq!(format_savings(2048, 1024, 0), "2 KB → 1 KB (−<1 %)");
     }
 
     #[test]
