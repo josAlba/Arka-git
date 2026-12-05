@@ -250,7 +250,7 @@ pub fn RemoteAddWizard(
                 <div class="remote-source" role="group" aria-label=move || t("wizard.remote_source_aria")>
                     <button
                         class=move || if mode.get() == SourceMode::Manual { "remote-source-btn active" } else { "remote-source-btn" }
-                        aria-pressed=move || mode.get() == SourceMode::Manual
+                        aria-pressed=move || (mode.get() == SourceMode::Manual).to_string()
                         on:click=move |_| {
                             mode.set(SourceMode::Manual);
                             picker_open.set(false);
@@ -260,7 +260,7 @@ pub fn RemoteAddWizard(
                     </button>
                     <button
                         class=move || if mode.get() == SourceMode::GitHub { "remote-source-btn active" } else { "remote-source-btn" }
-                        aria-pressed=move || mode.get() == SourceMode::GitHub
+                        aria-pressed=move || (mode.get() == SourceMode::GitHub).to_string()
                         on:click=move |_| {
                             mode.set(SourceMode::GitHub);
                             picker_open.set(true);

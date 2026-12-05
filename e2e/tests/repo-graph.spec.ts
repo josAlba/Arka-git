@@ -235,7 +235,7 @@ test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
   test('clic en una rama local selecciona su tip y abre el detalle', async ({
     page,
   }) => {
-    const main = page.locator('.side-item', { hasText: /^main/ }).first();
+    const main = page.locator('.sidebar .side-item', { hasText: 'main' }).first();
     await main.click();
     await expect(page.locator('.graph-row.selected')).toContainText(
       'docs: criterios WCAG 2.1 AA',
@@ -245,7 +245,7 @@ test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
 
   test('clic en una rama remota selecciona su tip', async ({ page }) => {
     const remote = page
-      .locator('.side-item', { hasText: /^develop/ })
+      .locator('.sidebar .side-item', { hasText: 'develop' })
       .last();
     await remote.click();
     await expect(page.locator('.graph-row.selected')).toContainText(
@@ -255,7 +255,7 @@ test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
   });
 
   test('al ocultar el panel, un clic en commit lo reabre', async ({ page }) => {
-    await page.getByRole('button', { name: 'Ocultar panel' }).click();
+    await page.getByRole('button', { name: 'Ocultar el panel de archivos' }).click();
     await expect(page.locator('#repo-detail-panel')).toBeHidden();
     await page.locator('.graph-row').first().click({ position: { x: 12, y: 15 } });
     await expect(page.locator('#repo-detail-panel')).toBeVisible();
@@ -267,7 +267,7 @@ test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
   test('las flechas navegan sin reabrir el panel y Enter lo abre', async ({
     page,
   }) => {
-    await page.getByRole('button', { name: 'Ocultar panel' }).click();
+    await page.getByRole('button', { name: 'Ocultar el panel de archivos' }).click();
     const graph = page.locator('.graph-scroll');
     await graph.focus();
     await graph.press('ArrowDown');
