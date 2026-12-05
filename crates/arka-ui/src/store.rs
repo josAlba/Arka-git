@@ -31,6 +31,20 @@ pub enum RepoView {
     GitHub,
 }
 
+/// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitDraft {
+    pub summary: String,
+    pub body: String,
+}
+
+/// F-12.9: título y cuerpo propuestos para una PR.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrDraft {
+    pub title: String,
+    pub body: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     Info,
@@ -76,6 +90,11 @@ struct RepoArc {
     terminal_show_all: ArcRwSignal<bool>,
     /// F-18.2: petición de apertura lanzada desde una sub-pestaña de worktree.
     terminal_request: ArcRwSignal<Option<TerminalRequest>>,
+    /// F-12.7: panel del asistente abierto (Ctrl/Cmd+I).
+    assistant_open: ArcRwSignal<bool>,
+    /// F-12.9: propuestas pendientes de aplicar desde el chat.
+    commit_draft: ArcRwSignal<Option<CommitDraft>>,
+    pr_draft: ArcRwSignal<Option<PrDraft>>,
 }
 
 impl RepoArc {
@@ -92,6 +111,9 @@ impl RepoArc {
             terminal_panel_open: ArcRwSignal::new(false),
             terminal_show_all: ArcRwSignal::new(false),
             terminal_request: ArcRwSignal::new(None),
+            assistant_open: ArcRwSignal::new(false),
+            commit_draft: ArcRwSignal::new(None),
+            pr_draft: ArcRwSignal::new(None),
         }
     }
 }
@@ -503,5 +525,35 @@ impl Store {
 
     pub fn set_ai_wizard(&self, open: bool) {
         self.ai_wizard_open.set(open);
+    }
+
+    // ───────── Asistente (F-12.7, F-12.9) ─────────
+
+    pub fn assistant_open(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).assistant_open)
+    }
+
+    pub fn toggle_assistant(&self, repo: &str) {
+        self.arc(repo).assistant_open.update(|o| *o = !*o);
+    }
+
+    pub fn set_assistant_open(&self, repo: &str, open: bool) {
+        self.arc(repo).assistant_open.set(open);
+    }
+
+    pub fn commit_draft(&self, repo: &str) -> RwSignal<Option<CommitDraft>> {
+        RwSignal::from(self.arc(repo).commit_draft)
+    }
+
+    pub fn set_commit_draft(&self, repo: &str, draft: CommitDraft) {
+        self.arc(repo).commit_draft.set(Some(draft));
+    }
+
+    pub fn pr_draft(&self, repo: &str) -> RwSignal<Option<PrDraft>> {
+        RwSignal::from(self.arc(repo).pr_draft)
+    }
+
+    pub fn set_pr_draft(&self, repo: &str, draft: PrDraft) {
+        self.arc(repo).pr_draft.set(Some(draft));
     }
 }

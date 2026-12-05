@@ -798,6 +798,49 @@ impl RepoTextSource for GitRepoTextSource {
             .take(MAX_FILE_CHARS)
             .collect())
     }
+
+    async fn branch_diff(&self, repo: &str, base: &str, head: &str) -> AppResult<String> {
+        let range = format!("{}...{}", safe_ref(base)?, safe_ref(head)?);
+        self.git.exec(repo, &git_args!["diff", "-M", range]).await
+    }
+
+    async fn current_branch(&self, repo: &str) -> AppResult<String> {
+        Ok(self
+            .git
+            .exec(repo, &git_args!["rev-parse", "--abbrev-ref", "HEAD"])
+            .await?
+            .trim()
+            .to_string())
+    }
+
+    async fn recent_commits(&self, repo: &str) -> AppResult<String> {
+        Ok(self
+            .git
+            .exec(repo, &git_args!["log", "-n", "30", "--pretty=format:%h %s"])
+            .await?
+            .trim()
+            .to_string())
+    }
+
+    async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>> {
+        let out = self
+            .git
+            .exec(repo, &git_args!["diff", "--name-only", "--diff-filter=U"])
+            .await?;
+        Ok(out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    async fn pull_request_text(&self, _repo: &str, _number: Option<u32>) -> AppResult<String> {
+        Err(DomainError::new(
+            "gh.unavailable",
+            "GitHub no está conectado en este adaptador",
+        ))
+    }
 }
 
 #[cfg(test)]

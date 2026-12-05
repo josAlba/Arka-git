@@ -6,10 +6,10 @@ use arka_contract::*;
 use futures::executor::block_on;
 
 use crate::assistant::application::fakes::{
-    FakeAi, FakeConflicts as FakeAiConflicts, FakeSource, MemorySecrets,
+    FakeAi, FakeConflicts as FakeAiConflicts, FakeSource, MemorySecrets, SeqChatIds,
 };
 use crate::assistant::application::{self as assistant, AiProviderRegistry};
-use crate::assistant::domain::AiSettingsState;
+use crate::assistant::domain::{AiSettingsState, ChatHistoryState, PromptLibrary};
 use crate::github::application as github;
 use crate::github::application::fakes::FakeGitHub;
 use crate::identity::application as identity;
@@ -53,6 +53,9 @@ fn bus() -> Bus {
     let identity_ids: Arc<SeqIds> = Arc::new(SeqIds::default());
     let git_identity = Arc::new(FakeGitIdentity::new());
     let ai_store = Arc::new(InMemoryDocumentStore::new(AiSettingsState::default()));
+    let prompts_store = Arc::new(InMemoryDocumentStore::new(PromptLibrary::default()));
+    let chat_history = Arc::new(InMemoryDocumentStore::new(ChatHistoryState::default()));
+    let chat_ids = Arc::new(SeqChatIds::default());
     let secrets = Arc::new(MemorySecrets::default());
     let registry = Arc::new(AiProviderRegistry::new(vec![Arc::new(FakeAi::default())]));
     let source = Arc::new(FakeSource::default());
@@ -190,7 +193,10 @@ fn bus() -> Bus {
             conflicts.clone(),
         ))
         .register::<MarkConflictResolved, _>(vc::MarkConflictResolvedHandler::new(conflicts))
-        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
+        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(
+            history,
+            clock.clone(),
+        ))
         .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
             profiles.clone(),
@@ -234,7 +240,7 @@ fn bus() -> Bus {
             ai_store.clone(),
             secrets.clone(),
             registry.clone(),
-            source,
+            source.clone(),
         ))
         .register::<SuggestConflictResolution, _>(assistant::SuggestConflictResolutionHandler::new(
             assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
@@ -244,6 +250,28 @@ fn bus() -> Bus {
             assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
             ai_conflicts,
         ))
+        .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
+            source.clone(),
+        ))
+        .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(source.clone()))
+        .register::<ChatPrompts, _>(assistant::ChatPromptsQueryHandler::new(
+            prompts_store.clone(),
+        ))
+        .register::<SaveChatPrompt, _>(assistant::SaveChatPromptHandler::new(
+            prompts_store.clone(),
+            chat_ids.clone(),
+        ))
+        .register::<DeleteChatPrompt, _>(assistant::DeleteChatPromptHandler::new(prompts_store))
+        .register::<ChatHistoryList, _>(assistant::ChatHistoryListHandler::new(
+            chat_history.clone(),
+        ))
+        .register::<ChatHistoryGet, _>(assistant::ChatHistoryGetHandler::new(chat_history.clone()))
+        .register::<ChatHistorySave, _>(assistant::SaveChatHistoryHandler::new(
+            chat_history.clone(),
+            chat_ids,
+            clock.clone(),
+        ))
+        .register::<ChatHistoryDelete, _>(assistant::DeleteChatHistoryHandler::new(chat_history))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
             ai_store.clone(),
             secrets.clone(),
@@ -280,7 +308,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 103 - app_only.len());
+    assert_eq!(registered.len(), 112 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

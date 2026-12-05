@@ -69,7 +69,7 @@ fn ResetDiagram(kind: ResetKindDto) -> impl IntoView {
 #[component]
 pub fn ResetWizard(
     repo: String,
-    #[prop(optional, into)] target: Option<String>,
+    #[prop(optional)] target: Option<String>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {

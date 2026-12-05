@@ -7,8 +7,8 @@ use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
 use super::ports::{
-    AiCompletionPort, CompletionRequest, ConflictContext, ConflictContextSource, RepoTextSource,
-    SecretStore,
+    AiCompletionPort, ChatIdGenerator, CompletionRequest, ConflictContext, ConflictContextSource,
+    RepoTextSource, SecretStore,
 };
 use crate::shared::DomainError;
 use crate::shared::{AppResult, Ctx};
@@ -125,6 +125,10 @@ impl AiCompletionPort for FakeAi {
 
 pub struct FakeSource {
     pub staged: String,
+    pub branch: String,
+    pub commits: String,
+    pub conflicts: Vec<String>,
+    pub pull_request: String,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -132,6 +136,10 @@ impl Default for FakeSource {
     fn default() -> Self {
         Self {
             staged: "diff --git a/a.ts b/a.ts\n+x".into(),
+            branch: "feature/x".into(),
+            commits: "- feat: uno\n- fix: dos".into(),
+            conflicts: vec!["a.ts".into()],
+            pull_request: "PR #7: Arregla el login\n\nDetalle de la PR".into(),
             calls: Mutex::default(),
         }
     }
@@ -157,6 +165,43 @@ impl RepoTextSource for FakeSource {
     }
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
         self.record(format!("file:{repo}:{path}"), "contenido")
+    }
+    async fn branch_diff(&self, repo: &str, base: &str, head: &str) -> AppResult<String> {
+        self.record(
+            format!("branch:{repo}:{base}...{head}"),
+            "diff --git a/rama.ts b/rama.ts\n+z",
+        )
+    }
+    async fn current_branch(&self, repo: &str) -> AppResult<String> {
+        self.record(format!("current:{repo}"), &self.branch)
+    }
+    async fn recent_commits(&self, repo: &str) -> AppResult<String> {
+        self.record(format!("commits:{repo}"), &self.commits)
+    }
+    async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>> {
+        self.calls.lock().unwrap().push(format!("conflicts:{repo}"));
+        Ok(self.conflicts.clone())
+    }
+    async fn pull_request_text(&self, repo: &str, number: Option<u32>) -> AppResult<String> {
+        self.record(
+            format!(
+                "pr:{repo}:{}",
+                number.map_or_else(|| "current".to_string(), |n| n.to_string())
+            ),
+            &self.pull_request,
+        )
+    }
+}
+
+/// Ids secuenciales deterministas para prompts e historial.
+#[derive(Default)]
+pub struct SeqChatIds(Mutex<u32>);
+
+impl ChatIdGenerator for SeqChatIds {
+    fn next_id(&self) -> String {
+        let mut n = self.0.lock().unwrap();
+        *n += 1;
+        format!("id-{n}")
     }
 }
 

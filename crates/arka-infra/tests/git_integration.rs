@@ -1184,6 +1184,59 @@ async fn texto_del_repositorio_para_la_ia() {
 }
 
 #[tokio::test]
+async fn f_12_7_contexto_del_repositorio_para_chat_ramas_commits_y_conflictos() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "a.txt", "base\n", "init").await;
+    sb.sh(dir, &["branch", "feature/x"]).await;
+    sb.sh(dir, &["switch", "-q", "feature/x"]).await;
+    sb.commit_file(dir, "a.txt", "base\nfeature\n", "feat: rama")
+        .await;
+    sb.sh(dir, &["switch", "-q", "main"]).await;
+    sb.commit_file(dir, "a.txt", "base\nmain\n", "fix: main")
+        .await;
+
+    let text = GitRepoTextSource::new(sb.git.clone());
+    assert_eq!(text.current_branch(dir).await.unwrap(), "main");
+    let commits = text.recent_commits(dir).await.unwrap();
+    assert!(
+        commits.contains("fix: main") && commits.contains("init"),
+        "{commits}"
+    );
+    sb.sh(dir, &["switch", "-q", "feature/x"]).await;
+    assert!(
+        text.recent_commits(dir)
+            .await
+            .unwrap()
+            .contains("feat: rama")
+    );
+    sb.sh(dir, &["switch", "-q", "main"]).await;
+    let diff = text.branch_diff(dir, "main", "feature/x").await.unwrap();
+    assert!(diff.contains("+feature"), "{diff}");
+    assert_eq!(
+        text.branch_diff(dir, "--salida", "feature/x")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+    assert!(text.conflicted_files(dir).await.unwrap().is_empty());
+
+    // Un merge que choca deja el archivo sin resolver: el chat lo adjunta con sus marcadores.
+    let _ = sb.git.exec(dir, &git_args!["merge", "feature/x"]).await;
+    assert_eq!(
+        text.conflicted_files(dir).await.unwrap(),
+        vec!["a.txt".to_string()]
+    );
+    let content = text.file_content(dir, "a.txt").await.unwrap();
+    assert!(
+        content.contains("<<<<<<<") && content.contains(">>>>>>>"),
+        "{content}"
+    );
+}
+
+#[tokio::test]
 async fn worktrees_listar_crear_bloquear_borrar_y_limpiar_huerfanos() {
     let sb = Sandbox::new();
     let dir = sb.root();

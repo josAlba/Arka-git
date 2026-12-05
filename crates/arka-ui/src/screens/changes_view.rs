@@ -462,6 +462,16 @@ pub fn ChangesView(
         })
     };
 
+    // F-12.9: una respuesta del asistente puede proponer el mensaje de commit.
+    let commit_draft = store.commit_draft(&path.get_value());
+    Effect::new(move |_| {
+        if let Some(draft) = commit_draft.get() {
+            summary.set(draft.summary);
+            body.set(draft.body);
+            commit_draft.set(None);
+        }
+    });
+
     Effect::new(move |_| {
         status.track();
         reload_diff.track();
