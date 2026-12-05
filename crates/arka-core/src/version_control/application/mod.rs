@@ -3,10 +3,12 @@ pub mod conflicts;
 pub mod fakes;
 pub mod handlers;
 pub mod integration;
+pub mod maintenance;
 pub mod ports;
 pub mod worktrees;
 
 pub use conflicts::*;
 pub use handlers::*;
 pub use integration::*;
+pub use maintenance::*;
 pub use worktrees::*;

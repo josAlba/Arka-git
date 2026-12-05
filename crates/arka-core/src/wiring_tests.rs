@@ -123,6 +123,18 @@ fn bus() -> Bus {
         .register::<VcFileDiff, _>(vc::FileDiffQueryHandler::new(wt.clone()))
         .register::<ApplyDiffSelection, _>(vc::ApplyDiffSelectionHandler::new(wt.clone(), patches))
         .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
+        .register::<VcRepoHealth, _>(vc::RepoHealthQueryHandler::new(
+            maintenance.clone(),
+            worktrees.clone(),
+        ))
+        .register::<VcFsck, _>(vc::FsckQueryHandler::new(maintenance.clone()))
+        .register::<VcMaintenanceStatus, _>(vc::MaintenanceStatusQueryHandler::new(
+            maintenance.clone(),
+        ))
+        .register::<PruneRemote, _>(vc::PruneRemoteHandler::new(maintenance.clone()))
+        .register::<RunMaintenance, _>(vc::RunMaintenanceHandler::new(maintenance.clone()))
+        .register::<StartMaintenance, _>(vc::StartMaintenanceHandler::new(maintenance.clone()))
+        .register::<StopMaintenance, _>(vc::StopMaintenanceHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
         .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
@@ -349,7 +361,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 137 - app_only.len());
+    assert_eq!(registered.len(), 144 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

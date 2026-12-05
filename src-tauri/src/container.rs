@@ -224,6 +224,18 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<CreateTag, _>(vc::CreateTagHandler::new(tags.clone()))
         .register::<DeleteTag, _>(vc::DeleteTagHandler::new(tags.clone()))
         .register::<PushTags, _>(vc::PushTagsHandler::new(tags.clone()))
+        .register::<VcRepoHealth, _>(vc::RepoHealthQueryHandler::new(
+            maintenance.clone(),
+            worktrees.clone(),
+        ))
+        .register::<VcFsck, _>(vc::FsckQueryHandler::new(maintenance.clone()))
+        .register::<VcMaintenanceStatus, _>(vc::MaintenanceStatusQueryHandler::new(
+            maintenance.clone(),
+        ))
+        .register::<PruneRemote, _>(vc::PruneRemoteHandler::new(maintenance.clone()))
+        .register::<RunMaintenance, _>(vc::RunMaintenanceHandler::new(maintenance.clone()))
+        .register::<StartMaintenance, _>(vc::StartMaintenanceHandler::new(maintenance.clone()))
+        .register::<StopMaintenance, _>(vc::StopMaintenanceHandler::new(maintenance.clone()))
         .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
         .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
         .register::<Merge, _>(vc::MergeHandler::new(

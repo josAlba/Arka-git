@@ -769,6 +769,85 @@ pub struct RepoSizeDto {
     pub saved_percent: Option<u32>,
 }
 
+/// Rama remota que ya no existe en el remoto pero sigue en `refs/remotes` (F-17.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleRemoteBranchDto {
+    pub remote: String,
+    /// Referencia local completa (`origin/feature/vieja`).
+    pub full_name: String,
+    /// Nombre corto de la rama (`feature/vieja`).
+    pub branch: String,
+}
+
+/// Panel «Salud del repo» (F-17.2): almacén, ramas obsoletas y worktrees huérfanos.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoHealthDto {
+    pub size: RepoSizeDto,
+    #[serde(default)]
+    pub remotes: Vec<String>,
+    #[serde(default)]
+    pub stale_remote_branches: Vec<StaleRemoteBranchDto>,
+    #[serde(default)]
+    pub orphan_worktrees: Vec<PrunableWorktreeDto>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FsckFindingKindDto {
+    Dangling,
+    Broken,
+}
+
+/// Objeto señalado por `git fsck` (F-17.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsckFindingDto {
+    pub kind: FsckFindingKindDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_type: Option<String>,
+    pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Resultado legible de `git fsck` (F-17.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsckReportDto {
+    /// `false` solo cuando hay objetos rotos o errores; un dangling no invalida el repo.
+    pub ok: bool,
+    #[serde(default)]
+    pub dangling: Vec<FsckFindingDto>,
+    #[serde(default)]
+    pub broken: Vec<FsckFindingDto>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+/// Tarea de `git maintenance` con su frecuencia declarada (F-17.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceTaskDto {
+    pub name: String,
+    pub schedule: String,
+}
+
+/// Estado del mantenimiento programado del repositorio (F-17.4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceStatusDto {
+    /// La versión de git instalada soporta `git maintenance` (>= 2.30).
+    pub supported: bool,
+    /// El repositorio está registrado en el planificador del sistema.
+    pub enabled: bool,
+    #[serde(default)]
+    pub tasks: Vec<MaintenanceTaskDto>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BranchKind {
@@ -1682,6 +1761,68 @@ pub struct OptimizeRepository {
     pub aggressive: bool,
 }
 message!(OptimizeRepository, "vc.optimizeRepository", Command, ());
+
+/// F-17.2: panel «Salud del repo» (tamaño, remotos obsoletos y worktrees huérfanos).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRepoHealth {
+    pub repo: String,
+}
+message!(VcRepoHealth, "vc.repoHealth", Query, RepoHealthDto);
+
+/// F-17.3: verificación de integridad con progreso en streaming.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcFsck {
+    pub repo: String,
+}
+message!(VcFsck, "vc.fsck", Query, FsckReportDto);
+
+/// F-17.4: estado del mantenimiento programado (`git maintenance`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcMaintenanceStatus {
+    pub repo: String,
+}
+message!(
+    VcMaintenanceStatus,
+    "vc.maintenanceStatus",
+    Query,
+    MaintenanceStatusDto
+);
+
+/// F-17.2: `git remote prune <remoto>` tras confirmar las ramas que se borrarán.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PruneRemote {
+    pub repo: String,
+    pub remote: String,
+}
+message!(PruneRemote, "vc.pruneRemote", Command, ());
+
+/// F-17.2: ejecuta las tareas de `git maintenance run` una vez.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunMaintenance {
+    pub repo: String,
+}
+message!(RunMaintenance, "vc.maintenanceRun", Command, ());
+
+/// F-17.4: `git maintenance start` (registra el repo y programa tareas).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartMaintenance {
+    pub repo: String,
+}
+message!(StartMaintenance, "vc.maintenanceStart", Command, ());
+
+/// F-17.4: `git maintenance stop` (desregistra y detiene la programación).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StopMaintenance {
+    pub repo: String,
+}
+message!(StopMaintenance, "vc.maintenanceStop", Command, ());
 
 // ───────────────────────────── Integración de ramas (F-06) ─────────────────────────────
 
@@ -3049,6 +3190,13 @@ mod tests {
             SetWorktreeColor::TYPE,
             EnsureWorktreeColors::TYPE,
             OptimizeRepository::TYPE,
+            VcRepoHealth::TYPE,
+            VcFsck::TYPE,
+            VcMaintenanceStatus::TYPE,
+            PruneRemote::TYPE,
+            RunMaintenance::TYPE,
+            StartMaintenance::TYPE,
+            StopMaintenance::TYPE,
             VcMergePreview::TYPE,
             Merge::TYPE,
             VcRebasePreview::TYPE,
@@ -3304,6 +3452,59 @@ mod tests {
         assert_eq!(q.baseline_bytes, None);
         let q: VcRepoSize = serde_json::from_str(r#"{"repo":"/r","baselineBytes":12288}"#).unwrap();
         assert_eq!(q.baseline_bytes, Some(12288));
+    }
+
+    #[test]
+    fn f_17_2_f_17_4_salud_fsck_y_mantenimiento_serializan_en_camel_case() {
+        let health = RepoHealthDto {
+            size: RepoSizeDto::default(),
+            remotes: vec!["origin".into()],
+            stale_remote_branches: vec![StaleRemoteBranchDto {
+                remote: "origin".into(),
+                full_name: "origin/vieja".into(),
+                branch: "vieja".into(),
+            }],
+            orphan_worktrees: vec![PrunableWorktreeDto {
+                path: "/repo-viejo".into(),
+                reason: Some("gitdir no existe".into()),
+            }],
+        };
+        let json = serde_json::to_string(&health).unwrap();
+        assert!(json.contains(r#""staleRemoteBranches""#), "{json}");
+        assert!(json.contains(r#""orphanWorktrees""#), "{json}");
+        assert!(json.contains(r#""fullName":"origin/vieja""#), "{json}");
+
+        let report: FsckReportDto = serde_json::from_str(
+            r#"{"ok":false,"dangling":[],"broken":[{"kind":"broken","objectType":"blob","hash":"abc","message":"missing blob abc"}],"warnings":[],"errors":["fatal: corrupto"]}"#,
+        )
+        .unwrap();
+        assert!(!report.ok);
+        assert_eq!(report.broken[0].kind, FsckFindingKindDto::Broken);
+        assert_eq!(report.broken[0].object_type.as_deref(), Some("blob"));
+
+        let status = MaintenanceStatusDto {
+            supported: true,
+            enabled: true,
+            tasks: vec![MaintenanceTaskDto {
+                name: "gc".into(),
+                schedule: "hourly".into(),
+            }],
+        };
+        assert!(
+            serde_json::to_string(&status)
+                .unwrap()
+                .contains(r#""tasks""#)
+        );
+
+        let prune: PruneRemote =
+            serde_json::from_str(r#"{"repo":"/r","remote":"origin"}"#).unwrap();
+        assert_eq!(prune.remote, "origin");
+        let fsck: VcFsck = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(fsck.repo, "/r");
+        assert_eq!(
+            serde_json::to_string(&RunMaintenance { repo: "/r".into() }).unwrap(),
+            r#"{"repo":"/r"}"#
+        );
     }
 
     #[test]

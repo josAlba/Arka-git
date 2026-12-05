@@ -427,7 +427,7 @@ impl Handler<VcStatus> for StatusQueryHandler {
 }
 
 /// F-17.1: proyección del VO al DTO que consume la UI.
-fn repo_size_dto(size: &RepositorySize, baseline_bytes: Option<u64>) -> RepoSizeDto {
+pub(crate) fn repo_size_dto(size: &RepositorySize, baseline_bytes: Option<u64>) -> RepoSizeDto {
     let savings = baseline_bytes.map(|before| size.savings_from(before));
     RepoSizeDto {
         loose_objects: size.loose_objects,

@@ -17,8 +17,9 @@ use super::ports::{
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{
-    BlameReport, FileHistoryEntry, MergeStrategy, RebasePlan, RepositorySize, ResetKind,
-    StashEntry, TagEntry, Worktree, WorktreePathState,
+    BlameReport, FileHistoryEntry, FsckReport, MaintenanceStatus, MergeStrategy, RebasePlan,
+    RepositorySize, ResetKind, StaleRemoteBranch, StashEntry, TagEntry, Worktree,
+    WorktreePathState,
 };
 
 #[derive(Default)]
@@ -618,18 +619,37 @@ impl RemoteGateway for FakeRemotes {
     }
 }
 
-/// F-17.1: tamaño configurable y registro de la optimización (agresiva, progreso y cancelación).
+/// F-17.1–F-17.4: tamaño, salud, fsck y mantenimiento configurables, con registro de llamadas.
 #[derive(Default)]
 pub struct FakeMaintenance {
     pub size: RepositorySize,
     pub calls: Mutex<Vec<String>>,
     pub error: Option<DomainError>,
     pub cancelled: Mutex<Option<bool>>,
+    pub remotes: Vec<String>,
+    pub stale: Vec<StaleRemoteBranch>,
+    pub fsck: FsckReport,
+    pub status: MaintenanceStatus,
 }
 
 impl FakeMaintenance {
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
+    }
+
+    fn check(&self) -> AppResult<()> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+
+    fn record(&self, call: String, progress: Option<Progress>, cancel: Option<CancelToken>) {
+        if let Some(p) = progress {
+            p(format!("progreso {call}"));
+        }
+        *self.cancelled.lock().unwrap() = Some(cancel.is_some());
+        self.calls.lock().unwrap().push(call);
     }
 }
 
@@ -646,6 +666,7 @@ impl RepositoryMaintenance for FakeMaintenance {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<()> {
+        self.check()?;
         if let Some(p) = progress {
             p(format!("progreso optimize:{aggressive}"));
         }
@@ -654,10 +675,76 @@ impl RepositoryMaintenance for FakeMaintenance {
             .lock()
             .unwrap()
             .push(format!("optimize:{repo}:{aggressive}"));
-        match &self.error {
-            Some(e) => Err(e.clone()),
-            None => Ok(()),
-        }
+        Ok(())
+    }
+
+    async fn remotes(&self, _repo: &str) -> AppResult<Vec<String>> {
+        self.check()?;
+        Ok(self.remotes.clone())
+    }
+
+    async fn stale_remote_branches(&self, _repo: &str) -> AppResult<Vec<StaleRemoteBranch>> {
+        self.check()?;
+        Ok(self.stale.clone())
+    }
+
+    async fn prune_remote(
+        &self,
+        repo: &str,
+        remote: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.check()?;
+        self.record(format!("pruneRemote:{repo}:{remote}"), progress, cancel);
+        Ok(())
+    }
+
+    async fn fsck(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<FsckReport> {
+        self.check()?;
+        self.record(format!("fsck:{repo}"), progress, cancel);
+        Ok(self.fsck.clone())
+    }
+
+    async fn maintenance_status(&self, _repo: &str) -> AppResult<MaintenanceStatus> {
+        self.check()?;
+        Ok(self.status.clone())
+    }
+
+    async fn maintenance_run(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.check()?;
+        self.record(format!("maintenanceRun:{repo}"), progress, cancel);
+        Ok(())
+    }
+
+    async fn maintenance_start(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.check()?;
+        self.record(format!("maintenanceStart:{repo}"), progress, cancel);
+        Ok(())
+    }
+
+    async fn maintenance_stop(&self, repo: &str) -> AppResult<()> {
+        self.check()?;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("maintenanceStop:{repo}"));
+        Ok(())
     }
 }
 
