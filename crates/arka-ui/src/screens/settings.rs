@@ -43,6 +43,7 @@ fn General() -> impl IntoView {
     move || {
         let d = data.data.get()?;
         let git_path = d.git_path.clone();
+        let gh_path = d.gh_path.clone();
         let theme = d.theme.clone();
         let pull = d.pull_mode;
         let worktrees_base = d.worktrees_base_dir.clone().unwrap_or_default();
@@ -86,6 +87,33 @@ fn General() -> impl IntoView {
                             let v = event_target_value(&e);
                             if v != git_path {
                                 update(SettingsPatch { git_path: Some(v), ..Default::default() });
+                            }
+                        }
+                    />
+                </Field>
+                <Field
+                    label="Ruta del binario GitHub CLI (gh)"
+                    help=move || {
+                        env.data
+                            .with(|e| e.as_ref().and_then(|e| e.gh_version.clone()))
+                            .map_or_else(
+                                || "No se ha encontrado gh; GitHub quedará desactivado".to_string(),
+                                |v| format!("Detectado gh {v}"),
+                            )
+                    }
+                >
+                    <input
+                        class="input mono"
+                        aria-label="Ruta del binario GitHub CLI"
+                        value=gh_path.clone()
+                        placeholder="gh"
+                        on:blur=move |e| {
+                            let v = event_target_value(&e);
+                            if v != gh_path {
+                                update(SettingsPatch {
+                                    gh_path: Some((!v.trim().is_empty()).then_some(v)),
+                                    ..Default::default()
+                                });
                             }
                         }
                     />

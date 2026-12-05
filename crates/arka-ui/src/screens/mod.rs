@@ -1,5 +1,6 @@
 pub mod activity_view;
 pub mod changes_view;
+pub mod github;
 pub mod graph_view;
 pub mod projects;
 pub mod repo;

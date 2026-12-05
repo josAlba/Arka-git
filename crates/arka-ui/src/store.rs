@@ -28,6 +28,7 @@ pub enum RepoView {
     Graph,
     Changes,
     Activity,
+    GitHub,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

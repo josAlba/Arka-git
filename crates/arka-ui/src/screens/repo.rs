@@ -9,6 +9,7 @@ use leptos::prelude::*;
 
 use super::activity_view::ActivityView;
 use super::changes_view::ChangesView;
+use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
@@ -1122,6 +1123,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }),
                     )}
                     {view_tab(RepoView::Activity, "chart", Signal::derive(|| "Actividad".to_string()))}
+                    {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| "GitHub".to_string()))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
@@ -1130,6 +1132,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             view! { <ChangesView repo=current() status=status_signal on_changed=reload /> }.into_any()
                         }
                         RepoView::Activity => view! { <ActivityView repo=current() /> }.into_any(),
+                        RepoView::GitHub => {
+                            view! { <GitHubView repo=current() on_changed=reload /> }.into_any()
+                        }
                     }}
                 </div>
             </div>
