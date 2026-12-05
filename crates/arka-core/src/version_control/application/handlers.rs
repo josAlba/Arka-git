@@ -895,6 +895,15 @@ impl StashHandler {
 #[async_trait]
 impl Handler<Stash> for StashHandler {
     async fn handle(&self, p: Stash, _ctx: &Ctx) -> AppResult<()> {
+        // #92: `git stash push` en un árbol limpio no crea nada y aun así devuelve 0.
+        // Se comprueba antes para no presentar un éxito falso.
+        let status = WorkingTreeStatus::new(self.tree.status(&p.repo).await?.files);
+        if !status.has_stashable_changes(p.include_untracked) {
+            return fail(
+                "git.nothing-to-stash",
+                "No hay cambios que guardar en el stash. Modifica archivos con seguimiento o activa «Incluir archivos sin seguimiento».",
+            );
+        }
         self.tree
             .stash(&p.repo, p.message.as_deref(), p.include_untracked)
             .await
@@ -958,6 +967,26 @@ impl Handler<VcStashDiff> for StashDiffQueryHandler {
     }
 }
 
+/// F-09: `apply`/`pop`/`drop` solo si el stash indicado existe (código estable, #92).
+async fn require_stash(
+    stashes: &Arc<dyn StashGateway>,
+    repo: &str,
+    index: u32,
+    action: &str,
+) -> AppResult<()> {
+    let list = stashes.list(repo).await?;
+    if list.iter().any(|s| s.index == index) {
+        return Ok(());
+    }
+    if list.is_empty() {
+        return fail("stash.none", format!("No hay stashes que {action}"));
+    }
+    fail(
+        "stash.not-found",
+        format!("No existe stash@{{{index}}}. Elige uno de los stashes de la lista."),
+    )
+}
+
 /// F-09: aplica un stash sin borrarlo.
 pub struct StashApplyHandler {
     stashes: Arc<dyn StashGateway>,
@@ -972,6 +1001,7 @@ impl StashApplyHandler {
 #[async_trait]
 impl Handler<StashApply> for StashApplyHandler {
     async fn handle(&self, p: StashApply, _ctx: &Ctx) -> AppResult<OperationOutcomeDto> {
+        require_stash(&self.stashes, &p.repo, p.index, "aplicar").await?;
         Ok(outcome(self.stashes.apply(&p.repo, p.index).await?))
     }
 }
@@ -991,6 +1021,7 @@ impl StashPopHandler {
 impl Handler<StashPop> for StashPopHandler {
     async fn handle(&self, p: StashPop, _ctx: &Ctx) -> AppResult<OperationOutcomeDto> {
         let index = p.index.unwrap_or(0);
+        require_stash(&self.stashes, &p.repo, index, "recuperar").await?;
         Ok(outcome(self.stashes.pop(&p.repo, index).await?))
     }
 }
@@ -1009,6 +1040,7 @@ impl StashDropHandler {
 #[async_trait]
 impl Handler<StashDrop> for StashDropHandler {
     async fn handle(&self, p: StashDrop, _ctx: &Ctx) -> AppResult<()> {
+        require_stash(&self.stashes, &p.repo, p.index, "borrar").await?;
         self.stashes.discard(&p.repo, p.index).await
     }
 }
@@ -2906,6 +2938,8 @@ mod tests {
     #[test]
     fn f_06_stash_y_stash_pop_delegan_en_el_puerto() {
         let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files =
+            vec![file("a.txt", FileState::Unmodified, FileState::Modified)];
         run(
             &StashHandler::new(tree.clone()),
             Stash {
@@ -2918,6 +2952,13 @@ mod tests {
         assert_eq!(tree.calls(), ["stash:wip:true"]);
 
         let stashes = Arc::new(FakeStashes::default());
+        stashes.entries.lock().unwrap().push(StashEntry {
+            index: 0,
+            commit: "abc".into(),
+            message: "wip".into(),
+            branch: Some("main".into()),
+            date: "2026-12-01T10:00:00+01:00".into(),
+        });
         run(
             &StashPopHandler::new(stashes.clone()),
             StashPop {
@@ -2926,7 +2967,55 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(stashes.calls(), ["pop:0"]);
+        assert_eq!(stashes.calls(), ["list", "pop:0"]);
+    }
+
+    #[test]
+    fn f_06_stash_en_arbol_limpio_no_delega_ni_presenta_exito() {
+        let tree = Arc::new(FakeWorkingTree::new());
+        let e = run(
+            &StashHandler::new(tree.clone()),
+            Stash {
+                repo: "/r".into(),
+                message: None,
+                include_untracked: true,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "git.nothing-to-stash");
+        assert!(tree.calls().is_empty(), "{:?}", tree.calls());
+    }
+
+    #[test]
+    fn f_06_solo_untracked_cuenta_con_include_untracked() {
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file(
+            "nuevo.txt",
+            FileState::Untracked,
+            FileState::Untracked,
+        )];
+        let e = run(
+            &StashHandler::new(tree.clone()),
+            Stash {
+                repo: "/r".into(),
+                message: None,
+                include_untracked: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "git.nothing-to-stash");
+        assert!(tree.calls().is_empty(), "{:?}", tree.calls());
+
+        run(
+            &StashHandler::new(tree.clone()),
+            Stash {
+                repo: "/r".into(),
+                message: None,
+                include_untracked: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(tree.calls(), ["stash::true"]);
     }
 
     // ── F-09 Stash ──
@@ -2958,6 +3047,15 @@ mod tests {
             diff: "diff --git a/x b/x".into(),
             ..Default::default()
         });
+        for index in [1, 2, 3] {
+            fake.entries.lock().unwrap().push(StashEntry {
+                index,
+                commit: format!("c{index}"),
+                message: format!("wip {index}"),
+                branch: Some("main".into()),
+                date: "2026-12-01T10:00:00+01:00".into(),
+            });
+        }
         assert_eq!(
             run(
                 &StashDiffQueryHandler::new(fake.clone()),
@@ -2993,7 +3091,67 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(fake.calls(), ["diff:1", "apply:1", "pop:3", "drop:2"]);
+        assert_eq!(
+            fake.calls(),
+            [
+                "diff:1", "list", "apply:1", "list", "pop:3", "list", "drop:2"
+            ]
+        );
+    }
+
+    #[test]
+    fn f_09_operar_sin_stashes_devuelve_un_error_claro() {
+        let fake = Arc::new(FakeStashes::default());
+        let apply = run(
+            &StashApplyHandler::new(fake.clone()),
+            StashApply {
+                repo: "/r".into(),
+                index: 0,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(apply.code, "stash.none");
+        let pop = run(
+            &StashPopHandler::new(fake.clone()),
+            StashPop {
+                repo: "/r".into(),
+                index: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(pop.code, "stash.none");
+        let drop = run(
+            &StashDropHandler::new(fake.clone()),
+            StashDrop {
+                repo: "/r".into(),
+                index: 0,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(drop.code, "stash.none");
+        assert_eq!(fake.calls(), ["list", "list", "list"]);
+    }
+
+    #[test]
+    fn f_09_indice_de_stash_inexistente_devuelve_un_error_claro() {
+        let fake = Arc::new(FakeStashes::default());
+        fake.entries.lock().unwrap().push(StashEntry {
+            index: 0,
+            commit: "abc".into(),
+            message: "wip".into(),
+            branch: Some("main".into()),
+            date: "2026-12-01T10:00:00+01:00".into(),
+        });
+        let e = run(
+            &StashDropHandler::new(fake.clone()),
+            StashDrop {
+                repo: "/r".into(),
+                index: 2,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "stash.not-found");
+        assert_eq!(fake.calls(), ["list"]);
     }
 
     #[test]
@@ -3001,6 +3159,13 @@ mod tests {
         let fake = Arc::new(FakeStashes {
             conflicted: Mutex::new(vec!["a.txt".into()]),
             ..Default::default()
+        });
+        fake.entries.lock().unwrap().push(StashEntry {
+            index: 0,
+            commit: "abc".into(),
+            message: "wip".into(),
+            branch: Some("main".into()),
+            date: "2026-12-01T10:00:00+01:00".into(),
         });
         let out = run(
             &StashApplyHandler::new(fake),
