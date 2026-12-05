@@ -1,5 +1,9 @@
 pub mod ai_setup;
 pub mod clone;
 pub mod init;
+pub mod merge;
 pub mod optimize;
+pub mod pick_revert;
 pub mod profile_setup;
+pub mod rebase;
+pub mod reset;

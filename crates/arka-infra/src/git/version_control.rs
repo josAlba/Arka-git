@@ -319,27 +319,57 @@ impl GitWorkingTree {
 
     /// Operación en curso según los ficheros de control del directorio `.git`.
     async fn operation(&self, repo: &str) -> Option<RepoOperation> {
-        let git_dir = self
-            .git
-            .try_exec(repo, &git_args!["rev-parse", "--absolute-git-dir"])
-            .await?;
-        let git_dir = PathBuf::from(git_dir.trim());
-        let exists = |name: &str| {
-            let p = git_dir.join(name);
-            async move { tokio::fs::try_exists(p).await.unwrap_or(false) }
-        };
-        if exists("rebase-merge").await || exists("rebase-apply").await {
-            Some(RepoOperation::Rebase)
-        } else if exists("MERGE_HEAD").await {
-            Some(RepoOperation::Merge)
-        } else if exists("CHERRY_PICK_HEAD").await {
-            Some(RepoOperation::CherryPick)
-        } else if exists("REVERT_HEAD").await {
-            Some(RepoOperation::Revert)
-        } else {
-            None
+        let git_dir = absolute_git_dir(&self.git, repo).await?;
+        // Un rebase interactivo de Arka usa una secuencia de cherry-picks; el estado propio
+        // manda para que el banner lo muestre como rebase y no como cherry-pick (F-06/F-07.1).
+        if tokio::fs::try_exists(git_dir.join(super::integration::REBASE_STATE_FILE))
+            .await
+            .unwrap_or(false)
+        {
+            return Some(RepoOperation::Rebase);
         }
+        detect_operation_in(&git_dir).await
     }
+}
+
+/// Directorio `.git` absoluto del repositorio, si existe.
+pub(crate) async fn absolute_git_dir(git: &GitRunner, repo: &str) -> Option<PathBuf> {
+    let out = git
+        .try_exec(repo, &git_args!["rev-parse", "--absolute-git-dir"])
+        .await?;
+    let p = PathBuf::from(out.trim());
+    (!p.as_os_str().is_empty()).then_some(p)
+}
+
+/// Operación en curso a partir de los marcadores de git dentro de `.git`.
+pub(crate) async fn detect_operation_in(git_dir: &Path) -> Option<RepoOperation> {
+    let exists = |name: &str| {
+        let p = git_dir.join(name);
+        async move { tokio::fs::try_exists(p).await.unwrap_or(false) }
+    };
+    if exists("rebase-merge").await || exists("rebase-apply").await {
+        Some(RepoOperation::Rebase)
+    } else if exists("MERGE_HEAD").await {
+        Some(RepoOperation::Merge)
+    } else if exists("CHERRY_PICK_HEAD").await {
+        Some(RepoOperation::CherryPick)
+    } else if exists("REVERT_HEAD").await {
+        Some(RepoOperation::Revert)
+    } else {
+        None
+    }
+}
+
+/// Operación en curso del repositorio (marcadores de git + estado de rebase de Arka).
+pub(crate) async fn detect_operation(git: &GitRunner, repo: &str) -> Option<RepoOperation> {
+    let git_dir = absolute_git_dir(git, repo).await?;
+    if tokio::fs::try_exists(git_dir.join(super::integration::REBASE_STATE_FILE))
+        .await
+        .unwrap_or(false)
+    {
+        return Some(RepoOperation::Rebase);
+    }
+    detect_operation_in(&git_dir).await
 }
 
 #[async_trait]

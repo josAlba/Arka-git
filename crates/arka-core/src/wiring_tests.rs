@@ -18,8 +18,8 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeHistory, FakeMaintenance, FakePatch, FakeRemotes, FakeWorkingTree,
-    FakeWorktrees,
+    FakeBranches, FakeHistory, FakeIntegration, FakeMaintenance, FakePatch, FakeRemotes,
+    FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -37,6 +37,7 @@ fn bus() -> Bus {
     let remotes = Arc::new(FakeRemotes::default());
     let maintenance = Arc::new(FakeMaintenance::default());
     let patches = Arc::new(FakePatch::default());
+    let integration = Arc::new(FakeIntegration::default());
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
     let recents = Arc::new(InMemoryDocumentStore::new(Vec::new()));
@@ -144,7 +145,7 @@ fn bus() -> Bus {
         .register::<RemoveWorktree, _>(vc::RemoveWorktreeHandler::new(
             worktrees.clone(),
             Arc::new(FakeWorkingTree::new()),
-            branches,
+            branches.clone(),
         ))
         .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
         .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
@@ -162,6 +163,21 @@ fn bus() -> Bus {
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
         .register::<Push, _>(vc::PushHandler::new(remotes))
         .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
+        .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
+        .register::<Merge, _>(vc::MergeHandler::new(
+            integration.clone(),
+            wt.clone(),
+            branches.clone(),
+        ))
+        .register::<VcRebasePreview, _>(vc::RebasePreviewHandler::new(integration.clone()))
+        .register::<VcValidateRebasePlan, _>(vc::ValidateRebasePlanHandler)
+        .register::<Rebase, _>(vc::RebaseHandler::new(integration.clone(), wt.clone()))
+        .register::<CherryPick, _>(vc::CherryPickHandler::new(integration.clone(), wt.clone()))
+        .register::<Revert, _>(vc::RevertHandler::new(integration.clone(), wt.clone()))
+        .register::<Reset, _>(vc::ResetHandler::new(integration.clone(), wt.clone()))
+        .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
+        .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
+        .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
         .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
         .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
@@ -233,7 +249,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 78 - app_only.len());
+    assert_eq!(registered.len(), 89 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

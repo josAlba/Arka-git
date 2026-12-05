@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use arka_contract::{
     AuthorDto, BranchesDto, CommitDetailDto, FileChangeDto, HashDto, HistoryFilterDto,
-    RepoOperation,
+    MergeCommitDto, RebaseCommitDto, RepoOperation,
 };
 use async_trait::async_trait;
 
@@ -154,6 +154,99 @@ pub trait WorktreeGateway: Send + Sync {
 
 /// Señal cooperativa de cancelación compartida con el `Ctx` del mensaje.
 pub type CancelToken = Arc<AtomicBool>;
+
+/// Previsualización de un merge (F-06).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MergePreviewData {
+    pub commits: Vec<MergeCommitDto>,
+    pub conflicted_files: Vec<String>,
+    pub fast_forward: bool,
+    pub already_up_to_date: bool,
+}
+
+/// Resultado de una operación que puede quedar a medias por conflictos (F-06).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OperationOutcome {
+    pub operation: Option<RepoOperation>,
+    pub in_progress: bool,
+    pub conflicted_files: Vec<String>,
+    pub message: String,
+}
+
+impl OperationOutcome {
+    pub fn done(message: impl Into<String>) -> Self {
+        Self {
+            operation: None,
+            in_progress: false,
+            conflicted_files: Vec::new(),
+            message: message.into(),
+        }
+    }
+}
+
+/// Operaciones de integración de ramas: merge, rebase, cherry-pick, revert y reset (F-06).
+#[async_trait]
+pub trait IntegrationGateway: Send + Sync {
+    async fn merge_preview(
+        &self,
+        repo: &str,
+        source: &str,
+        target: &str,
+    ) -> AppResult<MergePreviewData>;
+
+    async fn merge(
+        &self,
+        repo: &str,
+        source: &str,
+        target: &str,
+        strategy: crate::version_control::domain::MergeStrategy,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn rebase_preview(&self, repo: &str, upstream: &str) -> AppResult<Vec<RebaseCommitDto>>;
+
+    async fn rebase(
+        &self,
+        repo: &str,
+        upstream: &str,
+        plan: &crate::version_control::domain::RebasePlan,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn cherry_pick(
+        &self,
+        repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn revert(
+        &self,
+        repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        message: Option<&str>,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn reset(
+        &self,
+        repo: &str,
+        target: &str,
+        kind: crate::version_control::domain::ResetKind,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn continue_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
+    async fn abort_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
+    async fn skip_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
+}
 
 /// F-17.1: lectura del tamaño y mantenimiento del almacén de objetos.
 #[async_trait]

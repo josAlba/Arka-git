@@ -1291,6 +1291,214 @@ pub struct OptimizeRepository {
 }
 message!(OptimizeRepository, "vc.optimizeRepository", Command, ());
 
+// ───────────────────────────── Integración de ramas (F-06) ─────────────────────────────
+
+/// Estrategia de merge que el usuario elige en el wizard (F-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MergeStrategyDto {
+    FfOnly,
+    NoFf,
+    Squash,
+}
+
+/// Tipo de reset: qué se conserva (F-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResetKindDto {
+    Soft,
+    Mixed,
+    Hard,
+}
+
+/// Acción de un commit en el rebase interactivo visual (F-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RebaseActionDto {
+    Pick,
+    Reword,
+    Squash,
+    Fixup,
+    Drop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+}
+
+/// Previsualización de un merge: commits que entran y conflictos previstos (F-06).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreviewDto {
+    pub source: String,
+    pub target: String,
+    pub commits: Vec<MergeCommitDto>,
+    pub conflicted_files: Vec<String>,
+    /// El destino es ancestro del origen: `--ff-only` funcionaría.
+    pub fast_forward: bool,
+    /// El origen ya está contenido en el destino.
+    pub already_up_to_date: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebaseCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    pub author_email: String,
+    /// ISO 8601
+    pub date: String,
+    /// Mensaje completo, prefijado para el campo de reword.
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebasePlanStepDto {
+    pub hash: String,
+    pub action: RebaseActionDto,
+    /// Nuevo mensaje para `reword`; si falta, se conserva el original.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Commits `upstream..HEAD` que se pueden reordenar y reescribir (F-06).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebasePreviewDto {
+    pub upstream: String,
+    pub commits: Vec<RebaseCommitDto>,
+}
+
+/// Estado de una operación que puede quedar en curso por conflictos (F-06/F-07).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationOutcomeDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<RepoOperation>,
+    pub in_progress: bool,
+    pub conflicted_files: Vec<String>,
+    /// Mensaje legible para el toast (p. ej. «Merge completado» o «Conflicto en 2 archivos»).
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcMergePreview {
+    pub repo: String,
+    pub source: String,
+    pub target: String,
+}
+message!(VcMergePreview, "vc.mergePreview", Query, MergePreviewDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Merge {
+    pub repo: String,
+    pub source: String,
+    pub target: String,
+    pub strategy: MergeStrategyDto,
+}
+message!(Merge, "vc.merge", Command, OperationOutcomeDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcRebasePreview {
+    pub repo: String,
+    pub upstream: String,
+}
+message!(VcRebasePreview, "vc.rebasePreview", Query, RebasePreviewDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Rebase {
+    pub repo: String,
+    pub upstream: String,
+    pub plan: Vec<RebasePlanStepDto>,
+}
+message!(Rebase, "vc.rebase", Command, OperationOutcomeDto);
+
+/// Validación del plan de rebase con las mismas reglas de dominio que la ejecución (F-06).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcValidateRebasePlan {
+    pub plan: Vec<RebasePlanStepDto>,
+}
+message!(
+    VcValidateRebasePlan,
+    "vc.validateRebasePlan",
+    Query,
+    ValidationDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CherryPick {
+    pub repo: String,
+    pub hashes: Vec<String>,
+    /// Aplica los cambios sin crear commit.
+    #[serde(default)]
+    pub no_commit: bool,
+}
+message!(CherryPick, "vc.cherryPick", Command, OperationOutcomeDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Revert {
+    pub repo: String,
+    pub hashes: Vec<String>,
+    #[serde(default)]
+    pub no_commit: bool,
+    /// Mensaje personalizado (solo si se crea el commit en un único paso).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+message!(Revert, "vc.revert", Command, OperationOutcomeDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reset {
+    pub repo: String,
+    pub target: String,
+    pub kind: ResetKindDto,
+}
+message!(Reset, "vc.reset", Command, OperationOutcomeDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContinueOperation {
+    pub repo: String,
+}
+message!(
+    ContinueOperation,
+    "vc.operation.continue",
+    Command,
+    OperationOutcomeDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AbortOperation {
+    pub repo: String,
+}
+message!(
+    AbortOperation,
+    "vc.operation.abort",
+    Command,
+    OperationOutcomeDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkipOperation {
+    pub repo: String,
+}
+message!(
+    SkipOperation,
+    "vc.operation.skip",
+    Command,
+    OperationOutcomeDto
+);
+
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1753,6 +1961,17 @@ mod tests {
             SetWorktreeColor::TYPE,
             EnsureWorktreeColors::TYPE,
             OptimizeRepository::TYPE,
+            VcMergePreview::TYPE,
+            Merge::TYPE,
+            VcRebasePreview::TYPE,
+            Rebase::TYPE,
+            VcValidateRebasePlan::TYPE,
+            CherryPick::TYPE,
+            Revert::TYPE,
+            Reset::TYPE,
+            ContinueOperation::TYPE,
+            AbortOperation::TYPE,
+            SkipOperation::TYPE,
             InsightsActivity::TYPE,
             ListProfiles::TYPE,
             CurrentIdentity::TYPE,
