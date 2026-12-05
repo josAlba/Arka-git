@@ -176,7 +176,11 @@ pub fn App() -> impl IntoView {
             );
         }
         if let Ok(p) = call(ListProfiles).await
-            && let Some(first) = p.profiles.first()
+            && let Some(first) = p
+                .active_profile_id
+                .as_ref()
+                .and_then(|id| p.profiles.iter().find(|profile| &profile.id == id))
+                .or_else(|| p.profiles.first())
         {
             profile_name.set(Some(first.user_name.clone()));
             profile_email.set(Some(first.email.clone()));
@@ -441,7 +445,13 @@ pub fn App() -> impl IntoView {
                                 on_saved=move |()| {
                                     spawn(async move {
                                         if let Ok(p) = call(ListProfiles).await
-                                            && let Some(f) = p.profiles.first()
+                                            && let Some(f) = p
+                                                .active_profile_id
+                                                .as_ref()
+                                                .and_then(|id| {
+                                                    p.profiles.iter().find(|profile| &profile.id == id)
+                                                })
+                                                .or_else(|| p.profiles.first())
                                         {
                                             profile_name.set(Some(f.user_name.clone()));
                                             profile_email.set(Some(f.email.clone()));

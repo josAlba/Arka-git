@@ -435,6 +435,16 @@ export const profiles = {
     },
   ],
   rules: [],
+  activeProfileId: 'profile-e2e',
+  global: {
+    userName: 'Ana Pruebas',
+    email: 'ana.pruebas@e2e.test',
+    signingKey: null,
+    signingFormat: null,
+    signByDefault: false,
+  },
+  globalProfileId: 'profile-e2e',
+  globalDiffers: false,
 };
 
 export const groups = {

@@ -235,7 +235,10 @@ fn bus() -> Bus {
             history,
             clock.clone(),
         ))
-        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
+        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
             profiles.clone(),
             git_identity.clone(),
@@ -256,6 +259,15 @@ fn bus() -> Bus {
             git_identity.clone(),
         ))
         .register::<ImportGlobalIdentity, _>(identity::ImportGlobalIdentityHandler::new(
+            profiles.clone(),
+            identity_ids.clone(),
+            git_identity.clone(),
+        ))
+        .register::<SetGlobalProfile, _>(identity::SetGlobalProfileHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
+        .register::<SyncGlobalIdentity, _>(identity::SyncGlobalIdentityHandler::new(
             profiles,
             identity_ids,
             git_identity,
@@ -368,7 +380,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 147 - app_only.len());
+    assert_eq!(registered.len(), 149 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

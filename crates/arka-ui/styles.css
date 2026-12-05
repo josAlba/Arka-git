@@ -3082,6 +3082,63 @@ kbd {
 .profile-card-main .muted {
   font-size: var(--font-sm);
 }
+.profile-card.active-profile {
+  border-color: rgba(122, 162, 247, 0.55);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.profile-actions .btn .icon {
+  width: 13px;
+  height: 13px;
+}
+.profile-rule-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  font-size: var(--font-xs);
+  color: var(--fg-1);
+  background: var(--bg-3);
+}
+.profile-rule-count .icon {
+  width: 12px;
+  height: 12px;
+}
+.global-identity-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+}
+.global-identity-card.differs {
+  border-color: rgba(224, 175, 104, 0.55);
+  background: linear-gradient(180deg, rgba(224, 175, 104, 0.08), var(--bg-1));
+}
+.global-identity-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: var(--fg-1);
+  background: var(--bg-3);
+}
+.global-identity-icon .icon {
+  width: 15px;
+  height: 15px;
+}
 .rule-list {
   display: flex;
   flex-direction: column;

@@ -113,6 +113,25 @@ export async function installTauriMock(
             return null;
           case 'identity.apply':
             return null;
+          case 'identity.setGlobal': {
+            const profileId = String(payload.profileId ?? '');
+            data.profiles.activeProfileId = profileId;
+            data.profiles.globalProfileId = profileId;
+            data.profiles.globalDiffers = false;
+            return { activeProfileId: profileId };
+          }
+          case 'identity.syncGlobal': {
+            const profile = data.profiles.profiles[0];
+            data.profiles.activeProfileId = profile.id;
+            data.profiles.globalProfileId = profile.id;
+            data.profiles.globalDiffers = false;
+            return {
+              profile,
+              created: false,
+              updated: false,
+              activeProfileId: profile.id,
+            };
+          }
           case 'workspace.recents':
             return data.recents;
           case 'workspace.groups':
