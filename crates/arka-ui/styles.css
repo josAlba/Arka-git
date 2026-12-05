@@ -2306,6 +2306,192 @@ kbd {
   margin: 10px;
 }
 
+/* ───────── F-11: historial de archivo y blame ───────── */
+.file-panel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-0);
+}
+.file-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.file-panel-head strong {
+  white-space: nowrap;
+}
+.file-panel-error {
+  margin: 12px;
+}
+.file-panel-more {
+  display: flex;
+  justify-content: center;
+  padding: 10px;
+}
+.file-history-list {
+  flex: 1;
+  overflow: auto;
+}
+.file-history-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+.file-history-row:hover {
+  background: var(--bg-2);
+}
+.file-history-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.file-history-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.file-history-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.file-history-text .summary {
+  color: var(--fg-0);
+  font-size: 12px;
+}
+.file-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--fg-2);
+  font-size: 11px;
+}
+.file-history-rename {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+}
+.file-history-rename .icon {
+  width: 12px;
+  height: 12px;
+}
+.file-history-hash {
+  font-size: 11px;
+}
+.blame {
+  flex: 1;
+  overflow: auto;
+  background: var(--bg-0);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.blame-group {
+  display: grid;
+  grid-template-columns: minmax(190px, 250px) 1fr;
+  border-left: 3px solid var(--blame-color, var(--border));
+  border-bottom: 1px solid var(--border);
+}
+.blame-group.uncommitted {
+  --blame-color: var(--warn);
+}
+.blame-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.blame-author {
+  gap: 6px;
+  min-width: 0;
+}
+.blame-author-text {
+  gap: 0;
+  min-width: 0;
+  font-size: 11px;
+}
+.blame-author strong {
+  font-size: 12px;
+}
+.blame-info {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--fg-2);
+  font-size: 11px;
+}
+.blame-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.blame-actions .btn {
+  padding: 1px 6px;
+}
+.blame-code {
+  min-width: 0;
+}
+.blame-line {
+  display: flex;
+  align-items: center;
+  min-height: 1.55em;
+}
+.blame-line:hover,
+.blame-line:focus-within {
+  background: var(--bg-2);
+}
+.blame-line .no {
+  width: 52px;
+  flex-shrink: 0;
+  padding-right: 10px;
+  color: var(--fg-2);
+  text-align: right;
+  user-select: none;
+}
+.blame-line .text {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: pre;
+}
+.blame-copy {
+  margin-right: 4px;
+  opacity: 0;
+}
+.blame-line:hover .blame-copy,
+.blame-line:focus-within .blame-copy,
+.blame-copy:focus-visible {
+  opacity: 1;
+}
+@container (max-width: 680px) {
+  .blame-group {
+    grid-template-columns: 1fr;
+  }
+  .blame-meta {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
 /* ───────── Cambios / commit ───────── */
 .changes {
   display: grid;

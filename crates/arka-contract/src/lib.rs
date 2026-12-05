@@ -874,6 +874,85 @@ pub struct VcCommitFileDiff {
 }
 message!(VcCommitFileDiff, "vc.commitFileDiff", Query, String);
 
+/// F-11: commit que tocó un archivo concreto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistoryEntryDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    pub author_email: String,
+    /// ISO 8601.
+    pub date: String,
+    /// `A`, `M`, `D`, `R`, `C`, `T`…
+    pub status: String,
+    /// Ruta anterior cuando el commit renombró o copió el archivo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_path: Option<String>,
+}
+
+/// F-11: página del historial de un archivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistoryPageDto {
+    pub rows: Vec<FileHistoryEntryDto>,
+    pub has_more: bool,
+}
+
+/// F-11: una línea de blame con su número en el archivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameLineDto {
+    pub line_no: u32,
+    pub text: String,
+}
+
+/// F-11: líneas consecutivas atribuidas al mismo commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameGroupDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub date: String,
+    pub summary: String,
+    /// Líneas del archivo que aún no tienen commit.
+    pub uncommitted: bool,
+    pub lines: Vec<BlameLineDto>,
+}
+
+/// F-11: blame completo de un archivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameDto {
+    pub path: String,
+    /// git no puede atribuir líneas de un archivo binario.
+    pub binary: bool,
+    pub total_lines: u32,
+    pub groups: Vec<BlameGroupDto>,
+}
+
+/// F-11: historial de un archivo (`git log --follow`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcFileHistory {
+    pub repo: String,
+    pub path: String,
+    #[serde(default)]
+    pub skip: u32,
+    pub limit: u32,
+}
+message!(VcFileHistory, "vc.fileHistory", Query, FileHistoryPageDto);
+
+/// F-11: blame de un archivo (`git blame --line-porcelain`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcBlame {
+    pub repo: String,
+    pub path: String,
+}
+message!(VcBlame, "vc.blame", Query, BlameDto);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcStatus {
     pub repo: String,
@@ -2916,6 +2995,8 @@ mod tests {
             VcHistory::TYPE,
             VcCommitDetail::TYPE,
             VcCommitFileDiff::TYPE,
+            VcFileHistory::TYPE,
+            VcBlame::TYPE,
             VcStatus::TYPE,
             VcDiff::TYPE,
             VcFileDiff::TYPE,

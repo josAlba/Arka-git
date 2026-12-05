@@ -5,6 +5,7 @@ pub mod commit_hash;
 pub mod commit_message;
 pub mod conflict;
 pub mod diff_selection;
+pub mod file_history;
 pub mod graph_layout;
 pub mod history_filter;
 pub mod integration;
@@ -28,6 +29,10 @@ pub use conflict::{
 pub use diff_selection::{
     DiffHunk, DiffLine, DiffLineKind, FileDiff, HunkSelection, PatchDirection,
     build_selection_patch, diff_fingerprint, parse_file_diff,
+};
+pub use file_history::{
+    BlameCommit, BlameGroup, BlameLine, BlameReport, FileHistoryEntry, parse_blame_porcelain,
+    parse_file_history,
 };
 pub use graph_layout::{GraphCommitInput, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
