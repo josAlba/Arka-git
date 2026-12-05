@@ -11,7 +11,8 @@ use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, Progress};
 use crate::version_control::domain::{
-    RepositorySize, StashEntry, TagEntry, Worktree, WorktreePathState,
+    BlameReport, FileHistoryEntry, RepositorySize, StashEntry, TagEntry, Worktree,
+    WorktreePathState,
 };
 
 /// Entrada cruda de `git log` (antes de calcular carriles).
@@ -68,6 +69,20 @@ pub trait CommitHistoryReader: Send + Sync {
         since: &str,
     ) -> AppResult<Vec<CommitDate>>;
     async fn remote_names(&self, repo: &str) -> AppResult<Vec<String>>;
+}
+
+/// F-11: historial de un archivo con renombrados y blame línea a línea.
+#[async_trait]
+pub trait FileHistoryReader: Send + Sync {
+    /// Commits que tocaron `path` (siguiendo renombrados), como máximo `limit`.
+    async fn file_history(
+        &self,
+        repo: &str,
+        path: &str,
+        limit: u32,
+    ) -> AppResult<Vec<FileHistoryEntry>>;
+    /// Autores y líneas del archivo en el árbol de trabajo/HEAD.
+    async fn blame(&self, repo: &str, path: &str) -> AppResult<BlameReport>;
 }
 
 #[async_trait]

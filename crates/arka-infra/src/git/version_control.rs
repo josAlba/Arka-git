@@ -11,12 +11,13 @@ use arka_contract::{
 use arka_core::assistant::application::ports::{CommitContext, RepoTextSource};
 use arka_core::shared::{AppResult, DomainError, Progress};
 use arka_core::version_control::application::ports::{
-    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ForcePushPreview, LogEntry,
-    LostCommit, OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
-    StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
+    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, FileHistoryReader,
+    ForcePushPreview, LogEntry, LostCommit, OperationOutcome, PatchApplication, PatchGateway,
+    RemoteGateway, RepoStatus, StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
 };
 use arka_core::version_control::domain::{
-    StashEntry, TagEntry, parse_remote_verbose, parse_stash_list, parse_tag_list,
+    BlameReport, FileHistoryEntry, StashEntry, TagEntry, parse_blame_porcelain, parse_file_history,
+    parse_remote_verbose, parse_stash_list, parse_tag_list,
 };
 use async_trait::async_trait;
 
@@ -307,6 +308,68 @@ impl CommitHistoryReader for GitHistoryReader {
             .await
             .unwrap_or_default();
         Ok(lines(&out).map(str::to_string).collect())
+    }
+}
+
+/// F-11: formato de una página de `git log --follow` para [`parse_file_history`].
+const FILE_HISTORY_FORMAT: &str = "%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s";
+
+#[async_trait]
+impl FileHistoryReader for GitHistoryReader {
+    async fn file_history(
+        &self,
+        repo: &str,
+        path: &str,
+        limit: u32,
+    ) -> AppResult<Vec<FileHistoryEntry>> {
+        let args = git_args![
+            "log",
+            "--follow",
+            format!("--format={FILE_HISTORY_FORMAT}"),
+            format!("--max-count={limit}"),
+            "--name-status",
+            "--",
+            path
+        ];
+        let out = self
+            .git
+            .run_raw(Some(repo), &args, &GitOptions::default())
+            .await;
+        if out.code != 0 && out.interrupted.is_none() && is_empty_repo_error(&out.stderr) {
+            return Ok(Vec::new());
+        }
+        Ok(parse_file_history(&check(out, &[0])?))
+    }
+
+    async fn blame(&self, repo: &str, path: &str) -> AppResult<BlameReport> {
+        // `--line-porcelain` repite los metadatos en cada línea; el parser los agrupa.
+        let out = self
+            .git
+            .run_raw(
+                Some(repo),
+                &git_args!["blame", "--line-porcelain", "--", path],
+                &GitOptions::default(),
+            )
+            .await;
+        if out.code != 0 && out.interrupted.is_none() {
+            let stderr = out.stderr.to_lowercase();
+            if stderr.contains("binary") {
+                return Ok(BlameReport {
+                    binary: true,
+                    ..Default::default()
+                });
+            }
+            if stderr.contains("no such path")
+                || stderr.contains("no such file")
+                || stderr.contains("is untracked")
+            {
+                return Err(DomainError::new(
+                    "blame.untracked",
+                    "El archivo no está versionado. Blame solo funciona con archivos que ya tienen commits.",
+                ));
+            }
+        }
+        Ok(parse_blame_porcelain(&check(out, &[0])?))
     }
 }
 

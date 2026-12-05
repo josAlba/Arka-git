@@ -24,8 +24,8 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeConflicts, FakeHistory, FakeIntegration, FakeMaintenance, FakePatch,
-    FakeRemotes, FakeStashes, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIntegration, FakeMaintenance,
+    FakePatch, FakeRemotes, FakeStashes, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -35,6 +35,7 @@ use crate::workspace::domain::ProjectGroups;
 fn bus() -> Bus {
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
     let history = Arc::new(FakeHistory::new());
+    let file_history = Arc::new(FakeFileHistory::default());
     let wt = Arc::new(FakeWorkingTree::new());
     let branches = Arc::new(FakeBranches::default());
     let stashes = Arc::new(FakeStashes::default());
@@ -115,6 +116,8 @@ fn bus() -> Bus {
         )
         .register::<VcCommitDetail, _>(vc::CommitDetailQueryHandler::new(history.clone()))
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
+        .register::<VcFileHistory, _>(vc::FileHistoryQueryHandler::new(file_history.clone()))
+        .register::<VcBlame, _>(vc::BlameQueryHandler::new(file_history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(wt.clone()))
         .register::<VcDiff, _>(vc::DiffQueryHandler::new(wt.clone()))
         .register::<VcFileDiff, _>(vc::FileDiffQueryHandler::new(wt.clone()))

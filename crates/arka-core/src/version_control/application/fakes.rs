@@ -10,14 +10,15 @@ use async_trait::async_trait;
 
 use super::ports::{
     BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
-    ForcePushPreview, IntegrationGateway, LogEntry, MergePreviewData, OperationOutcome,
-    PatchApplication, PatchGateway, RemoteGateway, RepoStatus, RepositoryMaintenance, StashGateway,
-    TagGateway, TagPushResult, WorkingTreeGateway, WorktreeGateway,
+    FileHistoryReader, ForcePushPreview, IntegrationGateway, LogEntry, MergePreviewData,
+    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
+    RepositoryMaintenance, StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
+    WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{
-    MergeStrategy, RebasePlan, RepositorySize, ResetKind, StashEntry, TagEntry, Worktree,
-    WorktreePathState,
+    BlameReport, FileHistoryEntry, MergeStrategy, RebasePlan, RepositorySize, ResetKind,
+    StashEntry, TagEntry, Worktree, WorktreePathState,
 };
 
 #[derive(Default)]
@@ -80,6 +81,48 @@ impl CommitHistoryReader for FakeHistory {
     }
     async fn remote_names(&self, _repo: &str) -> AppResult<Vec<String>> {
         Ok(self.remotes.clone())
+    }
+}
+
+/// F-11: historial de archivo y blame en memoria con registro de la última consulta.
+#[derive(Default)]
+pub struct FakeFileHistory {
+    pub entries: Vec<FileHistoryEntry>,
+    pub report: BlameReport,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeFileHistory {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl FileHistoryReader for FakeFileHistory {
+    async fn file_history(
+        &self,
+        _repo: &str,
+        path: &str,
+        limit: u32,
+    ) -> AppResult<Vec<FileHistoryEntry>> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("history:{path}:{limit}"));
+        Ok(self.entries.iter().take(limit as usize).cloned().collect())
+    }
+
+    async fn blame(&self, _repo: &str, path: &str) -> AppResult<BlameReport> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls.lock().unwrap().push(format!("blame:{path}"));
+        Ok(self.report.clone())
     }
 }
 

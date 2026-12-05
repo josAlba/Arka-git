@@ -12,15 +12,24 @@ use leptos::prelude::*;
 
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
+use crate::components::file_history::{BlamePanel, FileHistoryPanel};
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
 use crate::format::{IdentityWarning, identity_warning};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
-use crate::store::{Active, Store};
+use crate::store::{Active, RepoView, Store};
 use crate::util::spawn;
 
 /// Archivo seleccionado: (ruta, preparado).
 type Sel = Option<(String, bool)>;
+
+/// Vista del panel derecho para el archivo seleccionado (F-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FilePanel {
+    Diff,
+    History,
+    Blame,
+}
 
 /// Descarte de líneas pendiente de confirmación (F-04.3).
 #[derive(Clone)]
@@ -431,6 +440,7 @@ pub fn ChangesView(
     let store = Store::get();
     let path = StoredValue::new(repo.clone());
     let sel = RwSignal::new(None::<(String, bool)>);
+    let file_panel = RwSignal::new(FilePanel::Diff);
     let file_diff = RwSignal::new(None::<FileDiffDto>);
     let diff_error = RwSignal::new(None::<String>);
     let selection = RwSignal::new(HashSet::<(u32, u32)>::new());
@@ -470,6 +480,12 @@ pub fn ChangesView(
             body.set(draft.body);
             commit_draft.set(None);
         }
+    });
+
+    // F-11: al cambiar de archivo se vuelve al diff; el historial/blame no se queda «pegado».
+    Effect::new(move |_| {
+        sel.track();
+        file_panel.set(FilePanel::Diff);
     });
 
     Effect::new(move |_| {
@@ -802,6 +818,13 @@ pub fn ChangesView(
             sel.set(Some((path.clone(), false)));
         }
     };
+    // F-11: abre el commit existente del grafo con su detalle ya montado.
+    let open_commit = Callback::new(move |hash: String| {
+        let repo = path.get_value();
+        store.select_commit(&repo, Some(hash));
+        store.set_view(&repo, RepoView::Graph);
+    });
+    let close_file_panel = Callback::new(move |()| file_panel.set(FilePanel::Diff));
 
     view! {
         <Show when=has_status fallback=|| view! { <Empty title="Cargando cambios…" /> }>
@@ -979,6 +1002,34 @@ pub fn ChangesView(
                                 view! {
                                     <div class="list-header">
                                         <span class="mono ellipsis">{p}</span>
+                                        <span class="row" style="gap: 4px">
+                                            <button
+                                                class=move || if file_panel.get() == FilePanel::History {
+                                                    "btn primary sm"
+                                                } else {
+                                                    "btn ghost sm"
+                                                }
+                                                aria-label="Ver el historial de este archivo"
+                                                aria-pressed=move || file_panel.get() == FilePanel::History
+                                                title="Commits que tocaron este archivo (git log --follow)"
+                                                on:click=move |_| file_panel.set(FilePanel::History)
+                                            >
+                                                "Historial"
+                                            </button>
+                                            <button
+                                                class=move || if file_panel.get() == FilePanel::Blame {
+                                                    "btn primary sm"
+                                                } else {
+                                                    "btn ghost sm"
+                                                }
+                                                aria-label="Ver el blame de este archivo"
+                                                aria-pressed=move || file_panel.get() == FilePanel::Blame
+                                                title="Autor y fecha de cada línea (git blame)"
+                                                on:click=move |_| file_panel.set(FilePanel::Blame)
+                                            >
+                                                "Blame"
+                                            </button>
+                                        </span>
                                         <span class="muted">
                                             {move || {
                                                 file_diff
@@ -1003,7 +1054,7 @@ pub fn ChangesView(
                             })
                     }}
                     {move || {
-                        (!conflict_selected())
+                        (file_panel.get() == FilePanel::Diff && !conflict_selected())
                             .then(|| {
                                 view! {
                                     <div class="diff-actions" role="toolbar" aria-label="Acciones del diff">
@@ -1088,6 +1139,28 @@ pub fn ChangesView(
                             })
                     }}
                     {move || {
+                        if file_panel.get() == FilePanel::History {
+                            return view! {
+                                <FileHistoryPanel
+                                    repo=path.get_value()
+                                    file=Signal::derive(selected_path)
+                                    on_close=close_file_panel
+                                    on_open_commit=open_commit
+                                />
+                            }
+                                .into_any();
+                        }
+                        if file_panel.get() == FilePanel::Blame {
+                            return view! {
+                                <BlamePanel
+                                    repo=path.get_value()
+                                    file=Signal::derive(selected_path)
+                                    on_close=close_file_panel
+                                    on_open_commit=open_commit
+                                />
+                            }
+                                .into_any();
+                        }
                         if conflict_selected() {
                             if let Some(error) = conflict_error.get() {
                                 return view! {

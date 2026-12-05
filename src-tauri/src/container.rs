@@ -197,6 +197,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         )
         .register::<VcCommitDetail, _>(vc::CommitDetailQueryHandler::new(history.clone()))
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
+        .register::<VcFileHistory, _>(vc::FileHistoryQueryHandler::new(history.clone()))
+        .register::<VcBlame, _>(vc::BlameQueryHandler::new(history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(working_tree.clone()))
         .register::<VcDiff, _>(vc::DiffQueryHandler::new(working_tree.clone()))
         .register::<VcFileDiff, _>(vc::FileDiffQueryHandler::new(working_tree.clone()))

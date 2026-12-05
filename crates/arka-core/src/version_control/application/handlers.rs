@@ -4,31 +4,32 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use arka_contract::{
-    AddRemote, ApplyDiffSelection, AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto,
-    CreateBranch, CreateTag, DeleteBranch, DeleteTag, DiffApplyModeDto, DiffHunkDto, DiffLineDto,
-    DiffLineKindDto, Discard, Fetch, FileDiffDto, ForcePush, ForcePushPreviewDto, GraphPageDto,
+    AddRemote, ApplyDiffSelection, AuthorDto, BlameDto, BlameGroupDto, BlameLineDto, BranchesDto,
+    Checkout, Commit, CommitDetailDto, CreateBranch, CreateTag, DeleteBranch, DeleteTag,
+    DiffApplyModeDto, DiffHunkDto, DiffLineDto, DiffLineKindDto, Discard, Fetch, FileDiffDto,
+    FileHistoryEntryDto, FileHistoryPageDto, ForcePush, ForcePushPreviewDto, GraphPageDto,
     GraphRowDto, HashDto, LostCommitDto, OperationOutcomeDto, OptimizeRepository, Pull, Push,
     PushTags, RemoteDto, RemoteValidationDto, RemoveRemote, RenameRemote, RepoSizeDto,
     SetRemoteUrl, Stage, Stash, StashApply, StashDrop, StashPop, StatusDto, TagInfoDto,
     TagPushResultDto, Unstage, ValidateBranchName, ValidateCommitMessage, ValidateRemote,
-    ValidationDto, VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcDiff, VcFileDiff,
-    VcForcePushPreview, VcHistory, VcRemotes, VcRepoSize, VcStashDiff, VcStashes, VcStatus, VcTags,
-    WorktreeChipDto,
+    ValidationDto, VcAuthors, VcBlame, VcBranches, VcCommitDetail, VcCommitFileDiff, VcDiff,
+    VcFileDiff, VcFileHistory, VcForcePushPreview, VcHistory, VcRemotes, VcRepoSize, VcStashDiff,
+    VcStashes, VcStatus, VcTags, WorktreeChipDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitHistoryReader, ForcePushPreview, LostCommit, OperationOutcome,
-    PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenance, StashGateway, TagGateway,
-    WorkingTreeGateway, WorktreeGateway, progress_of,
+    BranchGateway, CommitHistoryReader, FileHistoryReader, ForcePushPreview, LostCommit,
+    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenance,
+    StashGateway, TagGateway, WorkingTreeGateway, WorktreeGateway, progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
-    BranchName, CommitHash, CommitMessage, DiffLineKind, FileDiff, GraphCommitInput, HistoryFilter,
-    HunkSelection, PatchDirection, RemoteName, RepositorySize, TagName, WorkingTreeStatus,
-    Worktree, WorktreeColors, build_selection_patch, decorate_refs, diff_fingerprint, layout_graph,
-    parse_file_diff,
+    BlameReport, BranchName, CommitHash, CommitMessage, DiffLineKind, FileDiff, FileHistoryEntry,
+    GraphCommitInput, HistoryFilter, HunkSelection, PatchDirection, RemoteName, RepositorySize,
+    TagName, WorkingTreeStatus, Worktree, WorktreeColors, build_selection_patch, decorate_refs,
+    diff_fingerprint, layout_graph, parse_file_diff,
 };
 use crate::workspace::domain::CloneUrl;
 
@@ -198,6 +199,102 @@ delegating_query!(
     AuthorsQueryHandler, CommitHistoryReader, history, VcAuthors => Vec<AuthorDto>,
     |h, p| h.authors(&p.repo)
 );
+
+/// F-11: máximo de commits que devuelve una página de historial de archivo.
+pub const MAX_FILE_HISTORY_LIMIT: u32 = 200;
+
+fn file_history_entry_dto(entry: FileHistoryEntry) -> FileHistoryEntryDto {
+    FileHistoryEntryDto {
+        short_hash: entry.hash.chars().take(7).collect(),
+        hash: entry.hash,
+        summary: entry.summary,
+        author_name: entry.author_name,
+        author_email: entry.author_email,
+        date: entry.date,
+        status: entry.status,
+        previous_path: entry.previous_path,
+    }
+}
+
+/// F-11: historial de un archivo siguiendo renombrados y con paginación.
+pub struct FileHistoryQueryHandler {
+    history: Arc<dyn FileHistoryReader>,
+}
+
+impl FileHistoryQueryHandler {
+    pub fn new(history: Arc<dyn FileHistoryReader>) -> Self {
+        Self { history }
+    }
+}
+
+#[async_trait]
+impl Handler<VcFileHistory> for FileHistoryQueryHandler {
+    async fn handle(&self, p: VcFileHistory, _ctx: &Ctx) -> AppResult<FileHistoryPageDto> {
+        safe_diff_path(&p.path)?;
+        let limit = p.limit.clamp(1, MAX_FILE_HISTORY_LIMIT);
+        let wanted = p.skip.saturating_add(limit).saturating_add(1);
+        let entries = self.history.file_history(&p.repo, &p.path, wanted).await?;
+        let start = (p.skip as usize).min(entries.len());
+        let take = (limit as usize).min(entries.len() - start);
+        let has_more = entries.len() > start + take;
+        let rows = entries
+            .into_iter()
+            .skip(start)
+            .take(take)
+            .map(file_history_entry_dto)
+            .collect();
+        Ok(FileHistoryPageDto { rows, has_more })
+    }
+}
+
+fn blame_dto(path: &str, report: BlameReport) -> BlameDto {
+    BlameDto {
+        path: path.to_string(),
+        binary: report.binary,
+        total_lines: report.total_lines,
+        groups: report
+            .groups
+            .into_iter()
+            .map(|group| BlameGroupDto {
+                short_hash: group.commit.hash.chars().take(7).collect(),
+                hash: group.commit.hash,
+                author_name: group.commit.author_name,
+                author_email: group.commit.author_email,
+                date: group.commit.date,
+                summary: group.commit.summary,
+                uncommitted: group.commit.uncommitted,
+                lines: group
+                    .lines
+                    .into_iter()
+                    .map(|line| BlameLineDto {
+                        line_no: line.line_no,
+                        text: line.text,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+/// F-11: blame agrupado por commit consecutivo.
+pub struct BlameQueryHandler {
+    history: Arc<dyn FileHistoryReader>,
+}
+
+impl BlameQueryHandler {
+    pub fn new(history: Arc<dyn FileHistoryReader>) -> Self {
+        Self { history }
+    }
+}
+
+#[async_trait]
+impl Handler<VcBlame> for BlameQueryHandler {
+    async fn handle(&self, p: VcBlame, _ctx: &Ctx) -> AppResult<BlameDto> {
+        safe_diff_path(&p.path)?;
+        let report = self.history.blame(&p.repo, &p.path).await?;
+        Ok(blame_dto(&p.path, report))
+    }
+}
 delegating_query!(
     /// F-04.1: diff de un archivo del árbol de trabajo.
     DiffQueryHandler, WorkingTreeGateway, wt, VcDiff => String,
@@ -1502,6 +1599,164 @@ mod tests {
                 VcBranches { repo: "/r".into() }
             ),
             Ok(BranchesDto::default())
+        );
+    }
+
+    // ── F-11 Historial de archivo y blame ──
+
+    fn file_entry(hash: &str, status: &str) -> FileHistoryEntry {
+        FileHistoryEntry {
+            hash: hash.into(),
+            author_name: "Ana".into(),
+            author_email: "ana@x.com".into(),
+            date: "2026-12-01T10:00:00Z".into(),
+            summary: format!("msg {hash}"),
+            status: status.into(),
+            previous_path: None,
+        }
+    }
+
+    #[test]
+    fn f_11_pagina_el_historial_y_pide_una_entrada_de_mas() {
+        let fake = Arc::new(FakeFileHistory {
+            entries: (0..5).map(|i| file_entry(&format!("c{i}"), "M")).collect(),
+            ..Default::default()
+        });
+        let page = run(
+            &FileHistoryQueryHandler::new(fake.clone()),
+            VcFileHistory {
+                repo: "/r".into(),
+                path: "dir/a b.txt".into(),
+                skip: 1,
+                limit: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            page.rows
+                .iter()
+                .map(|r| r.hash.as_str())
+                .collect::<Vec<_>>(),
+            ["c1", "c2"]
+        );
+        assert!(page.has_more);
+        assert_eq!(page.rows[0].short_hash, "c1");
+        assert_eq!(fake.calls(), ["history:dir/a b.txt:4"]);
+    }
+
+    #[test]
+    fn f_11_historial_valida_la_ruta_y_limita_la_pagina() {
+        let fake = Arc::new(FakeFileHistory {
+            entries: vec![file_entry("c1", "M")],
+            ..Default::default()
+        });
+        let e = run(
+            &FileHistoryQueryHandler::new(fake.clone()),
+            VcFileHistory {
+                repo: "/r".into(),
+                path: "../fuera".into(),
+                skip: 0,
+                limit: 10,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "vc.path-outside-repo");
+        let page = run(
+            &FileHistoryQueryHandler::new(fake.clone()),
+            VcFileHistory {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                skip: 0,
+                limit: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(fake.calls(), ["history:a.txt:2"]);
+    }
+
+    #[test]
+    fn f_11_blame_proyecta_grupos_y_lineas() {
+        let fake = Arc::new(FakeFileHistory {
+            report: BlameReport {
+                binary: false,
+                total_lines: 2,
+                groups: vec![crate::version_control::domain::BlameGroup {
+                    commit: crate::version_control::domain::BlameCommit {
+                        hash: "abcdef1234567890".into(),
+                        author_name: "Ana".into(),
+                        author_email: "ana@x.com".into(),
+                        date: "2026-12-01T10:00:00Z".into(),
+                        summary: "feat: hola".into(),
+                        uncommitted: false,
+                    },
+                    lines: vec![
+                        crate::version_control::domain::BlameLine {
+                            line_no: 1,
+                            text: "uno".into(),
+                        },
+                        crate::version_control::domain::BlameLine {
+                            line_no: 2,
+                            text: "dos".into(),
+                        },
+                    ],
+                }],
+            },
+            ..Default::default()
+        });
+        let dto = run(
+            &BlameQueryHandler::new(fake.clone()),
+            VcBlame {
+                repo: "/r".into(),
+                path: "a b.txt".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(dto.path, "a b.txt");
+        assert!(!dto.binary);
+        assert_eq!(dto.total_lines, 2);
+        assert_eq!(dto.groups.len(), 1);
+        assert_eq!(dto.groups[0].short_hash, "abcdef1");
+        assert_eq!(dto.groups[0].lines[1].line_no, 2);
+        assert_eq!(dto.groups[0].lines[1].text, "dos");
+        assert_eq!(fake.calls(), ["blame:a b.txt"]);
+    }
+
+    #[test]
+    fn f_11_blame_binario_y_errores_del_puerto() {
+        let fake = Arc::new(FakeFileHistory {
+            report: BlameReport {
+                binary: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let dto = run(
+            &BlameQueryHandler::new(fake.clone()),
+            VcBlame {
+                repo: "/r".into(),
+                path: "b.bin".into(),
+            },
+        )
+        .unwrap();
+        assert!(dto.binary);
+        assert!(dto.groups.is_empty());
+
+        let failing = Arc::new(FakeFileHistory {
+            error: Some(DomainError::new("blame.untracked", "sin seguimiento")),
+            ..Default::default()
+        });
+        assert_eq!(
+            run(
+                &BlameQueryHandler::new(failing),
+                VcBlame {
+                    repo: "/r".into(),
+                    path: "nuevo.txt".into(),
+                }
+            )
+            .unwrap_err()
+            .code,
+            "blame.untracked"
         );
     }
 
