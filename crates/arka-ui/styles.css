@@ -3803,6 +3803,9 @@ kbd {
   }
   .result-count {
     margin-left: 0;
+  }
+}
+
 /* ───────── F-06 · Integración de ramas ───────── */
 .integration-pick {
   display: grid;
@@ -5879,9 +5882,12 @@ kbd {
   min-width: 18px;
   padding: 0 5px;
 }
-.wip-hint,
-.wip-summary {
-  color: var(--fg-1);
+.wip-row .wip-hint,
+.wip-row .wip-summary,
+.wip-panel .wip-summary {
+  color: var(--fg-0);
+}
+.wip-hint {
   font-size: 11px;
 }
 @media (max-width: 900px) {
