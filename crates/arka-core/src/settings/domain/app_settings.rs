@@ -2,7 +2,7 @@
 //!
 //! Tema, idioma y modo de pull son enums del contrato: los valores desconocidos se rechazan al deserializar.
 
-use arka_contract::{AppSettingsDto, MAX_AUTO_REFRESH_MINUTES, SettingsPatch};
+use arka_contract::{AppSettingsDto, DEFAULT_GH_PATH, MAX_AUTO_REFRESH_MINUTES, SettingsPatch};
 
 use crate::shared::{AppResult, fail};
 
@@ -14,6 +14,15 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
             return fail("settings.invalid-git", "Indica la ruta de git");
         }
         next.git_path = git.to_string();
+    }
+    if let Some(gh) = patch.gh_path {
+        // F-13.1: vaciar el campo vuelve a `gh` del PATH.
+        next.gh_path = gh
+            .as_deref()
+            .map(str::trim)
+            .filter(|gh| !gh.is_empty())
+            .unwrap_or(DEFAULT_GH_PATH)
+            .to_string();
     }
     if let Some(theme) = patch.theme {
         next.theme = theme;
@@ -129,6 +138,37 @@ mod tests {
             blank.worktrees_base_dir, None,
             "vaciar el campo vuelve al padre del repositorio"
         );
+    }
+
+    #[test]
+    fn f_13_1_la_ruta_de_gh_se_normaliza_y_vaciar_vuelve_al_path() {
+        let next = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                gh_path: Some(Some("  /opt/gh/bin/gh  ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.gh_path, "/opt/gh/bin/gh");
+        let cleared = apply_patch(
+            &next,
+            SettingsPatch {
+                gh_path: Some(None),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cleared.gh_path, DEFAULT_GH_PATH);
+        let blank = apply_patch(
+            &cleared,
+            SettingsPatch {
+                gh_path: Some(Some("   ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(blank.gh_path, DEFAULT_GH_PATH);
     }
 
     #[test]
