@@ -246,7 +246,7 @@ test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
   test('clic en una rama remota selecciona su tip', async ({ page }) => {
     const remoteGroup = page
       .locator('.sidebar .side-sub', { hasText: 'origin' })
-      .locator('..');
+      .locator('xpath=..');
     await remoteGroup.locator('.side-item', { hasText: 'develop' }).first().click();
     await expect(page.locator('.graph-row.selected')).toContainText(
       'fix(ui): foco atrapado en los diálogos',
