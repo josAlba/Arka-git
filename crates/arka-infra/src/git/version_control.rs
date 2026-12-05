@@ -113,47 +113,66 @@ fn is_empty_repo_error(stderr: &str) -> bool {
     .any(|n| s.contains(n))
 }
 
+/// Argumentos de `git log`; `--skip` evita reparsear el prefijo ya cacheado (F-02.1).
+fn log_args(f: &HistoryFilterDto, skip: u32, limit: u32) -> AppResult<Vec<String>> {
+    let mut args = git_args![
+        "log",
+        "--topo-order",
+        format!("--format={LOG_FORMAT}"),
+        format!("--max-count={limit}"),
+        "--decorate=short",
+        "--decorate-refs-exclude=refs/stash",
+    ];
+    if skip > 0 {
+        args.push(format!("--skip={skip}"));
+    }
+    if let Some(t) = f.text.as_deref().filter(|t| !t.is_empty()) {
+        args.extend(git_args![format!("--grep={t}"), "--regexp-ignore-case"]);
+    }
+    if let Some(a) = f.author.as_deref().filter(|a| !a.is_empty()) {
+        args.extend(git_args![format!("--author={a}"), "--regexp-ignore-case"]);
+    }
+    if let Some(s) = f.since.as_deref().filter(|s| !s.is_empty()) {
+        args.push(format!("--since={s}T00:00:00"));
+    }
+    if let Some(u) = f.until.as_deref().filter(|u| !u.is_empty()) {
+        args.push(format!("--until={u}T23:59:59"));
+    }
+    match f.merges {
+        MergesFilter::Only => args.push("--merges".into()),
+        MergesFilter::Exclude => args.push("--no-merges".into()),
+        MergesFilter::All => {}
+    }
+    if let Some(h) = f.hash.as_deref().filter(|h| !h.is_empty()) {
+        args.extend(git_args![safe_ref(h)?, "-n", "1"]);
+    } else if !f.branches.is_empty() {
+        for b in &f.branches {
+            args.push(safe_ref(b)?.to_string());
+        }
+    } else {
+        args.extend(git_args!["--branches", "--remotes", "--tags", "HEAD"]);
+    }
+    args.push("--".into());
+    if let Some(p) = f.path.as_deref().filter(|p| !p.is_empty()) {
+        args.push(p.to_string());
+    }
+    Ok(args)
+}
+
 #[async_trait]
 impl CommitHistoryReader for GitHistoryReader {
     async fn log(&self, repo: &str, f: &HistoryFilterDto, limit: u32) -> AppResult<Vec<LogEntry>> {
-        let mut args = git_args![
-            "log",
-            "--topo-order",
-            format!("--format={LOG_FORMAT}"),
-            format!("--max-count={limit}"),
-            "--decorate=short",
-            "--decorate-refs-exclude=refs/stash",
-        ];
-        if let Some(t) = f.text.as_deref().filter(|t| !t.is_empty()) {
-            args.extend(git_args![format!("--grep={t}"), "--regexp-ignore-case"]);
-        }
-        if let Some(a) = f.author.as_deref().filter(|a| !a.is_empty()) {
-            args.extend(git_args![format!("--author={a}"), "--regexp-ignore-case"]);
-        }
-        if let Some(s) = f.since.as_deref().filter(|s| !s.is_empty()) {
-            args.push(format!("--since={s}T00:00:00"));
-        }
-        if let Some(u) = f.until.as_deref().filter(|u| !u.is_empty()) {
-            args.push(format!("--until={u}T23:59:59"));
-        }
-        match f.merges {
-            MergesFilter::Only => args.push("--merges".into()),
-            MergesFilter::Exclude => args.push("--no-merges".into()),
-            MergesFilter::All => {}
-        }
-        if let Some(h) = f.hash.as_deref().filter(|h| !h.is_empty()) {
-            args.extend(git_args![safe_ref(h)?, "-n", "1"]);
-        } else if !f.branches.is_empty() {
-            for b in &f.branches {
-                args.push(safe_ref(b)?.to_string());
-            }
-        } else {
-            args.extend(git_args!["--branches", "--remotes", "--tags", "HEAD"]);
-        }
-        args.push("--".into());
-        if let Some(p) = f.path.as_deref().filter(|p| !p.is_empty()) {
-            args.push(p.to_string());
-        }
+        self.log_page(repo, f, 0, limit).await
+    }
+
+    async fn log_page(
+        &self,
+        repo: &str,
+        f: &HistoryFilterDto,
+        skip: u32,
+        limit: u32,
+    ) -> AppResult<Vec<LogEntry>> {
+        let args = log_args(f, skip, limit)?;
         let out = self
             .git
             .run_raw(Some(repo), &args, &GitOptions::default())
@@ -1595,6 +1614,31 @@ mod tests {
         let args = force_push_args("origin", "main", None);
         assert!(args.contains(&"--force-with-lease=refs/heads/main".to_string()));
         assert!(!args.iter().any(|a| a == "--force" || a == "-f"));
+    }
+
+    #[test]
+    fn log_pagina_usa_skip_solo_cuando_hace_falta() {
+        let f = HistoryFilterDto::default();
+        let first = log_args(&f, 0, 401).unwrap();
+        assert!(first.contains(&"--max-count=401".into()));
+        assert!(!first.iter().any(|a| a.starts_with("--skip=")));
+        let next = log_args(&f, 401, 400).unwrap();
+        assert!(next.contains(&"--skip=401".into()));
+        assert!(next.contains(&"--max-count=400".into()));
+        // El orden se mantiene: `--skip` va antes de las revisiones.
+        let skip = next.iter().position(|a| a == "--skip=401").unwrap();
+        let rev = next.iter().position(|a| a == "HEAD").unwrap();
+        assert!(skip < rev);
+        assert_eq!(next.last().map(String::as_str), Some("--"));
+    }
+
+    #[test]
+    fn log_args_sigue_validando_las_refs() {
+        let bad = HistoryFilterDto {
+            branches: vec!["--all".into()],
+            ..Default::default()
+        };
+        assert_eq!(log_args(&bad, 0, 10).unwrap_err().code, "vc.invalid-ref");
     }
 
     #[test]
