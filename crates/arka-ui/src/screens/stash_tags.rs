@@ -7,7 +7,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::i18n::{t, ts};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::store::Store;
@@ -65,7 +65,7 @@ pub fn StashCreateDialog(
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button class="btn primary" on:click=move |_| create() disabled=move || busy.get()>
                         <Show when=move || busy.get()><span class="spinner"></span></Show>
@@ -122,14 +122,14 @@ pub enum StashConfirmKind {
 impl StashConfirmKind {
     fn title(self) -> &'static str {
         match self {
-            StashConfirmKind::Pop => "Aplicar y borrar stash",
-            StashConfirmKind::Drop => "Borrar stash",
+            StashConfirmKind::Pop => ts("stashes.confirm_pop"),
+            StashConfirmKind::Drop => ts("stashes.confirm_drop"),
         }
     }
     fn verb(self) -> &'static str {
         match self {
-            StashConfirmKind::Pop => "Aplicar y borrar",
-            StashConfirmKind::Drop => "Borrar stash",
+            StashConfirmKind::Pop => ts("stashes.verb_pop"),
+            StashConfirmKind::Drop => ts("stashes.verb_drop"),
         }
     }
     fn command(self, index: Option<u32>) -> String {
@@ -182,14 +182,14 @@ pub fn StashConfirmWizard(
             match result {
                 Ok(Some(out)) if out.in_progress => store.success(
                     t("stashes.applied_conflicts"),
-                    Some(format!(
-                        "{} archivo(s) en conflicto. Resuélvelos antes de continuar.",
-                        out.conflicted_files.len()
+                    Some(tf(
+                        "stashes.conflicts_before",
+                        &[("n", out.conflicted_files.len().to_string())],
                     )),
                 ),
-                Ok(Some(out)) => store.success("Stash aplicado y borrado", Some(out.message)),
-                Ok(None) => store.success("Stash borrado", None),
-                Err(e) => store.report(&e, "No se pudo completar la operación"),
+                Ok(Some(out)) => store.success(t("stashes.applied_dropped"), Some(out.message)),
+                Ok(None) => store.success(t("stashes.dropped"), None),
+                Err(e) => store.report(&e, &t("stashes.operation_failed")),
             }
             busy.try_set(false);
             on_done.run(());
@@ -207,13 +207,13 @@ pub fn StashConfirmWizard(
                     </li>
                     <li>
                         {match kind {
-                            StashConfirmKind::Pop => "Se aplican los cambios y el stash se elimina de la pila.",
-                            StashConfirmKind::Drop => "Se elimina el stash de la pila sin aplicar sus cambios. No se puede deshacer.",
+                            StashConfirmKind::Pop => t("stashes.pop_hint"),
+                            StashConfirmKind::Drop => t("stashes.drop_hint"),
                         }}
                     </li>
                     {(kind == StashConfirmKind::Drop)
                         .then(|| view! {
-                            <li style="color: var(--warn)">"Los cambios guardados solo existen en este stash."</li>
+                            <li style="color: var(--warn)">{move || t("stashes.only_copy")}</li>
                         })}
                 </ul>
                 <CommandPreview>{kind.command(index_sv.get_value())}</CommandPreview>
@@ -223,12 +223,12 @@ pub fn StashConfirmWizard(
             view! {
                 <Callout kind=if kind == StashConfirmKind::Drop { "danger" } else { "warn" }>
                     {if kind == StashConfirmKind::Drop {
-                        "Última confirmación: el stash se borrará definitivamente."
+                        t("stashes.drop_final")
                     } else {
-                        "Si hay conflictos, el stash se conservará en la pila para que no pierdas nada."
+                        t("stashes.pop_safe")
                     }}
                 </Callout>
-                <p class="muted">"Revisa el resumen antes de continuar."</p>
+                <p class="muted">{move || t("stashes.review_summary")}</p>
             }
             .into_any()
         }
@@ -260,7 +260,13 @@ pub fn StashDiffDialog(
 ) -> impl IntoView {
     let path = StoredValue::new(repo);
     let index = stash.index;
-    let title = format!("Stash@{{{index}}} · {}", stash.message);
+    let title = tf(
+        "stashes.diff_title",
+        &[
+            ("index", index.to_string()),
+            ("message", stash.message.clone()),
+        ],
+    );
     let diff = use_async(move || {
         call(VcStashDiff {
             repo: path.get_value(),
@@ -301,14 +307,14 @@ pub fn StashDiffDialog(
             on_close=on_close
             footer=Box::new(move || {
                 view! {
-                    <button class="btn" on:click=move |_| on_close.run(())>"Cerrar"</button>
+                    <button class="btn" on:click=move |_| on_close.run(())>{move || t("common.close")}</button>
                 }
                     .into_any()
             })
         >
             {move || {
                 if diff.loading.get() && diff.data.with(Option::is_none) {
-                    view! { <div class="row"><span class="spinner"></span> "Cargando diff…"</div> }.into_any()
+                    view! { <div class="row"><span class="spinner"></span> " " {move || t("stashes.diff_loading")}</div> }.into_any()
                 } else if let Some(e) = diff.error.get() {
                     view! { <Callout kind="danger">{e.message}</Callout> }.into_any()
                 } else if diff.data.with(|d| d.as_ref().is_some_and(String::is_empty)) {
@@ -339,12 +345,16 @@ fn StashRow(
         .get_value()
         .branch
         .clone()
-        .unwrap_or_else(|| "sin rama".into());
+        .unwrap_or_else(|| t("stashes.no_branch"));
     let date = short_date(&stash.get_value().date);
     let commit = short_hash(&stash.get_value().commit);
     let title = format!("{label} · {branch} · {date}");
     let branch_meta = branch.clone();
     let date_meta = date.clone();
+    let label_diff = label.clone();
+    let label_apply = label.clone();
+    let label_pop = label.clone();
+    let label_drop = label.clone();
 
     let apply = move || {
         spawn(async move {
@@ -356,9 +366,9 @@ fn StashRow(
             {
                 Ok(out) if out.in_progress => store.success(
                     t("stashes.applied_conflicts"),
-                    Some(format!(
-                        "{} archivo(s) en conflicto. Revísalos en Cambios.",
-                        out.conflicted_files.len()
+                    Some(tf(
+                        "stashes.conflicts_review",
+                        &[("n", out.conflicted_files.len().to_string())],
                     )),
                 ),
                 Ok(out) => store.success(t("stashes.applied"), Some(out.message)),
@@ -381,7 +391,7 @@ fn StashRow(
             <span class="actions">
                 <button
                     class="btn ghost sm"
-                    aria-label=format!("Ver diff del stash {}", label)
+                    aria-label=move || tf("stashes.diff_aria", &[("label", label_diff.clone())])
                     title=move || t("stashes.diff")
                     on:click=move |_| diff_stash.set(Some(stash.get_value()))
                 >
@@ -389,7 +399,7 @@ fn StashRow(
                 </button>
                 <button
                     class="btn ghost sm"
-                    aria-label=format!("Aplicar el stash {}", label)
+                    aria-label=move || tf("stashes.apply_aria", &[("label", label_apply.clone())])
                     title=move || t("stashes.apply")
                     on:click=move |_| apply()
                 >
@@ -397,7 +407,7 @@ fn StashRow(
                 </button>
                 <button
                     class="btn ghost sm"
-                    aria-label=format!("Aplicar y borrar el stash {}", label)
+                    aria-label=move || tf("stashes.pop_aria", &[("label", label_pop.clone())])
                     title=move || t("stashes.pop")
                     on:click=move |_| confirm.set(Some(StashConfirmKind::Pop))
                 >
@@ -405,7 +415,7 @@ fn StashRow(
                 </button>
                 <button
                     class="btn ghost sm"
-                    aria-label=format!("Borrar el stash {}", label)
+                    aria-label=move || tf("stashes.drop_aria", &[("label", label_drop.clone())])
                     title=move || t("stashes.drop")
                     on:click=move |_| confirm.set(Some(StashConfirmKind::Drop))
                 >
@@ -586,11 +596,14 @@ pub fn TagCreateDialog(
             .await
             {
                 Ok(()) => {
-                    store.success(format!("Tag {tag} creado"), Some(format!("Sobre {t}")));
+                    store.success(
+                        tf("tags.created", &[("name", tag.clone())]),
+                        Some(tf("tags.on", &[("target", t.clone())])),
+                    );
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear el tag"),
+                Err(e) => store.report(&e, &crate::i18n::t("tags.create_failed")),
             }
             busy.try_set(false);
         });
@@ -598,12 +611,12 @@ pub fn TagCreateDialog(
 
     view! {
         <Dialog
-            title="Nuevo tag"
+            title=move || t("tags.new")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button
                         class="btn primary"
@@ -611,13 +624,13 @@ pub fn TagCreateDialog(
                         disabled=move || busy.get() || name.get().trim().is_empty() || target.get().trim().is_empty()
                     >
                         <Show when=move || busy.get()><span class="spinner"></span></Show>
-                        "Crear tag"
+                        {move || t("tags.create")}
                     </button>
                 }
                     .into_any()
             })
         >
-            <Field label="Nombre" help=|| "Ejemplos: v1.0.0, release/2026-12">
+            <Field label=move || t("common.name") help=move || t("tags.name_help")>
                 <input
                     class="input mono"
                     prop:value=move || name.get()
@@ -626,7 +639,7 @@ pub fn TagCreateDialog(
                     autofocus
                 />
             </Field>
-            <Field label="Destino" help=|| "HEAD, una rama local o un commit">
+            <Field label=move || t("tags.target") help=move || t("tags.target_help")>
                 <input
                     class="input mono"
                     list="tag-target-candidates"
@@ -642,13 +655,13 @@ pub fn TagCreateDialog(
                     }}
                 </datalist>
             </Field>
-            <Field label="Mensaje (opcional)" help=|| "Si escribes un mensaje, el tag será anotado">
+            <Field label=move || t("tags.message_optional") help=move || t("tags.message_help")>
                 <textarea
                     class="input"
                     rows="3"
                     prop:value=move || message.get()
                     on:input=move |e| message.set(event_target_value(&e))
-                    placeholder="Versión 1.0.0"
+                    placeholder=move || t("tags.message_placeholder")
                 ></textarea>
             </Field>
             <CommandPreview>
@@ -701,13 +714,13 @@ pub fn DeleteTagDialog(
             {
                 Ok(()) => {
                     store.success(
-                        format!("Tag {name} borrado"),
-                        remote.then(|| "También se eliminó del remoto".to_string()),
+                        tf("tags.deleted", &[("name", name.clone())]),
+                        remote.then(|| t("tags.deleted_remote")),
                     );
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo borrar el tag"),
+                Err(e) => store.report(&e, &t("tags.delete_failed")),
             }
             busy.try_set(false);
         });
@@ -715,23 +728,23 @@ pub fn DeleteTagDialog(
 
     view! {
         <Dialog
-            title="Borrar tag"
+            title=move || crate::i18n::t("tags.delete_title")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button class="btn danger solid" on:click=move |_| delete() disabled=move || busy.get()>
                         <Show when=move || busy.get()><span class="spinner"></span></Show>
-                        "Borrar tag"
+                        {move || t("tags.delete_title")}
                     </button>
                 }
                     .into_any()
             })
         >
             <Callout kind="warn">
-                "El tag " <strong class="mono">{display_name}</strong> " se borrará de este repositorio local."
+                {move || t("tags.delete_warning")} <strong class="mono">{display_name}</strong> {move || t("tags.delete_warning_suffix")}
             </Callout>
             <label class="toggle">
                 <input
@@ -740,10 +753,10 @@ pub fn DeleteTagDialog(
                     disabled=move || !has_remote.get()
                     on:change=move |e| remote.set(event_target_checked(&e))
                 />
-                "Borrar también en el remoto"
+                {move || t("tags.delete_remote")}
             </label>
             <Show when=move || !has_remote.get()>
-                <p class="muted">"No hay remoto configurado: solo se puede borrar el tag local."</p>
+                <p class="muted">{move || t("tags.no_remote_delete")}</p>
             </Show>
             <CommandPreview>
                 {move || {
@@ -803,18 +816,24 @@ pub fn PushTagsDialog(
                     let failed = list.iter().filter(|r| !r.ok).count();
                     if failed == 0 {
                         store.success(
-                            "Tags publicados",
-                            Some(format!("{} tag(s) enviados al remoto", list.len())),
+                            t("tags.published"),
+                            Some(tf("tags.published_count", &[("n", list.len().to_string())])),
                         );
                     } else {
                         store.success(
-                            "Push de tags con errores",
-                            Some(format!("{failed} de {} tag(s) fallaron", list.len())),
+                            t("tags.publish_errors"),
+                            Some(tf(
+                                "tags.publish_failed_count",
+                                &[
+                                    ("failed", failed.to_string()),
+                                    ("total", list.len().to_string()),
+                                ],
+                            )),
                         );
                     }
                     results.set(Some(list));
                 }
-                Err(e) => store.report(&e, "No se pudieron publicar los tags"),
+                Err(e) => store.report(&e, &t("tags.publish_failed")),
             }
             busy.try_set(false);
             on_done.run(());
@@ -823,27 +842,27 @@ pub fn PushTagsDialog(
 
     view! {
         <Dialog
-            title="Publicar tags"
+            title=move || t("tags.publish_title")
             on_close=on_close
             footer=Box::new(move || {
                 if started.get() {
                     view! {
                         <button class="btn" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                            "Cerrar"
+                            {move || t("common.close")}
                         </button>
                     }
                         .into_any()
                 } else {
                     view! {
-                        <button class="btn ghost" on:click=move |_| on_close.run(())>"Cancelar"</button>
-                        <button class="btn primary" on:click=move |_| run()>"Publicar"</button>
+                        <button class="btn ghost" on:click=move |_| on_close.run(())>{move || t("common.cancel")}</button>
+                        <button class="btn primary" on:click=move |_| run()>{move || t("tags.publish")}</button>
                     }
                         .into_any()
                 }
             })
         >
             <p class="muted">
-                "Se enviarán " {names.get_value().len()} " tag(s) al remoto con "
+                {move || t("tags.publish_send")} {names.get_value().len()} {move || t("tags.publish_send_suffix")}
                 <span class="mono">"git push origin refs/tags/…"</span> "."
             </p>
             <ul class="summary-list">
@@ -947,13 +966,13 @@ pub fn TagsSection(
             </button>
             <button
                 class="btn ghost sm sec-action"
-                aria-label="Publicar todos los tags"
+                aria-label=move || t("tags.publish_all")
                 title=move || if !has_remote.get() {
-                    "No hay remoto configurado".to_string()
+                    t("tags.no_remote")
                 } else if count() == 0 {
-                    "No hay tags que publicar".to_string()
+                    t("tags.nothing_to_publish")
                 } else {
-                    format!("Publicar los {} tags en el remoto", count())
+                    tf("tags.publish_all_remote", &[("n", count().to_string())])
                 }
                 disabled=move || !has_remote.get() || count() == 0
                 on:click=move |_| push_names.set(Some(all_names()))
@@ -962,8 +981,8 @@ pub fn TagsSection(
             </button>
             <button
                 class="btn ghost sm sec-action"
-                aria-label="Crear tag"
-                title="Crear un tag sobre HEAD, una rama o un commit"
+                aria-label=move || t("tags.create")
+                title=move || t("tags.create_hint")
                 on:click=move |_| create_open.set(true)
             >
                 <Icon name="plus" />
@@ -974,7 +993,7 @@ pub fn TagsSection(
                 if tags.loading.get() && tags.data.with(Option::is_none) {
                     view! {
                         <div class="side-empty" role="status">
-                            <span class="spinner"></span> "Cargando tags…"
+                            <span class="spinner"></span> " " {move || t("tags.loading")}
                         </div>
                     }
                         .into_any()
@@ -988,7 +1007,7 @@ pub fn TagsSection(
                 } else if count() == 0 {
                     view! {
                         <div class="side-empty">
-                            "No hay tags. Crea uno con el botón +."
+                            {move || t("tags.empty")}
                         </div>
                     }
                         .into_any()
@@ -1003,32 +1022,33 @@ pub fn TagsSection(
                                             let name = t.name.clone();
                                             let delete = t.clone();
                                             let push_name = t.name.clone();
+                                            let push_click = push_name.clone();
                                             let published = t.published;
                                             let show = name.clone();
                                             view! {
                                                 <div
                                                     class="side-item tag"
-                                                    title="Doble clic para ver solo este tag en el historial"
+                                                    title=crate::i18n::t("tags.show_only")
                                                     on:dblclick=move |_| on_show.run(show.clone())
                                                 >
                                                     <span class="side-ico"><Icon name="tag" /></span>
                                                     <span class="grow ellipsis">{name.clone()}</span>
                                                     {(t.annotated)
                                                         .then(|| view! {
-                                                            <span class="tag-badge" title="Tag anotado con mensaje">"anotado"</span>
+                                                            <span class="tag-badge" title=move || crate::i18n::t("tags.annotated_hint")>{move || crate::i18n::t("tags.annotated")}</span>
                                                         })}
                                                     <span class="muted side-date">{short_date(&t.date)}</span>
-                                                    <span title=if t.published { "Publicado en el remoto" } else { "Solo local" }>
-                                                        {t.published.then(|| view! { <Icon name="cloud" /> })}
+                                                    <span title=move || if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") }>
+                                                        {published.then(|| view! { <Icon name="cloud" /> })}
                                                     </span>
                                                     <span class="actions">
                                                         <Show when=move || has_remote.get() && !published>
                                                             <button
                                                                 class="btn ghost sm"
-                                                                aria-label=format!("Publicar el tag {}", push_name)
-                                                                title="Publicar en el remoto"
+                                                                aria-label=crate::i18n::t("tags.publish_remote")
+                                                                title=move || crate::i18n::t("tags.publish_remote")
                                                                 on:click={
-                                                                    let name = push_name.clone();
+                                                                    let name = push_click.clone();
                                                                     move |_| push_names.set(Some(vec![name.clone()]))
                                                                 }
                                                             >
@@ -1037,8 +1057,8 @@ pub fn TagsSection(
                                                         </Show>
                                                         <button
                                                             class="btn ghost sm"
-                                                            aria-label=format!("Borrar el tag {}", delete.name)
-                                                            title="Borrar tag"
+                                                            aria-label=crate::i18n::t("tags.delete_title")
+                                                            title=move || crate::i18n::t("tags.delete_title")
                                                             on:click=move |_| delete_tag.set(Some(delete.clone()))
                                                         >
                                                             <Icon name="close" />

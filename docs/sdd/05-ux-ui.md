@@ -99,14 +99,15 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
    interpolación y plural) y el E2E de Ajustes.
 
 ### Cobertura
-Migradas las cadenas principales de la navegación global, Proyectos, Repositorio (barra,
+Migradas todas las cadenas visibles de la navegación global, Proyectos, Repositorio (barra,
 pestañas y conflictos), Historial/filtros, Cambios (lista, commit y selección de diff),
-Ajustes (General, Terminal, IA y Perfiles), GitHub (cabecera, pestañas, filtros, listas y
-detalle), Asistente (panel y contexto), Salud, worktrees/stashes, wizards (título y pasos),
-árbol de archivos, editor de conflictos, auditoría, terminal, historial/blame, paleta y ayuda
-de atajos.
+Ajustes (General, Terminal, IA y Perfiles), GitHub (cabecera, pestañas, filtros, listas,
+detalle, notificaciones, checkout y wizards de PR/issue/rama), Asistente (panel, contexto,
+comandos y biblioteca de prompts), Salud, worktrees/stashes/tags, todos los wizards, árbol de
+archivos, editor de conflictos, auditoría, terminal, historial/blame, paleta de comandos,
+registro de atajos y formatos de fecha/tiempo relativo.
 
-**TODO (cadenas secundarias)**: textos internos de los wizards de creación de PR/issue y de
-worktree, mensajes largos de confirmación de algunos wizards y toasts de error poco frecuentes.
-Siguen en español y no tienen clave todavía; al migrarlos deben añadirse al diccionario y pasar
-el test de completitud.
+Quedan sin traducir únicamente datos técnicos o nombres propios: ramas, commits, rutas,
+comandos git/gh, lenguajes («Español»/«English»), nombres de proveedores y formatos como
+`HEAD~1`, `--no-commit` o `PR #42`. El test `no_raw_common_ui_literals_outside_the_dictionary`
+vigila que no vuelvan literales comunes como «Cancelar», «Guardar» o «Cerrar».

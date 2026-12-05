@@ -43,6 +43,8 @@ macro_rules! entry {
 pub const DICT: &[Entry] = &[
     // ─────────── Comunes ───────────
     entry!("common.cancel", "Cancelar", "Cancel"),
+    entry!("common.name", "Nombre", "Name"),
+    entry!("common.retry", "Reintentar", "Retry"),
     entry!("common.close", "Cerrar", "Close"),
     entry!("common.save", "Guardar", "Save"),
     entry!("common.saving", "Guardando…", "Saving…"),
@@ -1407,6 +1409,16 @@ pub const DICT: &[Entry] = &[
     entry!("settings.general", "General", "General"),
     entry!("settings.terminal", "Terminal", "Terminal"),
     entry!(
+        "settings.ai",
+        "Inteligencia artificial",
+        "Artificial intelligence"
+    ),
+    entry!(
+        "settings.profiles",
+        "Perfiles de identidad",
+        "Identity profiles"
+    ),
+    entry!(
         "settings.language",
         "Idioma de la interfaz",
         "Interface language"
@@ -1575,6 +1587,7 @@ pub const DICT: &[Entry] = &[
         "Not configured"
     ),
     entry!("settings.ai_model", "Modelo: {model}", "Model: {model}"),
+    entry!("settings.ai_model_label", "Modelo", "Model"),
     entry!(
         "settings.ai_language",
         "Idioma de los mensajes generados",
@@ -2078,6 +2091,2235 @@ pub const DICT: &[Entry] = &[
     entry!("github.commits", "Commits", "Commits"),
     entry!("github.checkout_continue", "Hacer checkout", "Check out"),
     entry!("github.draft_badge", "Borrador", "Draft"),
+    // ─────────── Archivos cambiados / estados de git ───────────
+    entry!("files.added", "Añadido", "Added"),
+    entry!("files.modified", "Modificado", "Modified"),
+    entry!("files.deleted", "Eliminado", "Deleted"),
+    entry!("files.renamed", "Renombrado", "Renamed"),
+    entry!("files.copied", "Copiado", "Copied"),
+    entry!("files.typechange", "Tipo cambiado", "Type changed"),
+    entry!("files.untracked", "Sin rastrear", "Untracked"),
+    entry!("files.conflicted", "En conflicto", "Conflicted"),
+    entry!(
+        "files.no_pending",
+        "Sin cambios pendientes",
+        "No pending changes"
+    ),
+    entry!("files.one_staged", "1 preparado", "1 staged"),
+    entry!("files.n_staged", "{n} preparados", "{n} staged"),
+    entry!("files.one_unstaged", "1 sin preparar", "1 unstaged"),
+    entry!("files.n_unstaged", "{n} sin preparar", "{n} unstaged"),
+    entry!(
+        "files.one_each",
+        "1 sin preparar · 1 preparado",
+        "1 unstaged · 1 staged"
+    ),
+    entry!(
+        "files.one_n",
+        "1 sin preparar · {n} preparados",
+        "1 unstaged · {n} staged"
+    ),
+    entry!(
+        "files.n_one",
+        "{n} sin preparar · 1 preparado",
+        "{n} unstaged · 1 staged"
+    ),
+    entry!(
+        "files.n_m",
+        "{n} sin preparar · {m} preparados",
+        "{n} unstaged · {m} staged"
+    ),
+    entry!(
+        "changed_files.folder_count",
+        "Archivos en la carpeta",
+        "Files in folder"
+    ),
+    entry!(
+        "changed_files.unstage_file",
+        "Quitar de staged",
+        "Unstage file"
+    ),
+    entry!("changed_files.stage_file", "Preparar archivo", "Stage file"),
+    entry!(
+        "changed_files.added_lines",
+        "Líneas añadidas",
+        "Added lines"
+    ),
+    entry!(
+        "changed_files.removed_lines",
+        "Líneas eliminadas",
+        "Removed lines"
+    ),
+    entry!(
+        "changed_files.file_status",
+        "{status}: {path}",
+        "{status}: {path}"
+    ),
+    entry!(
+        "changed_files.discard",
+        "Descartar cambios",
+        "Discard changes"
+    ),
+    entry!(
+        "changed_files.discard_aria",
+        "Descartar cambios: {path}",
+        "Discard changes: {path}"
+    ),
+    entry!(
+        "changed_files.commit_files_aria",
+        "Archivos del commit",
+        "Commit files"
+    ),
+    entry!(
+        "changed_files.commit_empty",
+        "Este commit no cambia archivos",
+        "This commit changes no files"
+    ),
+    entry!(
+        "changed_files.commit_loading",
+        "Cargando archivos del commit",
+        "Loading commit files"
+    ),
+    entry!(
+        "changed_files.staged_ok",
+        "Archivos preparados",
+        "Files staged"
+    ),
+    entry!(
+        "changed_files.stage_failed",
+        "No se pudieron preparar",
+        "Could not stage"
+    ),
+    entry!(
+        "changed_files.unstaged_ok",
+        "Archivos quitados de staged",
+        "Files unstaged"
+    ),
+    entry!(
+        "changed_files.unstage_failed",
+        "No se pudieron quitar de staged",
+        "Could not unstage"
+    ),
+    entry!(
+        "changed_files.discard_failed",
+        "No se pudieron descartar",
+        "Could not discard"
+    ),
+    entry!(
+        "changed_files.detached",
+        "HEAD desacoplado",
+        "Detached HEAD"
+    ),
+    entry!(
+        "changed_files.conflict_section",
+        "En conflicto",
+        "Conflicted"
+    ),
+    entry!("changed_files.unstaged_section", "Sin preparar", "Unstaged"),
+    entry!(
+        "changed_files.untracked_section",
+        "No rastreados",
+        "Untracked"
+    ),
+    entry!("changed_files.staged_section", "Preparados", "Staged"),
+    entry!("changed_files.stage_action", "Preparar", "Stage"),
+    entry!(
+        "changed_files.unstage_action",
+        "Quitar de staged",
+        "Unstage"
+    ),
+    entry!(
+        "changed_files.discard_ellipsis",
+        "Descartar cambios…",
+        "Discard changes…"
+    ),
+    entry!(
+        "changed_files.open_in_changes",
+        "Abrir en Cambios",
+        "Open in Changes"
+    ),
+    entry!("changed_files.more", "… y {n} más", "… and {n} more"),
+    entry!(
+        "changed_files.discard_title",
+        "¿Descartar cambios?",
+        "Discard changes?"
+    ),
+    entry!(
+        "changed_files.discard_count",
+        "Descartar {n} archivo(s)",
+        "Discard {n} file(s)"
+    ),
+    entry!(
+        "changed_files.discard_warning",
+        "Los cambios sin commit de estos archivos se perderán y no se pueden recuperar.",
+        "Uncommitted changes in these files will be lost and cannot be recovered."
+    ),
+    entry!(
+        "changed_files.section_empty",
+        "Sin archivos en este grupo",
+        "No files in this group"
+    ),
+    // ─────────── Diff seleccionable ───────────
+    entry!("diff_selection.binary", "Archivo binario", "Binary file"),
+    entry!(
+        "diff_selection.no_lines",
+        "No se puede seleccionar por líneas.",
+        "Cannot select by lines."
+    ),
+    entry!(
+        "diff_selection.no_text",
+        "Sin cambios de texto",
+        "No text changes"
+    ),
+    entry!(
+        "diff_selection.metadata_only",
+        "Solo hay cambios de modo o metadatos.",
+        "Only mode or metadata changes."
+    ),
+    entry!(
+        "diff_selection.select_hunk_aria",
+        "Seleccionar todo el hunk {header}",
+        "Select the whole hunk {header}"
+    ),
+    entry!(
+        "diff_selection.select_hunk",
+        "Seleccionar todo el hunk",
+        "Select the whole hunk"
+    ),
+    entry!("diff_selection.addition", "adición", "addition"),
+    entry!("diff_selection.deletion", "eliminación", "deletion"),
+    entry!(
+        "diff_selection.select_line",
+        "Seleccionar {action} de la línea {number}",
+        "Select {action} on line {number}"
+    ),
+    // ─────────── Fechas y validación de ramas ───────────
+    entry!("time.now", "ahora mismo", "just now"),
+    entry!("time.last_year", "el año pasado", "last year"),
+    entry!("time.next_year", "el próximo año", "next year"),
+    entry!("time.last_month", "el mes pasado", "last month"),
+    entry!("time.next_month", "el próximo mes", "next month"),
+    entry!("time.last_week", "la semana pasada", "last week"),
+    entry!("time.next_week", "la próxima semana", "next week"),
+    entry!(
+        "time.before_yesterday",
+        "anteayer",
+        "the day before yesterday"
+    ),
+    entry!("time.yesterday", "ayer", "yesterday"),
+    entry!("time.tomorrow", "mañana", "tomorrow"),
+    entry!(
+        "time.day_after_tomorrow",
+        "pasado mañana",
+        "the day after tomorrow"
+    ),
+    entry!("time.year_one", "año", "year"),
+    entry!("time.year_many", "años", "years"),
+    entry!("time.month_one", "mes", "month"),
+    entry!("time.month_many", "meses", "months"),
+    entry!("time.week_one", "semana", "week"),
+    entry!("time.week_many", "semanas", "weeks"),
+    entry!("time.day_one", "día", "day"),
+    entry!("time.day_many", "días", "days"),
+    entry!("time.hour_one", "hora", "hour"),
+    entry!("time.hour_many", "horas", "hours"),
+    entry!("time.minute_one", "minuto", "minute"),
+    entry!("time.minute_many", "minutos", "minutes"),
+    entry!("time.ago", "hace {n} {unit}", "{n} {unit} ago"),
+    entry!("time.in", "dentro de {n} {unit}", "in {n} {unit}"),
+    entry!("month.jan", "ene", "Jan"),
+    entry!("month.feb", "feb", "Feb"),
+    entry!("month.mar", "mar", "Mar"),
+    entry!("month.apr", "abr", "Apr"),
+    entry!("month.may", "may", "May"),
+    entry!("month.jun", "jun", "Jun"),
+    entry!("month.jul", "jul", "Jul"),
+    entry!("month.aug", "ago", "Aug"),
+    entry!("month.sep", "sept", "Sep"),
+    entry!("month.oct", "oct", "Oct"),
+    entry!("month.nov", "nov", "Nov"),
+    entry!("month.dec", "dic", "Dec"),
+    entry!("format.no_changes", "sin cambios", "no changes"),
+    entry!(
+        "branch.name_required",
+        "Escribe un nombre para la rama",
+        "Type a branch name"
+    ),
+    entry!(
+        "branch.cannot_at_dash",
+        "La rama no puede ser «@» ni empezar por «-»",
+        "The branch cannot be “@” or start with “-”"
+    ),
+    entry!(
+        "branch.slash_dot",
+        "La rama no puede empezar/terminar por «/» ni terminar en «.» o «.lock»",
+        "The branch cannot start/end with “/” or end with “.” or “.lock”"
+    ),
+    entry!(
+        "branch.double_dot",
+        "La rama no puede contener «..», «@{» ni «//»",
+        "The branch cannot contain “..”, “@{” or “//”"
+    ),
+    entry!(
+        "branch.invalid_chars",
+        "La rama tiene espacios o caracteres no permitidos",
+        "The branch has spaces or invalid characters"
+    ),
+    entry!(
+        "branch.dot_segment",
+        "Ningún segmento de la rama puede empezar por «.»",
+        "No branch segment can start with “.”"
+    ),
+    // ─────────── Repositorio / historial (restos) ───────────
+    entry!(
+        "repo.stash_no_changes_hint",
+        "Modifica archivos con seguimiento o incluye los nuevos en el diálogo.",
+        "Modify tracked files or include new ones in the dialog."
+    ),
+    entry!("repo.pull_title", "Pull · {kind}", "Pull · {kind}"),
+    entry!("repo.last_stash", "último stash", "last stash"),
+    entry!(
+        "changes.nothing_staged",
+        "Nada preparado. Pulsa + en un archivo.",
+        "Nothing staged. Press + on a file."
+    ),
+    entry!(
+        "changes.no_unstaged",
+        "No hay cambios sin preparar.",
+        "No unstaged changes."
+    ),
+    entry!(
+        "changes.profile_applied_repo",
+        "Perfil aplicado a este repositorio",
+        "Profile applied to this repository"
+    ),
+    entry!(
+        "graph.remove_filter",
+        "Quitar filtro {name}",
+        "Remove filter {name}"
+    ),
+    entry!(
+        "graph.clear_all_filters",
+        "Limpiar todos los filtros",
+        "Clear all filters"
+    ),
+    entry!("graph.clear_filters", "Limpiar filtros", "Clear filters"),
+    entry!(
+        "graph.explain_failed",
+        "La IA no pudo explicar el commit",
+        "The AI could not explain the commit"
+    ),
+    entry!("graph.checkout_done", "Checkout hecho", "Checkout done"),
+    entry!(
+        "graph.checkout_moved",
+        "HEAD movido al commit",
+        "HEAD moved to the commit"
+    ),
+    entry!(
+        "graph.checkout_failed",
+        "No se pudo hacer checkout",
+        "Could not check out"
+    ),
+    entry!("graph.sha_copied", "SHA copiado", "SHA copied"),
+    entry!(
+        "graph.checkout_this",
+        "Checkout this commit",
+        "Checkout this commit"
+    ),
+    entry!("graph.copy_sha", "Copy commit sha", "Copy commit sha"),
+    entry!(
+        "graph.view_detail",
+        "View commit detail",
+        "View commit detail"
+    ),
+    entry!(
+        "graph.cherry_pick",
+        "Cherry-pick este commit…",
+        "Cherry-pick this commit…"
+    ),
+    entry!(
+        "graph.revert",
+        "Revertir este commit…",
+        "Revert this commit…"
+    ),
+    entry!(
+        "graph.reset",
+        "Reset a este commit…",
+        "Reset to this commit…"
+    ),
+    // ─────────── Repos de GitHub y remotos ───────────
+    entry!("github_repos.private", "Privado", "Private"),
+    entry!("github_repos.public", "Público", "Public"),
+    entry!(
+        "github_repos.aria",
+        "Repositorios de GitHub",
+        "GitHub repositories"
+    ),
+    entry!(
+        "github_repos.search_aria",
+        "Buscar repositorio en GitHub",
+        "Search repository on GitHub"
+    ),
+    entry!(
+        "github_repos.search_placeholder",
+        "Buscar por nombre, descripción o lenguaje…",
+        "Search by name, description or language…"
+    ),
+    entry!(
+        "github_repos.clear_search",
+        "Limpiar búsqueda",
+        "Clear search"
+    ),
+    entry!(
+        "github_repos.owner_aria",
+        "Propietario de los repositorios",
+        "Repository owner"
+    ),
+    entry!("github_repos.me", "Mi usuario", "My user"),
+    entry!(
+        "github_repos.count_one",
+        "{n} repositorio",
+        "{n} repository"
+    ),
+    entry!(
+        "github_repos.reload_hint",
+        "Volver a cargar la lista",
+        "Reload the list"
+    ),
+    entry!(
+        "github_repos.refresh_aria",
+        "Actualizar repositorios",
+        "Refresh repositories"
+    ),
+    entry!(
+        "github_repos.loading",
+        "Cargando repositorios de GitHub…",
+        "Loading GitHub repositories…"
+    ),
+    entry!(
+        "github_repos.no_match",
+        "Ningún repositorio coincide",
+        "No repository matches"
+    ),
+    entry!(
+        "github_repos.empty",
+        "Aún no hay repositorios en GitHub",
+        "No GitHub repositories yet"
+    ),
+    entry!(
+        "github_repos.empty_hint",
+        "Crea uno desde «Crear» o cambia de propietario.",
+        "Create one from “Create” or change the owner."
+    ),
+    entry!(
+        "github_repos.no_description",
+        "Sin descripción",
+        "No description"
+    ),
+    entry!(
+        "github_repos.language",
+        "Lenguaje principal",
+        "Primary language"
+    ),
+    entry!(
+        "github_repos.repo_aria",
+        "Repositorio {name}",
+        "Repository {name}"
+    ),
+    entry!("github_repos.clone_aria", "Clonar {name}", "Clone {name}"),
+    entry!("github_repos.clone", "Clonar", "Clone"),
+    entry!(
+        "github_repos.open_github",
+        "Abrir en GitHub",
+        "Open on GitHub"
+    ),
+    entry!(
+        "remotes.empty",
+        "No hay remotos configurados. Añade uno con el botón +.",
+        "No remotes configured. Add one with the + button."
+    ),
+    entry!(
+        "remotes.force_push",
+        "Force push con lease…",
+        "Force push with lease…"
+    ),
+    entry!(
+        "remotes.force_push_aria",
+        "Force push con lease en el remoto {name}",
+        "Force push with lease to remote {name}"
+    ),
+    entry!("remotes.edit", "Editar remoto", "Edit remote"),
+    entry!(
+        "remotes.edit_aria",
+        "Editar el remoto {name}",
+        "Edit remote {name}"
+    ),
+    entry!("remotes.delete", "Borrar remoto", "Delete remote"),
+    entry!(
+        "remotes.delete_aria",
+        "Borrar el remoto {name}",
+        "Delete remote {name}"
+    ),
+    entry!(
+        "remotes.configured_aria",
+        "Remotos configurados",
+        "Configured remotes"
+    ),
+    // ─────────── Salud: acciones y mantenimiento ───────────
+    entry!(
+        "health.prune_remote_title",
+        "Podar ramas remotas de {remote}",
+        "Prune remote branches of {remote}"
+    ),
+    entry!(
+        "health.prune_remote_hint",
+        "Se eliminarán las referencias locales de {remote} que ya no existen en el servidor. Tus ramas locales y tus commits no se tocan.",
+        "Local references to {remote} that no longer exist on the server will be removed. Your local branches and commits are untouched."
+    ),
+    entry!(
+        "health.prune_remote_button",
+        "Podar referencias",
+        "Prune references"
+    ),
+    entry!(
+        "health.prune_worktrees_title",
+        "Limpiar worktrees huérfanos",
+        "Clean orphan worktrees"
+    ),
+    entry!(
+        "health.prune_worktrees_hint",
+        "Se borrarán los registros internos de worktrees cuya carpeta ya no existe. No se elimina ninguna carpeta con contenido.",
+        "Internal records of worktrees whose folder no longer exists will be removed. No folder with content is deleted."
+    ),
+    entry!(
+        "health.start_maintenance_title",
+        "Programar mantenimiento automático",
+        "Schedule automatic maintenance"
+    ),
+    entry!(
+        "health.start_maintenance_hint",
+        "Git registrará este repositorio y creará una tarea en el planificador del sistema (cron, launchd o el Programador de tareas). Se ejecutarán tareas como gc, commit-graph y prefetch en segundo plano. No modifica tus commits ni tus archivos.",
+        "Git will register this repository and create a task in the system scheduler (cron, launchd or Task Scheduler). Tasks such as gc, commit-graph and prefetch run in the background. It does not modify your commits or files."
+    ),
+    entry!("health.schedule", "Programar", "Schedule"),
+    entry!(
+        "health.stop_maintenance_title",
+        "Detener mantenimiento automático",
+        "Stop automatic maintenance"
+    ),
+    entry!(
+        "health.stop_maintenance_hint",
+        "Se eliminará la tarea programada y el repositorio dejará de recibir mantenimiento automático. No se borra ningún dato.",
+        "The scheduled task will be removed and the repository will stop receiving automatic maintenance. No data is deleted."
+    ),
+    entry!(
+        "health.integrity_ok_title",
+        "Integridad correcta",
+        "Integrity OK"
+    ),
+    entry!(
+        "health.integrity_problems",
+        "{n} problema(s) de integridad",
+        "{n} integrity problem(s)"
+    ),
+    entry!(
+        "health.integrity_ok_hint",
+        "No se han encontrado objetos rotos ni referencias inválidas.",
+        "No broken objects or invalid references found."
+    ),
+    entry!("health.broken_objects", "Objetos rotos", "Broken objects"),
+    entry!("health.errors", "Errores", "Errors"),
+    entry!(
+        "health.dangling",
+        "Objetos dangling (recuperables)",
+        "Dangling objects (recoverable)"
+    ),
+    entry!("health.warnings", "Avisos", "Warnings"),
+    entry!(
+        "health.verifying",
+        "Verificando objetos…",
+        "Verifying objects…"
+    ),
+    entry!(
+        "health.cancel_op_hint",
+        "Cancelar la operación de mantenimiento en curso",
+        "Cancel the maintenance operation in progress"
+    ),
+    entry!("health.cancel_op", "Cancelar operación", "Cancel operation"),
+    entry!("health.log", "Registro del proceso", "Process log"),
+    entry!(
+        "health.maintenance_unavailable",
+        "Tu versión de git no incluye ",
+        "Your git version does not include "
+    ),
+    entry!(
+        "health.maintenance_unavailable_suffix",
+        " (necesitas git 2.30 o superior). Actualiza git para programar el mantenimiento.",
+        " (git 2.30 or newer required). Update git to schedule maintenance."
+    ),
+    entry!(
+        "health.scheduled",
+        "Programado en este sistema",
+        "Scheduled on this system"
+    ),
+    entry!("health.unscheduled", "Sin programar", "Not scheduled"),
+    entry!(
+        "health.maintenance_hint",
+        "El mantenimiento automático ejecuta gc, commit-graph, prefetch y otras tareas en segundo plano. No modifica commits ni archivos de trabajo.",
+        "Automatic maintenance runs gc, commit-graph, prefetch and other tasks in the background. It does not modify commits or working files."
+    ),
+    entry!(
+        "health.maintenance_none",
+        "No hay tareas con frecuencia propia; se usarán las de git.",
+        "No tasks with their own frequency; git's will be used."
+    ),
+    entry!(
+        "health.maintenance_tasks",
+        "Tareas de mantenimiento programadas",
+        "Scheduled maintenance tasks"
+    ),
+    entry!(
+        "health.maintenance_run_hint",
+        "Ejecutar git maintenance run una vez",
+        "Run git maintenance run once"
+    ),
+    entry!("health.maintenance_run", "Ejecutar ahora", "Run now"),
+    entry!(
+        "health.maintenance_stop",
+        "Detener programación",
+        "Stop schedule"
+    ),
+    // ─────────── Editor de conflictos ───────────
+    entry!(
+        "conflict.block_aria",
+        "Conflicto {n} de las líneas {a} a {b}",
+        "Conflict {n} from lines {a} to {b}"
+    ),
+    entry!("conflict.block_index", "Conflicto {n}", "Conflict {n}"),
+    entry!("conflict.lines_range", "líneas {a}–{b}", "lines {a}–{b}"),
+    entry!(
+        "conflict.resolve_block_ai",
+        "Resolver el bloque {n} con IA",
+        "Resolve block {n} with AI"
+    ),
+    entry!(
+        "conflict.block_ai_hint",
+        "Propuesta de IA para este bloque (no se aplica sola)",
+        "AI proposal for this block (not applied by itself)"
+    ),
+    entry!("conflict.ours", "Nuestro", "Ours"),
+    entry!("conflict.accept_ours", "Aceptar nuestro", "Accept ours"),
+    entry!("conflict.base_side", "Base", "Base"),
+    entry!("conflict.result_side", "Resultado", "Result"),
+    entry!("conflict.editable", "editable", "editable"),
+    entry!(
+        "conflict.result_placeholder",
+        "Elige una opción o escribe el resultado…",
+        "Choose an option or type the result…"
+    ),
+    entry!(
+        "conflict.result_aria",
+        "Resultado del bloque {n}",
+        "Result of block {n}"
+    ),
+    entry!(
+        "conflict.both_ours",
+        "Ambos (nuestro primero)",
+        "Both (ours first)"
+    ),
+    entry!(
+        "conflict.both_theirs",
+        "Ambos (suyo primero)",
+        "Both (theirs first)"
+    ),
+    entry!("conflict.reset", "Restablecer", "Reset"),
+    entry!("conflict.theirs", "Suyo", "Theirs"),
+    entry!("conflict.accept_theirs", "Aceptar suyo", "Accept theirs"),
+    entry!(
+        "conflict.file_updated",
+        "Archivo actualizado",
+        "File updated"
+    ),
+    entry!(
+        "conflict.file_updated_hint",
+        "Revisa el resultado y marca el archivo como resuelto.",
+        "Review the result and mark the file as resolved."
+    ),
+    entry!(
+        "conflict.save_failed",
+        "No se pudo guardar la resolución",
+        "Could not save the resolution"
+    ),
+    entry!(
+        "conflict.resolved",
+        "Conflicto resuelto",
+        "Conflict resolved"
+    ),
+    entry!(
+        "conflict.resolved_hint",
+        "El archivo se ha añadido al índice con git add.",
+        "The file was added to the index with git add."
+    ),
+    entry!(
+        "conflict.mark_failed",
+        "No se pudo marcar como resuelto",
+        "Could not mark as resolved"
+    ),
+    entry!(
+        "conflict.ai_failed",
+        "La IA no pudo proponer una resolución",
+        "The AI could not propose a resolution"
+    ),
+    entry!(
+        "conflict.ai_diff_hint",
+        "Diferencia frente al resultado actual · puedes editar la propuesta antes de aceptarla",
+        "Difference from the current result · you can edit the proposal before accepting it"
+    ),
+    entry!(
+        "conflict.ai_diff_aria",
+        "Diff de la propuesta",
+        "Proposal diff"
+    ),
+    entry!(
+        "conflict.ai_edit_aria",
+        "Editar la propuesta de la IA",
+        "Edit the AI proposal"
+    ),
+    entry!(
+        "conflict.ai_unapplied",
+        "La propuesta no se aplica hasta que pulses Aceptar.",
+        "The proposal is not applied until you press Accept."
+    ),
+    entry!(
+        "conflict.accept_block",
+        "Aceptar propuesta en el bloque",
+        "Accept proposal in block"
+    ),
+    entry!(
+        "conflict.accept_file",
+        "Aceptar y guardar el archivo",
+        "Accept and save the file"
+    ),
+    entry!(
+        "conflict.select_file",
+        "Selecciona un archivo en conflicto.",
+        "Select a conflicted file."
+    ),
+    entry!(
+        "conflict.no_blocks",
+        "No hay bloques de conflicto en este archivo. Puedes marcarlo como resuelto si no quedan marcadores.",
+        "There are no conflict blocks in this file. You can mark it resolved if no markers remain."
+    ),
+    // ─────────── Historial / blame de archivo ───────────
+    entry!(
+        "file_history.open_commit_aria",
+        "Abrir el commit {hash}: {summary}",
+        "Open commit {hash}: {summary}"
+    ),
+    entry!("file_history.copy_hash", "Copiar hash", "Copy hash"),
+    entry!(
+        "file_history.copy_hash_aria",
+        "Copiar el hash {hash}",
+        "Copy hash {hash}"
+    ),
+    entry!(
+        "file_history.binary_hint",
+        "git no puede atribuir líneas de un archivo binario.",
+        "git cannot attribute lines of a binary file."
+    ),
+    entry!(
+        "file_history.commit_of",
+        "Commit {short} de {author}, {n} líneas",
+        "Commit {short} by {author}, {n} lines"
+    ),
+    entry!(
+        "file_history.copy_line",
+        "Copiar la línea {n}",
+        "Copy line {n}"
+    ),
+    entry!("file_history.line_copied", "Línea copiada", "Line copied"),
+    entry!("file_history.no_commit", "Sin commit", "No commit"),
+    entry!(
+        "file_history.open_in_history",
+        "Abrir el commit en el historial",
+        "Open the commit in history"
+    ),
+    entry!("file_history.view_commit", "Ver commit", "View commit"),
+    // ─────────── Actividad ───────────
+    entry!(
+        "activity.loading",
+        "Calculando actividad…",
+        "Computing activity…"
+    ),
+    entry!(
+        "activity.busiest",
+        "día más activo ({date})",
+        "busiest day ({date})"
+    ),
+    entry!("activity.busiest_plain", "día más activo", "busiest day"),
+    entry!(
+        "activity.top_authors",
+        "Autores más activos",
+        "Most active authors"
+    ),
+    entry!(
+        "activity.total",
+        "{n} commits en el último año",
+        "{n} commits in the last year"
+    ),
+    entry!("activity.filter", "Filtrar por autor", "Filter by author"),
+    entry!("activity.all_authors", "Todos los autores", "All authors"),
+    entry!("activity.commits", "commits", "commits"),
+    entry!(
+        "activity.current_streak",
+        "días de racha actual",
+        "current streak days"
+    ),
+    entry!(
+        "activity.longest_streak",
+        "racha más larga",
+        "longest streak"
+    ),
+    entry!(
+        "activity.hint",
+        "Haz clic en un día para ver sus commits en el historial",
+        "Click a day to see its commits in history"
+    ),
+    // ─────────── Auditoría, terminal y visores ───────────
+    entry!("audit.no_output", "Sin salida", "No output"),
+    entry!("audit.count", "{n} comandos", "{n} commands"),
+    entry!("audit.count_filtered", "{n} de {all}", "{n} of {all}"),
+    entry!(
+        "terminal.none_suffix",
+        " en una sub-pestaña de worktree o el botón + para empezar.",
+        " in a worktree sub-tab or the + button to start."
+    ),
+    entry!(
+        "commit_graph.aria",
+        "Historial de commits",
+        "Commit history"
+    ),
+    entry!(
+        "commit_graph.synced",
+        "Local y remoto sincronizados",
+        "Local and remote in sync"
+    ),
+    entry!(
+        "commit_graph.remote_only_ref",
+        "Solo en el remoto",
+        "Remote only"
+    ),
+    entry!("commit_graph.local_only_ref", "Solo local", "Local only"),
+    entry!(
+        "commit_graph.worktree",
+        "Worktree {path}",
+        "Worktree {path}"
+    ),
+    entry!(
+        "commit_graph.unpushed_hint",
+        "Commit local que aún no está en el remoto",
+        "Local commit not yet on the remote"
+    ),
+    entry!("commit_graph.unpushed", "↑ sin subir", "↑ unpushed"),
+    entry!(
+        "commit_graph.remote_only_hint",
+        "Commit del remoto que aún no tienes en local",
+        "Remote commit not yet local"
+    ),
+    entry!("commit_graph.remote_only", "↓ en remoto", "↓ on remote"),
+    entry!("diff_view.loading", "Cargando diff…", "Loading diff…"),
+    entry!(
+        "diff_view.select_file",
+        "Selecciona un archivo para ver sus cambios",
+        "Select a file to see its changes"
+    ),
+    entry!(
+        "diff_view.no_text",
+        "Sin cambios de texto (binario o modo)",
+        "No text changes (binary or mode)"
+    ),
+    entry!("diff_view.differences", "Diferencias", "Differences"),
+    entry!(
+        "history_filters.none",
+        "Sin filtros activos",
+        "No active filters"
+    ),
+    entry!("history_filters.one", "1 filtro activo", "1 active filter"),
+    entry!(
+        "history_filters.many",
+        "{n} filtros activos",
+        "{n} active filters"
+    ),
+    entry!("heatmap.mon", "lun", "Mon"),
+    entry!("heatmap.wed", "mié", "Wed"),
+    entry!("heatmap.fri", "vie", "Fri"),
+    entry!(
+        "heatmap.map_aria",
+        "Mapa de actividad de commits",
+        "Commit activity map"
+    ),
+    entry!("heatmap.less", "Menos", "Less"),
+    entry!("heatmap.more", "Más", "More"),
+    entry!(
+        "heatmap.mini_aria",
+        "Actividad de las últimas 12 semanas",
+        "Activity over the last 12 weeks"
+    ),
+    entry!("heatmap.commits", "{n} commits", "{n} commits"),
+    entry!("heatmap.on_date", " el {date}", " on {date}"),
+    // ─────────── Stashes y tags (diálogos) ───────────
+    entry!(
+        "stashes.confirm_pop",
+        "Aplicar y borrar stash",
+        "Apply and drop stash"
+    ),
+    entry!("stashes.confirm_drop", "Borrar stash", "Drop stash"),
+    entry!("stashes.verb_pop", "Aplicar y borrar", "Apply and drop"),
+    entry!("stashes.verb_drop", "Borrar stash", "Drop stash"),
+    entry!(
+        "stashes.conflicts_before",
+        "{n} archivo(s) en conflicto. Resuélvelos antes de continuar.",
+        "{n} conflicted file(s). Resolve them before continuing."
+    ),
+    entry!(
+        "stashes.applied_dropped",
+        "Stash aplicado y borrado",
+        "Stash applied and dropped"
+    ),
+    entry!("stashes.dropped", "Stash borrado", "Stash dropped"),
+    entry!(
+        "stashes.pop_hint",
+        "Se aplican los cambios y el stash se elimina de la pila.",
+        "Changes are applied and the stash is removed from the stack."
+    ),
+    entry!(
+        "stashes.drop_hint",
+        "Se elimina el stash de la pila sin aplicar sus cambios. No se puede deshacer.",
+        "The stash is removed from the stack without applying its changes. This cannot be undone."
+    ),
+    entry!(
+        "stashes.only_copy",
+        "Los cambios guardados solo existen en este stash.",
+        "The saved changes exist only in this stash."
+    ),
+    entry!(
+        "stashes.drop_final",
+        "Última confirmación: el stash se borrará definitivamente.",
+        "Final confirmation: the stash will be dropped permanently."
+    ),
+    entry!(
+        "stashes.pop_safe",
+        "Si hay conflictos, el stash se conservará en la pila para que no pierdas nada.",
+        "If there are conflicts, the stash stays on the stack so nothing is lost."
+    ),
+    entry!(
+        "stashes.review_summary",
+        "Revisa el resumen antes de continuar.",
+        "Review the summary before continuing."
+    ),
+    entry!(
+        "stashes.diff_title",
+        "Stash@{{{index}}} · {message}",
+        "Stash@{{{index}}} · {message}"
+    ),
+    entry!("stashes.no_branch", "sin rama", "no branch"),
+    entry!(
+        "stashes.conflicts_review",
+        "{n} archivo(s) en conflicto. Revísalos en Cambios.",
+        "{n} conflicted file(s). Review them in Changes."
+    ),
+    entry!(
+        "stashes.diff_aria",
+        "Ver diff del stash {label}",
+        "View diff of stash {label}"
+    ),
+    entry!(
+        "stashes.apply_aria",
+        "Aplicar el stash {label}",
+        "Apply stash {label}"
+    ),
+    entry!(
+        "stashes.pop_aria",
+        "Aplicar y borrar el stash {label}",
+        "Apply and drop stash {label}"
+    ),
+    entry!(
+        "stashes.drop_aria",
+        "Borrar el stash {label}",
+        "Drop stash {label}"
+    ),
+    entry!("tags.created", "Tag {name} creado", "Tag {name} created"),
+    entry!("tags.on", "Sobre {target}", "On {target}"),
+    entry!(
+        "tags.create_failed",
+        "No se pudo crear el tag",
+        "Could not create the tag"
+    ),
+    entry!("tags.new", "Nuevo tag", "New tag"),
+    entry!("tags.create", "Crear tag", "Create tag"),
+    entry!(
+        "tags.name_help",
+        "Ejemplos: v1.0.0, release/2026-12",
+        "Examples: v1.0.0, release/2026-12"
+    ),
+    entry!("tags.target", "Destino", "Target"),
+    entry!(
+        "tags.target_help",
+        "HEAD, una rama local o un commit",
+        "HEAD, a local branch or a commit"
+    ),
+    entry!(
+        "tags.message_optional",
+        "Mensaje (opcional)",
+        "Message (optional)"
+    ),
+    entry!(
+        "tags.message_help",
+        "Si escribes un mensaje, el tag será anotado",
+        "If you write a message, the tag is annotated"
+    ),
+    entry!("tags.message_placeholder", "Versión 1.0.0", "Version 1.0.0"),
+    entry!("tags.deleted", "Tag {name} borrado", "Tag {name} deleted"),
+    entry!(
+        "tags.deleted_remote",
+        "También se eliminó del remoto",
+        "Also deleted from the remote"
+    ),
+    entry!(
+        "tags.delete_failed",
+        "No se pudo borrar el tag",
+        "Could not delete the tag"
+    ),
+    entry!("tags.delete_title", "Borrar tag", "Delete tag"),
+    entry!("tags.delete_warning", "El tag ", "The tag "),
+    entry!(
+        "tags.delete_warning_suffix",
+        " se borrará de este repositorio local.",
+        " will be deleted from this local repository."
+    ),
+    entry!(
+        "tags.delete_remote",
+        "Borrar también en el remoto",
+        "Also delete on the remote"
+    ),
+    entry!(
+        "tags.no_remote_delete",
+        "No hay remoto configurado: solo se puede borrar el tag local.",
+        "No remote configured: only the local tag can be deleted."
+    ),
+    entry!("tags.publish_title", "Publicar tags", "Publish tags"),
+    entry!("tags.published", "Tags publicados", "Tags published"),
+    entry!(
+        "tags.published_count",
+        "{n} tag(s) enviados al remoto",
+        "{n} tag(s) pushed to the remote"
+    ),
+    entry!(
+        "tags.publish_errors",
+        "Push de tags con errores",
+        "Tag push with errors"
+    ),
+    entry!(
+        "tags.publish_failed_count",
+        "{failed} de {total} tag(s) fallaron",
+        "{failed} of {total} tag(s) failed"
+    ),
+    entry!(
+        "tags.publish_failed",
+        "No se pudieron publicar los tags",
+        "Could not publish the tags"
+    ),
+    entry!("tags.publish_send", "Se enviarán ", "Will push "),
+    entry!(
+        "tags.publish_send_suffix",
+        " tag(s) al remoto con ",
+        " tag(s) to the remote with "
+    ),
+    entry!("tags.publish", "Publicar", "Publish"),
+    entry!(
+        "tags.publish_all",
+        "Publicar todos los tags",
+        "Publish all tags"
+    ),
+    entry!(
+        "tags.no_remote",
+        "No hay remoto configurado",
+        "No remote configured"
+    ),
+    entry!(
+        "tags.nothing_to_publish",
+        "No hay tags que publicar",
+        "No tags to publish"
+    ),
+    entry!(
+        "tags.publish_all_remote",
+        "Publicar los {n} tags en el remoto",
+        "Publish the {n} tags to the remote"
+    ),
+    entry!(
+        "tags.create_hint",
+        "Crear un tag sobre HEAD, una rama o un commit",
+        "Create a tag on HEAD, a branch or a commit"
+    ),
+    entry!("tags.loading", "Cargando tags…", "Loading tags…"),
+    entry!(
+        "tags.empty",
+        "No hay tags. Crea uno con el botón +.",
+        "No tags. Create one with the + button."
+    ),
+    entry!(
+        "tags.show_only",
+        "Doble clic para ver solo este tag en el historial",
+        "Double-click to show only this tag in history"
+    ),
+    entry!("tags.annotated", "anotado", "annotated"),
+    entry!(
+        "tags.annotated_hint",
+        "Tag anotado con mensaje",
+        "Annotated tag with message"
+    ),
+    entry!(
+        "tags.published_remote",
+        "Publicado en el remoto",
+        "Published to the remote"
+    ),
+    entry!("tags.local_only", "Solo local", "Local only"),
+    entry!(
+        "tags.publish_remote",
+        "Publicar en el remoto",
+        "Publish to the remote"
+    ),
+    // ─────────── Worktrees: wizard y borrado ───────────
+    entry!("worktrees.new_branch_exists", "Rama nueva", "New branch"),
+    entry!(
+        "worktrees.existing_branch",
+        "Rama existente",
+        "Existing branch"
+    ),
+    entry!(
+        "worktrees.branch_new_name",
+        "Nombre de la rama nueva",
+        "New branch name"
+    ),
+    entry!(
+        "worktrees.branch_name_help",
+        "Ejemplos: feature/login, fix/123-bug",
+        "Examples: feature/login, fix/123-bug"
+    ),
+    entry!("worktrees.from", "Desde", "From"),
+    entry!(
+        "worktrees.from_help",
+        "La rama nueva parte de este punto",
+        "The new branch starts from this point"
+    ),
+    entry!(
+        "worktrees.existing_help",
+        "Se extrae en una carpeta nueva; no se mueve la actual",
+        "Extracted into a new folder; the current one is not moved"
+    ),
+    entry!(
+        "worktrees.choose_branch",
+        "Elige una rama…",
+        "Choose a branch…"
+    ),
+    entry!(
+        "worktrees.branch_in_use",
+        "Esta rama ya está abierta en ",
+        "This branch is already open in "
+    ),
+    entry!(
+        "worktrees.go_to",
+        "Ir a ese worktree",
+        "Go to that worktree"
+    ),
+    entry!(
+        "worktrees.base_folder_help",
+        "La carpeta del worktree será <base>/<repo>.worktrees/<rama>",
+        "The worktree folder will be <base>/<repo>.worktrees/<branch>"
+    ),
+    entry!(
+        "worktrees.choose_folder",
+        "Elegir carpeta…",
+        "Choose folder…"
+    ),
+    entry!(
+        "worktrees.remember_base",
+        "Usar esta carpeta solo para este repositorio",
+        "Use this folder only for this repository"
+    ),
+    entry!(
+        "worktrees.volumes_free",
+        "Unidades disponibles y espacio libre",
+        "Available drives and free space"
+    ),
+    entry!(
+        "worktrees.use_volume",
+        "Usar {name} como carpeta base",
+        "Use {name} as base folder"
+    ),
+    entry!("worktrees.free", "libres", "free"),
+    entry!(
+        "worktrees.searching_volumes",
+        "Buscando unidades…",
+        "Searching drives…"
+    ),
+    entry!(
+        "worktrees.no_volumes",
+        "No se han detectado unidades; escribe la carpeta base a mano.",
+        "No drives detected; type the base folder manually."
+    ),
+    entry!("worktrees.low_space_prefix", "Quedan ", "There are "),
+    entry!("worktrees.low_space_mid", " libres en ", " free on "),
+    entry!(
+        "worktrees.low_space_suffix",
+        " (menos de 5 GB). Puedes crear el worktree igualmente, pero elige otra unidad si vas a compilar.",
+        " (less than 5 GB). You can still create the worktree, but choose another drive if you plan to build."
+    ),
+    entry!(
+        "worktrees.path_label",
+        "Carpeta del worktree",
+        "Worktree folder"
+    ),
+    entry!(
+        "worktrees.path_help",
+        "Debe no existir o estar vacía",
+        "It must not exist or be empty"
+    ),
+    entry!(
+        "worktrees.path_placeholder",
+        "/ruta/al/worktree",
+        "/path/to/worktree"
+    ),
+    entry!(
+        "worktrees.use_suggested",
+        "Usar carpeta sugerida",
+        "Use suggested folder"
+    ),
+    entry!("worktrees.suggested", "Sugerida: ", "Suggested: "),
+    entry!("worktrees.summary_new", "Rama nueva ", "New branch "),
+    entry!(
+        "worktrees.summary_existing",
+        "Rama existente ",
+        "Existing branch "
+    ),
+    entry!("worktrees.summary_from", " desde {from}", " from {from}"),
+    entry!("worktrees.summary_folder", "Carpeta: ", "Folder: "),
+    entry!("worktrees.summary_base", "Carpeta base: ", "Base folder: "),
+    entry!(
+        "worktrees.summary_remembered",
+        " (recordada solo para este repositorio)",
+        " (remembered only for this repository)"
+    ),
+    entry!(
+        "worktrees.summary_new_tab",
+        "Se abrirá una sub-pestaña para este worktree.",
+        "A sub-tab will open for this worktree."
+    ),
+    entry!(
+        "worktrees.create_button",
+        "Crear worktree",
+        "Create worktree"
+    ),
+    entry!("worktrees.step_branch", "Rama", "Branch"),
+    entry!("worktrees.step_folder", "Carpeta", "Folder"),
+    entry!("worktrees.step_summary", "Resumen", "Summary"),
+    entry!("worktrees.current_suffix", " (actual)", " (current)"),
+    entry!(
+        "worktrees.created",
+        "Worktree {name} creado",
+        "Worktree {name} created"
+    ),
+    entry!(
+        "worktrees.create_failed",
+        "No se pudo crear el worktree",
+        "Could not create the worktree"
+    ),
+    entry!(
+        "worktrees.remember_failed",
+        "No se pudo recordar la carpeta base del repositorio",
+        "Could not remember the repository base folder"
+    ),
+    entry!(
+        "worktrees.color_failed",
+        "No se pudo cambiar el color del worktree",
+        "Could not change the worktree color"
+    ),
+    entry!(
+        "worktrees.colors_failed",
+        "No se pudo guardar el color de los worktrees",
+        "Could not save the worktree colors"
+    ),
+    entry!(
+        "worktrees.dirty_count",
+        "{n} cambios sin commit",
+        "{n} uncommitted changes"
+    ),
+    entry!(
+        "worktrees.open_terminal",
+        "Abrir terminal en {branch}",
+        "Open terminal in {branch}"
+    ),
+    entry!("worktrees.none", "Sin worktrees", "No worktrees"),
+    entry!(
+        "worktrees.clean_orphans",
+        "Limpiar huérfanos",
+        "Clean orphans"
+    ),
+    entry!(
+        "worktrees.deleted",
+        "Worktree eliminado",
+        "Worktree deleted"
+    ),
+    entry!(
+        "worktrees.delete_failed",
+        "No se pudo eliminar el worktree",
+        "Could not delete the worktree"
+    ),
+    entry!(
+        "worktrees.delete_terminal_prefix",
+        "Este worktree tiene ",
+        "This worktree has "
+    ),
+    entry!(
+        "worktrees.delete_terminal_suffix",
+        " terminal(es) abierta(s). Se cerrarán antes de eliminarlo.",
+        " open terminal(s). They will be closed before deleting it."
+    ),
+    entry!(
+        "worktrees.delete_dirty_prefix",
+        "Se perderán ",
+        "You will lose "
+    ),
+    entry!(
+        "worktrees.delete_dirty_suffix",
+        " cambios sin commit si fuerzas el borrado.",
+        " uncommitted changes if you force deletion."
+    ),
+    entry!("worktrees.delete_more", "y {n} más…", "and {n} more…"),
+    entry!(
+        "worktrees.delete_force",
+        "Forzar el borrado (se perderán esos cambios)",
+        "Force deletion (those changes will be lost)"
+    ),
+    entry!(
+        "worktrees.delete_force_hint",
+        "Marca «forzar» para poder eliminar un worktree con cambios.",
+        "Check “force” to delete a worktree with changes."
+    ),
+    entry!(
+        "worktrees.delete_branch",
+        "Borrar también la rama {branch} (está mergeada)",
+        "Also delete branch {branch} (it is merged)"
+    ),
+    entry!(
+        "worktrees.delete_terminals_prefix",
+        "Se cerrarán ",
+        "Will close "
+    ),
+    entry!(
+        "worktrees.delete_terminals_suffix",
+        " terminal(es) de este worktree antes de eliminarlo.",
+        " terminal(s) of this worktree before deleting it."
+    ),
+    entry!(
+        "worktrees.delete_force_warning",
+        "El borrado forzado descarta los cambios sin commit de este worktree.",
+        "Forced deletion discards this worktree's uncommitted changes."
+    ),
+    entry!(
+        "worktrees.delete_confirm",
+        "Escribe \"{name}\" para confirmar",
+        "Type \"{name}\" to confirm"
+    ),
+    entry!(
+        "worktrees.lock_failed",
+        "No se pudo cambiar el bloqueo",
+        "Could not change the lock"
+    ),
+    entry!(
+        "worktrees.locked",
+        "Este worktree está bloqueado",
+        "This worktree is locked"
+    ),
+    entry!(
+        "worktrees.locked_suffix",
+        ". Un worktree bloqueado no se elimina por accidente.",
+        ". A locked worktree is not deleted by accident."
+    ),
+    entry!(
+        "worktrees.lock_reason",
+        "Motivo (opcional)",
+        "Reason (optional)"
+    ),
+    entry!(
+        "worktrees.lock_reason_help",
+        "Se guarda junto al bloqueo para recordar por qué está protegido",
+        "Saved with the lock to remember why it is protected"
+    ),
+    entry!(
+        "worktrees.lock_reason_placeholder",
+        "p. ej. en pruebas manuales",
+        "e.g. manual testing"
+    ),
+    entry!(
+        "worktrees.unlocked",
+        "Worktree desbloqueado",
+        "Worktree unlocked"
+    ),
+    entry!("worktrees.blocked", "Worktree bloqueado", "Worktree locked"),
+    entry!(
+        "worktrees.unlock_title",
+        "Desbloquear worktree",
+        "Unlock worktree"
+    ),
+    entry!("worktrees.lock_title", "Bloquear worktree", "Lock worktree"),
+    entry!("worktrees.unlock", "Desbloquear", "Unlock"),
+    entry!("worktrees.block", "Bloquear", "Lock"),
+    entry!(
+        "worktrees.pruned",
+        "Worktrees huérfanos limpiados",
+        "Orphan worktrees cleaned"
+    ),
+    entry!(
+        "worktrees.prune_failed",
+        "No se pudieron limpiar los worktrees",
+        "Could not clean the worktrees"
+    ),
+    entry!(
+        "worktrees.prune_searching",
+        "Buscando worktrees huérfanos…",
+        "Searching for orphan worktrees…"
+    ),
+    entry!(
+        "worktrees.prune_none",
+        "No hay worktrees huérfanos que limpiar.",
+        "There are no orphan worktrees to clean."
+    ),
+    entry!(
+        "worktrees.prune_reference",
+        "Se eliminará la referencia de estos worktrees cuya carpeta ya no existe:",
+        "The reference to these worktrees whose folder no longer exists will be removed:"
+    ),
+    // ─────────── GitHub: notificaciones y checkout ───────────
+    entry!(
+        "github.status_check_failed",
+        "No se pudo comprobar el estado local",
+        "Could not check local status"
+    ),
+    entry!(
+        "github.checkout_stash_message",
+        "Antes del checkout de la PR #{number}",
+        "Before checking out PR #{number}"
+    ),
+    entry!(
+        "github.checkout_save_failed",
+        "No se pudieron guardar los cambios",
+        "Could not save the changes"
+    ),
+    entry!(
+        "github.checkout_done_title",
+        "Checkout de la PR #{number}",
+        "Checkout of PR #{number}"
+    ),
+    entry!(
+        "github.checkout_stashed",
+        "Tus cambios están en el stash",
+        "Your changes are in the stash"
+    ),
+    entry!(
+        "github.branch_updated",
+        "Rama actualizada",
+        "Branch updated"
+    ),
+    entry!(
+        "github.checkout_pr_failed",
+        "No se pudo hacer checkout de la PR",
+        "Could not check out the PR"
+    ),
+    entry!(
+        "github.mark_read_failed",
+        "No se pudo marcar la notificación como leída",
+        "Could not mark the notification as read"
+    ),
+    entry!(
+        "github.mark_all_read_done",
+        "Notificaciones marcadas como leídas",
+        "Notifications marked as read"
+    ),
+    entry!(
+        "github.mark_all_read_hint",
+        "GitHub actualizará el estado de tus hilos",
+        "GitHub will update your threads' state"
+    ),
+    entry!(
+        "github.mark_all_read_failed",
+        "No se pudieron marcar las notificaciones",
+        "Could not mark the notifications"
+    ),
+    entry!(
+        "github.notifications_center",
+        "Centro de notificaciones de GitHub",
+        "GitHub notification center"
+    ),
+    entry!(
+        "github.notifications_permission",
+        "Las notificaciones necesitan el permiso ",
+        "Notifications need the "
+    ),
+    entry!(
+        "github.notifications_permission_suffix",
+        " en tu sesión de gh. No se guarda ningún token en Arka.",
+        " permission in your gh session. No token is stored in Arka."
+    ),
+    entry!(
+        "github.paste_retry",
+        "Pégalo en tu terminal y vuelve a intentarlo",
+        "Paste it in your terminal and try again"
+    ),
+    entry!(
+        "github.no_notification_filter",
+        "Ninguna notificación coincide con el filtro",
+        "No notification matches the filter"
+    ),
+    entry!(
+        "github.no_notifications",
+        "No hay notificaciones",
+        "No notifications"
+    ),
+    entry!(
+        "github.notifications_empty",
+        "Cuando te mencionen, te asignen una issue o pidan tu revisión, aparecerá aquí.",
+        "When you are mentioned, assigned an issue or asked for review, it appears here."
+    ),
+    entry!(
+        "github.open_notification_aria",
+        "Abrir «{title}» en GitHub",
+        "Open “{title}” on GitHub"
+    ),
+    entry!(
+        "github.mark_read_aria",
+        "Marcar «{title}» como leída",
+        "Mark “{title}” as read"
+    ),
+    entry!("github.updated_prefix", "Actualizada ", "Updated "),
+    entry!("github.mark_read", "Marcar como leída", "Mark as read"),
+    entry!(
+        "github.checkout_title",
+        "Checkout de la PR #{number}",
+        "Checkout of PR #{number}"
+    ),
+    entry!(
+        "github.checkout_stash",
+        "Guardar en stash y continuar",
+        "Stash and continue"
+    ),
+    entry!("github.checkout_dirty_prefix", "Tienes ", "You have "),
+    entry!(
+        "github.checkout_dirty_suffix",
+        " cambios sin commit. Para no perderlos, se guardarán en el stash antes del checkout.",
+        " uncommitted changes. To avoid losing them, they will be stashed before checkout."
+    ),
+    entry!(
+        "github.checkout_clean",
+        "No hay cambios locales sin commit. Se cambiará a la rama de la PR.",
+        "There are no uncommitted local changes. Arka will switch to the PR branch."
+    ),
+    entry!("github.review_approved", "Aprobada", "Approved"),
+    entry!(
+        "github.review_changes",
+        "Cambios pedidos",
+        "Changes requested"
+    ),
+    entry!(
+        "github.review_pending",
+        "Revisión pendiente",
+        "Review pending"
+    ),
+    entry!("github.review_done", "Revisada", "Reviewed"),
+    entry!("github.mergeable", "Se puede fusionar", "Mergeable"),
+    entry!("github.conflicting", "Con conflictos", "Conflicting"),
+    entry!(
+        "github.merge_unknown",
+        "Estado desconocido",
+        "Unknown status"
+    ),
+    entry!("github.mergeable_fallback", "Fusionable", "Mergeable"),
+    entry!("github.open_github", "Abrir en GitHub", "Open on GitHub"),
+    entry!(
+        "github.create_branch_issue",
+        "Crear una rama desde esta issue",
+        "Create a branch from this issue"
+    ),
+    entry!(
+        "github.detail_issue",
+        "Detalle de la issue",
+        "Issue details"
+    ),
+    entry!(
+        "github.select_issue",
+        "Selecciona una issue",
+        "Select an issue"
+    ),
+    entry!("github.opened_issue", "abrió la issue", "opened the issue"),
+    entry!("github.create_branch", "Crear rama", "Create branch"),
+    // ─────────── Asistente: diálogos y mensajes ───────────
+    entry!(
+        "assistant.staged_attachment",
+        "Cambios en staged",
+        "Staged changes"
+    ),
+    entry!(
+        "assistant.unstaged_attachment",
+        "Cambios sin preparar",
+        "Unstaged changes"
+    ),
+    entry!(
+        "assistant.commit_attachment",
+        "Commit {ref}",
+        "Commit {ref}"
+    ),
+    entry!("assistant.branch_attachment", "Rama {ref}", "Branch {ref}"),
+    entry!("assistant.file_attachment", "Archivo {ref}", "File {ref}"),
+    entry!("assistant.conflicts_attachment", "Conflictos", "Conflicts"),
+    entry!("assistant.current_pr_attachment", "PR actual", "Current PR"),
+    entry!("assistant.code", "código", "code"),
+    entry!("assistant.copy", "Copiar", "Copy"),
+    entry!("assistant.copied", "Copiado", "Copied"),
+    entry!(
+        "assistant.use_commit_message",
+        "Usar como mensaje",
+        "Use as message"
+    ),
+    entry!(
+        "assistant.commit_message_hint",
+        "Rellenar el formulario de commit con este mensaje",
+        "Fill the commit form with this message"
+    ),
+    entry!(
+        "assistant.pr_message_hint",
+        "Rellenar el asistente de PR con este título y cuerpo",
+        "Fill the PR wizard with this title and body"
+    ),
+    entry!(
+        "assistant.command_review_hint",
+        "Revisar y ejecutar con un wizard; nunca se ejecuta sin confirmar",
+        "Review and run with a wizard; nothing runs without confirmation"
+    ),
+    entry!(
+        "assistant.run_wizard_button",
+        "Ejecutar con wizard",
+        "Run with wizard"
+    ),
+    entry!("assistant.open_wizard", "Abrir wizard", "Open wizard"),
+    entry!("assistant.review", "Revisar", "Review"),
+    entry!(
+        "assistant.no_safe_command",
+        "Este comando no tiene un asistente seguro equivalente. Cópialo y ejecútalo tú en la terminal.",
+        "This command has no safe wizard equivalent. Copy it and run it yourself in the terminal."
+    ),
+    entry!(
+        "assistant.confirm_before_run",
+        "Nada se ejecuta hasta que pulses «Ejecutar». Después podrás revisar el resultado.",
+        "Nothing runs until you press “Run”. Afterwards you can review the result."
+    ),
+    entry!("assistant.run", "Ejecutar", "Run"),
+    entry!(
+        "assistant.command_done",
+        "Comando completado",
+        "Command completed"
+    ),
+    entry!(
+        "assistant.never_auto",
+        "El asistente nunca ejecuta comandos por su cuenta: revisa el comando y confirma.",
+        "The assistant never runs commands on its own: review the command and confirm."
+    ),
+    entry!(
+        "assistant.no_commands",
+        "El bloque no contiene comandos git reconocibles.",
+        "The block contains no recognizable git commands."
+    ),
+    entry!(
+        "assistant.prompt_saved",
+        "Prompt «{name}» guardado",
+        "Prompt “{name}” saved"
+    ),
+    entry!(
+        "assistant.prompt_delete_failed",
+        "No se pudo borrar el prompt",
+        "Could not delete the prompt"
+    ),
+    entry!(
+        "assistant.prompt_prepare_failed",
+        "No se pudo preparar el prompt",
+        "Could not prepare the prompt"
+    ),
+    entry!(
+        "assistant.prompts_loading",
+        "Cargando prompts…",
+        "Loading prompts…"
+    ),
+    entry!(
+        "assistant.prompts_empty",
+        "No hay prompts guardados",
+        "No saved prompts"
+    ),
+    entry!(
+        "assistant.prompts_empty_hint",
+        "Crea uno con variables {{diff}}, {{branch}} o {{commits}}.",
+        "Create one with {{diff}}, {{branch}} or {{commits}} variables."
+    ),
+    entry!("assistant.prompt_builtin", "de serie", "built-in"),
+    entry!(
+        "assistant.prompt_library",
+        "Biblioteca de prompts",
+        "Prompt library"
+    ),
+    entry!("assistant.prompt_variables", "Variables: ", "Variables: "),
+    entry!(
+        "assistant.prompt_variables_diff",
+        " el diff actual, ",
+        " the current diff, "
+    ),
+    entry!(
+        "assistant.prompt_variables_branch",
+        " la rama y ",
+        " the branch and "
+    ),
+    entry!(
+        "assistant.prompt_variables_commits",
+        " los commits recientes.",
+        " recent commits."
+    ),
+    entry!("assistant.prompt_new", "Nuevo prompt", "New prompt"),
+    entry!("assistant.prompt_name", "Nombre", "Name"),
+    entry!(
+        "assistant.prompt_name_aria",
+        "Nombre del prompt",
+        "Prompt name"
+    ),
+    entry!(
+        "assistant.prompt_name_placeholder",
+        "Revisa el diff",
+        "Review the diff"
+    ),
+    entry!("assistant.prompt_label", "Prompt", "Prompt"),
+    entry!(
+        "assistant.prompt_text_aria",
+        "Texto del prompt",
+        "Prompt text"
+    ),
+    entry!(
+        "assistant.prompt_placeholder",
+        "Revisa {{diff}} y señala riesgos…",
+        "Review {{diff}} and flag risks…"
+    ),
+    entry!("assistant.prompt_use", "Usar", "Use"),
+    entry!("assistant.prompt_edit_aria", "Editar {name}", "Edit {name}"),
+    entry!(
+        "assistant.prompt_delete_aria",
+        "Borrar {name}",
+        "Delete {name}"
+    ),
+    entry!("assistant.delete_no", "No", "No"),
+    entry!(
+        "assistant.save_failed",
+        "No se pudo guardar la conversación",
+        "Could not save the conversation"
+    ),
+    entry!(
+        "assistant.response_cancelled",
+        "Respuesta cancelada",
+        "Response cancelled"
+    ),
+    entry!(
+        "assistant.conversation_missing",
+        "Conversación no encontrada",
+        "Conversation not found"
+    ),
+    entry!(
+        "assistant.conversation_load_failed",
+        "No se pudo cargar la conversación",
+        "Could not load the conversation"
+    ),
+    entry!(
+        "assistant.conversation_delete_failed",
+        "No se pudo borrar la conversación",
+        "Could not delete the conversation"
+    ),
+    entry!(
+        "assistant.commit_prepared",
+        "Mensaje de commit preparado",
+        "Commit message prepared"
+    ),
+    entry!(
+        "assistant.commit_prepared_hint",
+        "Revísalo y pulsa Commit cuando quieras",
+        "Review it and press Commit when ready"
+    ),
+    entry!(
+        "assistant.pr_prepared",
+        "Borrador de PR preparado",
+        "PR draft prepared"
+    ),
+    entry!(
+        "assistant.pr_prepared_hint",
+        "Completa el wizard y crea la PR",
+        "Complete the wizard and create the PR"
+    ),
+    entry!(
+        "assistant.remove_context",
+        "Quitar contexto",
+        "Remove context"
+    ),
+    entry!(
+        "assistant.remove_context_hint",
+        "Quitar este contexto",
+        "Remove this context"
+    ),
+    entry!("assistant.tokens", "~{n} tokens", "~{n} tokens"),
+    entry!("assistant.characters", "{n} caracteres", "{n} characters"),
+    entry!(
+        "assistant.no_conversations",
+        "Aún no hay conversaciones guardadas en este repositorio.",
+        "No conversations saved in this repository yet."
+    ),
+    entry!(
+        "assistant.delete_conversation_aria",
+        "Borrar conversación {name}",
+        "Delete conversation {name}"
+    ),
+    entry!(
+        "assistant.delete_conversation_hint",
+        "Borrar esta conversación",
+        "Delete this conversation"
+    ),
+    entry!("assistant.you", "Tú", "You"),
+    entry!("assistant.arka", "Arka", "Arka"),
+    // ─────────── GitHub: estado y wizards ───────────
+    entry!("github.recheck", "Comprobar de nuevo", "Check again"),
+    entry!(
+        "github.checking",
+        "Comprobando GitHub CLI…",
+        "Checking GitHub CLI…"
+    ),
+    entry!(
+        "github.detecting",
+        "Detectando instalación y sesión.",
+        "Detecting installation and session."
+    ),
+    entry!(
+        "github.missing_title",
+        "GitHub CLI no está instalado",
+        "GitHub CLI is not installed"
+    ),
+    entry!(
+        "github.missing_hint",
+        "Instala gh para ver PRs y issues sin salir de Arka.",
+        "Install gh to see PRs and issues without leaving Arka."
+    ),
+    entry!("github.install", "Instalar gh", "Install gh"),
+    entry!(
+        "github.no_session_title",
+        "Sin sesión de GitHub",
+        "No GitHub session"
+    ),
+    entry!(
+        "github.no_session_hint",
+        "Inicia sesión con GitHub CLI para continuar.",
+        "Sign in with GitHub CLI to continue."
+    ),
+    entry!("github.command_copied", "Comando copiado", "Command copied"),
+    entry!(
+        "github.paste_terminal",
+        "Pégalo en tu terminal",
+        "Paste it in your terminal"
+    ),
+    entry!("github.copy_command", "Copiar comando", "Copy command"),
+    entry!("github.ready", "GitHub CLI listo", "GitHub CLI ready"),
+    entry!(
+        "github.version_title",
+        "Versión de GitHub CLI",
+        "GitHub CLI version"
+    ),
+    entry!("github.installed", "instalado", "installed"),
+    entry!(
+        "github.refresh_title",
+        "Volver a comprobar el estado",
+        "Recheck status"
+    ),
+    entry!("github.user_fallback", "usuario", "user"),
+    entry!(
+        "github.pr_base_required",
+        "Elige la rama base",
+        "Choose the base branch"
+    ),
+    entry!(
+        "github.pr_head_required",
+        "Elige la rama que quieres proponer",
+        "Choose the branch you want to propose"
+    ),
+    entry!(
+        "github.pr_branches_differ",
+        "La rama base y la propuesta deben ser distintas",
+        "Base and proposed branches must differ"
+    ),
+    entry!(
+        "github.pr_head_unpublished",
+        "La rama {name} aún no está publicada. Haz push primero.",
+        "Branch {name} is not published yet. Push it first."
+    ),
+    entry!(
+        "github.pr_title_required",
+        "Escribe un título para la PR",
+        "Write a PR title"
+    ),
+    entry!(
+        "github.pr_unpublished_suffix",
+        " (sin publicar)",
+        " (unpublished)"
+    ),
+    entry!("github.pr_unpublished_prefix", "La rama ", "The branch "),
+    entry!(
+        "github.pr_unpublished_hint",
+        " todavía no está publicada. Súbela con Push (o «Publicar») en la barra superior y vuelve a intentarlo.",
+        " is not published yet. Push it (or “Publish”) from the top bar and try again."
+    ),
+    entry!("github.pr_base_label", "Rama base", "Base branch"),
+    entry!(
+        "github.pr_base_help",
+        "La rama de destino: normalmente main o develop",
+        "The target branch: usually main or develop"
+    ),
+    entry!("github.pr_head_label", "Rama propuesta", "Proposed branch"),
+    entry!(
+        "github.pr_head_help",
+        "Debe estar publicada en el remoto para poder abrir la PR",
+        "It must be published to the remote to open the PR"
+    ),
+    entry!("github.pr_title_label", "Título", "Title"),
+    entry!("github.pr_title_aria", "Título de la PR", "PR title"),
+    entry!(
+        "github.pr_title_hint",
+        "Resumen corto del cambio",
+        "Short summary of the change"
+    ),
+    entry!("github.pr_desc_label", "Descripción", "Description"),
+    entry!(
+        "github.pr_desc_help",
+        "Markdown: contexto, cambios y cómo probarlo",
+        "Markdown: context, changes and how to test"
+    ),
+    entry!(
+        "github.pr_desc_aria",
+        "Descripción de la PR",
+        "PR description"
+    ),
+    entry!(
+        "github.pr_body_placeholder",
+        "¿Qué cambia y por qué?",
+        "What changes and why?"
+    ),
+    entry!(
+        "github.pr_ai_label",
+        "Propuesta de PR con IA",
+        "AI PR proposal"
+    ),
+    entry!("github.pr_ai_title", "Propuesta con IA", "AI proposal"),
+    entry!(
+        "github.pr_ai_hint",
+        "La IA propone título y descripción a partir de los commits de la rama. Revísalos y edítalos antes de crear la PR.",
+        "The AI proposes a title and description from the branch commits. Review and edit them before creating the PR."
+    ),
+    entry!(
+        "github.pr_ai_stop_aria",
+        "Detener la generación de la PR",
+        "Stop PR generation"
+    ),
+    entry!(
+        "github.pr_ai_generate_aria",
+        "Generar título y descripción con IA",
+        "Generate title and description with AI"
+    ),
+    entry!(
+        "github.pr_ai_generate_hint",
+        "Usa los commits de la rama; no crea la PR",
+        "Uses the branch commits; does not create the PR"
+    ),
+    entry!(
+        "github.pr_ai_unpublished",
+        "Publica la rama antes de generar la PR: la IA necesita que sus commits estén en el remoto.",
+        "Publish the branch before generating the PR: the AI needs its commits on the remote."
+    ),
+    entry!(
+        "github.pr_draft",
+        "Crear como borrador (draft)",
+        "Create as draft"
+    ),
+    entry!("github.pr_reviewers_label", "Revisores", "Reviewers"),
+    entry!(
+        "github.pr_reviewers_help",
+        "Usuarios de GitHub separados por comas",
+        "GitHub users separated by commas"
+    ),
+    entry!("github.pr_labels_label", "Etiquetas", "Labels"),
+    entry!(
+        "github.pr_labels_help",
+        "Etiquetas existentes en el repositorio, separadas por comas",
+        "Existing repository labels, separated by commas"
+    ),
+    entry!("github.pr_summary_branches", "Ramas", "Branches"),
+    entry!("github.pr_summary_title", "Título", "Title"),
+    entry!("github.pr_summary_type", "Tipo", "Type"),
+    entry!("github.pr_summary_reviewers", "Revisores", "Reviewers"),
+    entry!("github.pr_summary_labels", "Etiquetas", "Labels"),
+    entry!("github.pr_summary_desc", "Descripción", "Description"),
+    entry!(
+        "github.pr_ready_review",
+        "Lista para revisar",
+        "Ready for review"
+    ),
+    entry!(
+        "github.pr_exists_note",
+        "Si ya existe una PR para estas ramas, GitHub rechazará la operación y te lo indicaremos.",
+        "If a PR already exists for these branches, GitHub rejects the operation and we will tell you."
+    ),
+    entry!("github.pr_create_button", "Crear PR", "Create PR"),
+    entry!(
+        "github.pr_new_title",
+        "Nueva pull request",
+        "New pull request"
+    ),
+    entry!("github.pr_step_branches", "Ramas", "Branches"),
+    entry!(
+        "github.pr_step_title_body",
+        "Título y descripción",
+        "Title and description"
+    ),
+    entry!("github.pr_step_options", "Opciones", "Options"),
+    entry!("github.pr_step_summary", "Resumen", "Summary"),
+    entry!(
+        "github.pr_created",
+        "PR #{number} creada",
+        "PR #{number} created"
+    ),
+    entry!(
+        "github.pr_created_hint",
+        "La pull request ya está disponible en GitHub",
+        "The pull request is now available on GitHub"
+    ),
+    entry!(
+        "github.pr_create_failed",
+        "No se pudo crear la PR",
+        "Could not create the PR"
+    ),
+    entry!(
+        "github.issue_title_required",
+        "Escribe un título para la issue",
+        "Write an issue title"
+    ),
+    entry!(
+        "github.issue_created",
+        "Issue #{number} creada",
+        "Issue #{number} created"
+    ),
+    entry!(
+        "github.issue_create_failed",
+        "No se pudo crear la issue",
+        "Could not create the issue"
+    ),
+    entry!("github.issue_title_label", "Título", "Title"),
+    entry!(
+        "github.issue_title_aria",
+        "Título de la issue",
+        "Issue title"
+    ),
+    entry!(
+        "github.issue_title_hint",
+        "Resumen corto del problema o la propuesta",
+        "Short summary of the problem or proposal"
+    ),
+    entry!("github.issue_desc_label", "Descripción", "Description"),
+    entry!(
+        "github.issue_desc_help",
+        "Markdown: contexto, pasos y resultado esperado",
+        "Markdown: context, steps and expected result"
+    ),
+    entry!(
+        "github.issue_desc_aria",
+        "Descripción de la issue",
+        "Issue description"
+    ),
+    entry!(
+        "github.issue_body_placeholder",
+        "¿Qué ocurre? ¿Qué esperabas que ocurriera?",
+        "What happens? What did you expect?"
+    ),
+    entry!("github.issue_labels_label", "Etiquetas", "Labels"),
+    entry!(
+        "github.issue_labels_help",
+        "Separadas por comas; deben existir en el repositorio",
+        "Comma separated; they must exist in the repository"
+    ),
+    entry!(
+        "github.issue_labels_aria",
+        "Etiquetas de la issue",
+        "Issue labels"
+    ),
+    entry!("github.issue_assignees_label", "Asignados", "Assignees"),
+    entry!(
+        "github.issue_assignees_help",
+        "Usuarios de GitHub separados por comas",
+        "GitHub users separated by commas"
+    ),
+    entry!(
+        "github.issue_assignees_aria",
+        "Asignados de la issue",
+        "Issue assignees"
+    ),
+    entry!(
+        "github.issue_assignee_note",
+        "GitHub asignará la issue a tu cuenta si no indicas a nadie.",
+        "GitHub assigns the issue to your account if you do not specify anyone."
+    ),
+    entry!("github.issue_no_labels", "Sin etiquetas", "No labels"),
+    entry!("github.issue_no_assignees", "Sin asignar", "Unassigned"),
+    entry!(
+        "github.issue_created_note",
+        "La issue se crea abierta en el repositorio y la lista se actualizará al terminar.",
+        "The issue is created open in the repository and the list updates when done."
+    ),
+    entry!("github.issue_new_title", "Nueva issue", "New issue"),
+    entry!(
+        "github.issue_step_title_body",
+        "Título y cuerpo",
+        "Title and body"
+    ),
+    entry!(
+        "github.issue_step_labels",
+        "Etiquetas y asignados",
+        "Labels and assignees"
+    ),
+    entry!("github.issue_step_summary", "Resumen", "Summary"),
+    entry!("github.issue_create_button", "Crear issue", "Create issue"),
+    entry!(
+        "github.issue_branch_differ",
+        "La rama nueva y la base deben ser distintas",
+        "The new branch and the base must differ"
+    ),
+    entry!(
+        "github.issue_branch_exists",
+        "Ya existe una rama local con ese nombre",
+        "A local branch with that name already exists"
+    ),
+    entry!(
+        "github.issue_branch_base_required",
+        "Elige la rama base",
+        "Choose the base branch"
+    ),
+    entry!(
+        "github.issue_branch_checking",
+        "Comprobando el estado del repositorio…",
+        "Checking repository status…"
+    ),
+    entry!(
+        "github.issue_branch_dirty",
+        "Tienes cambios sin commit. Haz commit o stash antes de crear la rama.",
+        "You have uncommitted changes. Commit or stash before creating the branch."
+    ),
+    entry!(
+        "github.issue_branch_created",
+        "Rama {name} creada",
+        "Branch {name} created"
+    ),
+    entry!(
+        "github.issue_branch_created_hint",
+        "Checkout realizado desde la issue #{number}. Si tu gh admite issue develop, la rama queda ligada en GitHub.",
+        "Checked out from issue #{number}. If your gh supports issue develop, the branch is linked on GitHub."
+    ),
+    entry!(
+        "github.issue_branch_failed",
+        "No se pudo crear la rama",
+        "Could not create the branch"
+    ),
+    entry!(
+        "github.issue_branch_name",
+        "Nombre de la rama",
+        "Branch name"
+    ),
+    entry!(
+        "github.issue_branch_name_help",
+        "Se propone desde el título de la issue; puedes editarlo",
+        "Proposed from the issue title; you can edit it"
+    ),
+    entry!("github.issue_branch_prefix", "Prefijo", "Prefix"),
+    entry!("github.issue_branch_base", "Rama base", "Base branch"),
+    entry!(
+        "github.issue_branch_base_help",
+        "La rama desde la que parte la nueva rama; normalmente develop o main",
+        "The branch the new branch starts from; usually develop or main"
+    ),
+    entry!(
+        "github.issue_branch_base_aria",
+        "Rama base de la nueva rama",
+        "Base branch of the new branch"
+    ),
+    entry!(
+        "github.issue_branch_clean_check",
+        "Comprobando que el árbol de trabajo esté limpio…",
+        "Checking that the working tree is clean…"
+    ),
+    entry!("github.issue_branch_dirty_prefix", "Tienes ", "You have "),
+    entry!(
+        "github.issue_branch_dirty_suffix",
+        " cambios sin commit. La rama no se creará hasta que hagas commit o stash.",
+        " uncommitted changes. The branch will not be created until you commit or stash."
+    ),
+    entry!(
+        "github.issue_branch_clean",
+        "Árbol limpio: se puede crear la rama y hacer checkout.",
+        "Clean tree: the branch can be created and checked out."
+    ),
+    entry!("github.issue_branch_summary_issue", "Issue", "Issue"),
+    entry!(
+        "github.issue_branch_summary_new",
+        "Rama nueva",
+        "New branch"
+    ),
+    entry!("github.issue_branch_summary_base", "Base", "Base"),
+    entry!(
+        "github.issue_branch_summary_worktree",
+        "Árbol de trabajo",
+        "Working tree"
+    ),
+    entry!(
+        "github.issue_branch_checking_short",
+        "Comprobando…",
+        "Checking…"
+    ),
+    entry!(
+        "github.issue_branch_dirty_count",
+        "{n} cambios sin commit",
+        "{n} uncommitted changes"
+    ),
+    entry!("github.issue_branch_clean_short", "Limpio", "Clean"),
+    entry!(
+        "github.issue_branch_note",
+        "Se crea la rama local y se hace checkout. Si tu gh no admite «issue develop», Arka usará git switch -c y la rama igualmente quedará lista.",
+        "The local branch is created and checked out. If your gh does not support “issue develop”, Arka uses git switch -c and the branch is still ready."
+    ),
+    entry!(
+        "github.issue_branch_title",
+        "Rama desde la issue #{number}",
+        "Branch from issue #{number}"
+    ),
+    entry!("github.issue_branch_step_name", "Nombre", "Name"),
+    entry!("github.issue_branch_step_base", "Base", "Base"),
+    entry!("github.issue_branch_step_summary", "Resumen", "Summary"),
+    entry!(
+        "github.issue_branch_create_checkout",
+        "Crear rama y checkout",
+        "Create branch and check out"
+    ),
     // ─────────── Asistente ───────────
     entry!("assistant.title", "Asistente de IA", "AI assistant"),
     entry!("assistant.panel_title", "Asistente", "Assistant"),
@@ -2163,11 +4405,6 @@ pub const DICT: &[Entry] = &[
         "assistant.pr_number_placeholder",
         "Número (vacío = PR actual)",
         "Number (empty = current PR)"
-    ),
-    entry!(
-        "assistant.prompt_library",
-        "Biblioteca de prompts",
-        "Prompt library"
     ),
     entry!("assistant.close", "Cerrar asistente", "Close assistant"),
     entry!(
@@ -2341,6 +4578,11 @@ pub const DICT: &[Entry] = &[
         "Clean orphan worktrees (git worktree prune)"
     ),
     entry!("worktrees.delete", "Eliminar worktree", "Delete worktree"),
+    entry!(
+        "worktrees.delete_title_full",
+        "Eliminar worktree {name}",
+        "Delete worktree {name}"
+    ),
     entry!("worktrees.group", "Worktrees", "Worktrees"),
     entry!("worktrees.create", "Crear un worktree", "Create a worktree"),
     entry!(
@@ -2420,6 +4662,7 @@ pub const DICT: &[Entry] = &[
         "Este stash no tiene cambios que mostrar.",
         "This stash has no changes to show."
     ),
+    entry!("stashes.diff_loading", "Cargando diff…", "Loading diff…"),
     entry!("stashes.applied", "Stash aplicado", "Stash applied"),
     entry!(
         "stashes.applied_conflicts",
@@ -2436,6 +4679,1116 @@ pub const DICT: &[Entry] = &[
         "Rama y commit de origen",
         "Source branch and commit"
     ),
+    // ─────────── Catálogo de comandos (paleta) ───────────
+    entry!("commands.section_general", "General", "General"),
+    entry!("commands.section_navigation", "Navegación", "Navigation"),
+    entry!("commands.section_panels", "Paneles", "Panels"),
+    entry!("commands.section_repository", "Repositorio", "Repository"),
+    entry!("commands.section_help", "Ayuda", "Help"),
+    entry!(
+        "commands.palette",
+        "Abrir la paleta de comandos",
+        "Open the command palette"
+    ),
+    entry!("commands.projects", "Ir a Proyectos", "Go to Projects"),
+    entry!("commands.settings", "Abrir ajustes", "Open settings"),
+    entry!(
+        "commands.theme",
+        "Cambiar tema claro / oscuro",
+        "Switch light / dark theme"
+    ),
+    entry!("commands.history", "Ir a Historial", "Go to History"),
+    entry!("commands.changes", "Ir a Cambios", "Go to Changes"),
+    entry!("commands.activity", "Ir a Actividad", "Go to Activity"),
+    entry!("commands.github", "Ir a GitHub", "Go to GitHub"),
+    entry!(
+        "commands.health",
+        "Ver salud del repositorio",
+        "View repository health"
+    ),
+    entry!(
+        "commands.terminal",
+        "Mostrar u ocultar la terminal",
+        "Show or hide the terminal"
+    ),
+    entry!(
+        "commands.audit",
+        "Mostrar u ocultar la auditoría",
+        "Show or hide the audit"
+    ),
+    entry!(
+        "commands.assistant",
+        "Mostrar u ocultar el asistente",
+        "Show or hide the assistant"
+    ),
+    entry!(
+        "commands.commit",
+        "Crear commit con lo preparado",
+        "Create commit from staged changes"
+    ),
+    entry!("commands.fetch", "Fetch del remoto", "Fetch from remote"),
+    entry!("commands.pull", "Pull desde el remoto", "Pull from remote"),
+    entry!("commands.push", "Push al remoto", "Push to remote"),
+    entry!("commands.new_branch", "Nueva rama", "New branch"),
+    entry!(
+        "commands.stash",
+        "Guardar cambios en el stash",
+        "Stash changes"
+    ),
+    entry!(
+        "commands.stash_pop",
+        "Recuperar el último stash (pop)",
+        "Restore the last stash (pop)"
+    ),
+    entry!("commands.new_tag", "Nuevo tag", "New tag"),
+    entry!("commands.new_worktree", "Nuevo worktree", "New worktree"),
+    entry!(
+        "commands.optimize",
+        "Optimizar repositorio",
+        "Optimize repository"
+    ),
+    entry!(
+        "commands.shortcuts",
+        "Ver atajos de teclado",
+        "View keyboard shortcuts"
+    ),
+    entry!("commands.open_repo", "Ir a {name}", "Go to {name}"),
+    entry!(
+        "commands.close_repo",
+        "Cerrar pestaña {name}",
+        "Close tab {name}"
+    ),
+    entry!(
+        "commands.section_open_repos",
+        "Repositorios abiertos",
+        "Open repositories"
+    ),
+    // ─────────── Wizards: crear repositorio ───────────
+    entry!(
+        "wizard.init_name_invalid",
+        "El nombre no puede contener / \\ : * ? \" < > |",
+        "The name cannot contain / \\ : * ? \" < > |"
+    ),
+    entry!(
+        "wizard.init_repo_name_invalid",
+        "Solo letras, números, punto, guion y guion bajo (máx. 100)",
+        "Only letters, numbers, dot, hyphen and underscore (max. 100)"
+    ),
+    entry!(
+        "wizard.init_owner_invalid",
+        "Usuario u organización de GitHub no válido",
+        "Invalid GitHub user or organization"
+    ),
+    entry!(
+        "wizard.init_description_too_long",
+        "La descripción no puede superar los 350 caracteres",
+        "The description cannot exceed 350 characters"
+    ),
+    entry!(
+        "wizard.init_created",
+        "Repositorio creado",
+        "Repository created"
+    ),
+    entry!(
+        "wizard.init_create_failed",
+        "No se pudo crear el repositorio",
+        "Could not create the repository"
+    ),
+    entry!(
+        "wizard.init_published",
+        "{name} · publicada con push",
+        "{name} · published with push"
+    ),
+    entry!(
+        "wizard.init_created_github",
+        "Repositorio creado en GitHub",
+        "Repository created on GitHub"
+    ),
+    entry!(
+        "wizard.init_create_github_failed",
+        "No se pudo crear el repositorio en GitHub",
+        "Could not create the repository on GitHub"
+    ),
+    entry!(
+        "wizard.init_pick_parent",
+        "Carpeta donde crear el repositorio",
+        "Folder where the repository will be created"
+    ),
+    entry!(
+        "wizard.init_pick_source",
+        "Carpeta local que quieres publicar",
+        "Local folder to publish"
+    ),
+    entry!(
+        "wizard.init_choose_where",
+        "Elige dónde quieres crear el repositorio.",
+        "Choose where to create the repository."
+    ),
+    entry!("wizard.init_local", "En este equipo", "On this computer"),
+    entry!(
+        "wizard.init_local_hint",
+        "Crea la carpeta, el repositorio git y los archivos iniciales.",
+        "Create the folder, git repository and initial files."
+    ),
+    entry!("wizard.init_github", "En GitHub", "On GitHub"),
+    entry!(
+        "wizard.init_github_hint",
+        "Crea un repositorio remoto vacío o publica una carpeta que ya usa git.",
+        "Create an empty remote repository or publish a folder that already uses git."
+    ),
+    entry!(
+        "wizard.init_gh_check",
+        "Comprueba la instalación y la sesión de gh.",
+        "Check the gh installation and session."
+    ),
+    entry!(
+        "wizard.init_parent",
+        "¿Dónde quieres crearlo?",
+        "Where do you want to create it?"
+    ),
+    entry!(
+        "wizard.init_parent_help",
+        "Se creará una carpeta nueva dentro de esta ubicación.",
+        "A new folder will be created inside this location."
+    ),
+    entry!(
+        "wizard.init_parent_placeholder",
+        "/Users/tu/proyectos",
+        "/Users/you/projects"
+    ),
+    entry!(
+        "wizard.init_project_name",
+        "Nombre del proyecto",
+        "Project name"
+    ),
+    entry!(
+        "wizard.init_project_placeholder",
+        "mi-proyecto",
+        "my-project"
+    ),
+    entry!(
+        "wizard.init_will_create",
+        "Se creará {path}",
+        "{path} will be created"
+    ),
+    entry!("wizard.init_branch", "Rama inicial", "Initial branch"),
+    entry!(
+        "wizard.init_branch_help",
+        "La mayoría de proyectos usan main.",
+        "Most projects use main."
+    ),
+    entry!(
+        "wizard.init_gitignore_help",
+        "Evita subir archivos generados o secretos.",
+        "Avoid committing generated files or secrets."
+    ),
+    entry!("wizard.init_none", "Ninguno", "None"),
+    entry!("wizard.init_none_fem", "Ninguna", "None"),
+    entry!("wizard.init_license", "Licencia", "License"),
+    entry!("wizard.init_readme", "Crear README.md", "Create README.md"),
+    entry!("wizard.init_owner", "Propietario", "Owner"),
+    entry!(
+        "wizard.init_owner_help",
+        "Tu usuario u organización. Vacío usa el usuario autenticado.",
+        "Your user or organization. Empty uses the authenticated user."
+    ),
+    entry!(
+        "wizard.init_owner_placeholder",
+        "monalisa u organización",
+        "monalisa or organization"
+    ),
+    entry!(
+        "wizard.init_repo_name",
+        "Nombre del repositorio",
+        "Repository name"
+    ),
+    entry!("wizard.init_visibility", "Visibilidad", "Visibility"),
+    entry!("wizard.init_private", "Privado", "Private"),
+    entry!(
+        "wizard.init_private_hint",
+        "Solo tú y quienes invites podéis verlo.",
+        "Only you and people you invite can see it."
+    ),
+    entry!("wizard.init_public", "Público", "Public"),
+    entry!(
+        "wizard.init_public_hint",
+        "Cualquiera puede verlo; tú eliges quién escribe.",
+        "Anyone can see it; you choose who writes."
+    ),
+    entry!("wizard.init_description", "Descripción", "Description"),
+    entry!(
+        "wizard.init_description_help",
+        "Opcional; se muestra en la página del repositorio.",
+        "Optional; shown on the repository page."
+    ),
+    entry!(
+        "wizard.init_description_placeholder",
+        "¿Para qué es este repositorio?",
+        "What is this repository for?"
+    ),
+    entry!(
+        "wizard.init_local_source",
+        "Carpeta local (opcional)",
+        "Local folder (optional)"
+    ),
+    entry!(
+        "wizard.init_local_source_help",
+        "Si ya tienes un repositorio git, se publica y se sube con push. Déjalo vacío para crear un repositorio vacío.",
+        "If you already have a git repository, it is published and pushed. Leave empty to create an empty repository."
+    ),
+    entry!(
+        "wizard.init_pick_folder",
+        "Elegir carpeta…",
+        "Choose folder…"
+    ),
+    entry!(
+        "wizard.init_remove_source",
+        "Quitar carpeta local",
+        "Remove local folder"
+    ),
+    entry!(
+        "wizard.init_remove_source_hint",
+        "Quitar carpeta",
+        "Remove folder"
+    ),
+    entry!(
+        "wizard.init_readme_empty",
+        "Crear README.md en el repositorio vacío",
+        "Create README.md in the empty repository"
+    ),
+    entry!(
+        "wizard.init_readme_hint",
+        "GitHub CLI solo añade README al crear vacío. Para .gitignore o licencia, crea el repositorio en modo local: se generan y se publican con push.",
+        "GitHub CLI only adds a README when creating an empty repository. For .gitignore or a license, create the repository locally: they are generated and published with push."
+    ),
+    entry!(
+        "wizard.init_gh_not_ready",
+        "gh no está listo. Instálalo o inicia sesión.",
+        "gh is not ready. Install it or sign in."
+    ),
+    entry!("wizard.init_summary_repo", "Repositorio", "Repository"),
+    entry!(
+        "wizard.init_summary_visibility",
+        "Visibilidad",
+        "Visibility"
+    ),
+    entry!("wizard.init_summary_content", "Contenido", "Content"),
+    entry!(
+        "wizard.init_publish",
+        "Publicar {path} y push",
+        "Publish {path} and push"
+    ),
+    entry!(
+        "wizard.init_empty_repo",
+        "Repositorio vacío",
+        "Empty repository"
+    ),
+    entry!(
+        "wizard.init_summary_description",
+        "Descripción",
+        "Description"
+    ),
+    entry!("wizard.init_summary_readme", "README", "README"),
+    entry!("wizard.init_yes", "Sí", "Yes"),
+    entry!("wizard.init_no", "No", "No"),
+    entry!(
+        "wizard.init_gh_review",
+        "GitHub CLI no está listo. Puedes revisar la instalación y la sesión en la pestaña GitHub de un repositorio.",
+        "GitHub CLI is not ready. You can check the installation and session in a repository's GitHub tab."
+    ),
+    entry!(
+        "wizard.init_will_create_label",
+        "Se va a crear ",
+        "About to create "
+    ),
+    entry!(
+        "wizard.init_git_repo_branch",
+        "Repositorio git con rama ",
+        "Git repository with branch "
+    ),
+    entry!("wizard.init_license_item", "Licencia ", "License "),
+    entry!(
+        "wizard.init_initial_commit",
+        "Commit inicial «chore: initial commit»",
+        "Initial commit “chore: initial commit”"
+    ),
+    entry!(
+        "wizard.init_create_github",
+        "Crear en GitHub",
+        "Create on GitHub"
+    ),
+    entry!(
+        "wizard.init_create_repo",
+        "Crear repositorio",
+        "Create repository"
+    ),
+    // ─────────── Wizards: rebase ───────────
+    entry!(
+        "wizard.rebase_loading",
+        "Cargando commits…",
+        "Loading commits…"
+    ),
+    entry!(
+        "wizard.rebase_none",
+        "No hay commits propios sobre esta base: no hay nada que reescribir.",
+        "There are no own commits on this base: nothing to rewrite."
+    ),
+    entry!("wizard.rebase_plan", "Plan de rebase", "Rebase plan"),
+    entry!(
+        "wizard.rebase_drag",
+        "Arrastra para reordenar",
+        "Drag to reorder"
+    ),
+    entry!(
+        "wizard.rebase_action_aria",
+        "Acción para {short}",
+        "Action for {short}"
+    ),
+    entry!("wizard.rebase_up", "Subir {short}", "Move {short} up"),
+    entry!("wizard.rebase_down", "Bajar {short}", "Move {short} down"),
+    entry!(
+        "wizard.rebase_message_aria",
+        "Nuevo mensaje para {short}",
+        "New message for {short}"
+    ),
+    entry!(
+        "wizard.rebase_help",
+        "Arrastra las filas o usa las flechas. Squash y fixup se funden en el commit anterior; drop lo descarta. Arka aplica el plan con cherry-picks: no se abre el editor de git.",
+        "Drag rows or use the arrows. Squash and fixup merge into the previous commit; drop discards it. Arka applies the plan with cherry-picks: the git editor is never opened."
+    ),
+    entry!("wizard.rebase_on", "Rebasar sobre", "Rebase onto"),
+    entry!("wizard.rebase_base", "Base del rebase", "Rebase base"),
+    entry!("wizard.choose_base", "Elige la base…", "Choose the base…"),
+    entry!(
+        "wizard.rebase_rewrite_hint",
+        "Se reescribirán los commits de tu rama que no están en la base. Necesitas el árbol de trabajo limpio.",
+        "Commits on your branch that are not in the base will be rewritten. The working tree must be clean."
+    ),
+    entry!("wizard.rebase_apply", "Se aplicarán ", "Will apply "),
+    entry!(
+        "wizard.rebase_apply_suffix",
+        " commits sobre ",
+        " commits onto "
+    ),
+    entry!(
+        "wizard.rebase_order",
+        "orden de aplicación: de arriba a abajo",
+        "application order: top to bottom"
+    ),
+    entry!(
+        "wizard.rebase_reference",
+        "Comando de referencia. Arka no abre el editor interactivo: aplica el mismo plan con una secuencia de cherry-picks y amend.",
+        "Reference command. Arka does not open the interactive editor: it applies the same plan with a sequence of cherry-picks and amend."
+    ),
+    entry!("wizard.rebase_load_plan", "Cargar plan", "Load plan"),
+    entry!(
+        "wizard.rebase_run_count",
+        "Rebase ({n} commits)",
+        "Rebase ({n} commits)"
+    ),
+    entry!(
+        "wizard.rebase_conflicts",
+        "Rebase con conflictos",
+        "Rebase with conflicts"
+    ),
+    entry!(
+        "wizard.rebase_done",
+        "Rebase sobre {base}",
+        "Rebase onto {base}"
+    ),
+    entry!(
+        "wizard.rebase_failed",
+        "No se pudo hacer el rebase",
+        "Could not rebase"
+    ),
+    // ─────────── Wizards: remotos ───────────
+    entry!(
+        "wizard.remote_added",
+        "Remoto «{name}» añadido",
+        "Remote “{name}” added"
+    ),
+    entry!(
+        "wizard.remote_add_failed",
+        "No se pudo añadir el remoto",
+        "Could not add the remote"
+    ),
+    entry!("wizard.remote_name", "Nombre del remoto", "Remote name"),
+    entry!(
+        "wizard.remote_name_help",
+        "Se usa para referirte a él, p. ej. origin o upstream",
+        "Used to refer to it, e.g. origin or upstream"
+    ),
+    entry!("wizard.remote_fetch_url", "URL de fetch", "Fetch URL"),
+    entry!(
+        "wizard.remote_fetch_help",
+        "HTTPS o SSH: https://github.com/usuario/repo.git · git@github.com:usuario/repo.git",
+        "HTTPS or SSH: https://github.com/user/repo.git · git@github.com:user/repo.git"
+    ),
+    entry!(
+        "wizard.remote_push_url",
+        "URL de push (opcional)",
+        "Push URL (optional)"
+    ),
+    entry!(
+        "wizard.remote_push_help",
+        "Déjala vacía si quieres usar la misma URL para descargar y subir",
+        "Leave empty to use the same URL for fetch and push"
+    ),
+    entry!("wizard.remote_summary_name", "Nombre: ", "Name: "),
+    entry!("wizard.remote_summary_fetch", "Fetch: ", "Fetch: "),
+    entry!("wizard.remote_summary_push", "Push: ", "Push: "),
+    entry!(
+        "wizard.remote_save_hint",
+        "Git guardará la configuración en .git/config. Después podrás hacer fetch o publicar ramas en este remoto.",
+        "Git will save the configuration in .git/config. Afterwards you can fetch or publish branches to this remote."
+    ),
+    entry!(
+        "wizard.remote_rename_failed",
+        "No se pudo renombrar el remoto",
+        "Could not rename the remote"
+    ),
+    entry!(
+        "wizard.remote_url_failed",
+        "No se pudo cambiar la URL del remoto",
+        "Could not change the remote URL"
+    ),
+    entry!(
+        "wizard.remote_updated",
+        "Remoto «{name}» actualizado",
+        "Remote “{name}” updated"
+    ),
+    entry!("wizard.remote_edit_push", "URL de push", "Push URL"),
+    entry!(
+        "wizard.remote_edit_push_help",
+        "Si la dejas igual que la de fetch, se usa la misma para subir",
+        "If left equal to fetch, the same URL is used for push"
+    ),
+    entry!(
+        "wizard.remote_nothing_changed",
+        "No has cambiado nada todavía.",
+        "You have not changed anything yet."
+    ),
+    entry!(
+        "wizard.remote_rename_hint",
+        "Renombrar un remoto actualiza las ramas de seguimiento y los upstream que lo usan.",
+        "Renaming a remote updates tracking branches and upstreams that use it."
+    ),
+    entry!(
+        "wizard.remote_save_changes",
+        "Guardar cambios",
+        "Save changes"
+    ),
+    entry!(
+        "wizard.remote_deleted",
+        "Remoto «{name}» eliminado",
+        "Remote “{name}” deleted"
+    ),
+    entry!(
+        "wizard.remote_delete_failed",
+        "No se pudo borrar el remoto",
+        "Could not delete the remote"
+    ),
+    entry!("wizard.remote_summary_remote", "Remoto: ", "Remote: "),
+    entry!(
+        "wizard.remote_delete_config",
+        "Se borrará la configuración y sus ramas de seguimiento.",
+        "The configuration and its tracking branches will be deleted."
+    ),
+    entry!(
+        "wizard.remote_delete_config_hint",
+        " El repositorio del servidor y sus commits no se eliminan. Las ramas locales no se tocan.",
+        " The server repository and its commits are not deleted. Local branches are untouched."
+    ),
+    entry!(
+        "wizard.remote_delete_undo",
+        "Esta acción no se puede deshacer desde Arka. Podrás volver a añadir el remoto con la misma URL.",
+        "This action cannot be undone from Arka. You can add the remote again with the same URL."
+    ),
+    entry!(
+        "wizard.remote_delete_confirm",
+        "Escribe \"{name}\" para confirmar",
+        "Type \"{name}\" to confirm"
+    ),
+    entry!(
+        "wizard.remote_delete_confirm_aria",
+        "Confirmación para borrar el remoto",
+        "Remote deletion confirmation"
+    ),
+    entry!(
+        "wizard.remote_delete_action",
+        "Borrar remoto",
+        "Delete remote"
+    ),
+    entry!("wizard.review", "Revisar", "Review"),
+    // ─────────── Wizards: perfil ───────────
+    entry!("wizard.profile_created", "Perfil creado", "Profile created"),
+    entry!(
+        "wizard.profile_created_hint",
+        "Tu identidad está lista para firmar commits",
+        "Your identity is ready to sign commits"
+    ),
+    entry!(
+        "wizard.profile_name_help",
+        "Un nombre para reconocerlo (Trabajo, Personal, Cliente X…)",
+        "A name to recognize it (Work, Personal, Client X…)"
+    ),
+    entry!(
+        "wizard.profile_email_help",
+        "Es lo que quedará en cada commit que hagas con este perfil",
+        "This is what will appear in every commit you make with this profile"
+    ),
+    entry!(
+        "wizard.profile_signing_help",
+        "Opcional. Si la dejas vacía, los commits se firmarán con tu configuración de git.",
+        "Optional. If left empty, commits are signed with your git configuration."
+    ),
+    entry!(
+        "wizard.profile_sign_default",
+        "Firmar todos los commits por defecto",
+        "Sign all commits by default"
+    ),
+    entry!("wizard.profile_summary_profile", "Perfil", "Profile"),
+    entry!("wizard.profile_summary_author", "Autor", "Author"),
+    entry!("wizard.profile_summary_signing", "Firma", "Signing"),
+    entry!(
+        "wizard.profile_summary_git",
+        "Según tu configuración de git",
+        "According to your git configuration"
+    ),
+    entry!("wizard.profile_color", "Color del perfil", "Profile color"),
+    entry!(
+        "wizard.profile_note",
+        "Podrás aplicar este perfil a un repo concreto (local) o usarlo como global desde Ajustes → Perfiles de identidad.",
+        "You can apply this profile to a specific repo (local) or use it globally from Settings → Identity profiles."
+    ),
+    entry!("wizard.profile_create", "Crear perfil", "Create profile"),
+    // ─────────── Wizards: cherry-pick / revert ───────────
+    entry!("wizard.pick_verb", "Aplicar commits", "Apply commits"),
+    entry!("wizard.revert_verb", "Revertir commits", "Revert commits"),
+    entry!(
+        "wizard.pick_conflicts",
+        "{action} con conflictos",
+        "{action} with conflicts"
+    ),
+    entry!(
+        "wizard.pick_failed",
+        "No se pudo ejecutar {action}",
+        "Could not run {action}"
+    ),
+    entry!(
+        "wizard.pick_loading",
+        "Cargando commits…",
+        "Loading commits…"
+    ),
+    entry!(
+        "wizard.pick_add_placeholder",
+        "Añadir otro commit (hash)…",
+        "Add another commit (hash)…"
+    ),
+    entry!(
+        "wizard.pick_add_aria",
+        "Añadir commits por hash",
+        "Add commits by hash"
+    ),
+    entry!(
+        "wizard.pick_no_commit",
+        "Aplicar sin crear commit (deja los cambios en el índice)",
+        "Apply without creating a commit (leaves changes in the index)"
+    ),
+    entry!(
+        "wizard.pick_revert_message",
+        "Mensaje del revert",
+        "Revert message"
+    ),
+    entry!(
+        "wizard.pick_cherry_help",
+        "Se aplicarán los cambios de los commits seleccionados sobre la rama actual. Si hay conflictos, la operación quedará en curso.",
+        "The selected commits' changes will be applied to the current branch. If there are conflicts, the operation stays in progress."
+    ),
+    entry!(
+        "wizard.pick_revert_help",
+        "Se crearán commits que deshacen los cambios seleccionados. Si hay conflictos, la operación quedará en curso.",
+        "Commits that undo the selected changes will be created. If there are conflicts, the operation stays in progress."
+    ),
+    entry!("wizard.pick_action", "Acción: ", "Action: "),
+    entry!("wizard.pick_commits", "Commits: ", "Commits: "),
+    entry!(
+        "wizard.pick_no_commit_result",
+        "Se aplicarán los cambios sin commit",
+        "Changes will be applied without committing"
+    ),
+    entry!(
+        "wizard.pick_commit_result",
+        "Se crearán commits en la rama actual",
+        "Commits will be created on the current branch"
+    ),
+    entry!(
+        "wizard.pick_no_touch",
+        "El wizard no toca commits existentes: cherry-pick crea copias y revert crea commits nuevos.",
+        "The wizard does not touch existing commits: cherry-pick creates copies and revert creates new commits."
+    ),
+    entry!("wizard.pick_files", "{n} archivo(s) · ", "{n} file(s) · "),
+    // ─────────── Wizards: reset ───────────
+    entry!(
+        "wizard.reset_soft_help",
+        "Mueve HEAD y deja todos los cambios en el índice (staged).",
+        "Move HEAD and leave all changes staged."
+    ),
+    entry!(
+        "wizard.reset_mixed_help",
+        "Mueve HEAD y deja los cambios sin preparar (unestaged). Es el modo por defecto.",
+        "Move HEAD and leave changes unstaged. This is the default mode."
+    ),
+    entry!(
+        "wizard.reset_hard_help",
+        "Mueve HEAD y descarta el índice y los cambios del árbol de trabajo. Irreversible.",
+        "Move HEAD and discard both the index and working-tree changes. Irreversible."
+    ),
+    entry!(
+        "wizard.reset_kept_staged",
+        "se conserva (staged)",
+        "kept (staged)"
+    ),
+    entry!("wizard.reset_kept", "se conserva", "kept"),
+    entry!(
+        "wizard.reset_unstaged",
+        "se reinicia (unestaged)",
+        "reset (unstaged)"
+    ),
+    entry!("wizard.reset_reset", "se reinicia", "reset"),
+    entry!("wizard.reset_discarded", "se descarta", "discarded"),
+    entry!(
+        "wizard.reset_move_head",
+        "se mueve al destino",
+        "moves to target"
+    ),
+    entry!(
+        "wizard.reset_effect",
+        "Efecto del reset {kind}",
+        "Reset effect {kind}"
+    ),
+    entry!("wizard.reset_index", "Índice (staged)", "Index (staged)"),
+    entry!("wizard.reset_worktree", "Árbol de trabajo", "Working tree"),
+    entry!(
+        "wizard.reset_done",
+        "Reset {flag} a {target}",
+        "Reset {flag} to {target}"
+    ),
+    entry!(
+        "wizard.reset_failed",
+        "No se pudo hacer el reset",
+        "Could not reset"
+    ),
+    entry!("wizard.reset_target", "Destino del reset", "Reset target"),
+    entry!(
+        "wizard.reset_target_help",
+        "Commit, rama o referencia: HEAD~1, main, a1b2c3d…",
+        "Commit, branch or reference: HEAD~1, main, a1b2c3d…"
+    ),
+    entry!("wizard.reset_kind", "Tipo de reset", "Reset type"),
+    entry!("wizard.reset_destructive", "destructivo", "destructive"),
+    entry!("wizard.reset_to", " a ", " to "),
+    entry!(
+        "wizard.reset_current_branch",
+        "rama actual: ",
+        "current branch: "
+    ),
+    entry!(
+        "wizard.reset_hard_warning",
+        "Reset --hard es irreversible.",
+        "Reset --hard is irreversible."
+    ),
+    entry!(
+        "wizard.reset_hard_warning_hint",
+        " Se descartarán los cambios del índice y del árbol de trabajo. Escribe el nombre de la rama actual para confirmar.",
+        " Index and working-tree changes will be discarded. Type the current branch name to confirm."
+    ),
+    entry!(
+        "wizard.reset_hard_confirm",
+        "Escribe \"{branch}\" para confirmar",
+        "Type \"{branch}\" to confirm"
+    ),
+    entry!(
+        "wizard.reset_hard_confirm_aria",
+        "Confirmación del reset hard",
+        "Hard reset confirmation"
+    ),
+    entry!(
+        "wizard.reset_soft_warning",
+        "Se moverá HEAD; los cambios se conservan según el diagrama. Puedes recuperar el commit anterior con reflog.",
+        "HEAD will move; changes are kept as shown in the diagram. You can recover the previous commit with reflog."
+    ),
+    entry!("wizard.reset_do", "Hacer reset", "Reset"),
+    // ─────────── Wizards: optimizar ───────────
+    entry!(
+        "wizard.optimize_done",
+        "Repositorio optimizado",
+        "Repository optimized"
+    ),
+    entry!(
+        "wizard.optimize_measure_failed",
+        "La optimización terminó, pero no se pudo medir el resultado: {error}",
+        "Optimization finished, but the result could not be measured: {error}"
+    ),
+    entry!(
+        "wizard.optimize_read_failed",
+        "No se pudo leer el tamaño del repositorio: ",
+        "Could not read the repository size: "
+    ),
+    entry!(
+        "wizard.optimize_loading",
+        "Calculando tamaño actual…",
+        "Computing current size…"
+    ),
+    entry!(
+        "wizard.optimize_current",
+        "tamaño actual del repositorio",
+        "current repository size"
+    ),
+    entry!("wizard.optimize_loose", "Objetos sueltos", "Loose objects"),
+    entry!("wizard.optimize_packed", "Empaquetados", "Packed"),
+    entry!("wizard.optimize_recoverable", "Recuperables", "Recoverable"),
+    entry!(
+        "wizard.optimize_explain",
+        "git gc consolida los objetos sueltos en packs y elimina los que ya no se usan. No borra commits alcanzables ni toca tus archivos de trabajo.",
+        "git gc consolidates loose objects into packs and removes unused ones. It does not delete reachable commits or touch your working files."
+    ),
+    entry!(
+        "wizard.optimize_aggressive",
+        "Modo avanzado (--aggressive): reempaqueta con ventanas mayores; tarda más pero puede ahorrar más",
+        "Advanced mode (--aggressive): repacks with larger windows; slower but can save more"
+    ),
+    entry!(
+        "wizard.optimize_running",
+        "Optimizando el repositorio…",
+        "Optimizing the repository…"
+    ),
+    entry!(
+        "wizard.optimize_packed_result",
+        "Objetos empaquetados: ",
+        "Packed objects: "
+    ),
+    entry!(
+        "wizard.optimize_loose_result",
+        "Objetos sueltos restantes: ",
+        "Remaining loose objects: "
+    ),
+    entry!(
+        "wizard.optimize_final_size",
+        "Tamaño final: ",
+        "Final size: "
+    ),
+    entry!("wizard.optimize_log", "Registro del proceso", "Process log"),
+    entry!(
+        "wizard.optimize_cancel",
+        "Cancelar optimización",
+        "Cancel optimization"
+    ),
+    entry!("wizard.optimize_retry", "Volver a intentar", "Try again"),
+    // ─────────── Wizards: merge ───────────
+    entry!(
+        "wizard.merge_ff_only",
+        "Solo avance rápido (--ff-only)",
+        "Fast-forward only (--ff-only)"
+    ),
+    entry!(
+        "wizard.merge_no_ff",
+        "Crear commit de merge (--no-ff)",
+        "Create merge commit (--no-ff)"
+    ),
+    entry!(
+        "wizard.merge_squash",
+        "Aplanar en un commit (--squash)",
+        "Squash into one commit (--squash)"
+    ),
+    entry!(
+        "wizard.merge_ff_help",
+        "Si la rama destino no puede avanzar en línea recta, git rechaza el merge. Historial lineal.",
+        "If the target branch cannot advance in a straight line, git rejects the merge. Linear history."
+    ),
+    entry!(
+        "wizard.merge_no_ff_help",
+        "Crea siempre un commit de merge, aunque el avance rápido sea posible.",
+        "Always create a merge commit, even when fast-forward is possible."
+    ),
+    entry!(
+        "wizard.merge_squash_help",
+        "Junta los commits del origen en un único cambio sin commit; revisa y confirma tú.",
+        "Combine source commits into one uncommitted change; review and confirm yourself."
+    ),
+    entry!("wizard.remote_suffix", " (remoto)", " (remote)"),
+    entry!("wizard.tag_suffix", " (tag)", " (tag)"),
+    entry!(
+        "wizard.merge_conflicts",
+        "Merge de {source} con conflictos",
+        "Merge of {source} with conflicts"
+    ),
+    entry!(
+        "wizard.merge_failed",
+        "No se pudo hacer el merge",
+        "Could not merge"
+    ),
+    entry!("wizard.merge_source", "Rama de origen", "Source branch"),
+    entry!("wizard.merge_target", "Rama de destino", "Target branch"),
+    entry!(
+        "wizard.choose_branch",
+        "Elige una rama…",
+        "Choose a branch…"
+    ),
+    entry!(
+        "wizard.merge_same",
+        "El origen y el destino deben ser ramas distintas.",
+        "Source and target must be different branches."
+    ),
+    entry!(
+        "wizard.merge_switch_hint",
+        "Si el destino no es la rama actual, Arka comprueba que no tengas cambios sin commit antes de cambiar.",
+        "If the target is not the current branch, Arka checks for uncommitted changes before switching."
+    ),
+    entry!(
+        "wizard.merge_strategy",
+        "Estrategia de merge",
+        "Merge strategy"
+    ),
+    entry!(
+        "wizard.merge_preview_loading",
+        "Calculando la previsualización…",
+        "Computing preview…"
+    ),
+    entry!(
+        "wizard.merge_up_to_date",
+        "El destino ya contiene todos los commits del origen: no hay nada que integrar.",
+        "The target already contains every source commit: nothing to integrate."
+    ),
+    entry!(
+        "wizard.merge_no_new",
+        "No hay commits nuevos que integrar: el destino ya contiene el origen.",
+        "No new commits to integrate: the target already contains the source."
+    ),
+    entry!(
+        "wizard.merge_commits",
+        "Commits que entran ",
+        "Commits included "
+    ),
+    entry!(
+        "wizard.merge_conflicts_expected",
+        "Conflictos previstos en {n} archivo(s)",
+        "Conflicts expected in {n} file(s)"
+    ),
+    entry!(
+        "wizard.merge_continue_hint",
+        "Puedes continuar: el merge quedará en curso para resolverlos.",
+        "You can continue: the merge stays in progress so you can resolve them."
+    ),
+    entry!(
+        "wizard.merge_ff_possible",
+        "Avance rápido posible: el destino puede avanzar sin commit de merge.",
+        "Fast-forward possible: the target can advance without a merge commit."
+    ),
+    entry!("wizard.merge_do", "Hacer merge", "Merge"),
+    // ─────────── Wizards: force push ───────────
+    entry!(
+        "wizard.force_push_done",
+        "Force push con lease en {remote}/{branch}",
+        "Force push with lease to {remote}/{branch}"
+    ),
+    entry!(
+        "wizard.force_push_done_hint",
+        "El remoto se actualizó cuando aún estaba en el commit esperado.",
+        "The remote was updated while still at the expected commit."
+    ),
+    entry!(
+        "wizard.force_push_loading",
+        "Actualizando el remoto y calculando qué se perdería…",
+        "Updating the remote and computing what would be lost…"
+    ),
+    entry!(
+        "wizard.force_push_prepare_failed",
+        "No se pudo preparar el force push.",
+        "Could not prepare the force push."
+    ),
+    entry!(
+        "wizard.force_push_no_need",
+        "No hace falta forzar.",
+        "No need to force."
+    ),
+    entry!(
+        "wizard.force_push_no_need_hint",
+        " El remoto está detrás de tu rama: un push normal publicará tus commits sin sobrescribir nada.",
+        " The remote is behind your branch: a normal push publishes your commits without overwriting anything."
+    ),
+    entry!(
+        "wizard.force_push_lost_unreadable",
+        "No se pudieron leer los commits del remoto que se perderían. Revisa el hash remoto antes de continuar.",
+        "Could not read the remote commits that would be lost. Check the remote hash before continuing."
+    ),
+    entry!(
+        "wizard.force_push_lost",
+        "Commits del remoto que se perderían ",
+        "Remote commits that would be lost "
+    ),
+    entry!("wizard.force_push_local", "Commit local", "Local commit"),
+    entry!(
+        "wizard.force_push_remote",
+        "Commit remoto actual",
+        "Current remote commit"
+    ),
+    entry!("wizard.force_push_missing", "no existe", "does not exist"),
+    entry!(
+        "wizard.force_push_rewrite",
+        "Un force push reescribe la historia del remoto.",
+        "A force push rewrites the remote history."
+    ),
+    entry!(
+        "wizard.force_push_rewrite_hint",
+        " Los commits remotos de la lista desaparecerán de esa rama para quien no los tenga.",
+        " The listed remote commits disappear from that branch for anyone who does not have them."
+    ),
+    entry!("wizard.force_push_lease", "Solo con lease.", "Lease only."),
+    entry!(
+        "wizard.force_push_lease_hint",
+        " Arka usará --force-with-lease con el hash remoto actual. Si alguien sube algo entre la previsualización y la confirmación, git abortará sin sobrescribir nada.",
+        " Arka uses --force-with-lease with the current remote hash. If someone pushes between preview and confirmation, git aborts without overwriting anything."
+    ),
+    entry!(
+        "wizard.force_push_final",
+        "Última confirmación.",
+        "Final confirmation."
+    ),
+    entry!("wizard.force_push_final_prefix", " Escribe ", " Type "),
+    entry!(
+        "wizard.force_push_final_suffix",
+        " para habilitar el botón. El lease protege de un remoto que haya cambiado, pero no de perder commits que conozcas.",
+        " to enable the button. The lease protects against a changed remote, but not against losing commits you know about."
+    ),
+    entry!(
+        "wizard.force_push_confirm",
+        "Escribe \"force\" para confirmar",
+        "Type \"force\" to confirm"
+    ),
+    entry!(
+        "wizard.force_push_confirm_aria",
+        "Confirmación del force push",
+        "Force push confirmation"
+    ),
+    entry!(
+        "wizard.force_push_progress",
+        "Progreso del force push",
+        "Force push progress"
+    ),
+    entry!(
+        "wizard.force_push_cancel",
+        "Cancelar force push",
+        "Cancel force push"
+    ),
+    entry!("wizard.retry", "Reintentar", "Retry"),
+    // ─────────── Wizards: clonar ───────────
+    entry!(
+        "wizard.clone_done",
+        "Repositorio clonado",
+        "Repository cloned"
+    ),
+    entry!("wizard.clone_pick", "Carpeta destino", "Destination folder"),
+    entry!("wizard.clone_url", "URL del repositorio", "Repository URL"),
+    entry!("wizard.clone_url_invalid", "URL no válida", "Invalid URL"),
+    entry!("wizard.clone_url_valid", "URL válida", "Valid URL"),
+    entry!(
+        "wizard.clone_url_help",
+        "HTTPS (https://github.com/usuario/repo.git) o SSH (git@github.com:usuario/repo.git)",
+        "HTTPS (https://github.com/user/repo.git) or SSH (git@github.com:user/repo.git)"
+    ),
+    entry!(
+        "wizard.clone_folder",
+        "Carpeta donde guardarlo",
+        "Folder to save it in"
+    ),
+    entry!(
+        "wizard.clone_folder_placeholder",
+        "/Users/tu/proyectos",
+        "/Users/you/projects"
+    ),
+    entry!("wizard.choose", "Elegir…", "Choose…"),
+    entry!("wizard.clone_name", "Nombre de la carpeta", "Folder name"),
+    entry!("wizard.advanced", "Opciones avanzadas", "Advanced options"),
+    entry!(
+        "wizard.clone_branch",
+        "Rama concreta (opcional)",
+        "Specific branch (optional)"
+    ),
+    entry!(
+        "wizard.clone_shallow",
+        "Clonado superficial (solo el último commit, más rápido)",
+        "Shallow clone (last commit only, faster)"
+    ),
+    entry!("wizard.clone_cancel", "Cancelar clonado", "Cancel clone"),
+    // ─────────── Wizards: IA ───────────
+    entry!(
+        "wizard.ai_save_failed",
+        "No se pudo guardar la clave",
+        "Could not save the key"
+    ),
+    entry!(
+        "wizard.ai_connection_ok",
+        "Conexión correcta en {ms} ms",
+        "Connection successful in {ms} ms"
+    ),
+    entry!("wizard.ai_key_help", "Consíguela en ", "Get it at "),
+    entry!(
+        "wizard.ai_key_help_suffix",
+        ". Se guarda cifrada en el llavero de tu sistema y nunca se muestra.",
+        ". It is stored encrypted in your system keychain and never displayed."
+    ),
+    entry!(
+        "wizard.ai_key_label",
+        "Clave API de {provider}",
+        "{provider} API key"
+    ),
+    entry!(
+        "wizard.ai_key_prefix",
+        "Las claves de {provider} empiezan por \"{prefix}\"",
+        "{provider} keys start with \"{prefix}\""
+    ),
+    entry!(
+        "wizard.ai_key_saved_placeholder",
+        "•••••••• (ya guardada, déjalo vacío para mantenerla)",
+        "•••••••• (already saved, leave empty to keep it)"
+    ),
+    entry!(
+        "wizard.ai_privacy",
+        "Arka solo envía datos a la IA cuando tú lo pides (por ejemplo, al pulsar «Generar con IA»). Los archivos sensibles como ",
+        "Arka only sends data to the AI when you ask it to (for example, when pressing “Generate with AI”). Sensitive files such as "
+    ),
+    entry!(
+        "wizard.ai_privacy_suffix",
+        " o claves privadas se excluyen siempre.",
+        " or private keys are always excluded."
+    ),
+    entry!(
+        "wizard.ai_models",
+        "{n} modelos disponibles",
+        "{n} models available"
+    ),
+    entry!(
+        "wizard.ai_model_placeholder",
+        "Escribe el identificador del modelo",
+        "Type the model identifier"
+    ),
+    entry!(
+        "wizard.ai_model_search",
+        "Buscar modelo… (claude, gpt, gemini, llama)",
+        "Search model… (claude, gpt, gemini, llama)"
+    ),
+    entry!(
+        "wizard.ai_testing",
+        "Probando conexión con ",
+        "Testing connection to "
+    ),
+    entry!(
+        "wizard.ai_connected",
+        "IA conectada: {provider}",
+        "AI connected: {provider}"
+    ),
+    entry!("wizard.ai_configured", "configurado", "configured"),
     // ─────────── Componentes ───────────
     entry!(
         "changed_files.tools_aria",
@@ -2625,6 +5978,12 @@ pub const DICT: &[Entry] = &[
     entry!("palette.navigate", "navegar", "navigate"),
     entry!("palette.run", "ejecutar", "run"),
     entry!("palette.close_keys", "cerrar", "close"),
+    entry!(
+        "palette.theme_failed",
+        "No se pudo cambiar el tema",
+        "Could not change the theme"
+    ),
+    entry!("palette.theme_changed", "Tema {theme}", "Theme {theme}"),
     entry!("palette.count", "{n} comando(s)", "{n} command(s)"),
     entry!("palette.counter", "{n} de {total}", "{n} of {total}"),
     entry!(
@@ -2644,6 +6003,40 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("palette.empty_title", "Sin resultados", "No results"),
     entry!("shortcuts.title", "Atajos de teclado", "Keyboard shortcuts"),
+    entry!("shortcuts.group_general", "General", "General"),
+    entry!("shortcuts.group_navigation", "Navegación", "Navigation"),
+    entry!("shortcuts.group_views", "Vistas", "Views"),
+    entry!("shortcuts.palette", "Paleta de comandos", "Command palette"),
+    entry!(
+        "shortcuts.help",
+        "Ayuda de atajos de teclado",
+        "Keyboard shortcut help"
+    ),
+    entry!("shortcuts.settings", "Abrir ajustes", "Open settings"),
+    entry!(
+        "shortcuts.terminal",
+        "Mostrar u ocultar la terminal",
+        "Show or hide the terminal"
+    ),
+    entry!(
+        "shortcuts.assistant",
+        "Mostrar u ocultar el asistente",
+        "Show or hide the assistant"
+    ),
+    entry!(
+        "shortcuts.commit",
+        "Crear commit (con el foco en el formulario)",
+        "Create commit (with focus in the form)"
+    ),
+    entry!("shortcuts.view_history", "Vista Historial", "History view"),
+    entry!("shortcuts.view_changes", "Vista Cambios", "Changes view"),
+    entry!(
+        "shortcuts.view_activity",
+        "Vista Actividad",
+        "Activity view"
+    ),
+    entry!("shortcuts.view_github", "Vista GitHub", "GitHub view"),
+    entry!("shortcuts.view_health", "Vista Salud", "Health view"),
     entry!("terminal.title", "Terminal", "Terminal"),
     entry!(
         "terminal.open_failed",
@@ -2970,6 +6363,11 @@ mod reactive {
         LANGUAGE.with(|signal| *signal)
     }
 
+    /// Crea la señal en el owner raíz de `App` para que no se libere con tareas efímeras.
+    pub fn init_language() {
+        let _ = language();
+    }
+
     /// Cambia el idioma al instante (la UI se suscribe a esta señal) y actualiza `<html lang>`.
     pub fn set_language(language: Language) {
         self::language().set(language);
@@ -3010,7 +6408,35 @@ mod reactive {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use reactive::{language, set_language, t, tf, tp, ts};
+pub use reactive::{init_language, language, set_language, t, tf, tp, ts};
+
+/// En nativo (tests de lógica pura) el idioma activo es siempre el español por defecto.
+#[cfg(not(target_arch = "wasm32"))]
+mod plain {
+    use super::*;
+
+    pub fn t(key: &str) -> String {
+        translate(Language::Es, key).to_string()
+    }
+
+    pub fn ts(key: &'static str) -> &'static str {
+        match entry(key) {
+            Some(entry) => entry.es,
+            None => key,
+        }
+    }
+
+    pub fn tf(key: &str, args: &[(&str, String)]) -> String {
+        tf_lang(Language::Es, key, args)
+    }
+
+    pub fn tp(one: &str, many: &str, n: usize) -> String {
+        tp_lang(Language::Es, one, many, n)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use plain::{t, tf, tp, ts};
 
 /// Código BCP-47 del idioma (para `<html lang>` y `toLocaleString`).
 pub fn locale(language: Language) -> &'static str {
@@ -3139,6 +6565,18 @@ mod tests {
     /// Acepta llamadas multilínea (`tp(\n  "una",\n  "muchas",\n  n,\n)`) y evita
     /// falsos positivos como `format!("…")`, que también termina en `t(`.
     fn collect_keys(source: &str, used: &mut HashSet<String>) {
+        // Claves declaradas como datos (p. ej. `label_key` en el registro de atajos).
+        for marker in ["label_key: \"", "group_key: \""] {
+            let mut offset = 0;
+            while let Some(found) = source[offset..].find(marker) {
+                let start = offset + found + marker.len();
+                let Some(end) = source[start..].find('"') else {
+                    break;
+                };
+                used.insert(source[start..start + end].to_string());
+                offset = start + end + 1;
+            }
+        }
         for (name, second) in [("t", false), ("ts", false), ("tf", false), ("tp", true)] {
             let mut offset = 0;
             while let Some(found) = source[offset..].find(name) {
@@ -3191,6 +6629,44 @@ mod tests {
                     };
                     used.insert(source[text_start + 1..text_end].to_string());
                     offset = text_end + 1;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_raw_common_ui_literals_outside_the_dictionary() {
+        // Guardia barata contra regresiones: estos textos deben pasar por `t`/`ts`.
+        let forbidden = [
+            "\"Cancelar\"",
+            "\"Guardar\"",
+            "\"Cerrar\"",
+            "\"Abrir\"",
+            "\"Eliminar\"",
+            "\"Quitar\"",
+        ];
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        visit_raw(&root, &forbidden);
+    }
+
+    fn visit_raw(path: &Path, forbidden: &[&str]) {
+        let Ok(entries) = fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                visit_raw(&path, forbidden);
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && path.file_name().is_some_and(|name| name != "i18n.rs")
+            {
+                let source = fs::read_to_string(&path).unwrap();
+                for literal in forbidden {
+                    assert!(
+                        !source.contains(literal),
+                        "literal visible sin i18n en {}: {literal}",
+                        path.display()
+                    );
                 }
             }
         }

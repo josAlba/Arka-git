@@ -103,11 +103,11 @@ pub fn RemoteAddWizard(
             .await
             {
                 Ok(()) => {
-                    store.success(format!("Remoto «{n}» añadido"), None);
+                    store.success(tf("wizard.remote_added", &[("name", n.clone())]), None);
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo añadir el remoto"),
+                Err(e) => store.report(&e, &t("wizard.remote_add_failed")),
             }
             busy.try_set(false);
         });
@@ -116,8 +116,8 @@ pub fn RemoteAddWizard(
     let first = move || {
         view! {
             <Field
-                label="Nombre del remoto"
-                help=|| "Se usa para referirte a él, p. ej. origin o upstream"
+                label=move || t("wizard.remote_name")
+                help=move || t("wizard.remote_name_help")
                 error=Signal::derive(move || validation.get().name_error)
             >
                 <input
@@ -126,12 +126,12 @@ pub fn RemoteAddWizard(
                     on:input=move |e| name.set(event_target_value(&e))
                     placeholder="origin"
                     autofocus
-                    aria-label="Nombre del remoto"
+                    aria-label=move || t("wizard.remote_name")
                 />
             </Field>
             <Field
-                label="URL de fetch"
-                help=|| "HTTPS o SSH: https://github.com/usuario/repo.git · git@github.com:usuario/repo.git"
+                label=move || t("wizard.remote_fetch_url")
+                help=move || t("wizard.remote_fetch_help")
                 error=Signal::derive(move || validation.get().url_error)
             >
                 <input
@@ -139,12 +139,12 @@ pub fn RemoteAddWizard(
                     prop:value=move || url.get()
                     on:input=move |e| url.set(event_target_value(&e))
                     placeholder="https://github.com/usuario/repo.git"
-                    aria-label="URL de fetch del remoto"
+                    aria-label=move || t("wizard.remote_fetch_url")
                 />
             </Field>
             <Field
-                label="URL de push (opcional)"
-                help=|| "Déjala vacía si quieres usar la misma URL para descargar y subir"
+                label=move || t("wizard.remote_push_url")
+                help=move || t("wizard.remote_push_help")
                 error=push_error
             >
                 <input
@@ -152,7 +152,7 @@ pub fn RemoteAddWizard(
                     prop:value=move || push.get()
                     on:input=move |e| push.set(event_target_value(&e))
                     placeholder="git@github.com:usuario/repo.git"
-                    aria-label="URL de push del remoto"
+                    aria-label=move || t("wizard.remote_push_url")
                 />
             </Field>
             <CommandPreview>{command}</CommandPreview>
@@ -163,10 +163,10 @@ pub fn RemoteAddWizard(
     let second = move || {
         view! {
             <ul class="summary-list">
-                <li>"Nombre: " <span class="mono">{move || name.get()}</span></li>
-                <li>"Fetch: " <span class="mono">{move || url.get()}</span></li>
+                <li>{move || t("wizard.remote_summary_name")} <span class="mono">{move || name.get()}</span></li>
+                <li>{move || t("wizard.remote_summary_fetch")} <span class="mono">{move || url.get()}</span></li>
                 <li>
-                    "Push: "
+                    {move || t("wizard.remote_summary_push")}
                     <span class="mono">
                         {move || {
                             let p = push.get();
@@ -176,7 +176,7 @@ pub fn RemoteAddWizard(
                 </li>
             </ul>
             <Callout kind="info">
-                "Git guardará la configuración en .git/config. Después podrás hacer fetch o publicar ramas en este remoto."
+                {move || t("wizard.remote_save_hint")}
             </Callout>
             <CommandPreview>{command}</CommandPreview>
         }
@@ -199,7 +199,7 @@ pub fn RemoteAddWizard(
             }
             next_disabled=Signal::derive(move || !can_next())
             next_label=Signal::derive(move || {
-                Some(if step.get() == 0 { "Revisar".into() } else { "Añadir remoto".into() })
+                Some(if step.get() == 0 { t("wizard.review") } else { t("wizard.remote_title") })
             })
             busy=Signal::derive(move || busy.get())
         >
@@ -294,7 +294,7 @@ pub fn RemoteEditWizard(
                 })
                 .await
             {
-                store.report(&e, "No se pudo renombrar el remoto");
+                store.report(&e, &t("wizard.remote_rename_failed"));
                 busy.try_set(false);
                 return;
             }
@@ -307,11 +307,11 @@ pub fn RemoteEditWizard(
                 })
                 .await
             {
-                store.report(&e, "No se pudo cambiar la URL del remoto");
+                store.report(&e, &t("wizard.remote_url_failed"));
                 busy.try_set(false);
                 return;
             }
-            store.success(format!("Remoto «{n}» actualizado"), None);
+            store.success(tf("wizard.remote_updated", &[("name", n.clone())]), None);
             on_done.run(());
             on_close.run(());
             busy.try_set(false);
@@ -321,41 +321,41 @@ pub fn RemoteEditWizard(
     let first = move || {
         view! {
             <Field
-                label="Nombre del remoto"
+                label=move || t("wizard.remote_name")
                 error=Signal::derive(move || validation.get().name_error)
             >
                 <input
                     class="input mono"
                     prop:value=move || name.get()
                     on:input=move |e| name.set(event_target_value(&e))
-                    aria-label="Nombre del remoto"
+                    aria-label=move || t("wizard.remote_name")
                 />
             </Field>
             <Field
-                label="URL de fetch"
+                label=move || t("wizard.remote_fetch_url")
                 error=Signal::derive(move || validation.get().url_error)
             >
                 <input
                     class="input mono"
                     prop:value=move || url.get()
                     on:input=move |e| url.set(event_target_value(&e))
-                    aria-label="URL de fetch del remoto"
+                    aria-label=move || t("wizard.remote_fetch_url")
                 />
             </Field>
             <Field
-                label="URL de push"
-                help=|| "Si la dejas igual que la de fetch, se usa la misma para subir"
+                label=move || t("wizard.remote_edit_push")
+                help=move || t("wizard.remote_edit_push_help")
                 error=push_error
             >
                 <input
                     class="input mono"
                     prop:value=move || push.get()
                     on:input=move |e| push.set(event_target_value(&e))
-                    aria-label="URL de push del remoto"
+                    aria-label=move || t("wizard.remote_push_url")
                 />
             </Field>
             {move || (!changed()).then(|| view! {
-                <Callout kind="info">"No has cambiado nada todavía."</Callout>
+                <Callout kind="info">{move || t("wizard.remote_nothing_changed")}</Callout>
             })}
             <CommandPreview>{command}</CommandPreview>
         }
@@ -365,12 +365,12 @@ pub fn RemoteEditWizard(
     let second = move || {
         view! {
             <ul class="summary-list">
-                <li>"Nombre: " <span class="mono">{move || name.get()}</span></li>
-                <li>"Fetch: " <span class="mono">{move || url.get()}</span></li>
-                <li>"Push: " <span class="mono">{move || push.get()}</span></li>
+                <li>{move || t("wizard.remote_summary_name")} <span class="mono">{move || name.get()}</span></li>
+                <li>{move || t("wizard.remote_summary_fetch")} <span class="mono">{move || url.get()}</span></li>
+                <li>{move || t("wizard.remote_summary_push")} <span class="mono">{move || push.get()}</span></li>
             </ul>
             <Callout kind="info">
-                "Renombrar un remoto actualiza las ramas de seguimiento y los upstream que lo usan."
+                {move || t("wizard.remote_rename_hint")}
             </Callout>
             <CommandPreview>{command}</CommandPreview>
         }
@@ -393,7 +393,7 @@ pub fn RemoteEditWizard(
             }
             next_disabled=Signal::derive(move || !can_next())
             next_label=Signal::derive(move || {
-                Some(if step.get() == 0 { "Revisar".into() } else { "Guardar cambios".into() })
+                Some(if step.get() == 0 { t("wizard.review") } else { t("wizard.remote_save_changes") })
             })
             busy=Signal::derive(move || busy.get())
         >
@@ -431,11 +431,11 @@ pub fn RemoteDeleteWizard(
             .await
             {
                 Ok(()) => {
-                    store.success(format!("Remoto «{n}» eliminado"), None);
+                    store.success(tf("wizard.remote_deleted", &[("name", n.clone())]), None);
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo borrar el remoto"),
+                Err(e) => store.report(&e, &t("wizard.remote_delete_failed")),
             }
             busy.try_set(false);
         });
@@ -444,13 +444,13 @@ pub fn RemoteDeleteWizard(
     let first = move || {
         view! {
             <ul class="summary-list">
-                <li>"Remoto: " <strong>{name()}</strong></li>
-                <li>"Fetch: " <span class="mono">{remote.get_value().fetch_url}</span></li>
-                <li>"Push: " <span class="mono">{remote.get_value().push_url}</span></li>
+                <li>{move || t("wizard.remote_summary_remote")} <strong>{name()}</strong></li>
+                <li>{move || t("wizard.remote_summary_fetch")} <span class="mono">{remote.get_value().fetch_url}</span></li>
+                <li>{move || t("wizard.remote_summary_push")} <span class="mono">{remote.get_value().push_url}</span></li>
             </ul>
             <Callout kind="danger">
-                <strong>"Se borrará la configuración y sus ramas de seguimiento."</strong>
-                " El repositorio del servidor y sus commits no se eliminan. Las ramas locales no se tocan."
+                <strong>{move || t("wizard.remote_delete_config")}</strong>
+                {move || t("wizard.remote_delete_config_hint")}
             </Callout>
             <CommandPreview>{format!("git remote remove {}", name())}</CommandPreview>
         }
@@ -460,16 +460,16 @@ pub fn RemoteDeleteWizard(
     let second = move || {
         view! {
             <Callout kind="danger">
-                "Esta acción no se puede deshacer desde Arka. Podrás volver a añadir el remoto con la misma URL."
+                {move || t("wizard.remote_delete_undo")}
             </Callout>
             <CommandPreview>{format!("git remote remove {}", name())}</CommandPreview>
-            <Field label=format!("Escribe \"{}\" para confirmar", name())>
+            <Field label=move || tf("wizard.remote_delete_confirm", &[("name", name())])>
                 <input
                     class="input mono"
                     prop:value=move || typed.get()
                     on:input=move |e| typed.set(event_target_value(&e))
                     autofocus
-                    aria-label="Confirmación para borrar el remoto"
+                    aria-label=move || t("wizard.remote_delete_confirm_aria")
                 />
             </Field>
         }
@@ -493,7 +493,7 @@ pub fn RemoteDeleteWizard(
             next_disabled=Signal::derive(move || step.get() == 1 && !confirm_ok())
             next_danger=Signal::derive(move || step.get() == 1)
             next_label=Signal::derive(move || {
-                Some(if step.get() == 0 { "Revisar".into() } else { "Borrar remoto".into() })
+                Some(if step.get() == 0 { t("wizard.review") } else { t("wizard.remote_delete_action") })
             })
             busy=Signal::derive(move || busy.get())
         >

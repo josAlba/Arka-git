@@ -402,7 +402,7 @@ pub fn TerminalPanel(
                             view! {
                                 <div class="terminal-empty muted">
                                     {move || t("terminal.none")} <code>"＞_"</code>
-                                    " en una sub-pestaña de worktree o el botón + para empezar."
+                                    {move || t("terminal.none_suffix")}
                                 </div>
                             }
                         })

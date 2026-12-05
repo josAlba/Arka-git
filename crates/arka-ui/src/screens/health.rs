@@ -10,7 +10,7 @@ use leptos::prelude::*;
 use super::wizards::optimize::OptimizeWizard;
 use crate::components::ui::{Callout, CommandPreview, Dialog};
 use crate::format::format_size;
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
@@ -55,44 +55,40 @@ impl Action {
 fn confirmation(action: &Action) -> (String, String, String, bool, String) {
     match action {
         Action::PruneRemote(remote) => (
-            format!("Podar ramas remotas de {remote}"),
-            format!(
-                "Se eliminarán las referencias locales de {remote} que ya no existen en el servidor. \
-                 Tus ramas locales y tus commits no se tocan."
-            ),
+            tf("health.prune_remote_title", &[("remote", remote.clone())]),
+            tf("health.prune_remote_hint", &[("remote", remote.clone())]),
             format!("git remote prune {remote}"),
             false,
-            "Podar referencias".into(),
+            t("health.prune_remote_button"),
         ),
         Action::PruneWorktrees => (
-            "Limpiar worktrees huérfanos".into(),
-            "Se borrarán los registros internos de worktrees cuya carpeta ya no existe. \
-             No se elimina ninguna carpeta con contenido."
-                .into(),
+            t("health.prune_worktrees_title"),
+            t("health.prune_worktrees_hint"),
             "git worktree prune -v".into(),
             false,
             "Limpiar".into(),
         ),
         Action::StartMaintenance => (
-            "Programar mantenimiento automático".into(),
-            "Git registrará este repositorio y creará una tarea en el planificador del sistema \
-             (cron, launchd o el Programador de tareas). Se ejecutarán tareas como gc, commit-graph \
-             y prefetch en segundo plano. No modifica tus commits ni tus archivos."
-                .into(),
+            t("health.start_maintenance_title"),
+            t("health.start_maintenance_hint"),
             "git maintenance start".into(),
             false,
-            "Programar".into(),
+            t("health.schedule"),
         ),
         Action::StopMaintenance => (
-            "Detener mantenimiento automático".into(),
-            "Se eliminará la tarea programada y el repositorio dejará de recibir mantenimiento \
-             automático. No se borra ningún dato."
-                .into(),
+            t("health.stop_maintenance_title"),
+            t("health.stop_maintenance_hint"),
             "git maintenance stop".into(),
             true,
-            "Detener".into(),
+            t("common.stop"),
         ),
-        _ => (String::new(), String::new(), String::new(), false, String::new()),
+        _ => (
+            String::new(),
+            String::new(),
+            String::new(),
+            false,
+            String::new(),
+        ),
     }
 }
 
@@ -129,12 +125,12 @@ fn stream_action<M, F>(
     spawn(async move {
         match fut.await {
             Ok(output) => {
-                store.success(success, None);
+                store.success(t(success), None);
                 on_ok(output);
             }
             Err(e) => {
                 error.try_set(Some(e.message.clone()));
-                store.report(&e, failure);
+                store.report(&e, &t(failure));
             }
         }
         busy.try_set(None);
@@ -206,9 +202,9 @@ fn fsck_view(report: FsckReportDto) -> impl IntoView {
             aria-live="polite"
         >
             {if report.ok {
-                "Integridad correcta".to_string()
+                t("health.integrity_ok_title")
             } else {
-                format!("{problems} problema(s) de integridad")
+                tf("health.integrity_problems", &[("n", problems.to_string())])
             }}
         </div>
         {report
@@ -216,14 +212,14 @@ fn fsck_view(report: FsckReportDto) -> impl IntoView {
             .then(|| {
                 view! {
                     <p class="muted health-hint">
-                        "No se han encontrado objetos rotos ni referencias inválidas."
+                        {move || t("health.integrity_ok_hint")}
                     </p>
                 }
             })}
-        <FindingList title="Objetos rotos" items=report.broken />
-        <MessageList title="Errores" items=report.errors />
-        <FindingList title="Objetos dangling (recuperables)" items=report.dangling />
-        <MessageList title="Avisos" items=report.warnings />
+        <FindingList title=ts("health.broken_objects") items=report.broken />
+        <MessageList title=ts("health.errors") items=report.errors />
+        <FindingList title=ts("health.dangling") items=report.dangling />
+        <MessageList title=ts("health.warnings") items=report.warnings />
     }
 }
 
@@ -273,8 +269,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Referencias remotas actualizadas",
-                "No se pudieron actualizar los remotos",
+                "health.remotes_updated",
+                "health.remotes_update_failed",
                 move |()| after_change(),
             ),
             Action::PruneRemote(remote) => stream_action(
@@ -288,8 +284,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Ramas remotas podadas",
-                "No se pudieron podar las ramas remotas",
+                "health.pruned",
+                "health.prune_failed",
                 move |()| after_change(),
             ),
             Action::PruneWorktrees => stream_action(
@@ -302,8 +298,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Worktrees huérfanos limpiados",
-                "No se pudieron limpiar los worktrees",
+                "health.worktrees_cleaned",
+                "health.worktrees_clean_failed",
                 move |()| after_change(),
             ),
             Action::RunMaintenance => stream_action(
@@ -316,8 +312,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Mantenimiento completado",
-                "No se pudo ejecutar el mantenimiento",
+                "health.maintenance_run_done",
+                "health.maintenance_run_failed",
                 move |()| {
                     health.reload();
                     on_changed.run(());
@@ -333,8 +329,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Mantenimiento automático programado",
-                "No se pudo programar el mantenimiento",
+                "health.maintenance_scheduled_done",
+                "health.maintenance_schedule_failed",
                 move |()| reload(),
             ),
             Action::StopMaintenance => stream_action(
@@ -347,8 +343,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Mantenimiento automático detenido",
-                "No se pudo detener el mantenimiento",
+                "health.maintenance_stopped",
+                "health.maintenance_stop_failed",
                 move |()| reload(),
             ),
             Action::Fsck => stream_action(
@@ -361,8 +357,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Verificación completada",
-                "No se pudo verificar la integridad",
+                "health.integrity_done",
+                "health.integrity_failed",
                 move |report| {
                     fsck.try_set(Some(report));
                 },
@@ -720,7 +716,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                                 view! {
                                     <div class="muted row" role="status" aria-live="polite">
                                         <span class="spinner"></span>
-                                        "Verificando objetos…"
+                                        {move || t("health.verifying")}
                                     </div>
                                 }
                             })
@@ -746,14 +742,14 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                             handle.cancel();
                         }
                     }
-                    aria-label="Cancelar la operación de mantenimiento en curso"
+                    aria-label=move || t("health.cancel_op_hint")
                 >
-                    "Cancelar operación"
+                    {move || t("health.cancel_op")}
                 </button>
             </Show>
             <Show when=move || !log.get().is_empty()>
                 <details class="health-log" open=move || running.get()>
-                    <summary class="muted" style="cursor: pointer">"Registro del proceso"</summary>
+                    <summary class="muted" style="cursor: pointer">{move || t("health.log")}</summary>
                     <div class="progress-log">
                         {move || {
                             log.get()
@@ -782,7 +778,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                                             disabled=move || running.get()
                                             on:click=move |_| pending.set(None)
                                         >
-                                            "Cancelar"
+                                            {move || t("common.cancel")}
                                         </button>
                                         <div class="grow"></div>
                                         <button
@@ -832,9 +828,9 @@ fn maintenance_status_view(
     if !status.supported {
         return view! {
             <Callout kind="warn">
-                "Tu versión de git no incluye "
+                {move || t("health.maintenance_unavailable")}
                 <code>"git maintenance"</code>
-                " (necesitas git 2.30 o superior). Actualiza git para programar el mantenimiento."
+                {move || t("health.maintenance_unavailable_suffix")}
             </Callout>
         }
         .into_any();
@@ -842,25 +838,24 @@ fn maintenance_status_view(
     view! {
         <div class=if status.enabled { "health-pill ok" } else { "health-pill warn" }>
             {if status.enabled {
-                "Programado en este sistema".to_string()
+                t("health.scheduled")
             } else {
-                "Sin programar".to_string()
+                t("health.unscheduled")
             }}
         </div>
         <p class="muted health-hint">
-            "El mantenimiento automático ejecuta gc, commit-graph, prefetch y otras tareas en segundo plano. \
-             No modifica commits ni archivos de trabajo."
+            {move || t("health.maintenance_hint")}
         </p>
         {if status.tasks.is_empty() {
             view! {
                 <p class="health-empty">
-                    "No hay tareas con frecuencia propia; se usarán las de git."
+                    {move || t("health.maintenance_none")}
                 </p>
             }
                 .into_any()
         } else {
             view! {
-                <ul class="health-list" aria-label="Tareas de mantenimiento programadas">
+                <ul class="health-list" aria-label=move || t("health.maintenance_tasks")>
                     {status
                         .tasks
                         .into_iter()
@@ -882,7 +877,7 @@ fn maintenance_status_view(
                 class="btn sm"
                 disabled=move || running.get()
                 on:click=move |_| start.run(Action::RunMaintenance)
-                title="Ejecutar git maintenance run una vez"
+                title=move || t("health.maintenance_run_hint")
             >
                 {move || {
                     if busy.get() == Some("run") {
@@ -891,7 +886,7 @@ fn maintenance_status_view(
                         view! { <Icon name="refresh" /> }.into_any()
                     }
                 }}
-                "Ejecutar ahora"
+                {move || t("health.maintenance_run")}
             </button>
             {if status.enabled {
                 view! {
@@ -900,7 +895,7 @@ fn maintenance_status_view(
                         disabled=move || running.get()
                         on:click=move |_| start.run(Action::StopMaintenance)
                     >
-                        "Detener programación"
+                        {move || t("health.maintenance_stop")}
                     </button>
                 }
                     .into_any()
@@ -911,7 +906,7 @@ fn maintenance_status_view(
                         disabled=move || running.get()
                         on:click=move |_| start.run(Action::StartMaintenance)
                     >
-                        "Programar"
+                        {move || t("health.schedule")}
                     </button>
                 }
                     .into_any()

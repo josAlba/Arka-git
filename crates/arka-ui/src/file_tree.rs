@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 
+use crate::i18n::{t, tf};
 use arka_contract::{CommitFileDto, FileChangeDto, FileState, StatusDto};
 
 /// Estado de un archivo en el panel (A/M/D/R/C/T/U).
@@ -82,14 +83,14 @@ impl ChangeStatus {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Added => "Añadido",
-            Self::Modified => "Modificado",
-            Self::Deleted => "Eliminado",
-            Self::Renamed => "Renombrado",
-            Self::Copied => "Copiado",
-            Self::Typechange => "Tipo cambiado",
-            Self::Untracked => "Sin rastrear",
-            Self::Conflicted => "En conflicto",
+            Self::Added => crate::i18n::ts("files.added"),
+            Self::Modified => crate::i18n::ts("files.modified"),
+            Self::Deleted => crate::i18n::ts("files.deleted"),
+            Self::Renamed => crate::i18n::ts("files.renamed"),
+            Self::Copied => crate::i18n::ts("files.copied"),
+            Self::Typechange => crate::i18n::ts("files.typechange"),
+            Self::Untracked => crate::i18n::ts("files.untracked"),
+            Self::Conflicted => crate::i18n::ts("files.conflicted"),
         }
     }
 }
@@ -481,15 +482,15 @@ impl WipGroups {
         let pending = self.pending();
         let staged = self.staged.len();
         match (pending, staged) {
-            (0, 0) => "Sin cambios pendientes".to_string(),
-            (0, 1) => "1 preparado".to_string(),
-            (0, n) => format!("{n} preparados"),
-            (1, 0) => "1 sin preparar".to_string(),
-            (n, 0) => format!("{n} sin preparar"),
-            (1, 1) => "1 sin preparar · 1 preparado".to_string(),
-            (1, n) => format!("1 sin preparar · {n} preparados"),
-            (n, 1) => format!("{n} sin preparar · 1 preparado"),
-            (n, m) => format!("{n} sin preparar · {m} preparados"),
+            (0, 0) => t("files.no_pending"),
+            (0, 1) => t("files.one_staged"),
+            (0, n) => tf("files.n_staged", &[("n", n.to_string())]),
+            (1, 0) => t("files.one_unstaged"),
+            (n, 0) => tf("files.n_unstaged", &[("n", n.to_string())]),
+            (1, 1) => t("files.one_each"),
+            (1, n) => tf("files.one_n", &[("n", n.to_string())]),
+            (n, 1) => tf("files.n_one", &[("n", n.to_string())]),
+            (n, m) => tf("files.n_m", &[("n", n.to_string()), ("m", m.to_string())]),
         }
     }
 }

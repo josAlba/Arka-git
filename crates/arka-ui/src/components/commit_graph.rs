@@ -6,6 +6,7 @@ use wasm_bindgen::prelude::Closure;
 
 use super::ui::Avatar;
 use crate::format::{basename, lane_color, worktree_color};
+use crate::i18n::{t, tf, ts};
 use crate::util::{locale_string, relative_time};
 
 const ROW: f64 = 30.0;
@@ -53,9 +54,9 @@ fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
         }
         _ => {
             let (icon, title) = match r.location {
-                Some(RefLocation::Both) => ("", "Local y remoto sincronizados"),
-                Some(RefLocation::Remote) => ("", "Solo en el remoto"),
-                _ => ("", "Solo local"),
+                Some(RefLocation::Both) => ("", ts("commit_graph.synced")),
+                Some(RefLocation::Remote) => ("", ts("commit_graph.remote_only_ref")),
+                _ => ("", ts("commit_graph.local_only_ref")),
             };
             view! {
                 <span
@@ -289,7 +290,7 @@ pub fn CommitGraph(
             tabindex="0"
             on:keydown=on_key
             role="listbox"
-            aria-label="Historial de commits"
+            aria-label=move || t("commit_graph.aria")
             aria-describedby="graph-help"
             aria-activedescendant=move || {
                 selected
@@ -325,7 +326,7 @@ pub fn CommitGraph(
                                     <span
                                         class="ref worktree"
                                         style=format!("color: {color}; border-color: {color}")
-                                        title=format!("Worktree {}", w.path)
+                                        title=tf("commit_graph.worktree", &[("path", w.path.clone())])
                                     >
                                         <span
                                             class="worktree-dot"
@@ -377,9 +378,9 @@ pub fn CommitGraph(
                                             view! {
                                                 <span
                                                     class="pill-unpushed"
-                                                    title="Commit local que aún no está en el remoto"
+                                                    title=move || t("commit_graph.unpushed_hint")
                                                 >
-                                                    "↑ sin subir"
+                                                    {move || t("commit_graph.unpushed")}
                                                 </span>
                                             }
                                         })}
@@ -389,9 +390,9 @@ pub fn CommitGraph(
                                             view! {
                                                 <span
                                                     class="pill-remote"
-                                                    title="Commit del remoto que aún no tienes en local"
+                                                    title=move || t("commit_graph.remote_only_hint")
                                                 >
-                                                    "↓ en remoto"
+                                                    {move || t("commit_graph.remote_only")}
                                                 </span>
                                             }
                                         })}

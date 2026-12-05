@@ -2,10 +2,26 @@
 
 use arka_contract::{GraphRowDto, VolumeDto};
 
+use crate::i18n::{t, tf, ts};
+
 /// Meses abreviados como los escribe `Intl` en español.
-const MONTHS_SHORT: [&str; 12] = [
-    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
-];
+fn month_short(month: u32) -> &'static str {
+    match month {
+        1 => ts("month.jan"),
+        2 => ts("month.feb"),
+        3 => ts("month.mar"),
+        4 => ts("month.apr"),
+        5 => ts("month.may"),
+        6 => ts("month.jun"),
+        7 => ts("month.jul"),
+        8 => ts("month.aug"),
+        9 => ts("month.sep"),
+        10 => ts("month.oct"),
+        11 => ts("month.nov"),
+        12 => ts("month.dec"),
+        _ => "?",
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Unit {
@@ -29,35 +45,70 @@ const UNITS: [(Unit, f64); 6] = [
 /// Equivalente a `Intl.RelativeTimeFormat('es', { numeric: 'auto' }).format(value, unit)`.
 fn format_relative(value: i64, unit: Unit) -> String {
     let special = match (unit, value) {
-        (Unit::Year, -1) => Some("el año pasado"),
-        (Unit::Year, 1) => Some("el próximo año"),
-        (Unit::Month, -1) => Some("el mes pasado"),
-        (Unit::Month, 1) => Some("el próximo mes"),
-        (Unit::Week, -1) => Some("la semana pasada"),
-        (Unit::Week, 1) => Some("la próxima semana"),
-        (Unit::Day, -2) => Some("anteayer"),
-        (Unit::Day, -1) => Some("ayer"),
-        (Unit::Day, 1) => Some("mañana"),
-        (Unit::Day, 2) => Some("pasado mañana"),
+        (Unit::Year, -1) => Some(t("time.last_year")),
+        (Unit::Year, 1) => Some(t("time.next_year")),
+        (Unit::Month, -1) => Some(t("time.last_month")),
+        (Unit::Month, 1) => Some(t("time.next_month")),
+        (Unit::Week, -1) => Some(t("time.last_week")),
+        (Unit::Week, 1) => Some(t("time.next_week")),
+        (Unit::Day, -2) => Some(t("time.before_yesterday")),
+        (Unit::Day, -1) => Some(t("time.yesterday")),
+        (Unit::Day, 1) => Some(t("time.tomorrow")),
+        (Unit::Day, 2) => Some(t("time.day_after_tomorrow")),
         _ => None,
     };
     if let Some(s) = special {
-        return s.to_string();
+        return s;
     }
     let n = value.unsigned_abs();
-    let (one, many) = match unit {
-        Unit::Year => ("año", "años"),
-        Unit::Month => ("mes", "meses"),
-        Unit::Week => ("semana", "semanas"),
-        Unit::Day => ("día", "días"),
-        Unit::Hour => ("hora", "horas"),
-        Unit::Minute => ("minuto", "minutos"),
+    let word = match unit {
+        Unit::Year => {
+            if n == 1 {
+                t("time.year_one")
+            } else {
+                t("time.year_many")
+            }
+        }
+        Unit::Month => {
+            if n == 1 {
+                t("time.month_one")
+            } else {
+                t("time.month_many")
+            }
+        }
+        Unit::Week => {
+            if n == 1 {
+                t("time.week_one")
+            } else {
+                t("time.week_many")
+            }
+        }
+        Unit::Day => {
+            if n == 1 {
+                t("time.day_one")
+            } else {
+                t("time.day_many")
+            }
+        }
+        Unit::Hour => {
+            if n == 1 {
+                t("time.hour_one")
+            } else {
+                t("time.hour_many")
+            }
+        }
+        Unit::Minute => {
+            if n == 1 {
+                t("time.minute_one")
+            } else {
+                t("time.minute_many")
+            }
+        }
     };
-    let word = if n == 1 { one } else { many };
     if value < 0 {
-        format!("hace {n} {word}")
+        tf("time.ago", &[("n", n.to_string()), ("unit", word)])
     } else {
-        format!("dentro de {n} {word}")
+        tf("time.in", &[("n", n.to_string()), ("unit", word)])
     }
 }
 
@@ -69,7 +120,7 @@ pub fn relative_from_diff(diff_secs: f64) -> String {
             return format_relative((diff_secs / secs).round() as i64, unit);
         }
     }
-    "ahora mismo".to_string()
+    t("time.now")
 }
 
 /// Iniciales (primera letra de la primera y la última palabra) en mayúsculas.
@@ -128,17 +179,14 @@ pub fn day_parts(day: &str) -> Option<(i32, u32, u32)> {
 /// `5 mar 2024` (como `toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })`).
 pub fn format_day(day: &str) -> String {
     match day_parts(day) {
-        Some((y, m, d)) => format!("{d} {} {y}", MONTHS_SHORT[(m - 1) as usize]),
+        Some((y, m, d)) => format!("{d} {} {y}", month_short(m)),
         None => day.to_string(),
     }
 }
 
 /// `05 mar 2024, 14:30` a partir de los componentes en hora local (mes 1..=12).
 pub fn format_date_parts(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> String {
-    let m = MONTHS_SHORT
-        .get(month.saturating_sub(1) as usize)
-        .copied()
-        .unwrap_or("?");
+    let m = month_short(month);
     format!("{day:02} {m} {year}, {hour:02}:{minute:02}")
 }
 
@@ -280,9 +328,10 @@ pub fn format_size(bytes: u64) -> String {
 pub fn format_savings(before: u64, after: u64, percent: u32) -> String {
     if before == 0 || after >= before {
         return format!(
-            "{} → {} (sin cambios)",
+            "{} → {} ({})",
             format_size(before),
-            format_size(after)
+            format_size(after),
+            t("format.no_changes")
         );
     }
     let percent = if percent == 0 {
@@ -407,24 +456,24 @@ pub fn issue_branch_name(number: u32, title: &str, prefix: &str) -> String {
 pub fn branch_name_problem(name: &str) -> Option<&'static str> {
     let name = name.trim();
     if name.is_empty() {
-        Some("Escribe un nombre para la rama")
+        Some(ts("branch.name_required"))
     } else if name == "@" || name.starts_with('-') {
-        Some("La rama no puede ser «@» ni empezar por «-»")
+        Some(ts("branch.cannot_at_dash"))
     } else if name.starts_with('/')
         || name.ends_with('/')
         || name.ends_with('.')
         || name.ends_with(".lock")
     {
-        Some("La rama no puede empezar/terminar por «/» ni terminar en «.» o «.lock»")
+        Some(ts("branch.slash_dot"))
     } else if name.contains("..") || name.contains("@{") || name.contains("//") {
-        Some("La rama no puede contener «..», «@{» ni «//»")
+        Some(ts("branch.double_dot"))
     } else if name.contains(char::is_whitespace)
         || name.contains(['~', '^', ':', '?', '*', '[', '\\'])
         || name.chars().any(|c| c.is_control())
     {
-        Some("La rama tiene espacios o caracteres no permitidos")
+        Some(ts("branch.invalid_chars"))
     } else if name.split('/').any(|s| s.starts_with('.')) {
-        Some("Ningún segmento de la rama puede empezar por «.»")
+        Some(ts("branch.dot_segment"))
     } else {
         None
     }

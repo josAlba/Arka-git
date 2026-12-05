@@ -12,7 +12,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Wizard};
-use crate::i18n::{t, ts};
+use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -203,7 +203,7 @@ pub fn RebaseWizard(
             .await
             {
                 Ok(out) => finish(&store, out, &base, &on_done, &on_close),
-                Err(e) => store.report(&e, "No se pudo hacer el rebase"),
+                Err(e) => store.report(&e, &t("wizard.rebase_failed")),
             }
             busy.try_set(false);
         });
@@ -231,7 +231,7 @@ pub fn RebaseWizard(
     let list = move || {
         if loading.get() {
             return view! {
-                <div class="row muted"><span class="spinner"></span>"Cargando commits…"</div>
+                <div class="row muted"><span class="spinner"></span>{move || t("wizard.rebase_loading")}</div>
             }
             .into_any();
         }
@@ -241,13 +241,13 @@ pub fn RebaseWizard(
         if rows.with(Vec::is_empty) {
             return view! {
                 <Callout kind="info">
-                    "No hay commits propios sobre esta base: no hay nada que reescribir."
+                    {move || t("wizard.rebase_none")}
                 </Callout>
             }
             .into_any();
         }
         view! {
-            <div class="rebase-list" role="list" aria-label="Plan de rebase">
+            <div class="rebase-list" role="list" aria-label=move || t("wizard.rebase_plan")>
                 {move || {
                     let len = rows.with(Vec::len);
                     rows.get()
@@ -273,6 +273,10 @@ pub fn RebaseWizard(
                             let summary = row.summary.clone();
                             let short = row.short.clone();
                             let short_label = short.clone();
+                            let short_action = short.clone();
+                            let short_up = short.clone();
+                            let short_down = short.clone();
+                            let short_message = short_label.clone();
                             let hash = row.hash.clone();
                             let initial_message = row.message.clone();
                             let author = row.author.clone();
@@ -307,7 +311,7 @@ pub fn RebaseWizard(
                                         over.set(None);
                                     }
                                 >
-                                    <span class="drag-handle" title="Arrastra para reordenar" aria-hidden="true">
+                                    <span class="drag-handle" title=move || t("wizard.rebase_drag") aria-hidden="true">
                                         <crate::icons::Icon name="list" />
                                     </span>
                                     <span class="mono muted">{short.clone()}</span>
@@ -317,7 +321,7 @@ pub fn RebaseWizard(
                                     </span>
                                     <select
                                         class="input rebase-action"
-                                        aria-label=format!("Acción para {short}")
+                                        aria-label=move || tf("wizard.rebase_action_aria", &[("short", short_action.clone())])
                                         on:change=move |e| {
                                             let value = action_from_value(&event_target_value(&e));
                                             rows.update(|r| {
@@ -342,7 +346,7 @@ pub fn RebaseWizard(
                                         <button
                                             type="button"
                                             class="btn ghost sm"
-                                            aria-label=format!("Subir {short}")
+                                            aria-label=move || tf("wizard.rebase_up", &[("short", short_up.clone())])
                                             disabled=i == 0
                                             on:click=move |_| rows.update(|r| move_row(r, i, i.saturating_sub(1)))
                                         >
@@ -351,7 +355,7 @@ pub fn RebaseWizard(
                                         <button
                                             type="button"
                                             class="btn ghost sm"
-                                            aria-label=format!("Bajar {short}")
+                                            aria-label=move || tf("wizard.rebase_down", &[("short", short_down.clone())])
                                             disabled=i + 1 == len
                                             on:click=move |_| rows.update(|r| move_row(r, i, (i + 1).min(len.saturating_sub(1))))
                                         >
@@ -364,10 +368,11 @@ pub fn RebaseWizard(
                                                 let hash_value = hash.clone();
                                                 let hash_input = hash.clone();
                                                 let initial = initial_message.clone();
+                                                let short_label = short_message.clone();
                                                 view! {
                                                     <textarea
                                                         class="textarea rebase-message"
-                                                        aria-label=format!("Nuevo mensaje para {short_label}")
+                                                        aria-label=move || tf("wizard.rebase_message_aria", &[("short", short_label.clone())])
                                                         prop:value=move || {
                                                             let h = hash_value.clone();
                                                             drafts.with(|m| {
@@ -391,7 +396,7 @@ pub fn RebaseWizard(
                 }}
             </div>
             <Callout kind="info">
-                "Arrastra las filas o usa las flechas. Squash y fixup se funden en el commit anterior; drop lo descarta. Arka aplica el plan con cherry-picks: no se abre el editor de git."
+                {move || t("wizard.rebase_help")}
             </Callout>
         }
         .into_any()
@@ -400,14 +405,14 @@ pub fn RebaseWizard(
     let base_view = move || {
         view! {
             <label class="field">
-                <span>"Rebasar sobre"</span>
+                <span>{move || t("wizard.rebase_on")}</span>
                 <select
                     class="input"
-                    aria-label="Base del rebase"
+                    aria-label=move || t("wizard.rebase_base")
                     on:change=move |e| upstream.set(event_target_value(&e))
                 >
                     <option value="" prop:selected=move || upstream.get().is_empty()>
-                        "Elige la base…"
+                        {move || t("wizard.choose_base")}
                     </option>
                     {move || {
                         branch_options(branches.data.get())
@@ -425,7 +430,7 @@ pub fn RebaseWizard(
                 </select>
             </label>
             <Callout kind="info">
-                "Se reescribirán los commits de tu rama que no están en la base. Necesitas el árbol de trabajo limpio."
+                {move || t("wizard.rebase_rewrite_hint")}
             </Callout>
             <CommandPreview>
                 {move || {
@@ -441,10 +446,10 @@ pub fn RebaseWizard(
         view! {
             <div class="row" style="align-items: baseline">
                 <strong class="grow">
-                    "Se aplicarán " {total()} " commits sobre "
+                    {move || t("wizard.rebase_apply")} {total()} {move || t("wizard.rebase_apply_suffix")}
                     <span class="mono">{move || upstream.get()}</span>
                 </strong>
-                <span class="muted" style="font-size: 12px">"orden de aplicación: de arriba a abajo"</span>
+                <span class="muted" style="font-size: 12px">{move || t("wizard.rebase_order")}</span>
             </div>
             {list}
             {move || {
@@ -457,7 +462,7 @@ pub fn RebaseWizard(
                 {move || format!("git rebase -i {}", upstream.get())}
             </CommandPreview>
             <p class="muted" style="font-size: 12px; margin: 0">
-                "Comando de referencia. Arka no abre el editor interactivo: aplica el mismo plan con una secuencia de cherry-picks y amend."
+                {move || t("wizard.rebase_reference")}
             </p>
         }
         .into_any()
@@ -496,9 +501,9 @@ pub fn RebaseWizard(
             next_label=Signal::derive(move || {
                 Some(
                     if step.get() == 0 {
-                        "Cargar plan".to_string()
+                        t("wizard.rebase_load_plan")
                     } else {
-                        format!("Rebase ({} commits)", total())
+                        tf("wizard.rebase_run_count", &[("n", total().to_string())])
                     },
                 )
             })
@@ -517,9 +522,16 @@ fn finish(
     on_close: &Callback<()>,
 ) {
     if out.in_progress {
-        store.toast(ToastKind::Error, "Rebase con conflictos", Some(out.message));
+        store.toast(
+            ToastKind::Error,
+            t("wizard.rebase_conflicts"),
+            Some(out.message),
+        );
     } else {
-        store.success(format!("Rebase sobre {base}"), Some(out.message));
+        store.success(
+            tf("wizard.rebase_done", &[("base", base.to_string())]),
+            Some(out.message),
+        );
     }
     on_done.run(());
     on_close.run(());

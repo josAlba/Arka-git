@@ -5,6 +5,8 @@
 
 use arka_contract::{HistoryFilterDto, MergesFilter};
 
+use crate::i18n::{t, tf};
+
 /// Número de criterios activos. Las ramas cuentan como un único criterio (AND).
 pub fn active_filter_count(filter: &HistoryFilterDto) -> usize {
     usize::from(filter.text.is_some())
@@ -20,9 +22,9 @@ pub fn active_filter_count(filter: &HistoryFilterDto) -> usize {
 /// Etiqueta del resumen: singular/plural explícito para lectores de pantalla.
 pub fn active_filters_label(count: usize) -> String {
     match count {
-        0 => "Sin filtros activos".to_string(),
-        1 => "1 filtro activo".to_string(),
-        n => format!("{n} filtros activos"),
+        0 => t("history_filters.none"),
+        1 => t("history_filters.one"),
+        n => tf("history_filters.many", &[("n", n.to_string())]),
     }
 }
 

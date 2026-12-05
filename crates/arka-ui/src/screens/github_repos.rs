@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use super::github::GhStatusCard;
 use super::wizards::clone::CloneWizard;
 use crate::components::ui::{Avatar, Callout, Empty};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::util::{format_date, relative_time, spawn, use_async};
@@ -21,9 +22,9 @@ fn open_url(url: String) {
 
 fn visibility(repo: &RemoteRepositoryDto) -> &'static str {
     if repo.is_private {
-        "Privado"
+        ts("github_repos.private")
     } else {
-        "Público"
+        ts("github_repos.public")
     }
 }
 
@@ -105,7 +106,7 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
     let has_search = move || !search.get().trim().is_empty();
 
     view! {
-        <section class="gh-repos" aria-label="Repositorios de GitHub">
+        <section class="gh-repos" aria-label=move || t("github_repos.aria")>
             <Show when=move || !ready()>
                 <GhStatusCard
                     status=Signal::derive(move || status.data.get())
@@ -120,15 +121,15 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                         <span class="icon"><Icon name="search" /></span>
                         <input
                             class="input"
-                            aria-label="Buscar repositorio en GitHub"
-                            placeholder="Buscar por nombre, descripción o lenguaje…"
+                            aria-label=move || t("github_repos.search_aria")
+                            placeholder=move || t("github_repos.search_placeholder")
                             prop:value=move || search.get()
                             on:input=move |e| search.set(event_target_value(&e))
                         />
                         <Show when=has_search>
                             <button
                                 class="icon-btn"
-                                aria-label="Limpiar búsqueda"
+                                aria-label=move || t("github_repos.clear_search")
                                 on:click=move |_| search.set(String::new())
                             >
                                 <Icon name="close" />
@@ -137,14 +138,14 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                     </label>
                     <select
                         class="select gh-owner-select"
-                        aria-label="Propietario de los repositorios"
+                        aria-label=move || t("github_repos.owner_aria")
                         on:change=move |e| {
                             let value = event_target_value(&e);
                             owner.set((!value.is_empty()).then_some(value));
                         }
                     >
                         <option value="" prop:selected=move || owner.get().is_none()>
-                            "Mi usuario"
+                            {move || t("github_repos.me")}
                         </option>
                         {move || {
                             orgs()
@@ -163,13 +164,13 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                     <span class="result-count muted">
                         {move || {
                             let n = filtered().len();
-                            format!("{n} {}", if n == 1 { "repositorio" } else { "repositorios" })
+                            tf("github_repos.count_one", &[("n", n.to_string())])
                         }}
                     </span>
                     <button
                         class="btn ghost sm"
-                        title="Volver a cargar la lista"
-                        aria-label="Actualizar repositorios"
+                        title=move || t("github_repos.reload_hint")
+                        aria-label=move || t("github_repos.refresh_aria")
                         disabled=move || repos.loading.get()
                         on:click=move |_| reload.run(())
                     >
@@ -184,7 +185,7 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                                 <div class="row">
                                     <span class="grow">{error.message}</span>
                                     <button class="btn ghost sm" on:click=move |_| reload.run(())>
-                                        "Reintentar"
+                                        {move || t("common.retry")}
                                     </button>
                                 </div>
                             </Callout>
@@ -195,7 +196,7 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                         return view! {
                             <div class="empty" role="status" aria-live="polite">
                                 <span class="spinner"></span>
-                                <strong>"Cargando repositorios de GitHub…"</strong>
+                                <strong>{move || t("github_repos.loading")}</strong>
                             </div>
                         }
                             .into_any();
@@ -206,21 +207,21 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                             <Empty
                                 icon="cloud"
                                 title=if has_search() {
-                                    "Ningún repositorio coincide"
+                                    t("github_repos.no_match")
                                 } else {
-                                    "Aún no hay repositorios en GitHub"
+                                    t("github_repos.empty")
                                 }
                             >
                                 {if has_search() {
                                     view! {
                                         <button class="btn ghost sm" on:click=move |_| search.set(String::new())>
-                                            "Limpiar búsqueda"
+                                            {move || t("github_repos.clear_search")}
                                         </button>
                                     }
                                         .into_any()
                                 } else {
                                     view! {
-                                        <span>"Crea uno desde «Crear» o cambia de propietario."</span>
+                                        <span>{move || t("github_repos.empty_hint")}</span>
                                     }
                                         .into_any()
                                 }}
@@ -236,6 +237,9 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                                     let clone = repo.clone_url.clone();
                                     let web = repo.url.clone();
                                     let full = repo.name_with_owner.clone();
+                                    let full_aria = full.clone();
+                                    let full_title = full.clone();
+                                    let full_button = full.clone();
                                     let owner_name = repo.owner.clone();
                                     let updated = format_date(&repo.updated_at);
                                     let language = repo.language.clone();
@@ -243,9 +247,9 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                                         .description
                                         .clone()
                                         .filter(|d| !d.trim().is_empty())
-                                        .unwrap_or_else(|| "Sin descripción".into());
+                                        .unwrap_or_else(|| t("github_repos.no_description"));
                                     view! {
-                                        <article class="remote-repo" aria-label=format!("Repositorio {full}")>
+                                        <article class="remote-repo" aria-label=move || tf("github_repos.repo_aria", &[("name", full_aria.clone())])>
                                             <Avatar name=owner_name size=30 />
                                             <div class="grow remote-repo-main">
                                                 <div class="row remote-repo-title">
@@ -257,7 +261,7 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                                                     {language
                                                         .map(|language| {
                                                             view! {
-                                                                <span class="badge language" title="Lenguaje principal">
+                                                                <span class="badge language" title=move || t("github_repos.language")>
                                                                     <span class="language-dot"></span>
                                                                     {language}
                                                                 </span>
@@ -277,16 +281,16 @@ pub(crate) fn GitHubRepos(#[prop(into)] on_changed: Callback<()>) -> impl IntoVi
                                             <div class="remote-repo-actions">
                                                 <button
                                                     class="btn sm primary"
-                                                    title=format!("Clonar {full}")
-                                                    aria-label=format!("Clonar {full}")
+                                                    title=move || tf("github_repos.clone_aria", &[("name", full_title.clone())])
+                                                    aria-label=move || tf("github_repos.clone_aria", &[("name", full_button.clone())])
                                                     on:click=move |_| clone_url.set(Some(clone.clone()))
                                                 >
-                                                    <Icon name="download" /> " Clonar"
+                                                    <Icon name="download" /> " " {move || t("github_repos.clone")}
                                                 </button>
                                                 <button
                                                     class="icon-btn"
-                                                    title="Abrir en GitHub"
-                                                    aria-label="Abrir en GitHub"
+                                                    title=move || t("github_repos.open_github")
+                                                    aria-label=move || t("github_repos.open_github")
                                                     on:click=move |_| open_url(web.clone())
                                                 >
                                                     <Icon name="external" />

@@ -4,7 +4,7 @@ use arka_contract::{Fetch, ForcePush, ForcePushPreviewDto, VcForcePushPreview};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
-use crate::i18n::{t, ts};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
@@ -93,11 +93,11 @@ pub fn ForcePushWizard(
             match fut.await {
                 Ok(()) => {
                     store.success(
-                        format!("Force push con lease en {}/{}", p.remote, p.branch),
-                        Some(
-                            "El remoto se actualizó cuando aún estaba en el commit esperado."
-                                .into(),
+                        tf(
+                            "wizard.force_push_done",
+                            &[("remote", p.remote.clone()), ("branch", p.branch.clone())],
                         ),
+                        Some(t("wizard.force_push_done_hint")),
                     );
                     on_done.run(());
                     on_close.run(());
@@ -126,7 +126,7 @@ pub fn ForcePushWizard(
         if preview.loading.get() && snapshot().is_none() {
             return view! {
                 <div class="row muted" role="status">
-                    <span class="spinner"></span>"Actualizando el remoto y calculando qué se perdería…"
+                    <span class="spinner"></span>{move || t("wizard.force_push_loading")}
                 </div>
             }
             .into_any();
@@ -134,10 +134,10 @@ pub fn ForcePushWizard(
         if let Some(e) = preview.error.get() {
             return view! {
                 <Callout kind="danger">
-                    <strong>"No se pudo preparar el force push."</strong> " " {e.message}
+                    <strong>{move || t("wizard.force_push_prepare_failed")}</strong> " " {e.message}
                 </Callout>
                 <button class="btn" on:click=move |_| preview.reload()>
-                    <Icon name="refresh" /> " Reintentar"
+                    <Icon name="refresh" /> " " {move || t("wizard.retry")}
                 </button>
             }
             .into_any();
@@ -148,8 +148,8 @@ pub fn ForcePushWizard(
         if p.fast_forward {
             return view! {
                 <Callout kind="info">
-                    <strong>"No hace falta forzar."</strong>
-                    " El remoto está detrás de tu rama: un push normal publicará tus commits sin sobrescribir nada."
+                    <strong>{move || t("wizard.force_push_no_need")}</strong>
+                    {move || t("wizard.force_push_no_need_hint")}
                 </Callout>
                 <p class="mono muted">{p.remote.clone()} " · " {p.branch.clone()}</p>
             }
@@ -158,7 +158,7 @@ pub fn ForcePushWizard(
         let lost = if p.lost_commits.is_empty() {
             view! {
                 <Callout kind="warn">
-                    "No se pudieron leer los commits del remoto que se perderían. Revisa el hash remoto antes de continuar."
+                    {move || t("wizard.force_push_lost_unreadable")}
                 </Callout>
             }
             .into_any()
@@ -166,7 +166,7 @@ pub fn ForcePushWizard(
             view! {
                 <div class="preview-block">
                     <div class="preview-title">
-                        "Commits del remoto que se perderían "
+                        {move || t("wizard.force_push_lost")}
                         <span class="badge danger">{p.lost_commits.len()}</span>
                     </div>
                     <ul class="commit-list">
@@ -196,24 +196,24 @@ pub fn ForcePushWizard(
             </div>
             <div class="force-push-hashes">
                 <div>
-                    <span class="muted">"Commit local"</span>
+                    <span class="muted">{move || t("wizard.force_push_local")}</span>
                     <span class="mono">{short(&p.local_hash)}</span>
                 </div>
                 <div>
-                    <span class="muted">"Commit remoto actual"</span>
+                    <span class="muted">{move || t("wizard.force_push_remote")}</span>
                     <span class="mono">
-                        {p.remote_hash.as_deref().map(short).unwrap_or_else(|| "no existe".into())}
+                        {p.remote_hash.as_deref().map(short).unwrap_or_else(|| t("wizard.force_push_missing"))}
                     </span>
                 </div>
             </div>
             <Callout kind="danger">
-                <strong>"Un force push reescribe la historia del remoto."</strong>
-                " Los commits remotos de la lista desaparecerán de esa rama para quien no los tenga."
+                <strong>{move || t("wizard.force_push_rewrite")}</strong>
+                {move || t("wizard.force_push_rewrite_hint")}
             </Callout>
             {lost}
             <Callout kind="info">
-                <strong>"Solo con lease."</strong>
-                " Arka usará --force-with-lease con el hash remoto actual. Si alguien sube algo entre la previsualización y la confirmación, git abortará sin sobrescribir nada."
+                <strong>{move || t("wizard.force_push_lease")}</strong>
+                {move || t("wizard.force_push_lease_hint")}
             </Callout>
             <CommandPreview>{move || preview_command()}</CommandPreview>
         }
@@ -230,23 +230,23 @@ pub fn ForcePushWizard(
                 <span class="muted mono">{short(&p.local_hash)}</span>
             </div>
             <Callout kind="danger">
-                <strong>"Última confirmación."</strong>
-                " Escribe "
+                <strong>{move || t("wizard.force_push_final")}</strong>
+                {move || t("wizard.force_push_final_prefix")}
                 <span class="mono">"force"</span>
-                " para habilitar el botón. El lease protege de un remoto que haya cambiado, pero no de perder commits que conozcas."
+                {move || t("wizard.force_push_final_suffix")}
             </Callout>
             <CommandPreview>{move || preview_command()}</CommandPreview>
-            <Field label="Escribe \"force\" para confirmar">
+            <Field label=move || t("wizard.force_push_confirm")>
                 <input
                     class="input mono"
                     prop:value=move || typed.get()
                     on:input=move |e| typed.set(event_target_value(&e))
                     autofocus
-                    aria-label="Confirmación del force push"
+                    aria-label=move || t("wizard.force_push_confirm_aria")
                 />
             </Field>
             <Show when=move || !log.get().is_empty() || busy.get()>
-                <div class="progress-log" aria-label="Progreso del force push">
+                <div class="progress-log" aria-label=move || t("wizard.force_push_progress")>
                     {move || log.get().into_iter().map(|l| view! { <div>{l}</div> }).collect_view()}
                 </div>
             </Show>
@@ -260,7 +260,7 @@ pub fn ForcePushWizard(
                         }
                     }
                 >
-                    "Cancelar force push"
+                    {move || t("wizard.force_push_cancel")}
                 </button>
             </Show>
         }

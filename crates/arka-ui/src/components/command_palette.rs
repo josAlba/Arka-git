@@ -11,7 +11,7 @@ use wasm_bindgen::JsCast;
 
 use crate::commands::{self, CommandContext, CommandId, CommandSpec};
 use crate::format::basename;
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::shortcuts::{self, Platform};
@@ -167,9 +167,9 @@ fn toggle_theme(store: Store) {
             Theme::System => Theme::Light,
         };
         let label = if next == Theme::Light {
-            "claro"
+            t("settings.theme_light").to_lowercase()
         } else {
-            "oscuro"
+            t("settings.theme_dark").to_lowercase()
         };
         let patch = SettingsPatch {
             theme: Some(next.clone()),
@@ -179,9 +179,9 @@ fn toggle_theme(store: Store) {
             Ok(()) => {
                 apply_theme(&next);
                 crate::terminal::refresh_theme();
-                store.success(format!("Tema {label}"), None);
+                store.success(tf("palette.theme_changed", &[("theme", label)]), None);
             }
-            Err(e) => store.report(&e, "No se pudo cambiar el tema"),
+            Err(e) => store.report(&e, &t("palette.theme_failed")),
         }
     });
 }
@@ -279,18 +279,34 @@ pub fn CommandPalette() -> impl IntoView {
             list.push(
                 CommandSpec::new(
                     CommandId::OpenRepo,
-                    format!("Ir a {name}"),
-                    "Repositorios abiertos",
-                    &["pestaña", "repositorio", "abrir", "cambiar"],
+                    tf("commands.open_repo", &[("name", name.clone())]),
+                    ts("commands.section_open_repos"),
+                    &[
+                        "pestaña",
+                        "repositorio",
+                        "abrir",
+                        "cambiar",
+                        "tab",
+                        "repository",
+                        "open",
+                        "switch",
+                    ],
                 )
                 .with_repo(path.clone()),
             );
             list.push(
                 CommandSpec::new(
                     CommandId::CloseRepo,
-                    format!("Cerrar pestaña {name}"),
-                    "Repositorios abiertos",
-                    &["pestaña", "repositorio", "cerrar"],
+                    tf("commands.close_repo", &[("name", name.clone())]),
+                    ts("commands.section_open_repos"),
+                    &[
+                        "pestaña",
+                        "repositorio",
+                        "cerrar",
+                        "tab",
+                        "repository",
+                        "close",
+                    ],
                 )
                 .with_repo(path),
             );

@@ -4,7 +4,7 @@ use arka_contract::{Reset, ResetKindDto, StatusDto, VcStatus};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
-use crate::i18n::{t, ts};
+use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{spawn, use_async};
@@ -27,13 +27,9 @@ fn kind_flag(k: ResetKindDto) -> &'static str {
 
 fn kind_help(k: ResetKindDto) -> &'static str {
     match k {
-        ResetKindDto::Soft => "Mueve HEAD y deja todos los cambios en el índice (staged).",
-        ResetKindDto::Mixed => {
-            "Mueve HEAD y deja los cambios sin preparar (unestaged). Es el modo por defecto."
-        }
-        ResetKindDto::Hard => {
-            "Mueve HEAD y descarta el índice y los cambios del árbol de trabajo. Irreversible."
-        }
+        ResetKindDto::Soft => ts("wizard.reset_soft_help"),
+        ResetKindDto::Mixed => ts("wizard.reset_mixed_help"),
+        ResetKindDto::Hard => ts("wizard.reset_hard_help"),
     }
 }
 
@@ -41,24 +37,24 @@ fn kind_help(k: ResetKindDto) -> &'static str {
 #[component]
 fn ResetDiagram(kind: ResetKindDto) -> impl IntoView {
     let (index, worktree) = match kind {
-        ResetKindDto::Soft => ("se conserva (staged)", "se conserva"),
-        ResetKindDto::Mixed => ("se reinicia (unestaged)", "se conserva"),
-        ResetKindDto::Hard => ("se reinicia", "se descarta"),
+        ResetKindDto::Soft => (ts("wizard.reset_kept_staged"), ts("wizard.reset_kept")),
+        ResetKindDto::Mixed => (ts("wizard.reset_unstaged"), ts("wizard.reset_kept")),
+        ResetKindDto::Hard => (ts("wizard.reset_reset"), ts("wizard.reset_discarded")),
     };
     view! {
-        <div class="reset-diagram" aria-label=format!("Efecto del reset {}", kind_label(kind))>
+        <div class="reset-diagram" aria-label=move || tf("wizard.reset_effect", &[("kind", kind_label(kind).to_string())])>
             <div class="reset-diagram-row">
                 <span class="reset-diagram-label">"HEAD"</span>
-                <span class="reset-diagram-value moved">"se mueve al destino"</span>
+                <span class="reset-diagram-value moved">{move || t("wizard.reset_move_head")}</span>
             </div>
             <div class="reset-diagram-row">
-                <span class="reset-diagram-label">"Índice (staged)"</span>
+                <span class="reset-diagram-label">{move || t("wizard.reset_index")}</span>
                 <span class=format!("reset-diagram-value {}", if kind == ResetKindDto::Soft { "kept" } else { "reset" })>
                     {index}
                 </span>
             </div>
             <div class="reset-diagram-row">
-                <span class="reset-diagram-label">"Árbol de trabajo"</span>
+                <span class="reset-diagram-label">{move || t("wizard.reset_worktree")}</span>
                 <span class=format!("reset-diagram-value {}", if kind == ResetKindDto::Hard { "reset" } else { "kept" })>
                     {worktree}
                 </span>
@@ -112,11 +108,17 @@ pub fn ResetWizard(
             .await
             {
                 Ok(out) => {
-                    store.success(format!("Reset {} a {t}", kind_flag(k)), Some(out.message));
+                    store.success(
+                        tf(
+                            "wizard.reset_done",
+                            &[("flag", kind_flag(k).to_string()), ("target", t.clone())],
+                        ),
+                        Some(out.message),
+                    );
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo hacer el reset"),
+                Err(e) => store.report(&e, &crate::i18n::t("wizard.reset_failed")),
             }
             busy.try_set(false);
         });
@@ -134,15 +136,15 @@ pub fn ResetWizard(
 
     let first = move || {
         view! {
-            <Field label="Destino del reset" help=|| "Commit, rama o referencia: HEAD~1, main, a1b2c3d…">
+            <Field label=move || t("wizard.reset_target") help=move || t("wizard.reset_target_help")>
                 <input
                     class="input mono"
                     prop:value=move || target.get()
                     on:input=move |e| target.set(event_target_value(&e))
-                    aria-label="Destino del reset"
+                    aria-label=move || t("wizard.reset_target")
                 />
             </Field>
-            <div class="choice-list" role="radiogroup" aria-label="Tipo de reset">
+            <div class="choice-list" role="radiogroup" aria-label=move || t("wizard.reset_kind")>
                 {[ResetKindDto::Soft, ResetKindDto::Mixed, ResetKindDto::Hard]
                     .into_iter()
                     .map(|k| {
@@ -167,7 +169,7 @@ pub fn ResetWizard(
                                 <span class="choice-head">
                                     <span class="choice-dot" />
                                     {kind_label(k)}
-                                    {(k == ResetKindDto::Hard).then(|| view! { <span class="badge danger">"destructivo"</span> })}
+                                    {(k == ResetKindDto::Hard).then(|| view! { <span class="badge danger">{move || t("wizard.reset_destructive")}</span> })}
                                 </span>
                                 <span class="muted">{kind_help(k)}</span>
                                 <ResetDiagram kind=k />
@@ -184,8 +186,8 @@ pub fn ResetWizard(
     let second = move || {
         view! {
             <div class="row" style="align-items: baseline">
-                <strong class="grow">{kind_label(kind.get())} " a " <span class="mono">{move || target.get()}</span></strong>
-                <span class="muted">"rama actual: " {branch()}</span>
+                <strong class="grow">{kind_label(kind.get())} {move || t("wizard.reset_to")} <span class="mono">{move || target.get()}</span></strong>
+                <span class="muted">{move || t("wizard.reset_current_branch")} {branch()}</span>
             </div>
             <ResetDiagram kind=kind.get() />
             <CommandPreview>{command}</CommandPreview>
@@ -193,16 +195,16 @@ pub fn ResetWizard(
                 if hard() {
                     view! {
                         <Callout kind="danger">
-                            <strong>"Reset --hard es irreversible."</strong>
-                            " Se descartarán los cambios del índice y del árbol de trabajo. Escribe el nombre de la rama actual para confirmar."
+                            <strong>{move || t("wizard.reset_hard_warning")}</strong>
+                            {move || t("wizard.reset_hard_warning_hint")}
                         </Callout>
-                        <Field label=format!("Escribe \"{}\" para confirmar", branch())>
+                        <Field label=move || tf("wizard.reset_hard_confirm", &[("branch", branch())])>
                             <input
                                 class="input mono"
                                 prop:value=move || typed.get()
                                 on:input=move |e| typed.set(event_target_value(&e))
                                 autofocus
-                                aria-label="Confirmación del reset hard"
+                                aria-label=move || t("wizard.reset_hard_confirm_aria")
                             />
                         </Field>
                     }
@@ -210,7 +212,7 @@ pub fn ResetWizard(
                 } else {
                     view! {
                         <Callout kind="warn">
-                            "Se moverá HEAD; los cambios se conservan según el diagrama. Puedes recuperar el commit anterior con reflog."
+                            {move || t("wizard.reset_soft_warning")}
                         </Callout>
                     }
                         .into_any()
@@ -247,11 +249,11 @@ pub fn ResetWizard(
             next_label=Signal::derive(move || {
                 Some(
                     if step.get() == 0 {
-                        "Revisar".to_string()
+                        t("common.review")
                     } else if kind.get() == ResetKindDto::Hard {
                         "Reset --hard".to_string()
                     } else {
-                        "Hacer reset".to_string()
+                        t("wizard.reset_do")
                     },
                 )
             })

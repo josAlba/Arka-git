@@ -144,10 +144,7 @@ pub fn FileHistoryPanel(
                                 row.previous_path.clone().unwrap_or_default(),
                             );
                             let has_previous_path = !previous_path.get_value().is_empty();
-                            let aria = format!(
-                                "Abrir el commit {}: {}",
-                                row.short_hash, row.summary
-                            );
+                            let aria = tf("file_history.open_commit_aria", &[("hash", row.short_hash.clone()), ("summary", row.summary.clone())]);
                             view! {
                                 <div class="file-history-row" role="listitem">
                                     <button
@@ -177,8 +174,8 @@ pub fn FileHistoryPanel(
                                     </button>
                                     <button
                                         class="btn ghost sm"
-                                        title="Copiar hash"
-                                        aria-label=format!("Copiar el hash {}", row.short_hash)
+                                        title=move || t("file_history.copy_hash")
+                                        aria-label=move || tf("file_history.copy_hash_aria", &[("hash", row.short_hash.clone())])
                                         on:click=move |_| {
                                             copy_to_clipboard(&hash_for_copy);
                                             store.toast(ToastKind::Info, t("graph.copy_hash"), None);
@@ -279,7 +276,7 @@ pub fn BlamePanel(
                 view! {
                     <Empty icon="file" title=move || t("file_history.binary")>
                         <span class="muted">
-                            "git no puede atribuir líneas de un archivo binario."
+                            {move || t("file_history.binary_hint")}
                         </span>
                     </Empty>
                 }
@@ -303,11 +300,7 @@ pub fn BlamePanel(
                         });
                         let open_hash = group.hash.clone();
                         let copy_hash = group.hash.clone();
-                        let aria = format!(
-                            "Commit {} de {}, {} líneas",
-                            group.short_hash,
-                            group.author_name,
-                            group.lines.len()
+                        let aria = tf("file_history.commit_of", &[("short", group.short_hash.clone()), ("author", group.author_name.clone()), ("n", group.lines.len().to_string())]
                         );
                         let lines = group
                             .lines
@@ -322,11 +315,11 @@ pub fn BlamePanel(
                                         <span class="text">{line.text.clone()}</span>
                                         <button
                                             class="btn ghost sm blame-copy"
-                                            title=format!("Copiar la línea {}", line.line_no)
-                                            aria-label=format!("Copiar la línea {}", line.line_no)
+                                            title=tf("file_history.copy_line", &[("n", line.line_no.to_string())])
+                                            aria-label=tf("file_history.copy_line", &[("n", line.line_no.to_string())])
                                             on:click=move |_| {
                                                 copy_to_clipboard(&text);
-                                                store.toast(ToastKind::Info, "Línea copiada", None);
+                                                store.toast(ToastKind::Info, t("file_history.line_copied"), None);
                                             }
                                         >
                                             "⧉"
@@ -356,7 +349,7 @@ pub fn BlamePanel(
                                         <span class="col blame-author-text">
                                             <strong class="ellipsis">
                                                 {if group.uncommitted {
-                                                    "Sin commit".to_string()
+                                                    t("file_history.no_commit")
                                                 } else {
                                                     group.author_name.clone()
                                                 }}
@@ -373,21 +366,18 @@ pub fn BlamePanel(
                                     <div class="row blame-actions">
                                         <button
                                             class="btn ghost sm"
-                                            title="Abrir el commit en el historial"
-                                            aria-label=format!(
-                                                "Abrir el commit {} en el historial",
-                                                group.short_hash,
-                                            )
+                                            title=move || t("file_history.open_in_history")
+                                            aria-label=tf("file_history.open_commit_aria", &[("hash", group.short_hash.clone()), ("summary", String::new())])
                                             disabled=group.uncommitted
                                             on:click=move |_| on_open_commit.run(open_hash.clone())
                                         >
                                             <span class="icon"><Icon name="branch" /></span>
-                                            "Ver commit"
+                                            {move || t("file_history.view_commit")}
                                         </button>
                                         <button
                                             class="btn ghost sm"
-                                            title="Copiar hash"
-                                            aria-label=format!("Copiar el hash {}", group.short_hash)
+                                            title=move || t("file_history.copy_hash")
+                                            aria-label=move || tf("file_history.copy_hash_aria", &[("hash", group.short_hash.clone())])
                                             disabled=group.uncommitted
                                             on:click=move |_| {
                                                 copy_to_clipboard(&copy_hash);

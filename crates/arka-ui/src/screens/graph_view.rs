@@ -88,8 +88,8 @@ fn FilterChips(
                                     {c.label.clone()}
                                     <button
                                         type="button"
-                                        aria-label=format!("Quitar filtro {}", c.label)
-                                        title=format!("Quitar filtro {}", c.label)
+                                        aria-label=tf("graph.remove_filter", &[("name", c.label.clone())])
+                                        title=tf("graph.remove_filter", &[("name", c.label.clone())])
                                         on:click=move |_| on_remove.run(key)
                                     >
                                         <span class="icon">
@@ -107,10 +107,10 @@ fn FilterChips(
                             <button
                                 class="btn ghost sm"
                                 type="button"
-                                aria-label="Limpiar todos los filtros"
+                                aria-label=move || t("graph.clear_all_filters")
                                 on:click=move |_| clear.run(())
                             >
-                                "Limpiar filtros"
+                                {move || t("graph.clear_filters")}
                             </button>
                         }
                     })}
@@ -376,7 +376,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                 }
                 Err(e) => {
                     explanation.try_set(None);
-                    store.report(&e, "La IA no pudo explicar el commit");
+                    store.report(&e, &t("graph.explain_failed"));
                 }
             }
         });
@@ -881,26 +881,26 @@ pub fn GraphView(
                                             spawn(async move {
                                                 match call(Checkout { repo: repo.clone(), reference }).await {
                                                     Ok(()) => {
-                                                        store.toast(ToastKind::Success, "Checkout hecho", Some("HEAD movido al commit".into()));
+                                                        store.toast(ToastKind::Success, t("graph.checkout_done"), Some(t("graph.checkout_moved")));
                                                         store.refresh(&repo);
                                                     }
-                                                    Err(e) => store.report(&e, "No se pudo hacer checkout"),
+                                                    Err(e) => store.report(&e, &t("graph.checkout_failed")),
                                                 }
                                             });
                                         }
                                     >
-                                        "Checkout this commit"
+                                        {move || t("graph.checkout_this")}
                                     </button>
                                     <button
                                         class="ctx-item"
                                         role="menuitem"
                                         on:click=move |_| {
                                             copy_to_clipboard(&copy_hash);
-                                            store.toast(ToastKind::Info, "SHA copiado", None);
+                                            store.toast(ToastKind::Info, t("graph.sha_copied"), None);
                                             ctx_menu.set(None);
                                         }
                                     >
-                                        "Copy commit sha"
+                                        {move || t("graph.copy_sha")}
                                     </button>
                                     <button
                                         class="ctx-item"
@@ -910,7 +910,7 @@ pub fn GraphView(
                                             ctx_menu.set(None);
                                         }
                                     >
-                                        "View commit detail"
+                                        {move || t("graph.view_detail")}
                                     </button>
                                     <div class="ctx-sep" role="separator"></div>
                                     <button
@@ -921,7 +921,7 @@ pub fn GraphView(
                                             ctx_menu.set(None);
                                         }
                                     >
-                                        "Cherry-pick este commit…"
+                                        {move || t("graph.cherry_pick")}
                                     </button>
                                     <button
                                         class="ctx-item"
@@ -931,7 +931,7 @@ pub fn GraphView(
                                             ctx_menu.set(None);
                                         }
                                     >
-                                        "Revertir este commit…"
+                                        {move || t("graph.revert")}
                                     </button>
                                     <button
                                         class="ctx-item danger"
@@ -941,7 +941,7 @@ pub fn GraphView(
                                             ctx_menu.set(None);
                                         }
                                     >
-                                        "Reset a este commit…"
+                                        {move || t("graph.reset")}
                                     </button>
                                 </div>
                             }

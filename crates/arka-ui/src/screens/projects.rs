@@ -1691,7 +1691,7 @@ pub fn Projects() -> impl IntoView {
                                     quick.set(None);
                                 }
                             >
-                                {move || t("projects.clear_filters")}
+                                {move || t("graph.clear_filters")}
                             </button>
                         </Show>
                     </div>

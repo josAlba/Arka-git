@@ -94,7 +94,7 @@ pub fn CloneWizard(
                 Ok(r) => {
                     status.try_set(Status::Done);
                     percent.try_set(100);
-                    store.success("Repositorio clonado", Some(r.path.clone()));
+                    store.success(t("wizard.clone_done"), Some(r.path.clone()));
                     store.open_repo(&r.path);
                     on_close.run(());
                 }
@@ -114,7 +114,7 @@ pub fn CloneWizard(
     let pick = move |_| {
         spawn(async move {
             if let Ok(Some(d)) = call(PickDirectory {
-                title: Some("Carpeta destino".into()),
+                title: Some(t("wizard.clone_pick")),
             })
             .await
             {
@@ -143,17 +143,17 @@ pub fn CloneWizard(
     let url_error = Signal::derive(move || {
         let st = url_state.get();
         (!url.get().is_empty() && !st.valid)
-            .then(|| st.error.unwrap_or_else(|| "URL no válida".into()))
+            .then(|| st.error.unwrap_or_else(|| t("wizard.clone_url_invalid")))
     });
 
     let body = move || {
         match step.get() {
         0 => view! {
             <Field
-                label="URL del repositorio"
+                label=move || t("wizard.clone_url")
                 error=url_error
-                ok=Signal::derive(move || url_state.get().valid.then(|| "URL válida".to_string()))
-                help=|| "HTTPS (https://github.com/usuario/repo.git) o SSH (git@github.com:usuario/repo.git)"
+                ok=Signal::derive(move || url_state.get().valid.then(|| t("wizard.clone_url_valid")))
+                help=move || t("wizard.clone_url_help")
             >
                 <input
                     class=move || if url_error.get().is_some() { "input mono invalid" } else { "input mono" }
@@ -166,28 +166,28 @@ pub fn CloneWizard(
         }
         .into_any(),
         1 => view! {
-            <Field label="Carpeta donde guardarlo">
+            <Field label=move || t("wizard.clone_folder")>
                 <div class="row">
                     <input
                         class="input"
                         prop:value=move || parent.get()
                         on:input=move |e| parent.set(event_target_value(&e))
-                        placeholder="/Users/tu/proyectos"
+                        placeholder=move || t("wizard.clone_folder_placeholder")
                     />
                     <button class="btn" on:click=pick>
-                        "Elegir…"
+                        {move || t("wizard.choose")}
                     </button>
                 </div>
             </Field>
-            <Field label="Nombre de la carpeta">
+            <Field label=move || t("wizard.clone_name")>
                 <input class="input" prop:value=move || dir.get() on:input=move |e| dir.set(event_target_value(&e)) />
             </Field>
             <details>
                 <summary class="muted" style="cursor: pointer">
-                    "Opciones avanzadas"
+                    {move || t("wizard.advanced")}
                 </summary>
                 <div class="col" style="margin-top: 10px">
-                    <Field label="Rama concreta (opcional)">
+                    <Field label=move || t("wizard.clone_branch")>
                         <input
                             class="input"
                             prop:value=move || branch.get()
@@ -201,7 +201,7 @@ pub fn CloneWizard(
                             prop:checked=move || shallow.get()
                             on:change=move |e| shallow.set(event_target_checked(&e))
                         />
-                        " Clonado superficial (solo el último commit, más rápido)"
+                        " " {move || t("wizard.clone_shallow")}
                     </label>
                 </div>
             </details>
@@ -209,7 +209,7 @@ pub fn CloneWizard(
         }
         .into_any(),
         _ => view! {
-            <div class="bar" aria-label="Progreso">
+            <div class="bar" aria-label=move || t("ui.progress")>
                 <div style=move || format!("width: {}%", percent.get())></div>
             </div>
             <div class="progress-log">
@@ -217,7 +217,7 @@ pub fn CloneWizard(
             </div>
             <Show when=move || status.get() == Status::Running>
                 <button class="btn danger" on:click=move |_| do_cancel()>
-                    "Cancelar clonado"
+                    {move || t("wizard.clone_cancel")}
                 </button>
             </Show>
             <Show when=move || status.get() == Status::Error>

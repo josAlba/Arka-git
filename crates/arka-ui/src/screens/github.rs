@@ -216,7 +216,7 @@ pub(crate) fn MarkdownBody(body: String) -> impl IntoView {
     view! {
         <div class="gh-md">
             {if body.trim().is_empty() {
-                view! { <p class="muted">"Sin descripción."</p> }.into_any()
+                view! { <p class="muted">{move || t("github.no_description")}</p> }.into_any()
             } else {
                 parse_blocks(&body)
                     .into_iter()
@@ -244,7 +244,7 @@ pub(crate) fn GhStatusCard(
                     <div class="gh-guide">
                         <Callout kind="danger">{message}</Callout>
                         <button class="btn" on:click=move |_| on_retry.run(())>
-                            <Icon name="refresh" /> " Comprobar de nuevo"
+                            <Icon name="refresh" /> " " {move || t("github.recheck")}
                         </button>
                     </div>
                 }
@@ -255,8 +255,8 @@ pub(crate) fn GhStatusCard(
                     <div class="gh-guide" aria-live="polite">
                         <div class="gh-guide-icon"><span class="spinner"></span></div>
                         <div>
-                            <strong>"Comprobando GitHub CLI…"</strong>
-                            <p class="muted">"Detectando instalación y sesión."</p>
+                            <strong>{move || t("github.checking")}</strong>
+                            <p class="muted">{move || t("github.detecting")}</p>
                         </div>
                     </div>
                 }
@@ -267,10 +267,10 @@ pub(crate) fn GhStatusCard(
                     <div class="gh-guide">
                         <div class="gh-guide-icon"><Icon name="cloud" /></div>
                         <div class="grow">
-                            <strong>"GitHub CLI no está instalado"</strong>
+                            <strong>{move || t("github.missing_title")}</strong>
                             <p class="muted">
                                 {s.detail.clone().unwrap_or_else(|| {
-                                    "Instala gh para ver PRs y issues sin salir de Arka.".into()
+                                    t("github.missing_hint")
                                 })}
                             </p>
                             <div class="row">
@@ -278,10 +278,10 @@ pub(crate) fn GhStatusCard(
                                     class="btn primary"
                                     on:click=move |_| open_url("https://cli.github.com".into())
                                 >
-                                    <Icon name="download" /> " Instalar gh"
+                                    <Icon name="download" /> " " {move || t("github.install")}
                                 </button>
                                 <button class="btn ghost" on:click=move |_| on_retry.run(())>
-                                    <Icon name="refresh" /> " Comprobar de nuevo"
+                                    <Icon name="refresh" /> " " {move || t("github.recheck")}
                                 </button>
                             </div>
                         </div>
@@ -294,10 +294,10 @@ pub(crate) fn GhStatusCard(
                     <div class="gh-guide">
                         <div class="gh-guide-icon"><Icon name="key" /></div>
                         <div class="grow">
-                            <strong>"Sin sesión de GitHub"</strong>
+                            <strong>{move || t("github.no_session_title")}</strong>
                             <p class="muted">
                                 {s.detail.clone().unwrap_or_else(|| {
-                                    "Inicia sesión con GitHub CLI para continuar.".into()
+                                    t("github.no_session_hint")
                                 })}
                             </p>
                             <CommandPreview>"gh auth login"</CommandPreview>
@@ -306,13 +306,13 @@ pub(crate) fn GhStatusCard(
                                     class="btn primary"
                                     on:click=move |_| {
                                         copy_to_clipboard("gh auth login");
-                                        store.success("Comando copiado", Some("Pégalo en tu terminal".into()));
+                                        store.success(t("github.command_copied"), Some(t("github.paste_terminal")));
                                     }
                                 >
-                                    <Icon name="note" /> " Copiar comando"
+                                    <Icon name="note" /> " " {move || t("github.copy_command")}
                                 </button>
                                 <button class="btn ghost" on:click=move |_| on_retry.run(())>
-                                    <Icon name="refresh" /> " Comprobar de nuevo"
+                                    <Icon name="refresh" /> " " {move || t("github.recheck")}
                                 </button>
                             </div>
                         </div>
@@ -325,19 +325,19 @@ pub(crate) fn GhStatusCard(
                     <Avatar name=s.user.clone().unwrap_or_else(|| "gh".into()) size=22 />
                     <div class="gh-account-name">
                         <strong>
-                            "@" {s.user.clone().unwrap_or_else(|| "usuario".into())}
+                            "@" {s.user.clone().unwrap_or_else(|| t("github.user_fallback"))}
                         </strong>
                         <span class="muted">
                             {s.host.clone().unwrap_or_else(|| "github.com".into())}
                         </span>
                     </div>
-                    <span class="gh-dot" title="GitHub CLI listo"></span>
-                    <span class="badge" title="Versión de GitHub CLI">
-                        "gh " {s.version.clone().unwrap_or_else(|| "instalado".into())}
+                    <span class="gh-dot" title=move || t("github.ready")></span>
+                    <span class="badge" title=move || t("github.version_title")>
+                        "gh " {s.version.clone().unwrap_or_else(|| t("github.installed"))}
                     </span>
                     <div class="grow"></div>
-                    <button class="btn ghost sm" on:click=move |_| on_retry.run(()) title="Volver a comprobar el estado">
-                        <Icon name="refresh" /> " Actualizar"
+                    <button class="btn ghost sm" on:click=move |_| on_retry.run(()) title=move || t("github.refresh_title")>
+                        <Icon name="refresh" /> " " {move || t("common.refresh")}
                     </button>
                 </div>
             }
@@ -463,21 +463,18 @@ fn CreatePullRequestWizard(
     let step_problem = move || {
         if step.get() == 0 {
             if base.get().is_empty() {
-                Some("Elige la rama base".to_string())
+                Some(t("github.pr_base_required"))
             } else if head.get().is_empty() {
-                Some("Elige la rama que quieres proponer".to_string())
+                Some(t("github.pr_head_required"))
             } else if same() {
-                Some("La rama base y la propuesta deben ser distintas".to_string())
+                Some(t("github.pr_branches_differ"))
             } else if !head_published() {
-                Some(format!(
-                    "La rama {} aún no está publicada. Haz push primero.",
-                    head.get()
-                ))
+                Some(tf("github.pr_head_unpublished", &[("name", head.get())]))
             } else {
                 None
             }
         } else if step.get() == 1 && title.get().trim().is_empty() {
-            Some("Escribe un título para la PR".to_string())
+            Some(t("github.pr_title_required"))
         } else {
             None
         }
@@ -530,9 +527,12 @@ fn CreatePullRequestWizard(
             match call(msg).await {
                 Ok(created) => {
                     store.success(
-                        format!("PR #{} creada", created.number),
+                        tf(
+                            "github.pr_created",
+                            &[("number", created.number.to_string())],
+                        ),
                         Some(if created.url.is_empty() {
-                            "La pull request ya está disponible en GitHub".into()
+                            t("github.pr_created_hint")
                         } else {
                             created.url.clone()
                         }),
@@ -540,7 +540,7 @@ fn CreatePullRequestWizard(
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear la PR"),
+                Err(e) => store.report(&e, &t("github.pr_create_failed")),
             }
             busy.try_set(false);
         });
@@ -554,12 +554,12 @@ fn CreatePullRequestWizard(
                 view! {
                     <div class="wizard-grid">
                         <Field
-                            label="Rama base"
-                            help=|| "La rama de destino: normalmente main o develop"
+                            label=move || t("github.pr_base_label")
+                            help=move || t("github.pr_base_help")
                         >
                             <select
                                 class="select"
-                                aria-label="Rama base"
+                                aria-label=move || t("github.pr_base_label")
                                 on:change=move |e| base.set(event_target_value(&e))
                             >
                                 {base_list
@@ -577,12 +577,12 @@ fn CreatePullRequestWizard(
                             </select>
                         </Field>
                         <Field
-                            label="Rama propuesta"
-                            help=|| "Debe estar publicada en el remoto para poder abrir la PR"
+                            label=move || t("github.pr_head_label")
+                            help=move || t("github.pr_head_help")
                         >
                             <select
                                 class="select"
-                                aria-label="Rama propuesta"
+                                aria-label=move || t("github.pr_head_label")
                                 on:change=move |e| head.set(event_target_value(&e))
                             >
                                 {list
@@ -594,7 +594,7 @@ fn CreatePullRequestWizard(
                                         view! {
                                             <option value=b.short_name.clone() selected=selected>
                                                 {b.short_name.clone()}
-                                                {unpublished.then_some(" (sin publicar)")}
+                                                {unpublished.then_some(t("github.pr_unpublished_suffix"))}
                                             </option>
                                         }
                                     })
@@ -616,8 +616,8 @@ fn CreatePullRequestWizard(
                             .then(|| {
                                 view! {
                                     <Callout kind="warn">
-                                        "La rama " <strong>{head.get()}</strong>
-                                        " todavía no está publicada. Súbela con Push (o «Publicar») en la barra superior y vuelve a intentarlo."
+                                        {move || t("github.pr_unpublished_prefix")} <strong>{head.get()}</strong>
+                                        {move || t("github.pr_unpublished_hint")}
                                     </Callout>
                                 }
                             })
@@ -627,33 +627,33 @@ fn CreatePullRequestWizard(
                     .into_any()
             }
             1 => view! {
-                <Field label="Título">
+                <Field label=move || t("github.pr_title_label")>
                     <input
                         class="input"
-                        aria-label="Título de la PR"
+                        aria-label=move || t("github.pr_title_aria")
                         prop:value=move || title.get()
                         on:input=move |e| title.set(event_target_value(&e))
-                        placeholder="Resumen corto del cambio"
+                        placeholder=move || t("github.pr_title_hint")
                         autofocus
                     />
                 </Field>
-                <Field label="Descripción" help=|| "Markdown: contexto, cambios y cómo probarlo">
+                <Field label=move || t("github.pr_desc_label") help=move || t("github.pr_desc_help")>
                     <textarea
                         class="textarea"
-                        aria-label="Descripción de la PR"
+                        aria-label=move || t("github.pr_desc_aria")
                         rows="8"
                         prop:value=move || body.get()
                         on:input=move |e| body.set(event_target_value(&e))
-                        placeholder="¿Qué cambia y por qué?"
+                        placeholder=move || t("github.pr_body_placeholder")
                     ></textarea>
                 </Field>
-                <div class="pr-ai" aria-label="Propuesta de PR con IA">
+                <div class="pr-ai" aria-label=move || t("github.pr_ai_label")>
                     <div class="pr-ai-head">
                         <span class="icon"><Icon name="sparkle" /></span>
                         <div class="grow">
-                            <strong>"Propuesta con IA"</strong>
+                            <strong>{move || t("github.pr_ai_title")}</strong>
                             <div class="muted">
-                                "La IA propone título y descripción a partir de los commits de la rama. Revísalos y edítalos antes de crear la PR."
+                                {move || t("github.pr_ai_hint")}
                             </div>
                         </div>
                         {move || {
@@ -661,7 +661,7 @@ fn CreatePullRequestWizard(
                                 view! {
                                     <button
                                         class="btn sm"
-                                        aria-label="Detener la generación de la PR"
+                                        aria-label=move || t("github.pr_ai_stop_aria")
                                         on:click=move |_| {
                                             if let Some(cancel) = cancel_ai.get_value() {
                                                 cancel.cancel();
@@ -669,7 +669,7 @@ fn CreatePullRequestWizard(
                                         }
                                     >
                                         <span class="spinner"></span>
-                                        " Detener"
+                                        {move || format!(" {}", t("common.stop"))}
                                     </button>
                                 }
                                     .into_any()
@@ -677,13 +677,13 @@ fn CreatePullRequestWizard(
                                 view! {
                                     <button
                                         class="btn ai sm"
-                                        aria-label="Generar título y descripción con IA"
-                                        title="Usa los commits de la rama; no crea la PR"
+                                        aria-label=move || t("github.pr_ai_generate_aria")
+                                        title=move || t("github.pr_ai_generate_hint")
                                         disabled=move || ai_blocked.get()
                                         on:click=move |_| generate.run(())
                                     >
                                         <span class="icon"><Icon name="sparkle" /></span>
-                                        " Generar con IA"
+                                        {move || format!(" {}", t("changes.generate_ai"))}
                                     </button>
                                 }
                                     .into_any()
@@ -711,7 +711,7 @@ fn CreatePullRequestWizard(
                             .then(|| {
                                 view! {
                                     <p class="muted pr-ai-note">
-                                        "Publica la rama antes de generar la PR: la IA necesita que sus commits estén en el remoto."
+                                        {move || t("github.pr_ai_unpublished")}
                                     </p>
                                 }
                             })
@@ -724,24 +724,24 @@ fn CreatePullRequestWizard(
                 <Toggle
                     checked=draft
                     on_change=move |v| draft.set(v)
-                    label="Crear como borrador (draft)"
+                    label=move || t("github.pr_draft")
                 />
                 <Field
-                    label="Revisores"
-                    help=|| "Usuarios de GitHub separados por comas"
+                    label=move || t("github.pr_reviewers_label")
+                    help=move || t("github.pr_reviewers_help")
                 >
                     <input
                         class="input"
-                        aria-label="Revisores"
+                        aria-label=move || t("github.pr_reviewers_label")
                         prop:value=move || reviewers.get()
                         on:input=move |e| reviewers.set(event_target_value(&e))
                         placeholder="hubot, monalisa"
                     />
                 </Field>
-                <Field label="Etiquetas" help=|| "Etiquetas existentes en el repositorio, separadas por comas">
+                <Field label=move || t("github.pr_labels_label") help=move || t("github.pr_labels_help")>
                     <input
                         class="input"
-                        aria-label="Etiquetas"
+                        aria-label=move || t("github.pr_labels_label")
                         prop:value=move || labels.get()
                         on:input=move |e| labels.set(event_target_value(&e))
                         placeholder="bug, ui"
@@ -753,23 +753,23 @@ fn CreatePullRequestWizard(
             _ => view! {
                 <div class="summary">
                     <div class="summary-row">
-                        <span class="muted">"Ramas"</span>
+                        <span class="muted">{move || t("github.pr_summary_branches")}</span>
                         <strong class="mono">{move || format!("{} → {}", head.get(), base.get())}</strong>
                     </div>
                     <div class="summary-row">
-                        <span class="muted">"Título"</span>
+                        <span class="muted">{move || t("github.pr_summary_title")}</span>
                         <strong>{move || title.get()}</strong>
                     </div>
                     <div class="summary-row">
-                        <span class="muted">"Tipo"</span>
-                        <strong>{move || if draft.get() { "Borrador" } else { "Lista para revisar" }}</strong>
+                        <span class="muted">{move || t("github.pr_summary_type")}</span>
+                        <strong>{move || if draft.get() { t("github.draft_badge") } else { t("github.pr_ready_review") }}</strong>
                     </div>
                     {(!reviewers.get().trim().is_empty())
                         .then(|| {
                             let r = reviewers.get();
                             view! {
                                 <div class="summary-row">
-                                    <span class="muted">"Revisores"</span>
+                                    <span class="muted">{move || t("github.pr_summary_reviewers")}</span>
                                     <strong>{r}</strong>
                                 </div>
                             }
@@ -779,7 +779,7 @@ fn CreatePullRequestWizard(
                             let l = labels.get();
                             view! {
                                 <div class="summary-row">
-                                    <span class="muted">"Etiquetas"</span>
+                                    <span class="muted">{move || t("github.pr_summary_labels")}</span>
                                     <strong>{l}</strong>
                                 </div>
                             }
@@ -789,7 +789,7 @@ fn CreatePullRequestWizard(
                             let b = body.get();
                             view! {
                                 <div class="gh-summary-body">
-                                    <span class="muted">"Descripción"</span>
+                                    <span class="muted">{move || t("github.pr_summary_desc")}</span>
                                     <pre>{b}</pre>
                                 </div>
                             }
@@ -797,7 +797,7 @@ fn CreatePullRequestWizard(
                     {step_problem()
                         .map(|problem| view! { <Callout kind="warn">{problem}</Callout> })}
                     <Callout kind="info">
-                        "Si ya existe una PR para estas ramas, GitHub rechazará la operación y te lo indicaremos."
+                        {move || t("github.pr_exists_note")}
                     </Callout>
                     <CommandPreview>{command}</CommandPreview>
                 </div>
@@ -808,8 +808,8 @@ fn CreatePullRequestWizard(
 
     view! {
         <Wizard
-            title="Nueva pull request"
-            steps=vec!["Ramas", "Título y descripción", "Opciones", "Resumen"]
+            title=move || t("github.pr_new_title")
+            steps=vec![ts("github.pr_step_branches"), ts("github.pr_step_title_body"), ts("github.pr_step_options"), ts("github.pr_step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
@@ -823,7 +823,7 @@ fn CreatePullRequestWizard(
                 }
             }
             next_label=Signal::derive(move || {
-                (step.get() == 3).then(|| "Crear PR".to_string())
+                (step.get() == 3).then(|| t("github.pr_create_button"))
             })
             next_disabled=Signal::derive(move || step_problem().is_some())
             busy=busy
@@ -851,8 +851,7 @@ fn CreateIssueWizard(
     let busy = RwSignal::new(false);
     let can_create = move || !title.get().trim().is_empty() && !busy.get();
     let step_problem = move || {
-        (step.get() == 0 && title.get().trim().is_empty())
-            .then(|| "Escribe un título para la issue".to_string())
+        (step.get() == 0 && title.get().trim().is_empty()).then(|| t("github.issue_title_required"))
     };
     let command = move || {
         let mut c = format!(
@@ -883,13 +882,16 @@ fn CreateIssueWizard(
             match call(msg).await {
                 Ok(created) => {
                     store.success(
-                        format!("Issue #{} creada", created.number),
+                        tf(
+                            "github.issue_created",
+                            &[("number", created.number.to_string())],
+                        ),
                         Some(created.url.clone()),
                     );
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear la issue"),
+                Err(e) => store.report(&e, &t("github.issue_create_failed")),
             }
             busy.try_set(false);
         });
@@ -898,24 +900,24 @@ fn CreateIssueWizard(
     let body_step = move || {
         match step.get() {
         0 => view! {
-            <Field label="Título">
+            <Field label=move || t("github.issue_title_label")>
                 <input
                     class="input"
-                    aria-label="Título de la issue"
+                    aria-label=move || t("github.issue_title_aria")
                     prop:value=move || title.get()
                     on:input=move |e| title.set(event_target_value(&e))
-                    placeholder="Resumen corto del problema o la propuesta"
+                    placeholder=move || t("github.issue_title_hint")
                     autofocus
                 />
             </Field>
-            <Field label="Descripción" help=|| "Markdown: contexto, pasos y resultado esperado">
+            <Field label=move || t("github.issue_desc_label") help=move || t("github.issue_desc_help")>
                 <textarea
                     class="textarea"
-                    aria-label="Descripción de la issue"
+                    aria-label=move || t("github.issue_desc_aria")
                     rows="9"
                     prop:value=move || body.get()
                     on:input=move |e| body.set(event_target_value(&e))
-                    placeholder="¿Qué ocurre? ¿Qué esperabas que ocurriera?"
+                    placeholder=move || t("github.issue_body_placeholder")
                 ></textarea>
             </Field>
             <CommandPreview>{command}</CommandPreview>
@@ -923,19 +925,19 @@ fn CreateIssueWizard(
             .into_any(),
         1 => view! {
             <div class="wizard-grid">
-                <Field label="Etiquetas" help=|| "Separadas por comas; deben existir en el repositorio">
+                <Field label=move || t("github.issue_labels_label") help=move || t("github.issue_labels_help")>
                     <input
                         class="input"
-                        aria-label="Etiquetas de la issue"
+                        aria-label=move || t("github.issue_labels_aria")
                         prop:value=move || labels.get()
                         on:input=move |e| labels.set(event_target_value(&e))
                         placeholder="bug, ui"
                     />
                 </Field>
-                <Field label="Asignados" help=|| "Usuarios de GitHub separados por comas">
+                <Field label=move || t("github.issue_assignees_label") help=move || t("github.issue_assignees_help")>
                     <input
                         class="input"
-                        aria-label="Asignados de la issue"
+                        aria-label=move || t("github.issue_assignees_aria")
                         prop:value=move || assignees.get()
                         on:input=move |e| assignees.set(event_target_value(&e))
                         placeholder="hubot, monalisa"
@@ -943,7 +945,7 @@ fn CreateIssueWizard(
                 </Field>
             </div>
             <Callout kind="info">
-                "GitHub asignará la issue a tu cuenta si no indicas a nadie."
+                {move || t("github.issue_assignee_note")}
             </Callout>
             <CommandPreview>{command}</CommandPreview>
         }
@@ -951,21 +953,21 @@ fn CreateIssueWizard(
         _ => view! {
             <div class="summary">
                 <div class="summary-row">
-                    <span class="muted">"Título"</span>
+                    <span class="muted">{move || t("github.pr_summary_title")}</span>
                     <strong>{move || title.get()}</strong>
                 </div>
                 <div class="summary-row">
-                    <span class="muted">"Etiquetas"</span>
+                    <span class="muted">{move || t("github.pr_summary_labels")}</span>
                     <strong>{move || {
                         let v = split_list(&labels.get());
-                        if v.is_empty() { "Sin etiquetas".to_string() } else { v.join(", ") }
+                        if v.is_empty() { t("github.issue_no_labels") } else { v.join(", ") }
                     }}</strong>
                 </div>
                 <div class="summary-row">
                     <span class="muted">"Asignados"</span>
                     <strong>{move || {
                         let v = split_list(&assignees.get());
-                        if v.is_empty() { "Sin asignar".to_string() } else { v.join(", ") }
+                        if v.is_empty() { t("github.issue_no_assignees") } else { v.join(", ") }
                     }}</strong>
                 </div>
                 {(!body.get().trim().is_empty())
@@ -973,14 +975,14 @@ fn CreateIssueWizard(
                         let b = body.get();
                         view! {
                             <div class="gh-summary-body">
-                                <span class="muted">"Descripción"</span>
+                                <span class="muted">{move || t("github.pr_summary_desc")}</span>
                                 <pre>{b}</pre>
                             </div>
                         }
                     })}
                 {step_problem().map(|problem| view! { <Callout kind="warn">{problem}</Callout> })}
                 <Callout kind="info">
-                    "La issue se crea abierta en el repositorio y la lista se actualizará al terminar."
+                    {move || t("github.issue_created_note")}
                 </Callout>
                 <CommandPreview>{command}</CommandPreview>
             </div>
@@ -991,8 +993,8 @@ fn CreateIssueWizard(
 
     view! {
         <Wizard
-            title="Nueva issue"
-            steps=vec!["Título y cuerpo", "Etiquetas y asignados", "Resumen"]
+            title=move || t("github.issue_new_title")
+            steps=vec![ts("github.issue_step_title_body"), ts("github.issue_step_labels"), ts("github.issue_step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
@@ -1006,7 +1008,7 @@ fn CreateIssueWizard(
                 }
             }
             next_label=Signal::derive(move || {
-                (step.get() == 2).then(|| "Crear issue".to_string())
+                (step.get() == 2).then(|| t("github.issue_create_button"))
             })
             next_disabled=Signal::derive(move || step_problem().is_some() || !can_create())
             busy=busy
@@ -1068,23 +1070,20 @@ fn CreateIssueBranchWizard(
             return Some(problem.to_string());
         }
         if branch.get().trim() == base.get().trim() {
-            return Some("La rama nueva y la base deben ser distintas".to_string());
+            return Some(t("github.issue_branch_differ"));
         }
         if locals().iter().any(|b| b.short_name == branch.get().trim()) {
-            return Some("Ya existe una rama local con ese nombre".to_string());
+            return Some(t("github.issue_branch_exists"));
         }
         if step.get() == 1 && base.get().trim().is_empty() {
-            return Some("Elige la rama base".to_string());
+            return Some(t("github.issue_branch_base_required"));
         }
         if step.get() == 2 {
             if !base_ready() {
-                return Some("Comprobando el estado del repositorio…".to_string());
+                return Some(t("github.issue_branch_checking"));
             }
             if dirty() > 0 {
-                return Some(
-                    "Tienes cambios sin commit. Haz commit o stash antes de crear la rama."
-                        .to_string(),
-                );
+                return Some(t("github.issue_branch_dirty"));
             }
         }
         None
@@ -1120,16 +1119,19 @@ fn CreateIssueBranchWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(
-                        format!("Rama {} creada", branch.get_untracked()),
-                        Some(format!(
-                            "Checkout realizado desde la issue #{}. Si tu gh admite issue develop, la rama queda ligada en GitHub.",
-                            issue_number
+                        tf(
+                            "github.issue_branch_created",
+                            &[("name", branch.get_untracked())],
+                        ),
+                        Some(tf(
+                            "github.issue_branch_created_hint",
+                            &[("number", issue_number.to_string())],
                         )),
                     );
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear la rama"),
+                Err(e) => store.report(&e, &t("github.issue_branch_failed")),
             }
             busy.try_set(false);
         });
@@ -1148,19 +1150,19 @@ fn CreateIssueBranchWizard(
         match step.get() {
             0 => view! {
                 <Field
-                    label="Nombre de la rama"
-                    help=|| "Se propone desde el título de la issue; puedes editarlo"
+                    label=move || t("github.issue_branch_name")
+                    help=move || t("github.issue_branch_name_help")
                 >
                     <input
                         class="input mono"
-                        aria-label="Nombre de la rama"
+                        aria-label=move || t("github.issue_branch_name")
                         prop:value=move || branch.get()
                         on:input=move |e| branch.set(event_target_value(&e))
                         autofocus
                     />
                 </Field>
                 <div class="gh-branch-flow">
-                    <span class="muted">"Prefijo"</span>
+                    <span class="muted">{move || t("github.issue_branch_prefix")}</span>
                     <button class="chip" on:click=move |_| set_prefix("feature")>
                         "feature/"
                     </button>
@@ -1179,12 +1181,12 @@ fn CreateIssueBranchWizard(
                 .into_any(),
             1 => view! {
                 <Field
-                    label="Rama base"
-                    help=|| "La rama desde la que parte la nueva rama; normalmente develop o main"
+                    label=move || t("github.issue_branch_base")
+                    help=move || t("github.issue_branch_base_help")
                 >
                     <select
                         class="select"
-                        aria-label="Rama base de la nueva rama"
+                        aria-label=move || t("github.issue_branch_base_aria")
                         on:change=move |e| base.set(event_target_value(&e))
                     >
                         {list
@@ -1207,22 +1209,22 @@ fn CreateIssueBranchWizard(
                     }
                     if !base_ready() {
                         return view! {
-                            <Callout kind="info">"Comprobando que el árbol de trabajo esté limpio…"</Callout>
+                            <Callout kind="info">{move || t("github.issue_branch_clean_check")}</Callout>
                         }
                             .into_any();
                     }
                     if dirty() > 0 {
                         view! {
                             <Callout kind="warn">
-                                "Tienes " <strong>{dirty()}</strong>
-                                " cambios sin commit. La rama no se creará hasta que hagas commit o stash."
+                                {move || t("github.issue_branch_dirty_prefix")} <strong>{dirty()}</strong>
+                                {move || t("github.issue_branch_dirty_suffix")}
                             </Callout>
                         }
                             .into_any()
                     } else {
                         view! {
                             <Callout kind="info">
-                                "Árbol limpio: se puede crear la rama y hacer checkout."
+                                {move || t("github.issue_branch_clean")}
                             </Callout>
                         }
                             .into_any()
@@ -1237,29 +1239,29 @@ fn CreateIssueBranchWizard(
             _ => view! {
                 <div class="summary">
                     <div class="summary-row">
-                        <span class="muted">"Issue"</span>
+                        <span class="muted">{move || t("github.issue_branch_summary_issue")}</span>
                         <strong>{format!("#{} · {}", issue_number, issue_title)}</strong>
                     </div>
                     <div class="summary-row">
-                        <span class="muted">"Rama nueva"</span>
+                        <span class="muted">{move || t("github.issue_branch_summary_new")}</span>
                         <strong class="mono">{move || branch.get()}</strong>
                     </div>
                     <div class="summary-row">
-                        <span class="muted">"Base"</span>
+                        <span class="muted">{move || t("github.issue_branch_summary_base")}</span>
                         <strong class="mono">{move || base.get()}</strong>
                     </div>
                     <div class="summary-row">
-                        <span class="muted">"Árbol de trabajo"</span>
+                        <span class="muted">{move || t("github.issue_branch_summary_worktree")}</span>
                         <strong>{move || {
-                            if !base_ready() { "Comprobando…".to_string() }
-                            else if dirty() > 0 { format!("{} cambios sin commit", dirty()) }
-                            else { "Limpio".to_string() }
+                            if !base_ready() { t("github.issue_branch_checking_short") }
+                            else if dirty() > 0 { tf("github.issue_branch_dirty_count", &[("n", dirty().to_string())]) }
+                            else { t("github.issue_branch_clean_short") }
                         }}</strong>
                     </div>
                 </div>
                 {problem().map(|p| view! { <Callout kind="warn">{p}</Callout> })}
                 <Callout kind="info">
-                    "Se crea la rama local y se hace checkout. Si tu gh no admite «issue develop», Arka usará git switch -c y la rama igualmente quedará lista."
+                    {move || t("github.issue_branch_note")}
                 </Callout>
                 <CommandPreview>{command}</CommandPreview>
             }
@@ -1269,8 +1271,8 @@ fn CreateIssueBranchWizard(
 
     view! {
         <Wizard
-            title=format!("Rama desde la issue #{}", issue_number)
-            steps=vec!["Nombre", "Base", "Resumen"]
+            title=move || tf("github.issue_branch_title", &[("number", issue_number.to_string())])
+            steps=vec![ts("github.issue_branch_step_name"), ts("github.issue_branch_step_base"), ts("github.issue_branch_step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
@@ -1284,7 +1286,7 @@ fn CreateIssueBranchWizard(
                 }
             }
             next_label=Signal::derive(move || {
-                (step.get() == 2).then(|| "Crear rama y checkout".to_string())
+                (step.get() == 2).then(|| t("github.issue_branch_create_checkout"))
             })
             next_disabled=Signal::derive(move || problem().is_some())
             busy=busy
@@ -1436,7 +1438,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                     head,
                     dirty: dirty_count(&status),
                 })),
-                Err(e) => store.report(&e, "No se pudo comprobar el estado local"),
+                Err(e) => store.report(&e, &t("github.status_check_failed")),
             }
         });
     };
@@ -1452,12 +1454,15 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
             if stash
                 && let Err(e) = call(Stash {
                     repo: repo.clone(),
-                    message: Some(format!("Antes del checkout de la PR #{number}")),
+                    message: Some(tf(
+                        "github.checkout_stash_message",
+                        &[("number", number.to_string())],
+                    )),
                     include_untracked: true,
                 })
                 .await
             {
-                store.report(&e, "No se pudieron guardar los cambios");
+                store.report(&e, &t("github.checkout_save_failed"));
                 busy_checkout.try_set(false);
                 return;
             }
@@ -1469,17 +1474,20 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
             {
                 Ok(()) => {
                     store.success(
-                        format!("Checkout de la PR #{number}"),
+                        tf(
+                            "github.checkout_done_title",
+                            &[("number", number.to_string())],
+                        ),
                         Some(if stash {
-                            "Tus cambios están en el stash".into()
+                            t("github.checkout_stashed")
                         } else {
-                            "Rama actualizada".into()
+                            t("github.branch_updated")
                         }),
                     );
                     checkout.set(None);
                     refresh_repo();
                 }
-                Err(e) => store.report(&e, "No se pudo hacer checkout de la PR"),
+                Err(e) => store.report(&e, &t("github.checkout_pr_failed")),
             }
             busy_checkout.try_set(false);
         });
@@ -1590,7 +1598,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
         spawn(async move {
             match call(GhMarkNotificationRead { id }).await {
                 Ok(()) => notifications.reload(),
-                Err(e) => store.report(&e, "No se pudo marcar la notificación como leída"),
+                Err(e) => store.report(&e, &t("github.mark_read_failed")),
             }
         });
     };
@@ -1600,12 +1608,12 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
             match call(GhMarkAllNotificationsRead).await {
                 Ok(()) => {
                     store.success(
-                        "Notificaciones marcadas como leídas",
-                        Some("GitHub actualizará el estado de tus hilos".into()),
+                        t("github.mark_all_read_done"),
+                        Some(t("github.mark_all_read_hint")),
                     );
                     notifications.reload();
                 }
-                Err(e) => store.report(&e, "No se pudieron marcar las notificaciones"),
+                Err(e) => store.report(&e, &t("github.mark_all_read_failed")),
             }
             marking_notifications.try_set(false);
         });
@@ -2022,7 +2030,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                             <div class="gh-pr-actions">
                                                                 <button
                                                                     class="btn ghost sm"
-                                                                    title="Abrir en GitHub"
+                                                                    title=move || t("github.open_github")
                                                                     on:click=move |e: web_sys::MouseEvent| {
                                                                         e.stop_propagation();
                                                                         open_url(open.clone());
@@ -2096,7 +2104,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                         </div>
                                                         <div class="gh-detail-actions">
                                                             <button class="btn" on:click=move |_| open_url(url.clone())>
-                                                                <Icon name="cloud" /> " Abrir en GitHub"
+                                                                <Icon name="cloud" /> " " {move || t("github.open_github")}
                                                             </button>
                                                             <button
                                                                 class="btn primary"
@@ -2263,7 +2271,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                         {issue.author.clone()}
                                                                     </span>
                                                                     <span title=format_date(&issue.updated_at)>
-                                                                        "Actualizada " {relative_time(&issue.updated_at)}
+                                                                        {move || t("github.updated_prefix")} {relative_time(&issue.updated_at)}
                                                                     </span>
                                                                     {(!issue.assignees.is_empty())
                                                                         .then(|| {
@@ -2287,7 +2295,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                             <div class="gh-pr-actions">
                                                                 <button
                                                                     class="btn ghost sm"
-                                                                    title="Abrir en GitHub"
+                                                                    title=move || t("github.open_github")
                                                                     on:click=move |e: web_sys::MouseEvent| {
                                                                         e.stop_propagation();
                                                                         open_url(url.clone());
@@ -2297,7 +2305,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                 </button>
                                                                 <button
                                                                     class="btn ghost sm"
-                                                                    title="Crear una rama desde esta issue"
+                                                                    title=move || t("github.create_branch_issue")
                                                                     on:click=move |e: web_sys::MouseEvent| {
                                                                         e.stop_propagation();
                                                                         issue_branch.set(Some(branch_issue.clone()));
@@ -2314,11 +2322,11 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                             .into_any()
                                     }}
                                 </div>
-                                <aside class="gh-detail" aria-label="Detalle de la issue">
+                                <aside class="gh-detail" aria-label=move || t("github.detail_issue")>
                                     {move || {
                                         if selected_issue.get().is_none() {
                                             return view! {
-                                                <Empty title="Selecciona una issue" icon="list" />
+                                                <Empty title=move || t("github.select_issue") icon="list" />
                                             }
                                                 .into_any();
                                         }
@@ -2354,9 +2362,9 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                         <div class="gh-detail-meta">
                                                             <Avatar name=issue.author.clone() size=18 />
                                                             <span>{issue.author.clone()}</span>
-                                                            <span class="muted">"abrió la issue"</span>
+                                                            <span class="muted">{move || t("github.opened_issue")}</span>
                                                             <span title=format_date(&issue.updated_at)>
-                                                                "Actualizada " {relative_time(&issue.updated_at)}
+                                                                {move || t("github.updated_prefix")} {relative_time(&issue.updated_at)}
                                                             </span>
                                                         </div>
                                                         {(!labels.is_empty())
@@ -2390,13 +2398,13 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                             })}
                                                         <div class="gh-detail-actions">
                                                             <button class="btn" on:click=move |_| open_url(url.clone())>
-                                                                <Icon name="cloud" /> " Abrir en GitHub"
+                                                                <Icon name="cloud" /> " " {move || t("github.open_github")}
                                                             </button>
                                                             <button
                                                                 class="btn primary"
                                                                 on:click=move |_| issue_branch.set(Some(branch_issue.clone()))
                                                             >
-                                                                <Icon name="branch" /> " Crear rama"
+                                                                <Icon name="branch" /> " " {move || t("github.create_branch")}
                                                             </button>
                                                             <span class="grow"></span>
                                                             <span class="muted gh-issue-url ellipsis" title=issue.url.clone()>
@@ -2404,7 +2412,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                             </span>
                                                         </div>
                                                         <section class="gh-detail-section">
-                                                            <h3>"Descripción"</h3>
+                                                            <h3>{move || t("common.description")}</h3>
                                                             <MarkdownBody body=detail.body />
                                                         </section>
                                                     </div>
@@ -2412,7 +2420,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                     .into_any()
                                             }
                                             None => view! {
-                                                <Empty title="Selecciona una issue" icon="list" />
+                                                <Empty title=move || t("github.select_issue") icon="list" />
                                             }
                                                 .into_any(),
                                         }
@@ -2422,7 +2430,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                         }
                             .into_any(),
                         GhTab::Notifications => view! {
-                            <div class="gh-notifications" aria-label="Centro de notificaciones de GitHub">
+                            <div class="gh-notifications" aria-label=move || t("github.notifications_center")>
                                 {move || {
                                     if let Some(e) = notifications.error.get() {
                                         let forbidden = e.code == "gh.notifications-forbidden";
@@ -2435,9 +2443,9 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                         view! {
                                                             <div class="gh-scope-help">
                                                                 <p class="muted">
-                                                                    "Las notificaciones necesitan el permiso "
+                                                                    {move || t("github.notifications_permission")}
                                                                     <code>"notifications"</code>
-                                                                    " en tu sesión de gh. No se guarda ningún token en Arka."
+                                                                    {move || t("github.notifications_permission_suffix")}
                                                                 </p>
                                                                 <CommandPreview>"gh auth refresh -s notifications"</CommandPreview>
                                                                 <button
@@ -2446,11 +2454,11 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                         copy_to_clipboard("gh auth refresh -s notifications");
                                                                         store.success(
                                                                             "Comando copiado",
-                                                                            Some("Pégalo en tu terminal y vuelve a intentarlo".into()),
+                                                                            Some(t("github.paste_retry")),
                                                                         );
                                                                     }
                                                                 >
-                                                                    <Icon name="note" /> " Copiar comando"
+                                                                    <Icon name="note" /> " " {move || t("github.copy_command")}
                                                                 </button>
                                                             </div>
                                                         }
@@ -2480,14 +2488,14 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                             == NotificationFilter::Unread
                                             || !search.get().is_empty();
                                         let message = if filtered {
-                                            "Ninguna notificación coincide con el filtro"
+                                            t("github.no_notification_filter")
                                         } else {
-                                            "No hay notificaciones"
+                                            t("github.no_notifications")
                                         };
                                         return view! {
                                             <Empty title=message icon="bell">
                                                 <p class="muted">
-                                                    "Cuando te mencionen, te asignen una issue o pidan tu revisión, aparecerá aquí."
+                                                    {move || t("github.notifications_empty")}
                                                 </p>
                                             </Empty>
                                         }
@@ -2516,8 +2524,8 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                         notification.repository.clone()
                                                     };
                                                     let updated = notification.updated_at.clone();
-                                                    let open_label = format!("Abrir «{title}» en GitHub");
-                                                    let read_label = format!("Marcar «{title}» como leída");
+                                                    let open_label = tf("github.open_notification_aria", &[("title", title.clone())]);
+                                                    let read_label = tf("github.mark_read_aria", &[("title", title.clone())]);
                                                     view! {
                                                         <article
                                                             class=if unread {
@@ -2557,7 +2565,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                     </span>
                                                                     <span>{item_type}</span>
                                                                     <span title=format_date(&updated)>
-                                                                        "Actualizada " {relative_time(&updated)}
+                                                                        {move || t("github.updated_prefix")} {relative_time(&updated)}
                                                                     </span>
                                                                 </div>
                                                             </div>
@@ -2565,7 +2573,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                 <button
                                                                     type="button"
                                                                     class="btn ghost sm"
-                                                                    title="Abrir en GitHub"
+                                                                    title=move || t("github.open_github")
                                                                     aria-label=open_label
                                                                     on:click=move |_| open_url(url.clone())
                                                                 >
@@ -2577,7 +2585,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                             <button
                                                                                 type="button"
                                                                                 class="btn ghost sm"
-                                                                                title="Marcar como leída"
+                                                                                title=move || t("github.mark_read")
                                                                                 aria-label=read_label
                                                                                 on:click=move |_| {
                                                                                     mark_notification_read(read_id_value.clone())
@@ -2658,7 +2666,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                         let stash = target.dirty > 0;
                         view! {
                             <Dialog
-                                title=format!("Checkout de la PR #{}", target.number)
+                                title=tf("github.checkout_title", &[("number", target.number.to_string())])
                                 on_close=move |()| checkout.set(None)
                                 footer=Box::new(move || {
                                     view! {
@@ -2667,7 +2675,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                             on:click=move |_| checkout.set(None)
                                             disabled=move || busy_checkout.get()
                                         >
-                                            "Cancelar"
+                                            {move || t("common.cancel")}
                                         </button>
                                         <div class="grow"></div>
                                         <button
@@ -2678,7 +2686,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                             <Show when=move || busy_checkout.get()>
                                                 <span class="spinner"></span>
                                             </Show>
-                                            {if stash { "Guardar en stash y continuar" } else { "Hacer checkout" }}
+                                            {if stash { t("github.checkout_stash") } else { t("github.checkout_continue") }}
                                         </button>
                                     }
                                         .into_any()
@@ -2699,15 +2707,15 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                 {if stash {
                                     view! {
                                         <Callout kind="warn">
-                                            "Tienes " <strong>{target.dirty}</strong>
-                                            " cambios sin commit. Para no perderlos, se guardarán en el stash antes del checkout."
+                                            {move || t("github.checkout_dirty_prefix")} <strong>{target.dirty}</strong>
+                                            {move || t("github.checkout_dirty_suffix")}
                                         </Callout>
                                     }
                                         .into_any()
                                 } else {
                                     view! {
                                         <Callout kind="info">
-                                            "No hay cambios locales sin commit. Se cambiará a la rama de la PR."
+                                            {move || t("github.checkout_clean")}
                                         </Callout>
                                     }
                                         .into_any()
@@ -2729,18 +2737,18 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
 
 fn review_label(decision: &str) -> &'static str {
     match decision.to_ascii_uppercase().as_str() {
-        "APPROVED" => "Aprobada",
-        "CHANGES_REQUESTED" => "Cambios pedidos",
-        "REVIEW_REQUIRED" => "Revisión pendiente",
-        _ => "Revisada",
+        "APPROVED" => ts("github.review_approved"),
+        "CHANGES_REQUESTED" => ts("github.review_changes"),
+        "REVIEW_REQUIRED" => ts("github.review_pending"),
+        _ => ts("github.review_done"),
     }
 }
 
 fn merge_label(state: &str) -> &'static str {
     match state.to_ascii_uppercase().as_str() {
-        "MERGEABLE" => "Se puede fusionar",
-        "CONFLICTING" => "Con conflictos",
-        "UNKNOWN" => "Estado desconocido",
-        _ => "Fusionable",
+        "MERGEABLE" => ts("github.mergeable"),
+        "CONFLICTING" => ts("github.conflicting"),
+        "UNKNOWN" => ts("github.merge_unknown"),
+        _ => ts("github.mergeable_fallback"),
     }
 }

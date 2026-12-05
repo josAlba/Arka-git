@@ -1235,17 +1235,17 @@ fn Profiles() -> impl IntoView {
 pub fn Settings() -> impl IntoView {
     let section = RwSignal::new(Section::General);
     let items = [
-        (Section::General, ("gear", "settings.general")),
-        (Section::Terminal, ("computer", "settings.terminal")),
-        (Section::Ai, ("sparkle", "settings.ai")),
-        (Section::Profiles, ("user", "settings.profiles")),
+        (Section::General, "gear"),
+        (Section::Terminal, "computer"),
+        (Section::Ai, "sparkle"),
+        (Section::Profiles, "user"),
     ];
     view! {
         <div class="settings">
             <nav>
                 {items
                     .into_iter()
-                    .map(|(id, (icon, label))| {
+                    .map(|(id, icon)| {
                         view! {
                             <button
                                 class=move || if section.get() == id { "side-item current" } else { "side-item " }
@@ -1254,7 +1254,12 @@ pub fn Settings() -> impl IntoView {
                                 <span class="icon">
                                     <Icon name=icon />
                                 </span>
-                                {move || t(label)}
+                                {move || match id {
+                                    Section::General => t("settings.general"),
+                                    Section::Terminal => t("settings.terminal"),
+                                    Section::Ai => t("settings.ai"),
+                                    Section::Profiles => t("settings.profiles"),
+                                }}
                             </button>
                         }
                     })

@@ -4,6 +4,7 @@ use leptos::prelude::*;
 use crate::components::heatmap::{HeatLegend, Heatmap};
 use crate::components::ui::{Avatar, Empty};
 use crate::format::format_day;
+use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{RepoView, Store};
@@ -49,14 +50,14 @@ pub fn ActivityView(repo: String) -> impl IntoView {
     move || {
         let Some(d) = data.data.get() else {
             return if data.loading.get() {
-                view! { <Empty title="Calculando actividad…" /> }.into_any()
+                view! { <Empty title=move || t("activity.loading") /> }.into_any()
             } else {
                 ().into_any()
             };
         };
         let busiest_label = match &d.busiest_day {
-            Some(b) => format!("día más activo ({})", format_day(&b.date)),
-            None => "día más activo".to_string(),
+            Some(b) => tf("activity.busiest", &[("date", format_day(&b.date))]),
+            None => t("activity.busiest_plain"),
         };
         let top = d.top_authors.first().map_or(1, |a| a.commits.max(1));
         let authors_view = (!d.top_authors.is_empty()).then(|| {
@@ -79,7 +80,7 @@ pub fn ActivityView(repo: String) -> impl IntoView {
                 })
                 .collect_view();
             view! {
-                <h3>"Autores más activos"</h3>
+                <h3>{move || t("activity.top_authors")}</h3>
                 <div class="col">{rows}</div>
             }
         });
@@ -87,16 +88,16 @@ pub fn ActivityView(repo: String) -> impl IntoView {
             <div class="activity">
                 <div class="row">
                     <h2 style="margin: 0" class="grow">
-                        {format!("{} commits en el último año", d.total)}
+                        {tf("activity.total", &[("n", d.total.to_string())])}
                     </h2>
                     <select
                         class="input"
                         style="width: 260px"
                         on:change=move |e| author.set(event_target_value(&e))
-                        aria-label="Filtrar por autor"
+                        aria-label=move || t("activity.filter")
                     >
                         <option value="" prop:selected=move || author.with(String::is_empty)>
-                            "Todos los autores"
+                            {move || t("activity.all_authors")}
                         </option>
                         {move || {
                             authors
@@ -119,15 +120,15 @@ pub fn ActivityView(repo: String) -> impl IntoView {
                 <div class="stats">
                     <div class="stat">
                         <div class="v">{d.total}</div>
-                        <div class="l">"commits"</div>
+                        <div class="l">{move || t("activity.commits")}</div>
                     </div>
                     <div class="stat">
                         <div class="v"><Icon name="chart" /> " " {d.streaks.current}</div>
-                        <div class="l">"días de racha actual"</div>
+                        <div class="l">{move || t("activity.current_streak")}</div>
                     </div>
                     <div class="stat">
                         <div class="v">{d.streaks.longest}</div>
-                        <div class="l">"racha más larga"</div>
+                        <div class="l">{move || t("activity.longest_streak")}</div>
                     </div>
                     <div class="stat">
                         <div class="v">{d.busiest_day.as_ref().map_or(0, |b| b.count)}</div>
@@ -138,7 +139,7 @@ pub fn ActivityView(repo: String) -> impl IntoView {
                     <Heatmap weeks=d.weeks.clone() on_day=open_day />
                     <div class="row" style="justify-content: space-between; margin-top: 8px">
                         <span class="muted" style="font-size: 12px">
-                            "Haz clic en un día para ver sus commits en el historial"
+                            {move || t("activity.hint")}
                         </span>
                         <HeatLegend />
                     </div>

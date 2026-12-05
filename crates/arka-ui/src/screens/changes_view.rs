@@ -147,7 +147,7 @@ fn FileList(
         <div class="list">
             <Show when=move || files.with(Vec::is_empty)>
                 <div class="muted" style="padding: 10px; font-size: 12px">
-                    {if staged { "Nada preparado. Pulsa + en un archivo." } else { "No hay cambios sin preparar." }}
+                    {if staged { t("changes.nothing_staged") } else { t("changes.no_unstaged") }}
                 </div>
             </Show>
             <For
@@ -248,11 +248,11 @@ fn IdentityChip(repo: String) -> impl IntoView {
             .await
             {
                 Ok(()) => {
-                    store.success("Perfil aplicado a este repositorio", None);
+                    store.success(t("changes.profile_applied_repo"), None);
                     store.touch_identity(&repo);
                     load();
                 }
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
@@ -425,6 +425,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                         let email = c.email.clone().unwrap_or_default();
                         let id = s.id.clone();
                         let label = s.label.clone();
+                        let label_use = label.clone();
                         Some(view! {
                             <div class="callout warn identity-warning" role="status">
                                 <span class="identity-warning-icon"><Icon name="warn" /></span>
@@ -439,7 +440,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                                     on:click=move |_| apply(id.clone())
                                     aria-label=move || tf("changes.identity_apply_aria", &[("name", label.clone())])
                                 >
-                                    "Usar «" {label.clone()} "»"
+                                    {move || tf("changes.identity_use", &[("name", label_use.clone())])}
                                 </button>
                             </div>
                         }

@@ -20,7 +20,7 @@ use crate::chat::{
 };
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
 use crate::format::basename;
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::{CommitDraft, PrDraft, Store, ToastKind};
@@ -44,22 +44,25 @@ enum MessageAction {
 
 fn attachment_label(a: &ChatAttachmentDto) -> String {
     match a.kind {
-        ChatAttachmentKind::Staged => "Cambios en staged".into(),
-        ChatAttachmentKind::Unstaged => "Cambios sin preparar".into(),
-        ChatAttachmentKind::Commit => {
-            format!("Commit {}", a.reference.as_deref().unwrap_or("HEAD"))
-        }
-        ChatAttachmentKind::Branch => {
-            format!("Rama {}", a.reference.as_deref().unwrap_or("…"))
-        }
-        ChatAttachmentKind::File => {
-            format!("Archivo {}", a.reference.as_deref().unwrap_or("…"))
-        }
+        ChatAttachmentKind::Staged => t("assistant.staged_attachment"),
+        ChatAttachmentKind::Unstaged => t("assistant.unstaged_attachment"),
+        ChatAttachmentKind::Commit => tf(
+            "assistant.commit_attachment",
+            &[("r", a.reference.as_deref().unwrap_or("HEAD").to_string())],
+        ),
+        ChatAttachmentKind::Branch => tf(
+            "assistant.branch_attachment",
+            &[("r", a.reference.as_deref().unwrap_or("…").to_string())],
+        ),
+        ChatAttachmentKind::File => tf(
+            "assistant.file_attachment",
+            &[("r", a.reference.as_deref().unwrap_or("…").to_string())],
+        ),
         ChatAttachmentKind::PullRequest => match a.reference.as_deref() {
             Some(n) if !n.trim().is_empty() => format!("PR #{n}"),
-            _ => "PR actual".into(),
+            _ => t("assistant.current_pr_attachment"),
         },
-        ChatAttachmentKind::Conflicts => "Conflictos".into(),
+        ChatAttachmentKind::Conflicts => t("assistant.conflicts_attachment"),
     }
 }
 
@@ -78,7 +81,7 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
                 let copy = body.clone();
                 let copy_click = move |_| {
                     copy_to_clipboard(&copy);
-                    store.toast(ToastKind::Info, "Copiado", None);
+                    store.toast(ToastKind::Info, t("assistant.copied"), None);
                 };
                 let action = match lang.as_str() {
                     "commit" | "commitmsg" => {
@@ -89,10 +92,10 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
                             <button
                                 class="btn ai sm"
                                 disabled=!can
-                                title="Rellenar el formulario de commit con este mensaje"
+                                title=move || t("assistant.commit_message_hint")
                                 on:click=move |_| act.run(MessageAction::Commit(title.clone(), rest.clone()))
                             >
-                                "Usar como mensaje"
+                                {move || t("assistant.use_commit_message")}
                             </button>
                         })
                         .map(|v| v.into_any())
@@ -105,10 +108,10 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
                             <button
                                 class="btn ai sm"
                                 disabled=!can
-                                title="Rellenar el asistente de PR con este título y cuerpo"
+                                title=move || t("assistant.pr_message_hint")
                                 on:click=move |_| act.run(MessageAction::Pr(title.clone(), rest.clone()))
                             >
-                                "Usar como mensaje"
+                                {move || t("assistant.use_commit_message")}
                             </button>
                         })
                         .map(|v| v.into_any())
@@ -119,10 +122,10 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
                         Some(view! {
                             <button
                                 class="btn sm"
-                                title="Revisar y ejecutar con un wizard; nunca se ejecuta sin confirmar"
+                                title=move || t("assistant.command_review_hint")
                                 on:click=move |_| act.run(MessageAction::Command(content.clone()))
                             >
-                                <Icon name="sparkle" /> " Ejecutar con wizard"
+                                <Icon name="sparkle" /> " " {move || t("assistant.run_wizard_button")}
                             </button>
                         })
                         .map(|v| v.into_any())
@@ -133,14 +136,14 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
                     <div class="assistant-code">
                         <div class="assistant-code-head">
                             <span class="assistant-lang">{if lang.is_empty() {
-                                "código".to_string()
+                                t("assistant.code")
                             } else {
                                 lang.clone()
                             }}</span>
                             <div class="assistant-code-actions">
                                 {action}
                                 <button class="btn ghost sm" on:click=copy_click>
-                                    "Copiar"
+                                    {move || t("assistant.copy")}
                                 </button>
                             </div>
                         </div>
@@ -163,9 +166,9 @@ fn Bubble(
     let user = role == ChatRole::User;
     view! {
         <div class=if user { "assistant-msg user" } else { "assistant-msg" }>
-            <Avatar name=if user { "Tú".to_string() } else { "Arka".to_string() } size=24 />
+            <Avatar name=if user { t("assistant.you") } else { t("assistant.arka") } size=24 />
             <div class="assistant-bubble">
-                <div class="assistant-author">{if user { "Tú" } else { "Arka" }}</div>
+                <div class="assistant-author">{if user { t("assistant.you") } else { t("assistant.arka") }}</div>
                 <MessageContent text=content on_action=on_action />
                 {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
             </div>
@@ -232,7 +235,7 @@ fn CommandDialog(
                 };
                 match fut.await {
                     Ok(()) => {
-                        store.success("Comando completado", None);
+                        store.success(t("assistant.command_done"), None);
                         on_changed.run(());
                         on_close.run(());
                     }
@@ -275,14 +278,14 @@ fn CommandDialog(
                     {if has_wizard {
                         view! {
                             <button class="btn sm" on:click=move |_| run_wizard.run(for_wizard.clone())>
-                                "Abrir wizard"
+                                {move || t("assistant.open_wizard")}
                             </button>
                         }
                             .into_any()
                     } else {
                         view! {
                             <button class="btn sm" on:click=move |_| chosen.set(Some(for_confirm.clone()))>
-                                "Revisar"
+                                {move || t("assistant.review")}
                             </button>
                         }
                             .into_any()
@@ -303,14 +306,14 @@ fn CommandDialog(
                     {if other {
                         view! {
                             <Callout kind="warn">
-                                "Este comando no tiene un asistente seguro equivalente. Cópialo y ejecútalo tú en la terminal."
+                                {move || t("assistant.no_safe_command")}
                             </Callout>
                         }
                             .into_any()
                     } else {
                         view! {
                             <Callout kind="info">
-                                "Nada se ejecuta hasta que pulses «Ejecutar». Después podrás revisar el resultado."
+                                {move || t("assistant.confirm_before_run")}
                             </Callout>
                         }
                             .into_any()
@@ -323,15 +326,15 @@ fn CommandDialog(
                     <div class="row">
                         <button class="btn ghost" on:click=move |_| {
                             copy_to_clipboard(&copy);
-                            store.toast(ToastKind::Info, "Copiado", None);
-                        }>"Copiar"</button>
+                            store.toast(ToastKind::Info, t("assistant.copied"), None);
+                        }>{move || t("assistant.copy")}</button>
                         <div class="grow"></div>
                         {(!other).then(|| view! {
                             <button class="btn primary" disabled=move || busy.get() on:click=move |_| execute.run(())>
                                 <Show when=move || busy.get()>
                                     <span class="spinner"></span>
                                 </Show>
-                                "Ejecutar"
+                                {move || t("assistant.run")}
                             </button>
                         })}
                     </div>
@@ -342,19 +345,19 @@ fn CommandDialog(
 
     view! {
         <Dialog
-            title="Ejecutar con wizard"
+            title=move || t("assistant.run_wizard_button")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                 }
                     .into_any()
             })
         >
             <Callout kind="info">
-                "El asistente nunca ejecuta comandos por su cuenta: revisa el comando y confirma."
+                {move || t("assistant.never_auto")}
             </Callout>
             <div class="assistant-cmd-list">{rows}</div>
             {(!has_commands).then(|| {
@@ -363,7 +366,7 @@ fn CommandDialog(
                         <pre><code>{block_sv.get_value()}</code></pre>
                     </div>
                     <Callout kind="warn">
-                        "El bloque no contiene comandos git reconocibles."
+                        {move || t("assistant.no_commands")}
                     </Callout>
                 }
             })}
@@ -414,7 +417,7 @@ fn PromptsDialog(
         spawn(async move {
             match call(msg).await {
                 Ok(saved) => {
-                    store.success(format!("Prompt «{}» guardado", saved.name), None);
+                    store.success(tf("assistant.prompt_saved", &[("name", saved.name)]), None);
                     form_open.try_set(false);
                     prompts.reload();
                 }
@@ -432,7 +435,7 @@ fn PromptsDialog(
                     pending_delete.try_set(None);
                     prompts.reload();
                 }
-                Err(e) => store.report(&e, "No se pudo borrar el prompt"),
+                Err(e) => store.report(&e, &t("assistant.prompt_delete_failed")),
             }
         });
     });
@@ -445,7 +448,7 @@ fn PromptsDialog(
                     on_insert.run(text);
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo preparar el prompt"),
+                Err(e) => store.report(&e, &t("assistant.prompt_prepare_failed")),
             }
             busy.try_set(false);
         });
@@ -453,12 +456,13 @@ fn PromptsDialog(
 
     let list = move || {
         let Some(data) = prompts.data.get() else {
-            return view! { <div class="muted">"Cargando prompts…"</div> }.into_any();
+            return view! { <div class="muted">{move || t("assistant.prompts_loading")}</div> }
+                .into_any();
         };
         if data.prompts.is_empty() {
             return view! {
-                <Empty title="No hay prompts guardados" icon="note">
-                    <p class="muted">"Crea uno con variables {{diff}}, {{branch}} o {{commits}}."</p>
+                <Empty title=move || t("assistant.prompts_empty") icon="note">
+                    <p class="muted">{move || t("assistant.prompts_empty_hint")}</p>
                 </Empty>
             }
             .into_any();
@@ -476,6 +480,7 @@ fn PromptsDialog(
                 let use_p = p.clone();
                 let edit_p = p.clone();
                 let del_id = p.id.clone();
+                let delete_name = p.name.clone();
                 let pending_id = del_id.clone();
                 let is_pending = move || pending_delete.get().as_deref() == Some(pending_id.as_str());
                 view! {
@@ -483,7 +488,7 @@ fn PromptsDialog(
                         <div class="grow">
                             <div class="row">
                                 <strong>{p.name.clone()}</strong>
-                                {(builtin).then(|| view! { <span class="badge">"de serie"</span> })}
+                                {(builtin).then(|| view! { <span class="badge">{move || t("assistant.prompt_builtin")}</span> })}
                                 {vars
                                     .into_iter()
                                     .map(|v| view! { <span class="assistant-var">{format!("{{{{{v}}}}}")}</span> })
@@ -496,24 +501,25 @@ fn PromptsDialog(
                             disabled=move || busy.get()
                             on:click=move |_| insert.run(use_p.clone())
                         >
-                            "Usar"
+                            {move || t("assistant.prompt_use")}
                         </button>
                         <button
                             class="btn ghost sm"
-                            aria-label=format!("Editar {}", p.name)
+                            aria-label=move || tf("assistant.prompt_edit_aria", &[("name", p.name.clone())])
                             on:click=move |_| start_edit.run(edit_p.clone())
                         >
                             <Icon name="pencil" />
                         </button>
                         {move || {
+                            let delete_name = delete_name.clone();
                             if is_pending() {
                                 let id = del_id.clone();
                                 view! {
                                     <button class="btn danger sm" on:click=move |_| remove.run(id.clone())>
-                                        "Borrar"
+                                        {move || t("common.remove")}
                                     </button>
                                     <button class="btn ghost sm" on:click=move |_| pending_delete.set(None)>
-                                        "No"
+                                        {move || t("assistant.delete_no")}
                                     </button>
                                 }
                                     .into_any()
@@ -522,7 +528,7 @@ fn PromptsDialog(
                                 view! {
                                     <button
                                         class="btn ghost sm"
-                                        aria-label=format!("Borrar {}", p.name)
+                                        aria-label=move || tf("assistant.prompt_delete_aria", &[("name", delete_name.clone())])
                                         on:click=move |_| pending_delete.set(Some(id.clone()))
                                     >
                                         <Icon name="close" />
@@ -540,13 +546,13 @@ fn PromptsDialog(
 
     view! {
         <Dialog
-            title="Biblioteca de prompts"
+            title=move || t("assistant.prompt_library")
             on_close=on_close
             width=760
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cerrar"
+                        {move || t("common.close")}
                     </button>
                 }
                     .into_any()
@@ -554,48 +560,48 @@ fn PromptsDialog(
         >
             <div class="assistant-prompt-head">
                 <p class="muted">
-                    "Variables: "
-                    <span class="assistant-var">"{{diff}}"</span> " el diff actual, "
-                    <span class="assistant-var">"{{branch}}"</span> " la rama y "
-                    <span class="assistant-var">"{{commits}}"</span> " los commits recientes."
+                    {move || t("assistant.prompt_variables")}
+                    <span class="assistant-var">"{{diff}}"</span> {move || t("assistant.prompt_variables_diff")}
+                    <span class="assistant-var">"{{branch}}"</span> {move || t("assistant.prompt_variables_branch")}
+                    <span class="assistant-var">"{{commits}}"</span> {move || t("assistant.prompt_variables_commits")}
                 </p>
                 <button class="btn primary sm" on:click=move |_| start_new.run(())>
-                    <Icon name="plus" /> " Nuevo prompt"
+                    <Icon name="plus" /> " " {move || t("assistant.prompt_new")}
                 </button>
             </div>
             <Show when=move || form_open.get() fallback=|| ()>
                 <div class="assistant-prompt-form">
                     <label class="field">
-                        <span>"Nombre"</span>
+                        <span>{move || t("assistant.prompt_name")}</span>
                         <input
                             class="input"
-                            aria-label="Nombre del prompt"
+                            aria-label=move || t("assistant.prompt_name_aria")
                             prop:value=move || name.get()
                             on:input=move |e| name.set(event_target_value(&e))
-                            placeholder="Revisa el diff"
+                            placeholder=move || t("assistant.prompt_name_placeholder")
                         />
                     </label>
                     <label class="field">
-                        <span>"Prompt"</span>
+                        <span>{move || t("assistant.prompt_label")}</span>
                         <textarea
                             class="textarea"
-                            aria-label="Texto del prompt"
+                            aria-label=move || t("assistant.prompt_text_aria")
                             prop:value=move || body.get()
                             on:input=move |e| body.set(event_target_value(&e))
-                            placeholder="Revisa {{diff}} y señala riesgos…"
+                            placeholder=move || t("assistant.prompt_placeholder")
                         ></textarea>
                     </label>
                     {move || error.get().map(|e| view! { <div class="error">{e}</div> })}
                     <div class="row">
                         <button class="btn ghost" on:click=move |_| form_open.set(false)>
-                            "Cancelar"
+                            {move || t("common.cancel")}
                         </button>
                         <div class="grow"></div>
                         <button class="btn primary" disabled=move || busy.get() on:click=move |_| save()>
                             <Show when=move || busy.get()>
                                 <span class="spinner"></span>
                             </Show>
-                            "Guardar"
+                            {move || t("common.save")}
                         </button>
                     </div>
                 </div>
@@ -726,7 +732,7 @@ pub fn AssistantPanel(
                         conversation_title.try_set(Some(saved.title));
                         refresh_history.run(());
                     }
-                    Err(e) => store.report(&e, "No se pudo guardar la conversación"),
+                    Err(e) => store.report(&e, &t("assistant.save_failed")),
                 }
             });
         },
@@ -837,7 +843,7 @@ pub fn AssistantPanel(
                         store.set_ai_wizard(true);
                     }
                     if e.code == "ai.cancelled" {
-                        store.toast(ToastKind::Info, "Respuesta cancelada", None);
+                        store.toast(ToastKind::Info, t("assistant.response_cancelled"), None);
                     } else {
                         error.set(Some(e.message));
                     }
@@ -882,8 +888,10 @@ pub fn AssistantPanel(
                     error.set(None);
                     history_open.set(false);
                 }
-                Ok(None) => store.toast(ToastKind::Error, "Conversación no encontrada", None),
-                Err(e) => store.report(&e, "No se pudo cargar la conversación"),
+                Ok(None) => {
+                    store.toast(ToastKind::Error, t("assistant.conversation_missing"), None)
+                }
+                Err(e) => store.report(&e, &t("assistant.conversation_load_failed")),
             }
         });
     });
@@ -911,7 +919,7 @@ pub fn AssistantPanel(
                     }
                     refresh_history.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo borrar la conversación"),
+                Err(e) => store.report(&e, &t("assistant.conversation_delete_failed")),
             }
         });
     });
@@ -932,8 +940,8 @@ pub fn AssistantPanel(
             store.set_view(&repo_sv.get_value(), crate::store::RepoView::Changes);
             store.toast(
                 ToastKind::Success,
-                "Mensaje de commit preparado",
-                Some("Revísalo y pulsa Commit cuando quieras".into()),
+                t("assistant.commit_prepared"),
+                Some(t("assistant.commit_prepared_hint")),
             );
         }
         MessageAction::Pr(title, body) => {
@@ -941,8 +949,8 @@ pub fn AssistantPanel(
             store.set_view(&repo_sv.get_value(), crate::store::RepoView::GitHub);
             store.toast(
                 ToastKind::Success,
-                "Borrador de PR preparado",
-                Some("Completa el wizard y crea la PR".into()),
+                t("assistant.pr_prepared"),
+                Some(t("assistant.pr_prepared_hint")),
             );
         }
     });
@@ -974,8 +982,8 @@ pub fn AssistantPanel(
                         <span class="chip">
                             {label}
                             <button
-                                aria-label="Quitar contexto"
-                                title="Quitar este contexto"
+                                aria-label=move || t("assistant.remove_context")
+                                title=move || t("assistant.remove_context_hint")
                                 on:click=move |_| {
                                     attachments
                                         .update(|list| list.retain(|x| !same_attachment(x, &remove)));
@@ -1000,8 +1008,8 @@ pub fn AssistantPanel(
                 .join(" · ");
             view! {
                 <div class="assistant-preview" role="status" aria-live="polite">
-                    <span class="mono">{format!("~{} tokens", p.estimated_tokens)}</span>
-                    <span>{format!("{} caracteres", p.characters)}</span>
+                    <span class="mono">{tf("assistant.tokens", &[("n", p.estimated_tokens.to_string())])}</span>
+                    <span>{tf("assistant.characters", &[("n", p.characters.to_string())])}</span>
                     {(!details.is_empty()).then(|| view! { <span class="muted ellipsis">{details}</span> })}
                 </div>
             }
@@ -1012,7 +1020,7 @@ pub fn AssistantPanel(
         let list = history.get();
         if list.is_empty() {
             return view! {
-                <div class="assistant-history-empty">"Aún no hay conversaciones guardadas en este repositorio."</div>
+                <div class="assistant-history-empty">{move || t("assistant.no_conversations")}</div>
             }
             .into_any();
         }
@@ -1029,8 +1037,8 @@ pub fn AssistantPanel(
                         </button>
                         <button
                             class="btn ghost sm"
-                            aria-label=format!("Borrar conversación {}", c.title)
-                            title="Borrar esta conversación"
+                            aria-label=move || tf("assistant.delete_conversation_aria", &[("name", c.title.clone())])
+                            title=move || t("assistant.delete_conversation_hint")
                             on:click=move |_| delete_conversation.run(delete_id.clone())
                         >
                             <Icon name="close" />

@@ -6,7 +6,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Toggle, Wizard};
 use crate::format::{folder_name_ok, join_target};
-use crate::i18n::{t, ts};
+use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{spawn, use_async};
@@ -130,21 +130,18 @@ pub fn InitWizard(
 
     let name_error = Signal::derive(move || {
         let n = name.get();
-        (!n.is_empty() && !folder_name_ok(&n))
-            .then(|| "El nombre no puede contener / \\ : * ? \" < > |".to_string())
+        (!n.is_empty() && !folder_name_ok(&n)).then(|| t("wizard.init_name_invalid"))
     });
     let repo_name_error = Signal::derive(move || {
         let n = name.get();
-        (!n.is_empty() && !repository_name_ok(&n))
-            .then(|| "Solo letras, números, punto, guion y guion bajo (máx. 100)".to_string())
+        (!n.is_empty() && !repository_name_ok(&n)).then(|| t("wizard.init_repo_name_invalid"))
     });
     let owner_error = Signal::derive(move || {
         let o = owner.get();
-        (!repository_owner_ok(&o)).then(|| "Usuario u organización de GitHub no válido".to_string())
+        (!repository_owner_ok(&o)).then(|| t("wizard.init_owner_invalid"))
     });
     let description_error = Signal::derive(move || {
-        (description.get().chars().count() > 350)
-            .then(|| "La descripción no puede superar los 350 caracteres".to_string())
+        (description.get().chars().count() > 350).then(|| t("wizard.init_description_too_long"))
     });
     let target_name = Signal::derive(move || join_target(&parent.get(), &name.get()));
     let github_ready = move || {
@@ -182,11 +179,11 @@ pub fn InitWizard(
         spawn(async move {
             match call(msg).await {
                 Ok(r) => {
-                    store.success("Repositorio creado", Some(r.path.clone()));
+                    store.success(t("wizard.init_created"), Some(r.path.clone()));
                     store.open_repo(&r.path);
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear el repositorio"),
+                Err(e) => store.report(&e, &t("wizard.init_create_failed")),
             }
             busy.try_set(false);
         });
@@ -208,11 +205,14 @@ pub fn InitWizard(
             match call(msg).await {
                 Ok(created) => {
                     let detail = if created.pushed {
-                        format!("{} · publicada con push", created.full_name)
+                        tf(
+                            "wizard.init_published",
+                            &[("name", created.full_name.clone())],
+                        )
                     } else {
                         created.full_name.clone()
                     };
-                    store.success("Repositorio creado en GitHub", Some(detail));
+                    store.success(t("wizard.init_created_github"), Some(detail));
                     if !created.url.is_empty() {
                         let _ = call(OpenExternal {
                             url: created.url.clone(),
@@ -221,7 +221,7 @@ pub fn InitWizard(
                     }
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear el repositorio en GitHub"),
+                Err(e) => store.report(&e, &t("wizard.init_create_github_failed")),
             }
             busy.try_set(false);
         });
@@ -230,7 +230,7 @@ pub fn InitWizard(
     let pick = move |_| {
         spawn(async move {
             if let Ok(Some(dir)) = call(PickDirectory {
-                title: Some("Carpeta donde crear el repositorio".into()),
+                title: Some(t("wizard.init_pick_parent")),
             })
             .await
             {
@@ -242,7 +242,7 @@ pub fn InitWizard(
     let pick_source = move |_| {
         spawn(async move {
             if let Ok(Some(dir)) = call(PickDirectory {
-                title: Some("Carpeta local que quieres publicar".into()),
+                title: Some(t("wizard.init_pick_source")),
             })
             .await
             {
@@ -305,7 +305,7 @@ pub fn InitWizard(
     let body = move || {
         match (target.get(), step.get()) {
             (_, 0) => view! {
-                <p class="muted">"Elige dónde quieres crear el repositorio."</p>
+                <p class="muted">{move || t("wizard.init_choose_where")}</p>
                 <div class="col">
                     <label class=move || if target.get() == Some(Target::Local) { "choice selected" } else { "choice" }>
                         <input
@@ -316,9 +316,9 @@ pub fn InitWizard(
                         />
                         <span class="gh-guide-icon"><crate::icons::Icon name="folder" /></span>
                         <div class="grow">
-                            <strong>"En este equipo"</strong>
+                            <strong>{move || t("wizard.init_local")}</strong>
                             <div class="muted">
-                                "Crea la carpeta, el repositorio git y los archivos iniciales."
+                                {move || t("wizard.init_local_hint")}
                             </div>
                         </div>
                     </label>
@@ -331,9 +331,9 @@ pub fn InitWizard(
                         />
                         <span class="gh-guide-icon"><crate::icons::Icon name="cloud" /></span>
                         <div class="grow">
-                            <strong>"En GitHub"</strong>
+                            <strong>{move || t("wizard.init_github")}</strong>
                             <div class="muted">
-                                "Crea un repositorio remoto vacío o publica una carpeta que ya usa git."
+                                {move || t("wizard.init_github_hint")}
                             </div>
                         </div>
                     </label>
@@ -351,7 +351,7 @@ pub fn InitWizard(
                                         .with(|s| {
                                             s.as_ref()
                                                 .and_then(|s| s.detail.clone())
-                                                .unwrap_or_else(|| "Comprueba la instalación y la sesión de gh.".into())
+                                                .unwrap_or_else(|| t("wizard.init_gh_check"))
                                         })}
                                 </Callout>
                             }
@@ -360,43 +360,43 @@ pub fn InitWizard(
             }
                 .into_any(),
             (Some(Target::Local), 1) => view! {
-                <Field label="¿Dónde quieres crearlo?" help=|| "Se creará una carpeta nueva dentro de esta ubicación.">
+                <Field label=move || t("wizard.init_parent") help=move || t("wizard.init_parent_help")>
                     <div class="row">
                         <input
                             class="input"
                             prop:value=move || parent.get()
                             on:input=move |e| parent.set(event_target_value(&e))
-                            placeholder="/Users/tu/proyectos"
+                            placeholder=move || t("wizard.init_parent_placeholder")
                         />
                         <button class="btn" on:click=pick>
-                            "Elegir…"
+                            {move || t("wizard.choose")}
                         </button>
                     </div>
                 </Field>
                 <Field
-                    label="Nombre del proyecto"
+                    label=move || t("wizard.init_project_name")
                     error=name_error
-                    ok=Signal::derive(move || { let t = target_name.get(); (!t.is_empty()).then(|| format!("Se creará {t}")) })
+                    ok=Signal::derive(move || { let path = target_name.get(); (!path.is_empty()).then(|| tf("wizard.init_will_create", &[("path", path)])) })
                 >
                     <input
                         class=move || if name_error.get().is_some() { "input invalid" } else { "input" }
                         prop:value=move || name.get()
                         on:input=move |e| name.set(event_target_value(&e))
-                        placeholder="mi-proyecto"
+                        placeholder=move || t("wizard.init_project_placeholder")
                         autofocus
                     />
                 </Field>
             }
                 .into_any(),
             (Some(Target::Local), 2) => view! {
-                <Field label="Rama inicial" error=branch_error help=|| "La mayoría de proyectos usan main.">
+                <Field label=move || t("wizard.init_branch") error=branch_error help=move || t("wizard.init_branch_help")>
                     <input
                         class=move || if branch_error.get().is_some() { "input invalid" } else { "input" }
                         prop:value=move || branch.get()
                         on:input=move |e| branch.set(event_target_value(&e))
                     />
                 </Field>
-                <Field label=".gitignore" help=|| "Evita subir archivos generados o secretos.">
+                <Field label=".gitignore" help=move || t("wizard.init_gitignore_help")>
                     <select
                         class="select"
                         on:change=move |e| {
@@ -405,7 +405,7 @@ pub fn InitWizard(
                         }
                     >
                         <option value="" prop:selected=move || gitignore.get().is_none()>
-                            "Ninguno"
+                            {move || t("wizard.init_none")}
                         </option>
                         {TEMPLATES
                             .iter()
@@ -419,10 +419,10 @@ pub fn InitWizard(
                             .collect_view()}
                     </select>
                 </Field>
-                <Field label="Licencia">
+                <Field label=move || t("wizard.init_license")>
                     <select class="select" on:change=move |e| license.set(license_from(&event_target_value(&e)))>
                         <option value="" prop:selected=move || license.get().is_none()>
-                            "Ninguna"
+                            {move || t("wizard.init_none_fem")}
                         </option>
                         {[LicenseKind::Mit, LicenseKind::Apache2, LicenseKind::Gpl3]
                             .into_iter()
@@ -436,21 +436,21 @@ pub fn InitWizard(
                             .collect_view()}
                     </select>
                 </Field>
-                <Toggle checked=readme on_change=move |v| readme.set(v) label="Crear README.md" />
+                <Toggle checked=readme on_change=move |v| readme.set(v) label=move || t("wizard.init_readme") />
             }
                 .into_any(),
             (Some(Target::GitHub), 1) => view! {
                 <Field
-                    label="Propietario"
+                    label=move || t("wizard.init_owner")
                     error=owner_error
-                    help=|| "Tu usuario u organización. Vacío usa el usuario autenticado."
+                    help=move || t("wizard.init_owner_help")
                 >
                     <input
                         class=move || if owner_error.get().is_some() { "input invalid" } else { "input" }
                         prop:value=move || owner.get()
                         on:input=move |e| owner.set(event_target_value(&e))
                         list="gh-owner-options"
-                        placeholder="monalisa u organización"
+                        placeholder=move || t("wizard.init_owner_placeholder")
                         autofocus
                     />
                     <datalist id="gh-owner-options">
@@ -460,15 +460,15 @@ pub fn InitWizard(
                             .collect_view()}
                     </datalist>
                 </Field>
-                <Field label="Nombre del repositorio" error=repo_name_error>
+                <Field label=move || t("wizard.init_repo_name") error=repo_name_error>
                     <input
                         class=move || if repo_name_error.get().is_some() { "input invalid" } else { "input" }
                         prop:value=move || name.get()
                         on:input=move |e| name.set(event_target_value(&e))
-                        placeholder="mi-proyecto"
+                        placeholder=move || t("wizard.init_project_placeholder")
                     />
                 </Field>
-                <Field label="Visibilidad">
+                <Field label=move || t("wizard.init_visibility")>
                     <div class="col">
                         <label class=move || if private.get() { "choice selected" } else { "choice" }>
                             <input
@@ -478,8 +478,8 @@ pub fn InitWizard(
                                 on:change=move |_| private.set(true)
                             />
                             <div class="grow">
-                                <strong>"Privado"</strong>
-                                <div class="muted">"Solo tú y quienes invites podéis verlo."</div>
+                                <strong>{move || t("wizard.init_private")}</strong>
+                                <div class="muted">{move || t("wizard.init_private_hint")}</div>
                             </div>
                         </label>
                         <label class=move || if !private.get() { "choice selected" } else { "choice" }>
@@ -490,8 +490,8 @@ pub fn InitWizard(
                                 on:change=move |_| private.set(false)
                             />
                             <div class="grow">
-                                <strong>"Público"</strong>
-                                <div class="muted">"Cualquiera puede verlo; tú eliges quién escribe."</div>
+                                <strong>{move || t("wizard.init_public")}</strong>
+                                <div class="muted">{move || t("wizard.init_public_hint")}</div>
                             </div>
                         </label>
                     </div>
@@ -499,31 +499,31 @@ pub fn InitWizard(
             }
                 .into_any(),
             (Some(Target::GitHub), 2) => view! {
-                <Field label="Descripción" error=description_error help=|| "Opcional; se muestra en la página del repositorio.">
+                <Field label=move || t("wizard.init_description") error=description_error help=move || t("wizard.init_description_help")>
                     <textarea
                         class="textarea"
                         rows="3"
                         prop:value=move || description.get()
                         on:input=move |e| description.set(event_target_value(&e))
-                        placeholder="¿Para qué es este repositorio?"
+                        placeholder=move || t("wizard.init_description_placeholder")
                     ></textarea>
                 </Field>
                 <Field
-                    label="Carpeta local (opcional)"
-                    help=|| "Si ya tienes un repositorio git, se publica y se sube con push. Déjalo vacío para crear un repositorio vacío."
+                    label=move || t("wizard.init_local_source")
+                    help=move || t("wizard.init_local_source_help")
                 >
                     <div class="row">
                         <button class="btn" on:click=pick_source>
                             <span class="icon"><crate::icons::Icon name="folder" /></span>
-                            "Elegir carpeta…"
+                            {move || t("wizard.init_pick_folder")}
                         </button>
                         {move || local_source.get().map(|path| {
                             view! {
                                 <span class="badge mono ellipsis" title=path.clone()>{path.clone()}</span>
                                 <button
                                     class="icon-btn"
-                                    aria-label="Quitar carpeta local"
-                                    title="Quitar carpeta"
+                                    aria-label=move || t("wizard.init_remove_source")
+                                    title=move || t("wizard.init_remove_source_hint")
                                     on:click=move |_| local_source.set(None)
                                 >
                                     <crate::icons::Icon name="close" />
@@ -536,10 +536,10 @@ pub fn InitWizard(
                     <Toggle
                         checked=with_readme
                         on_change=move |v| with_readme.set(v)
-                        label="Crear README.md en el repositorio vacío"
+                        label=move || t("wizard.init_readme_empty")
                     />
                     <p class="muted" style="margin: 0; font-size: 12px">
-                        "GitHub CLI solo añade README al crear vacío. Para .gitignore o licencia, crea el repositorio en modo local: se generan y se publican con push."
+                        {move || t("wizard.init_readme_hint")}
                     </p>
                 </Show>
                 {move || {
@@ -553,7 +553,7 @@ pub fn InitWizard(
                                         .map(|s| {
                                             s.detail
                                                 .clone()
-                                                .unwrap_or_else(|| "gh no está listo. Instálalo o inicia sesión.".into())
+                                                .unwrap_or_else(|| t("wizard.init_gh_not_ready"))
                                         })
                                 })
                                 .map(|detail| view! { <Callout kind="warn">{detail}</Callout> })
@@ -567,7 +567,7 @@ pub fn InitWizard(
                 view! {
                     <div class="summary">
                         <div class="summary-row">
-                            <span class="muted">"Repositorio"</span>
+                            <span class="muted">{move || t("wizard.init_summary_repo")}</span>
                             <strong class="mono">
                                 {move || {
                                     let owner = owner.get();
@@ -580,15 +580,15 @@ pub fn InitWizard(
                             </strong>
                         </div>
                         <div class="summary-row">
-                            <span class="muted">"Visibilidad"</span>
-                            <strong>{move || if private.get() { "Privado" } else { "Público" }}</strong>
+                            <span class="muted">{move || t("wizard.init_summary_visibility")}</span>
+                            <strong>{move || if private.get() { t("wizard.init_private") } else { t("wizard.init_public") }}</strong>
                         </div>
                         <div class="summary-row">
-                            <span class="muted">"Contenido"</span>
+                            <span class="muted">{move || t("wizard.init_summary_content")}</span>
                             <strong>
                                 {match source.clone() {
-                                    Some(path) => format!("Publicar {path} y push"),
-                                    None => "Repositorio vacío".to_string(),
+                                    Some(path) => tf("wizard.init_publish", &[("path", path)]),
+                                    None => t("wizard.init_empty_repo"),
                                 }}
                             </strong>
                         </div>
@@ -597,7 +597,7 @@ pub fn InitWizard(
                                 let d = description.get();
                                 view! {
                                     <div class="summary-row">
-                                        <span class="muted">"Descripción"</span>
+                                        <span class="muted">{move || t("wizard.init_summary_description")}</span>
                                         <strong>{d}</strong>
                                     </div>
                                 }
@@ -605,15 +605,15 @@ pub fn InitWizard(
                         {source.is_none().then(|| {
                             view! {
                                 <div class="summary-row">
-                                    <span class="muted">"README"</span>
-                                    <strong>{if with_readme.get() { "Sí" } else { "No" }}</strong>
+                                    <span class="muted">{move || t("wizard.init_summary_readme")}</span>
+                                    <strong>{if with_readme.get() { t("wizard.init_yes") } else { t("wizard.init_no") }}</strong>
                                 </div>
                             }
                         })}
                         {(!status.loading.get() && !github_ready()).then(|| {
                             view! {
                                 <Callout kind="warn">
-                                    "GitHub CLI no está listo. Puedes revisar la instalación y la sesión en la pestaña GitHub de un repositorio."
+                                    {move || t("wizard.init_gh_review")}
                                 </Callout>
                             }
                         })}
@@ -630,15 +630,15 @@ pub fn InitWizard(
                 let any = rd || gi.is_some() || lic.is_some();
                 view! {
                     <Callout kind="info">
-                        "Se va a crear "
+                        {move || t("wizard.init_will_create_label")}
                         <strong>{target_name.get()}</strong>
                     </Callout>
                     <ul class="summary-list">
-                        <li>"Repositorio git con rama " <strong>{b}</strong></li>
+                        <li>{move || t("wizard.init_git_repo_branch")} <strong>{b}</strong></li>
                         {rd.then(|| view! { <li>"README.md"</li> })}
                         {gi.map(|g| view! { <li>".gitignore (" {g} ")"</li> })}
-                        {lic.map(|l| view! { <li>"Licencia " {license_label(l)}</li> })}
-                        {any.then(|| view! { <li>"Commit inicial «chore: initial commit»"</li> })}
+                        {lic.map(|l| view! { <li>{move || t("wizard.init_license_item")} {license_label(l)}</li> })}
+                        {any.then(|| view! { <li>{move || t("wizard.init_initial_commit")}</li> })}
                     </ul>
                     <CommandPreview>{command}</CommandPreview>
                 }
@@ -669,8 +669,8 @@ pub fn InitWizard(
             next_disabled=Signal::derive(move || !valid.get())
             next_label=Signal::derive(move || {
                 (step.get() == 3).then(|| match target.get() {
-                    Some(Target::GitHub) => "Crear en GitHub".to_string(),
-                    _ => "Crear repositorio".to_string(),
+                    Some(Target::GitHub) => t("wizard.init_create_github"),
+                    _ => t("wizard.init_create_repo"),
                 })
             })
             busy=busy

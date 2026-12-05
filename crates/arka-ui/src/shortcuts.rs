@@ -3,6 +3,8 @@
 //! La UI lee el mismo registro para ejecutar atajos y para pintar la ayuda, de modo que
 //! no existan dos listas que se puedan desincronizar.
 
+use crate::i18n::ts;
+
 /// Plataforma usada para mostrar los atajos con sus símbolos nativos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -49,8 +51,10 @@ pub struct ShortcutSpec {
     pub action: ShortcutAction,
     /// Sintaxis canónica: `Mod+K`, `Mod+Shift+Enter`, `Ctrl+,`…
     pub chord: &'static str,
-    pub label: &'static str,
-    pub group: &'static str,
+    /// Clave i18n de la etiqueta visible en la ayuda.
+    pub label_key: &'static str,
+    /// Clave i18n del grupo de la ayuda.
+    pub group_key: &'static str,
 }
 
 /// Fuente de verdad única de los atajos globales.
@@ -58,68 +62,68 @@ pub const REGISTRY: &[ShortcutSpec] = &[
     ShortcutSpec {
         action: ShortcutAction::Palette,
         chord: "Mod+K",
-        label: "Paleta de comandos",
-        group: "General",
+        label_key: "shortcuts.palette",
+        group_key: "shortcuts.group_general",
     },
     ShortcutSpec {
         action: ShortcutAction::Help,
         chord: "Mod+/",
-        label: "Ayuda de atajos de teclado",
-        group: "General",
+        label_key: "shortcuts.help",
+        group_key: "shortcuts.group_general",
     },
     ShortcutSpec {
         action: ShortcutAction::Settings,
         chord: "Mod+,",
-        label: "Abrir ajustes",
-        group: "General",
+        label_key: "shortcuts.settings",
+        group_key: "shortcuts.group_general",
     },
     ShortcutSpec {
         action: ShortcutAction::Terminal,
         chord: "Mod+J",
-        label: "Mostrar u ocultar la terminal",
-        group: "Navegación",
+        label_key: "shortcuts.terminal",
+        group_key: "shortcuts.group_navigation",
     },
     ShortcutSpec {
         action: ShortcutAction::Assistant,
         chord: "Mod+I",
-        label: "Mostrar u ocultar el asistente",
-        group: "Navegación",
+        label_key: "shortcuts.assistant",
+        group_key: "shortcuts.group_navigation",
     },
     ShortcutSpec {
         action: ShortcutAction::Commit,
         chord: "Mod+Enter",
-        label: "Crear commit (con el foco en el formulario)",
-        group: "Navegación",
+        label_key: "shortcuts.commit",
+        group_key: "shortcuts.group_navigation",
     },
     ShortcutSpec {
         action: ShortcutAction::ViewHistory,
         chord: "Mod+1",
-        label: "Vista Historial",
-        group: "Vistas",
+        label_key: "shortcuts.view_history",
+        group_key: "shortcuts.group_views",
     },
     ShortcutSpec {
         action: ShortcutAction::ViewChanges,
         chord: "Mod+2",
-        label: "Vista Cambios",
-        group: "Vistas",
+        label_key: "shortcuts.view_changes",
+        group_key: "shortcuts.group_views",
     },
     ShortcutSpec {
         action: ShortcutAction::ViewActivity,
         chord: "Mod+3",
-        label: "Vista Actividad",
-        group: "Vistas",
+        label_key: "shortcuts.view_activity",
+        group_key: "shortcuts.group_views",
     },
     ShortcutSpec {
         action: ShortcutAction::ViewGitHub,
         chord: "Mod+4",
-        label: "Vista GitHub",
-        group: "Vistas",
+        label_key: "shortcuts.view_github",
+        group_key: "shortcuts.group_views",
     },
     ShortcutSpec {
         action: ShortcutAction::ViewHealth,
         chord: "Mod+5",
-        label: "Vista Salud",
-        group: "Vistas",
+        label_key: "shortcuts.view_health",
+        group_key: "shortcuts.group_views",
     },
 ];
 
@@ -291,18 +295,14 @@ pub fn help_groups(platform: Platform) -> Vec<HelpGroup> {
         let keys = parse_chord(spec.chord)
             .map(|chord| display_chord(&chord, platform))
             .unwrap_or_else(|_| spec.chord.to_string());
-        if let Some(group) = groups.iter_mut().find(|g| g.title == spec.group) {
-            group.items.push(HelpItem {
-                keys,
-                label: spec.label,
-            });
+        let group_title = ts(spec.group_key);
+        let label = ts(spec.label_key);
+        if let Some(group) = groups.iter_mut().find(|g| g.title == group_title) {
+            group.items.push(HelpItem { keys, label });
         } else {
             groups.push(HelpGroup {
-                title: spec.group,
-                items: vec![HelpItem {
-                    keys,
-                    label: spec.label,
-                }],
+                title: group_title,
+                items: vec![HelpItem { keys, label }],
             });
         }
     }

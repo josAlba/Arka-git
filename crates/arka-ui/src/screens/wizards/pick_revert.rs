@@ -4,7 +4,7 @@ use arka_contract::{CherryPick, CommitDetailDto, Revert, VcCommitDetail};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Toggle, Wizard};
-use crate::i18n::ts;
+use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -24,8 +24,8 @@ impl CommitAction {
     }
     fn verb(self) -> &'static str {
         match self {
-            Self::CherryPick => "Aplicar commits",
-            Self::Revert => "Revertir commits",
+            Self::CherryPick => ts("wizard.pick_verb"),
+            Self::Revert => ts("wizard.revert_verb"),
         }
     }
 }
@@ -132,7 +132,10 @@ pub fn CommitActionWizard(
                     if out.in_progress {
                         store.toast(
                             ToastKind::Error,
-                            format!("{} con conflictos", act.label()),
+                            tf(
+                                "wizard.pick_conflicts",
+                                &[("action", act.label().to_string())],
+                            ),
                             Some(out.message),
                         );
                     } else {
@@ -141,7 +144,10 @@ pub fn CommitActionWizard(
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, &format!("No se pudo ejecutar {}", act.label())),
+                Err(e) => store.report(
+                    &e,
+                    &tf("wizard.pick_failed", &[("action", act.label().to_string())]),
+                ),
             }
             busy.try_set(false);
         });
@@ -163,7 +169,7 @@ pub fn CommitActionWizard(
                     None => match details.error.get() {
                         Some(e) => view! { <Callout kind="danger">{e.message}</Callout> }.into_any(),
                         None => view! {
-                            <div class="row muted"><span class="spinner"></span>"Cargando commits…"</div>
+                            <div class="row muted"><span class="spinner"></span>{move || t("wizard.pick_loading")}</div>
                         }
                             .into_any(),
                     },
@@ -172,7 +178,7 @@ pub fn CommitActionWizard(
             <div class="row" style="gap: 6px; align-items: center">
                 <input
                     class="input mono grow"
-                    placeholder="Añadir otro commit (hash)…"
+                    placeholder=move || t("wizard.pick_add_placeholder")
                     prop:value=move || extra.get()
                     on:input=move |e| extra.set(event_target_value(&e))
                     on:keydown=move |e| {
@@ -180,7 +186,7 @@ pub fn CommitActionWizard(
                             add_hashes(selected, extra);
                         }
                     }
-                    aria-label="Añadir commits por hash"
+                    aria-label=move || t("wizard.pick_add_aria")
                 />
                 <button
                     type="button"
@@ -188,20 +194,20 @@ pub fn CommitActionWizard(
                     disabled=move || extra.with(|x| x.trim().is_empty())
                     on:click=move |_| add_hashes(selected, extra)
                 >
-                    "Añadir"
+                    {move || t("common.add")}
                 </button>
             </div>
             <Toggle
                 checked=no_commit
                 on_change=move |v| no_commit.set(v)
-                label="Aplicar sin crear commit (deja los cambios en el índice)"
+                label=move || t("wizard.pick_no_commit")
             />
             {move || {
                 (action.get() == CommitAction::Revert && !no_commit.get())
                     .then(|| {
                         view! {
                             <label class="field">
-                                <span>"Mensaje del revert"</span>
+                                <span>{move || t("wizard.pick_revert_message")}</span>
                                 <input
                                     class="input"
                                     prop:value=move || message.get()
@@ -209,7 +215,7 @@ pub fn CommitActionWizard(
                                         message_touched.set(true);
                                         message.set(event_target_value(&e));
                                     }
-                                    aria-label="Mensaje del revert"
+                                    aria-label=move || t("wizard.pick_revert_message")
                                 />
                             </label>
                         }
@@ -217,8 +223,8 @@ pub fn CommitActionWizard(
             }}
             <Callout kind=if action.get() == CommitAction::Revert { "warn" } else { "info" }>
                 {move || match action.get() {
-                    CommitAction::CherryPick => "Se aplicarán los cambios de los commits seleccionados sobre la rama actual. Si hay conflictos, la operación quedará en curso.",
-                    CommitAction::Revert => "Se crearán commits que deshacen los cambios seleccionados. Si hay conflictos, la operación quedará en curso.",
+                    CommitAction::CherryPick => t("wizard.pick_cherry_help"),
+                    CommitAction::Revert => t("wizard.pick_revert_help"),
                 }}
             </Callout>
             <CommandPreview>{command}</CommandPreview>
@@ -230,22 +236,22 @@ pub fn CommitActionWizard(
         view! {
             <ul class="summary-list">
                 <li>
-                    "Acción: " <strong>{move || action.get().label()}</strong>
+                    {move || t("wizard.pick_action")} <strong>{move || action.get().label()}</strong>
                 </li>
                 <li>
-                    "Commits: " <strong>{selected.with(Vec::len)}</strong>
+                    {move || t("wizard.pick_commits")} <strong>{selected.with(Vec::len)}</strong>
                 </li>
                 <li>
                     {move || if no_commit.get() {
-                        "Se aplicarán los cambios sin commit".to_string()
+                        t("wizard.pick_no_commit_result")
                     } else {
-                        "Se crearán commits en la rama actual".to_string()
+                        t("wizard.pick_commit_result")
                     }}
                 </li>
             </ul>
             <CommandPreview>{command}</CommandPreview>
             <Callout kind="warn">
-                "El wizard no toca commits existentes: cherry-pick crea copias y revert crea commits nuevos."
+                {move || t("wizard.pick_no_touch")}
             </Callout>
         }
         .into_any()
@@ -272,7 +278,7 @@ pub fn CommitActionWizard(
             next_label=Signal::derive(move || {
                 Some(
                     if step.get() == 0 {
-                        "Siguiente →".to_string()
+                        t("common.next")
                     } else {
                         action.get().label().to_string()
                     },
@@ -317,7 +323,7 @@ fn commit_row(d: CommitDetailDto) -> impl IntoView {
                 <span class="muted">{d.author_name.clone()}</span>
             </div>
             <div class="muted" style="font-size: 12px">
-                {d.files.len()} " archivo(s) · " {crate::util::format_date(&d.author_date)}
+                {tf("wizard.pick_files", &[("n", d.files.len().to_string())])} {crate::util::format_date(&d.author_date)}
             </div>
         </div>
     }

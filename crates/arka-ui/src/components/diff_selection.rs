@@ -6,6 +6,7 @@ use arka_contract::{DiffHunkDto, DiffLineDto, DiffLineKindDto, FileDiffDto};
 use leptos::prelude::*;
 
 use super::ui::Empty;
+use crate::i18n::{t, tf};
 
 pub fn line_class(kind: DiffLineKindDto) -> &'static str {
     match kind {
@@ -48,14 +49,14 @@ pub fn SelectableDiff(
     move || match diff.get() {
         None => ().into_any(),
         Some(file) if file.binary => view! {
-            <Empty title="Archivo binario" icon="file">
-                <span class="muted">"No se puede seleccionar por líneas."</span>
+            <Empty title=move || t("diff_selection.binary") icon="file">
+                <span class="muted">{move || t("diff_selection.no_lines")}</span>
             </Empty>
         }
         .into_any(),
         Some(file) if file.hunks.is_empty() => view! {
-            <Empty title="Sin cambios de texto">
-                <span class="muted">"Solo hay cambios de modo o metadatos."</span>
+            <Empty title=move || t("diff_selection.no_text")>
+                <span class="muted">{move || t("diff_selection.metadata_only")}</span>
             </Empty>
         }
         .into_any(),
@@ -106,7 +107,10 @@ fn hunk_view(hunk: DiffHunkDto, selection: RwSignal<HashSet<(u32, u32)>>) -> imp
             });
         });
     };
-    let aria = format!("Seleccionar todo el hunk {header}");
+    let aria = tf(
+        "diff_selection.select_hunk_aria",
+        &[("header", header.clone())],
+    );
     let rows = hunk
         .lines
         .into_iter()
@@ -116,7 +120,7 @@ fn hunk_view(hunk: DiffHunkDto, selection: RwSignal<HashSet<(u32, u32)>>) -> imp
         <div class=move || {
             if all_checked() { "ln hunk checked" } else { "ln hunk" }
         }>
-            <label class="pick" title="Seleccionar todo el hunk">
+            <label class="pick" title=move || t("diff_selection.select_hunk")>
                 <input
                     type="checkbox"
                     prop:checked=all_checked
@@ -170,11 +174,14 @@ fn line_view(
     let change = move |_| toggle_line(selection, hunk, index);
     let number = line.new_no.or(line.old_no).unwrap_or(index + 1);
     let action = if line.kind == DiffLineKindDto::Add {
-        "adición"
+        t("diff_selection.addition")
     } else {
-        "eliminación"
+        t("diff_selection.deletion")
     };
-    let aria = format!("Seleccionar {action} de la línea {number}");
+    let aria = tf(
+        "diff_selection.select_line",
+        &[("action", action), ("number", number.to_string())],
+    );
     view! {
         <>
             <label class=move || {

@@ -10,7 +10,7 @@ use crate::components::command_palette::CommandPalette;
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
-use crate::i18n::{set_language, t, tf};
+use crate::i18n::{init_language, set_language, t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::screens::projects::Projects;
@@ -32,6 +32,8 @@ fn repo_required(store: Store) {
 
 #[component]
 pub fn App() -> impl IntoView {
+    // F-14: la señal del idioma nace en el owner raíz; así sobrevive a tareas y vistas.
+    init_language();
     let store = Store::new();
     provide_context(store);
 

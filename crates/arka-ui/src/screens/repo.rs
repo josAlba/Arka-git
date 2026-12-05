@@ -854,11 +854,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 } else {
                     store.toast(
                         ToastKind::Info,
-                        "No hay cambios que guardar en el stash",
-                        Some(
-                            "Modifica archivos con seguimiento o incluye los nuevos en el diálogo."
-                                .into(),
-                        ),
+                        t("repo.stash_empty"),
+                        Some(t("repo.stash_no_changes_hint")),
                     );
                 }
             }
@@ -867,7 +864,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     .data
                     .with_untracked(|s| s.as_ref().is_none_or(|v| v.is_empty()));
                 if empty {
-                    store.toast(ToastKind::Info, "No hay stashes que recuperar", None);
+                    store.toast(ToastKind::Info, t("repo.stash_pop_empty"), None);
                 } else {
                     pop_open.set(true);
                 }
@@ -995,7 +992,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         class="tool"
                         disabled=move || busy.get().is_some() || !st(|s| s.upstream.is_some())
                         on:click=move |_| remote_op(RemoteOp::Pull)
-                        title=move || format!("Pull · {}", pull_kind.get().label())
+                        title=move || tf("repo.pull_title", &[("kind", pull_kind.get().label().to_string())])
                     >
                         <span class="ico">{spinner_or(&[RemoteOp::Pull], "arrow-down")}</span>
                         {move || t("repo.pull")}
@@ -1334,7 +1331,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         view! {
                             <StashConfirmWizard
                                 repo=current()
-                                label="último stash"
+                                label=t("repo.last_stash")
                                 kind=StashConfirmKind::Pop
                                 on_close=move |()| pop_open.set(false)
                                 on_done=reload

@@ -146,12 +146,12 @@ fn ConflictCard(
             class=move || if is_active() { "conflict-block active" } else { "conflict-block" }
             on:focusin=move |_| active.set(index)
             on:click=move |_| active.set(index)
-            aria-label=format!("Conflicto {} de las líneas {} a {}", index + 1, block.start_line, block.end_line)
+            aria-label=tf("conflict.block_aria", &[("n", (index + 1).to_string()), ("a", block.start_line.to_string()), ("b", block.end_line.to_string())])
         >
             <header class="conflict-block-head">
-                <span class="conflict-index">{format!("Conflicto {}", index + 1)}</span>
+                <span class="conflict-index">{tf("conflict.block_index", &[("n", (index + 1).to_string())])}</span>
                 <span class="muted">
-                    {format!("líneas {}–{}", block.start_line, block.end_line)}
+                    {tf("conflict.lines_range", &[("a", block.start_line.to_string()), ("b", block.end_line.to_string())])}
                 </span>
                 <span class=move || if resolved.with(Option::is_some) { "conflict-state resolved" } else { "conflict-state" }>
                     {status}
@@ -168,8 +168,8 @@ fn ConflictCard(
                                         e.stop_propagation();
                                         on_ai.run(ai_index);
                                     }
-                                    aria-label=format!("Resolver el bloque {} con IA", index + 1)
-                                    title="Propuesta de IA para este bloque (no se aplica sola)"
+                                    aria-label=tf("conflict.resolve_block_ai", &[("n", (index + 1).to_string())])
+                                    title=move || t("conflict.block_ai_hint")
                                 >
                                     <span class="icon"><crate::icons::Icon name="sparkle" /></span>
                                     " IA"
@@ -181,7 +181,7 @@ fn ConflictCard(
             <div class=if block.base.is_some() { "conflict-grid diff3" } else { "conflict-grid" }>
                 <div class="conflict-side ours">
                     <div class="conflict-side-head">
-                        <span>"Nuestro"</span>
+                        <span>{move || t("conflict.ours")}</span>
                         <span class="muted ellipsis">{block.ours_label.clone()}</span>
                     </div>
                     <pre class="conflict-code">{block.ours.clone()}</pre>
@@ -192,13 +192,13 @@ fn ConflictCard(
                             content: None,
                         })
                     >
-                        "Aceptar nuestro"
+                        {move || t("conflict.accept_ours")}
                     </button>
                 </div>
                 {base.map(|base| view! {
                     <div class="conflict-side base">
                         <div class="conflict-side-head">
-                            <span>"Base"</span>
+                            <span>{move || t("conflict.base_side")}</span>
                             <span class="muted ellipsis">{block.base_label.clone().unwrap_or_default()}</span>
                         </div>
                         <pre class="conflict-code">{base}</pre>
@@ -206,14 +206,14 @@ fn ConflictCard(
                 })}
                 <div class="conflict-side result">
                     <div class="conflict-side-head">
-                        <span>"Resultado"</span>
-                        <span class="muted">"editable"</span>
+                        <span>{move || t("conflict.result_side")}</span>
+                        <span class="muted">{move || t("conflict.editable")}</span>
                     </div>
                     <textarea
                         class="textarea conflict-result"
                         prop:value=move || result.get()
-                        placeholder="Elige una opción o escribe el resultado…"
-                        aria-label=format!("Resultado del bloque {}", index + 1)
+                        placeholder=move || t("conflict.result_placeholder")
+                        aria-label=tf("conflict.result_aria", &[("n", (index + 1).to_string())])
                         on:input=move |e| set_choice(resolutions, index, ConflictChoiceDto {
                             kind: ConflictChoiceKindDto::Custom,
                             content: Some(event_target_value(&e)),
@@ -227,7 +227,7 @@ fn ConflictCard(
                                 content: None,
                             })
                         >
-                            "Ambos (nuestro primero)"
+                            {move || t("conflict.both_ours")}
                         </button>
                         <button
                             class="btn ghost sm"
@@ -236,7 +236,7 @@ fn ConflictCard(
                                 content: None,
                             })
                         >
-                            "Ambos (suyo primero)"
+                            {move || t("conflict.both_theirs")}
                         </button>
                         <button
                             class="btn ghost sm"
@@ -245,13 +245,13 @@ fn ConflictCard(
                             })
                             disabled=move || resolved.with(Option::is_none)
                         >
-                            "Restablecer"
+                            {move || t("conflict.reset")}
                         </button>
                     </div>
                 </div>
                 <div class="conflict-side theirs">
                     <div class="conflict-side-head">
-                        <span>"Suyo"</span>
+                        <span>{move || t("conflict.theirs")}</span>
                         <span class="muted ellipsis">{block.theirs_label.clone()}</span>
                     </div>
                     <pre class="conflict-code">{block.theirs.clone()}</pre>
@@ -262,7 +262,7 @@ fn ConflictCard(
                             content: None,
                         })
                     >
-                        "Aceptar suyo"
+                        {move || t("conflict.accept_theirs")}
                     </button>
                 </div>
             </div>
@@ -349,12 +349,12 @@ pub fn ConflictEditor(
             {
                 Ok(()) => {
                     store.success(
-                        "Archivo actualizado",
-                        Some("Revisa el resultado y marca el archivo como resuelto.".into()),
+                        t("conflict.file_updated"),
+                        Some(t("conflict.file_updated_hint")),
                     );
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo guardar la resolución"),
+                Err(e) => store.report(&e, &t("conflict.save_failed")),
             }
             saving.try_set(false);
         });
@@ -382,13 +382,10 @@ pub fn ConflictEditor(
         spawn(async move {
             match call(MarkConflictResolved { repo, path }).await {
                 Ok(()) => {
-                    store.success(
-                        "Conflicto resuelto",
-                        Some("El archivo se ha añadido al índice con git add.".into()),
-                    );
+                    store.success(t("conflict.resolved"), Some(t("conflict.resolved_hint")));
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo marcar como resuelto"),
+                Err(e) => store.report(&e, &t("conflict.mark_failed")),
             }
             saving.try_set(false);
         });
@@ -418,7 +415,7 @@ pub fn ConflictEditor(
                 }
                 Err(e) if e.code == "ai.cancelled" => {}
                 Err(e) if e.code == "ai.not-configured" => store.set_ai_wizard(true),
-                Err(e) => store.report(&e, "La IA no pudo proponer una resolución"),
+                Err(e) => store.report(&e, &t("conflict.ai_failed")),
             }
             ai_running.try_set(false);
             ai_stream.try_set(String::new());
@@ -641,21 +638,21 @@ pub fn ConflictEditor(
                             <p class="conflict-ai-explanation">{suggestion.explanation.clone()}</p>
                         })}
                         <div class="conflict-ai-diff-label muted">
-                            "Diferencia frente al resultado actual · puedes editar la propuesta antes de aceptarla"
+                            {move || t("conflict.ai_diff_hint")}
                         </div>
-                        <div class="diff conflict-ai-diff" role="region" aria-label="Diff de la propuesta">
+                        <div class="diff conflict-ai-diff" role="region" aria-label=move || t("conflict.ai_diff_aria")>
                             {rows}
                         </div>
                         <textarea
                             class="textarea conflict-ai-edit"
                             prop:value=move || proposal_text.get()
                             on:input=move |e| proposal_text.set(event_target_value(&e))
-                            aria-label="Editar la propuesta de la IA"
+                            aria-label=move || t("conflict.ai_edit_aria")
                             rows="8"
                         ></textarea>
                         <div class="row">
                             <span class="muted">
-                                "La propuesta no se aplica hasta que pulses Aceptar."
+                                {move || t("conflict.ai_unapplied")}
                             </span>
                             <div class="grow"></div>
                             <button class="btn ghost" on:click=move |_| discard()>
@@ -663,9 +660,9 @@ pub fn ConflictEditor(
                             </button>
                             <button class="btn primary" on:click=move |_| accepted() disabled=move || saving.get()>
                                 {if suggestion.block.is_some() {
-                                    "Aceptar propuesta en el bloque"
+                                    {move || t("conflict.accept_block")}
                                 } else {
-                                    "Aceptar y guardar el archivo"
+                                    {move || t("conflict.accept_file")}
                                 }}
                             </button>
                         </div>
@@ -676,12 +673,12 @@ pub fn ConflictEditor(
             <div class="conflict-body">
                 {move || {
                     let Some(file) = file.get() else {
-                        return view! { <Callout kind="warn">"Selecciona un archivo en conflicto."</Callout> }.into_any();
+                        return view! { <Callout kind="warn">{move || t("conflict.select_file")}</Callout> }.into_any();
                     };
                     if file.blocks.is_empty() {
                         return view! {
                             <Callout kind="info">
-                                "No hay bloques de conflicto en este archivo. Puedes marcarlo como resuelto si no quedan marcadores."
+                                {move || t("conflict.no_blocks")}
                             </Callout>
                         }
                             .into_any();
