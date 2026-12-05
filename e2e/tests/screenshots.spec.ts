@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import path from 'node:path';
 
 import { gotoProjects, openMainRepo } from '../helpers/app';
+import mergeHistory from '../helpers/merge-history.json' with { type: 'json' };
 
 /**
  * Genera las capturas del README sobre la UI real con el bridge Tauri simulado.
@@ -71,5 +72,42 @@ test.describe('Capturas para el README', () => {
       page.getByRole('dialog', { name: 'Paleta de comandos' }),
     ).toBeVisible();
     await shot('paleta');
+  });
+
+  test('genera las capturas del grafo inmersivo (#173)', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const shot = async (name: string) => {
+      await page.waitForTimeout(450);
+      await page.screenshot({
+        path: path.resolve(process.cwd(), '../docs/images', `${name}.png`),
+        animations: 'disabled',
+      });
+    };
+    const history = { rows: mergeHistory, hasMore: false, chips: [] };
+    await gotoProjects(page, { fixtures: { history } });
+    await openMainRepo(page);
+    await page.locator('.graph-row').nth(1).click();
+    await shot('historial');
+
+    await page.getByRole('button', { name: 'Expandir grafo' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Grafo inmersivo' });
+    await expect(dialog.locator('.gf-station').first()).toBeVisible();
+    await dialog.locator('.gf-station .gf-node').nth(2).click();
+    await expect(dialog.locator('.gf-card.pinned')).toBeVisible();
+    await shot('grafo-inmersivo');
+
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Filtros', exact: true }).click();
+    await dialog.getByLabel('Autor o email').fill('luis.masa@e2e.test');
+    await dialog.getByRole('button', { name: 'Alejar' }).click();
+    await dialog.getByRole('button', { name: 'Alejar' }).click();
+    await shot('grafo-inmersivo-filtros');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole('button', { name: 'Ocultar barra lateral' }).click();
+    await shot('historial-sin-barra-lateral');
   });
 });

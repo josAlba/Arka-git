@@ -198,6 +198,7 @@ pub fn CommitGraph(
     let scroller = NodeRef::<Div>::new();
     let scroll_top = RwSignal::new(0.0f64);
     let height = RwSignal::new(600.0f64);
+    let scrollbar = RwSignal::new(0.0f64);
     // #162: los fallos de Gravatar se recuerdan por hash de email durante la sesión del grafo.
     // Así el scroll no vuelve a pedir una foto que ya respondió 404.
     let failed_avatars = StoredValue::new_local(HashSet::<String>::new());
@@ -212,9 +213,13 @@ pub fn CommitGraph(
             return;
         }
         height.set(f64::from(el.client_height()));
+        scrollbar.set(f64::from(el.offset_width() - el.client_width()).max(0.0));
         let target = el.clone();
         let cb = Closure::<dyn FnMut()>::new(move || {
             height.try_set(f64::from(target.client_height()));
+            // La cabecera vive fuera del scroller: compensa el ancho de la barra de scroll
+            // para que sus columnas queden alineadas con las filas.
+            scrollbar.try_set(f64::from(target.offset_width() - target.client_width()).max(0.0));
         });
         if let Ok(ro) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()) {
             ro.observe(&el);
@@ -260,6 +265,16 @@ pub fn CommitGraph(
             auto_graph_width.get(),
             columns.graph_width,
         )
+    });
+    // #173: columna «Rama / Tag» a la izquierda del grafo (como en los clientes de escritorio).
+    let refs_width = Memo::new(move |_| {
+        columns.with(|c| {
+            if c.show_refs {
+                f64::from(c.refs_width)
+            } else {
+                0.0
+            }
+        })
     });
     let range = Memo::new(move |_| {
         let len = rows.with(Vec::len);
@@ -360,6 +375,18 @@ pub fn CommitGraph(
         on_columns.run(next.sanitized());
     });
 
+    let set_refs_width = Callback::new(move |v: u32| {
+        let mut next = columns.get_untracked();
+        next.refs_width = v;
+        on_columns.run(next.sanitized());
+    });
+    let refs_value = Signal::derive(move || columns.with(|c| c.refs_width));
+    let refs_resize_label = Signal::derive(move || {
+        tf(
+            "graph.column_width_aria",
+            &[("column", t("graph.column_refs_title"))],
+        )
+    });
     let graph_value = Signal::derive(move || columns.with(|c| c.graph_width));
     let author_value = Signal::derive(move || columns.with(|c| c.author_width));
     let date_value = Signal::derive(move || columns.with(|c| c.date_width));
@@ -458,14 +485,57 @@ pub fn CommitGraph(
                     }
                 })
                 .collect_view();
+            // #173: guía desde la etiqueta de rama hasta su nodo.
+            let connectors = (refs_width.get() > 0.0)
+                .then(|| {
+                    visible
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| !r.refs.is_empty() || !r.worktrees.is_empty())
+                        .map(|(i, r)| {
+                            let cy = i as f64 * ROW + ROW / 2.0;
+                            view! {
+                                <line
+                                    class="graph-ref-connector"
+                                    x1="0"
+                                    y1=cy
+                                    x2=x(r.lane)
+                                    y2=cy
+                                    stroke=lane_color(i64::from(r.color))
+                                />
+                            }
+                        })
+                        .collect_view()
+                });
+            // #173: anillo del commit seleccionado (con una entrada breve, sin bucles).
+            let ring = selected.with(|sel| {
+                sel.as_ref().and_then(|h| {
+                    visible.iter().position(|r| &r.hash == h).map(|i| {
+                        let r = &visible[i];
+                        view! {
+                            <circle
+                                class="graph-node-ring"
+                                cx=x(r.lane)
+                                cy=i as f64 * ROW + ROW / 2.0
+                                r="9.5"
+                                fill="none"
+                                stroke=lane_color(i64::from(r.color))
+                                stroke-width="2"
+                            />
+                        }
+                    })
+                })
+            });
             view! {
                 <svg
                     width=gw
                     height=(last - first + 1) as f64 * ROW
-                    style=format!("position: absolute; top: {}px; left: 0; pointer-events: none; z-index: 1", first as f64 * ROW)
+                    style=format!("position: absolute; top: {}px; left: {}px; pointer-events: none; z-index: 1", first as f64 * ROW, refs_width.get())
                     aria-hidden="true"
                 >
+                    {connectors}
                     {edges}
+                    {ring}
                     {nodes}
                 </svg>
             }
@@ -486,122 +556,111 @@ pub fn CommitGraph(
     };
 
     // #157: cabecera fija, fuera del scroller, con los mismos anchos que las filas.
+    // Su estructura solo depende de qué columnas se ven: los anchos son estilos reactivos,
+    // así el separador que se está arrastrando no se vuelve a crear (y no pierde la
+    // captura del puntero) en cada cambio de ancho.
+    let visibility = Memo::new(move |_| {
+        columns.with(|c| {
+            (
+                c.show_graph,
+                author_column_visible(c.author_mode),
+                c.show_date,
+                c.show_hash,
+                c.show_refs,
+            )
+        })
+    });
     let header = move || {
-        let c = columns.get();
-        let label_style = "display: flex; align-items: center; color: var(--fg-2); font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;";
+        let (show_graph, show_author, show_date, show_hash, _) = visibility.get();
+        let show_refs = columns.with_untracked(|c| c.show_refs);
         view! {
             <div
                 class="graph-columns-header"
-                style="display: flex; align-items: stretch; flex: none; height: 26px; gap: 0; padding-right: 12px; border-bottom: 1px solid var(--border); background: var(--bg-1); user-select: none; position: relative; z-index: 2;"
+                style=move || format!("padding-right: {}px", 12.0 + scrollbar.get())
             >
-                {if c.show_graph {
-                    let graph_label = label_style.to_string();
-                    view! {
-                        <div
-                            style=format!(
-                                "position: relative; flex: none; width: {}px; padding-left: 8px; {}",
-                                graph_width.get(),
-                                graph_label,
-                            )
-                        >
-                            {t("graph.column_graph")}
-                            <ColumnResizer
-                                value=graph_value
-                                min=0
-                                max=600
-                                default_value=GraphColumnsDto::default().graph_width
-                                label=graph_resize_label
-                                on_change=set_graph_width
-                            />
-                        </div>
-                    }
-                        .into_any()
-                } else {
-                    ().into_any()
-                }}
-                <div
-                    style=format!(
-                        "flex: 1; min-width: 0; padding-left: 8px; {}",
-                        label_style,
-                    )
-                >
-                    {t("graph.column_message")}
+                {show_refs.then(|| view! {
+                    <div
+                        class="graph-col"
+                        style=move || format!("width: {}px; padding-left: 10px", refs_width.get())
+                    >
+                        <span class="graph-col-label">{move || t("graph.column_refs_title")}</span>
+                        <ColumnResizer
+                            value=refs_value
+                            min=80
+                            max=360
+                            default_value=GraphColumnsDto::default().refs_width
+                            label=refs_resize_label
+                            on_change=set_refs_width
+                        />
+                    </div>
+                })}
+                {show_graph.then(|| view! {
+                    <div
+                        class="graph-col"
+                        style=move || format!("width: {}px; padding-left: 8px", graph_width.get())
+                    >
+                        <span class="graph-col-label">{move || t("graph.column_graph")}</span>
+                        <ColumnResizer
+                            value=graph_value
+                            min=0
+                            max=600
+                            default_value=GraphColumnsDto::default().graph_width
+                            label=graph_resize_label
+                            on_change=set_graph_width
+                        />
+                    </div>
+                })}
+                <div class="graph-col grow" style="padding-left: 8px">
+                    <span class="graph-col-label">{move || t("graph.column_message")}</span>
                 </div>
-                {if author_column_visible(c.author_mode) {
-                    let author_label = label_style.to_string();
-                    view! {
-                        <div
-                            style=format!(
-                                "position: relative; flex: none; width: {}px; padding-left: 7px; {}",
-                                c.author_width,
-                                author_label,
-                            )
-                        >
-                            {t("graph.column_author")}
-                            <ColumnResizer
-                                value=author_value
-                                min=48
-                                max=320
-                                default_value=GraphColumnsDto::default().author_width
-                                label=author_resize_label
-                                on_change=set_author_width
-                            />
-                        </div>
-                    }
-                        .into_any()
-                } else {
-                    ().into_any()
-                }}
-                {if c.show_date {
-                    let date_label = label_style.to_string();
-                    view! {
-                        <div
-                            style=format!(
-                                "position: relative; flex: none; width: {}px; padding-left: 7px; justify-content: flex-end; {}",
-                                c.date_width,
-                                date_label,
-                            )
-                        >
-                            {t("graph.column_date")}
-                            <ColumnResizer
-                                value=date_value
-                                min=64
-                                max=240
-                                default_value=GraphColumnsDto::default().date_width
-                                label=date_resize_label
-                                on_change=set_date_width
-                            />
-                        </div>
-                    }
-                        .into_any()
-                } else {
-                    ().into_any()
-                }}
-                {if c.show_hash {
-                    let hash_label = label_style.to_string();
-                    view! {
-                        <div
-                            style=format!(
-                                "position: relative; flex: none; width: {}px; padding-left: 7px; {}",
-                                c.hash_width,
-                                hash_label,
-                            )
-                        >
-                            {t("graph.column_hash")}
-                            <ColumnResizer
-                                value=hash_value
-                                min=48
-                                max=140
-                                default_value=GraphColumnsDto::default().hash_width
-                                label=hash_resize_label
-                                on_change=set_hash_width
-                            />
-                        </div>
-                    }
-                        .into_any()
-                } else {
-                    ().into_any()
-                }}
+                {show_author.then(|| view! {
+                    <div
+                        class="graph-col"
+                        style=move || format!("width: {}px; padding-left: 7px", columns.with(|c| c.author_width))
+                    >
+                        <span class="graph-col-label">{move || t("graph.column_author")}</span>
+                        <ColumnResizer
+                            value=author_value
+                            min=48
+                            max=320
+                            default_value=GraphColumnsDto::default().author_width
+                            label=author_resize_label
+                            on_change=set_author_width
+                        />
+                    </div>
+                })}
+                {show_date.then(|| view! {
+                    <div
+                        class="graph-col end"
+                        style=move || format!("width: {}px; padding-left: 7px", columns.with(|c| c.date_width))
+                    >
+                        <span class="graph-col-label">{move || t("graph.column_date")}</span>
+                        <ColumnResizer
+                            value=date_value
+                            min=64
+                            max=240
+                            default_value=GraphColumnsDto::default().date_width
+                            label=date_resize_label
+                            on_change=set_date_width
+                        />
+                    </div>
+                })}
+                {show_hash.then(|| view! {
+                    <div
+                        class="graph-col"
+                        style=move || format!("width: {}px; padding-left: 7px", columns.with(|c| c.hash_width))
+                    >
+                        <span class="graph-col-label">{move || t("graph.column_hash")}</span>
+                        <ColumnResizer
+                            value=hash_value
+                            min=48
+                            max=140
+                            default_value=GraphColumnsDto::default().hash_width
+                            label=hash_resize_label
+                            on_change=set_hash_width
+                        />
+                    </div>
+                })}
             </div>
         }
     };
@@ -682,6 +741,7 @@ pub fn CommitGraph(
                                     return None;
                                 }
                                 let url = gravatar_url(&avatar_email, avatar_size)?;
+                                let avatar_left = avatar_left + refs_width.get();
                                 let cache_key = avatar_key.clone();
                                 let opacity = if remote_only { "opacity: 0.55;" } else { "" };
                                 Some(
@@ -734,7 +794,7 @@ pub fn CommitGraph(
                                         format!(
                                             "top: {}px; padding-left: {}px; gap: 0",
                                             idx as f64 * ROW,
-                                            graph_width.get(),
+                                            refs_width.get() + graph_width.get(),
                                         )
                                     }
                                     on:click=move |_| {
@@ -751,6 +811,58 @@ pub fn CommitGraph(
                                         ));
                                     }
                                 >
+                                    {move || {
+                                        let w = refs_width.get();
+                                        (w > 0.0).then(|| {
+                                            let mut chips: Vec<AnyView> = row_refs
+                                                .iter()
+                                                .filter(|rf| rf.kind != RefKind::Head)
+                                                .map(|rf| ref_chip(rf, &refs_color))
+                                                .collect();
+                                            chips.extend(row_worktrees.iter().map(|w| {
+                                                let color = worktree_color(w.color);
+                                                let label = w
+                                                    .branch
+                                                    .clone()
+                                                    .unwrap_or_else(|| basename(&w.path).to_string());
+                                                view! {
+                                                    <span
+                                                        class="ref worktree"
+                                                        style=format!("color: {color}; border-color: {color}")
+                                                        title=tf("commit_graph.worktree", &[("path", w.path.clone())])
+                                                    >
+                                                        <span class="worktree-dot" style=format!("background: {color}")></span>
+                                                        {if w.is_main { "⌂ " } else { "" }}
+                                                        {label}
+                                                    </span>
+                                                }
+                                                .into_any()
+                                            }));
+                                            let total = chips.len();
+                                            let all = row_refs
+                                                .iter()
+                                                .map(|r| r.name.clone())
+                                                .chain(row_worktrees.iter().filter_map(|w| w.branch.clone()))
+                                                .collect::<Vec<_>>()
+                                                .join(", ");
+                                            let first = chips.into_iter().next();
+                                            view! {
+                                                <div
+                                                    class="graph-refs-cell"
+                                                    style=format!("width: {w}px")
+                                                    title=all
+                                                >
+                                                    {first}
+                                                    {(total > 1).then(|| view! {
+                                                        <span class="ref-more">{format!("+{}", total - 1)}</span>
+                                                    })}
+                                                    {(total > 0).then(|| view! {
+                                                        <span class="graph-ref-line" style=format!("background: {refs_color}")></span>
+                                                    })}
+                                                </div>
+                                            }
+                                        })
+                                    }}
                                     <span class="summary ellipsis">
                                         {move || {
                                             (row_unpushed && columns.with(|c| c.show_badges))
@@ -775,42 +887,6 @@ pub fn CommitGraph(
                                                         >
                                                             {move || t("commit_graph.remote_only")}
                                                         </span>
-                                                    }
-                                                })
-                                        }}
-                                        {move || {
-                                            columns
-                                                .with(|c| c.show_refs)
-                                                .then(|| {
-                                                    view! {
-                                                        {row_refs
-                                                            .iter()
-                                                            .map(|rf| ref_chip(rf, &refs_color))
-                                                            .collect_view()}
-                                                        {row_worktrees
-                                                            .iter()
-                                                            .map(|w| {
-                                                                let color = worktree_color(w.color);
-                                                                let label = w
-                                                                    .branch
-                                                                    .clone()
-                                                                    .unwrap_or_else(|| basename(&w.path).to_string());
-                                                                view! {
-                                                                    <span
-                                                                        class="ref worktree"
-                                                                        style=format!("color: {color}; border-color: {color}")
-                                                                        title=tf("commit_graph.worktree", &[("path", w.path.clone())])
-                                                                    >
-                                                                        <span
-                                                                            class="worktree-dot"
-                                                                            style=format!("background: {color}")
-                                                                        ></span>
-                                                                        {if w.is_main { "⌂ " } else { "" }}
-                                                                        {label}
-                                                                    </span>
-                                                                }
-                                                            })
-                                                            .collect_view()}
                                                     }
                                                 })
                                         }}

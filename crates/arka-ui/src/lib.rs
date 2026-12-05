@@ -8,10 +8,15 @@ pub mod commands;
 pub mod diff;
 pub mod file_tree;
 pub mod format;
+pub mod graph_camera;
+pub mod graph_focus;
+pub mod graph_interaction;
 pub mod gravatar;
 pub mod history_filters;
 pub mod i18n;
 pub mod markdown;
+pub mod metro_map;
+pub mod panels;
 pub mod remote_helpers;
 pub mod shortcuts;
 

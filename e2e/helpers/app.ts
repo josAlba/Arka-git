@@ -1,13 +1,16 @@
 import { expect, type Page } from '@playwright/test';
 
 import { REPO, fixtures } from './fixtures';
-import { installTauriMock } from './tauri-mock';
+import { installTauriMock, type TauriMockOptions } from './tauri-mock';
 
 export const CARD = '.project-card';
 
 /** Abre la app con el bridge simulado y espera a que Proyectos esté estable. */
-export async function gotoProjects(page: Page): Promise<void> {
-  await installTauriMock(page);
+export async function gotoProjects(
+  page: Page,
+  options: TauriMockOptions = {},
+): Promise<void> {
+  await installTauriMock(page, options);
   await page.goto('/');
   await expect(page.locator('.projects')).toBeVisible();
   await expect(page.locator(CARD)).toHaveCount(fixtures.recents.length);

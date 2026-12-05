@@ -47,6 +47,14 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "memory" => include_str!("icons/memory.svg"),
         "pull-request" => include_str!("icons/pull-request.svg"),
         "external" => include_str!("icons/external.svg"),
+        "expand" => include_str!("icons/expand.svg"),
+        "fullscreen" => include_str!("icons/fullscreen.svg"),
+        "fullscreen-exit" => include_str!("icons/fullscreen-exit.svg"),
+        "minus" => include_str!("icons/minus.svg"),
+        "fit" => include_str!("icons/fit.svg"),
+        "copy" => include_str!("icons/copy.svg"),
+        "panel-left" => include_str!("icons/panel-left.svg"),
+        "panel-right" => include_str!("icons/panel-right.svg"),
         _ => panic!("unknown icon name: {name}"),
     };
     view! {

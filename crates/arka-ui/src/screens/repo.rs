@@ -25,11 +25,12 @@ use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
 use crate::components::audit_panel::AuditPanel;
 use crate::components::terminal_panel::TerminalPanel;
-use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
+use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
 use crate::format::{basename, format_size, worktree_color};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
+use crate::panels;
 use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -429,7 +430,12 @@ fn Sidebar(
     let show_tag = Callback::new(show_only);
 
     view! {
-        <aside class="sidebar" aria-label=move || t("repo.sidebar_title")>
+        <aside
+            id="repo-sidebar"
+            class="sidebar"
+            aria-label=move || t("repo.sidebar_title")
+            inert=move || (!store.sidebar_open.get()).then_some("")
+        >
             <StashesSection
                 repo=current()
                 stashes=stashes
@@ -1013,20 +1019,21 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     view! {
         <div
             class=move || {
-                if assistant_open.get() {
-                    "repo assistant-open"
-                } else {
-                    "repo"
-                }
+                format!(
+                    "repo{}{}",
+                    if assistant_open.get() { " assistant-open" } else { "" },
+                    if store.sidebar_open.get() { "" } else { " sidebar-hidden" },
+                )
             }
             style=move || {
-                state
+                let shadow = state
                     .worktree_color
                     .get()
                     .map(|color| {
-                        format!("box-shadow: inset 0 3px 0 {}", worktree_color(color))
+                        format!("box-shadow: inset 0 3px 0 {};", worktree_color(color))
                     })
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                format!("{shadow} --sidebar-w: {}px", store.sidebar_width.get())
             }
         >
             {move || {
@@ -1044,6 +1051,17 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     })
             }}
             <div class="toolbar">
+                <button
+                    class="tool icon-tool"
+                    type="button"
+                    aria-pressed=move || store.sidebar_open.get().to_string()
+                    aria-controls="repo-sidebar"
+                    aria-label=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
+                    title=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
+                    on:click=move |_| store.set_sidebar_open(!store.sidebar_open.get_untracked())
+                >
+                    <span class="ico"><Icon name="panel-left" /></span>
+                </button>
                 <strong style="margin-right: 8px">{basename(&repo).to_string()}</strong>
                 <span class="badge" title=move || t("repo.branch_current")>
                     <Icon name="branch" /> " "
@@ -1325,6 +1343,15 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 tick=Signal::derive(move || state.tick.get())
                 on_changed=reload
             />
+            <Show when=move || store.sidebar_open.get()>
+                <Splitter
+                    spec=panels::SIDEBAR
+                    value=store.sidebar_width
+                    label=Signal::derive(|| t("repo.sidebar_resize"))
+                    on_change=move |w| store.set_sidebar_width(w)
+                    class="sidebar-splitter"
+                />
+            </Show>
             <div class="main">
                 <OperationBanner repo=current() status=status_signal on_done=reload />
                 <div class="viewtabs" role="tablist">

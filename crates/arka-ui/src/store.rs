@@ -9,6 +9,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::ipc::call;
+use crate::panels::{self, PanelSpec};
 use crate::util::spawn;
 
 const TABS_KEY: &str = "arka.tabs";
@@ -128,6 +129,10 @@ struct RepoArc {
     create_tag_tick: ArcRwSignal<u32>,
     create_worktree_tick: ArcRwSignal<u32>,
     commit_focus_tick: ArcRwSignal<u32>,
+    /// F-02.5 (#173): petición de abrir el grafo inmersivo (atajo `G` o paleta).
+    graph_focus_tick: ArcRwSignal<u32>,
+    /// Última petición ya atendida por el Historial.
+    graph_focus_seen: ArcRwSignal<u32>,
     /// #94: archivo (ruta, preparado) que el panel WIP pide mostrar en Cambios.
     changes_focus: ArcRwSignal<Option<(String, bool)>>,
 }
@@ -156,6 +161,8 @@ impl RepoArc {
             create_tag_tick: ArcRwSignal::new(0),
             create_worktree_tick: ArcRwSignal::new(0),
             commit_focus_tick: ArcRwSignal::new(0),
+            graph_focus_tick: ArcRwSignal::new(0),
+            graph_focus_seen: ArcRwSignal::new(0),
             changes_focus: ArcRwSignal::new(None),
         }
     }
@@ -243,6 +250,11 @@ pub struct Store {
     pub gravatar_enabled: RwSignal<bool>,
     /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
     pub settings_target: RwSignal<Option<String>>,
+    /// #173: barra lateral de ramas y panel de detalle (visibles y anchos, en localStorage).
+    pub sidebar_open: RwSignal<bool>,
+    pub sidebar_width: RwSignal<u32>,
+    pub detail_open: RwSignal<bool>,
+    pub detail_width: RwSignal<u32>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -276,7 +288,47 @@ fn persist_tabs(tabs: &[String]) {
     }
 }
 
+fn load_width(spec: &PanelSpec) -> u32 {
+    let raw = storage().and_then(|s| s.get_item(&spec.width_key()).ok().flatten());
+    spec.parse_width(raw.as_deref())
+}
+
+fn load_open(spec: &PanelSpec) -> bool {
+    let raw = storage().and_then(|s| s.get_item(&spec.open_key()).ok().flatten());
+    PanelSpec::parse_open(raw.as_deref())
+}
+
+fn save_pref(key: &str, value: &str) {
+    if let Some(s) = storage() {
+        let _ = s.set_item(key, value);
+    }
+}
+
 impl Store {
+    /// #173: muestra u oculta la barra lateral de ramas.
+    pub fn set_sidebar_open(&self, open: bool) {
+        self.sidebar_open.set(open);
+        save_pref(&panels::SIDEBAR.open_key(), &open.to_string());
+    }
+
+    pub fn set_sidebar_width(&self, w: u32) {
+        let w = panels::SIDEBAR.clamp(f64::from(w));
+        self.sidebar_width.set(w);
+        save_pref(&panels::SIDEBAR.width_key(), &w.to_string());
+    }
+
+    /// #173: muestra u oculta el panel de detalle del commit.
+    pub fn set_detail_open(&self, open: bool) {
+        self.detail_open.set(open);
+        save_pref(&panels::DETAIL.open_key(), &open.to_string());
+    }
+
+    pub fn set_detail_width(&self, w: u32) {
+        let w = panels::DETAIL.clamp(f64::from(w));
+        self.detail_width.set(w);
+        save_pref(&panels::DETAIL.width_key(), &w.to_string());
+    }
+
     pub fn new() -> Self {
         let saved = load_tabs();
         let repos = saved.iter().map(|p| (p.clone(), RepoArc::new())).collect();
@@ -289,6 +341,10 @@ impl Store {
             shortcuts_open: RwSignal::new(false),
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
             settings_target: RwSignal::new(None),
+            sidebar_open: RwSignal::new(load_open(&panels::SIDEBAR)),
+            sidebar_width: RwSignal::new(load_width(&panels::SIDEBAR)),
+            detail_open: RwSignal::new(load_open(&panels::DETAIL)),
+            detail_width: RwSignal::new(load_width(&panels::DETAIL)),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -665,6 +721,35 @@ impl Store {
 
     pub fn request_create_tag(&self, repo: &str) {
         self.arc(repo).create_tag_tick.update(|n| *n += 1);
+    }
+
+    /// F-02.5 (#173): señal que pide abrir el grafo inmersivo del Historial.
+    pub fn graph_focus_tick(&self, repo: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(repo).graph_focus_tick)
+    }
+
+    /// Última petición de grafo inmersivo ya atendida (el Historial la usa al montarse).
+    pub fn take_graph_focus_seen(&self, repo: &str) -> u32 {
+        self.arc(repo).graph_focus_seen.get_untracked()
+    }
+
+    pub fn mark_graph_focus_seen(&self, repo: &str, tick: u32) {
+        self.arc(repo).graph_focus_seen.set(tick);
+    }
+
+    /// F-02.5 (#173): muestra el Historial y abre el grafo inmersivo.
+    pub fn request_graph_focus(&self, repo: &str) {
+        let arc = self.arc(repo);
+        // Solo se cambia de vista si hace falta: reasignar la misma remonta el Historial
+        // y la vista nueva daría la petición por consumida.
+        if arc.view.get_untracked() != RepoView::Graph {
+            arc.view.set(RepoView::Graph);
+        }
+        arc.graph_focus_tick.update(|n| *n += 1);
+        // El Historial pinta el worktree activo, que tiene su propio estado.
+        if let Some(wt) = arc.worktree.get_untracked().filter(|wt| wt != repo) {
+            self.arc(&wt).graph_focus_tick.update(|n| *n += 1);
+        }
     }
 
     /// Abre el wizard «Crear worktree».

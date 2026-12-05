@@ -1,0 +1,4837 @@
+[
+ {
+  "hash": "4c4ea33fd41ea7baf02f741af7e1cc5cd5f03634",
+  "shortHash": "4c4ea33",
+  "parents": [
+   "1d2f036d0f88237be618649c60210f72d55a5942"
+  ],
+  "summary": "feat(ui): base del grafo inmersivo estilo metro (#173) [WIP]",
+  "authorName": "Ana Pruebas",
+  "authorEmail": "ana.pruebas@e2e.test",
+  "date": "2026-12-05T21:54:45+01:00",
+  "refs": [
+   {
+    "name": "origin/feature/173-grafo-metro",
+    "kind": "remote",
+    "isCurrent": false
+   },
+   {
+    "name": "feature/173-grafo-metro",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 1,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "1d2f036d0f88237be618649c60210f72d55a5942",
+  "shortHash": "1d2f036",
+  "parents": [
+   "9eec6d21aa1d64a591d08bc0bdcbede811476582"
+  ],
+  "summary": "feat(ai): agente de solo lectura y modo plan con exportación Markdown (#171 #172) (#174)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T16:59:09+01:00",
+  "refs": [
+   {
+    "name": "main",
+    "kind": "local",
+    "isCurrent": true
+   },
+   {
+    "name": "v0.5.1",
+    "kind": "tag",
+    "isCurrent": false
+   },
+   {
+    "name": "origin/main",
+    "kind": "remote",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 1,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "8070b64845949f84f5eb480f5be13f1d282c640b",
+  "shortHash": "8070b64",
+  "parents": [
+   "9eec6d21aa1d64a591d08bc0bdcbede811476582"
+  ],
+  "summary": "feat(ai): agente de solo lectura y modo plan con exportación Markdown (#171 #172)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T16:50:16+01:00",
+  "refs": [
+   {
+    "name": "origin/feature/171-172-agent-plan",
+    "kind": "remote",
+    "isCurrent": false
+   }
+  ],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 0,
+    "kind": "fork"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "9eec6d21aa1d64a591d08bc0bdcbede811476582",
+  "shortHash": "9eec6d2",
+  "parents": [
+   "339d8c0e02dc92aa9218d895cb0bc7d356c259fa"
+  ],
+  "summary": "feat(memory): índice de contexto del repositorio y MCP (#130) (#170)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T16:14:48+01:00",
+  "refs": [
+   {
+    "name": "v0.5.0",
+    "kind": "tag",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 1,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "339d8c0e02dc92aa9218d895cb0bc7d356c259fa",
+  "shortHash": "339d8c0",
+  "parents": [
+   "7d469cc5f158a3f98a5164cbdc567124fc42b543"
+  ],
+  "summary": "fix(release): rutas correctas de hdiutil al limpiar la DMG (#127)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T11:57:56+01:00",
+  "refs": [
+   {
+    "name": "v0.4.1",
+    "kind": "tag",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 1,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "7d469cc5f158a3f98a5164cbdc567124fc42b543",
+  "shortHash": "7d469cc",
+  "parents": [
+   "23ebb28bc1694890a89f9c0ef736aa67a1d8d70e"
+  ],
+  "summary": "fix: 0.4.1 — DMG, diff central, gh y navegación lateral (#126)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T11:27:25+01:00",
+  "refs": [],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 1,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "4586450dd501522647be56a8d7f0178aca2ed470",
+  "shortHash": "4586450",
+  "parents": [
+   "a0f3e29f99ac08405534bc20d0e99abdf3a9d7d3"
+  ],
+  "summary": "chore(release): sincroniza develop con 0.4.1 (#128)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T12:31:41+01:00",
+  "refs": [
+   {
+    "name": "origin/develop",
+    "kind": "remote",
+    "isCurrent": false
+   }
+  ],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "706e8ac5a6238accdab3e119e62a24b3b3cfd721",
+  "shortHash": "706e8ac",
+  "parents": [
+   "a0f3e29f99ac08405534bc20d0e99abdf3a9d7d3"
+  ],
+  "summary": "chore(release): sincroniza develop con 0.4.1",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T12:16:38+01:00",
+  "refs": [
+   {
+    "name": "chore/sync-0.4.1",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "9ff5e1c23b76a2cfbe21f233f2c7deaa80dda7d6",
+  "shortHash": "9ff5e1c",
+  "parents": [
+   "a15264d55aecfce7bba79e2ced608602f518c00d"
+  ],
+  "summary": "fix(ui): restaura el foco tras la paleta solo si sigue cerrada",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T11:13:33+01:00",
+  "refs": [
+   {
+    "name": "hotfix/0.4.1",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 3,
+  "color": 3,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   },
+   {
+    "from": 3,
+    "to": 3,
+    "kind": "straight"
+   }
+  ],
+  "width": 4,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "a15264d55aecfce7bba79e2ced608602f518c00d",
+  "shortHash": "a15264d",
+  "parents": [
+   "23ebb28bc1694890a89f9c0ef736aa67a1d8d70e"
+  ],
+  "summary": "fix: DMG sin VolumeIcon, diff central, gh desde Finder y navegación lateral",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T10:53:45+01:00",
+  "refs": [],
+  "lane": 3,
+  "color": 3,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   },
+   {
+    "from": 3,
+    "to": 0,
+    "kind": "fork"
+   }
+  ],
+  "width": 4,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "23ebb28bc1694890a89f9c0ef736aa67a1d8d70e",
+  "shortHash": "23ebb28",
+  "parents": [
+   "58dfaa53b574bce41f543755ef952b1cecf80ce2"
+  ],
+  "summary": "chore(release): 0.4.0 — Git completo, GitHub, IA, i18n, accesibilidad y README (#124)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T09:47:55+01:00",
+  "refs": [
+   {
+    "name": "v0.4.0",
+    "kind": "tag",
+    "isCurrent": false
+   },
+   {
+    "name": "fix/dmg-volume-icon",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "d6bd7f7b6ccd921023067a9781570e8ee0684de1",
+  "shortHash": "d6bd7f7",
+  "parents": [
+   "a0f3e29f99ac08405534bc20d0e99abdf3a9d7d3"
+  ],
+  "summary": "chore(release): sincroniza develop con 0.4.0",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T10:09:45+01:00",
+  "refs": [
+   {
+    "name": "origin/chore/sync-0.4.0",
+    "kind": "remote",
+    "isCurrent": false
+   },
+   {
+    "name": "chore/sync-0.4.0",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 3,
+  "color": 3,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   },
+   {
+    "from": 3,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 4,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "a0f3e29f99ac08405534bc20d0e99abdf3a9d7d3",
+  "shortHash": "a0f3e29",
+  "parents": [
+   "5ddef7a793fece6cc86660e5d0d7428596106185"
+  ],
+  "summary": "feat(ui): i18n completa es/en #31 (#123)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T09:18:33+01:00",
+  "refs": [
+   {
+    "name": "develop",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "3c71d431fe6707f7145238095a238844d428427b",
+  "shortHash": "3c71d43",
+  "parents": [
+   "58dfaa53b574bce41f543755ef952b1cecf80ce2"
+  ],
+  "summary": "chore(release): 0.4.0 — Git completo, GitHub, IA, i18n, accesibilidad y README",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T09:35:29+01:00",
+  "refs": [
+   {
+    "name": "release/0.4.0",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 0,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "58dfaa53b574bce41f543755ef952b1cecf80ce2",
+  "shortHash": "58dfaa5",
+  "parents": [
+   "821af98a1fb8cd476752f90f7992d261ec8a7f8f"
+  ],
+  "summary": "chore(release): rediseño visual, identidad y acciones de repo (#91)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-04T21:35:14+01:00",
+  "refs": [
+   {
+    "name": "v0.3.0",
+    "kind": "tag",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "4685e574cfba541067884368907a351eb1e5cf4f",
+  "shortHash": "4685e57",
+  "parents": [
+   "1224ca2801b553bde6c2a4e0a44fa4b6549657e6"
+  ],
+  "summary": "feat(ui): completa i18n de wizards, paleta, atajos y formatos #31",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T09:08:52+01:00",
+  "refs": [
+   {
+    "name": "feature/31-i18n",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "1224ca2801b553bde6c2a4e0a44fa4b6549657e6",
+  "shortHash": "1224ca2",
+  "parents": [
+   "5ddef7a793fece6cc86660e5d0d7428596106185"
+  ],
+  "summary": "feat(ui): capa i18n es/en y extracción de textos de la UI #31",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T08:26:19+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "5ddef7a793fece6cc86660e5d0d7428596106185",
+  "shortHash": "5ddef7a",
+  "parents": [
+   "e072d0a13472833e90a675783a095325206e9e34"
+  ],
+  "summary": "feat(identity): perfil activo global, sincronización con .gitconfig y acciones rápidas #87 (#122)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T07:52:24+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "acbcd853a577838b648d4449d039649ede354952",
+  "shortHash": "acbcd85",
+  "parents": [
+   "e072d0a13472833e90a675783a095325206e9e34"
+  ],
+  "summary": "feat(identity): perfil activo global, sincronización con .gitconfig y acciones rápidas #87",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T07:39:12+01:00",
+  "refs": [
+   {
+    "name": "feature/87-identidad2",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "e072d0a13472833e90a675783a095325206e9e34",
+  "shortHash": "e072d0a",
+  "parents": [
+   "159df3ef3dad374eb03e18f4f96ccd409813b19a"
+  ],
+  "summary": "feat(github): centro de notificaciones gh #88 (#121)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T07:31:01+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "a6842d1d777bbcd73c81d1b7dc739938f21e1e3a",
+  "shortHash": "a6842d1",
+  "parents": [
+   "a9fa42de2c6fb4fc235a09efe34025f00d55cc18"
+  ],
+  "summary": "feat(ui): centro de notificaciones GitHub con badge y acciones #88",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T07:21:35+01:00",
+  "refs": [
+   {
+    "name": "feature/88-notificaciones",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "a9fa42de2c6fb4fc235a09efe34025f00d55cc18",
+  "shortHash": "a9fa42d",
+  "parents": [
+   "159df3ef3dad374eb03e18f4f96ccd409813b19a"
+  ],
+  "summary": "feat(github): notificaciones en contrato, nucleo y adaptador gh #88",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T07:21:35+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "159df3ef3dad374eb03e18f4f96ccd409813b19a",
+  "shortHash": "159df3e",
+  "parents": [
+   "833b9c59bbdf2314cb022d5f3b77167fa8822c3e"
+  ],
+  "summary": "feat(ui): panel de archivos con WIP estilo GitKraken #94 (#120)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T07:10:10+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ab29e271c05ce65accfb1e6d1284a4b748ae7046",
+  "shortHash": "ab29e27",
+  "parents": [
+   "4b48d9d4ad6cf3f8e66e66897d9327027ac456e6"
+  ],
+  "summary": "style(ui): aplica rustfmt tras el ajuste de foco #94",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T07:01:31+01:00",
+  "refs": [
+   {
+    "name": "feature/94-panel-archivos",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "4b48d9d4ad6cf3f8e66e66897d9327027ac456e6",
+  "shortHash": "4b48d9d",
+  "parents": [
+   "2c9546d410e237745963b682ff58df21c6bb018e"
+  ],
+  "summary": "fix(ui): devuelve el foco tras cerrar la paleta en el siguiente tick #94",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T06:54:34+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "2c9546d410e237745963b682ff58df21c6bb018e",
+  "shortHash": "2c9546d",
+  "parents": [
+   "e2bab17f10ef3bfe989024ea59f86986c822cf45"
+  ],
+  "summary": "fix(ui): cierra el CSS de proyectos y aplica los estilos del panel WIP #94",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T06:47:06+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "e2bab17f10ef3bfe989024ea59f86986c822cf45",
+  "shortHash": "e2bab17",
+  "parents": [
+   "ed016eff1458db6f67c5ad0f43e8fee45113308c"
+  ],
+  "summary": "fix(ui): usa custom_attribute para aria-level en el árbol #94",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T06:35:49+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ed016eff1458db6f67c5ad0f43e8fee45113308c",
+  "shortHash": "ed016ef",
+  "parents": [
+   "26a0b2a3ccdd749f7c3f0d39548af2bbbdcc26ef"
+  ],
+  "summary": "fix(ui): aria-level real en el árbol y contraste del WIP #94",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T06:34:56+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "26a0b2a3ccdd749f7c3f0d39548af2bbbdcc26ef",
+  "shortHash": "26a0b2a",
+  "parents": [
+   "833b9c59bbdf2314cb022d5f3b77167fa8822c3e"
+  ],
+  "summary": "feat(ui): panel de archivos estilo GitKraken y fila WIP #94",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T06:26:39+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "833b9c59bbdf2314cb022d5f3b77167fa8822c3e",
+  "shortHash": "833b9c5",
+  "parents": [
+   "9cdaf411f949be723425462e4f424d26e5706b53"
+  ],
+  "summary": "feat(ui): avatares Gravatar opt-in con fallback #90 (#119)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T06:00:57+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "34fb3d2d02a9b763975dfa815050468f4bb61d55",
+  "shortHash": "34fb3d2",
+  "parents": [
+   "c2d591435726be065180ecd8653989ea1e754161"
+  ],
+  "summary": "test(e2e): cubre el toggle opt-in y el fallback 404 de Gravatar #90",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T05:54:09+01:00",
+  "refs": [
+   {
+    "name": "feature/90-gravatar",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "c2d591435726be065180ecd8653989ea1e754161",
+  "shortHash": "c2d5914",
+  "parents": [
+   "a8f7cc5cb1330c9872f964efe0117a06c7c4ee1e"
+  ],
+  "summary": "chore(tauri): permite gravatar.com en img-src de la CSP #90",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T05:54:09+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "a8f7cc5cb1330c9872f964efe0117a06c7c4ee1e",
+  "shortHash": "a8f7cc5",
+  "parents": [
+   "63ef53a2620d6bb0ccc4e2241efbd294c01e36e2"
+  ],
+  "summary": "feat(ui): avatares de Gravatar opt-in con fallback a iniciales #90",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T05:54:06+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "63ef53a2620d6bb0ccc4e2241efbd294c01e36e2",
+  "shortHash": "63ef53a",
+  "parents": [
+   "9cdaf411f949be723425462e4f424d26e5706b53"
+  ],
+  "summary": "feat(settings): ajuste opt-in para avatares de Gravatar #90",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T05:47:54+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "9cdaf411f949be723425462e4f424d26e5706b53",
+  "shortHash": "9cdaf41",
+  "parents": [
+   "b544f40c09eb6d99a99c1e263811bba0e9b23de1"
+  ],
+  "summary": "test(ui): accesibilidad AA y E2E Playwright #54 (#118)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T05:44:52+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "f2fda6bac29463aaf02a3e8dd02f42bab831aa70",
+  "shortHash": "f2fda6b",
+  "parents": [
+   "1b9e134e3795f8d0acfbd2ebffdfffcfecfee58e"
+  ],
+  "summary": "test(e2e): Playwright con bridge Tauri simulado y axe (#54)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T05:32:29+01:00",
+  "refs": [
+   {
+    "name": "feature/54-accesibilidad",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "1b9e134e3795f8d0acfbd2ebffdfffcfecfee58e",
+  "shortHash": "1b9e134",
+  "parents": [
+   "b5ab867fb6721f793b4b7efa9c0a029779823b02"
+  ],
+  "summary": "feat(ui): accesibilidad AA, foco modal y semántica del grafo (#54)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T05:32:26+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "b5ab867fb6721f793b4b7efa9c0a029779823b02",
+  "shortHash": "b5ab867",
+  "parents": [
+   "b544f40c09eb6d99a99c1e263811bba0e9b23de1"
+  ],
+  "summary": "fix(ui): evita el bucle reactivo al abrir un repositorio (#54)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T05:32:18+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "b544f40c09eb6d99a99c1e263811bba0e9b23de1",
+  "shortHash": "b544f40",
+  "parents": [
+   "f23c797398fc6588f61ac9bd755bc9fe4a3c2f58"
+  ],
+  "summary": "fix(vc): evita el éxito falso al crear un stash sin cambios #92 (#117)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T05:13:41+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "8b0ada8817dcfe48aadc79b5349f7f043fccf5ae",
+  "shortHash": "8b0ada8",
+  "parents": [
+   "f23c797398fc6588f61ac9bd755bc9fe4a3c2f58"
+  ],
+  "summary": "fix(vc): evita el éxito falso al crear un stash sin cambios #92",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T05:06:10+01:00",
+  "refs": [
+   {
+    "name": "fix/92-stash-sin-cambios",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "f23c797398fc6588f61ac9bd755bc9fe4a3c2f58",
+  "shortHash": "f23c797",
+  "parents": [
+   "e56bdea0f806ac42ecd2b550ded5a17dc26acfa2"
+  ],
+  "summary": "perf(vc): 50k commits fluidos con layout incremental y paginación #57 (#116)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T04:56:36+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "06fc3f2f84edebdc521a98686cb684e5bc3f4ebc",
+  "shortHash": "06fc3f2",
+  "parents": [
+   "fd55659423ca22a1fc969a0a48481020cafa223c"
+  ],
+  "summary": "perf(ui): anexa páginas del grafo y acumula su ancho (#57)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T04:47:14+01:00",
+  "refs": [
+   {
+    "name": "feature/57-rendimiento",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "fd55659423ca22a1fc969a0a48481020cafa223c",
+  "shortHash": "fd55659",
+  "parents": [
+   "9d21479d5077ffbd72f6e9aee7de67fe9436a6ca"
+  ],
+  "summary": "perf(git): pagina git log con --skip sin reparsear el prefijo (#57)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T04:47:14+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "9d21479d5077ffbd72f6e9aee7de67fe9436a6ca",
+  "shortHash": "9d21479",
+  "parents": [
+   "e56bdea0f806ac42ecd2b550ded5a17dc26acfa2"
+  ],
+  "summary": "perf(vc): layout incremental y caché paginada del historial (#57)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T04:47:09+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "e56bdea0f806ac42ecd2b550ded5a17dc26acfa2",
+  "shortHash": "e56bdea",
+  "parents": [
+   "28b2586c69d0a9ec1aa02f4c86e09ac5091b9ffa"
+  ],
+  "summary": "feat(ui): filtros del historial plegables con resumen activo (#84) (#115)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T04:50:45+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "c88cac0d131f35eef4289f4fa327e5e07622ec42",
+  "shortHash": "c88cac0",
+  "parents": [
+   "28b2586c69d0a9ec1aa02f4c86e09ac5091b9ffa"
+  ],
+  "summary": "feat(ui): filtros del historial plegables con resumen activo (#84)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T04:43:12+01:00",
+  "refs": [
+   {
+    "name": "feature/84-filtros",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "28b2586c69d0a9ec1aa02f4c86e09ac5091b9ffa",
+  "shortHash": "28b2586",
+  "parents": [
+   "f577c7abcea9bc14ff80c989cc4381571bdb702c"
+  ],
+  "summary": "feat(ui): paleta de comandos y atajos F-53 (#53) (#114)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T04:34:30+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "559fb35a45068de2a506f351f228cb8a06f3ecbd",
+  "shortHash": "559fb35",
+  "parents": [
+   "f577c7abcea9bc14ff80c989cc4381571bdb702c"
+  ],
+  "summary": "feat(ui): paleta de comandos y atajos F-53 (#53)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T04:22:25+01:00",
+  "refs": [
+   {
+    "name": "feature/53-paleta",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "f577c7abcea9bc14ff80c989cc4381571bdb702c",
+  "shortHash": "f577c7a",
+  "parents": [
+   "61c125828a056ab79651c732bf88c2642ce702de"
+  ],
+  "summary": "feat(vc): salud del repo, fsck y mantenimiento F-17.2–17.4 (#52) (#113)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T04:15:09+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "7289d264eec897b90f36b3c6d7aa3e646fbba102",
+  "shortHash": "7289d26",
+  "parents": [
+   "5ca4a46861a29712bf3380b56952b5ee3c3d3790"
+  ],
+  "summary": "feat(ui): pestaña Salud con acciones y confirmaciones F-17.2–F-17.4 (#52)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T04:05:25+01:00",
+  "refs": [
+   {
+    "name": "feature/52-salud",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "5ca4a46861a29712bf3380b56952b5ee3c3d3790",
+  "shortHash": "5ca4a46",
+  "parents": [
+   "61c125828a056ab79651c732bf88c2642ce702de"
+  ],
+  "summary": "feat(vc): salud, fsck y mantenimiento programado F-17.2–F-17.4 (#52)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T04:05:23+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "61c125828a056ab79651c732bf88c2642ce702de",
+  "shortHash": "61c1258",
+  "parents": [
+   "92ffee78b353c32d705abe1ac7a1649a5c2dd111"
+  ],
+  "summary": "feat(vc): historial de archivo y blame F-11 (#50) (#112)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T03:59:47+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "517a1087916fb72fc7db05a00cec56b1e4cdfbec",
+  "shortHash": "517a108",
+  "parents": [
+   "360a1544f133778fca94e0dde7a148aadeff5f7e"
+  ],
+  "summary": "test(core): actualiza el conteo de wiring tras F-11 (#50)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T03:52:13+01:00",
+  "refs": [
+   {
+    "name": "feature/50-blame",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "360a1544f133778fca94e0dde7a148aadeff5f7e",
+  "shortHash": "360a154",
+  "parents": [
+   "92ffee78b353c32d705abe1ac7a1649a5c2dd111"
+  ],
+  "summary": "feat(vc): historial de archivo y blame F-11 (#50)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T03:50:10+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "92ffee78b353c32d705abe1ac7a1649a5c2dd111",
+  "shortHash": "92ffee7",
+  "parents": [
+   "158f2670269c0df4e401d6c8872d265d6673defa"
+  ],
+  "summary": "feat(audit): panel de auditoría de comandos git/gh F-15 (#51) (#111)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T03:43:53+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "307237b0f775e7998d77cfc9f3f9c2670bcaf438",
+  "shortHash": "307237b",
+  "parents": [
+   "158f2670269c0df4e401d6c8872d265d6673defa"
+  ],
+  "summary": "feat(audit): panel de auditoría de comandos git/gh F-15 (#51)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T03:33:06+01:00",
+  "refs": [
+   {
+    "name": "feature/51-auditoria",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "158f2670269c0df4e401d6c8872d265d6673defa",
+  "shortHash": "158f267",
+  "parents": [
+   "1ea756ad91d4953febf93bcf9dd263a7e4b918d6"
+  ],
+  "summary": "feat(vc): force push con lease y gestión de remotos F-08 (#43) (#110)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T03:32:47+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "0b44d82c04ee9299d98122f1945036521d941c70",
+  "shortHash": "0b44d82",
+  "parents": [
+   "1ea756ad91d4953febf93bcf9dd263a7e4b918d6"
+  ],
+  "summary": "feat(vc): force push con lease y gestión de remotos F-08 (#43)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T03:19:48+01:00",
+  "refs": [
+   {
+    "name": "feature/43-remotos",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "1ea756ad91d4953febf93bcf9dd263a7e4b918d6",
+  "shortHash": "1ea756a",
+  "parents": [
+   "79736ad7461b9387296a08e1e5cc1a3dbd0671d8"
+  ],
+  "summary": "feat(assistant): explicar commits y generar PRs con IA F-12.3/F-12.4 (#48) (#109)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T03:24:02+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "af5c00125703795c8bcf8fc4f3a3f9e6dc8d50af",
+  "shortHash": "af5c001",
+  "parents": [
+   "79736ad7461b9387296a08e1e5cc1a3dbd0671d8"
+  ],
+  "summary": "feat(assistant): explicar commits y generar PRs con IA F-12.3/F-12.4 (#48)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T03:16:04+01:00",
+  "refs": [
+   {
+    "name": "feature/48-explain-pr",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "79736ad7461b9387296a08e1e5cc1a3dbd0671d8",
+  "shortHash": "79736ad",
+  "parents": [
+   "85a5d81e86d5e91819fc6f33673228d028cab77e"
+  ],
+  "summary": "feat(github): crear repositorio y clonar desde Mis repos F-01.3/F-13.6 (#46) (#108)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T03:09:46+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "b50f628bad135f97f5ada25daf02bb052ed947e9",
+  "shortHash": "b50f628",
+  "parents": [
+   "b6a4e311a6524ff4dd9a0e3f5b2c41221d160443"
+  ],
+  "summary": "feat(ui): «Mis repos» y creación en GitHub desde el wizard F-01.3 F-13.6 (#46)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T02:55:51+01:00",
+  "refs": [
+   {
+    "name": "feature/46-github-repos",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "b6a4e311a6524ff4dd9a0e3f5b2c41221d160443",
+  "shortHash": "b6a4e31",
+  "parents": [
+   "85a5d81e86d5e91819fc6f33673228d028cab77e"
+  ],
+  "summary": "feat(github): repositorios remotos y creación con gh F-01.3 F-13.6 (#46)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T02:55:49+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "85a5d81e86d5e91819fc6f33673228d028cab77e",
+  "shortHash": "85a5d81",
+  "parents": [
+   "d1b07d4512600f2fdbc94f750a1b239b95485878"
+  ],
+  "summary": "feat(vc): stash completo y tags F-09/F-10 (#42) (#107)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T02:59:59+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ef2a59ddc95ea7ba54f063b7eb7d5185a77b391b",
+  "shortHash": "ef2a59d",
+  "parents": [
+   "5065a7922e49f72b0b278e99f5045310d0ace63b"
+  ],
+  "summary": "style(app): ordena imports tras rebase (#42)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T02:53:02+01:00",
+  "refs": [
+   {
+    "name": "feature/42-stash-tags",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "5065a7922e49f72b0b278e99f5045310d0ace63b",
+  "shortHash": "5065a79",
+  "parents": [
+   "d1b07d4512600f2fdbc94f750a1b239b95485878"
+  ],
+  "summary": "feat(vc): stash completo y tags F-09/F-10 (#42)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T02:50:16+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "d1b07d4512600f2fdbc94f750a1b239b95485878",
+  "shortHash": "d1b07d4",
+  "parents": [
+   "5ade255405b0c6d95c09c3704a8750b75ff4ae07"
+  ],
+  "summary": "feat(assistant): chat, prompts e historial F-12.6–F-12.10 (#47) (#106)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T02:38:53+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ba5c2f710a277235bdbc432930afcda4bc1bd1ce",
+  "shortHash": "ba5c2f7",
+  "parents": [
+   "d3c3484606600d8a5552b5d838e43362319138a6"
+  ],
+  "summary": "style(assistant): ordena imports tras integrar F-07/F-12 (#47)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T02:31:46+01:00",
+  "refs": [
+   {
+    "name": "feature/47-chat",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "d3c3484606600d8a5552b5d838e43362319138a6",
+  "shortHash": "d3c3484",
+  "parents": [
+   "dbfce6678e1f2c10726225037bcfc4e3b9a70476"
+  ],
+  "summary": "feat(ui): panel Asistente con streaming, prompts, historial y acciones seguras F-12.6–F-12.10 (#47)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T02:21:04+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "dbfce6678e1f2c10726225037bcfc4e3b9a70476",
+  "shortHash": "dbfce66",
+  "parents": [
+   "5ade255405b0c6d95c09c3704a8750b75ff4ae07"
+  ],
+  "summary": "feat(assistant): contexto, prompts e historial del chat F-12.7/F-12.8/F-12.10 (#47)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T02:21:00+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "5ade255405b0c6d95c09c3704a8750b75ff4ae07",
+  "shortHash": "5ade255",
+  "parents": [
+   "a73ba8127fc817d0e07f656c7e758ec6ac64b1fe"
+  ],
+  "summary": "feat(vc): conflictos en 3 paneles y resolución con IA F-07.1–F-07.5 (#40) (#105)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T02:27:58+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ac28053a94eb73db7af71492dbd9daac53d0ddbb",
+  "shortHash": "ac28053",
+  "parents": [
+   "a73ba8127fc817d0e07f656c7e758ec6ac64b1fe"
+  ],
+  "summary": "feat(vc): conflictos en 3 paneles y resolución con IA F-07.1–F-07.5 (#40)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T02:08:19+01:00",
+  "refs": [
+   {
+    "name": "feature/40-conflictos",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "a73ba8127fc817d0e07f656c7e758ec6ac64b1fe",
+  "shortHash": "a73ba81",
+  "parents": [
+   "0d7af38207d10df608abc32fb999f2ce78538772"
+  ],
+  "summary": "feat(github): issues con detalle, filtros y rama desde issue F-13.5 (#45) (#104)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T02:18:44+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "54b7c25bc8f80f2b7a6eefca77a30fe4f6e0e5e9",
+  "shortHash": "54b7c25",
+  "parents": [
+   "0d7af38207d10df608abc32fb999f2ce78538772"
+  ],
+  "summary": "feat(github): issues con detalle, filtros y rama desde issue F-13.5 (#45)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T02:09:26+01:00",
+  "refs": [
+   {
+    "name": "feature/45-issues",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "0d7af38207d10df608abc32fb999f2ce78538772",
+  "shortHash": "0d7af38",
+  "parents": [
+   "1dc39defac2ed54c196af2d3127719bfed587bfa"
+  ],
+  "summary": "feat(github): estado, PRs con checks, crear PR y checkout vía gh F-13 (#44) (#103)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T01:50:33+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "c8a677b11dd11b17de761d9630481be35bd4559c",
+  "shortHash": "c8a677b",
+  "parents": [
+   "ad62318a65f18d156e09e6250b258f4c101db452"
+  ],
+  "summary": "feat(ui): pestaña GitHub con PRs, creación y checkout F-13 (#44)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:36:25+01:00",
+  "refs": [
+   {
+    "name": "feature/44-github",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ad62318a65f18d156e09e6250b258f4c101db452",
+  "shortHash": "ad62318",
+  "parents": [
+   "184b7ffa5cb0aea7e5f397be03f5eaf95777fc7b"
+  ],
+  "summary": "feat(app): cablear GhCli y ruta de gh en el composition root F-13 (#44)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:36:23+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "184b7ffa5cb0aea7e5f397be03f5eaf95777fc7b",
+  "shortHash": "184b7ff",
+  "parents": [
+   "38d4b4fa1e9aeb5c986a82bf7278e5e7a558b77a"
+  ],
+  "summary": "feat(infra): adaptador gh con parser tolerante y errores F-13 (#44)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:36:20+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "38d4b4fa1e9aeb5c986a82bf7278e5e7a558b77a",
+  "shortHash": "38d4b4f",
+  "parents": [
+   "b744ff022b8d0eba729b7eb6459be09493e1afd2"
+  ],
+  "summary": "feat(core): contexto GitHub con puerto y casos de uso F-13 (#44)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T01:36:17+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "b744ff022b8d0eba729b7eb6459be09493e1afd2",
+  "shortHash": "b744ff0",
+  "parents": [
+   "1dc39defac2ed54c196af2d3127719bfed587bfa"
+  ],
+  "summary": "feat(contract): DTOs y mensajes CQRS de GitHub F-13 (#44)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:36:14+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "1dc39defac2ed54c196af2d3127719bfed587bfa",
+  "shortHash": "1dc39de",
+  "parents": [
+   "a006ed7c435e4900404df630dcbba660980960de"
+  ],
+  "summary": "feat(vc): merge, rebase interactivo, cherry-pick, revert y reset F-06 (#39) (#102)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T01:43:32+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "da5685163e207d5919e290da11022c2e7d8cd3fe",
+  "shortHash": "da56851",
+  "parents": [
+   "fe7e2b370661a4b1326db5e26d0c842411b79097"
+  ],
+  "summary": "test(core): actualiza el conteo de wiring tras F-06 (#39)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:37:29+01:00",
+  "refs": [
+   {
+    "name": "feature/39-integracion",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "fe7e2b370661a4b1326db5e26d0c842411b79097",
+  "shortHash": "fe7e2b3",
+  "parents": [
+   "78a0e7b5353c733c239b32e66d50afb61ea57209"
+  ],
+  "summary": "feat(ui): wizards de merge, rebase visual, cherry-pick, revert y reset F-06 (#39)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:29:46+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "78a0e7b5353c733c239b32e66d50afb61ea57209",
+  "shortHash": "78a0e7b",
+  "parents": [
+   "35f3ec646faa32eca0fa8565482cc20fd224b016"
+  ],
+  "summary": "feat(infra): rebase interactivo sin editor y operaciones git F-06 (#39)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T01:29:43+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "35f3ec646faa32eca0fa8565482cc20fd224b016",
+  "shortHash": "35f3ec6",
+  "parents": [
+   "a006ed7c435e4900404df630dcbba660980960de"
+  ],
+  "summary": "feat(vc): dominio y casos de uso de integración de ramas F-06 (#39)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:29:40+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "a006ed7c435e4900404df630dcbba660980960de",
+  "shortHash": "a006ed7",
+  "parents": [
+   "9d7d9e24aac347d92217c543ead15365be5091f6"
+  ],
+  "summary": "feat(vc): staging y descarte por hunk/línea F-04.2/3 (#41) (#101)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T01:36:03+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "be4a8c6a21b7eb51443743f9d7af52f4031d21e3",
+  "shortHash": "be4a8c6",
+  "parents": [
+   "ffcff363936764c07ad467eba1b82d67d0cb373f"
+  ],
+  "summary": "feat(ui): selección de hunks y líneas en cambios F-04.2/F-04.3 (#41)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:29:22+01:00",
+  "refs": [
+   {
+    "name": "feature/41-hunks",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ffcff363936764c07ad467eba1b82d67d0cb373f",
+  "shortHash": "ffcff36",
+  "parents": [
+   "9d7d9e24aac347d92217c543ead15365be5091f6"
+  ],
+  "summary": "feat(vc): parser de diff y patch parcial para staging por hunk/línea F-04.2/F-04.3 (#41)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:29:19+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "9d7d9e24aac347d92217c543ead15365be5091f6",
+  "shortHash": "9d7d9e2",
+  "parents": [
+   "e9309c77b462a4807dc80b83500df48f4109d34b"
+  ],
+  "summary": "feat(projects): grupos, filtros, acciones, escaneo y lazy state F-19.2–19.7 (#37) (#100)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T01:18:45+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "c7df2eed315d9aeca12c72ee5bcfdc9489525d16",
+  "shortHash": "c7df2ee",
+  "parents": [
+   "119f0f889e6cfaed0269f8e85883a074548fa827"
+  ],
+  "summary": "fix(projects): refresca el estado al volver a la pantalla F-19.5/F-19.7 (#37)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:11:05+01:00",
+  "refs": [
+   {
+    "name": "feature/37-proyectos",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "119f0f889e6cfaed0269f8e85883a074548fa827",
+  "shortHash": "119f0f8",
+  "parents": [
+   "8138c1621af9062c60836f0556894d6512975f64"
+  ],
+  "summary": "docs(sdd): grupos, escáner y puertos de F-19 (#37)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:07:12+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "8138c1621af9062c60836f0556894d6512975f64",
+  "shortHash": "8138c16",
+  "parents": [
+   "dda90ae8e5cbed18bbca59d425803da70510d7bc"
+  ],
+  "summary": "feat(projects): grupos, filtros, acciones rápidas, fetch global y estado perezoso F-19.2-F-19.7 (#37)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:07:09+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "dda90ae8e5cbed18bbca59d425803da70510d7bc",
+  "shortHash": "dda90ae",
+  "parents": [
+   "982157fe40efb56bb7bd227096a75fed4ed3f4bf"
+  ],
+  "summary": "feat(workspace): escáner de carpetas y persistencia de grupos F-19.2/F-19.6 (#37)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T01:07:05+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "982157fe40efb56bb7bd227096a75fed4ed3f4bf",
+  "shortHash": "982157f",
+  "parents": [
+   "e9309c77b462a4807dc80b83500df48f4109d34b"
+  ],
+  "summary": "feat(workspace): grupos de proyectos, escaneo y refresco configurable F-19.2/F-19.5/F-19.6 (#37)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T01:07:03+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "e9309c77b462a4807dc80b83500df48f4109d34b",
+  "shortHash": "e9309c7",
+  "parents": [
+   "f90c8ea7d56d9fae7db5af3de22f0ccbad7d0339"
+  ],
+  "summary": "feat(identity): reglas automáticas, aviso preventivo e importación global F-20.3/F-20.5/F-20.6 (#38) (#99)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T01:02:23+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ecadc46301f3f60e5ceb95503a83d7a3a2a09b41",
+  "shortHash": "ecadc46",
+  "parents": [
+   "f90c8ea7d56d9fae7db5af3de22f0ccbad7d0339"
+  ],
+  "summary": "feat(identity): reglas automáticas, aviso preventivo e importación global F-20.3/F-20.5/F-20.6 (#38)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T00:56:57+01:00",
+  "refs": [
+   {
+    "name": "feature/38-identity-rules",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "f90c8ea7d56d9fae7db5af3de22f0ccbad7d0339",
+  "shortHash": "f90c8ea",
+  "parents": [
+   "63f9df034189d79556cd528bb099f06c46db4ee9"
+  ],
+  "summary": "feat(vc): optimizar repositorio con tamaño antes/después (#36) (#98)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T00:37:35+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "3d6e3cc0101c2969c1ad3f3a4b351a1d550be1b6",
+  "shortHash": "3d6e3cc",
+  "parents": [
+   "63f9df034189d79556cd528bb099f06c46db4ee9"
+  ],
+  "summary": "feat(vc): optimizar repositorio con tamaño antes/después (#36)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T00:23:02+01:00",
+  "refs": [
+   {
+    "name": "feature/36-optimizar-repositorio",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "63f9df034189d79556cd528bb099f06c46db4ee9",
+  "shortHash": "63f9df0",
+  "parents": [
+   "cccf7ccbb958eedcc5dc337431809a1b0c56119f"
+  ],
+  "summary": "feat(terminal): terminales integradas por worktree F-18 (#35) (#97)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T00:27:46+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "8f83f4afcf811a28f704d43202bd07035bbd4e95",
+  "shortHash": "8f83f4a",
+  "parents": [
+   "5caa861b650dbf45cafab22e65e5bdc19d07d0f4"
+  ],
+  "summary": "fix(terminal): espera al cierre de los PTY antes de borrar el worktree (#35)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-05T00:01:03+01:00",
+  "refs": [
+   {
+    "name": "feature/35-terminales",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "5caa861b650dbf45cafab22e65e5bdc19d07d0f4",
+  "shortHash": "5caa861",
+  "parents": [
+   "5da1e7130b1ea11132b15d5f929ac51415040bf4"
+  ],
+  "summary": "fix(contract): distingue campo ausente de null en SettingsPatch",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:59:38+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "5da1e7130b1ea11132b15d5f929ac51415040bf4",
+  "shortHash": "5da1e71",
+  "parents": [
+   "ca7cf3df352547c498a4791bd30f33ca01b82058"
+  ],
+  "summary": "test(contract): cubre el reset de los ajustes de terminal F-18.5 (#35)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:56:47+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ca7cf3df352547c498a4791bd30f33ca01b82058",
+  "shortHash": "ca7cf3d",
+  "parents": [
+   "83383d1142f7abee9a9a40609cadc5d80398b22e"
+  ],
+  "summary": "docs(adr): implementación Rust de la terminal F-18 (#35)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:55:43+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "83383d1142f7abee9a9a40609cadc5d80398b22e",
+  "shortHash": "83383d1",
+  "parents": [
+   "ad21c53d9e66f588178e6e5f5d10d3c0cf9b629b"
+  ],
+  "summary": "feat(ui): panel de terminales por worktree F-18.1-F-18.6 (#35)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:55:41+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ad21c53d9e66f588178e6e5f5d10d3c0cf9b629b",
+  "shortHash": "ad21c53",
+  "parents": [
+   "184dfff7fbe51dfadd281c7a36c66f4764461433"
+  ],
+  "summary": "feat(app): comandos Tauri de terminal integrada F-18.1-F-18.4 (#35)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:55:36+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "184dfff7fbe51dfadd281c7a36c66f4764461433",
+  "shortHash": "184dfff",
+  "parents": [
+   "f3e2f78a6ca33c153b48e16aa8e28385615b9fba"
+  ],
+  "summary": "feat(infra): PTY portable y terminal del sistema F-18.1-F-18.5 (#35)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:55:33+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "f3e2f78a6ca33c153b48e16aa8e28385615b9fba",
+  "shortHash": "f3e2f78",
+  "parents": [
+   "cccf7ccbb958eedcc5dc337431809a1b0c56119f"
+  ],
+  "summary": "feat(contract): ajustes y comando de terminal F-18.4/F-18.5 (#35)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:55:30+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "cccf7ccbb958eedcc5dc337431809a1b0c56119f",
+  "shortHash": "cccf7cc",
+  "parents": [
+   "e7e8bc753b71747f46a3bccfbbc41bdb591822c2"
+  ],
+  "summary": "feat(worktrees): ubicación en otro disco y espacio libre F-16.7 (#34) (#96)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T00:22:11+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "02935569ee3f1934e48c976115731593b4445efb",
+  "shortHash": "0293556",
+  "parents": [
+   "b4a520729f67c0d480fb848a1311b09910bdb0f3"
+  ],
+  "summary": "test(worktrees): compara rutas de F-16.7 con Path en Windows (#34)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-04T23:50:18+01:00",
+  "refs": [
+   {
+    "name": "feature/34-worktree-location",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "b4a520729f67c0d480fb848a1311b09910bdb0f3",
+  "shortHash": "b4a5207",
+  "parents": [
+   "2def26b850d1718ff8b85dc558091de1a0b38455"
+  ],
+  "summary": "test(worktrees): usa rutas nativas en los tests de F-16.7 (#34)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:31:45+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "2def26b850d1718ff8b85dc558091de1a0b38455",
+  "shortHash": "2def26b",
+  "parents": [
+   "e7e8bc753b71747f46a3bccfbbc41bdb591822c2"
+  ],
+  "summary": "feat(worktrees): ubicación en otro disco con espacio libre F-16.7 (#34)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:26:11+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "e7e8bc753b71747f46a3bccfbbc41bdb591822c2",
+  "shortHash": "e7e8bc7",
+  "parents": [
+   "1157d2457199bb60ad4c08b641207e5956031650"
+  ],
+  "summary": "feat(worktrees): color estable por worktree F-16.6 (#33) (#95)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T00:16:20+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "01cd38e056da3acf19ccaf88e817e4d4eb3cef3c",
+  "shortHash": "01cd38e",
+  "parents": [
+   "1157d2457199bb60ad4c08b641207e5956031650"
+  ],
+  "summary": "feat(worktrees): color estable por worktree F-16.6 (#33)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:08:44+01:00",
+  "refs": [
+   {
+    "name": "feature/33-worktree-colors",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "1157d2457199bb60ad4c08b641207e5956031650",
+  "shortHash": "1157d24",
+  "parents": [
+   "43ad0f59d42abd7f0c59408f087c14d712281f24"
+  ],
+  "summary": "feat(worktrees): sub-pestañas y gestión de worktrees F-16 (#32) (#93)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-05T00:11:30+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "69ea8b9c63c680c0f401aeb71e7b503d8c5dfc35",
+  "shortHash": "69ea8b9",
+  "parents": [
+   "fa6718969b7c2315f84902fe269a650f333f2d90"
+  ],
+  "summary": "test(infra): normaliza rutas de huérfanos con Path (#32)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:41:31+01:00",
+  "refs": [
+   {
+    "name": "feature/32-worktrees",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "fa6718969b7c2315f84902fe269a650f333f2d90",
+  "shortHash": "fa67189",
+  "parents": [
+   "2d1397067cec402a6ad092e05160ebabca9fed49"
+  ],
+  "summary": "test(infra): compara rutas de worktree con Path en Windows (#32)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:37:26+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "2d1397067cec402a6ad092e05160ebabca9fed49",
+  "shortHash": "2d13970",
+  "parents": [
+   "7068b84113cb3ff85428946d44d380b7726ce418"
+  ],
+  "summary": "test(worktrees): compara rutas sugeridas con Path nativo (#32)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T23:30:50+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "7068b84113cb3ff85428946d44d380b7726ce418",
+  "shortHash": "7068b84",
+  "parents": [
+   "9297b2651d60ba9a9757ae7dc22a582ef85c0ccf"
+  ],
+  "summary": "feat(ui): sub-pestañas y wizards de worktrees F-16 (#32)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T22:55:52+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "9297b2651d60ba9a9757ae7dc22a582ef85c0ccf",
+  "shortHash": "9297b26",
+  "parents": [
+   "728460534f373eee72469e7286f8e087fff796f0"
+  ],
+  "summary": "feat(app): registra los handlers de worktrees (#32)",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-04T22:55:41+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "728460534f373eee72469e7286f8e087fff796f0",
+  "shortHash": "7284605",
+  "parents": [
+   "5fc74e328535f3d4c1e78d848b8685631090c04b"
+  ],
+  "summary": "feat(infra): adaptador git para worktrees F-16 (#32)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T22:55:38+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "5fc74e328535f3d4c1e78d848b8685631090c04b",
+  "shortHash": "5fc74e3",
+  "parents": [
+   "ad887dce52f1d6162131ac5b7bc54f5cb381e605"
+  ],
+  "summary": "feat(core): dominio y casos de uso de worktrees F-16.1-F-16.5 (#32)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T22:55:36+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ad887dce52f1d6162131ac5b7bc54f5cb381e605",
+  "shortHash": "ad887dc",
+  "parents": [
+   "43ad0f59d42abd7f0c59408f087c14d712281f24"
+  ],
+  "summary": "feat(contract): mensajes y DTOs de worktrees F-16 (#32)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T22:55:32+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 1,
+    "kind": "fork"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "43ad0f59d42abd7f0c59408f087c14d712281f24",
+  "shortHash": "43ad0f5",
+  "parents": [
+   "2740825d4f0a0235e83ba95cd73b8face79f4b72"
+  ],
+  "summary": "chore(release): 0.3.0",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T21:23:21+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "2740825d4f0a0235e83ba95cd73b8face79f4b72",
+  "shortHash": "2740825",
+  "parents": [
+   "3896a9299fdb924eb7641fca51fc540d9ed1d4d9",
+   "821af98a1fb8cd476752f90f7992d261ec8a7f8f"
+  ],
+  "summary": "Merge remote-tracking branch 'origin/main' into develop",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-04T21:18:53+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 0,
+    "kind": "merge"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "821af98a1fb8cd476752f90f7992d261ec8a7f8f",
+  "shortHash": "821af98",
+  "parents": [
+   "12fcb584152b4bcd4d13fb81c9aa8f82ece7fd3f"
+  ],
+  "summary": "chore(release): 0.2.2",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-11-30T17:03:36+01:00",
+  "refs": [
+   {
+    "name": "v0.2.2",
+    "kind": "tag",
+    "isCurrent": false
+   },
+   {
+    "name": "feature/i18n",
+    "kind": "local",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "12fcb584152b4bcd4d13fb81c9aa8f82ece7fd3f",
+  "shortHash": "12fcb58",
+  "parents": [
+   "935fff7f2246114c107692f9e9b83e713663a9bc"
+  ],
+  "summary": "chore(release): 0.2.1",
+  "authorName": "Ana Pruebas",
+  "authorEmail": "ana.pruebas@e2e.test",
+  "date": "2026-11-30T12:08:50+01:00",
+  "refs": [
+   {
+    "name": "v0.2.1",
+    "kind": "tag",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "935fff7f2246114c107692f9e9b83e713663a9bc",
+  "shortHash": "935fff7",
+  "parents": [
+   "42c978b1df78a28854ce9fa1f2adaca1e9128ad0"
+  ],
+  "summary": "ci(release): compila wasm-bindgen desde el código en Linux arm64 (glibc 2.35)",
+  "authorName": "Ana Pruebas",
+  "authorEmail": "ana.pruebas@e2e.test",
+  "date": "2026-11-30T10:48:03+01:00",
+  "refs": [],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "42c978b1df78a28854ce9fa1f2adaca1e9128ad0",
+  "shortHash": "42c978b",
+  "parents": [
+   "0be35b07db3837d201e7641eea8cb278d8abe7ab"
+  ],
+  "summary": "chore(release): 0.2.0 — Arka Git en Rust",
+  "authorName": "Ana Pruebas",
+  "authorEmail": "ana.pruebas@e2e.test",
+  "date": "2026-11-30T10:20:42+01:00",
+  "refs": [
+   {
+    "name": "v0.2.0",
+    "kind": "tag",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "0be35b07db3837d201e7641eea8cb278d8abe7ab",
+  "shortHash": "0be35b0",
+  "parents": [
+   "73912b8dd26f429070ab1a49086553b2c1401c6b"
+  ],
+  "summary": "chore(release): 0.1.1",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-11-30T06:09:26+01:00",
+  "refs": [
+   {
+    "name": "v0.1.1",
+    "kind": "tag",
+    "isCurrent": false
+   }
+  ],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "73912b8dd26f429070ab1a49086553b2c1401c6b",
+  "shortHash": "73912b8",
+  "parents": [
+   "0e956a3e2a53edb585f24c9ab60b7250a193db52"
+  ],
+  "summary": "fix(release): nombres distintos para instalador y portable de Windows",
+  "authorName": "Ana Pruebas",
+  "authorEmail": "ana.pruebas@e2e.test",
+  "date": "2026-11-30T05:57:06+01:00",
+  "refs": [],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "0e956a3e2a53edb585f24c9ab60b7250a193db52",
+  "shortHash": "0e956a3",
+  "parents": [
+   "aa1e6603e3dd6f202c092f286920d8eb6e614e68"
+  ],
+  "summary": "ci: diagnóstico y /currentuser en la instalación silenciosa de Windows",
+  "authorName": "Ana Pruebas",
+  "authorEmail": "ana.pruebas@e2e.test",
+  "date": "2026-11-30T05:48:38+01:00",
+  "refs": [],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "aa1e6603e3dd6f202c092f286920d8eb6e614e68",
+  "shortHash": "aa1e660",
+  "parents": [
+   "7039abe8df3e431361380269f96e930d1227e04f"
+  ],
+  "summary": "ci: instala en Windows en una carpeta fija con /D= para el smoke test",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-11-30T05:41:13+01:00",
+  "refs": [],
+  "lane": 0,
+  "color": 0,
+  "edges": [
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   }
+  ],
+  "width": 2,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "3896a9299fdb924eb7641fca51fc540d9ed1d4d9",
+  "shortHash": "3896a92",
+  "parents": [
+   "a033b1cafee5075a654d6683cb16b54dcd08413c",
+   "0d47219347768212b68b6fa584bc3653a76fe0e1"
+  ],
+  "summary": "Merge pull request #86 from josAlba/feature/83-rediseno-ui",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-04T21:17:24+01:00",
+  "refs": [],
+  "lane": 1,
+  "color": 1,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 2,
+    "kind": "merge"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "0d47219347768212b68b6fa584bc3653a76fe0e1",
+  "shortHash": "0d47219",
+  "parents": [
+   "631cb6f2ddb71546202fbd9e01ec00831d26cd79"
+  ],
+  "summary": "feat(ui): Pull con desplegable, Branch, Stash y Pop en el toolbar",
+  "authorName": "Luis Masa",
+  "authorEmail": "luis.masa@e2e.test",
+  "date": "2026-12-04T21:07:33+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "631cb6f2ddb71546202fbd9e01ec00831d26cd79",
+  "shortHash": "631cb6f",
+  "parents": [
+   "adb5ae1731d07504df93e6f568d4507dd6265e02"
+  ],
+  "summary": "feat(ui): wizard de identidad y overlay de carga al abrir repo",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T20:59:57+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "adb5ae1731d07504df93e6f568d4507dd6265e02",
+  "shortHash": "adb5ae1",
+  "parents": [
+   "ea470ecfab3add5f986b5d515f1333ebd9180d53"
+  ],
+  "summary": "test(smoke): verifica y captura el menú contextual de commit",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T20:51:42+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ea470ecfab3add5f986b5d515f1333ebd9180d53",
+  "shortHash": "ea470ec",
+  "parents": [
+   "7cf2e358a841228e8b144865b227f3a355224276"
+  ],
+  "summary": "feat(ui): barra superior estilo GitKraken y menú contextual de commit",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T20:48:17+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "7cf2e358a841228e8b144865b227f3a355224276",
+  "shortHash": "7cf2e35",
+  "parents": [
+   "48ea97e40d0497d1809c002f2ec3cdd274d8eaeb"
+  ],
+  "summary": "docs(ui): capturas del smoke test para la PR del rediseño (#83)",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T17:32:05+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "48ea97e40d0497d1809c002f2ec3cdd274d8eaeb",
+  "shortHash": "48ea97e",
+  "parents": [
+   "ba752090078cee76c5f93e657dcee1ed2fd5aa38"
+  ],
+  "summary": "fix(ui): declara el módulo icons en lib.rs",
+  "authorName": "Elena Docs",
+  "authorEmail": "elena.docs@e2e.test",
+  "date": "2026-12-04T17:18:06+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   }
+  ],
+  "width": 3,
+  "unpushed": false,
+  "remoteOnly": false
+ },
+ {
+  "hash": "ba752090078cee76c5f93e657dcee1ed2fd5aa38",
+  "shortHash": "ba75209",
+  "parents": [
+   "1eceb8f592b29e10d7b639e2125f35a655606e07",
+   "87313c33971b9558b357bb13c48f6d85aa87dbdc"
+  ],
+  "summary": "chore: integra develop conservando el rediseño completo de la rama (#83)",
+  "authorName": "Ana Pruebas",
+  "authorEmail": "ana.pruebas@e2e.test",
+  "date": "2026-12-04T17:08:24+01:00",
+  "refs": [],
+  "lane": 2,
+  "color": 2,
+  "edges": [
+   {
+    "from": 0,
+    "to": 0,
+    "kind": "straight"
+   },
+   {
+    "from": 1,
+    "to": 1,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 2,
+    "kind": "straight"
+   },
+   {
+    "from": 2,
+    "to": 3,
+    "kind": "merge"
+   }
+  ],
+  "width": 4,
+  "unpushed": false,
+  "remoteOnly": false
+ }
+]

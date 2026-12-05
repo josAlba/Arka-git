@@ -142,6 +142,13 @@ pub fn App() -> impl IntoView {
                         repo_required(store);
                     }
                 }
+                ShortcutAction::GraphFocus => {
+                    if let Some(repo) = active_repo()
+                        && store.repo(&repo).view.get_untracked() == RepoView::Graph
+                    {
+                        store.request_graph_focus(&repo);
+                    }
+                }
                 ShortcutAction::ViewHealth => {
                     if let Some(repo) = active_repo() {
                         store.set_view(&repo, RepoView::Health);
@@ -477,7 +484,10 @@ pub fn App() -> impl IntoView {
                         })
                 }}
                 <span class="grow"></span>
-                <span>"Arka Git " {move || env.with(|e| e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default())}</span>
+                <span class="statusbar-brand">
+                    <img class="statusbar-logo" src="/logo.png" alt="" />
+                    "Arka Git " {move || env.with(|e| e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default())}
+                </span>
             </footer>
             {move || {
                 env.with(|e| e.as_ref().is_some_and(|e| e.git_version.is_none()))
