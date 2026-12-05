@@ -6,6 +6,7 @@ pub mod commit_message;
 pub mod diff_selection;
 pub mod graph_layout;
 pub mod history_filter;
+pub mod integration;
 pub mod refs;
 pub mod repository_size;
 pub mod working_tree_status;
@@ -22,6 +23,9 @@ pub use diff_selection::{
 };
 pub use graph_layout::{GraphCommitInput, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
+pub use integration::{
+    MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,
+};
 pub use refs::decorate_refs;
 pub use repository_size::{RepositorySize, SizeSavings};
 pub use working_tree_status::WorkingTreeStatus;

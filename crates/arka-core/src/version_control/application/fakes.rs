@@ -3,16 +3,20 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use arka_contract::{AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto};
+use arka_contract::{
+    AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, RebaseCommitDto,
+};
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, LogEntry, PatchApplication,
-    PatchGateway, RemoteGateway, RepoStatus, RepositoryMaintenance, WorkingTreeGateway,
-    WorktreeGateway,
+    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, IntegrationGateway, LogEntry,
+    MergePreviewData, OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
+    RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
-use crate::version_control::domain::{RepositorySize, Worktree, WorktreePathState};
+use crate::version_control::domain::{
+    MergeStrategy, RebasePlan, RepositorySize, ResetKind, Worktree, WorktreePathState,
+};
 
 #[derive(Default)]
 pub struct FakeHistory {
@@ -411,5 +415,153 @@ impl RepositoryMaintenance for FakeMaintenance {
             Some(e) => Err(e.clone()),
             None => Ok(()),
         }
+    }
+}
+
+/// F-06: doble de prueba de integración de ramas; registra cada operación.
+#[derive(Default)]
+pub struct FakeIntegration {
+    pub preview: MergePreviewData,
+    pub rebase_commits: Vec<RebaseCommitDto>,
+    pub outcome: Mutex<OperationOutcome>,
+    pub merges: Mutex<Vec<String>>,
+    pub rebases: Mutex<Vec<String>>,
+    pub cherry_picks: Mutex<Vec<String>>,
+    pub reverts: Mutex<Vec<String>>,
+    pub resets: Mutex<Vec<String>>,
+    pub operation_calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeIntegration {
+    fn result(&self) -> AppResult<OperationOutcome> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.outcome.lock().unwrap().clone()),
+        }
+    }
+}
+
+#[async_trait]
+impl IntegrationGateway for FakeIntegration {
+    async fn merge_preview(
+        &self,
+        _repo: &str,
+        _source: &str,
+        _target: &str,
+    ) -> AppResult<MergePreviewData> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.preview.clone()),
+        }
+    }
+
+    async fn merge(
+        &self,
+        _repo: &str,
+        source: &str,
+        target: &str,
+        strategy: MergeStrategy,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        self.merges
+            .lock()
+            .unwrap()
+            .push(format!("{source}:{target}:{}", strategy.flag()));
+        self.result()
+    }
+
+    async fn rebase_preview(
+        &self,
+        _repo: &str,
+        _upstream: &str,
+    ) -> AppResult<Vec<RebaseCommitDto>> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.rebase_commits.clone()),
+        }
+    }
+
+    async fn rebase(
+        &self,
+        _repo: &str,
+        upstream: &str,
+        plan: &RebasePlan,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        let steps: Vec<String> = plan
+            .steps()
+            .iter()
+            .map(|s| format!("{}:{}", s.hash, s.action.label().to_lowercase()))
+            .collect();
+        self.rebases
+            .lock()
+            .unwrap()
+            .push(format!("{upstream}:{}", steps.join(",")));
+        self.result()
+    }
+
+    async fn cherry_pick(
+        &self,
+        _repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        self.cherry_picks
+            .lock()
+            .unwrap()
+            .push(format!("{}:{no_commit}", hashes.join(",")));
+        self.result()
+    }
+
+    async fn revert(
+        &self,
+        _repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        message: Option<&str>,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        self.reverts.lock().unwrap().push(format!(
+            "{}:{no_commit}:{}",
+            hashes.join(","),
+            message.unwrap_or("")
+        ));
+        self.result()
+    }
+
+    async fn reset(
+        &self,
+        _repo: &str,
+        target: &str,
+        kind: ResetKind,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        self.resets
+            .lock()
+            .unwrap()
+            .push(format!("{target}:{}", kind.label().to_lowercase()));
+        self.result()
+    }
+
+    async fn continue_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
+        self.operation_calls.lock().unwrap().push("continue".into());
+        self.result()
+    }
+
+    async fn abort_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
+        self.operation_calls.lock().unwrap().push("abort".into());
+        self.result()
+    }
+
+    async fn skip_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
+        self.operation_calls.lock().unwrap().push("skip".into());
+        self.result()
     }
 }
