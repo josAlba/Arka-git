@@ -92,6 +92,8 @@ pub struct Toast {
 struct RepoArc {
     view: ArcRwSignal<RepoView>,
     filter: ArcRwSignal<HistoryFilterDto>,
+    /// #84: panel de filtros del Historial visible (por repositorio, solo durante la sesión).
+    filter_open: ArcRwSignal<bool>,
     selected: ArcRwSignal<Option<String>>,
     tick: ArcRwSignal<u32>,
     /// Worktree activo de la pestaña (`None` = el principal del repositorio).
@@ -127,6 +129,7 @@ impl RepoArc {
         Self {
             view: ArcRwSignal::new(RepoView::Graph),
             filter: ArcRwSignal::new(HistoryFilterDto::default()),
+            filter_open: ArcRwSignal::new(false),
             selected: ArcRwSignal::new(None),
             tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
@@ -186,6 +189,8 @@ pub struct TerminalRequest {
 pub struct RepoState {
     pub view: RwSignal<RepoView>,
     pub filter: RwSignal<HistoryFilterDto>,
+    /// #84: el panel de filtros del Historial está desplegado.
+    pub filter_open: RwSignal<bool>,
     pub selected: RwSignal<Option<String>>,
     pub tick: RwSignal<u32>,
     pub worktree: RwSignal<Option<String>>,
@@ -298,6 +303,7 @@ impl Store {
         RepoState {
             view: RwSignal::from(r.view),
             filter: RwSignal::from(r.filter),
+            filter_open: RwSignal::from(r.filter_open),
             selected: RwSignal::from(r.selected),
             tick: RwSignal::from(r.tick),
             worktree: RwSignal::from(r.worktree),

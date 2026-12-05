@@ -112,6 +112,10 @@ Escenario: Filtrar por email de autor
 ```
 - Al hacer clic en una celda del mapa de actividad (F-03) se aplica el filtro de ese día.
 - Los filtros se reflejan como *chips* eliminables; "Limpiar filtros" los quita todos.
+- La barra se oculta por defecto para dejar más espacio al grafo. El botón «Filtros» la muestra u oculta
+  (`aria-expanded`/`aria-controls`) y recuerda el estado por repositorio durante la sesión.
+- Con la barra cerrada y filtros activos se muestra un resumen compacto con su número y los mismos
+  chips eliminables, para que quitar un criterio no exija abrir el panel.
 
 ### F-02.3 Detalle de commit
 Panel lateral: mensaje completo, autor/committer, fechas, padres (navegables), archivos cambiados con estado (A/M/D/R)
