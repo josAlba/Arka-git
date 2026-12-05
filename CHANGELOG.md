@@ -2,6 +2,26 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [0.6.0] - 2026-12-05
+
+### Añadido
+
+- **Grafo inmersivo estilo metro (F-02.5, #173)**: modal a pantalla completa solo con el grafo, trazado Metro u
+  Topológico, zoom centrado en el cursor, paneo con inercia, minimapa, niveles de detalle y tarjeta del commit con
+  padres navegables, «Abrir detalle», «Seguir ruta» y checkout. Filtros que atenúan (texto, autor, merges, aislar
+  línea) y navegación completa por teclado. Se abre con «Expandir grafo», el atajo `G` o la paleta de comandos.
+- **Paneles redimensionables**: la barra lateral de ramas y el detalle del commit se redimensionan con el ratón o el
+  teclado (doble clic restablece) y se ocultan con un botón; se recuerda la preferencia.
+- **Columna «Rama / Tag» en el historial**: las ramas y tags del commit en su propia columna con conector al nodo, y
+  anillo en el commit seleccionado.
+- **Nuevo logo de Arka Git** en la app, los instaladores y el README.
+
+### Corregido
+
+- **Separadores de columnas del historial**: ya no pierden el arrastre, compensan la barra de scroll (la columna
+  AUTOR salía cortada) y no se recortan.
+- **`prefers-reduced-motion`**: la regla global ya no anula los `transform` de la interfaz.
+
 ## [0.5.1] - 2026-12-05
 
 ### Añadido
