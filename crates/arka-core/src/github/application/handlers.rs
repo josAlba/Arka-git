@@ -4,18 +4,20 @@ use std::sync::Arc;
 
 use arka_contract::{
     GhCheckoutPullRequest, GhCreateIssue, GhCreateIssueBranch, GhCreatePullRequest,
-    GhCreateRepository, GhCreatedDto, GhIssue, GhIssues, GhOwners, GhPullRequest, GhPullRequests,
-    GhRepositories, GhRepositoryCreatedDto, GhStatus, GhStatusDto, IssueDetailDto, IssueDto,
-    PullRequestCheckDto, PullRequestChecksDto, PullRequestCommitDto, PullRequestDetailDto,
-    PullRequestDto, RemoteRepositoryDto,
+    GhCreateRepository, GhCreatedDto, GhIssue, GhIssues, GhMarkAllNotificationsRead,
+    GhMarkNotificationRead, GhNotificationDto, GhNotifications, GhOwners, GhPullRequest,
+    GhPullRequests, GhRepositories, GhRepositoryCreatedDto, GhStatus, GhStatusDto, IssueDetailDto,
+    IssueDto, PullRequestCheckDto, PullRequestChecksDto, PullRequestCommitDto,
+    PullRequestDetailDto, PullRequestDto, RemoteRepositoryDto,
 };
 use async_trait::async_trait;
 
 use super::ports::GitHubGateway;
 use crate::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueBranchDraft,
-    IssueDetail, IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
-    validate_issue_number, validate_pull_request_number,
+    IssueDetail, IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft,
+    RemoteRepository, validate_issue_number, validate_notification_id,
+    validate_pull_request_number,
 };
 use crate::shared::{AppResult, Ctx, Handler, fail};
 
@@ -143,6 +145,21 @@ impl From<CreatedRepository> for GhRepositoryCreatedDto {
             full_name: r.name_with_owner,
             url: r.url,
             pushed: r.pushed,
+        }
+    }
+}
+
+impl From<Notification> for GhNotificationDto {
+    fn from(n: Notification) -> Self {
+        Self {
+            id: n.id,
+            reason: n.reason,
+            title: n.title,
+            item_type: n.item_type,
+            url: n.url,
+            repository: n.repository,
+            unread: n.unread,
+            updated_at: n.updated_at,
         }
     }
 }
@@ -312,6 +329,30 @@ impl Handler<GhOwners> for OwnersQueryHandler {
     }
 }
 
+/// F-13.1: centro de notificaciones (por defecto, hilos sin leer).
+pub struct NotificationsQueryHandler {
+    gateway: Arc<dyn GitHubGateway>,
+}
+
+impl NotificationsQueryHandler {
+    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+#[async_trait]
+impl Handler<GhNotifications> for NotificationsQueryHandler {
+    async fn handle(&self, msg: GhNotifications, _ctx: &Ctx) -> AppResult<Vec<GhNotificationDto>> {
+        Ok(self
+            .gateway
+            .list_notifications(msg.all)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+}
+
 // ─────────────── Commands ───────────────
 
 /// F-01.3/F-13.6: valida y crea el repositorio remoto.
@@ -434,6 +475,43 @@ impl Handler<GhCreateIssueBranch> for CreateIssueBranchHandler {
         self.gateway
             .create_issue_branch(repo, draft.number, &draft.branch, &draft.base)
             .await
+    }
+}
+
+/// F-13.1: marca un hilo como leído.
+pub struct MarkNotificationReadHandler {
+    gateway: Arc<dyn GitHubGateway>,
+}
+
+impl MarkNotificationReadHandler {
+    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+#[async_trait]
+impl Handler<GhMarkNotificationRead> for MarkNotificationReadHandler {
+    async fn handle(&self, msg: GhMarkNotificationRead, _ctx: &Ctx) -> AppResult<()> {
+        let id = validate_notification_id(&msg.id)?;
+        self.gateway.mark_notification_read(id).await
+    }
+}
+
+/// F-13.1: marca todas las notificaciones como leídas.
+pub struct MarkAllNotificationsReadHandler {
+    gateway: Arc<dyn GitHubGateway>,
+}
+
+impl MarkAllNotificationsReadHandler {
+    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+#[async_trait]
+impl Handler<GhMarkAllNotificationsRead> for MarkAllNotificationsReadHandler {
+    async fn handle(&self, _msg: GhMarkAllNotificationsRead, _ctx: &Ctx) -> AppResult<()> {
+        self.gateway.mark_all_notifications_read().await
     }
 }
 
@@ -765,6 +843,86 @@ mod tests {
         .unwrap_err();
         assert_eq!(e.code, "gh.invalid-repository-name");
         assert_eq!(gateway.create_repository_calls.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn f_13_1_las_notificaciones_se_filtran_y_se_marcan_como_leidas() {
+        let gateway = Arc::new(FakeGitHub::ready());
+        gateway.notifications.lock().unwrap().extend([
+            Notification {
+                id: "1".into(),
+                reason: "review_requested".into(),
+                title: "Arregla el login".into(),
+                item_type: "PullRequest".into(),
+                url: "https://github.com/o/r/pull/42".into(),
+                repository: "o/r".into(),
+                unread: true,
+                updated_at: "2026-12-05T10:00:00Z".into(),
+            },
+            Notification {
+                id: "2".into(),
+                reason: "mention".into(),
+                title: "Bug en la caja".into(),
+                item_type: "Issue".into(),
+                url: "https://github.com/o/r/issues/7".into(),
+                repository: "o/r".into(),
+                unread: false,
+                updated_at: "2026-12-04T10:00:00Z".into(),
+            },
+        ]);
+
+        let unread = run(
+            &NotificationsQueryHandler::new(gateway.clone()),
+            GhNotifications { all: false },
+        )
+        .unwrap();
+        assert_eq!(unread.len(), 1);
+        assert_eq!(unread[0].id, "1");
+        assert_eq!(unread[0].item_type, "PullRequest");
+        assert_eq!(unread[0].url, "https://github.com/o/r/pull/42");
+        assert!(unread[0].unread);
+
+        let all = run(
+            &NotificationsQueryHandler::new(gateway.clone()),
+            GhNotifications { all: true },
+        )
+        .unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(*gateway.notification_filters.lock().unwrap(), [false, true]);
+
+        run(
+            &MarkNotificationReadHandler::new(gateway.clone()),
+            GhMarkNotificationRead { id: " 1 ".into() },
+        )
+        .unwrap();
+        assert_eq!(
+            gateway.marked_notifications.lock().unwrap().as_slice(),
+            ["1"]
+        );
+        let e = run(
+            &MarkNotificationReadHandler::new(gateway.clone()),
+            GhMarkNotificationRead {
+                id: "../threads".into(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "gh.invalid-notification-id");
+        assert_eq!(gateway.marked_notifications.lock().unwrap().len(), 1);
+
+        run(
+            &MarkAllNotificationsReadHandler::new(gateway.clone()),
+            GhMarkAllNotificationsRead,
+        )
+        .unwrap();
+        assert_eq!(*gateway.mark_all_calls.lock().unwrap(), 1);
+        assert!(
+            gateway
+                .notifications
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|n| !n.unread)
+        );
     }
 
     #[test]

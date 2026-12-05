@@ -8,7 +8,7 @@ use arka_core::audit::domain::AuditOrigin;
 use arka_core::github::application::GitHubGateway;
 use arka_core::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
-    IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
+    IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
 };
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
@@ -376,6 +376,17 @@ pub fn map_gh_error(stderr: &str, code: i32) -> DomainError {
             "gh.not-authenticated",
             "No hay sesión de GitHub. Ejecuta `gh auth login` en una terminal.",
         ))
+    } else if has(&[
+        "notifications scope",
+        "read:notifications",
+        "missing the notifications",
+    ]) || (has(&["http 403", "resource not accessible"])
+        && lower.contains("notification"))
+    {
+        Some((
+            "gh.notifications-forbidden",
+            "Tu sesión de gh no puede leer las notificaciones. Ejecuta `gh auth refresh -s notifications` y vuelve a intentarlo.",
+        ))
     } else if has(&["not a git repository"]) {
         Some((
             "gh.not-a-repository",
@@ -736,6 +747,33 @@ impl GitHubGateway for GhCli {
             pushed: local_path.is_some(),
         })
     }
+
+    async fn list_notifications(&self, all: bool) -> AppResult<Vec<Notification>> {
+        // `gh api` acepta la query dentro del endpoint; así no dependemos de `-f`.
+        let endpoint = format!("notifications?all={all}&per_page=50");
+        let out = self
+            .exec(None, args(&["api", &endpoint]), None, None)
+            .await?;
+        parser::parse_notifications(&out)
+    }
+
+    async fn mark_notification_read(&self, id: &str) -> AppResult<()> {
+        let endpoint = format!("notifications/threads/{id}");
+        self.exec(None, args(&["api", "-X", "PATCH", &endpoint]), None, None)
+            .await
+            .map(drop)
+    }
+
+    async fn mark_all_notifications_read(&self) -> AppResult<()> {
+        self.exec(
+            None,
+            args(&["api", "-X", "PUT", "notifications"]),
+            None,
+            None,
+        )
+        .await
+        .map(drop)
+    }
 }
 
 #[cfg(test)]
@@ -770,6 +808,10 @@ mod tests {
                 "gh.branch-exists",
             ),
             ("no such issue: 7", "gh.issue-not-found"),
+            (
+                "HTTP 403: You need the notifications scope to read notifications",
+                "gh.notifications-forbidden",
+            ),
             ("Could not resolve host: api.github.com", "gh.network"),
             ("unknown flag: --json", "gh.unsupported"),
             ("algo raro", "gh.failed"),
@@ -1089,6 +1131,70 @@ esac"#,
                 .unwrap();
             let calls = std::fs::read_to_string(&git_log).unwrap();
             assert!(calls.contains("switch -c feature/7-bug develop"), "{calls}");
+        }
+
+        #[tokio::test]
+        async fn f_13_1_el_stub_lista_y_marca_notificaciones() {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("gh.log");
+            let (path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"echo "$@" >> '{}'
+case "$1 $2" in
+  "api notifications?all=true&per_page=50") cat <<'JSON'
+[{{"id":"101","unread":true,"reason":"review_requested","updated_at":"2026-12-05T10:00:00Z","subject":{{"title":"Arregla el login","url":"https://api.github.com/repos/o/r/pulls/42","type":"PullRequest"}},"repository":{{"full_name":"o/r","html_url":"https://github.com/o/r"}}}}]
+JSON
+  ;;
+  "api notifications?all=false&per_page=50") cat <<'JSON'
+[{{"id":"101","unread":true,"reason":"review_requested","updated_at":"2026-12-05T10:00:00Z","subject":{{"title":"Arregla el login","url":"https://api.github.com/repos/o/r/pulls/42","type":"PullRequest"}},"repository":{{"full_name":"o/r","html_url":"https://github.com/o/r"}}}}]
+JSON
+  ;;
+  "api -X") exit 0;;
+esac"#,
+                    log.display()
+                ),
+            );
+            let gh = GhCli::with_shared_path(path);
+            let all = gh.list_notifications(true).await.unwrap();
+            assert_eq!(all[0].id, "101");
+            assert_eq!(all[0].url, "https://github.com/o/r/pull/42");
+            let unread = gh.list_notifications(false).await.unwrap();
+            assert_eq!(unread.len(), 1);
+
+            gh.mark_notification_read("101").await.unwrap();
+            gh.mark_all_notifications_read().await.unwrap();
+            let calls = std::fs::read_to_string(&log).unwrap();
+            assert!(
+                calls
+                    .lines()
+                    .any(|l| l == "api -X PATCH notifications/threads/101"),
+                "{calls}"
+            );
+            assert!(
+                calls.lines().any(|l| l == "api -X PUT notifications"),
+                "{calls}"
+            );
+            assert!(
+                calls
+                    .lines()
+                    .any(|l| l == "api notifications?all=false&per_page=50"),
+                "{calls}"
+            );
+        }
+
+        #[tokio::test]
+        async fn f_13_1_sin_permiso_de_notificaciones_se_explica_el_scope() {
+            let dir = tempfile::tempdir().unwrap();
+            let (path, _) = script(
+                dir.path(),
+                r#"echo "HTTP 403: You need the notifications scope to read notifications" >&2
+exit 1"#,
+            );
+            let gh = GhCli::with_shared_path(path);
+            let e = gh.list_notifications(false).await.unwrap_err();
+            assert_eq!(e.code, "gh.notifications-forbidden");
+            assert!(e.message.contains("gh auth refresh -s notifications"));
         }
 
         #[tokio::test]

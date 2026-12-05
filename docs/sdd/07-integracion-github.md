@@ -17,6 +17,9 @@ interface ForgeGateway {
   createIssue(repo, draft: IssueDraft): Promise<Result<{ number: number; url: string }>>;
   listOwnRepositories(limit): Promise<Result<RemoteRepository[]>>;
   createRepository(path, options): Promise<Result<{ url: string }>>;
+  listNotifications(all): Promise<Result<Notification[]>>;
+  markNotificationRead(id): Promise<Result<void>>;
+  markAllNotificationsRead(): Promise<Result<void>>;
 }
 ```
 
@@ -36,6 +39,9 @@ interface ForgeGateway {
 | Owners | `gh api user --jq .login` y `gh api user/orgs --jq '.[].login'` (organizaciones best-effort) |
 | Crear repo vacío | `gh repo create <owner/name> --public|--private [--description d] [--add-readme]` |
 | Publicar repo local | `gh repo create <owner/name> --public|--private [--description d]` y después `git remote add origin <url>` + `git push -u origin HEAD` con el `GitRunner` de Ajustes |
+| Notificaciones | `gh api notifications?all=false&per_page=50` (el centro pide `all=true` para poder filtrar leídas) |
+| Marcar hilo leído | `gh api -X PATCH notifications/threads/<id>` |
+| Marcar todas leídas | `gh api -X PUT notifications` |
 
 Todos con `execFile('gh', args, { cwd })`; el cuerpo por stdin (`--body-file -`) para evitar problemas de escape.
 
@@ -52,6 +58,10 @@ Todos con `execFile('gh', args, { cwd })`; el cuerpo por stdin (`--body-file -`)
 - Mis repos (F-13.6): pestaña de Proyectos con lista de usuario/organización, búsqueda, visibilidad, lenguaje y fecha;
   «Clonar» abre el wizard F-01.4 precargando la URL y refresca recientes al terminar. Reutiliza la guía de F-13.1 si
   falta `gh` o la sesión.
+- Notificaciones (F-13.1): pestaña con campana y badge de no leídas, filtros «Todas / No leídas»,
+  «Abrir», «Marcar leída» y «Marcar todas». La URL web se deriva de `subject.url` (API) y nunca se
+  abre `api.github.com`; si `gh` no tiene el scope `notifications`, se ofrece
+  `gh auth refresh -s notifications`.
 - Crear repositorio (F-01.3): el wizard «Crear» permite modo local o GitHub. En GitHub se elige owner usuario/org,
   nombre, visibilidad, descripción y, si está vacío, README; también se puede publicar una carpeta local existente con
   push. `gh repo create` no admite plantillas de `.gitignore` ni de licencia al crear un repositorio vacío: esas

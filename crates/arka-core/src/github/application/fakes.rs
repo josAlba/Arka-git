@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use crate::github::application::ports::GitHubGateway;
 use crate::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
-    IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
+    IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
 };
 use crate::shared::{AppResult, DomainError, fail};
 
@@ -35,6 +35,13 @@ pub struct FakeGitHub {
     pub owners_failure: Option<DomainError>,
     pub create_repository_failure: Option<DomainError>,
     pub create_repository_calls: Mutex<Vec<CreateRepositoryOptions>>,
+    pub notifications: Mutex<Vec<Notification>>,
+    pub notifications_failure: Option<DomainError>,
+    pub notification_filters: Mutex<Vec<bool>>,
+    pub mark_notification_failure: Option<DomainError>,
+    pub marked_notifications: Mutex<Vec<String>>,
+    pub mark_all_failure: Option<DomainError>,
+    pub mark_all_calls: Mutex<u32>,
 }
 
 impl FakeGitHub {
@@ -189,5 +196,39 @@ impl GitHubGateway for FakeGitHub {
             name_with_owner,
             pushed: options.push,
         })
+    }
+
+    async fn list_notifications(&self, all: bool) -> AppResult<Vec<Notification>> {
+        Self::maybe_fail(&self.notifications_failure)?;
+        self.notification_filters.lock().unwrap().push(all);
+        let list = self.notifications.lock().unwrap();
+        Ok(list
+            .iter()
+            .filter(|notification| all || notification.unread)
+            .cloned()
+            .collect())
+    }
+
+    async fn mark_notification_read(&self, id: &str) -> AppResult<()> {
+        Self::maybe_fail(&self.mark_notification_failure)?;
+        self.marked_notifications
+            .lock()
+            .unwrap()
+            .push(id.to_string());
+        for notification in self.notifications.lock().unwrap().iter_mut() {
+            if notification.id == id {
+                notification.unread = false;
+            }
+        }
+        Ok(())
+    }
+
+    async fn mark_all_notifications_read(&self) -> AppResult<()> {
+        Self::maybe_fail(&self.mark_all_failure)?;
+        *self.mark_all_calls.lock().unwrap() += 1;
+        for notification in self.notifications.lock().unwrap().iter_mut() {
+            notification.unread = false;
+        }
+        Ok(())
     }
 }

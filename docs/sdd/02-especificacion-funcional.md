@@ -242,7 +242,8 @@ Escenario: Generar commit sin proveedor configurado
 
 ## F-13 · GitHub (vía `gh`) — P1
 Ver [07](07-integracion-github.md).
-- **F-13.1** Detectar `gh` y estado de autenticación; guía si falta.
+- **F-13.1** Detectar `gh` y estado de autenticación; guía si falta. Centro de notificaciones:
+  hilos sin leer, badge y acciones para abrir o marcar como leídas.
 - **F-13.2** Listar PRs abiertas (estado de checks, revisores, rama) y ver detalle.
 - **F-13.3** Crear PR (wizard): base → head → título/descripción (✨ IA) → draft/reviewers/labels → crear.
 - **F-13.4** Checkout de una PR (`gh pr checkout`).

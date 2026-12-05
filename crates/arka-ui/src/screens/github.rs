@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 
 use arka_contract::{
     BranchDto, BranchesDto, GeneratePullRequest, GhCheckoutPullRequest, GhCreateIssue,
-    GhCreateIssueBranch, GhCreatePullRequest, GhIssue, GhIssues, GhPullRequest, GhPullRequests,
+    GhCreateIssueBranch, GhCreatePullRequest, GhIssue, GhIssues, GhMarkAllNotificationsRead,
+    GhMarkNotificationRead, GhNotificationDto, GhNotifications, GhPullRequest, GhPullRequests,
     GhStatus, GhStatusDto, IssueDto, OpenExternal, PullRequestDto, Stash, StatusDto, VcBranches,
     VcStatus,
 };
@@ -27,6 +28,13 @@ use crate::util::{copy_to_clipboard, format_date, relative_time, spawn, use_asyn
 enum GhTab {
     PullRequests,
     Issues,
+    Notifications,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NotificationFilter {
+    All,
+    Unread,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,6 +79,48 @@ fn check_text(state: &str) -> &'static str {
         "skipped" => "Checks omitidos",
         "neutral" => "Checks sin veredicto",
         _ => "Sin checks",
+    }
+}
+
+fn notification_icon(item_type: &str) -> &'static str {
+    match item_type {
+        "PullRequest" => "pull-request",
+        "Issue" => "list",
+        "Discussion" => "note",
+        "Release" => "tag",
+        "Commit" => "branch",
+        "CheckSuite" => "check",
+        _ => "bell",
+    }
+}
+
+fn notification_type_label(item_type: &str) -> &'static str {
+    match item_type {
+        "PullRequest" => "Pull request",
+        "Issue" => "Issue",
+        "Discussion" => "Discusión",
+        "Release" => "Release",
+        "Commit" => "Commit",
+        "CheckSuite" => "Checks",
+        _ => "Actividad",
+    }
+}
+
+fn notification_reason_label(reason: &str) -> &'static str {
+    match reason {
+        "review_requested" => "Revisión solicitada",
+        "approval_requested" => "Aprobación solicitada",
+        "mention" | "team_mention" => "Mención",
+        "assign" => "Asignada",
+        "author" => "Tu actividad",
+        "comment" => "Comentario",
+        "ci_activity" => "CI",
+        "state_change" => "Cambio de estado",
+        "security_alert" => "Seguridad",
+        "invitation" => "Invitación",
+        "subscribed" => "Seguimiento",
+        "manual" => "Manual",
+        _ => "Notificación",
     }
 }
 
@@ -1264,6 +1314,8 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
     let selected = RwSignal::new(None::<u32>);
     let selected_issue = RwSignal::new(None::<u32>);
     let issue_filter = RwSignal::new(IssueFilter::All);
+    let notification_filter = RwSignal::new(NotificationFilter::All);
+    let marking_notifications = RwSignal::new(false);
     let pr_wizard = RwSignal::new(false);
     let wizard_title = RwSignal::new(String::new());
     let wizard_body = RwSignal::new(String::new());
@@ -1298,6 +1350,12 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
         call(GhIssues {
             repo: path.get_value(),
         })
+    });
+    // El centro muestra también leídas (`all = true`) para poder filtrar; el badge
+    // solo cuenta las que siguen sin leer.
+    let notifications = use_async(move || {
+        tick.track();
+        call(GhNotifications { all: true })
     });
     let branches = use_async(move || {
         tick.track();
@@ -1497,6 +1555,61 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
     };
     let issue_filter_active = move |filter: &IssueFilter| issue_filter.get() == *filter;
 
+    let unread_count = move || {
+        notifications.data.with(|list| {
+            list.as_ref()
+                .map(|list| list.iter().filter(|n| n.unread).count())
+                .unwrap_or(0)
+        })
+    };
+    let filtered_notifications = move || {
+        let needle = search.get().to_lowercase();
+        let unread_only = notification_filter.get() == NotificationFilter::Unread;
+        notifications.data.with(|list| {
+            list.as_ref()
+                .map(|list| {
+                    list.iter()
+                        .filter(|notification| !unread_only || notification.unread)
+                        .filter(|notification| {
+                            needle.is_empty()
+                                || notification.title.to_lowercase().contains(&needle)
+                                || notification.repository.to_lowercase().contains(&needle)
+                                || notification.reason.to_lowercase().contains(&needle)
+                                || notification.item_type.to_lowercase().contains(&needle)
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
+    };
+    let notification_filter_active =
+        move |filter: &NotificationFilter| notification_filter.get() == *filter;
+    let mark_notification_read = move |id: String| {
+        spawn(async move {
+            match call(GhMarkNotificationRead { id }).await {
+                Ok(()) => notifications.reload(),
+                Err(e) => store.report(&e, "No se pudo marcar la notificación como leída"),
+            }
+        });
+    };
+    let mark_all_notifications = move || {
+        marking_notifications.set(true);
+        spawn(async move {
+            match call(GhMarkAllNotificationsRead).await {
+                Ok(()) => {
+                    store.success(
+                        "Notificaciones marcadas como leídas",
+                        Some("GitHub actualizará el estado de tus hilos".into()),
+                    );
+                    notifications.reload();
+                }
+                Err(e) => store.report(&e, "No se pudieron marcar las notificaciones"),
+            }
+            marking_notifications.try_set(false);
+        });
+    };
+
     let pr_subtitle = move || {
         let n = filtered_prs().len();
         format!("{n} abiertas")
@@ -1517,6 +1630,31 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                     </div>
                 </div>
                 <div class="grow"></div>
+                {move || {
+                    ready()
+                        .then(|| {
+                            let count = unread_count();
+                            view! {
+                                <button
+                                    class="btn ghost gh-notif-button"
+                                    aria-label=if count == 0 {
+                                        "Notificaciones de GitHub".to_string()
+                                    } else {
+                                        format!("Notificaciones de GitHub: {count} sin leer")
+                                    }
+                                    title="Abrir el centro de notificaciones"
+                                    on:click=move |_| {
+                                        tab.set(GhTab::Notifications);
+                                        notifications.reload();
+                                    }
+                                >
+                                    <Icon name="bell" />
+                                    {(count > 0)
+                                        .then(|| view! { <span class="gh-notif-badge">{count}</span> })}
+                                </button>
+                            }
+                        })
+                }}
                 <button
                     class="btn ghost"
                     on:click=move |_| refresh()
@@ -1592,6 +1730,20 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                 >
                     <Icon name="list" /> " Issues"
                     <span class="gh-tab-count">{issue_subtitle}</span>
+                </button>
+                <button
+                    role="tab"
+                    aria-selected=move || if tab.get() == GhTab::Notifications { "true" } else { "false" }
+                    class=move || if tab.get() == GhTab::Notifications { "gh-tab active" } else { "gh-tab" }
+                    on:click=move |_| {
+                        tab.set(GhTab::Notifications);
+                        notifications.reload();
+                    }
+                >
+                    <Icon name="bell" /> " Notificaciones"
+                    <Show when=move || { unread_count() > 0 }>
+                        <span class="gh-tab-count unread">{unread_count}</span>
+                    </Show>
                 </button>
                 <div class="grow"></div>
                 <label class="gh-search">
@@ -1685,6 +1837,61 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                     (!user.is_empty())
                                         .then(|| view! { <span class="muted">"Sesión: @" {user}</span> })
                                 }}
+                            </div>
+                        }
+                    })
+            }}
+
+            {move || {
+                (tab.get() == GhTab::Notifications && ready())
+                    .then(|| {
+                        view! {
+                            <div class="gh-filters" role="group" aria-label="Filtrar notificaciones">
+                                <button
+                                    class=move || {
+                                        if notification_filter_active(&NotificationFilter::All) { "chip active" } else { "chip" }
+                                    }
+                                    aria-pressed=move || {
+                                        if notification_filter_active(&NotificationFilter::All) { "true" } else { "false" }
+                                    }
+                                    on:click=move |_| notification_filter.set(NotificationFilter::All)
+                                >
+                                    "Todas"
+                                </button>
+                                <button
+                                    class=move || {
+                                        if notification_filter_active(&NotificationFilter::Unread) { "chip active" } else { "chip" }
+                                    }
+                                    aria-pressed=move || {
+                                        if notification_filter_active(&NotificationFilter::Unread) { "true" } else { "false" }
+                                    }
+                                    on:click=move |_| notification_filter.set(NotificationFilter::Unread)
+                                >
+                                    "No leídas"
+                                </button>
+                                <span class="grow"></span>
+                                <span class="muted gh-notif-summary">
+                                    {move || {
+                                        let unread = unread_count();
+                                        if unread == 0 {
+                                            "Todo al día".to_string()
+                                        } else {
+                                            format!("{unread} sin leer")
+                                        }
+                                    }}
+                                </span>
+                                <button
+                                    class="btn ghost sm"
+                                    disabled=move || {
+                                        marking_notifications.get() || unread_count() == 0
+                                    }
+                                    on:click=move |_| mark_all_notifications()
+                                >
+                                    <Show when=move || marking_notifications.get()>
+                                        <span class="spinner"></span>
+                                    </Show>
+                                    <Icon name="check" /> " Marcar todas"
+                                </button>
                             </div>
                         }
                     })
@@ -2210,6 +2417,184 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                         }
                                     }}
                                 </aside>
+                            </div>
+                        }
+                            .into_any(),
+                        GhTab::Notifications => view! {
+                            <div class="gh-notifications" aria-label="Centro de notificaciones de GitHub">
+                                {move || {
+                                    if let Some(e) = notifications.error.get() {
+                                        let forbidden = e.code == "gh.notifications-forbidden";
+                                        let message = e.message.clone();
+                                        return view! {
+                                            <div class="gh-notification-error">
+                                                <Callout kind="danger">{message}</Callout>
+                                                {forbidden
+                                                    .then(|| {
+                                                        view! {
+                                                            <div class="gh-scope-help">
+                                                                <p class="muted">
+                                                                    "Las notificaciones necesitan el permiso "
+                                                                    <code>"notifications"</code>
+                                                                    " en tu sesión de gh. No se guarda ningún token en Arka."
+                                                                </p>
+                                                                <CommandPreview>"gh auth refresh -s notifications"</CommandPreview>
+                                                                <button
+                                                                    class="btn ghost sm"
+                                                                    on:click=move |_| {
+                                                                        copy_to_clipboard("gh auth refresh -s notifications");
+                                                                        store.success(
+                                                                            "Comando copiado",
+                                                                            Some("Pégalo en tu terminal y vuelve a intentarlo".into()),
+                                                                        );
+                                                                    }
+                                                                >
+                                                                    <Icon name="note" /> " Copiar comando"
+                                                                </button>
+                                                            </div>
+                                                        }
+                                                    })}
+                                                <button class="btn" on:click=move |_| notifications.reload()>
+                                                    <Icon name="refresh" /> " Reintentar"
+                                                </button>
+                                            </div>
+                                        }
+                                            .into_any();
+                                    }
+                                    if notifications.loading.get()
+                                        && notifications.data.with(Option::is_none)
+                                    {
+                                        return view! {
+                                            <div class="gh-skeleton-list">
+                                                {(0..4)
+                                                    .map(|_| view! { <div class="gh-skeleton"></div> })
+                                                    .collect_view()}
+                                            </div>
+                                        }
+                                            .into_any();
+                                    }
+                                    let list = filtered_notifications();
+                                    if list.is_empty() {
+                                        let filtered = notification_filter.get()
+                                            == NotificationFilter::Unread
+                                            || !search.get().is_empty();
+                                        let message = if filtered {
+                                            "Ninguna notificación coincide con el filtro"
+                                        } else {
+                                            "No hay notificaciones"
+                                        };
+                                        return view! {
+                                            <Empty title=message icon="bell">
+                                                <p class="muted">
+                                                    "Cuando te mencionen, te asignen una issue o pidan tu revisión, aparecerá aquí."
+                                                </p>
+                                            </Empty>
+                                        }
+                                            .into_any();
+                                    }
+                                    view! {
+                                        <div class="gh-notification-list">
+                                            <For
+                                                each=move || filtered_notifications()
+                                                key=|notification| notification.id.clone()
+                                                children=move |notification: GhNotificationDto| {
+                                                    let unread = notification.unread;
+                                                    let url = notification.url.clone();
+                                                    let title = notification.title.clone();
+                                                    let open_url_value = url.clone();
+                                                    let read_id = notification.id.clone();
+                                                    let read_id_value = read_id.clone();
+                                                    let reason = notification_reason_label(&notification.reason)
+                                                        .to_string();
+                                                    let item_type = notification_type_label(&notification.item_type)
+                                                        .to_string();
+                                                    let icon = notification_icon(&notification.item_type);
+                                                    let repository = if notification.repository.is_empty() {
+                                                        "GitHub".to_string()
+                                                    } else {
+                                                        notification.repository.clone()
+                                                    };
+                                                    let updated = notification.updated_at.clone();
+                                                    let open_label = format!("Abrir «{title}» en GitHub");
+                                                    let read_label = format!("Marcar «{title}» como leída");
+                                                    view! {
+                                                        <article
+                                                            class=if unread {
+                                                                "gh-notification unread"
+                                                            } else {
+                                                                "gh-notification"
+                                                            }
+                                                        >
+                                                            <span class="gh-notification-state" aria-hidden="true">
+                                                                {unread
+                                                                    .then(|| view! { <span class="gh-unread-dot"></span> })}
+                                                            </span>
+                                                            <div class="gh-notification-main">
+                                                                <div class="gh-notification-line">
+                                                                    <span
+                                                                        class="gh-notification-type"
+                                                                        title=item_type.clone()
+                                                                    >
+                                                                        <Icon name=icon />
+                                                                    </span>
+                                                                    <button
+                                                                        type="button"
+                                                                        class="gh-notification-title"
+                                                                        title=open_label.clone()
+                                                                        aria-label=open_label.clone()
+                                                                        on:click=move |_| {
+                                                                            open_url(open_url_value.clone())
+                                                                        }
+                                                                    >
+                                                                        {title.clone()}
+                                                                    </button>
+                                                                    <span class="gh-notification-reason">{reason}</span>
+                                                                </div>
+                                                                <div class="gh-notification-meta">
+                                                                    <span>
+                                                                        <Icon name="folder" /> " " {repository}
+                                                                    </span>
+                                                                    <span>{item_type}</span>
+                                                                    <span title=format_date(&updated)>
+                                                                        "Actualizada " {relative_time(&updated)}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                            <div class="gh-notification-actions">
+                                                                <button
+                                                                    type="button"
+                                                                    class="btn ghost sm"
+                                                                    title="Abrir en GitHub"
+                                                                    aria-label=open_label
+                                                                    on:click=move |_| open_url(url.clone())
+                                                                >
+                                                                    <Icon name="external" />
+                                                                </button>
+                                                                {unread
+                                                                    .then(|| {
+                                                                        view! {
+                                                                            <button
+                                                                                type="button"
+                                                                                class="btn ghost sm"
+                                                                                title="Marcar como leída"
+                                                                                aria-label=read_label
+                                                                                on:click=move |_| {
+                                                                                    mark_notification_read(read_id_value.clone())
+                                                                                }
+                                                                            >
+                                                                                <Icon name="check" />
+                                                                            </button>
+                                                                        }
+                                                                    })}
+                                                            </div>
+                                                        </article>
+                                                    }
+                                                }
+                                            />
+                                        </div>
+                                    }
+                                        .into_any()
+                                }}
                             </div>
                         }
                             .into_any(),
