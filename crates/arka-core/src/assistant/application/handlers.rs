@@ -22,8 +22,8 @@ use super::ports::{
 use crate::assistant::domain::{
     AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, ConflictPrompt, Prompt,
     PromptBuilder, PromptLibrary, PromptMessage, SavedConversation, SavedPrompt, attachment_block,
-    estimate_tokens, is_builtin, normalize_title, parse_commit_suggestion, parse_conflict_suggestion,
-    provider_info, providers, render_template, validate_prompt,
+    estimate_tokens, is_builtin, normalize_title, parse_commit_suggestion,
+    parse_conflict_suggestion, provider_info, providers, render_template, validate_prompt,
 };
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
 use crate::version_control::application::handlers::safe_diff_path;

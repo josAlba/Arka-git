@@ -20,11 +20,10 @@ use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::{
     AnthropicProvider, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches, GitConflict,
-    GitHistoryReader,
-    GitIdentityConfig, GitIntegration, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
-    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner,
-    GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
-    SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitHistoryReader, GitIdentityConfig, GitIntegration, GitRemotes, GitRepoTextSource,
+    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
+    GitRunner, GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore,
+    OpenAiCompatibleProvider, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
