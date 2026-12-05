@@ -2469,8 +2469,11 @@ kbd {
   margin-right: 6px;
 }
 .avatar {
+  position: relative;
+  overflow: hidden;
   width: 20px;
   height: 20px;
+  border: 1px solid var(--border);
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
@@ -2478,6 +2481,16 @@ kbd {
   font-weight: 700;
   color: #0b0e14;
   flex-shrink: 0;
+}
+/* #90: la foto de Gravatar cubre las iniciales solo cuando carga; si falla se retira. */
+.avatar-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
 }
 
 /* ───────── Panel lateral derecho / diffs ───────── */

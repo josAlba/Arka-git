@@ -6,6 +6,7 @@ use wasm_bindgen::JsCast;
 
 use crate::a11y;
 use crate::format::{hash_color, initials, lane_color};
+use crate::gravatar::gravatar_url;
 use crate::icons::Icon;
 use crate::store::Store;
 
@@ -300,9 +301,42 @@ pub fn Avatar(
         "background: {bg}; width: {size}px; height: {size}px; font-size: {}px",
         f64::from(size) * 0.45
     );
+    // #90: la imagen solo se pide si el usuario activó Gravatar y el email es válido. Las
+    // iniciales siguen debajo: si el servicio responde 404 o falla, se quitan sin parpadeo.
+    let gravatar_enabled = Store::get().gravatar_enabled;
+    let email_for_src = email.clone();
+    let src = Signal::derive(move || {
+        if gravatar_enabled.get() {
+            email_for_src.as_deref().and_then(|e| gravatar_url(e, size))
+        } else {
+            None
+        }
+    });
+    let failed = RwSignal::new(false);
+    Effect::new(move |_| {
+        src.get();
+        failed.set(false);
+    });
     view! {
         <span class="avatar" title=title style=style aria-hidden="true">
             {initials(&name)}
+            {move || {
+                src.get()
+                    .filter(|_| !failed.get())
+                    .map(|url| {
+                        view! {
+                            <img
+                                class="avatar-img"
+                                src=url
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                referrerpolicy="no-referrer"
+                                on:error=move |_| failed.set(true)
+                            />
+                        }
+                    })
+            }}
         </span>
     }
 }

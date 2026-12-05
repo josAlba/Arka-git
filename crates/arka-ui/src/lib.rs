@@ -7,6 +7,7 @@ pub mod chat;
 pub mod commands;
 pub mod diff;
 pub mod format;
+pub mod gravatar;
 pub mod history_filters;
 pub mod markdown;
 pub mod shortcuts;

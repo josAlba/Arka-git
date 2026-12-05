@@ -130,6 +130,20 @@ fn General() -> impl IntoView {
                         <option value="rebase" selected=pull == PullMode::Rebase>"Rebase"</option>
                     </select>
                 </Field>
+                <Toggle
+                    checked=d.gravatar_enabled
+                    on_change=move |enabled| {
+                        store.set_gravatar_enabled(enabled);
+                        update(SettingsPatch {
+                            gravatar_enabled: Some(enabled),
+                            ..Default::default()
+                        });
+                    }
+                    label="Usar avatares de Gravatar (envía el hash del email a gravatar.com)"
+                />
+                <p class="muted" style="margin: -10px 0 0">
+                    "Opcional y desactivado por defecto. Arka no envía el email: solo el hash MD5 que Gravatar usa para buscar la foto. Si no hay cuenta, se muestran las iniciales."
+                </p>
                 <Field
                     label="Refresco automático de Proyectos"
                     help=|| "Actualiza en segundo plano el estado de las tarjetas visibles. No ejecuta fetch de red."
