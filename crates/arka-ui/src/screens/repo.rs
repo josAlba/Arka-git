@@ -29,7 +29,7 @@ use crate::format::{basename, format_size, worktree_color};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::screens::worktrees::WorktreeBar;
-use crate::store::{RepoView, Store};
+use crate::store::{RepoCommand, RepoView, Store};
 use crate::util::{spawn, use_async};
 
 #[component]
@@ -469,6 +469,7 @@ fn Sidebar(
 
             <TagsSection
                 repo=current()
+                request_repo=base.get_value()
                 tags=tags
                 branches=branch_names
                 has_remote=has_remote
@@ -746,15 +747,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let handle = window_event_listener(ev::focus, move |_| reload.run(()));
     on_cleanup(move || handle.remove());
 
-    // F-12.7: Ctrl/Cmd+I abre y cierra el panel «Asistente».
-    let shortcut_repo = repo.clone();
-    let shortcut = window_event_listener(ev::keydown, move |e| {
-        if (e.meta_key() || e.ctrl_key()) && e.key().eq_ignore_ascii_case("i") {
-            e.prevent_default();
-            store.toggle_assistant(&shortcut_repo);
-        }
-    });
-    on_cleanup(move || shortcut.remove());
+    // F-53: `Ctrl/Cmd+I` lo resuelve el listener global de `App` con el registro de atajos.
 
     let remote_op = move |op: RemoteOp| {
         busy.set(Some(op));
@@ -819,6 +812,30 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             reload.run(());
         });
     };
+
+    // F-53: la paleta publica una intención y aquí se ejecuta con el mismo código que los botones.
+    let palette_command = store.repo_command(&repo);
+    Effect::new(move |_| {
+        let Some(command) = palette_command.get() else {
+            return;
+        };
+        palette_command.set(None);
+        match command {
+            RepoCommand::Fetch => remote_op(RemoteOp::Fetch),
+            RepoCommand::Pull => remote_op(RemoteOp::Pull),
+            RepoCommand::Push => remote_op(RemoteOp::Push),
+            RepoCommand::NewBranch => {
+                let from = status
+                    .data
+                    .with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone()))
+                    .unwrap_or_else(|| "HEAD".into());
+                branch_from.set(Some(from));
+            }
+            RepoCommand::Stash => stash_open.set(true),
+            RepoCommand::StashPop => pop_open.set(true),
+            RepoCommand::Optimize => optimize_open.set(true),
+        }
+    });
 
     let has_remote = move || {
         branches
@@ -1181,7 +1198,15 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     {move || match state.view.get() {
                         RepoView::Graph => view! { <GraphView repo=current() /> }.into_any(),
                         RepoView::Changes => {
-                            view! { <ChangesView repo=current() status=status_signal on_changed=reload /> }.into_any()
+                            view! {
+                                <ChangesView
+                                    repo=current()
+                                    request_repo=base.get_value()
+                                    status=status_signal
+                                    on_changed=reload
+                                />
+                            }
+                                .into_any()
                         }
                         RepoView::Activity => view! { <ActivityView repo=current() /> }.into_any(),
                         RepoView::GitHub => {

@@ -33,6 +33,21 @@ pub enum RepoView {
     Health,
 }
 
+/// F-53: órdenes que la paleta envía a la pantalla del repositorio.
+///
+/// La paleta no reimplementa fetch/pull/push ni los wizards: solo publica la intención y
+/// `RepoScreen` la ejecuta con el mismo código que sus botones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepoCommand {
+    Fetch,
+    Pull,
+    Push,
+    NewBranch,
+    Stash,
+    StashPop,
+    Optimize,
+}
+
 /// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitDraft {
@@ -99,6 +114,12 @@ struct RepoArc {
     /// F-12.9: propuestas pendientes de aplicar desde el chat.
     commit_draft: ArcRwSignal<Option<CommitDraft>>,
     pr_draft: ArcRwSignal<Option<PrDraft>>,
+    /// F-53: orden enviada desde la paleta y consumida por `RepoScreen`.
+    command: ArcRwSignal<Option<RepoCommand>>,
+    /// F-53: peticiones que abren diálogos propiedad de componentes concretos.
+    create_tag_tick: ArcRwSignal<u32>,
+    create_worktree_tick: ArcRwSignal<u32>,
+    commit_focus_tick: ArcRwSignal<u32>,
 }
 
 impl RepoArc {
@@ -119,6 +140,10 @@ impl RepoArc {
             assistant_open: ArcRwSignal::new(false),
             commit_draft: ArcRwSignal::new(None),
             pr_draft: ArcRwSignal::new(None),
+            command: ArcRwSignal::new(None),
+            create_tag_tick: ArcRwSignal::new(0),
+            create_worktree_tick: ArcRwSignal::new(0),
+            commit_focus_tick: ArcRwSignal::new(0),
         }
     }
 }
@@ -194,6 +219,9 @@ pub struct Store {
     pub active: RwSignal<Active>,
     pub toasts: RwSignal<Vec<Toast>>,
     pub ai_wizard_open: RwSignal<bool>,
+    /// F-53: paleta de comandos (`Ctrl/Cmd+K`) y ayuda de atajos.
+    pub palette_open: RwSignal<bool>,
+    pub shortcuts_open: RwSignal<bool>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -236,6 +264,8 @@ impl Store {
             active: RwSignal::new(Active::Projects),
             toasts: RwSignal::new(Vec::new()),
             ai_wizard_open: RwSignal::new(false),
+            palette_open: RwSignal::new(false),
+            shortcuts_open: RwSignal::new(false),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -572,5 +602,43 @@ impl Store {
 
     pub fn set_pr_draft(&self, repo: &str, draft: PrDraft) {
         self.arc(repo).pr_draft.set(Some(draft));
+    }
+
+    // ───────── Paleta de comandos y atajos (F-53) ─────────
+
+    /// Orden pendiente para la pantalla del repositorio (fetch, pull, rama…).
+    pub fn repo_command(&self, repo: &str) -> RwSignal<Option<RepoCommand>> {
+        RwSignal::from(self.arc(repo).command)
+    }
+
+    pub fn send_repo_command(&self, repo: &str, command: RepoCommand) {
+        self.arc(repo).command.set(Some(command));
+    }
+
+    /// Abre el diálogo «Nuevo tag» de la barra lateral.
+    pub fn create_tag_tick(&self, repo: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(repo).create_tag_tick)
+    }
+
+    pub fn request_create_tag(&self, repo: &str) {
+        self.arc(repo).create_tag_tick.update(|n| *n += 1);
+    }
+
+    /// Abre el wizard «Crear worktree».
+    pub fn create_worktree_tick(&self, repo: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(repo).create_worktree_tick)
+    }
+
+    pub fn request_create_worktree(&self, repo: &str) {
+        self.arc(repo).create_worktree_tick.update(|n| *n += 1);
+    }
+
+    /// Enfoca el formulario de commit de la vista Cambios.
+    pub fn commit_focus_tick(&self, repo: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(repo).commit_focus_tick)
+    }
+
+    pub fn request_commit_focus(&self, repo: &str) {
+        self.arc(repo).commit_focus_tick.update(|n| *n += 1);
     }
 }

@@ -180,6 +180,15 @@ pub fn WorktreeBar(
     let lock_target = RwSignal::new(None::<WorktreeDto>);
     let prune_open = RwSignal::new(false);
 
+    // F-53: «Nuevo worktree» desde la paleta abre el mismo wizard que el botón «+ Worktree».
+    let create_tick = store.create_worktree_tick(&repo);
+    Effect::new(move |_| {
+        if create_tick.get() > 0 {
+            create_tick.set(0);
+            create_open.set(true);
+        }
+    });
+
     let main_path = move || {
         list.data.with(|d| {
             d.as_ref()

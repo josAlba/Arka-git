@@ -885,6 +885,9 @@ pub fn PushTagsDialog(
 #[component]
 pub fn TagsSection(
     repo: String,
+    /// Ruta de la pestaña base: la petición de la paleta se publica con esta clave.
+    #[prop(into)]
+    request_repo: String,
     tags: Async<Vec<TagInfoDto>>,
     #[prop(into)] branches: Signal<Option<Vec<String>>>,
     #[prop(into)] has_remote: Signal<bool>,
@@ -896,6 +899,17 @@ pub fn TagsSection(
     let create_open = RwSignal::new(false);
     let delete_tag = RwSignal::new(None::<TagInfoDto>);
     let push_names = RwSignal::new(None::<Vec<String>>);
+    let store = Store::get();
+
+    // F-53: «Nuevo tag» desde la paleta abre el mismo diálogo que el botón «+».
+    let create_tick = store.create_tag_tick(&request_repo);
+    Effect::new(move |_| {
+        if create_tick.get() > 0 {
+            create_tick.set(0);
+            create_open.set(true);
+        }
+    });
+
     let count = move || tags.data.with(|s| s.as_ref().map_or(0, Vec::len));
     let all_names = move || {
         tags.data

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use arka_contract::{
     AiSettings, AiSettingsDto, ApplyDiffSelection, ApplyProfile, Commit, ConflictConfidenceDto,
@@ -8,6 +9,7 @@ use arka_contract::{
     ListProfiles, ResolveAllConflicts, SigningFormat, Stage, StatusDto, Unstage, VcConflictFile,
     VcFileDiff,
 };
+use leptos::html::Input;
 use leptos::prelude::*;
 
 use crate::components::conflict_editor::ConflictEditor;
@@ -434,6 +436,9 @@ fn IdentityChip(repo: String) -> impl IntoView {
 #[component]
 pub fn ChangesView(
     repo: String,
+    /// Ruta de la pestaña base: la petición de foco de la paleta se publica con esta clave.
+    #[prop(into)]
+    request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
@@ -448,6 +453,7 @@ pub fn ChangesView(
     let pending_discard = RwSignal::new(None::<PendingDiscard>);
     let summary = RwSignal::new(String::new());
     let body = RwSignal::new(String::new());
+    let summary_ref = NodeRef::<Input>::new();
     let amend = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let ai_running = RwSignal::new(false);
@@ -479,6 +485,22 @@ pub fn ChangesView(
             summary.set(draft.summary);
             body.set(draft.body);
             commit_draft.set(None);
+        }
+    });
+
+    // F-53: «Crear commit» desde la paleta enfoca el resumen sin inventar un mensaje.
+    let commit_tick = store.commit_focus_tick(&request_repo);
+    Effect::new(move |_| {
+        if commit_tick.get() > 0 {
+            commit_tick.set(0);
+            set_timeout(
+                move || {
+                    if let Some(input) = summary_ref.get_untracked() {
+                        let _ = input.focus();
+                    }
+                },
+                Duration::from_millis(0),
+            );
         }
     });
 
@@ -889,6 +911,7 @@ pub fn ChangesView(
                         <IdentityChip repo=path.get_value() />
                         <div class="row">
                             <input
+                                node_ref=summary_ref
                                 class="input"
                                 placeholder=move || if ai_running.get() { "La IA está escribiendo…" } else { "Resumen (obligatorio)" }
                                 prop:value=move || summary.get()
@@ -915,6 +938,12 @@ pub fn ChangesView(
                             rows="4"
                             aria-label="Descripción del commit"
                             prop:readOnly=move || ai_running.get()
+                            on:keydown=move |e| {
+                                if e.key() == "Enter" && (e.meta_key() || e.ctrl_key()) && can_commit() {
+                                    e.prevent_default();
+                                    commit();
+                                }
+                            }
                         ></textarea>
                         <div class="row" style="flex-wrap: wrap">
                             {move || {

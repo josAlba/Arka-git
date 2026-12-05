@@ -54,5 +54,16 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - Contraste AA; foco visible; todos los controles con `aria-label`; el grafo expone una lista accesible equivalente.
 - Navegación: `↑/↓` filas del grafo, `Enter` detalle, `Space` stage/unstage, `Ctrl/Cmd+Enter` commit.
 
+## Paleta de comandos y atajos (F-53)
+- `Ctrl/Cmd+K` abre la paleta; se busca por nombre, sinónimos y sección con ranking difuso.
+- La paleta es un modal de teclado: `↑/↓`, `Enter`, `Esc`, contador y estado vacío. Las acciones reutilizan
+  botones/wizards existentes; nunca duplican lógica de git.
+- Registro central de atajos: `Ctrl/Cmd+K`, `Ctrl/Cmd+/` (ayuda), `Ctrl/Cmd+J` (terminal), `Ctrl/Cmd+I`
+  (asistente), `Ctrl/Cmd+Enter` (commit), `Ctrl/Cmd+1..5` (vistas) y `Ctrl/Cmd+,` (ajustes).
+- **Conflicto documentado**: `Ctrl/Cmd+J` y `Ctrl/Cmd+I` los consumían componentes sueltos; ahora los resuelve
+  un único listener global para que la ayuda y la ejecución no diverjan. `Ctrl/Cmd+Enter` sigue funcionando
+  dentro del formulario de commit y, fuera de un campo de texto, lleva el foco al resumen.
+- Con el foco en `input`/`textarea`/`select`/`contenteditable` no se disparan atajos globales, salvo `Ctrl/Cmd+K`.
+
 ## i18n
 - Diccionarios `es` y `en` en `src/renderer/i18n/`; claves por pantalla (`graph.filters.author`).

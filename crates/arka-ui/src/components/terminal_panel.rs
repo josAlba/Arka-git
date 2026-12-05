@@ -215,15 +215,7 @@ pub fn TerminalPanel(
         });
     });
 
-    // F-18.1: Ctrl/Cmd+J pliega/despliega el panel.
-    let shortcut = window_event_listener(ev::keydown, move |event: web_sys::KeyboardEvent| {
-        let modifier = event.ctrl_key() || event.meta_key();
-        if modifier && !event.alt_key() && event.key().eq_ignore_ascii_case("j") {
-            event.prevent_default();
-            store.toggle_terminal_panel(&base.get_value());
-        }
-    });
-    on_cleanup(move || shortcut.remove());
+    // F-53: `Ctrl/Cmd+J` lo resuelve el listener global de `App`; aquí solo se pinta el panel.
 
     let data_ev = ev::Custom::new("arka-term-data");
     let data_listener = window_event_listener(data_ev, move |event: web_sys::Event| {
