@@ -3,15 +3,16 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
-    ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
-    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
-    ChatHistoryList, ChatHistorySave, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatPromptsDto,
-    ChatRole, CommitSuggestionDto, ConfigureProvider, ConflictConfidenceDto,
-    ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto, ContextScopeDto,
-    DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest, LatencyDto,
-    ListModels, PullRequestSuggestionDto, RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt,
-    SuggestConflictResolution, TestConnection, UpdateAiPreferences,
+    AgentModeDto, AgentRun, AgentRunDto, AgentStepDto, AiModelDto, AiProviderInfoDto,
+    AiProviderKind, AiSettings, AiSettingsDto, Chat, ChatAttachmentDto, ChatAttachmentKind,
+    ChatAttachmentPreviewDto, ChatContextPreview, ChatConversationDto, ChatConversationSummaryDto,
+    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatPreviewDto,
+    ChatPromptDto, ChatPrompts, ChatPromptsDto, ChatRole, CommitSuggestionDto, ConfidenceDto,
+    ConfigureProvider, ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto,
+    ContextIntentDto, ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage,
+    GeneratePullRequest, LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto,
+    RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
+    TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
@@ -29,7 +30,8 @@ use crate::assistant::domain::{
 };
 use crate::memory::application::ports::ContextFacade;
 use crate::memory::domain::context::{ContextRequest, render_bundle_for_chat};
-use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
+use crate::memory::domain::redaction::SecretsPolicy;
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DomainError, Handler, fail};
 use crate::version_control::application::handlers::safe_diff_path;
 
 /// Preferencias del asistente (sin claves).
@@ -648,6 +650,487 @@ impl Handler<Chat> for ChatHandler {
     }
 }
 
+// ─────────────── F-22.1/F-22.2 · Agente interno de solo lectura ───────────────
+
+/// Resultado interno de una herramienta.
+struct ToolOutput {
+    text: String,
+    summary: String,
+    citations: Vec<String>,
+    confidence: ConfidenceDto,
+}
+
+fn agent_arg(args: &serde_json::Value, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .find_map(|k| args.get(*k).and_then(|v| v.as_str()))
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+}
+
+fn agent_intent(value: Option<String>, task: &str) -> ContextIntentDto {
+    match value.as_deref().unwrap_or("") {
+        "review" => ContextIntentDto::Review,
+        "diagnose" => ContextIntentDto::Diagnose,
+        "explain" => ContextIntentDto::Explain,
+        "implement" => ContextIntentDto::Implement,
+        _ => chat_memory_intent(task),
+    }
+}
+
+fn clip_text(text: &str, max_lines: usize, max_chars: usize) -> (String, bool) {
+    let mut out = String::new();
+    let mut truncated = false;
+    for (i, line) in text.lines().enumerate() {
+        if i >= max_lines || out.len() + line.len() > max_chars {
+            truncated = true;
+            break;
+        }
+        if i > 0 {
+            out.push('\n');
+        }
+        out.push_str(line);
+    }
+    if truncated {
+        out.push_str("\n[truncado]");
+    }
+    (out, truncated)
+}
+
+fn citations_in(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let idx = line.find(".rs:")?;
+            let start = line[..idx]
+                .rfind(|c: char| c.is_whitespace())
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let tail = &line[start..];
+            let end = tail.find([' ', ')', ',', '`']).unwrap_or(tail.len());
+            Some(tail[..end].to_string())
+        })
+        .take(8)
+        .collect()
+}
+
+/// Respuesta JSON del agente: una herramienta o el texto final.
+enum AgentAction {
+    Tool {
+        name: String,
+        args: serde_json::Value,
+    },
+    Final(String),
+}
+
+fn parse_agent_action(raw: &str) -> Option<AgentAction> {
+    let start = raw.find('{')?;
+    let end = raw.rfind('}')?;
+    let value: serde_json::Value = serde_json::from_str(&raw[start..=end]).ok()?;
+    if let Some(final_text) = value.get("final").and_then(|v| v.as_str()) {
+        return Some(AgentAction::Final(final_text.trim().to_string()));
+    }
+    let name = value
+        .get("tool")
+        .and_then(|v| v.as_str())?
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let args = value
+        .get("args")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    Some(AgentAction::Tool { name, args })
+}
+
+fn agent_system(mode: AgentModeDto) -> String {
+    let plan_rules = if mode == AgentModeDto::Plan {
+        "Cuando termines, `final` debe ser un plan Markdown completo con: \
+         # Plan, ## Evidencia revisada, ## Archivos y símbolos, ## Pasos, ## Tests existentes y faltantes, \
+         ## Riesgos y decisiones, ## Criterios de aceptación. Cada afirmación relevante debe llevar una cita \
+         `ruta:líneas@rev` o marcarse como inferencia. Si falta evidencia, dilo en el plan y no inventes."
+    } else {
+        "Cuando termines, `final` debe responder la pregunta citando la evidencia encontrada."
+    };
+    format!(
+        "Eres Arka Agent, un agente interno de SOLO LECTURA dentro de un cliente git. \
+         Debes investigar antes de responder. No puedes escribir archivos, cambiar ramas, hacer commit/push ni ejecutar comandos.\n\n\
+         Herramientas disponibles (responde SOLO con un objeto JSON, sin markdown alrededor):\n\
+         - {{\"tool\":\"repo_map\",\"args\":{{}}}}: mapa de módulos y símbolos centrales.\n\
+         - {{\"tool\":\"search\",\"args\":{{\"query\":\"texto\"}}}}: busca símbolos con consumidores/tests.\n\
+         - {{\"tool\":\"context\",\"args\":{{\"task\":\"...\",\"intent\":\"implement|review|diagnose|explain\"}}}}: bundle citado de memoria.\n\
+         - {{\"tool\":\"read_file\",\"args\":{{\"path\":\"src/a.rs\"}}}}: lee un extracto acotado y redactado.\n\
+         - {{\"tool\":\"git\",\"args\":{{\"kind\":\"recent|staged|unstaged|diff|commit\",\"value\":\"...\"}}}}: estado local de Git.\n\
+         - {{\"tool\":\"history\",\"args\":{{\"kind\":\"symbol|decision\",\"path\":\"...\",\"symbol\":\"...\",\"topic\":\"...\"}}}}.\n\
+         Cuando tengas evidencia suficiente responde {{\"final\":\"texto final en el idioma del usuario\"}}.\n\
+         No inventes hechos: si una búsqueda no encuentra consumidores o tests, trátalo como hecho negativo.\n\
+         {plan_rules}"
+    )
+}
+
+fn format_repo_map(map: &arka_contract::RepoMapDto) -> String {
+    let mut out = format!(
+        "repo_map rev={} stale={} truncated={}\n",
+        map.indexed_rev.as_deref().unwrap_or("—"),
+        map.stale,
+        map.truncated
+    );
+    for m in map.modules.iter().take(20) {
+        out.push_str(&format!(
+            "- módulo {} ({} símbolos, {} tests, centralidad {})\n",
+            m.name, m.symbols, m.tests, m.centrality
+        ));
+    }
+    for s in map.central_symbols.iter().take(30) {
+        out.push_str(&format!(
+            "- {} {} {}:{} [{}]\n",
+            s.kind, s.name, s.path, s.line, s.id
+        ));
+    }
+    for f in &map.negative_facts {
+        out.push_str(&format!("- hecho negativo: {f}\n"));
+    }
+    out
+}
+
+fn format_search(result: &arka_contract::MemorySearchDto) -> String {
+    let mut out = format!(
+        "search total={} stale={} truncated={}\n",
+        result.total, result.stale, result.truncated
+    );
+    for s in &result.results {
+        out.push_str(&format!(
+            "- {} {} {}:{}-{} [{}] consumidores={} tests={}\n",
+            s.kind, s.name, s.path, s.start_line, s.end_line, s.id, s.consumers, s.tests
+        ));
+    }
+    out
+}
+
+async fn run_agent_tool(
+    name: &str,
+    args: &serde_json::Value,
+    repo: &str,
+    task: &str,
+    memory: &dyn ContextFacade,
+    source: &dyn RepoTextSource,
+) -> AppResult<ToolOutput> {
+    let policy = SecretsPolicy::default();
+    match name {
+        "repo_map" => {
+            let map = memory
+                .repo_map(&MemoryRepoMap {
+                    repo: repo.to_string(),
+                    budget_bytes: 16_000,
+                    cursor: None,
+                    client: None,
+                })
+                .await?;
+            let text = format_repo_map(&map);
+            Ok(ToolOutput {
+                citations: citations_in(&text),
+                summary: format!("repo map: {} módulos", map.modules.len()),
+                text,
+                confidence: ConfidenceDto::Extracted,
+            })
+        }
+        "search" => {
+            let query = agent_arg(args, &["query", "q"]).unwrap_or_else(|| task.to_string());
+            let result = memory.search(repo, &query, 20).await?;
+            let text = format_search(&result);
+            Ok(ToolOutput {
+                citations: citations_in(&text),
+                summary: format!("búsqueda `{query}`: {} resultados", result.results.len()),
+                text,
+                confidence: if result.stale {
+                    ConfidenceDto::Inferred
+                } else {
+                    ConfidenceDto::Extracted
+                },
+            })
+        }
+        "context" => {
+            let subtask = agent_arg(args, &["task", "query"]).unwrap_or_else(|| task.to_string());
+            let intent = agent_intent(agent_arg(args, &["intent"]), &subtask);
+            let bundle = memory
+                .get_context(ContextRequest {
+                    repo: repo.to_string(),
+                    task: subtask.clone(),
+                    intent,
+                    scope: ContextScopeDto::Repo,
+                    budget_bytes: 12_000,
+                    client: None,
+                    symbol: agent_arg(args, &["symbol"]),
+                })
+                .await?;
+            let text = render_bundle_for_chat(&bundle, &subtask);
+            let citations = bundle
+                .fragments
+                .iter()
+                .map(|f| f.citation.clone())
+                .collect::<Vec<_>>();
+            Ok(ToolOutput {
+                summary: format!("contexto `{subtask}`: {} extractos", bundle.fragments.len()),
+                text,
+                citations,
+                confidence: if bundle.stale {
+                    ConfidenceDto::Inferred
+                } else {
+                    ConfidenceDto::Extracted
+                },
+            })
+        }
+        "read_file" => {
+            let path = agent_arg(args, &["path", "file"])
+                .ok_or_else(|| DomainError::new("agent.invalid-tool", "read_file requiere path"))?;
+            if policy.is_denied_path(&path) {
+                return fail(
+                    "agent.denied-path",
+                    "El archivo está excluido por la política de secretos",
+                );
+            }
+            let raw = source.file_content(repo, &path).await?;
+            let clean = policy.scrub(&raw).text;
+            let (text, truncated) = clip_text(&clean, 240, 16_000);
+            let text = format!(
+                "read_file {path}{}\n```\n{text}\n```",
+                if truncated { " (truncado)" } else { "" }
+            );
+            Ok(ToolOutput {
+                summary: format!(
+                    "lectura `{path}`{truncated_marker}",
+                    truncated_marker = if truncated { " (truncada)" } else { "" }
+                ),
+                citations: vec![path.clone()],
+                text,
+                confidence: ConfidenceDto::Extracted,
+            })
+        }
+        "git" => {
+            let kind = agent_arg(args, &["kind", "type"]).unwrap_or_else(|| "status".into());
+            let value = agent_arg(args, &["value", "hash", "path"]).unwrap_or_default();
+            let raw = match kind.as_str() {
+                "staged" => source.staged_diff(repo).await?,
+                "unstaged" => source.unstaged_diff(repo).await?,
+                "commit" => source.commit_patch(repo, &value).await?,
+                "recent" => source.recent_commits(repo).await?,
+                "branch" => source.branch_diff(repo, "HEAD", &value).await?,
+                _ => source.unstaged_diff(repo).await?,
+            };
+            let clean = policy.scrub(&raw).text;
+            let (text, truncated) = clip_text(&clean, 300, 18_000);
+            Ok(ToolOutput {
+                summary: format!(
+                    "git `{kind}`{truncated_marker}",
+                    truncated_marker = if truncated { " (truncado)" } else { "" }
+                ),
+                citations: Vec::new(),
+                text: format!("git {kind}\n{text}"),
+                confidence: ConfidenceDto::Extracted,
+            })
+        }
+        "history" => {
+            let kind = agent_arg(args, &["kind"]).unwrap_or_else(|| "symbol".into());
+            if kind == "decision" {
+                let topic = agent_arg(args, &["topic"]).unwrap_or_else(|| task.to_string());
+                let dto = memory.explain(repo, &topic).await?;
+                let text = format!(
+                    "{}\nDocumentado: {}\nEvidencia: {:?}",
+                    dto.explanation, dto.documented, dto.evidence
+                );
+                Ok(ToolOutput {
+                    summary: format!("decisión `{topic}`"),
+                    citations: dto.evidence.iter().map(|e| e.reference.clone()).collect(),
+                    text,
+                    confidence: if dto.documented {
+                        ConfidenceDto::Extracted
+                    } else {
+                        ConfidenceDto::Inferred
+                    },
+                })
+            } else {
+                let path = agent_arg(args, &["path"]).unwrap_or_default();
+                let symbol = agent_arg(args, &["symbol"]).unwrap_or_default();
+                let dto = memory.symbol_evolution(repo, &path, &symbol, 20).await?;
+                let text = format!(
+                    "evolución de {symbol} en {path}: {} pasos; incierto={}; nota={:?}",
+                    dto.steps.len(),
+                    dto.uncertain,
+                    dto.note
+                );
+                Ok(ToolOutput {
+                    summary: format!("historia de `{symbol}`"),
+                    citations: vec![path.clone()],
+                    text,
+                    confidence: if dto.uncertain {
+                        ConfidenceDto::Ambiguous
+                    } else {
+                        ConfidenceDto::Extracted
+                    },
+                })
+            }
+        }
+        other => fail(
+            "agent.unknown-tool",
+            format!("Herramienta desconocida: {other}"),
+        ),
+    }
+}
+
+/// F-22.1/F-22.2: bucle de investigación en solo lectura.
+pub struct AgentRunHandler {
+    completion: Completion,
+    memory: Arc<dyn ContextFacade>,
+    source: Arc<dyn RepoTextSource>,
+}
+
+impl AgentRunHandler {
+    pub fn new(
+        completion: Completion,
+        memory: Arc<dyn ContextFacade>,
+        source: Arc<dyn RepoTextSource>,
+    ) -> Self {
+        Self {
+            completion,
+            memory,
+            source,
+        }
+    }
+
+    async fn final_without_tools(
+        &self,
+        mode: AgentModeDto,
+        messages: &[PromptMessage],
+        ctx: &Ctx,
+    ) -> AppResult<String> {
+        let mut prompt = Prompt {
+            system: agent_system(mode),
+            messages: messages.to_vec(),
+            max_tokens: 4096,
+        };
+        prompt.messages.push(PromptMessage {
+            role: ChatRole::User,
+            content: "Se agotaron los pasos o el presupuesto. Responde ahora con la evidencia reunida; si no alcanza, dilo explícitamente."
+                .into(),
+        });
+        self.completion.run(prompt, ctx).await
+    }
+}
+
+#[async_trait]
+impl Handler<AgentRun> for AgentRunHandler {
+    async fn handle(&self, p: AgentRun, ctx: &Ctx) -> AppResult<AgentRunDto> {
+        if p.task.trim().is_empty() {
+            return fail("agent.empty-task", "Escribe una tarea para el agente");
+        }
+        self.completion.ensure_configured().await?;
+        let status = self.memory.status(&p.repo, ctx).await.ok();
+        let mut steps = Vec::new();
+        let mut messages = vec![PromptMessage {
+            role: ChatRole::User,
+            content: p.task.clone(),
+        }];
+        let mut total_bytes = 0u64;
+        let mut truncated = false;
+        let max_steps = p.max_steps.clamp(1, 16);
+        let budget = p.budget_bytes.clamp(4_000, 200_000);
+        let mut answer = None;
+
+        for _ in 0..max_steps {
+            if ctx.is_cancelled() {
+                return fail("agent.cancelled", "Investigación cancelada");
+            }
+            let prompt = Prompt {
+                system: agent_system(p.mode),
+                messages: messages.clone(),
+                max_tokens: 4096,
+            };
+            let raw = self.completion.run(prompt, ctx).await?;
+            let action = parse_agent_action(&raw).unwrap_or(AgentAction::Final(raw.clone()));
+            match action {
+                AgentAction::Final(text) => {
+                    answer = Some(text.trim().to_string());
+                    break;
+                }
+                AgentAction::Tool { name, args } => {
+                    let output = match run_agent_tool(
+                        &name,
+                        &args,
+                        &p.repo,
+                        &p.task,
+                        self.memory.as_ref(),
+                        self.source.as_ref(),
+                    )
+                    .await
+                    {
+                        Ok(output) => output,
+                        Err(e) => ToolOutput {
+                            text: format!("ERROR de herramienta {}: {}", name, e.message),
+                            summary: format!("{name}: error"),
+                            citations: Vec::new(),
+                            confidence: ConfidenceDto::Ambiguous,
+                        },
+                    };
+                    total_bytes = total_bytes.saturating_add(output.text.len() as u64);
+                    if total_bytes > budget {
+                        truncated = true;
+                    }
+                    steps.push(AgentStepDto {
+                        tool: name.clone(),
+                        detail: output.summary.clone(),
+                        citations: output.citations.clone(),
+                        confidence: output.confidence,
+                    });
+                    messages.push(PromptMessage {
+                        role: ChatRole::Assistant,
+                        content: format!(
+                            "{{\"tool\":\"{}\",\"args\":{}}}",
+                            name,
+                            serde_json::to_string(&args).unwrap_or_else(|_| "{}".into())
+                        ),
+                    });
+                    messages.push(PromptMessage {
+                        role: ChatRole::User,
+                        content: format!(
+                            "RESULTADO DE {} ({}):\n{}\n\nContinúa. Responde con la siguiente herramienta o con {{\"final\":\"...\"}}.",
+                            name, output.summary, output.text
+                        ),
+                    });
+                    if truncated {
+                        break;
+                    }
+                }
+            }
+        }
+
+        let answer = match answer {
+            Some(answer) if !answer.is_empty() => answer,
+            _ => self.final_without_tools(p.mode, &messages, ctx).await?,
+        };
+        if answer.trim().is_empty() {
+            return fail(
+                "agent.empty-response",
+                "El agente no devolvió una respuesta",
+            );
+        }
+        if p.mode == AgentModeDto::Plan && steps.is_empty() {
+            return fail(
+                "agent.no-evidence",
+                "No hay evidencia suficiente para generar un plan; el agente no pudo revisar el repositorio",
+            );
+        }
+        Ok(AgentRunDto {
+            plan_markdown: (p.mode == AgentModeDto::Plan).then(|| answer.clone()),
+            answer,
+            steps,
+            indexed_rev: status.as_ref().and_then(|s| s.indexed_rev.clone()),
+            stale: status.as_ref().map(|s| s.stale).unwrap_or(true),
+            truncated,
+        })
+    }
+}
+
 /// F-07.3/F-07.4: confianza heurística (el modelo no se autoevalúa).
 fn confidence(
     proposal: &str,
@@ -1250,6 +1733,31 @@ mod tests {
     };
 
     const KEY: &str = "sk-or-v1-xxxxxxxxxxxx";
+
+    #[test]
+    fn f_22_1_parsea_herramientas_y_final_y_acota_lecturas() {
+        match parse_agent_action(r#"{"tool":"search","args":{"query":"rama"}}"#) {
+            Some(AgentAction::Tool { name, args }) => {
+                assert_eq!(name, "search");
+                assert_eq!(args["query"], "rama");
+            }
+            _ => panic!("esperaba herramienta"),
+        }
+        match parse_agent_action("```json\n{\"final\":\"listo\"}\n```") {
+            Some(AgentAction::Final(text)) => assert_eq!(text, "listo"),
+            _ => panic!("esperaba final"),
+        }
+        assert!(parse_agent_action("no es json").is_none());
+        let (text, cut) = clip_text("a\nb\nc", 2, 100);
+        assert!(cut);
+        assert!(text.ends_with("[truncado]"));
+        assert!(agent_system(AgentModeDto::Plan).contains("Criterios de aceptación"));
+        assert_eq!(
+            agent_intent(Some("review".into()), "x"),
+            ContextIntentDto::Review
+        );
+        assert_eq!(agent_intent(None, "hay un bug"), ContextIntentDto::Diagnose);
+    }
 
     #[test]
     fn f_130_el_chat_elige_intencion_y_convierte_el_bundle_en_adjunto() {

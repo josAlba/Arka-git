@@ -1,7 +1,7 @@
 //! Handlers de entrega que necesitan la ventana o el sistema (diálogos, abrir enlaces).
 
 use arka_contract::{
-    AppSettingsDto, OpenExternal, OpenSystemTerminal, PickDirectory, ShowInFolder,
+    AppSettingsDto, OpenExternal, OpenSystemTerminal, PickDirectory, SaveMarkdown, ShowInFolder,
 };
 use arka_core::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler};
 use async_trait::async_trait;
@@ -29,6 +29,48 @@ impl<R: Runtime> Handler<PickDirectory> for PickDirectoryHandler<R> {
         rx.await.map_err(|_| {
             DomainError::new("shell.dialog", "No se pudo abrir el selector de carpetas")
         })
+    }
+}
+
+/// F-22.2: guarda un Markdown con el diálogo nativo. No permite rutas arbitrarias desde la UI.
+pub struct SaveMarkdownHandler<R: Runtime>(pub AppHandle<R>);
+
+#[async_trait]
+impl<R: Runtime> Handler<SaveMarkdown> for SaveMarkdownHandler<R> {
+    async fn handle(&self, msg: SaveMarkdown, _ctx: &Ctx) -> AppResult<Option<String>> {
+        let suggested = msg
+            .suggested_name
+            .trim()
+            .replace(['/', '\\'], "-")
+            .trim_end_matches(".md")
+            .to_string();
+        let name = if suggested.is_empty() {
+            "plan.md".to_string()
+        } else {
+            format!("{suggested}.md")
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.0
+            .dialog()
+            .file()
+            .set_file_name(&name)
+            .add_filter("Markdown", &["md"])
+            .save_file(move |p| {
+                let _ = tx.send(
+                    p.and_then(|p| p.into_path().ok())
+                        .map(|p| p.to_string_lossy().into_owned()),
+                );
+            });
+        let Some(path) = rx.await.map_err(|_| {
+            DomainError::new("shell.dialog", "No se pudo abrir el diálogo de guardado")
+        })?
+        else {
+            return Ok(None);
+        };
+        std::fs::write(&path, msg.content).map_err(|e| {
+            DomainError::new("shell.write", format!("No se pudo guardar {path}: {e}"))
+        })?;
+        Ok(Some(path))
     }
 }
 

@@ -70,3 +70,12 @@ cliente HTTP falso; así cualquier proveedor nuevo (Ollama, Gemini, …) cumple 
 2. **Clave API** — campo password + enlace a dónde obtenerla; validación de formato básica.
 3. **Modelo** — selector con búsqueda (lista dinámica) + campo libre.
 4. **Probar** — petición mínima; muestra latencia y éxito/error comprensible (401 → "clave inválida", 429 → "límite de uso").
+
+### Agente interno de solo lectura y modo Plan (F-22.1/F-22.2)
+- `assistant.agent` ejecuta un bucle acotado de herramientas en proceso: `repo_map`, `search`, `context`,
+  `read_file`, `git` y `history`. No usa MCP, no escribe archivos y no ejecuta comandos.
+- El proveedor responde con un protocolo JSON interno (`tool`/`args` o `final`), validado y tolerante a errores.
+- Cada paso produce una traza con resumen, citas y confianza; el presupuesto y el número de pasos son acotados.
+- En modo **Plan**, el resultado es Markdown con evidencia, archivos, pasos, tests, riesgos y criterios. Si no hubo
+  ninguna revisión real, se devuelve un error explícito en vez de un plan inventado.
+- El plan se descarga con `shell.saveMarkdown` y el diálogo nativo (`dialog:allow-save`).

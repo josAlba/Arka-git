@@ -98,8 +98,10 @@ fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
     }
 }
 
-/// #157: separador arrastrable de una columna. Es un `input[type=range]` estrecho y
-/// vertical: conserva el foco y las flechas nativas, y doble clic restaura el ancho.
+/// #157: separador arrastrable de una columna.
+///
+/// Un `div` con captura de puntero permite arrastrar en horizontal; las flechas del
+/// teclado ajustan el ancho y doble clic restaura el valor por defecto.
 #[component]
 fn ColumnResizer(
     #[prop(into)] value: Signal<u32>,
@@ -109,29 +111,66 @@ fn ColumnResizer(
     #[prop(into)] label: Signal<String>,
     #[prop(into)] on_change: Callback<u32>,
 ) -> impl IntoView {
+    let drag = RwSignal::new(None::<(f64, u32)>);
     let title = label;
+    let start_drag = move |e: web_sys::PointerEvent| {
+        e.prevent_default();
+        if let Some(target) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            let _ = target.set_pointer_capture(e.pointer_id());
+        }
+        drag.set(Some((f64::from(e.client_x()), value.get_untracked())));
+    };
+    let move_drag = move |e: web_sys::PointerEvent| {
+        if let Some((start_x, start_width)) = drag.get_untracked() {
+            let delta = f64::from(e.client_x()) - start_x;
+            let next = (f64::from(start_width) + delta)
+                .round()
+                .clamp(min as f64, max as f64);
+            on_change.run(next as u32);
+        }
+    };
+    let end_drag = move |e: web_sys::PointerEvent| {
+        if let Some(target) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            let _ = target.release_pointer_capture(e.pointer_id());
+        }
+        drag.set(None);
+    };
+    let on_key = move |e: web_sys::KeyboardEvent| {
+        let delta = match e.key().as_str() {
+            "ArrowLeft" => -8,
+            "ArrowRight" => 8,
+            "Home" => return on_change.run(min),
+            "End" => return on_change.run(max),
+            _ => return,
+        };
+        e.prevent_default();
+        let next = (i64::from(value.get_untracked()) + delta).clamp(min as i64, max as i64);
+        on_change.run(next as u32);
+    };
     view! {
-        <input
-            type="range"
+        <div
             class="graph-column-resizer"
-            min=min
-            max=max
-            prop:value=move || value.get()
             role="separator"
+            tabindex="0"
             aria-orientation="vertical"
             aria-valuemin=min.to_string()
             aria-valuemax=max.to_string()
             aria-valuenow=move || value.get().to_string()
             aria-label=move || label.get()
             title=move || title.get()
-            style="position: absolute; right: -6px; top: 0; height: 100%; width: 12px; margin: 0; padding: 0; z-index: 4; cursor: col-resize; background: transparent; writing-mode: vertical-lr; direction: rtl; appearance: slider-vertical; -webkit-appearance: slider-vertical;"
-            on:input=move |e| {
-                if let Ok(v) = event_target_value(&e).parse::<u32>() {
-                    on_change.run(v.clamp(min, max));
-                }
-            }
+            on:pointerdown=start_drag
+            on:pointermove=move_drag
+            on:pointerup=end_drag
+            on:pointercancel=end_drag
             on:dblclick=move |_| on_change.run(default_value)
-        />
+            on:keydown=on_key
+        ></div>
     }
 }
 

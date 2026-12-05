@@ -4,8 +4,8 @@ use async_trait::async_trait;
 
 use arka_contract::{
     ContextBundleDto, ContextEnrichmentDto, DecisionEvidenceDto, McpClientConfigDto, McpStatusDto,
-    MemoryDeletePreviewDto, MemoryDoctorDto, MemorySearchDto, MemoryStatusDto,
-    SymbolEvolutionStepDto,
+    MemoryDeletePreviewDto, MemoryDoctorDto, MemoryRepoMap, MemorySearchDto, MemoryStatusDto,
+    RepoMapDto, SymbolEvolutionStepDto,
 };
 
 use super::super::domain::types::{
@@ -130,6 +130,13 @@ pub trait McpControl: Send + Sync {
 pub trait ContextFacade: Send + Sync {
     async fn status(&self, repo: &str, ctx: &Ctx) -> AppResult<MemoryStatusDto>;
     async fn search(&self, repo: &str, query: &str, limit: u32) -> AppResult<MemorySearchDto>;
+    /// F-22.1: repo map para el agente. La implementación nula puede rechazarlo.
+    async fn repo_map(&self, _request: &MemoryRepoMap) -> AppResult<RepoMapDto> {
+        Err(crate::shared::DomainError::new(
+            "memory.repo-map-unsupported",
+            "Esta implementación no expone repo_map",
+        ))
+    }
     async fn get_context(
         &self,
         request: super::super::domain::context::ContextRequest,

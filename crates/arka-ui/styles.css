@@ -2455,6 +2455,39 @@ kbd {
   width: auto;
   padding: 4px 8px;
 }
+.graph-column-resizer {
+  position: absolute;
+  right: -5px;
+  top: 0;
+  width: 9px;
+  height: 100%;
+  z-index: 4;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+.graph-column-resizer::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 15%;
+  bottom: 15%;
+  width: 1px;
+  background: var(--border);
+  border-radius: 1px;
+}
+.graph-column-resizer:hover::after,
+.graph-column-resizer:focus-visible::after {
+  left: 3px;
+  width: 2px;
+  background: var(--accent);
+  top: 5%;
+  bottom: 5%;
+}
+.graph-column-resizer:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-sm);
+}
 .graph-scroll {
   flex: 1;
   overflow: auto;
@@ -5754,6 +5787,30 @@ kbd {
   font-size: 10px;
   min-width: 26px;
   text-align: right;
+}
+.assistant-agent-trace {
+  margin: 4px 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  font-size: 11px;
+  color: var(--fg-2);
+}
+.assistant-agent-trace summary {
+  cursor: pointer;
+  color: var(--fg-1);
+  font-weight: 600;
+}
+.assistant-agent-trace ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.assistant-agent-trace .mono {
+  color: var(--accent);
 }
 .assistant-preview {
   display: flex;

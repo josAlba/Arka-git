@@ -4439,6 +4439,40 @@ pub const DICT: &[Entry] = &[
         "Adjuntar contexto del repositorio",
         "Attach repository context"
     ),
+    entry!("assistant.agent", "Investigar", "Investigate"),
+    entry!("assistant.plan", "Plan", "Plan"),
+    entry!(
+        "assistant.agent_hint",
+        "Investiga el repositorio en varios pasos (solo lectura)",
+        "Investigate the repository in several read-only steps"
+    ),
+    entry!(
+        "assistant.plan_hint",
+        "Genera un plan citado tras revisar el repositorio",
+        "Generate a cited plan after reviewing the repository"
+    ),
+    entry!(
+        "assistant.agent_running",
+        "Investigando el repositorio…",
+        "Investigating the repository…"
+    ),
+    entry!(
+        "assistant.agent_steps",
+        "Investigación · {n} paso(s)",
+        "Investigation · {n} step(s)"
+    ),
+    entry!(
+        "assistant.agent_empty_task",
+        "Escribe una tarea antes de investigar",
+        "Write a task before investigating"
+    ),
+    entry!("assistant.plan_download", "Descargar .md", "Download .md"),
+    entry!("assistant.agent_saved", "Plan guardado", "Plan saved"),
+    entry!(
+        "assistant.agent_save_failed",
+        "No se pudo guardar el plan",
+        "Could not save the plan"
+    ),
     entry!("assistant.send", "Enviar", "Send"),
     entry!(
         "assistant.message_label",
