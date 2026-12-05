@@ -38,7 +38,7 @@ pub use file_history::{
     parse_file_history,
 };
 pub use fsck_report::{FsckFinding, FsckFindingKind, FsckReport};
-pub use graph_layout::{GraphCommitInput, GraphRowLayout, PALETTE_SIZE, layout_graph};
+pub use graph_layout::{GraphCommitInput, GraphLayout, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
 pub use integration::{
     MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,

@@ -31,6 +31,11 @@ pub struct FakeHistory {
     pub log_error: Option<DomainError>,
     pub last_filter: Mutex<Option<HistoryFilterDto>>,
     pub last_limit: Mutex<Option<u32>>,
+    pub last_skip: Mutex<Option<u32>>,
+    /// Páginas pedidas al puerto como `(skip, limit)`.
+    pub log_calls: Mutex<Vec<(u32, u32)>>,
+    /// Rangos pedidos a `rev_list`.
+    pub range_calls: Mutex<Vec<String>>,
     pub last_dates_query: Mutex<Option<(Option<String>, String)>>,
 }
 
@@ -58,7 +63,26 @@ impl CommitHistoryReader for FakeHistory {
         }
         Ok(self.entries.iter().take(limit as usize).cloned().collect())
     }
+    async fn log_page(
+        &self,
+        _repo: &str,
+        filter: &HistoryFilterDto,
+        skip: u32,
+        limit: u32,
+    ) -> AppResult<Vec<LogEntry>> {
+        *self.last_filter.lock().unwrap() = Some(filter.clone());
+        *self.last_skip.lock().unwrap() = Some(skip);
+        *self.last_limit.lock().unwrap() = Some(limit);
+        self.log_calls.lock().unwrap().push((skip, limit));
+        if let Some(e) = &self.log_error {
+            return Err(e.clone());
+        }
+        let start = (skip as usize).min(self.entries.len());
+        let end = start.saturating_add(limit as usize).min(self.entries.len());
+        Ok(self.entries[start..end].to_vec())
+    }
     async fn rev_list(&self, _repo: &str, range: &str) -> AppResult<Vec<String>> {
+        self.range_calls.lock().unwrap().push(range.to_string());
         Ok(self.ranges.get(range).cloned().unwrap_or_default())
     }
     async fn commit_detail(&self, _repo: &str, _hash: &str) -> AppResult<CommitDetailDto> {

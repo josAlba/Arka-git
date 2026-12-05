@@ -57,6 +57,25 @@ pub trait CommitHistoryReader: Send + Sync {
         filter: &HistoryFilterDto,
         limit: u32,
     ) -> AppResult<Vec<LogEntry>>;
+    /// Página del historial: omite los primeros `skip` commits y devuelve como máximo `limit`.
+    ///
+    /// Los adaptadores pueden implementarlo con `git log --skip` para no volver a parsear el
+    /// prefijo ya cargado (F-02.1, fluidez con 50 000 commits). Por defecto reutiliza `log` y
+    /// recorta, de modo que los dobles de prueba no necesitan cambios.
+    async fn log_page(
+        &self,
+        repo: &str,
+        filter: &HistoryFilterDto,
+        skip: u32,
+        limit: u32,
+    ) -> AppResult<Vec<LogEntry>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut entries = self.log(repo, filter, skip.saturating_add(limit)).await?;
+        let start = (skip as usize).min(entries.len());
+        Ok(entries.split_off(start))
+    }
     /// Hashes del rango (`a..b`); vacío si el rango no se puede resolver (p. ej. sin upstream).
     async fn rev_list(&self, repo: &str, range: &str) -> AppResult<Vec<String>>;
     async fn commit_detail(&self, repo: &str, hash: &str) -> AppResult<CommitDetailDto>;

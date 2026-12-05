@@ -611,6 +611,40 @@ async fn sin_upstream_y_fuera_de_un_repositorio() {
 }
 
 #[tokio::test]
+async fn paginacion_con_skip_devuelve_el_mismo_orden_y_contenido() {
+    let sb = Sandbox::new();
+    let repo = sb.path("paginado");
+    std::fs::create_dir_all(&repo).expect("dir");
+    sb.init(&repo).await;
+    for i in 0..40 {
+        sb.commit_file(&repo, "a.txt", &format!("{i}\n"), &format!("c{i}"))
+            .await;
+    }
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let all = reader
+        .log(&repo, &HistoryFilterDto::default(), 100)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 40);
+    let hashes = |entries: &[arka_core::version_control::application::ports::LogEntry]| {
+        entries.iter().map(|e| e.hash.clone()).collect::<Vec<_>>()
+    };
+    for (skip, limit) in [(0, 7), (7, 7), (14, 7), (35, 10), (39, 5), (40, 5)] {
+        let page = reader
+            .log_page(&repo, &HistoryFilterDto::default(), skip, limit)
+            .await
+            .unwrap();
+        let start = (skip as usize).min(all.len());
+        let end = start.saturating_add(limit as usize).min(all.len());
+        assert_eq!(
+            hashes(&page),
+            hashes(&all[start..end]),
+            "skip={skip} limit={limit}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn historial_vacio_en_un_repo_sin_commits() {
     let sb = Sandbox::new();
     sb.init(sb.root()).await;

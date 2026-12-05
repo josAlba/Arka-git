@@ -2,6 +2,7 @@ pub mod conflicts;
 #[cfg(test)]
 pub mod fakes;
 pub mod handlers;
+mod history_cache;
 pub mod integration;
 pub mod maintenance;
 pub mod ports;

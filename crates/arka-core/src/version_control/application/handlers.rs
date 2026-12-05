@@ -1,15 +1,15 @@
 //! Casos de uso de `version_control` (un handler por mensaje, constitución IV-V).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use arka_contract::{
     AddRemote, ApplyDiffSelection, AuthorDto, BlameDto, BlameGroupDto, BlameLineDto, BranchesDto,
     Checkout, Commit, CommitDetailDto, CreateBranch, CreateTag, DeleteBranch, DeleteTag,
     DiffApplyModeDto, DiffHunkDto, DiffLineDto, DiffLineKindDto, Discard, Fetch, FileDiffDto,
-    FileHistoryEntryDto, FileHistoryPageDto, ForcePush, ForcePushPreviewDto, GraphPageDto,
-    GraphRowDto, HashDto, LostCommitDto, OperationOutcomeDto, OptimizeRepository, Pull, Push,
-    PushTags, RemoteDto, RemoteValidationDto, RemoveRemote, RenameRemote, RepoSizeDto,
+    FileHistoryEntryDto, FileHistoryPageDto, FilterChipDto, ForcePush, ForcePushPreviewDto,
+    GraphPageDto, GraphRowDto, HashDto, LostCommitDto, OperationOutcomeDto, OptimizeRepository,
+    Pull, Push, PushTags, RemoteDto, RemoteValidationDto, RemoveRemote, RenameRemote, RepoSizeDto,
     SetRemoteUrl, Stage, Stash, StashApply, StashDrop, StashPop, StatusDto, TagInfoDto,
     TagPushResultDto, Unstage, ValidateBranchName, ValidateCommitMessage, ValidateRemote,
     ValidationDto, VcAuthors, VcBlame, VcBranches, VcCommitDetail, VcCommitFileDiff, VcDiff,
@@ -19,17 +19,18 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitHistoryReader, FileHistoryReader, ForcePushPreview, LostCommit,
+    BranchGateway, CommitHistoryReader, FileHistoryReader, ForcePushPreview, LogEntry, LostCommit,
     OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenance,
     StashGateway, TagGateway, WorkingTreeGateway, WorktreeGateway, progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
+use crate::version_control::application::history_cache::{HistoryCache, HistorySession};
 use crate::version_control::domain::{
     BlameReport, BranchName, CommitHash, CommitMessage, DiffLineKind, FileDiff, FileHistoryEntry,
-    GraphCommitInput, HistoryFilter, HunkSelection, PatchDirection, RemoteName, RepositorySize,
-    TagName, WorkingTreeStatus, Worktree, WorktreeColors, build_selection_patch, decorate_refs,
-    diff_fingerprint, layout_graph, parse_file_diff,
+    GraphCommitInput, GraphLayout, HistoryFilter, HunkSelection, PatchDirection, RemoteName,
+    RepositorySize, TagName, WorkingTreeStatus, Worktree, WorktreeColors, build_selection_patch,
+    decorate_refs, diff_fingerprint, parse_file_diff,
 };
 use crate::workspace::domain::CloneUrl;
 
@@ -94,6 +95,8 @@ pub struct HistoryQueryHandler {
     /// F-16.6: worktrees y colores para etiquetar el HEAD de cada uno en el grafo.
     worktrees: Option<Arc<dyn WorktreeGateway>>,
     worktree_colors: Option<Arc<WorktreeColorStore>>,
+    /// F-02.1: prefijos ya cargados para no recalcular el grafo en cada página.
+    cache: Mutex<HistoryCache>,
 }
 
 impl HistoryQueryHandler {
@@ -102,6 +105,7 @@ impl HistoryQueryHandler {
             history,
             worktrees: None,
             worktree_colors: None,
+            cache: Mutex::new(HistoryCache::default()),
         }
     }
 
@@ -117,70 +121,178 @@ impl HistoryQueryHandler {
     }
 }
 
-#[async_trait]
-impl Handler<VcHistory> for HistoryQueryHandler {
-    async fn handle(&self, p: VcHistory, _ctx: &Ctx) -> AppResult<GraphPageDto> {
-        let filter = HistoryFilter::new(&p.filter)?;
-        let wanted = p.skip.saturating_add(p.limit);
-        let (log, remotes, unpushed, remote_only) = futures::join!(
-            self.history
-                .log(&p.repo, filter.value(), wanted.saturating_add(1)),
-            self.history.remote_names(&p.repo),
-            self.history.rev_list(&p.repo, UNPUSHED_RANGE),
-            self.history.rev_list(&p.repo, REMOTE_ONLY_RANGE),
-        );
-        let log = log?;
-        // Sin remotos o sin upstream el grafo se muestra igual, solo sin marcas.
-        let remotes = remotes.unwrap_or_default();
-        let unpushed: HashSet<String> = unpushed.unwrap_or_default().into_iter().collect();
-        let remote_only: HashSet<String> = remote_only.unwrap_or_default().into_iter().collect();
-        // Un fallo al listar worktrees no debe romper el historial.
-        let chips = match (&self.worktrees, &self.worktree_colors) {
+impl HistoryQueryHandler {
+    /// F-16.6: chips de color de los worktrees; un fallo no rompe el historial.
+    async fn load_worktree_chips(&self, repo: &str) -> HashMap<String, Vec<WorktreeChipDto>> {
+        match (&self.worktrees, &self.worktree_colors) {
             (Some(worktrees), Some(colors)) => {
-                let list = worktrees.list(&p.repo).await.unwrap_or_default();
+                let list = worktrees.list(repo).await.unwrap_or_default();
                 let colors = colors.load().await.unwrap_or_default();
                 worktree_chips(&list, &colors)
             }
             _ => HashMap::new(),
+        }
+    }
+
+    /// F-02.4: nombres de remoto y hashes sin subir / solo remotos.
+    ///
+    /// Sin remotos no se lanzan los dos `rev-list`: no hay marcas que calcular.
+    async fn load_remote_marks(
+        &self,
+        repo: &str,
+    ) -> (Vec<String>, HashSet<String>, HashSet<String>) {
+        let remotes = self.history.remote_names(repo).await.unwrap_or_default();
+        if remotes.is_empty() {
+            return (remotes, HashSet::new(), HashSet::new());
+        }
+        let (unpushed, remote_only) = futures::join!(
+            self.history.rev_list(repo, UNPUSHED_RANGE),
+            self.history.rev_list(repo, REMOTE_ONLY_RANGE),
+        );
+        (
+            remotes,
+            unpushed.unwrap_or_default().into_iter().collect(),
+            remote_only.unwrap_or_default().into_iter().collect(),
+        )
+    }
+}
+
+fn graph_input(entry: &LogEntry) -> GraphCommitInput {
+    GraphCommitInput {
+        hash: entry.hash.clone(),
+        parents: entry.parents.clone(),
+    }
+}
+
+/// Proyecta el tramo pedido del prefijo cacheado al DTO del grafo.
+fn project_page(
+    session: &HistorySession,
+    skip: u32,
+    limit: u32,
+    target: u32,
+    chips: Vec<FilterChipDto>,
+) -> GraphPageDto {
+    let start = (skip as usize).min(session.entries.len());
+    let end = start
+        .saturating_add(limit as usize)
+        .min(session.entries.len());
+    let rows = session.entries[start..end]
+        .iter()
+        .zip(&session.layout.rows()[start..end])
+        .map(|(e, l)| GraphRowDto {
+            hash: e.hash.clone(),
+            short_hash: e.hash.chars().take(7).collect(),
+            parents: e.parents.clone(),
+            summary: e.summary.clone(),
+            author_name: e.author_name.clone(),
+            author_email: e.author_email.clone(),
+            date: e.date.clone(),
+            refs: decorate_refs(&e.decoration, &session.remotes),
+            lane: l.lane,
+            color: l.color,
+            edges: l.edges.clone(),
+            width: l.width,
+            worktrees: session.chips.get(&e.hash).cloned().unwrap_or_default(),
+            unpushed: session.unpushed.contains(&e.hash),
+            remote_only: session.remote_only.contains(&e.hash),
+        })
+        .collect();
+    GraphPageDto {
+        rows,
+        has_more: session.has_more(target),
+        chips,
+    }
+}
+
+#[async_trait]
+impl Handler<VcHistory> for HistoryQueryHandler {
+    async fn handle(&self, p: VcHistory, _ctx: &Ctx) -> AppResult<GraphPageDto> {
+        let filter = HistoryFilter::new(&p.filter)?;
+        let target = p.skip.saturating_add(p.limit);
+        // `skip == 0` es una recarga (filtro, tick, primera carga): se descarta el prefijo
+        // cacheado para no mostrar datos obsoletos. Las páginas siguientes lo continúan.
+        let mut session = {
+            let mut cache = self.cache.lock().unwrap();
+            let cached = cache.take(&p.repo, filter.value());
+            cached.filter(|_| p.skip > 0)
         };
 
-        let has_more = log.len() > wanted as usize;
-        let entries = &log[..log.len().min(wanted as usize)];
-        let inputs: Vec<GraphCommitInput> = entries
-            .iter()
-            .map(|e| GraphCommitInput {
-                hash: e.hash.clone(),
-                parents: e.parents.clone(),
-            })
-            .collect();
-        let layout = layout_graph(&inputs);
-        let rows = entries
-            .iter()
-            .zip(layout)
-            .skip(p.skip as usize)
-            .map(|(e, l)| GraphRowDto {
-                hash: e.hash.clone(),
-                short_hash: e.hash.chars().take(7).collect(),
-                parents: e.parents.clone(),
-                summary: e.summary.clone(),
-                author_name: e.author_name.clone(),
-                author_email: e.author_email.clone(),
-                date: e.date.clone(),
-                refs: decorate_refs(&e.decoration, &remotes),
-                lane: l.lane,
-                color: l.color,
-                edges: l.edges,
-                width: l.width,
-                worktrees: chips.get(&e.hash).cloned().unwrap_or_default(),
-                unpushed: unpushed.contains(&e.hash),
-                remote_only: remote_only.contains(&e.hash),
-            })
-            .collect();
-        Ok(GraphPageDto {
-            rows,
-            has_more,
-            chips: filter.chips(),
-        })
+        if session.is_none() {
+            let wanted = target.saturating_add(1);
+            let (log, marks, chips) = futures::join!(
+                self.history.log_page(&p.repo, filter.value(), 0, wanted),
+                self.load_remote_marks(&p.repo),
+                self.load_worktree_chips(&p.repo),
+            );
+            let log = log?;
+            let (remotes, unpushed, remote_only) = marks;
+            let mut entries = log;
+            let cut = (target as usize).min(entries.len());
+            let probe = if entries.len() > cut {
+                Some(entries.remove(cut))
+            } else {
+                None
+            };
+            let exhausted = probe.is_none();
+            let mut layout = GraphLayout::new();
+            let inputs: Vec<GraphCommitInput> = entries.iter().map(graph_input).collect();
+            layout.extend(inputs.iter());
+            session = Some(HistorySession {
+                repo: p.repo.clone(),
+                filter: filter.to_dto(),
+                entries,
+                layout,
+                probe,
+                exhausted,
+                remotes,
+                unpushed,
+                remote_only,
+                chips,
+            });
+        } else if let Some(mut s) = session.take() {
+            let wanted = target as usize;
+            if s.entries.len() < wanted && !s.exhausted {
+                // `have` cuenta la sonda ya leída; se pide justo hasta `target + 1` para no
+                // volver a parsear el prefijo y no adelantar el layout de la fila extra.
+                let have = s.entries.len() + usize::from(s.probe.is_some());
+                let need = wanted.saturating_add(1);
+                if have < need {
+                    let fetched = self
+                        .history
+                        .log_page(&p.repo, filter.value(), have as u32, (need - have) as u32)
+                        .await?;
+                    if let Some(probe) = s.probe.take() {
+                        s.push_entry(probe);
+                    }
+                    let mut iter = fetched.into_iter();
+                    while s.entries.len() < wanted {
+                        let Some(entry) = iter.next() else {
+                            s.exhausted = true;
+                            break;
+                        };
+                        s.push_entry(entry);
+                    }
+                    if !s.exhausted {
+                        s.probe = iter.next();
+                        s.exhausted = s.probe.is_none();
+                    }
+                }
+            }
+            session = Some(s);
+        }
+
+        let page = match session.as_ref() {
+            Some(s) => project_page(s, p.skip, p.limit, target, filter.chips()),
+            None => GraphPageDto {
+                rows: Vec::new(),
+                has_more: false,
+                chips: filter.chips(),
+            },
+        };
+        if let Some(s) = session {
+            self.cache.lock().unwrap().store(s);
+        }
+        Ok(page)
     }
 }
 
@@ -1304,7 +1416,9 @@ mod tests {
     use crate::shared::{Ctx, DocumentStore, DomainError, InMemoryDocumentStore};
     use crate::version_control::application::fakes::*;
     use crate::version_control::application::ports::{LogEntry, RepoStatus};
-    use crate::version_control::domain::{StashEntry, TagEntry, Worktree, WorktreeColors};
+    use crate::version_control::domain::{
+        GraphRowLayout, StashEntry, TagEntry, Worktree, WorktreeColors, layout_graph,
+    };
 
     fn entry(hash: &str, parents: &[&str], decoration: &str) -> LogEntry {
         LogEntry {
@@ -1539,6 +1653,258 @@ mod tests {
         h.entries = vec![entry("a", &[], "")];
         let page = run(&history(h), vc_history(HistoryFilterDto::default(), 5, 5)).unwrap();
         assert!(page.rows.is_empty() && !page.has_more);
+    }
+
+    fn linear_entries(n: usize) -> Vec<LogEntry> {
+        (0..n)
+            .map(|i| {
+                let parents = if i + 1 < n {
+                    vec![format!("c{}", i + 1)]
+                } else {
+                    vec![]
+                };
+                LogEntry {
+                    hash: format!("c{i}"),
+                    parents,
+                    author_name: "Ana".into(),
+                    author_email: "ana@x.com".into(),
+                    date: "2026-11-01T10:00:00Z".into(),
+                    decoration: String::new(),
+                    summary: format!("commit {i}"),
+                }
+            })
+            .collect()
+    }
+
+    fn input(e: &LogEntry) -> GraphCommitInput {
+        GraphCommitInput {
+            hash: e.hash.clone(),
+            parents: e.parents.clone(),
+        }
+    }
+
+    fn lanes_of(rows: &[GraphRowDto]) -> Vec<(u32, u32, Vec<GraphEdgeDto>, u32)> {
+        rows.iter()
+            .map(|r| (r.lane, r.color, r.edges.clone(), r.width))
+            .collect()
+    }
+
+    #[test]
+    fn f_02_1_la_segunda_pagina_solo_pide_el_tramo_nuevo_y_respeta_el_layout() {
+        let h = Arc::new(FakeHistory {
+            entries: linear_entries(1_000),
+            ..FakeHistory::new()
+        });
+        let handler = HistoryQueryHandler::new(h.clone());
+        let first = run(&handler, vc_history(HistoryFilterDto::default(), 0, 100)).unwrap();
+        assert_eq!(first.rows.len(), 100);
+        assert!(first.has_more);
+        assert_eq!(*h.log_calls.lock().unwrap(), [(0, 101)]);
+
+        let second = run(&handler, vc_history(HistoryFilterDto::default(), 100, 100)).unwrap();
+        assert_eq!(
+            *h.log_calls.lock().unwrap(),
+            [(0, 101), (101, 100)],
+            "la segunda página no debe releer el prefijo"
+        );
+        let all: Vec<GraphCommitInput> = h.entries.iter().map(input).collect();
+        let full = layout_graph(&all);
+        assert_eq!(
+            lanes_of(&second.rows),
+            lanes_of(&layout_rows(&full, 100, 200))
+        );
+        assert_eq!(
+            second
+                .rows
+                .iter()
+                .map(|r| r.hash.as_str())
+                .collect::<Vec<_>>(),
+            (100..200).map(|i| format!("c{i}")).collect::<Vec<_>>()
+        );
+        assert!(second.has_more);
+    }
+
+    fn layout_rows(rows: &[GraphRowLayout], from: usize, to: usize) -> Vec<GraphRowDto> {
+        rows[from..to]
+            .iter()
+            .map(|l| GraphRowDto {
+                hash: l.hash.clone(),
+                short_hash: l.hash.clone(),
+                parents: vec![],
+                summary: String::new(),
+                author_name: String::new(),
+                author_email: String::new(),
+                date: String::new(),
+                refs: vec![],
+                lane: l.lane,
+                color: l.color,
+                edges: l.edges.clone(),
+                width: l.width,
+                worktrees: vec![],
+                unpushed: false,
+                remote_only: false,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn f_02_1_una_pagina_ya_cargada_sale_de_la_cache_sin_git() {
+        let h = Arc::new(FakeHistory {
+            entries: linear_entries(1_000),
+            ..FakeHistory::new()
+        });
+        let handler = HistoryQueryHandler::new(h.clone());
+        for skip in [0, 100] {
+            run(&handler, vc_history(HistoryFilterDto::default(), skip, 100)).unwrap();
+        }
+        let calls = h.log_calls.lock().unwrap().clone();
+        let page = run(&handler, vc_history(HistoryFilterDto::default(), 50, 50)).unwrap();
+        assert_eq!(h.log_calls.lock().unwrap().clone(), calls);
+        assert_eq!(page.rows[0].hash, "c50");
+        assert_eq!(page.rows.len(), 50);
+    }
+
+    #[test]
+    fn f_02_1_un_salto_continua_desde_lo_ya_cargado() {
+        let h = Arc::new(FakeHistory {
+            entries: linear_entries(2_000),
+            ..FakeHistory::new()
+        });
+        let handler = HistoryQueryHandler::new(h.clone());
+        run(&handler, vc_history(HistoryFilterDto::default(), 0, 100)).unwrap();
+        let page = run(&handler, vc_history(HistoryFilterDto::default(), 500, 100)).unwrap();
+        assert_eq!(
+            *h.log_calls.lock().unwrap(),
+            [(0, 101), (101, 500)],
+            "se rellena el hueco desde el final de la cache"
+        );
+        let all: Vec<GraphCommitInput> = h.entries.iter().map(input).collect();
+        let full = layout_graph(&all);
+        assert_eq!(
+            lanes_of(&page.rows),
+            lanes_of(&layout_rows(&full, 500, 600))
+        );
+        assert_eq!(page.rows[0].hash, "c500");
+    }
+
+    #[test]
+    fn f_02_1_la_cache_es_por_filtro_y_no_se_mezcla() {
+        let h = Arc::new(FakeHistory {
+            entries: linear_entries(1_000),
+            ..FakeHistory::new()
+        });
+        let handler = HistoryQueryHandler::new(h.clone());
+        let ana = HistoryFilterDto {
+            author: Some("ana".into()),
+            ..Default::default()
+        };
+        let texto = HistoryFilterDto {
+            text: Some("fix".into()),
+            ..Default::default()
+        };
+        run(&handler, vc_history(ana.clone(), 0, 100)).unwrap();
+        run(&handler, vc_history(texto.clone(), 0, 100)).unwrap();
+        let before = h.log_calls.lock().unwrap().clone();
+        run(&handler, vc_history(ana, 100, 100)).unwrap();
+        let after = h.log_calls.lock().unwrap().clone();
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(after.last(), Some(&(101, 100)));
+    }
+
+    #[test]
+    fn f_02_4_sin_remotos_no_ejecuta_rev_list() {
+        let h = Arc::new(FakeHistory {
+            entries: linear_entries(20),
+            remotes: vec![],
+            ..FakeHistory::new()
+        });
+        let page = run(
+            &HistoryQueryHandler::new(h.clone()),
+            vc_history(HistoryFilterDto::default(), 0, 10),
+        )
+        .unwrap();
+        assert!(h.range_calls.lock().unwrap().is_empty());
+        assert!(page.rows.iter().all(|r| !r.unpushed && !r.remote_only));
+    }
+
+    #[test]
+    fn f_02_4_las_marcas_remotas_se_reutilizan_entre_paginas() {
+        let mut h = FakeHistory {
+            entries: linear_entries(50),
+            ..FakeHistory::new()
+        };
+        h.ranges.insert(UNPUSHED_RANGE.into(), vec!["c0".into()]);
+        h.ranges
+            .insert(REMOTE_ONLY_RANGE.into(), vec!["c49".into()]);
+        let h = Arc::new(h);
+        let handler = HistoryQueryHandler::new(h.clone());
+        run(&handler, vc_history(HistoryFilterDto::default(), 0, 10)).unwrap();
+        assert_eq!(h.range_calls.lock().unwrap().len(), 2);
+        let next = run(&handler, vc_history(HistoryFilterDto::default(), 10, 10)).unwrap();
+        assert_eq!(
+            h.range_calls.lock().unwrap().len(),
+            2,
+            "las marcas no dependen de la página"
+        );
+        assert!(next.rows.iter().all(|r| !r.unpushed && !r.remote_only));
+    }
+
+    #[test]
+    fn f_02_1_la_fila_extra_de_has_more_no_adelanta_el_layout() {
+        let h = FakeHistory {
+            entries: vec![
+                entry("x", &["a"], ""),
+                entry("y", &["a"], ""),
+                entry("a", &[], ""),
+            ],
+            remotes: vec![],
+            ..FakeHistory::new()
+        };
+        let handler = HistoryQueryHandler::new(Arc::new(h));
+        let first = run(&handler, vc_history(HistoryFilterDto::default(), 0, 2)).unwrap();
+        assert_eq!(first.rows.len(), 2);
+        assert!(first.has_more);
+        // La entrada `a` solo es la sonda de `has_more`: no debe convertir aún la arista de `y`
+        // en un fork (el handler anterior calculaba el layout solo del prefijo pedido).
+        assert!(first.rows[1].edges.contains(&GraphEdgeDto {
+            from: 1,
+            to: 1,
+            kind: EdgeKind::Straight
+        }));
+        assert!(!first.rows[1].edges.iter().any(|e| e.kind == EdgeKind::Fork));
+        let last = run(&handler, vc_history(HistoryFilterDto::default(), 2, 2)).unwrap();
+        assert_eq!(last.rows.len(), 1);
+        assert_eq!(last.rows[0].hash, "a");
+        assert!(!last.has_more);
+    }
+
+    #[test]
+    fn f_02_1_50k_commits_se_paginan_con_una_lectura_por_pagina() {
+        const N: usize = 50_000;
+        const PAGE: u32 = 400;
+        let h = Arc::new(FakeHistory {
+            entries: linear_entries(N),
+            ..FakeHistory::new()
+        });
+        let handler = HistoryQueryHandler::new(h.clone());
+        let mut rows = 0;
+        for skip in (0..N as u32).step_by(PAGE as usize) {
+            let page = run(
+                &handler,
+                vc_history(HistoryFilterDto::default(), skip, PAGE),
+            )
+            .unwrap();
+            rows += page.rows.len();
+        }
+        assert_eq!(rows, N);
+        let calls = h.log_calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), N.div_ceil(PAGE as usize));
+        assert_eq!(calls[0], (0, PAGE + 1));
+        for (i, (skip, limit)) in calls.iter().enumerate().skip(1) {
+            // La fila extra de `has_more` ya está cacheada: solo se pide una página más.
+            assert_eq!(*skip, i as u32 * PAGE + 1);
+            assert_eq!(*limit, PAGE, "cada página pide solo su tramo");
+        }
     }
 
     #[test]

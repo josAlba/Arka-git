@@ -12,6 +12,8 @@ const ROW: f64 = 30.0;
 const LANE: f64 = 16.0;
 const PAD: f64 = 12.0;
 const OVERSCAN: usize = 12;
+/// Filas antes del final en las que se pide la página siguiente (prefetch suave).
+const PREFETCH_ROWS: f64 = 30.0;
 
 fn x(lane: u32) -> f64 {
     PAD + f64::from(lane) * LANE
@@ -75,6 +77,9 @@ fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
 #[component]
 pub fn CommitGraph(
     #[prop(into)] rows: Signal<Vec<GraphRowDto>>,
+    /// Máximo de carriles de lo cargado; lo mantiene la vista al anexar páginas.
+    #[prop(into)]
+    max_width: Signal<u32>,
     #[prop(into)] selected: Signal<Option<String>>,
     #[prop(into)] on_select: Callback<String>,
     #[prop(into)] on_context: Callback<(String, f64, f64)>,
@@ -109,11 +114,8 @@ pub fn CommitGraph(
         });
     });
 
-    let graph_width = Memo::new(move |_| {
-        rows.with(|r| {
-            PAD * 2.0 + f64::from(r.iter().map(|r| r.width).max().unwrap_or(1).max(1)) * LANE
-        })
-    });
+    // O(1) por página: la vista acumula el ancho máximo, no se re-escanea el historial.
+    let graph_width = Memo::new(move |_| PAD * 2.0 + f64::from(max_width.get().max(1)) * LANE);
     let range = Memo::new(move |_| {
         let len = rows.with(Vec::len);
         let st = scroll_top.get();
@@ -130,7 +132,8 @@ pub fn CommitGraph(
         };
         let st = f64::from(el.scroll_top());
         scroll_top.set(st);
-        if st + f64::from(el.client_height()) > f64::from(el.scroll_height()) - ROW * 20.0 {
+        if st + f64::from(el.client_height()) > f64::from(el.scroll_height()) - ROW * PREFETCH_ROWS
+        {
             on_end_reached.run(());
         }
     };
@@ -168,6 +171,11 @@ pub fn CommitGraph(
                 } else if top + ROW > st + h {
                     el.set_scroll_top((top + ROW - h) as i32);
                 }
+            }
+            // Al bajar con el teclado cerca del final, pide la página siguiente con antelación.
+            let near_end = rows.with_untracked(|rows| idx + 8 >= rows.len());
+            if near_end {
+                on_end_reached.run(());
             }
         }
     };
