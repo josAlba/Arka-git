@@ -237,9 +237,12 @@ pub fn CommandPalette() -> impl IntoView {
             && restore_focus.get_value()
             && let Some(el) = previous_focus.get_value()
         {
-            set_timeout(move || {
-                let _ = el.focus();
-            }, Duration::from_millis(0));
+            set_timeout(
+                move || {
+                    let _ = el.focus();
+                },
+                Duration::from_millis(0),
+            );
         }
         was_open.set_value(is_open);
     });
