@@ -6,13 +6,16 @@ use std::time::Duration;
 
 use arka_core::github::application::GitHubGateway;
 use arka_core::github::domain::{
-    CreatedItem, ForgeStatus, Issue, IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft,
+    CreatedItem, ForgeStatus, Issue, IssueDetail, IssueDraft, PullRequest, PullRequestDetail,
+    PullRequestDraft,
 };
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
 
 use super::parser;
 use crate::env::parse_gh_version;
+use crate::git::GitRunner;
+use crate::git_args;
 use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
 
 /// Tiempo máximo por defecto de una consulta de red de `gh`.
@@ -40,6 +43,8 @@ fn gh_env() -> Vec<(String, String)> {
 pub struct GhCli {
     path: Arc<RwLock<String>>,
     timeout: Duration,
+    /// Solo se usa como reserva de `gh issue develop` y para exigir árbol limpio.
+    git: GitRunner,
 }
 
 impl Default for GhCli {
@@ -54,15 +59,23 @@ impl GhCli {
         Self {
             path: Arc::new(RwLock::new("gh".into())),
             timeout: DEFAULT_TIMEOUT,
+            git: GitRunner::new(),
         }
     }
 
-    /// Comparte la ruta con los Ajustes (se lee en cada invocación).
+    /// Comparte la ruta del binario con los Ajustes y el `GitRunner` de la aplicación.
     pub fn with_shared_path(path: Arc<RwLock<String>>) -> Self {
         Self {
             path,
             timeout: DEFAULT_TIMEOUT,
+            git: GitRunner::new(),
         }
+    }
+
+    /// Comparte el mismo `GitRunner` (ruta de git y auditoría) que el resto de la app.
+    pub fn with_git(mut self, git: GitRunner) -> Self {
+        self.git = git;
+        self
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -156,6 +169,40 @@ impl GhCli {
         }
         Ok(None)
     }
+
+    /// F-13.5: no se crea una rama arrastrando cambios locales sin commit.
+    async fn ensure_clean(&self, repo: &str) -> AppResult<()> {
+        let status = self
+            .git
+            .exec(repo, &git_args!["status", "--porcelain"])
+            .await?;
+        if status.trim().is_empty() {
+            Ok(())
+        } else {
+            Err(DomainError::new(
+                "gh.dirty-tree",
+                "Tienes cambios sin commit. Haz commit o guárdalos en el stash antes de crear la rama.",
+            ))
+        }
+    }
+
+    /// Reserva para versiones de `gh` sin `issue develop`.
+    async fn branch_with_git(&self, repo: &str, branch: &str, base: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &git_args!["switch", "-c", branch, base])
+            .await
+            .map(drop)
+            .map_err(|e| {
+                if e.code == "git.already-exists" {
+                    DomainError::new(
+                        "gh.branch-exists",
+                        format!("Ya existe una rama llamada {branch}. Elige otro nombre."),
+                    )
+                } else {
+                    e
+                }
+            })
+    }
 }
 
 fn check(out: ProcessOutput) -> AppResult<String> {
@@ -240,6 +287,19 @@ pub fn map_gh_error(stderr: &str, code: i32) -> DomainError {
         Some((
             "gh.pr-not-found",
             "No se encontró esa PR en el repositorio.",
+        ))
+    } else if lower
+        .lines()
+        .any(|l| l.contains("branch") && l.contains("already exists"))
+    {
+        Some((
+            "gh.branch-exists",
+            "Ya existe una rama con ese nombre. Elige otro nombre para la rama.",
+        ))
+    } else if has(&["no such issue", "could not find issue", "issue not found"]) {
+        Some((
+            "gh.issue-not-found",
+            "No se encontró esa issue en el repositorio.",
         ))
     } else if has(&[
         "could not resolve host",
@@ -407,6 +467,58 @@ impl GitHubGateway for GhCli {
         parser::parse_issues(&out)
     }
 
+    async fn issue(&self, repo: &str, number: u32) -> AppResult<IssueDetail> {
+        let number = number.to_string();
+        let out = self
+            .exec(
+                Some(repo),
+                args(&[
+                    "issue",
+                    "view",
+                    &number,
+                    "--json",
+                    "number,title,author,labels,assignees,url,updatedAt,body",
+                ]),
+                None,
+                None,
+            )
+            .await?;
+        parser::parse_issue_detail(&out)
+    }
+
+    async fn create_issue_branch(
+        &self,
+        repo: &str,
+        number: u32,
+        branch: &str,
+        base: &str,
+    ) -> AppResult<()> {
+        self.ensure_clean(repo).await?;
+        let number = number.to_string();
+        let out = self
+            .run(
+                Some(repo),
+                args(&[
+                    "issue",
+                    "develop",
+                    &number,
+                    "--name",
+                    branch,
+                    "--base",
+                    base,
+                    "--checkout",
+                ]),
+                None,
+                self.timeout,
+            )
+            .await;
+        match check(out) {
+            Ok(_) => Ok(()),
+            Err(e) if e.code == "gh.unsupported" => self.branch_with_git(repo, branch, base).await,
+            Err(e) => Err(e),
+        }
+    }
+
     async fn create_issue(&self, repo: &str, draft: &IssueDraft) -> AppResult<CreatedItem> {
         let mut command = args(&[
             "issue",
@@ -458,6 +570,11 @@ mod tests {
                 "gh.pr-exists",
             ),
             ("no pull requests found for branch", "gh.pr-not-found"),
+            (
+                "a branch named 'feature/7-x' already exists",
+                "gh.branch-exists",
+            ),
+            ("no such issue: 7", "gh.issue-not-found"),
             ("Could not resolve host: api.github.com", "gh.network"),
             ("unknown flag: --json", "gh.unsupported"),
             ("algo raro", "gh.failed"),
@@ -480,8 +597,12 @@ mod tests {
         use super::*;
 
         fn script(dir: &Path, body: &str) -> (Arc<RwLock<String>>, PathBuf) {
-            let path = dir.join("gh");
-            let tmp = dir.join("gh.tmp");
+            script_named(dir, "gh", body)
+        }
+
+        fn script_named(dir: &Path, name: &str, body: &str) -> (Arc<RwLock<String>>, PathBuf) {
+            let path = dir.join(name);
+            let tmp = dir.join(format!("{name}.tmp"));
             std::fs::write(&tmp, format!("#!/bin/sh\n{body}\n")).unwrap();
             let mut perms = std::fs::metadata(&tmp).unwrap().permissions();
             perms.set_mode(0o755);
@@ -655,6 +776,124 @@ esac"#,
             let e = gh.create_pull_request(&repo, &draft).await.unwrap_err();
             assert_eq!(e.code, "gh.pr-exists");
             assert!(e.message.contains("Ya existe"));
+        }
+
+        #[tokio::test]
+        async fn f_13_5_el_stub_ve_una_issue_y_crea_la_rama_con_gh() {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("gh.log");
+            let (gh_path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"echo "$@" >> '{}'
+case "$1 $2" in
+  "issue view") echo '{{"number":7,"title":"Bug","author":{{"login":"hubot"}},"url":"https://github.com/o/r/issues/7","body":"Cuerpo","labels":[{{"name":"bug"}}],"assignees":[{{"login":"monalisa"}}]}}';;
+  "issue develop") echo "Created branch";;
+esac"#,
+                    log.display()
+                ),
+            );
+            let (git_path, _) = script_named(
+                dir.path(),
+                "git",
+                r#"case "$*" in
+  *"status --porcelain"*) exit 0;;
+  *) echo "git $*" >> "${0%/*}/git.log";;
+esac"#,
+            );
+            let gh = GhCli::with_shared_path(gh_path).with_git(GitRunner::with_git_path(git_path));
+            let repo = dir.path().to_string_lossy().into_owned();
+
+            let detail = gh.issue(&repo, 7).await.unwrap();
+            assert_eq!(detail.body, "Cuerpo");
+            assert_eq!(detail.issue.labels, ["bug"]);
+
+            gh.create_issue_branch(&repo, 7, "feature/7-bug", "develop")
+                .await
+                .unwrap();
+            let calls = std::fs::read_to_string(&log).unwrap();
+            assert!(
+                calls
+                    .lines()
+                    .any(|l| l == "issue develop 7 --name feature/7-bug --base develop --checkout"),
+                "{calls}"
+            );
+        }
+
+        #[tokio::test]
+        async fn f_13_5_la_rama_exige_arbol_limpio_y_mapea_conflictos() {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("gh.log");
+            let (gh_path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"echo "$@" >> '{}'
+echo "a branch named 'feature/7-bug' already exists" >&2
+exit 1"#,
+                    log.display()
+                ),
+            );
+            let (git_path, _) = script_named(
+                dir.path(),
+                "git",
+                r#"case "$*" in
+  *"status --porcelain"*) echo " M archivo";;
+esac"#,
+            );
+            let gh = GhCli::with_shared_path(gh_path).with_git(GitRunner::with_git_path(git_path));
+            let repo = dir.path().to_string_lossy().into_owned();
+            let e = gh
+                .create_issue_branch(&repo, 7, "feature/7-bug", "develop")
+                .await
+                .unwrap_err();
+            assert_eq!(e.code, "gh.dirty-tree");
+            assert!(!log.exists(), "no se debe llamar a gh con el árbol sucio");
+
+            let (gh_path, _) = script(
+                dir.path(),
+                r#"echo "a branch named 'feature/7-bug' already exists" >&2
+exit 1"#,
+            );
+            let (git_path, _) = script_named(
+                dir.path(),
+                "git",
+                r#"case "$*" in *"status --porcelain"*) exit 0;; esac"#,
+            );
+            let gh = GhCli::with_shared_path(gh_path).with_git(GitRunner::with_git_path(git_path));
+            let e = gh
+                .create_issue_branch(&repo, 7, "feature/7-bug", "develop")
+                .await
+                .unwrap_err();
+            assert_eq!(e.code, "gh.branch-exists");
+        }
+
+        #[tokio::test]
+        async fn f_13_5_si_gh_no_admite_issue_develop_se_usa_git() {
+            let dir = tempfile::tempdir().unwrap();
+            let git_log = dir.path().join("git.log");
+            let (gh_path, _) = script(
+                dir.path(),
+                r#"echo "unknown command \"develop\" for \"gh issue\"" >&2
+exit 1"#,
+            );
+            let (git_path, _) = script_named(
+                dir.path(),
+                "git",
+                &format!(
+                    r#"case "$*" in
+  *"status --porcelain"*) exit 0;;
+  *) echo "$*" >> '{}';;
+esac"#,
+                    git_log.display()
+                ),
+            );
+            let gh = GhCli::with_shared_path(gh_path).with_git(GitRunner::with_git_path(git_path));
+            let repo = dir.path().to_string_lossy().into_owned();
+            gh.create_issue_branch(&repo, 7, "feature/7-bug", "develop")
+                .await
+                .unwrap();
+            let calls = std::fs::read_to_string(&git_log).unwrap();
+            assert!(calls.contains("switch -c feature/7-bug develop"), "{calls}");
         }
 
         #[tokio::test]

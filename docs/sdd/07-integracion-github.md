@@ -29,7 +29,9 @@ interface ForgeGateway {
 | Crear PR | `gh pr create --base <b> --head <h> --title <t> --body-file - [--draft] [--reviewer r] [--label l]` |
 | Checkout PR | `gh pr checkout <n>` |
 | Issues | `gh issue list --state open --json number,title,author,labels,assignees,url,updatedAt` |
-| Crear issue | `gh issue create --title <t> --body-file - [--label l]` |
+| Detalle issue | `gh issue view <n> --json number,title,author,labels,assignees,url,updatedAt,body` |
+| Crear issue | `gh issue create --title <t> --body-file - [--label l] [--assignee a]` |
+| Rama desde issue | `gh issue develop <n> --name <rama> --base <base> --checkout`; si `gh` no lo admite, `git switch -c <rama> <base>` |
 | Mis repos | `gh repo list --limit 100 --json name,nameWithOwner,description,url,sshUrl,isPrivate,updatedAt` |
 | Crear repo | `gh repo create <owner/name> --source . --push --public|--private [--description d]` |
 
@@ -40,3 +42,8 @@ Todos con `execFile('gh', args, { cwd })`; el cuerpo por stdin (`--body-file -`)
 - Si no hay sesión: explicación + botón que abre una terminal integrada (F-18) con `gh auth login` preescrito.
 - PRs: lista con estado de checks (●verde/●rojo/●ámbar), draft, revisión; filtro "mías / para revisar / todas".
 - Crear PR (wizard): ① ramas (base/head con ahead/behind) → ② título y descripción (✨ IA) → ③ opciones (draft, reviewers, labels) → ④ resumen.
+- Issues: lista con labels y detalle dividido; filtros "todas / asignadas a mí / por label" y búsqueda. El cuerpo se
+  pinta como Markdown simple sin HTML crudo (encabezados, listas, citas, código y enlaces http(s)).
+- Crear issue (wizard): ① título y cuerpo → ② labels y asignados → ③ resumen.
+- Rama desde issue (wizard): nombre propuesto `feature/<n>-<slug>` o `fix/…` editable → base → resumen. Exige árbol
+  limpio, crea la rama y hace checkout, y muestra el comando equivalente.

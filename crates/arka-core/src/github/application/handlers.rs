@@ -3,16 +3,17 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    GhCheckoutPullRequest, GhCreateIssue, GhCreatePullRequest, GhCreatedDto, GhIssues,
-    GhPullRequest, GhPullRequests, GhStatus, GhStatusDto, IssueDto, PullRequestCheckDto,
-    PullRequestChecksDto, PullRequestCommitDto, PullRequestDetailDto, PullRequestDto,
+    GhCheckoutPullRequest, GhCreateIssue, GhCreateIssueBranch, GhCreatePullRequest, GhCreatedDto,
+    GhIssue, GhIssues, GhPullRequest, GhPullRequests, GhStatus, GhStatusDto, IssueDetailDto,
+    IssueDto, PullRequestCheckDto, PullRequestChecksDto, PullRequestCommitDto,
+    PullRequestDetailDto, PullRequestDto,
 };
 use async_trait::async_trait;
 
 use super::ports::GitHubGateway;
 use crate::github::domain::{
-    CreatedItem, ForgeStatus, Issue, IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft,
-    validate_pull_request_number,
+    CreatedItem, ForgeStatus, Issue, IssueBranchDraft, IssueDetail, IssueDraft, PullRequest,
+    PullRequestDetail, PullRequestDraft, validate_issue_number, validate_pull_request_number,
 };
 use crate::shared::{AppResult, Ctx, Handler, fail};
 
@@ -109,6 +110,15 @@ impl From<Issue> for IssueDto {
     }
 }
 
+impl From<IssueDetail> for IssueDetailDto {
+    fn from(d: IssueDetail) -> Self {
+        Self {
+            issue: d.issue.into(),
+            body: d.body,
+        }
+    }
+}
+
 fn created(item: CreatedItem) -> GhCreatedDto {
     GhCreatedDto {
         number: item.number,
@@ -181,7 +191,7 @@ impl Handler<GhPullRequest> for PullRequestQueryHandler {
     }
 }
 
-/// F-13.5 (parcial): issues abiertas.
+/// F-13.5: issues abiertas.
 pub struct IssuesQueryHandler {
     gateway: Arc<dyn GitHubGateway>,
 }
@@ -203,6 +213,26 @@ impl Handler<GhIssues> for IssuesQueryHandler {
             .into_iter()
             .map(Into::into)
             .collect())
+    }
+}
+
+/// F-13.5: detalle de una issue.
+pub struct IssueQueryHandler {
+    gateway: Arc<dyn GitHubGateway>,
+}
+
+impl IssueQueryHandler {
+    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+#[async_trait]
+impl Handler<GhIssue> for IssueQueryHandler {
+    async fn handle(&self, msg: GhIssue, _ctx: &Ctx) -> AppResult<IssueDetailDto> {
+        let repo = repo_path(&msg.repo)?;
+        let number = validate_issue_number(msg.number)?;
+        Ok(self.gateway.issue(repo, number).await?.into())
     }
 }
 
@@ -258,7 +288,7 @@ impl Handler<GhCheckoutPullRequest> for CheckoutPullRequestHandler {
     }
 }
 
-/// F-13.5 (parcial): validación y creación de issues.
+/// F-13.5: validación y creación de issues.
 pub struct CreateIssueHandler {
     gateway: Arc<dyn GitHubGateway>,
 }
@@ -275,6 +305,28 @@ impl Handler<GhCreateIssue> for CreateIssueHandler {
         let repo = repo_path(&msg.repo)?;
         let draft = IssueDraft::validated(&msg.title, &msg.body, &msg.labels, &msg.assignees)?;
         Ok(created(self.gateway.create_issue(repo, &draft).await?))
+    }
+}
+
+/// F-13.5: valida y crea la rama local desde una issue.
+pub struct CreateIssueBranchHandler {
+    gateway: Arc<dyn GitHubGateway>,
+}
+
+impl CreateIssueBranchHandler {
+    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+#[async_trait]
+impl Handler<GhCreateIssueBranch> for CreateIssueBranchHandler {
+    async fn handle(&self, msg: GhCreateIssueBranch, _ctx: &Ctx) -> AppResult<()> {
+        let repo = repo_path(&msg.repo)?;
+        let draft = IssueBranchDraft::validated(msg.number, &msg.branch, &msg.base)?;
+        self.gateway
+            .create_issue_branch(repo, draft.number, &draft.branch, &draft.base)
+            .await
     }
 }
 
@@ -454,6 +506,76 @@ mod tests {
         .unwrap();
         assert_eq!(out.number, 1);
         assert_eq!(gateway.issue_calls.lock().unwrap()[0].1.title, "Fallo");
+    }
+
+    #[test]
+    fn f_13_5_el_detalle_y_la_rama_desde_issue_se_validan_y_delegan() {
+        let gateway = Arc::new(FakeGitHub::default());
+        gateway.issue_detail.lock().unwrap().replace(IssueDetail {
+            issue: Issue {
+                number: 7,
+                title: "Bug".into(),
+                author: "hubot".into(),
+                url: "https://github.com/o/r/issues/7".into(),
+                updated_at: "2026-12-04T10:00:00Z".into(),
+                labels: vec!["bug".into()],
+                assignees: vec!["monalisa".into()],
+            },
+            body: "**Detalle**\n\n```sh\ncargo test\n```".into(),
+        });
+
+        let detail = run(
+            &IssueQueryHandler::new(gateway.clone()),
+            GhIssue {
+                repo: "/r".into(),
+                number: 7,
+            },
+        )
+        .unwrap();
+        assert_eq!(detail.issue.number, 7);
+        assert_eq!(detail.body, "**Detalle**\n\n```sh\ncargo test\n```");
+        let e = run(
+            &IssueQueryHandler::new(gateway.clone()),
+            GhIssue {
+                repo: "/r".into(),
+                number: 0,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "gh.invalid-number");
+
+        run(
+            &CreateIssueBranchHandler::new(gateway.clone()),
+            GhCreateIssueBranch {
+                repo: " /r ".into(),
+                number: 7,
+                branch: " feature/7-bug ".into(),
+                base: " develop ".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            gateway.issue_branch_calls.lock().unwrap().as_slice(),
+            &[(
+                "/r".to_string(),
+                7,
+                "feature/7-bug".into(),
+                "develop".into()
+            )]
+        );
+
+        let e = run(
+            &CreateIssueBranchHandler::new(gateway.clone()),
+            GhCreateIssueBranch {
+                repo: "/r".into(),
+                number: 7,
+                branch: "mal nombre".into(),
+                base: "develop".into(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "branch.invalid-name");
+        assert_eq!(gateway.issue_branch_calls.lock().unwrap().len(), 1);
     }
 
     #[test]

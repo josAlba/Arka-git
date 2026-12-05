@@ -3,7 +3,8 @@
 use async_trait::async_trait;
 
 use crate::github::domain::{
-    CreatedItem, ForgeStatus, Issue, IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft,
+    CreatedItem, ForgeStatus, Issue, IssueDetail, IssueDraft, PullRequest, PullRequestDetail,
+    PullRequestDraft,
 };
 use crate::shared::AppResult;
 
@@ -23,8 +24,18 @@ pub trait GitHubGateway: Send + Sync {
     ) -> AppResult<CreatedItem>;
     /// F-13.4: `gh pr checkout <n>`.
     async fn checkout_pull_request(&self, repo: &str, number: u32) -> AppResult<()>;
-    /// F-13.5 (parcial): issues abiertas.
+    /// F-13.5: issues abiertas.
     async fn list_issues(&self, repo: &str) -> AppResult<Vec<Issue>>;
-    /// F-13.5 (parcial): `gh issue create`.
+    /// F-13.5: detalle con cuerpo Markdown.
+    async fn issue(&self, repo: &str, number: u32) -> AppResult<IssueDetail>;
+    /// F-13.5: `gh issue create`.
     async fn create_issue(&self, repo: &str, draft: &IssueDraft) -> AppResult<CreatedItem>;
+    /// F-13.5: `gh issue develop` con reserva a `git switch -c`.
+    async fn create_issue_branch(
+        &self,
+        repo: &str,
+        number: u32,
+        branch: &str,
+        base: &str,
+    ) -> AppResult<()>;
 }

@@ -3156,6 +3156,7 @@ kbd {
 .gh-filters {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px 18px;
   border-bottom: 1px solid var(--border);
@@ -3389,6 +3390,10 @@ kbd {
   letter-spacing: 0.04em;
   color: var(--fg-2);
 }
+.gh-issue-url {
+  max-width: 46%;
+  font-size: 11px;
+}
 .gh-body-text {
   margin: 0;
   padding: 10px 12px;
@@ -3400,6 +3405,94 @@ kbd {
   font-family: inherit;
   font-size: 12px;
   line-height: 1.55;
+}
+/* F-13.5: Markdown seguro de issues (nodos de texto, nunca HTML crudo). */
+.gh-md {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--fg-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.gh-md-p,
+.gh-md-h,
+.gh-md-list,
+.gh-md-quote,
+.gh-md-pre {
+  margin: 0;
+}
+.gh-md-h {
+  color: var(--fg-0);
+  font-size: var(--font-sm);
+  margin-top: 4px;
+}
+.gh-md-p {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gh-md-code {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-3);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.gh-md-pre {
+  position: relative;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  overflow: auto;
+}
+.gh-md-pre code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  white-space: pre;
+}
+.gh-md-lang {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: var(--fg-2);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.gh-md-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 18px;
+}
+.gh-md-quote {
+  padding: 8px 11px;
+  border-left: 3px solid var(--accent-2);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--bg-1);
+  color: var(--fg-2);
+  white-space: pre-wrap;
+}
+.gh-md-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.gh-md-link:hover {
+  color: var(--fg-0);
+}
+.gh-md-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .gh-summary-body {
   display: flex;
