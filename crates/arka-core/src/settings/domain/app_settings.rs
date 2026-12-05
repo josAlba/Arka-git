@@ -69,6 +69,10 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(columns) = patch.graph_columns {
         next.graph_columns = columns.sanitized();
     }
+    // F-02.5 (#173): preferencias del grafo inmersivo; ausentes, se conservan.
+    if let Some(focus) = patch.graph_focus {
+        next.graph_focus = focus;
+    }
     Ok(next)
 }
 
@@ -242,6 +246,35 @@ mod tests {
         )
         .unwrap();
         assert_eq!(preserved.graph_columns, next.graph_columns);
+    }
+
+    #[test]
+    fn f_02_5_los_ajustes_del_grafo_inmersivo_se_guardan_y_se_conservan() {
+        use arka_contract::{GraphFocusModeDto, GraphFocusSettingsDto, GraphLayoutModeDto};
+        let focus = GraphFocusSettingsDto {
+            layout: GraphLayoutModeDto::Topological,
+            focus: GraphFocusModeDto::Hide,
+            minimap: false,
+            ..Default::default()
+        };
+        let next = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                graph_focus: Some(focus.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.graph_focus, focus);
+        let preserved = apply_patch(
+            &next,
+            SettingsPatch {
+                theme: Some(Theme::Light),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(preserved.graph_focus, focus);
     }
 
     #[test]

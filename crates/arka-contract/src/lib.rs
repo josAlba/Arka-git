@@ -111,6 +111,71 @@ pub struct AppSettingsDto {
     /// F-02.1/F-14 (#157): columnas del Historial persistidas globalmente.
     #[serde(default)]
     pub graph_columns: GraphColumnsDto,
+    /// F-02.5 (#173): preferencias del grafo inmersivo (no se guarda zoom ni paneo).
+    #[serde(default)]
+    pub graph_focus: GraphFocusSettingsDto,
+}
+
+/// F-02.5 (#173): disposición del grafo inmersivo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphLayoutModeDto {
+    /// Líneas octilineales estilo plano de metro (recomendado).
+    #[default]
+    Metro,
+    /// Curvas del Historial clásico.
+    Topological,
+}
+
+/// F-02.5 (#173): qué se hace con lo que no coincide con los filtros del mapa.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphFocusModeDto {
+    /// Todo visible; las coincidencias llevan un halo leve.
+    Context,
+    /// Lo que no coincide queda en gris atenuado.
+    #[default]
+    Dimmed,
+    /// Solo se ven las coincidencias.
+    Hide,
+}
+
+/// F-02.5 (#173): densidad de las etiquetas junto a las estaciones.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphLabelDensityDto {
+    #[default]
+    Full,
+    Compact,
+    Hidden,
+}
+
+/// F-02.5 (#173): ajustes persistentes del grafo inmersivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphFocusSettingsDto {
+    #[serde(default)]
+    pub layout: GraphLayoutModeDto,
+    #[serde(default)]
+    pub focus: GraphFocusModeDto,
+    #[serde(default)]
+    pub labels: GraphLabelDensityDto,
+    #[serde(default = "default_true")]
+    pub avatars: bool,
+    #[serde(default = "default_true")]
+    pub minimap: bool,
+}
+
+impl Default for GraphFocusSettingsDto {
+    fn default() -> Self {
+        Self {
+            layout: GraphLayoutModeDto::default(),
+            focus: GraphFocusModeDto::default(),
+            labels: GraphLabelDensityDto::default(),
+            avatars: true,
+            minimap: true,
+        }
+    }
 }
 
 /// F-02.1/F-14 (#157): modo de la columna de autor en el Historial.
@@ -228,6 +293,7 @@ impl Default for AppSettingsDto {
             auto_refresh_minutes: DEFAULT_AUTO_REFRESH_MINUTES,
             gravatar_enabled: DEFAULT_GRAVATAR_ENABLED,
             graph_columns: GraphColumnsDto::default(),
+            graph_focus: GraphFocusSettingsDto::default(),
         }
     }
 }
@@ -292,6 +358,9 @@ pub struct SettingsPatch {
     /// F-02.1/F-14 (#157): columnas del Historial; ausente conserva las guardadas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_columns: Option<GraphColumnsDto>,
+    /// F-02.5 (#173): preferencias del grafo inmersivo; ausente conserva las guardadas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_focus: Option<GraphFocusSettingsDto>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -4432,6 +4501,34 @@ mod tests {
         assert!(!custom.show_date);
         let json = serde_json::to_value(&defaults).unwrap();
         assert_eq!(json["authorMode"], serde_json::json!("avatarName"));
+    }
+
+    #[test]
+    fn f_02_5_los_ajustes_del_grafo_inmersivo_son_compatibles() {
+        let defaults = GraphFocusSettingsDto::default();
+        assert_eq!(defaults.layout, GraphLayoutModeDto::Metro);
+        assert_eq!(defaults.focus, GraphFocusModeDto::Dimmed);
+        assert_eq!(defaults.labels, GraphLabelDensityDto::Full);
+        assert!(defaults.avatars && defaults.minimap);
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.graph_focus, GraphFocusSettingsDto::default());
+        let partial: GraphFocusSettingsDto =
+            serde_json::from_str(r#"{"focus":"hide","labels":"compact"}"#).unwrap();
+        assert_eq!(partial.focus, GraphFocusModeDto::Hide);
+        assert_eq!(partial.labels, GraphLabelDensityDto::Compact);
+        assert!(partial.avatars && partial.minimap);
+        let json = serde_json::to_value(GraphFocusSettingsDto {
+            layout: GraphLayoutModeDto::Topological,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(json["layout"], serde_json::json!("topological"));
+        let patch: SettingsPatch = serde_json::from_str(r#"{"graphFocus":{"minimap":false}}"#).unwrap();
+        assert!(!patch.graph_focus.unwrap().minimap);
+        assert_eq!(serde_json::to_string(&SettingsPatch::default()).unwrap(), "{}");
     }
 
     #[test]
