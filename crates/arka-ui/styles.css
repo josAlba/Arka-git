@@ -2492,6 +2492,26 @@ kbd {
   font-size: 12px;
   white-space: nowrap;
 }
+/* #162: foto de Gravatar superpuesta al nodo del grafo. El SVG sigue pintando el
+   círculo de color como fallback; la imagen solo aparece cuando carga. */
+.graph-node-avatar {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border-width: 2px;
+  border-style: solid;
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+}
+/* Sin subir: el borde discontinuo del nodo pasa a rodear la foto. */
+.graph-node-avatar.unpushed {
+  border-style: dashed;
+}
+/* Merge: foto más pequeña para conservar el radio/anillo distintivo. */
+.graph-node-avatar.merge {
+  border-width: 1.5px;
+}
 .ref {
   display: inline-flex;
   align-items: center;
@@ -3460,6 +3480,99 @@ kbd {
 .remote-repo-actions .btn .icon {
   width: 12px;
   height: 12px;
+}
+.remote-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-0);
+  margin-bottom: 12px;
+}
+.remote-source-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.remote-source-btn:hover {
+  color: var(--fg-0);
+  background: var(--bg-2);
+}
+.remote-source-btn.active {
+  color: var(--fg-0);
+  background: var(--bg-3);
+  font-weight: 600;
+}
+.remote-source-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.remote-source-btn .icon {
+  width: 12px;
+  height: 12px;
+}
+.remote-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-0);
+  margin-bottom: 12px;
+}
+.remote-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.remote-picker .remote-repos {
+  max-height: 320px;
+  overflow: auto;
+  padding-right: 2px;
+}
+.remote-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(122, 162, 247, 0.45);
+  border-radius: var(--radius-lg);
+  background: rgba(122, 162, 247, 0.07);
+  margin-bottom: 12px;
+}
+.remote-picked-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.remote-gh-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.remote-gh-notice .grow {
+  min-width: 160px;
+}
+.remote-gh-notice + .remote-source,
+.remote-source + .callout {
+  margin-top: 0;
 }
 .badge.language {
   gap: 5px;

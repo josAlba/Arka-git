@@ -12,6 +12,7 @@ pub mod gravatar;
 pub mod history_filters;
 pub mod i18n;
 pub mod markdown;
+pub mod remote_helpers;
 pub mod shortcuts;
 
 #[cfg(target_arch = "wasm32")]

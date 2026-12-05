@@ -74,6 +74,12 @@ Escenario: URL inválida
 ### F-02.1 Visualización
 - Grafo con carriles (lanes) coloreados por rama, nodos de commit, merges con curvas.
 - Columnas: grafo · mensaje (con etiquetas de ramas/tags) · autor (avatar por iniciales/Gravatar) · fecha relativa · hash corto.
+- Columnas configurables (#157): cabecera fija, separadores arrastrables/teclado, doble clic restaura el ancho y
+  selector para ocultar grafo/autor/fecha/hash/refs/badges, elegir autor solo avatar y fecha relativa/absoluta.
+  Los anchos y la visibilidad se persisten en Ajustes.
+- Con Gravatar activo, el avatar del autor también aparece dentro del nodo del commit (#162), conservando el anillo
+  del carril, el merge, el borde discontinuo de «sin subir» y la opacidad de «solo remoto»; si falta o falla, queda
+  el círculo de color.
 - Virtualización: solo se renderizan las filas visibles. Carga paginada (500 commits por página).
 - Fila especial "Cambios sin commit (N)" en la cabeza cuando hay working tree sucio. Es seleccionable,
   muestra el desglose (sin preparar / preparados / en conflicto), se actualiza al stage/unstage/commitear y
@@ -124,7 +130,8 @@ Escenario: Filtrar por email de autor
 Panel lateral: mensaje completo, autor/committer, fechas, padres (navegables), archivos cambiados con estado (A/M/D/R/C/T/U)
 y +/−, árbol de carpetas colapsable con filtro por ruta, y diff por archivo. En commits merge se puede elegir
 **vs padre 1 / vs padre 2**: la lista de archivos y el diff se recalculan contra el padre elegido. El panel se
-comparte con la vista Cambios (mismo árbol y estados) y es plegable cuando no hay ancho suficiente. Acciones
+comparte con la vista Cambios (mismo árbol y estados) y es plegable cuando no hay ancho suficiente. Si está
+plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo mueven la selección (#154). Acciones
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
 
@@ -161,6 +168,8 @@ Escenario: Commit con resumen vacío
 
 ## F-05 · Ramas — P0
 - Panel lateral: locales, remotas, tags, stashes, con ahead/behind (↑2 ↓1).
+- Un clic en una rama local o remota filtra el historial, selecciona su commit `head`, abre el panel derecho y
+  desplaza el grafo hasta él (#156); el doble clic sigue haciendo checkout.
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas.
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
@@ -196,6 +205,13 @@ Escenario: No se puede marcar resuelto con marcadores
 ## F-08 · Remotos y sincronización — P0
 - Fetch (todos / uno, prune), pull (merge o rebase), push (con upstream, tags), **force push con lease** solo vía wizard.
 - Gestionar remotos: añadir, renombrar, cambiar URL, borrar.
+- Añadir un remoto desde GitHub (#159): si `gh` está instalado y autenticado, el paso **Datos** ofrece
+  **Manual** o **Elegir de GitHub**. El picker reutiliza **Mis repos** (búsqueda, propietario usuario/organización,
+  visibilidad, lenguaje y fecha) y al elegir autocompleta nombre (`origin` si es el primero; si no, el nombre del
+  repositorio), URL de fetch (`clone_url`) y de push (la misma). Los campos siguen editables y pasan por
+  `ValidateRemote`. Se avisa y se bloquea el alta si el nombre o la URL normalizada (sin `.git`, sin barra final,
+  host case-insensitive) ya existen; si `gh` falta, no hay sesión o falla la lista, se muestra un aviso compacto con
+  reintento y el modo manual sigue disponible.
 - Indicador de progreso y errores comprensibles (auth, rechazado por no fast-forward → sugerir pull).
 
 ## F-09 · Stash — P1
@@ -248,7 +264,8 @@ Ver [07](07-integracion-github.md).
 - **F-13.3** Crear PR (wizard): base → head → título/descripción (✨ IA) → draft/reviewers/labels → crear.
 - **F-13.4** Checkout de una PR (`gh pr checkout`).
 - **F-13.5** Listar issues abiertas con labels y filtros; ver detalle; crear issue; crear rama desde issue.
-- **F-13.6** Crear repositorio en GitHub (F-01.3) y clonar de la lista (F-01.4).
+- **F-13.6** Crear repositorio en GitHub (F-01.3), clonar de la lista (F-01.4) y elegir un repo para añadirlo como
+  remoto del repositorio abierto (#159). El picker de **Mis repos** se comparte entre clonar y añadir remoto.
 
 ## F-14 · Ajustes — P0
 - Identidad git (user.name/email global y por repo), tema (oscuro/claro/sistema), idioma (es/en),

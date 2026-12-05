@@ -28,8 +28,9 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - **Heatmap** (5 niveles) en verde: `#161b22 #0e4429 #006d32 #26a641 #39d353` (oscuro).
 - Tipografía: la del sistema (`system-ui`: SF Pro, Segoe UI, Ubuntu) para sentirse nativa, monoespaciada para hashes/diffs (`JetBrains Mono`, `ui-monospace`).
 - Espaciado en múltiplos de 4 px; radio 8 px; sombras sutiles; animaciones ≤ 150 ms y respetando `prefers-reduced-motion`.
-- **Avatares (#90)**: iniciales con color estable por defecto. Gravatar es opt-in en Ajustes → General y solo
-  envía el hash MD5 del email (nunca el email en claro); si no hay cuenta o falla la red, se mantienen las iniciales.
+- **Avatares (#90, #169)**: iniciales con color estable por defecto. Gravatar viene activado por defecto en
+  Ajustes → General (se puede desmarcar) y solo envía el hash MD5 del email (nunca el email en claro); si no hay
+  cuenta o falla la red, se mantienen las iniciales.
 
 ## Componentes base
 `Button` (primary/secondary/danger/ghost) · `Wizard` + `WizardStep` · `Field` (label, ayuda, error inline) ·

@@ -474,6 +474,44 @@ export const ghStatus = {
   detail: null,
 };
 
+export const ghOwners = ['ana-e2e', 'acme'];
+
+export const ghRepositories = [
+  {
+    name: 'api',
+    nameWithOwner: 'ana-e2e/api',
+    owner: 'ana-e2e',
+    description: 'API de ejemplo para los tests',
+    url: 'https://github.com/ana-e2e/api',
+    cloneUrl: 'https://github.com/ana-e2e/api.git',
+    isPrivate: true,
+    updatedAt: '2026-12-04T09:00:00Z',
+    language: 'Rust',
+  },
+  {
+    name: 'web',
+    nameWithOwner: 'ana-e2e/web',
+    owner: 'ana-e2e',
+    description: 'Panel web de ejemplo',
+    url: 'https://github.com/ana-e2e/web',
+    cloneUrl: 'https://github.com/ana-e2e/web.git',
+    isPrivate: false,
+    updatedAt: '2026-12-03T09:00:00Z',
+    language: 'TypeScript',
+  },
+  {
+    name: 'tools',
+    nameWithOwner: 'acme/tools',
+    owner: 'acme',
+    description: 'Herramientas internas',
+    url: 'https://github.com/acme/tools',
+    cloneUrl: 'https://github.com/acme/tools.git',
+    isPrivate: true,
+    updatedAt: '2026-12-02T09:00:00Z',
+    language: 'Go',
+  },
+];
+
 export const ghNotifications = [
   {
     id: '101',
@@ -588,6 +626,8 @@ export const fixtures = {
   groups,
   aiSettings,
   ghStatus,
+  ghOwners,
+  ghRepositories,
   ghNotifications,
   ghPullRequests,
   ghIssues,

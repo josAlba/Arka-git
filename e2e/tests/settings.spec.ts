@@ -1,9 +1,24 @@
 import { createHash } from 'node:crypto';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { gotoProjects, openMainRepo } from '../helpers/app';
-import { historyRows } from '../helpers/fixtures';
+import { historyRows, settings as defaultSettings } from '../helpers/fixtures';
+import { installTauriMock } from '../helpers/tauri-mock';
+
+const GRAVATAR_LABEL =
+  'Usar avatares de Gravatar (envía el hash del email a gravatar.com)';
+
+/** Abre Ajustes con un documento de settings concreto, sin salir a la red. */
+async function gotoSettings(page: Page, settings: typeof defaultSettings) {
+  await page.route('https://www.gravatar.com/**', (route) =>
+    route.fulfill({ status: 404, body: '' }),
+  );
+  await installTauriMock(page, { fixtures: { settings } });
+  await page.goto('/');
+  await expect(page.locator('.projects')).toBeVisible();
+  await page.getByRole('button', { name: 'Ajustes' }).click();
+}
 
 /**
  * F-14: el idioma de la interfaz se cambia desde Ajustes, se aplica al instante y
@@ -32,13 +47,14 @@ test.describe('F-14 E2E · idioma de la interfaz', () => {
 });
 
 /**
- * #90: Gravatar es opt-in. Sin el ajuste no se pide ninguna imagen; al activarlo, la URL
- * lleva el MD5 del email normalizado y `d=404`, y un 404 cae a las iniciales.
+ * #90: con el ajuste desmarcado no se pide ninguna imagen; al activarlo, la URL lleva el MD5
+ * del email normalizado y `d=404`, y un 404 cae a las iniciales. El fixture parte de `false`
+ * explícito (el valor por defecto es `true` desde #169) para no salir a la red en otros tests.
  *
  * Toda la red está simulada: la ruta de Gravatar se intercepta y responde 404.
  */
 test.describe('#90 E2E · Avatares de Gravatar', () => {
-  test('el toggle es opt-in y la imagen usa el hash del email con fallback', async ({
+  test('desactivado no pide imagen y al activarlo usa el hash del email con fallback', async ({
     page,
   }) => {
     const gravatarRequests: string[] = [];
@@ -57,9 +73,7 @@ test.describe('#90 E2E · Avatares de Gravatar', () => {
     expect(gravatarRequests).toEqual([]);
 
     await page.getByRole('button', { name: 'Ajustes' }).click();
-    const toggle = page.getByLabel(
-      'Usar avatares de Gravatar (envía el hash del email a gravatar.com)',
-    );
+    const toggle = page.getByLabel(GRAVATAR_LABEL);
     await expect(toggle).not.toBeChecked();
     await toggle.check();
     await expect(toggle).toBeChecked();
@@ -96,5 +110,30 @@ test.describe('#90 E2E · Avatares de Gravatar', () => {
     // El 404 retira la imagen y las iniciales siguen visibles.
     await expect(page.locator('.avatar-img')).toHaveCount(0);
     await expect(page.locator('.graph-row .avatar').first()).toContainText('AP');
+  });
+});
+
+/**
+ * #169: Gravatar viene activado por defecto. Una instalación nueva (o un documento antiguo sin el
+ * campo) muestra el check marcado; un `false` explícito se conserva y sigue desmarcado.
+ *
+ * El fixture global mantiene `gravatarEnabled: false` para que el resto de tests no salgan a red.
+ */
+test.describe('#169 E2E · Gravatar activado por defecto', () => {
+  test('una instalación nueva muestra el check marcado', async ({ page }) => {
+    await gotoSettings(page, { ...defaultSettings, gravatarEnabled: true });
+    await expect(page.getByLabel(GRAVATAR_LABEL)).toBeChecked();
+  });
+
+  test('un documento antiguo sin gravatarEnabled carga con el check marcado', async ({ page }) => {
+    const legacy = { ...defaultSettings } as Record<string, unknown>;
+    delete legacy.gravatarEnabled;
+    await gotoSettings(page, legacy as unknown as typeof defaultSettings);
+    await expect(page.getByLabel(GRAVATAR_LABEL)).toBeChecked();
+  });
+
+  test('un gravatarEnabled:false explícito sigue desmarcado', async ({ page }) => {
+    await gotoSettings(page, { ...defaultSettings, gravatarEnabled: false });
+    await expect(page.getByLabel(GRAVATAR_LABEL)).not.toBeChecked();
   });
 });

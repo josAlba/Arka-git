@@ -1490,8 +1490,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.gravatar_help",
-        "Opcional y desactivado por defecto. Arka no envía el email: solo el hash MD5 que Gravatar usa para buscar la foto. Si no hay cuenta, se muestran las iniciales.",
-        "Optional and off by default. Arka never sends the email: only the MD5 hash Gravatar uses to find the photo. Without an account, initials are shown."
+        "Activado por defecto; puedes desmarcarlo cuando quieras. Arka nunca envía el email: solo el hash MD5 que Gravatar usa para buscar la foto. Si no hay cuenta o falla la red, se muestran las iniciales.",
+        "On by default; you can uncheck it anytime. Arka never sends the email: only the MD5 hash Gravatar uses to find the photo. Without an account or if the network fails, initials are shown."
     ),
     entry!(
         "settings.auto_refresh",
@@ -2456,6 +2456,57 @@ pub const DICT: &[Entry] = &[
         "Reset a este commit…",
         "Reset to this commit…"
     ),
+    // ─────────── #157 · Columnas del historial ───────────
+    entry!("graph.columns", "Columnas", "Columns"),
+    entry!(
+        "graph.columns_aria",
+        "Configurar columnas del historial",
+        "Configure history columns"
+    ),
+    entry!("graph.column_graph", "Grafo", "Graph"),
+    entry!("graph.column_message", "Mensaje", "Message"),
+    entry!("graph.column_author", "Autor", "Author"),
+    entry!("graph.column_date", "Fecha", "Date"),
+    entry!("graph.column_hash", "Hash", "Hash"),
+    entry!("graph.column_show", "Mostrar columna", "Show column"),
+    entry!(
+        "graph.column_author_avatar_name",
+        "Avatar y nombre",
+        "Avatar and name"
+    ),
+    entry!(
+        "graph.column_author_avatar_only",
+        "Solo avatar",
+        "Avatar only"
+    ),
+    entry!("graph.column_author_hidden", "Oculto", "Hidden"),
+    entry!(
+        "graph.column_relative_date",
+        "Fecha relativa",
+        "Relative date"
+    ),
+    entry!(
+        "graph.column_refs",
+        "Refs (ramas, tags, worktrees)",
+        "Refs (branches, tags, worktrees)"
+    ),
+    entry!("graph.column_badges", "Badges de estado", "Status badges"),
+    entry!(
+        "graph.columns_reset",
+        "Restablecer columnas",
+        "Reset columns"
+    ),
+    entry!(
+        "graph.column_width_aria",
+        "Ancho de la columna {name}",
+        "Width of the {name} column"
+    ),
+    entry!(
+        "graph.column_reset_hint",
+        "Doble clic para restaurar el ancho",
+        "Double-click to restore the width"
+    ),
+    entry!("graph.graph_hidden", "Grafo oculto", "Graph hidden"),
     // ─────────── Repos de GitHub y remotos ───────────
     entry!("github_repos.private", "Privado", "Private"),
     entry!("github_repos.public", "Público", "Public"),
@@ -5681,6 +5732,90 @@ pub const DICT: &[Entry] = &[
         "wizard.remote_delete_action",
         "Borrar remoto",
         "Delete remote"
+    ),
+    entry!(
+        "wizard.remote_source_aria",
+        "Origen del remoto",
+        "Remote source"
+    ),
+    entry!("wizard.remote_mode_manual", "Manual", "Manual"),
+    entry!(
+        "wizard.remote_mode_github",
+        "Elegir de GitHub",
+        "Choose from GitHub"
+    ),
+    entry!(
+        "wizard.remote_gh_loading",
+        "Comprobando `gh`…",
+        "Checking `gh`…"
+    ),
+    entry!(
+        "wizard.remote_gh_missing",
+        "Instala `gh` para elegir el repositorio sin pegar la URL.",
+        "Install `gh` to choose the repository without pasting the URL."
+    ),
+    entry!(
+        "wizard.remote_gh_no_session",
+        "Conecta tu cuenta de GitHub para elegir el repo.",
+        "Connect your GitHub account to choose the repo."
+    ),
+    entry!(
+        "wizard.remote_gh_unavailable",
+        "No se pudo comprobar `gh`.",
+        "Could not check `gh`."
+    ),
+    entry!("wizard.remote_gh_open", "Ir a GitHub", "Go to GitHub"),
+    entry!(
+        "wizard.remote_pick_title",
+        "Elige un repositorio",
+        "Choose a repository"
+    ),
+    entry!("wizard.remote_pick_action", "Elegir", "Choose"),
+    entry!("wizard.remote_pick_aria", "Elegir {name}", "Choose {name}"),
+    entry!(
+        "wizard.remote_pick_another",
+        "Elegir otro",
+        "Choose another"
+    ),
+    entry!(
+        "wizard.remote_pick_another_aria",
+        "Elegir otro repositorio de GitHub",
+        "Choose another GitHub repository"
+    ),
+    entry!(
+        "wizard.remote_pick_search_aria",
+        "Buscar repositorio para el remoto",
+        "Search repository for the remote"
+    ),
+    entry!(
+        "wizard.remote_pick_search_placeholder",
+        "Buscar por nombre, descripción o lenguaje…",
+        "Search by name, description or language…"
+    ),
+    entry!(
+        "wizard.remote_duplicate_url",
+        "Ya existe el remoto «{name}» apuntando a este repositorio.",
+        "Remote “{name}” already points to this repository."
+    ),
+    entry!(
+        "wizard.remote_duplicate_url_hint",
+        "Edita ese remoto o cambia la URL para continuar.",
+        "Edit that remote or change the URL to continue."
+    ),
+    entry!(
+        "wizard.remote_duplicate_name",
+        "Ya existe un remoto llamado «{name}».",
+        "A remote named “{name}” already exists."
+    ),
+    entry!(
+        "wizard.remote_edit_duplicate",
+        "Editar remoto existente",
+        "Edit existing remote"
+    ),
+    entry!(
+        "wizard.remote_summary_github",
+        "Desde GitHub: ",
+        "From GitHub: "
     ),
     entry!("wizard.review", "Revisar", "Review"),
     // ─────────── Wizards: perfil ───────────

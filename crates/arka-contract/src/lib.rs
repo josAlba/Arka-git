@@ -104,10 +104,91 @@ pub struct AppSettingsDto {
     /// `0` desactiva el refresco. Por defecto, cada 10 minutos.
     #[serde(default = "default_auto_refresh_minutes")]
     pub auto_refresh_minutes: u32,
-    /// #90: avatares de Gravatar (opt-in). Si está activo, la UI envía el hash MD5 del email
-    /// a `gravatar.com`; nunca el email en claro. Por defecto, `false`.
-    #[serde(default)]
+    /// #90: avatares de Gravatar. Activado por defecto (#169); el usuario puede desmarcarlo.
+    /// Si está activo, la UI envía el hash MD5 del email a `gravatar.com`; nunca el email en claro.
+    #[serde(default = "default_gravatar_enabled")]
     pub gravatar_enabled: bool,
+    /// F-02.1/F-14 (#157): columnas del Historial persistidas globalmente.
+    #[serde(default)]
+    pub graph_columns: GraphColumnsDto,
+}
+
+/// F-02.1/F-14 (#157): modo de la columna de autor en el Historial.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphAuthorModeDto {
+    #[default]
+    AvatarName,
+    AvatarOnly,
+    Hidden,
+}
+
+/// F-02.1/F-14 (#157): anchos y visibilidad de las columnas del Historial.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphColumnsDto {
+    /// Ancho extra del grafo; `0` = el calculado por los carriles.
+    #[serde(default)]
+    pub graph_width: u32,
+    #[serde(default = "default_author_width")]
+    pub author_width: u32,
+    #[serde(default = "default_date_width")]
+    pub date_width: u32,
+    #[serde(default = "default_hash_width")]
+    pub hash_width: u32,
+    #[serde(default = "default_true")]
+    pub show_graph: bool,
+    #[serde(default)]
+    pub author_mode: GraphAuthorModeDto,
+    #[serde(default = "default_true")]
+    pub show_date: bool,
+    #[serde(default = "default_true")]
+    pub relative_date: bool,
+    #[serde(default = "default_true")]
+    pub show_hash: bool,
+    #[serde(default = "default_true")]
+    pub show_refs: bool,
+    #[serde(default = "default_true")]
+    pub show_badges: bool,
+}
+
+fn default_author_width() -> u32 {
+    120
+}
+fn default_date_width() -> u32 {
+    96
+}
+fn default_hash_width() -> u32 {
+    60
+}
+
+impl Default for GraphColumnsDto {
+    fn default() -> Self {
+        Self {
+            graph_width: 0,
+            author_width: default_author_width(),
+            date_width: default_date_width(),
+            hash_width: default_hash_width(),
+            show_graph: true,
+            author_mode: GraphAuthorModeDto::AvatarName,
+            show_date: true,
+            relative_date: true,
+            show_hash: true,
+            show_refs: true,
+            show_badges: true,
+        }
+    }
+}
+
+impl GraphColumnsDto {
+    /// Acota los anchos para que ninguna columna quede inutilizable.
+    pub fn sanitized(mut self) -> Self {
+        self.author_width = self.author_width.clamp(48, 320);
+        self.date_width = self.date_width.clamp(64, 240);
+        self.hash_width = self.hash_width.clamp(48, 140);
+        self.graph_width = self.graph_width.min(600);
+        self
+    }
 }
 
 /// F-19.5: valor por defecto del refresco automático (10 min).
@@ -117,6 +198,13 @@ pub const MAX_AUTO_REFRESH_MINUTES: u32 = 1440;
 
 fn default_auto_refresh_minutes() -> u32 {
     DEFAULT_AUTO_REFRESH_MINUTES
+}
+
+/// #169: Gravatar viene activado por defecto; el usuario puede desmarcarlo en Ajustes.
+pub const DEFAULT_GRAVATAR_ENABLED: bool = true;
+
+fn default_gravatar_enabled() -> bool {
+    DEFAULT_GRAVATAR_ENABLED
 }
 
 /// F-13.1: `gh` del `PATH` mientras el usuario no indique otra ruta en Ajustes.
@@ -138,7 +226,8 @@ impl Default for AppSettingsDto {
             terminal_shell: None,
             terminal_app: None,
             auto_refresh_minutes: DEFAULT_AUTO_REFRESH_MINUTES,
-            gravatar_enabled: false,
+            gravatar_enabled: DEFAULT_GRAVATAR_ENABLED,
+            graph_columns: GraphColumnsDto::default(),
         }
     }
 }
@@ -200,6 +289,9 @@ pub struct SettingsPatch {
     /// #90: activa o desactiva los avatares de Gravatar; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gravatar_enabled: Option<bool>,
+    /// F-02.1/F-14 (#157): columnas del Historial; ausente conserva las guardadas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_columns: Option<GraphColumnsDto>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -4245,6 +4337,65 @@ mod tests {
     }
 
     #[test]
+    fn f_157_las_columnas_del_historial_son_compatibles_y_se_acotan() {
+        let defaults = GraphColumnsDto::default();
+        assert_eq!(defaults.author_width, 120);
+        assert!(defaults.show_graph && defaults.show_refs && defaults.show_badges);
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.graph_columns, GraphColumnsDto::default());
+        let custom = GraphColumnsDto {
+            author_width: 5,
+            date_width: 999,
+            hash_width: 0,
+            graph_width: 999,
+            author_mode: GraphAuthorModeDto::AvatarOnly,
+            show_date: false,
+            ..Default::default()
+        }
+        .sanitized();
+        assert_eq!(
+            (custom.author_width, custom.date_width, custom.hash_width),
+            (48, 240, 48)
+        );
+        assert_eq!(custom.graph_width, 600);
+        assert_eq!(custom.author_mode, GraphAuthorModeDto::AvatarOnly);
+        assert!(!custom.show_date);
+        let json = serde_json::to_value(&defaults).unwrap();
+        assert_eq!(json["authorMode"], serde_json::json!("avatarName"));
+    }
+
+    #[test]
+    fn f_169_gravatar_viene_activado_por_defecto_y_respeta_el_false_explicito() {
+        assert!(
+            AppSettingsDto::default().gravatar_enabled,
+            "una instalación nueva arranca con Gravatar activado"
+        );
+        let json = serde_json::to_value(AppSettingsDto::default()).unwrap();
+        assert_eq!(json["gravatarEnabled"], serde_json::json!(true));
+
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert!(
+            legacy.gravatar_enabled,
+            "un documento antiguo sin el campo también carga Gravatar activado"
+        );
+
+        let disabled: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge","gravatarEnabled":false}"#,
+        )
+        .unwrap();
+        assert!(
+            !disabled.gravatar_enabled,
+            "un false explícito del usuario se conserva"
+        );
+    }
+
+    #[test]
     fn f_18_los_terminales_serializan_en_camel_case_y_los_ajustes_son_compatibles() {
         let opened = TerminalOpenedDto {
             id: "t1".into(),
@@ -4278,10 +4429,13 @@ mod tests {
         .unwrap();
         assert_eq!(old.terminal_shell, None);
         assert_eq!(old.terminal_app, None);
-        assert!(!old.gravatar_enabled, "Gravatar es opt-in por defecto");
+        assert!(
+            old.gravatar_enabled,
+            "#169: un documento antiguo sin el campo carga Gravatar activado"
+        );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":false}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true}}"#
         );
 
         let patch: SettingsPatch =
@@ -4309,7 +4463,7 @@ mod tests {
         assert_eq!(absent.terminal_shell, None);
         assert_eq!(absent.worktrees_base_dir, None);
         assert_eq!(absent.gravatar_enabled, None);
-        // #90: el ajuste de Gravatar viaja en camelCase y es opt-in.
+        // #90: el ajuste de Gravatar viaja en camelCase; #169 lo activa por defecto.
         let gravatar: SettingsPatch = serde_json::from_str(r#"{"gravatarEnabled":true}"#).unwrap();
         assert_eq!(gravatar.gravatar_enabled, Some(true));
         assert_eq!(
