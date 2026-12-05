@@ -3746,6 +3746,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("assistant.branch_attachment", "Rama {ref}", "Branch {ref}"),
     entry!("assistant.file_attachment", "Archivo {ref}", "File {ref}"),
+    entry!(
+        "assistant.memory_attachment",
+        "Memoria del repositorio",
+        "Repository memory"
+    ),
     entry!("assistant.conflicts_attachment", "Conflictos", "Conflicts"),
     entry!("assistant.current_pr_attachment", "PR actual", "Current PR"),
     entry!("assistant.code", "código", "code"),

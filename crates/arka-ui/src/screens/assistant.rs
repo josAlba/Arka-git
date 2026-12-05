@@ -63,6 +63,7 @@ fn attachment_label(a: &ChatAttachmentDto) -> String {
             _ => t("assistant.current_pr_attachment"),
         },
         ChatAttachmentKind::Conflicts => t("assistant.conflicts_attachment"),
+        ChatAttachmentKind::Memory => t("assistant.memory_attachment"),
     }
 }
 

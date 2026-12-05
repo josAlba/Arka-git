@@ -2672,6 +2672,8 @@ pub enum ChatAttachmentKind {
     /// `ref` = número de PR; sin `ref`, la PR abierta de la rama actual.
     PullRequest,
     Conflicts,
+    /// Contexto automático del índice de memoria del repositorio (no requiere MCP).
+    Memory,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

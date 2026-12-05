@@ -315,9 +315,11 @@ impl McpControl for FakeMcp {
     }
 }
 
-/// Facade de prueba simple para el servidor MCP.
+/// Facade de prueba simple para el servidor MCP y el chat interno.
 #[derive(Default)]
-pub struct FakeFacade;
+pub struct FakeFacade {
+    pub context: Option<ContextBundleDto>,
+}
 
 #[async_trait]
 impl ContextFacade for FakeFacade {
@@ -334,7 +336,7 @@ impl ContextFacade for FakeFacade {
         &self,
         _request: crate::memory::domain::context::ContextRequest,
     ) -> AppResult<ContextBundleDto> {
-        Ok(ContextBundleDto::default())
+        Ok(self.context.clone().unwrap_or_default())
     }
     async fn doctor(&self, _repo: Option<&str>) -> AppResult<MemoryDoctorDto> {
         Ok(MemoryDoctorDto::default())

@@ -2009,7 +2009,7 @@ mod tests {
         use arka_core::memory::application::fakes::FakeFacade;
 
         let dir = tempfile::tempdir().expect("tempdir");
-        let server = McpServer::new(Arc::new(FakeFacade), dir.path().join("data"));
+        let server = McpServer::new(Arc::new(FakeFacade::default()), dir.path().join("data"));
         server.start().expect("start");
         let port = server.status().port.expect("puerto");
         let token: Value = serde_json::from_str(

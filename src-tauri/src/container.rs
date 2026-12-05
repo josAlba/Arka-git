@@ -431,15 +431,19 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             registry.clone(),
             text_source.clone(),
         ))
-        .register::<Chat, _>(assistant::ChatHandler::new(
-            ai_store.clone(),
-            secrets.clone(),
-            registry.clone(),
-            text_source.clone(),
-        ))
-        .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
-            text_source.clone(),
-        ))
+        .register::<Chat, _>(
+            assistant::ChatHandler::new(
+                ai_store.clone(),
+                secrets.clone(),
+                registry.clone(),
+                text_source.clone(),
+            )
+            .with_memory(memory_service.clone()),
+        )
+        .register::<ChatContextPreview, _>(
+            assistant::ChatContextPreviewHandler::new(text_source.clone())
+                .with_memory(memory_service.clone()),
+        )
         .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
             text_source.clone(),
         ))
