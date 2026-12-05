@@ -230,6 +230,14 @@ pub fn map_git_error(stderr: &str, code: i32) -> DomainError {
             "git.auth-failed",
             "Error de autenticación con el remoto. Revisa tus credenciales o claves SSH.",
         ))
+    } else if has(&[
+        "not possible to fast-forward",
+        "not possible to fast forward",
+    ]) {
+        Some((
+            "git.not-fast-forward",
+            "La rama destino no puede avanzar en línea recta. Usa un merge normal o rebase.",
+        ))
     } else if seq("[rejected]", "(fetch first)")
         || has(&["non-fast-forward", "updates were rejected"])
     {
@@ -319,6 +327,10 @@ mod tests {
             (
                 "error: Your local changes to the following files would be overwritten by checkout",
                 "git.local-changes",
+            ),
+            (
+                "fatal: Not possible to fast-forward, aborting.",
+                "git.not-fast-forward",
             ),
             (
                 "CONFLICT (content): Merge conflict in a.txt",

@@ -14,9 +14,9 @@ pub mod terminal;
 pub use ai::{AnthropicProvider, OpenAiCompatibleProvider};
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
-    GitBranches, GitHistoryReader, GitIdentityConfig, GitOptions, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
-    GitRunner, GitWorkingTree, GitWorktrees, map_git_error,
+    GitBranches, GitHistoryReader, GitIdentityConfig, GitIntegration, GitOptions, GitRemotes,
+    GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
+    GitRepositoryScanner, GitRunner, GitWorkingTree, GitWorktrees, map_git_error,
 };
 pub use process::{ProcessOutput, RunOptions};
 pub use store::{

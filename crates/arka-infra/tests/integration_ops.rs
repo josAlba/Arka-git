@@ -1,0 +1,539 @@
+//! F-06: integración real con git para merge, rebase interactivo, cherry-pick, revert y reset.
+//!
+//! Cada test usa su propio repositorio temporal, configuración global vacía e identidad por
+//! variables de entorno (igual que `git_integration.rs`).
+
+use std::path::{Path, PathBuf};
+
+use arka_contract::{MergeStrategyDto, RebaseActionDto, RepoOperation, ResetKindDto};
+use arka_core::version_control::application::ports::{IntegrationGateway, WorkingTreeGateway};
+use arka_core::version_control::domain::{
+    MergeStrategy, RebaseAction, RebasePlan, RebaseStep, ResetKind,
+};
+use arka_infra::{GitIntegration, GitRunner, GitWorkingTree};
+use tempfile::TempDir;
+
+fn canonical(p: &Path) -> PathBuf {
+    let c = std::fs::canonicalize(p).expect("canonicalize");
+    let s = c.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => c,
+    }
+}
+
+struct Sandbox {
+    _tmp: TempDir,
+    dir: PathBuf,
+    git: GitRunner,
+}
+
+impl Sandbox {
+    async fn new() -> Self {
+        let tmp = tempfile::Builder::new()
+            .prefix("arka-f06-")
+            .tempdir()
+            .expect("tempdir");
+        let dir = canonical(tmp.path());
+        let global = dir.join(".gitconfig-global");
+        std::fs::write(&global, "").expect("global config");
+        let git = GitRunner::new()
+            .with_env("GIT_CONFIG_GLOBAL", global.to_string_lossy())
+            .with_env("GIT_CONFIG_NOSYSTEM", "1")
+            .with_env("GIT_AUTHOR_NAME", "Test")
+            .with_env("GIT_AUTHOR_EMAIL", "t@x.com")
+            .with_env("GIT_COMMITTER_NAME", "Test")
+            .with_env("GIT_COMMITTER_EMAIL", "t@x.com");
+        let dir_path = dir.join("w");
+        std::fs::create_dir(&dir_path).expect("workdir");
+        let sb = Self {
+            _tmp: tmp,
+            dir: dir_path,
+            git,
+        };
+        sb.init().await;
+        sb
+    }
+
+    async fn init(&self) {
+        let args: Vec<String> = ["init", "-q", "-b", "main"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        self.git.exec(self.root(), &args).await.expect("init");
+        for (k, v) in [("user.name", "Test"), ("user.email", "t@x.com")] {
+            let args: Vec<String> = ["config", k, v].iter().map(|s| s.to_string()).collect();
+            self.git.exec(self.root(), &args).await.expect("config");
+        }
+    }
+
+    fn root(&self) -> &str {
+        self.dir.to_str().expect("utf8")
+    }
+
+    async fn sh(&self, args: &[&str]) -> String {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        match self.git.exec(self.root(), &args).await {
+            Ok(out) => out,
+            Err(e) => panic!("git {}: {e}", args.join(" ")),
+        }
+    }
+
+    async fn commit_file(&self, file: &str, content: &str, message: &str) {
+        write(self.root(), file, content);
+        self.sh(&["add", "--", file]).await;
+        self.sh(&["commit", "-q", "-m", message]).await;
+    }
+
+    fn integration(&self) -> GitIntegration {
+        GitIntegration::new(self.git.clone())
+    }
+
+    fn working_tree(&self) -> GitWorkingTree {
+        GitWorkingTree::new(self.git.clone())
+    }
+
+    async fn subjects(&self, range: &str) -> Vec<String> {
+        let out = self.sh(&["log", "--format=%s", range, "--"]).await;
+        out.lines().map(str::to_string).collect()
+    }
+
+    async fn branch(&self) -> String {
+        self.sh(&["branch", "--show-current"])
+            .await
+            .trim()
+            .to_string()
+    }
+
+    async fn file(&self, file: &str) -> String {
+        std::fs::read_to_string(self.dir.join(file)).unwrap_or_default()
+    }
+
+    fn file_exists(&self, file: &str) -> bool {
+        self.dir.join(file).exists()
+    }
+}
+
+fn write(dir: &str, file: &str, content: &str) {
+    std::fs::write(Path::new(dir).join(file), content).expect("write");
+}
+
+fn plan(steps: &[(&str, RebaseAction)]) -> RebasePlan {
+    RebasePlan::new(
+        steps
+            .iter()
+            .map(|(hash, action)| RebaseStep::new(*hash, *action))
+            .collect(),
+    )
+    .expect("plan válido")
+}
+
+#[tokio::test]
+async fn f_06_merge_preview_y_ff_only() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("feature.txt", "f", "feature").await;
+    sb.sh(&["switch", "-q", "main"]).await;
+
+    let integration = sb.integration();
+    let preview = integration
+        .merge_preview(sb.root(), "feature", "main")
+        .await
+        .expect("preview");
+    assert_eq!(preview.commits.len(), 1);
+    assert!(preview.fast_forward);
+    assert!(!preview.already_up_to_date);
+    assert!(preview.conflicted_files.is_empty());
+
+    let out = integration
+        .merge(
+            sb.root(),
+            "feature",
+            "main",
+            MergeStrategy::FfOnly,
+            None,
+            None,
+        )
+        .await
+        .expect("merge");
+    assert!(!out.in_progress, "{}", out.message);
+    assert_eq!(sb.branch().await, "main");
+    assert_eq!(sb.subjects("HEAD").await[0], "feature");
+    assert!(sb.file_exists("feature.txt"));
+}
+
+#[tokio::test]
+async fn f_06_merge_preview_detecta_conflictos_y_abortar_restaura() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("a.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "feature", "feature").await;
+    sb.sh(&["switch", "-q", "main"]).await;
+    sb.commit_file("a.txt", "main", "main").await;
+
+    let integration = sb.integration();
+    let preview = integration
+        .merge_preview(sb.root(), "feature", "main")
+        .await
+        .expect("preview");
+    assert!(!preview.fast_forward);
+    assert_eq!(preview.conflicted_files, ["a.txt"]);
+
+    let out = integration
+        .merge(
+            sb.root(),
+            "feature",
+            "main",
+            MergeStrategy::NoFf,
+            None,
+            None,
+        )
+        .await
+        .expect("merge");
+    assert!(out.in_progress);
+    assert_eq!(out.operation, Some(RepoOperation::Merge));
+    assert_eq!(out.conflicted_files, ["a.txt"]);
+
+    let status = sb.working_tree().status(sb.root()).await.expect("status");
+    assert_eq!(status.operation, Some(RepoOperation::Merge));
+    assert!(status.files.iter().any(|f| f.path == "a.txt"));
+
+    let aborted = integration.abort_operation(sb.root()).await.expect("abort");
+    assert!(!aborted.in_progress);
+    assert_eq!(sb.branch().await, "main");
+    assert_eq!(sb.file("a.txt").await, "main");
+    assert!(!sb.subjects("HEAD").await[0].contains("Merge"));
+}
+
+#[tokio::test]
+async fn f_06_merge_squash_aplana_sin_commit() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("uno.txt", "1", "uno").await;
+    sb.commit_file("dos.txt", "2", "dos").await;
+    sb.sh(&["switch", "-q", "main"]).await;
+
+    let integration = sb.integration();
+    let out = integration
+        .merge(
+            sb.root(),
+            "feature",
+            "main",
+            MergeStrategy::Squash,
+            None,
+            None,
+        )
+        .await
+        .expect("merge squash");
+    assert!(!out.in_progress, "{}", out.message);
+    // Sin commit nuevo: HEAD sigue igual y los dos archivos están en el índice.
+    assert_eq!(sb.subjects("HEAD").await[0], "base");
+    let staged = sb.sh(&["diff", "--cached", "--name-only"]).await;
+    assert!(
+        staged.contains("uno.txt") && staged.contains("dos.txt"),
+        "{staged}"
+    );
+}
+
+#[tokio::test]
+async fn f_06_rebase_reordena_drop_squash_reword_y_fixup() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "A", "A").await;
+    sb.commit_file("b.txt", "B", "B").await;
+    sb.commit_file("c.txt", "C", "C").await;
+    sb.commit_file("d.txt", "D", "D").await;
+    sb.commit_file("e.txt", "E", "E").await;
+    let hashes: Vec<String> = sb
+        .sh(&["rev-list", "--reverse", "main..feature"])
+        .await
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(hashes.len(), 5);
+
+    let integration = sb.integration();
+    let preview = integration
+        .rebase_preview(sb.root(), "main")
+        .await
+        .expect("preview");
+    assert_eq!(
+        preview
+            .iter()
+            .map(|c| c.summary.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "B", "C", "D", "E"]
+    );
+
+    // B primero, A fuera, C se funde en B, D cambia de mensaje y E se funde en D.
+    let mut steps = vec![
+        RebaseStep::new(hashes[1].clone(), RebaseAction::Pick),
+        RebaseStep::new(hashes[0].clone(), RebaseAction::Drop),
+        RebaseStep::new(hashes[2].clone(), RebaseAction::Squash),
+        RebaseStep::reword(hashes[3].clone(), "D reworded"),
+        RebaseStep::new(hashes[4].clone(), RebaseAction::Fixup),
+    ];
+    let plan = RebasePlan::new(std::mem::take(&mut steps)).expect("plan");
+    let out = integration
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect("rebase");
+    assert!(!out.in_progress, "{}", out.message);
+    assert_eq!(sb.branch().await, "feature");
+
+    let subjects = sb.subjects("main..HEAD").await;
+    assert_eq!(subjects, ["D reworded", "B"]);
+    let squashed = sb.sh(&["log", "-1", "--format=%B", "HEAD~1"]).await;
+    assert!(
+        squashed.contains('B') && squashed.contains('C'),
+        "{squashed}"
+    );
+
+    assert!(!sb.file_exists("a.txt"), "el commit A se descartó");
+    for f in ["b.txt", "c.txt", "d.txt", "e.txt"] {
+        assert!(sb.file_exists(f), "falta {f}");
+    }
+    let status = sb.working_tree().status(sb.root()).await.expect("status");
+    assert_eq!(status.operation, None);
+}
+
+#[tokio::test]
+async fn f_06_rebase_conflicto_continuar() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("a.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "feature", "feature").await;
+    let hash = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    sb.sh(&["switch", "-q", "main"]).await;
+    sb.commit_file("a.txt", "main", "main").await;
+    sb.sh(&["switch", "-q", "feature"]).await;
+
+    let integration = sb.integration();
+    let plan = plan(&[(hash.as_str(), RebaseAction::Pick)]);
+    let out = integration
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect("rebase");
+    assert!(out.in_progress);
+    assert_eq!(out.operation, Some(RepoOperation::Rebase));
+    assert_eq!(out.conflicted_files, ["a.txt"]);
+    let status = sb.working_tree().status(sb.root()).await.expect("status");
+    assert_eq!(status.operation, Some(RepoOperation::Rebase));
+
+    write(sb.root(), "a.txt", "resuelto");
+    sb.sh(&["add", "a.txt"]).await;
+    let cont = integration
+        .continue_operation(sb.root())
+        .await
+        .expect("continue");
+    assert!(!cont.in_progress, "{}", cont.message);
+    assert_eq!(sb.branch().await, "feature");
+    assert_eq!(sb.file("a.txt").await, "resuelto");
+    assert_eq!(sb.subjects("main..HEAD").await, ["feature"]);
+    assert_eq!(
+        sb.working_tree()
+            .status(sb.root())
+            .await
+            .expect("status")
+            .operation,
+        None
+    );
+}
+
+#[tokio::test]
+async fn f_06_rebase_conflicto_abortar_y_saltar() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("a.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "feature", "feature").await;
+    let hash = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    sb.sh(&["switch", "-q", "main"]).await;
+    sb.commit_file("a.txt", "main", "main").await;
+    sb.sh(&["switch", "-q", "feature"]).await;
+
+    let integration = sb.integration();
+    let plan = plan(&[(hash.as_str(), RebaseAction::Pick)]);
+    let out = integration
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect("rebase");
+    assert!(out.in_progress);
+
+    let aborted = integration.abort_operation(sb.root()).await.expect("abort");
+    assert!(!aborted.in_progress);
+    assert_eq!(sb.branch().await, "feature");
+    assert_eq!(sb.file("a.txt").await, "feature");
+    assert_eq!(sb.subjects("main..HEAD").await, ["feature"]);
+
+    // Otra vez, ahora saltando el commit en conflicto.
+    let out = integration
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect("rebase");
+    assert!(out.in_progress);
+    let skipped = integration.skip_operation(sb.root()).await.expect("skip");
+    assert!(!skipped.in_progress, "{}", skipped.message);
+    assert_eq!(sb.branch().await, "feature");
+    assert_eq!(sb.subjects("main..HEAD").await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn f_06_cherry_pick_y_revert() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("x.txt", "x", "X").await;
+    let hash = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    sb.sh(&["switch", "-q", "main"]).await;
+
+    let integration = sb.integration();
+    let out = integration
+        .cherry_pick(sb.root(), std::slice::from_ref(&hash), false, None, None)
+        .await
+        .expect("cherry-pick");
+    assert!(!out.in_progress);
+    assert_eq!(sb.subjects("HEAD").await[0], "X");
+    assert!(sb.file_exists("x.txt"));
+
+    let out = integration
+        .revert(sb.root(), &[hash], false, None, None, None)
+        .await
+        .expect("revert");
+    assert!(!out.in_progress);
+    assert!(sb.subjects("HEAD").await[0].starts_with("Revert \"X\""));
+    assert!(!sb.file_exists("x.txt"));
+
+    // Mensaje propio y revert sin commit.
+    sb.commit_file("y.txt", "y", "Y").await;
+    let y = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    integration
+        .revert(
+            sb.root(),
+            &[y],
+            false,
+            Some("Revierte Y a mano"),
+            None,
+            None,
+        )
+        .await
+        .expect("revert con mensaje");
+    assert_eq!(sb.subjects("HEAD").await[0], "Revierte Y a mano");
+    assert!(!sb.file_exists("y.txt"));
+
+    sb.commit_file("z.txt", "z", "Z").await;
+    let z = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    let out = integration
+        .revert(sb.root(), &[z], true, None, None, None)
+        .await
+        .expect("revert sin commit");
+    assert!(!out.in_progress);
+    assert_eq!(sb.subjects("HEAD").await[0], "Z");
+    let staged = sb.sh(&["diff", "--cached", "--name-status"]).await;
+    assert!(staged.contains("z.txt"), "{staged}");
+}
+
+#[tokio::test]
+async fn f_06_rebase_squash_con_conflicto_funde_en_el_anterior() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("a.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "A", "A").await;
+    let a = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    sb.commit_file("a.txt", "B", "B").await;
+    let b = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    sb.sh(&["switch", "-q", "main"]).await;
+    sb.commit_file("a.txt", "main", "main").await;
+    sb.sh(&["switch", "-q", "feature"]).await;
+
+    let integration = sb.integration();
+    let plan = plan(&[
+        (a.as_str(), RebaseAction::Pick),
+        (b.as_str(), RebaseAction::Squash),
+    ]);
+    let out = integration
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect("rebase");
+    assert!(out.in_progress, "{}", out.message);
+
+    // Primer conflicto: el commit A.
+    write(sb.root(), "a.txt", "A resuelto");
+    sb.sh(&["add", "a.txt"]).await;
+    let out = integration
+        .continue_operation(sb.root())
+        .await
+        .expect("continue A");
+    assert!(out.in_progress, "{}", out.message);
+
+    // Segundo conflicto: el squash de B sobre el árbol resuelto.
+    write(sb.root(), "a.txt", "B resuelto");
+    sb.sh(&["add", "a.txt"]).await;
+    let out = integration
+        .continue_operation(sb.root())
+        .await
+        .expect("continue B");
+    assert!(!out.in_progress, "{}", out.message);
+    assert_eq!(sb.subjects("main..HEAD").await, ["A"]);
+    assert_eq!(sb.file("a.txt").await, "B resuelto");
+    let message = sb.sh(&["log", "-1", "--format=%B"]).await;
+    assert!(message.contains('B'), "{message}");
+}
+
+#[tokio::test]
+async fn f_06_reset_soft_mixed_y_hard() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.commit_file("b.txt", "b", "b").await;
+    let integration = sb.integration();
+
+    let out = integration
+        .reset(sb.root(), "HEAD~1", ResetKind::Soft, None, None)
+        .await
+        .expect("soft");
+    assert!(!out.in_progress);
+    assert_eq!(sb.sh(&["log", "--format=%s"]).await.trim(), "base");
+    assert!(
+        sb.sh(&["diff", "--cached", "--name-only"])
+            .await
+            .contains("b.txt")
+    );
+
+    integration
+        .reset(sb.root(), "HEAD", ResetKind::Mixed, None, None)
+        .await
+        .expect("mixed");
+    let status = sb.sh(&["status", "--porcelain"]).await;
+    assert!(status.contains("?? b.txt"), "{status}");
+
+    sb.sh(&["add", "b.txt"]).await;
+    sb.sh(&["commit", "-q", "-m", "b otra vez"]).await;
+    integration
+        .reset(sb.root(), "HEAD~1", ResetKind::Hard, None, None)
+        .await
+        .expect("hard");
+    assert!(!sb.file_exists("b.txt"), "hard descarta el archivo");
+    assert_eq!(sb.sh(&["status", "--porcelain"]).await.trim(), "");
+}
+
+#[tokio::test]
+async fn f_06_las_estrategias_y_tipos_serializan_para_la_ui() {
+    assert_eq!(
+        serde_json::to_string(&MergeStrategyDto::FfOnly).unwrap(),
+        r#""ff-only""#
+    );
+    assert_eq!(
+        serde_json::to_string(&MergeStrategyDto::NoFf).unwrap(),
+        r#""no-ff""#
+    );
+    assert_eq!(
+        serde_json::to_string(&ResetKindDto::Hard).unwrap(),
+        r#""hard""#
+    );
+    assert_eq!(
+        serde_json::to_string(&RebaseActionDto::Squash).unwrap(),
+        r#""squash""#
+    );
+}
