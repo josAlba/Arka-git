@@ -18,7 +18,7 @@ use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::{
     AnthropicProvider, EnvironmentProbe, GitBranches, GitHistoryReader, GitIdentityConfig,
-    GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
+    GitIntegration, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
     GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitWorkingTree, GitWorktrees,
     JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
     SystemVolumesProbe, UuidIdGenerator,
@@ -56,6 +56,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let worktrees = Arc::new(GitWorktrees::new(git.clone()));
     let remotes = Arc::new(GitRemotes::new(git.clone()));
     let maintenance = Arc::new(GitRepositoryMaintenance::new(git.clone()));
+    let integration = Arc::new(GitIntegration::new(git.clone()));
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
@@ -180,6 +181,33 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Stash, _>(vc::StashHandler::new(working_tree.clone()))
         .register::<StashPop, _>(vc::StashPopHandler::new(working_tree.clone()))
         .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
+        .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
+        .register::<Merge, _>(vc::MergeHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+            branches.clone(),
+        ))
+        .register::<VcRebasePreview, _>(vc::RebasePreviewHandler::new(integration.clone()))
+        .register::<VcValidateRebasePlan, _>(vc::ValidateRebasePlanHandler)
+        .register::<Rebase, _>(vc::RebaseHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+        ))
+        .register::<CherryPick, _>(vc::CherryPickHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+        ))
+        .register::<Revert, _>(vc::RevertHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+        ))
+        .register::<Reset, _>(vc::ResetHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+        ))
+        .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
+        .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
+        .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
         .register::<Commit, _>(vc::CommitHandler::new(working_tree.clone()))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))

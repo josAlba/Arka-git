@@ -9,6 +9,8 @@ use crate::components::diff_view::DiffView;
 use crate::components::ui::{Avatar, Empty, StatusIcon};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
+use crate::screens::wizards::reset::ResetWizard;
 use crate::store::{Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
@@ -385,6 +387,9 @@ pub fn GraphView(repo: String) -> impl IntoView {
     let loading_more = StoredValue::new(false);
     let seq = StoredValue::new(0u64);
     let ctx_menu = RwSignal::new(None::<(String, f64, f64)>);
+    let pick_commit = RwSignal::new(None::<String>);
+    let revert_commit = RwSignal::new(None::<String>);
+    let reset_commit = RwSignal::new(None::<String>);
 
     let load = move |skip: u32| {
         let id = seq.with_value(|n| n + 1);
@@ -468,6 +473,9 @@ pub fn GraphView(repo: String) -> impl IntoView {
                             let checkout_hash = h.clone();
                             let copy_hash = h.clone();
                             let detail_hash = h.clone();
+                            let pick_hash = h.clone();
+                            let revert_hash = h.clone();
+                            let reset_hash = h.clone();
                             view! {
                                 <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
                                 <div
@@ -516,7 +524,82 @@ pub fn GraphView(repo: String) -> impl IntoView {
                                     >
                                         "View commit detail"
                                     </button>
+                                    <div class="ctx-sep" role="separator"></div>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            pick_commit.set(Some(pick_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        "Cherry-pick este commit…"
+                                    </button>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            revert_commit.set(Some(revert_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        "Revertir este commit…"
+                                    </button>
+                                    <button
+                                        class="ctx-item danger"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            reset_commit.set(Some(reset_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        "Reset a este commit…"
+                                    </button>
                                 </div>
+                            }
+                        })
+                }}
+                {move || {
+                    pick_commit
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <CommitActionWizard
+                                    repo=path.get_value()
+                                    hashes=vec![hash]
+                                    action=Signal::derive(|| CommitAction::CherryPick)
+                                    on_close=move |()| pick_commit.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    revert_commit
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <CommitActionWizard
+                                    repo=path.get_value()
+                                    hashes=vec![hash]
+                                    action=Signal::derive(|| CommitAction::Revert)
+                                    on_close=move |()| revert_commit.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    reset_commit
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <ResetWizard
+                                    repo=path.get_value()
+                                    target=hash
+                                    on_close=move |()| reset_commit.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
                             }
                         })
                 }}

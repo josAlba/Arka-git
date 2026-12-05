@@ -1,7 +1,8 @@
 use arka_contract::{
-    AutoApplyIdentity, BranchDto, BranchesDto, Checkout, CreateBranch, DeleteBranch, Fetch,
-    HistoryFilterDto, Pull, Push, ShowInFolder, Stash, StashPop, StatusDto, ValidateBranchName,
-    VcBranches, VcRepoSize, VcStatus,
+    AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
+    CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull, Push, RepoOperation, ShowInFolder,
+    SkipOperation, Stash, StashPop, StatusDto, ValidateBranchName, VcBranches, VcRepoSize,
+    VcStatus,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -9,7 +10,10 @@ use leptos::prelude::*;
 use super::activity_view::ActivityView;
 use super::changes_view::ChangesView;
 use super::graph_view::GraphView;
+use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
+use super::wizards::rebase::RebaseWizard;
+use super::wizards::reset::ResetWizard;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::format::{basename, format_size, worktree_color};
@@ -535,6 +539,109 @@ impl PullKind {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IntegrationOp {
+    Merge,
+    Rebase,
+    Reset,
+}
+
+/// F-06/F-07.1: banner con la operación detectada, archivos en conflicto y acciones mínimas.
+#[component]
+fn OperationBanner(
+    repo: String,
+    #[prop(into)] status: Signal<Option<StatusDto>>,
+    #[prop(into)] on_done: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo);
+    let busy = RwSignal::new(false);
+
+    let run = Callback::new(move |action: u8| {
+        busy.set(true);
+        let repo = path.get_value();
+        spawn(async move {
+            let result = match action {
+                0 => call(ContinueOperation { repo: repo.clone() })
+                    .await
+                    .map(|o| o.message),
+                1 => call(AbortOperation { repo: repo.clone() })
+                    .await
+                    .map(|o| o.message),
+                _ => call(SkipOperation { repo: repo.clone() })
+                    .await
+                    .map(|o| o.message),
+            };
+            match result {
+                Ok(message) => store.success("Operación actualizada", Some(message)),
+                Err(e) => store.report(&e, "No se pudo completar la operación"),
+            }
+            busy.try_set(false);
+            on_done.run(());
+        });
+    });
+
+    move || {
+        let s = status.get()?;
+        let op = s.operation?;
+        let name = operation_name(op);
+        let conflicts = s.conflicted.clone();
+        let count = conflicts.len();
+        let can_skip = op == RepoOperation::Rebase;
+        Some(view! {
+            <div class="operation-banner" role="status" aria-live="polite">
+                <div class="operation-banner-head">
+                    <span class="operation-badge">{name}</span>
+                    <strong class="grow">
+                        {if count > 0 {
+                            format!("Operación en curso · {count} archivo(s) en conflicto")
+                        } else {
+                            "Operación en curso".to_string()
+                        }}
+                    </strong>
+                    <button
+                        class="btn primary sm"
+                        disabled=move || busy.get()
+                        on:click=move |_| run.run(0)
+                        title="Continuar la operación después de resolver los conflictos"
+                    >
+                        "Continuar"
+                    </button>
+                    <button
+                        class="btn danger sm"
+                        disabled=move || busy.get()
+                        on:click=move |_| run.run(1)
+                        title="Abortar y volver al estado anterior"
+                    >
+                        "Abortar"
+                    </button>
+                    {can_skip.then(|| view! {
+                        <button
+                            class="btn sm"
+                            disabled=move || busy.get()
+                            on:click=move |_| run.run(2)
+                            title="Saltar el commit actual del rebase"
+                        >
+                            "Saltar"
+                        </button>
+                    })}
+                </div>
+                {(!conflicts.is_empty()).then(|| view! {
+                    <ul class="conflict-list" aria-label="Archivos en conflicto">
+                        {conflicts
+                            .iter()
+                            .map(|f| view! { <li class="mono">{f.path.clone()}</li> })
+                            .collect_view()}
+                    </ul>
+                })}
+                <div class="muted operation-hint">
+                    "El editor visual de conflictos llega en F-07. Mientras tanto, resuelve los archivos y pulsa Continuar."
+                </div>
+            </div>
+        })
+    }
+}
+
 #[component]
 pub fn RepoScreen(repo: String) -> impl IntoView {
     let store = Store::get();
@@ -561,6 +668,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let branch_from = RwSignal::new(None::<String>);
     let base = StoredValue::new(repo.clone());
     let optimize_open = RwSignal::new(false);
+    let integrate_menu = RwSignal::new(false);
+    let integration_op = RwSignal::new(None::<IntegrationOp>);
     let path = StoredValue::new(repo.clone());
     let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
     let active_signal = Signal::derive(move || state.worktree.get());
@@ -893,6 +1002,69 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     <span class="ico"><Icon name="pop" /></span>
                     "Pop"
                 </button>
+                <div class="tool-wrap">
+                    <button
+                        class="tool"
+                        disabled=move || busy.get().is_some()
+                        on:click=move |_| integrate_menu.update(|o| *o = !*o)
+                        title="Merge, rebase interactivo o reset"
+                    >
+                        <span class="ico"><Icon name="swap" /></span>
+                        "Integrar"
+                    </button>
+                    <button
+                        class="tool-caret"
+                        aria-label="Acciones de integración"
+                        title="Abrir acciones de integración"
+                        on:click=move |_| integrate_menu.update(|o| *o = !*o)
+                    >
+                        <span class="icon"><Icon name="chevron-down" /></span>
+                    </button>
+                    {move || {
+                        integrate_menu
+                            .get()
+                            .then(|| {
+                                view! {
+                                    <div class="tool-menu" role="menu">
+                                        <div class="tool-menu-head">"Integración de ramas"</div>
+                                        <button
+                                            class="tool-menu-item"
+                                            role="menuitem"
+                                            on:click=move |_| {
+                                                integration_op.set(Some(IntegrationOp::Merge));
+                                                integrate_menu.set(false);
+                                            }
+                                        >
+                                            <span class="check"><Icon name="swap" /></span>
+                                            "Merge de ramas…"
+                                        </button>
+                                        <button
+                                            class="tool-menu-item"
+                                            role="menuitem"
+                                            on:click=move |_| {
+                                                integration_op.set(Some(IntegrationOp::Rebase));
+                                                integrate_menu.set(false);
+                                            }
+                                        >
+                                            <span class="check"><Icon name="list" /></span>
+                                            "Rebase interactivo…"
+                                        </button>
+                                        <button
+                                            class="tool-menu-item"
+                                            role="menuitem"
+                                            on:click=move |_| {
+                                                integration_op.set(Some(IntegrationOp::Reset));
+                                                integrate_menu.set(false);
+                                            }
+                                        >
+                                            <span class="check"><Icon name="refresh" /></span>
+                                            "Reset…"
+                                        </button>
+                                    </div>
+                                }
+                            })
+                    }}
+                </div>
                 <button
                     class="tool"
                     disabled=move || busy.get().is_some() || optimize_open.get()
@@ -938,25 +1110,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 on_changed=reload
             />
             <div class="main">
-                {move || {
-                    status
-                        .data
-                        .with(|s| {
-                            let s = s.as_ref()?;
-                            let op = s.operation?;
-                            let name = serde_json_name(op);
-                            let conflicts = s.conflicted.len();
-                            Some(view! {
-                                <div style="padding: 8px">
-                                    <Callout kind="warn">
-                                        "Hay un " <strong>{name}</strong> " en curso"
-                                        {(conflicts > 0).then(|| format!(" con {conflicts} archivos en conflicto"))}
-                                        ". La resolución visual de conflictos llega en la oleada 3."
-                                    </Callout>
-                                </div>
-                            })
-                        })
-                }}
+                <OperationBanner repo=current() status=status_signal on_done=reload />
                 <div class="viewtabs" role="tablist">
                     {view_tab(RepoView::Graph, "branch", Signal::derive(|| "Historial".to_string()))}
                     {view_tab(
@@ -1007,15 +1161,45 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                     })
             }}
+            {move || {
+                integration_op
+                    .get()
+                    .map(|op| match op {
+                        IntegrationOp::Merge => view! {
+                            <MergeWizard
+                                repo=current()
+                                on_close=move |()| integration_op.set(None)
+                                on_done=reload
+                            />
+                        }
+                            .into_any(),
+                        IntegrationOp::Rebase => view! {
+                            <RebaseWizard
+                                repo=current()
+                                on_close=move |()| integration_op.set(None)
+                                on_done=reload
+                            />
+                        }
+                            .into_any(),
+                        IntegrationOp::Reset => view! {
+                            <ResetWizard
+                                repo=current()
+                                on_close=move |()| integration_op.set(None)
+                                on_done=reload
+                            />
+                        }
+                            .into_any(),
+                    })
+            }}
         </div>
     }
 }
 
-fn serde_json_name(op: arka_contract::RepoOperation) -> &'static str {
+fn operation_name(op: RepoOperation) -> &'static str {
     match op {
-        arka_contract::RepoOperation::Merge => "merge",
-        arka_contract::RepoOperation::Rebase => "rebase",
-        arka_contract::RepoOperation::CherryPick => "cherry-pick",
-        arka_contract::RepoOperation::Revert => "revert",
+        RepoOperation::Merge => "merge",
+        RepoOperation::Rebase => "rebase",
+        RepoOperation::CherryPick => "cherry-pick",
+        RepoOperation::Revert => "revert",
     }
 }
