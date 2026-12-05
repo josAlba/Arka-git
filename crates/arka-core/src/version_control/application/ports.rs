@@ -87,6 +87,23 @@ pub trait WorkingTreeGateway: Send + Sync {
     async fn stash_pop(&self, repo: &str) -> AppResult<()>;
 }
 
+/// Destino de un patch parcial construido por el dominio (F-04.2/F-04.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatchApplication {
+    /// `git apply --cached`: índice, sin tocar el árbol de trabajo.
+    Stage,
+    /// `git apply --cached`: revierte líneas del índice sin tocar el árbol de trabajo.
+    Unstage,
+    /// `git apply`: descarta líneas del árbol de trabajo sin tocar el índice.
+    Discard,
+}
+
+/// Aplica un patch unificado ya validado por el dominio. La UI nunca envía el patch crudo.
+#[async_trait]
+pub trait PatchGateway: Send + Sync {
+    async fn apply(&self, repo: &str, patch: &str, application: PatchApplication) -> AppResult<()>;
+}
+
 #[async_trait]
 pub trait BranchGateway: Send + Sync {
     async fn list(&self, repo: &str) -> AppResult<BranchesDto>;

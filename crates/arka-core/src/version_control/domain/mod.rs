@@ -3,6 +3,7 @@
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;
+pub mod diff_selection;
 pub mod graph_layout;
 pub mod history_filter;
 pub mod refs;
@@ -15,6 +16,10 @@ pub mod worktree_location;
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
 pub use commit_message::{CommitMessage, CommitMessageWarning, ConventionalHeader};
+pub use diff_selection::{
+    DiffHunk, DiffLine, DiffLineKind, FileDiff, HunkSelection, PatchDirection,
+    build_selection_patch, diff_fingerprint, parse_file_diff,
+};
 pub use graph_layout::{GraphCommitInput, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
 pub use refs::decorate_refs;

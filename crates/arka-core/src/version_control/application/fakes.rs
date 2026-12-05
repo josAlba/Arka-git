@@ -7,8 +7,9 @@ use arka_contract::{AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFil
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway,
-    RepoStatus, RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway,
+    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, LogEntry, PatchApplication,
+    PatchGateway, RemoteGateway, RepoStatus, RepositoryMaintenance, WorkingTreeGateway,
+    WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{RepositorySize, Worktree, WorktreePathState};
@@ -79,6 +80,8 @@ impl CommitHistoryReader for FakeHistory {
 pub struct FakeWorkingTree {
     pub current: Mutex<RepoStatus>,
     pub staged: String,
+    /// Diff por `(ruta, staged)` que devuelve la query y lee el comando de selección.
+    pub diffs: Mutex<HashMap<(String, bool), String>>,
     pub commits: Mutex<Vec<(String, bool)>>,
     pub calls: Mutex<Vec<String>>,
 }
@@ -99,6 +102,7 @@ impl FakeWorkingTree {
                 ..Default::default()
             }),
             staged: String::new(),
+            diffs: Mutex::default(),
             commits: Mutex::default(),
             calls: Mutex::default(),
         }
@@ -120,8 +124,14 @@ impl WorkingTreeGateway for FakeWorkingTree {
     async fn status(&self, _repo: &str) -> AppResult<RepoStatus> {
         Ok(self.current.lock().unwrap().clone())
     }
-    async fn diff(&self, _repo: &str, _path: &str, _staged: bool) -> AppResult<String> {
-        Ok(String::new())
+    async fn diff(&self, _repo: &str, path: &str, staged: bool) -> AppResult<String> {
+        Ok(self
+            .diffs
+            .lock()
+            .unwrap()
+            .get(&(path.to_string(), staged))
+            .cloned()
+            .unwrap_or_default())
     }
     async fn staged_diff(&self, _repo: &str) -> AppResult<String> {
         Ok(self.staged.clone())
@@ -161,6 +171,33 @@ impl WorkingTreeGateway for FakeWorkingTree {
     }
     async fn stash_pop(&self, _repo: &str) -> AppResult<()> {
         self.calls.lock().unwrap().push("stashPop".into());
+        Ok(())
+    }
+}
+
+/// Registra los patches aplicados y permite simular errores de `git apply`.
+#[derive(Default)]
+pub struct FakePatch {
+    pub calls: Mutex<Vec<(String, PatchApplication, String)>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakePatch {
+    pub fn calls(&self) -> Vec<(String, PatchApplication, String)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl PatchGateway for FakePatch {
+    async fn apply(&self, repo: &str, patch: &str, application: PatchApplication) -> AppResult<()> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push((repo.to_string(), application, patch.to_string()));
         Ok(())
     }
 }

@@ -164,6 +164,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(working_tree.clone()))
         .register::<VcDiff, _>(vc::DiffQueryHandler::new(working_tree.clone()))
+        .register::<VcFileDiff, _>(vc::FileDiffQueryHandler::new(working_tree.clone()))
+        .register::<ApplyDiffSelection, _>(vc::ApplyDiffSelectionHandler::new(
+            working_tree.clone(),
+            working_tree.clone(),
+        ))
         .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))

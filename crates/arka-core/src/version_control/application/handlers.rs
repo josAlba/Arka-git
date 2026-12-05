@@ -4,23 +4,25 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use arka_contract::{
-    AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto, CreateBranch, DeleteBranch, Discard,
-    Fetch, GraphPageDto, GraphRowDto, HashDto, OptimizeRepository, Pull, Push, RepoSizeDto, Stage,
-    Stash, StashPop, StatusDto, Unstage, ValidateBranchName, ValidateCommitMessage, ValidationDto,
-    VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcDiff, VcHistory, VcRepoSize,
-    VcStatus, WorktreeChipDto,
+    ApplyDiffSelection, AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto, CreateBranch,
+    DeleteBranch, DiffApplyModeDto, DiffHunkDto, DiffLineDto, DiffLineKindDto, Discard, Fetch,
+    FileDiffDto, GraphPageDto, GraphRowDto, HashDto, OptimizeRepository, Pull, Push, RepoSizeDto,
+    Stage, Stash, StashPop, StatusDto, Unstage, ValidateBranchName, ValidateCommitMessage,
+    ValidationDto, VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcDiff, VcFileDiff,
+    VcHistory, VcRepoSize, VcStatus, WorktreeChipDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitHistoryReader, RemoteGateway, RepositoryMaintenance, WorkingTreeGateway,
-    WorktreeGateway, progress_of,
+    BranchGateway, CommitHistoryReader, PatchApplication, PatchGateway, RemoteGateway,
+    RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway, progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
-    BranchName, CommitMessage, GraphCommitInput, HistoryFilter, RepositorySize, WorkingTreeStatus,
-    Worktree, WorktreeColors, decorate_refs, layout_graph,
+    BranchName, CommitMessage, DiffLineKind, FileDiff, GraphCommitInput, HistoryFilter,
+    HunkSelection, PatchDirection, RepositorySize, WorkingTreeStatus, Worktree, WorktreeColors,
+    build_selection_patch, decorate_refs, diff_fingerprint, layout_graph, parse_file_diff,
 };
 
 /// Rangos de `rev-list` que distinguen lo local sin subir de lo remoto sin integrar (F-02.4).
@@ -194,6 +196,94 @@ delegating_query!(
     DiffQueryHandler, WorkingTreeGateway, wt, VcDiff => String,
     |w, p| w.diff(&p.repo, &p.path, p.staged)
 );
+/// Proyecta el diff de dominio al DTO que consume la UI, con numeración y huella.
+fn file_diff_dto(path: &str, raw: &str, diff: &FileDiff) -> FileDiffDto {
+    let mut added = 0u32;
+    let mut removed = 0u32;
+    let hunks = diff
+        .hunks
+        .iter()
+        .enumerate()
+        .map(|(hunk_index, hunk)| {
+            let mut old_no = hunk.old_start;
+            let mut new_no = hunk.new_start;
+            let lines = hunk
+                .lines
+                .iter()
+                .enumerate()
+                .map(|(index, line)| {
+                    let (kind, line_old, line_new) = match line.kind {
+                        DiffLineKind::Context => {
+                            let nos = (Some(old_no), Some(new_no));
+                            old_no += 1;
+                            new_no += 1;
+                            (DiffLineKindDto::Context, nos.0, nos.1)
+                        }
+                        DiffLineKind::Add => {
+                            let no = new_no;
+                            new_no += 1;
+                            added += 1;
+                            (DiffLineKindDto::Add, None, Some(no))
+                        }
+                        DiffLineKind::Remove => {
+                            let no = old_no;
+                            old_no += 1;
+                            removed += 1;
+                            (DiffLineKindDto::Remove, Some(no), None)
+                        }
+                    };
+                    DiffLineDto {
+                        index: index as u32,
+                        kind,
+                        text: line.text.clone(),
+                        old_no: line_old,
+                        new_no: line_new,
+                        no_newline: line.no_newline,
+                    }
+                })
+                .collect();
+            DiffHunkDto {
+                index: hunk_index as u32,
+                old_start: hunk.old_start,
+                old_count: hunk.old_count,
+                new_start: hunk.new_start,
+                new_count: hunk.new_count,
+                section: hunk.section.clone(),
+                lines,
+            }
+        })
+        .collect();
+    FileDiffDto {
+        path: path.to_string(),
+        fingerprint: diff_fingerprint(raw),
+        binary: diff.binary,
+        added,
+        removed,
+        hunks,
+    }
+}
+
+/// F-04.2: diff estructurado de un archivo con hunks y líneas numeradas.
+pub struct FileDiffQueryHandler {
+    wt: Arc<dyn WorkingTreeGateway>,
+}
+
+impl FileDiffQueryHandler {
+    pub fn new(wt: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { wt }
+    }
+}
+
+#[async_trait]
+impl Handler<VcFileDiff> for FileDiffQueryHandler {
+    async fn handle(&self, p: VcFileDiff, _ctx: &Ctx) -> AppResult<FileDiffDto> {
+        safe_diff_path(&p.path)?;
+        let raw = self.wt.diff(&p.repo, &p.path, p.staged).await?;
+        let diff = parse_file_diff(&raw);
+        Ok(file_diff_dto(&p.path, &raw, &diff))
+    }
+}
+
 delegating_query!(
     /// F-05: ramas, tags y remotos.
     BranchesQueryHandler, BranchGateway, branches, VcBranches => BranchesDto,
@@ -362,6 +452,67 @@ paths_command!(
     Discard,
     discard
 );
+
+/// La ruta debe ser relativa, no vacía y no escapar del repositorio.
+fn safe_diff_path(path: &str) -> AppResult<()> {
+    use std::path::{Component, Path};
+    let invalid = path.trim().is_empty()
+        || path.starts_with('-')
+        || path.contains(['\n', '\r'])
+        || Path::new(path).is_absolute()
+        || Path::new(path)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir));
+    if invalid {
+        return fail("vc.path-outside-repo", format!("Ruta no válida: {path}"));
+    }
+    Ok(())
+}
+
+/// F-04.2/F-04.3: aplica solo los hunks/líneas marcados; el backend recalcula el diff actual.
+pub struct ApplyDiffSelectionHandler {
+    wt: Arc<dyn WorkingTreeGateway>,
+    patches: Arc<dyn PatchGateway>,
+}
+
+impl ApplyDiffSelectionHandler {
+    pub fn new(wt: Arc<dyn WorkingTreeGateway>, patches: Arc<dyn PatchGateway>) -> Self {
+        Self { wt, patches }
+    }
+}
+
+#[async_trait]
+impl Handler<ApplyDiffSelection> for ApplyDiffSelectionHandler {
+    async fn handle(&self, p: ApplyDiffSelection, _ctx: &Ctx) -> AppResult<()> {
+        safe_diff_path(&p.path)?;
+        let (staged, direction, application) = match p.mode {
+            DiffApplyModeDto::Stage => (false, PatchDirection::Forward, PatchApplication::Stage),
+            DiffApplyModeDto::Unstage => (true, PatchDirection::Reverse, PatchApplication::Unstage),
+            DiffApplyModeDto::Discard => {
+                (false, PatchDirection::Reverse, PatchApplication::Discard)
+            }
+        };
+        // Nunca se acepta un patch de la UI: se relee el diff y se comprueba que no ha cambiado.
+        let raw = self.wt.diff(&p.repo, &p.path, staged).await?;
+        if diff_fingerprint(&raw) != p.fingerprint {
+            return fail(
+                "vc.diff-changed",
+                "El archivo ha cambiado desde que se cargó el diff. Recarga los cambios y vuelve a seleccionar.",
+            );
+        }
+        let diff = parse_file_diff(&raw);
+        let selection: Vec<HunkSelection> = p
+            .hunks
+            .iter()
+            .map(|h| HunkSelection {
+                hunk: h.hunk as usize,
+                lines: h.lines.iter().map(|l| *l as usize).collect(),
+            })
+            .collect();
+        let patch = build_selection_patch(&diff, &selection, direction)?;
+        self.patches.apply(&p.repo, &patch, application).await
+    }
+}
 
 /// F-04.4, F-04.5: crear commit validando mensaje, staged y conflictos.
 pub struct CommitHandler {
@@ -1041,6 +1192,150 @@ mod tests {
             .code,
             "vc.no-paths"
         );
+    }
+
+    const DIFF: &str = "diff --git a/f b/f\nindex 1111111..2222222 100644\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n";
+
+    fn diff_worktree() -> Arc<FakeWorkingTree> {
+        let wt = Arc::new(FakeWorkingTree::new());
+        wt.diffs
+            .lock()
+            .unwrap()
+            .insert(("f".into(), false), DIFF.into());
+        wt.diffs
+            .lock()
+            .unwrap()
+            .insert(("f".into(), true), DIFF.into());
+        wt
+    }
+
+    #[test]
+    fn f_04_2_query_de_diff_estructurado_numera_lineas_y_calcula_huella() {
+        let dto = run(
+            &FileDiffQueryHandler::new(diff_worktree()),
+            VcFileDiff {
+                repo: "/r".into(),
+                path: "f".into(),
+                staged: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(dto.fingerprint, diff_fingerprint(DIFF));
+        assert_eq!((dto.added, dto.removed), (1, 1));
+        let h = &dto.hunks[0];
+        assert_eq!((h.old_start, h.new_start), (1, 1));
+        assert_eq!(h.lines[1].old_no, Some(2));
+        assert_eq!(h.lines[2].new_no, Some(2));
+        assert_eq!(h.lines[2].kind, DiffLineKindDto::Add);
+    }
+
+    #[test]
+    fn f_04_2_stage_por_linea_recalcula_el_diff_y_aplica_el_patch() {
+        let patches = Arc::new(FakePatch::default());
+        let h = ApplyDiffSelectionHandler::new(diff_worktree(), patches.clone());
+        run(
+            &h,
+            ApplyDiffSelection {
+                repo: "/r".into(),
+                path: "f".into(),
+                fingerprint: diff_fingerprint(DIFF),
+                mode: DiffApplyModeDto::Stage,
+                hunks: vec![HunkSelectionDto {
+                    hunk: 0,
+                    lines: vec![2],
+                }],
+            },
+        )
+        .unwrap();
+        let calls = patches.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].1, PatchApplication::Stage);
+        assert!(calls[0].2.contains(" b\n+B\n c"), "{}", calls[0].2);
+        assert!(!calls[0].2.contains("-b"), "{}", calls[0].2);
+    }
+
+    #[test]
+    fn f_04_2_unstage_usa_el_diff_staged_y_revierte_solo_lo_marcado() {
+        let patches = Arc::new(FakePatch::default());
+        let h = ApplyDiffSelectionHandler::new(diff_worktree(), patches.clone());
+        run(
+            &h,
+            ApplyDiffSelection {
+                repo: "/r".into(),
+                path: "f".into(),
+                fingerprint: diff_fingerprint(DIFF),
+                mode: DiffApplyModeDto::Unstage,
+                hunks: vec![HunkSelectionDto {
+                    hunk: 0,
+                    lines: vec![1],
+                }],
+            },
+        )
+        .unwrap();
+        let calls = patches.calls();
+        assert_eq!(calls[0].1, PatchApplication::Unstage);
+        assert!(calls[0].2.contains("+b"), "{}", calls[0].2);
+        assert!(calls[0].2.contains("--- b/f\n+++ a/f"), "{}", calls[0].2);
+    }
+
+    #[test]
+    fn f_04_3_discard_por_linea_no_toca_el_indice() {
+        let patches = Arc::new(FakePatch::default());
+        let h = ApplyDiffSelectionHandler::new(diff_worktree(), patches.clone());
+        run(
+            &h,
+            ApplyDiffSelection {
+                repo: "/r".into(),
+                path: "f".into(),
+                fingerprint: diff_fingerprint(DIFF),
+                mode: DiffApplyModeDto::Discard,
+                hunks: vec![HunkSelectionDto {
+                    hunk: 0,
+                    lines: vec![2],
+                }],
+            },
+        )
+        .unwrap();
+        let calls = patches.calls();
+        assert_eq!(calls[0].1, PatchApplication::Discard);
+        assert!(calls[0].2.contains("-B"), "{}", calls[0].2);
+    }
+
+    #[test]
+    fn f_04_2_rechaza_selecciones_obsoletas_o_peligrosas() {
+        let patches = Arc::new(FakePatch::default());
+        let h = ApplyDiffSelectionHandler::new(diff_worktree(), patches.clone());
+        let stale = ApplyDiffSelection {
+            repo: "/r".into(),
+            path: "f".into(),
+            fingerprint: "0000000000000000".into(),
+            mode: DiffApplyModeDto::Stage,
+            hunks: vec![HunkSelectionDto {
+                hunk: 0,
+                lines: vec![2],
+            }],
+        };
+        assert_eq!(run(&h, stale).unwrap_err().code, "vc.diff-changed");
+        let outside = ApplyDiffSelection {
+            repo: "/r".into(),
+            path: "../fuera".into(),
+            fingerprint: diff_fingerprint(DIFF),
+            mode: DiffApplyModeDto::Stage,
+            hunks: vec![HunkSelectionDto {
+                hunk: 0,
+                lines: vec![2],
+            }],
+        };
+        assert_eq!(run(&h, outside).unwrap_err().code, "vc.path-outside-repo");
+        let empty = ApplyDiffSelection {
+            repo: "/r".into(),
+            path: "f".into(),
+            fingerprint: diff_fingerprint(DIFF),
+            mode: DiffApplyModeDto::Stage,
+            hunks: vec![],
+        };
+        assert_eq!(run(&h, empty).unwrap_err().code, "vc.no-selection");
+        assert!(patches.calls().is_empty());
     }
 
     #[test]

@@ -13,10 +13,12 @@ use arka_core::assistant::application::ports::RepoTextSource;
 use arka_core::identity::application::ports::{GitIdentity, IdentityConfigGateway};
 use arka_core::shared::Ctx;
 use arka_core::version_control::application::ports::{
-    BranchGateway, CommitHistoryReader, RemoteGateway, RepositoryMaintenance, WorkingTreeGateway,
-    WorktreeGateway,
+    BranchGateway, CommitHistoryReader, PatchApplication, PatchGateway, RemoteGateway,
+    RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway,
 };
-use arka_core::version_control::domain::WorktreePathState;
+use arka_core::version_control::domain::{
+    HunkSelection, PatchDirection, WorktreePathState, build_selection_patch, parse_file_diff,
+};
 use arka_core::workspace::application::ports::{
     CloneRequest, InitRequest, RepositoryFactory, RepositoryInspector,
 };
@@ -530,6 +532,276 @@ async fn descartar_cambios_y_unstage() {
 
     let e = wt.discard(dir, &["../fuera".into()]).await.unwrap_err();
     assert_eq!(e.code, "vc.path-outside-repo");
+}
+
+/// Construye y aplica un patch parcial contra el adaptador real de git.
+async fn apply_partial(
+    wt: &GitWorkingTree,
+    repo: &str,
+    raw: &str,
+    hunks: &[HunkSelection],
+    direction: PatchDirection,
+    application: PatchApplication,
+) {
+    let patch = build_selection_patch(&parse_file_diff(raw), hunks, direction).expect("patch");
+    wt.apply(repo, &patch, application)
+        .await
+        .unwrap_or_else(|e| panic!("git apply: {e}\n{patch}"));
+}
+
+#[tokio::test]
+async fn f_04_2_stage_de_una_linea_solo_toca_lo_marcado() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "a\nb\nc\nd\n", "init").await;
+    write(dir, "f.txt", "A\nb\nc\nD\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    let raw = wt.diff(dir, "f.txt", false).await.expect("diff");
+    let file = parse_file_diff(&raw);
+    // Primer cambio: -a +A. El segundo (-d +D) queda sin marcar.
+    let selected: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "a" || l.text == "A")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: selected,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+
+    let staged = wt.diff(dir, "f.txt", true).await.unwrap();
+    assert!(staged.contains("+A"), "{staged}");
+    assert!(!staged.contains("+D"), "{staged}");
+    // El árbol de trabajo no se toca al preparar.
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "A\nb\nc\nD\n"
+    );
+}
+
+#[tokio::test]
+async fn f_04_2_stage_de_un_hunk_y_respeto_al_no_newline() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9", "init")
+        .await;
+    write(dir, "f.txt", "1\nDOS\n3\n4\n5\n6\n7\n8\nNUEVE");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    let raw = wt.diff(dir, "f.txt", false).await.expect("diff");
+    let file = parse_file_diff(&raw);
+    let second: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "9" || l.text == "NUEVE")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: second,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+
+    let staged = wt.diff(dir, "f.txt", true).await.unwrap();
+    assert!(staged.contains("+NUEVE"), "{staged}");
+    assert!(!staged.contains("+DOS"), "{staged}");
+    assert!(!staged.contains("+DOS"), "no se prepara el primer hunk");
+    // El marcador de fin de archivo se conserva en el patch aplicado.
+    assert!(staged.contains("\\ No newline at end of file"), "{staged}");
+}
+
+#[tokio::test]
+async fn f_04_2_unstage_de_una_linea_revierte_solo_lo_marcado() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "a\nb\nc\n", "init").await;
+    write(dir, "f.txt", "A\nb\nC\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+    wt.stage(dir, &["f.txt".into()]).await.unwrap();
+
+    let raw = wt.diff(dir, "f.txt", true).await.expect("staged diff");
+    let file = parse_file_diff(&raw);
+    let first: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "a" || l.text == "A")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: first,
+        }],
+        PatchDirection::Reverse,
+        PatchApplication::Unstage,
+    )
+    .await;
+
+    let staged = wt.diff(dir, "f.txt", true).await.unwrap();
+    assert!(!staged.contains("+A"), "{staged}");
+    assert!(staged.contains("+C"), "{staged}");
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "A\nb\nC\n"
+    );
+}
+
+#[tokio::test]
+async fn f_04_3_discard_por_linea_no_toca_lo_preparado() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "a\nb\nc\nd\n", "init").await;
+    write(dir, "f.txt", "A\nb\nc\nD\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    // Prepara el primer cambio con el mismo mecanismo que la UI.
+    let raw = wt.diff(dir, "f.txt", false).await.unwrap();
+    let file = parse_file_diff(&raw);
+    let first: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "a" || l.text == "A")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: first,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+
+    // Descarta el segundo cambio del árbol de trabajo.
+    let raw = wt.diff(dir, "f.txt", false).await.unwrap();
+    let file = parse_file_diff(&raw);
+    let rest: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "d" || l.text == "D")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: rest,
+        }],
+        PatchDirection::Reverse,
+        PatchApplication::Discard,
+    )
+    .await;
+
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "A\nb\nc\nd\n"
+    );
+    let staged = wt.diff(dir, "f.txt", true).await.unwrap();
+    assert!(staged.contains("+A"), "{staged}");
+    assert_eq!(wt.diff(dir, "f.txt", false).await.unwrap(), "");
+}
+
+#[tokio::test]
+async fn f_04_2_archivo_nuevo_y_borrado_por_linea() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "viejo.txt", "uno\ndos\ntres\n", "init")
+        .await;
+    write(dir, "nuevo.txt", "n1\nn2\nn3\n");
+    std::fs::remove_file(sb.dir.join("viejo.txt")).unwrap();
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    let raw = wt.diff(dir, "nuevo.txt", false).await.unwrap();
+    let file = parse_file_diff(&raw);
+    let middle: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "n2")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: middle,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+    let staged = wt.diff(dir, "nuevo.txt", true).await.unwrap();
+    assert!(staged.contains("+n2"), "{staged}");
+    assert!(!staged.contains("+n1"), "{staged}");
+    assert!(
+        wt.diff(dir, "nuevo.txt", false)
+            .await
+            .unwrap()
+            .contains("+n1")
+    );
+
+    let raw = wt.diff(dir, "viejo.txt", false).await.unwrap();
+    let file = parse_file_diff(&raw);
+    let second: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "dos")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: second,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+    let staged = wt.diff(dir, "viejo.txt", true).await.unwrap();
+    assert!(staged.contains("-dos"), "{staged}");
+    assert!(!staged.contains("-uno"), "{staged}");
 }
 
 #[tokio::test]
