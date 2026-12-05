@@ -6,7 +6,9 @@
 use std::collections::HashSet;
 
 use arka_contract::{Discard, Stage, StatusDto, Unstage};
+use leptos::attr::any_attribute::IntoAnyAttribute;
 use leptos::prelude::*;
+use leptos::tachys::html::attribute::custom::custom_attribute;
 
 use crate::components::ui::{CommandPreview, Dialog};
 use crate::file_tree::{ChangeStatus, FileTree, TreeFile, TreeRow, wip_groups};
@@ -295,7 +297,7 @@ fn row_view(
             <div
                 id=dom_id
                 role="treeitem"
-                aria-level=(depth + 1).to_string()
+                {..custom_attribute("aria-level", (depth + 1).to_string()).into_any_attr()}
                 aria-expanded=expanded.to_string()
                 class=class
                 style=format!("padding-left: {}px", 8 + depth * 14)
@@ -371,7 +373,7 @@ fn row_view(
         <div
             id=dom_id
             role="treeitem"
-            aria-level=(depth + 1).to_string()
+            {..custom_attribute("aria-level", (depth + 1).to_string()).into_any_attr()}
             aria-selected=move || is_selected().to_string()
             class=class
             style=format!("padding-left: {}px", 8 + depth * 14)
