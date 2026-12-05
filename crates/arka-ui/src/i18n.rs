@@ -94,6 +94,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("app.settings", "Ajustes", "Settings"),
     entry!("app.profile", "Perfil e identidad", "Profile and identity"),
+    entry!("app.profile_menu_edit", "Editar perfil", "Edit profile"),
+    entry!(
+        "app.profile_menu_manage",
+        "Gestionar perfiles",
+        "Manage profiles"
+    ),
+    entry!("app.profile_menu_ai", "Ajustes de IA", "AI settings"),
     entry!(
         "app.configure_profile",
         "Configurar perfil",
@@ -575,6 +582,7 @@ pub const DICT: &[Entry] = &[
     entry!("repo.activity", "Actividad", "Activity"),
     entry!("repo.github", "GitHub", "GitHub"),
     entry!("repo.health", "Salud", "Health"),
+    entry!("repo.worktrees", "Worktrees", "Worktrees"),
     entry!("repo.fetch", "Fetch", "Fetch"),
     entry!("repo.pull", "Pull", "Pull"),
     entry!("repo.push", "Push", "Push"),
@@ -1523,8 +1531,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.gh_status_installed",
-        "instalado ({version}) — la integración de PRs e issues llega en la oleada 4",
-        "installed ({version}) — PR and issue integration arrives in wave 4"
+        "instalado ({version}) — PRs, issues, checks y notificaciones listos",
+        "installed ({version}) — PRs, issues, checks and notifications ready"
     ),
     entry!(
         "settings.gh_status_missing",
@@ -3360,6 +3368,12 @@ pub const DICT: &[Entry] = &[
         "Open terminal in {branch}"
     ),
     entry!("worktrees.none", "Sin worktrees", "No worktrees"),
+    entry!("worktrees.main", "principal", "main"),
+    entry!(
+        "worktrees.offline",
+        "unidad desconectada",
+        "drive disconnected"
+    ),
     entry!(
         "worktrees.clean_orphans",
         "Limpiar huérfanos",

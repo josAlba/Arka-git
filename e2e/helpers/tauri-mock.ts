@@ -66,23 +66,51 @@ export async function installTauriMock(
 
       const fileDiff = (path: string) => ({
         path,
-        oldPath: null,
         binary: false,
         fingerprint: 'e2e-fingerprint',
+        added: 1,
+        removed: 0,
         hunks: [
           {
-            header: '@@ -1,3 +1,4 @@',
+            index: 0,
             oldStart: 1,
-            oldLines: 3,
+            oldCount: 2,
             newStart: 1,
-            newLines: 4,
+            newCount: 3,
+            section: '',
             lines: [
-              { kind: 'context', content: ' # Arka Git', oldLine: 1, newLine: 1 },
-              { kind: 'add', content: ' Nueva línea E2E', oldLine: null, newLine: 2 },
+              { index: 0, kind: 'context', text: '# Arka Git', oldNo: 1, newNo: 1 },
+              { index: 1, kind: 'context', text: '', oldNo: 2, newNo: 2 },
+              { index: 2, kind: 'add', text: 'Nueva línea E2E', newNo: 3 },
             ],
           },
         ],
       });
+
+      const pullRequestDetail = (number: number) => {
+        const pullRequest =
+          (data.ghPullRequests as Array<Record<string, unknown>>).find(
+            (pr) => pr.number === number,
+          ) ?? data.ghPullRequests[0];
+        return {
+          pullRequest,
+          body:
+            'Este PR reúne el panel de archivos estilo GitKraken, la fila WIP y las mejoras de accesibilidad.\n\n' +
+            '- Árbol de archivos por commit y working tree\n- Stage/discard por archivo\n- Axe sin violaciones serias',
+          checks: [
+            { name: 'ubuntu-latest', state: 'success', url: null },
+            { name: 'macos-latest', state: 'success', url: null },
+            { name: 'windows-latest', state: 'success', url: null },
+          ],
+          commits: [
+            { oid: 'a1b2c3d4e5f6', message: 'feat(ui): panel de archivos y WIP', author: 'Ana Pruebas', date: '2026-12-05T09:00:00Z' },
+          ],
+          mergeable: 'MERGEABLE',
+          additions: 138,
+          deletions: 3,
+          changedFiles: 3,
+        };
+      };
 
       const handle = (type: string, payload: Record<string, unknown>): unknown => {
         switch (type) {
@@ -174,7 +202,7 @@ export async function installTauriMock(
             return detailFor(String(payload.hash ?? ''));
           case 'vc.commitFileDiff':
           case 'vc.diff':
-            return 'diff --git a/README.md b/README.md\n+hola\n';
+            return 'diff --git a/crates/arka-ui/src/a11y.rs b/crates/arka-ui/src/a11y.rs\nindex 1111111..2222222 100644\n--- a/crates/arka-ui/src/a11y.rs\n+++ b/crates/arka-ui/src/a11y.rs\n@@ -1,2 +1,3 @@\n # Arka Git\n+Nueva línea E2E\n';
           case 'vc.fileDiff':
             return fileDiff(String(payload.path ?? 'README.md'));
           case 'vc.status':
@@ -189,6 +217,12 @@ export async function installTauriMock(
             return data.tags;
           case 'vc.repoSize':
             return data.repoSize;
+          case 'vc.repoHealth':
+            return data.repoHealth;
+          case 'vc.fsck':
+            return data.fsck;
+          case 'vc.maintenanceStatus':
+            return data.maintenance;
           case 'vc.worktrees':
             return data.worktrees;
           case 'vc.authors':
@@ -206,8 +240,11 @@ export async function installTauriMock(
           case 'gh.owners':
             return ['ana-e2e'];
           case 'gh.pullRequests':
+            return data.ghPullRequests;
+          case 'gh.pullRequest':
+            return pullRequestDetail(Number(payload.number ?? 42));
           case 'gh.issues':
-            return [];
+            return data.ghIssues;
           case 'gh.notifications':
             return data.ghNotifications;
           case 'gh.markNotificationRead':
