@@ -319,7 +319,7 @@ export const branches = {
   remote: [
     {
       name: 'refs/remotes/origin/develop',
-      shortName: 'develop',
+      shortName: 'origin/develop',
       kind: 'remote',
       head: historyRows[1].hash,
       isCurrent: false,
@@ -330,7 +330,7 @@ export const branches = {
     },
     {
       name: 'refs/remotes/origin/main',
-      shortName: 'main',
+      shortName: 'origin/main',
       kind: 'remote',
       head: historyRows[2].hash,
       isCurrent: false,
