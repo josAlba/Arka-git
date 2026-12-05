@@ -1,6 +1,6 @@
 //! Formato de fechas, iniciales y colores (port de `lib/format.ts`). Lógica pura, sin DOM.
 
-use arka_contract::VolumeDto;
+use arka_contract::{GraphRowDto, VolumeDto};
 
 /// Meses abreviados como los escribe `Intl` en español.
 const MONTHS_SHORT: [&str; 12] = [
@@ -88,6 +88,14 @@ pub fn initials(name: &str) -> String {
 /// Color de carril (`var(--lane-0..7)`), también para índices negativos.
 pub fn lane_color(index: i64) -> String {
     format!("var(--lane-{})", index.rem_euclid(8))
+}
+
+/// Ancho máximo de carril de una página del grafo.
+///
+/// El ancho del SVG se acumula con `max` entre páginas (F-02.1): así el scroll y los append no
+/// vuelven a recorrer las 50 000 filas ya cargadas.
+pub fn page_max_width(rows: &[GraphRowDto]) -> u32 {
+    rows.iter().map(|r| r.width).max().unwrap_or(1).max(1)
 }
 
 /// Color estable de un worktree (F-16.6).
@@ -449,6 +457,30 @@ mod tests {
         assert_eq!(initials("  linus  "), "L");
         assert_eq!(initials("josé maría  álvarez"), "JÁ");
         assert_eq!(initials(""), "?");
+    }
+
+    #[test]
+    fn ancho_de_una_pagina_del_grafo() {
+        use arka_contract::GraphRowDto;
+        let row = |width: u32| GraphRowDto {
+            hash: String::new(),
+            short_hash: String::new(),
+            parents: vec![],
+            summary: String::new(),
+            author_name: String::new(),
+            author_email: String::new(),
+            date: String::new(),
+            refs: vec![],
+            lane: 0,
+            color: 0,
+            edges: vec![],
+            width,
+            worktrees: vec![],
+            unpushed: false,
+            remote_only: false,
+        };
+        assert_eq!(page_max_width(&[]), 1);
+        assert_eq!(page_max_width(&[row(0), row(3), row(2)]), 3);
     }
 
     #[test]

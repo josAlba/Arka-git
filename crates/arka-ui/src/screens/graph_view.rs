@@ -8,6 +8,7 @@ use leptos::prelude::*;
 use crate::components::commit_graph::CommitGraph;
 use crate::components::diff_view::DiffView;
 use crate::components::ui::{Avatar, Empty, StatusIcon};
+use crate::format::page_max_width;
 use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
@@ -17,6 +18,7 @@ use crate::screens::wizards::reset::ResetWizard;
 use crate::store::{Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
+/// Tamaño de página del grafo (F-02.1): suficiente para varias pantallas y barato de parsear.
 const PAGE: u32 = 400;
 
 fn get_text(f: &HistoryFilterDto, key: FilterKey) -> String {
@@ -602,19 +604,22 @@ pub fn GraphView(repo: String) -> impl IntoView {
     let loading = RwSignal::new(true);
     let loading_more = StoredValue::new(false);
     let seq = StoredValue::new(0u64);
+    // Ancho máximo de carril de lo ya cargado, actualizado por página (no se re-escanea el
+    // historial completo en cada append).
+    let max_width = RwSignal::new(1u32);
     let ctx_menu = RwSignal::new(None::<(String, f64, f64)>);
     let pick_commit = RwSignal::new(None::<String>);
     let revert_commit = RwSignal::new(None::<String>);
     let reset_commit = RwSignal::new(None::<String>);
 
-    let load = move |skip: u32| {
+    let load = move |skip: u32, replace: bool| {
         let id = seq.with_value(|n| n + 1);
         seq.set_value(id);
         let msg = VcHistory {
             repo: path.get_value(),
             filter: state.filter.get_untracked(),
-            skip: 0,
-            limit: skip + PAGE,
+            skip,
+            limit: PAGE,
         };
         spawn(async move {
             let r = call(msg).await;
@@ -623,13 +628,22 @@ pub fn GraphView(repo: String) -> impl IntoView {
             }
             match r {
                 Ok(page) => {
-                    rows.try_set(page.rows);
+                    if replace {
+                        max_width.try_set(page_max_width(&page.rows));
+                        rows.try_set(page.rows);
+                    } else if !page.rows.is_empty() {
+                        let next = page_max_width(&page.rows);
+                        max_width.try_update(|w| *w = (*w).max(next));
+                        rows.try_update(|rows| rows.extend(page.rows));
+                    }
                     chips.try_set(page.chips);
                     has_more.try_set(page.has_more);
                 }
                 Err(e) => store.report(&e, "No se pudo cargar el historial"),
             }
-            loading.try_set(false);
+            if replace {
+                loading.try_set(false);
+            }
             loading_more.try_set_value(false);
         });
     };
@@ -638,7 +652,8 @@ pub fn GraphView(repo: String) -> impl IntoView {
         state.filter.track();
         state.tick.track();
         loading.set(true);
-        load(0);
+        loading_more.set_value(false);
+        load(0, true);
     });
 
     view! {
@@ -677,13 +692,14 @@ pub fn GraphView(repo: String) -> impl IntoView {
                 <Show when=move || !loading.get() && !rows.with(Vec::is_empty)>
                     <CommitGraph
                         rows=rows
+                        max_width=max_width
                         selected=state.selected
                         on_select=move |h: String| store.select_commit(&path.get_value(), Some(h))
                         on_context=move |(h, x, y)| ctx_menu.set(Some((h, x, y)))
                         on_end_reached=move |()| {
                             if has_more.get_untracked() && !loading_more.get_value() {
                                 loading_more.set_value(true);
-                                load(rows.with_untracked(|r| r.len() as u32));
+                                load(rows.with_untracked(|r| r.len() as u32), false);
                             }
                         }
                     />
