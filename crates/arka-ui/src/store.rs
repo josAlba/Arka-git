@@ -60,6 +60,8 @@ struct RepoArc {
     worktree: ArcRwSignal<Option<String>>,
     /// Color estable del worktree activo (F-16.6); `None` mientras carga.
     worktree_color: ArcRwSignal<Option<u8>>,
+    /// F-20.3: aviso para que la vista de commit recargue su identidad tras auto-aplicar una regla.
+    identity_tick: ArcRwSignal<u32>,
     /// F-18: pestañas de terminal del repositorio (sobreviven al cambio de vista).
     terminals: ArcRwSignal<Vec<TerminalTab>>,
     terminal_panel_open: ArcRwSignal<bool>,
@@ -78,6 +80,7 @@ impl RepoArc {
             tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
             worktree_color: ArcRwSignal::new(None),
+            identity_tick: ArcRwSignal::new(0),
             terminals: ArcRwSignal::new(Vec::new()),
             terminal_panel_open: ArcRwSignal::new(false),
             terminal_show_all: ArcRwSignal::new(false),
@@ -268,6 +271,15 @@ impl Store {
     /// Publica el color del worktree activo para la vista y la barra de estado (F-16.6).
     pub fn set_worktree_color(&self, path: &str, color: Option<u8>) {
         self.arc(path).worktree_color.set(color);
+    }
+
+    /// F-20.3: señal que cambia cuando se aplica una identidad y las vistas deben recargarla.
+    pub fn identity_tick(&self, path: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(path).identity_tick)
+    }
+
+    pub fn touch_identity(&self, path: &str) {
+        self.arc(path).identity_tick.update(|n| *n += 1);
     }
 
     // ───────── Terminales (F-18) ─────────

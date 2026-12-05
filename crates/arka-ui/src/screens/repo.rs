@@ -1,7 +1,7 @@
 use arka_contract::{
-    BranchDto, BranchesDto, Checkout, CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull,
-    Push, ShowInFolder, Stash, StashPop, StatusDto, ValidateBranchName, VcBranches, VcRepoSize,
-    VcStatus,
+    AutoApplyIdentity, BranchDto, BranchesDto, Checkout, CreateBranch, DeleteBranch, Fetch,
+    HistoryFilterDto, Pull, Push, ShowInFolder, Stash, StashPop, StatusDto, ValidateBranchName,
+    VcBranches, VcRepoSize, VcStatus,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -538,6 +538,22 @@ impl PullKind {
 #[component]
 pub fn RepoScreen(repo: String) -> impl IntoView {
     let store = Store::get();
+    // F-20.3: al abrir un repo sin identidad local se aplica la regla más específica (una vez por montaje).
+    {
+        let path = repo.clone();
+        spawn(async move {
+            if let Ok(Some(applied)) = call(AutoApplyIdentity { repo: path.clone() }).await {
+                store.success(
+                    format!("Perfil «{}» aplicado", applied.label),
+                    Some(format!(
+                        "{} firmará los commits de este repositorio",
+                        applied.email
+                    )),
+                );
+                store.touch_identity(&path);
+            }
+        });
+    }
     let state = store.repo(&repo);
     let busy = RwSignal::new(None::<RemoteOp>);
     let pull_kind = RwSignal::new(PullKind::FfIfPossible);

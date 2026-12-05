@@ -1241,6 +1241,36 @@ pub struct ApplyProfile {
 }
 message!(ApplyProfile, "identity.apply", Command, ());
 
+/// F-20.3: perfil aplicado automáticamente a un repositorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedRuleDto {
+    pub profile_id: String,
+    pub label: String,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutoApplyIdentity {
+    pub repo: String,
+}
+message!(
+    AutoApplyIdentity,
+    "identity.autoApply",
+    Command,
+    Option<AppliedRuleDto>
+);
+
+/// F-20.6: importa `user.name`/`user.email` globales como primer perfil.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ImportGlobalIdentity;
+message!(
+    ImportGlobalIdentity,
+    "identity.importGlobal",
+    Command,
+    Option<IdentityProfileDto>
+);
+
 // ───────────────────────────── Assistant (F-12) ─────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1511,6 +1541,8 @@ mod tests {
             SaveRule::TYPE,
             DeleteRule::TYPE,
             ApplyProfile::TYPE,
+            AutoApplyIdentity::TYPE,
+            ImportGlobalIdentity::TYPE,
             AiSettings::TYPE,
             ListModels::TYPE,
             GenerateCommitMessage::TYPE,

@@ -100,7 +100,8 @@ Algoritmo (carriles activos):
 
 ### `IdentityProfiles` (agregado)
 - Perfiles con etiqueta única + `rules[]: { profileId, kind: 'path'|'remote', pattern }`.
-- `resolveFor({ path, remotes[] })` → perfil de la regla más específica (remote > path; patrón más largo gana).
+- Persistencia `ProfilesSnapshot { profiles[], rules[], importedGlobal }`; `importedGlobal` evita reimportar la identidad global si luego se borran los perfiles.
+- `resolveFor({ path, remotes[], home? })` → perfil de la regla más específica (remote > path; patrón más largo gana). Las reglas de ruta admiten `~`, que se expande con `home` fuera del núcleo.
 - Borrar un perfil elimina sus reglas.
 
 ## insights

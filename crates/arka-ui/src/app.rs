@@ -1,5 +1,6 @@
 use arka_contract::{
-    CurrentIdentity, EnvironmentDto, GetSettings, ListProfiles, OpenExternal, SystemEnvironment,
+    CurrentIdentity, EnvironmentDto, GetSettings, ImportGlobalIdentity, ListProfiles, OpenExternal,
+    SystemEnvironment,
 };
 use leptos::prelude::*;
 
@@ -12,7 +13,7 @@ use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
 use crate::screens::wizards::ai_setup::AiSetupWizard;
 use crate::screens::wizards::profile_setup::ProfileSetupWizard;
-use crate::store::{Active, Store};
+use crate::store::{Active, Store, ToastKind};
 use crate::util::{apply_platform, apply_theme, spawn};
 
 #[component]
@@ -22,6 +23,7 @@ pub fn App() -> impl IntoView {
     let env = RwSignal::new(None::<EnvironmentDto>);
     let profile_name = RwSignal::new(None::<String>);
     let profile_email = RwSignal::new(None::<String>);
+    let profile_color = RwSignal::new(None::<u8>);
     let prefill_name = RwSignal::new(None::<String>);
     let prefill_email = RwSignal::new(None::<String>);
     let profile_setup_open = RwSignal::new(false);
@@ -36,11 +38,20 @@ pub fn App() -> impl IntoView {
         if let Ok(s) = call(GetSettings).await {
             apply_theme(&s.theme);
         }
+        // F-20.6: importa la identidad global una única vez, antes de listar perfiles.
+        if let Ok(Some(imported)) = call(ImportGlobalIdentity).await {
+            store.toast(
+                ToastKind::Info,
+                "Identidad global importada",
+                Some(format!("Perfil «{}» listo para usar", imported.label)),
+            );
+        }
         if let Ok(p) = call(ListProfiles).await
             && let Some(first) = p.profiles.first()
         {
             profile_name.set(Some(first.user_name.clone()));
             profile_email.set(Some(first.email.clone()));
+            profile_color.set(Some(first.color));
         }
     });
 
@@ -196,6 +207,7 @@ pub fn App() -> impl IntoView {
                                         .unwrap_or_else(|| "Configurar perfil".to_string())
                                     email=profile_email.get().unwrap_or_default()
                                     size=24
+                                    color=profile_color.get()
                                 />
                             }
                         }}
@@ -293,6 +305,7 @@ pub fn App() -> impl IntoView {
                                         {
                                             profile_name.set(Some(f.user_name.clone()));
                                             profile_email.set(Some(f.email.clone()));
+                                            profile_color.set(Some(f.color));
                                         }
                                     });
                                 }

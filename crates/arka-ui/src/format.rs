@@ -276,6 +276,31 @@ pub fn progress_percent(line: &str) -> Option<u32> {
     line[pct - digits..pct].parse().ok()
 }
 
+/// F-20.5: qué aviso preventivo mostrar en el formulario de commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityWarning {
+    /// La identidad actual coincide con la regla (o no hay regla aplicable).
+    None,
+    /// No hay `user.name`/`user.email` efectivos.
+    Missing,
+    /// Hay identidad, pero la regla sugiere otro perfil.
+    Suggested,
+}
+
+pub fn identity_warning(
+    has_identity: bool,
+    current_profile: Option<&str>,
+    suggested_profile: Option<&str>,
+) -> IdentityWarning {
+    if !has_identity {
+        IdentityWarning::Missing
+    } else if suggested_profile.is_some_and(|suggested| Some(suggested) != current_profile) {
+        IdentityWarning::Suggested
+    } else {
+        IdentityWarning::None
+    }
+}
+
 /// Validación de formato de email del formulario de perfiles.
 pub fn email_looks_valid(email: &str) -> bool {
     let Some((local, domain)) = email.split_once('@') else {
@@ -359,6 +384,31 @@ mod tests {
         assert_eq!(hash_color("dev@example.com"), hash_color("dev@example.com"));
         // Desbordamiento de 32 bits sin pánico.
         let _ = hash_color(&"z".repeat(500));
+    }
+
+    #[test]
+    fn f_20_5_el_aviso_prioriza_la_falta_de_identidad() {
+        assert_eq!(
+            identity_warning(false, None, None),
+            IdentityWarning::Missing
+        );
+        assert_eq!(
+            identity_warning(false, None, Some("work")),
+            IdentityWarning::Missing,
+            "sin identidad el aviso es el mismo aunque haya sugerencia"
+        );
+        assert_eq!(
+            identity_warning(true, Some("oss"), Some("work")),
+            IdentityWarning::Suggested
+        );
+        assert_eq!(
+            identity_warning(true, Some("work"), Some("work")),
+            IdentityWarning::None
+        );
+        assert_eq!(
+            identity_warning(true, Some("work"), None),
+            IdentityWarning::None
+        );
     }
 
     #[test]

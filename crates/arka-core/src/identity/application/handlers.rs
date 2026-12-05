@@ -3,13 +3,16 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    ApplyProfile, CurrentIdentity, CurrentIdentityDto, DeleteProfile, DeleteRule, IdDto,
-    IdentityScope, ListProfiles, ProfileRuleDto, ProfilesDto, SaveProfile, SaveRule,
+    AppliedRuleDto, ApplyProfile, AutoApplyIdentity, CurrentIdentity, CurrentIdentityDto,
+    DeleteProfile, DeleteRule, IdDto, IdentityScope, ImportGlobalIdentity, ListProfiles,
+    ProfileRuleDto, ProfilesDto, SaveProfile, SaveRule,
 };
 use async_trait::async_trait;
 
 use super::ports::{IdGenerator, IdentityConfigGateway};
-use crate::identity::domain::{IdentityProfile, IdentityProfiles, ProfilesSnapshot};
+use crate::identity::domain::{
+    IdentityProfile, IdentityProfiles, ProfilesSnapshot, stable_profile_color,
+};
 use crate::shared::{AppResult, Ctx, DocumentStore, Handler, fail};
 
 /// Persistencia de perfiles y reglas.
@@ -101,7 +104,11 @@ impl Handler<CurrentIdentity> for CurrentIdentityHandler {
                 .map(|x| x.id)
         });
         let suggested_profile_id = profiles
-            .resolve_for(&p.repo, &remotes.unwrap_or_default())
+            .resolve_for_with_home(
+                &p.repo,
+                &remotes.unwrap_or_default(),
+                self.git.home_dir().as_deref(),
+            )
             .map(|x| x.id().to_string());
         Ok(CurrentIdentityDto {
             user_name: active.user_name,
@@ -235,6 +242,103 @@ impl Handler<ApplyProfile> for ApplyProfileHandler {
             Some(profile) => self.git.write_local(&p.repo, profile.props()).await,
             None => unknown_profile(),
         }
+    }
+}
+
+/// F-20.3: al abrir un repo sin identidad local aplica la regla más específica y avisa a la UI.
+pub struct AutoApplyIdentityHandler {
+    store: Arc<ProfilesStore>,
+    git: Arc<dyn IdentityConfigGateway>,
+}
+
+impl AutoApplyIdentityHandler {
+    pub fn new(store: Arc<ProfilesStore>, git: Arc<dyn IdentityConfigGateway>) -> Self {
+        Self { store, git }
+    }
+}
+
+#[async_trait]
+impl Handler<AutoApplyIdentity> for AutoApplyIdentityHandler {
+    async fn handle(&self, p: AutoApplyIdentity, _ctx: &Ctx) -> AppResult<Option<AppliedRuleDto>> {
+        let (cfg, remotes, profiles) = futures::join!(
+            self.git.read(&p.repo),
+            self.git.remote_urls(&p.repo),
+            load(self.store.as_ref())
+        );
+        let cfg = cfg?;
+        // Solo sin identidad local: no pisamos nada que el usuario haya configurado.
+        if has_value(&cfg.local.user_name) || has_value(&cfg.local.email) {
+            return Ok(None);
+        }
+        let profiles = profiles?;
+        let Some(profile) = profiles.resolve_for_with_home(
+            &p.repo,
+            &remotes.unwrap_or_default(),
+            self.git.home_dir().as_deref(),
+        ) else {
+            return Ok(None);
+        };
+        let props = profile.props().clone();
+        self.git.write_local(&p.repo, &props).await?;
+        Ok(Some(AppliedRuleDto {
+            profile_id: props.id,
+            label: props.label,
+            email: props.email,
+        }))
+    }
+}
+
+/// F-20.6: importa la identidad global como primer perfil, una única vez.
+pub struct ImportGlobalIdentityHandler {
+    store: Arc<ProfilesStore>,
+    ids: Arc<dyn IdGenerator>,
+    git: Arc<dyn IdentityConfigGateway>,
+}
+
+impl ImportGlobalIdentityHandler {
+    pub fn new(
+        store: Arc<ProfilesStore>,
+        ids: Arc<dyn IdGenerator>,
+        git: Arc<dyn IdentityConfigGateway>,
+    ) -> Self {
+        Self { store, ids, git }
+    }
+}
+
+#[async_trait]
+impl Handler<ImportGlobalIdentity> for ImportGlobalIdentityHandler {
+    async fn handle(
+        &self,
+        _p: ImportGlobalIdentity,
+        _ctx: &Ctx,
+    ) -> AppResult<Option<arka_contract::IdentityProfileDto>> {
+        let profiles = load(self.store.as_ref()).await?;
+        if profiles.imported_global() {
+            return Ok(None);
+        }
+        // Con perfiles propios no se importa; la marca evita reimportar si luego los borra.
+        if !profiles.list().is_empty() {
+            persist(self.store.as_ref(), &profiles.mark_imported()).await?;
+            return Ok(None);
+        }
+        let global = self.git.read_global().await?;
+        let (Some(user_name), Some(email)) = (global.user_name, global.email) else {
+            return Ok(None);
+        };
+        let id = self.ids.next_id();
+        let profile = IdentityProfile::new(arka_contract::IdentityProfileDto {
+            id: id.clone(),
+            label: "Global".into(),
+            user_name,
+            email: email.clone(),
+            signing_key: None,
+            signing_format: None,
+            sign_by_default: false,
+            color: stable_profile_color(&email),
+        })?;
+        let next = profiles.save(profile)?.mark_imported();
+        persist(self.store.as_ref(), &next).await?;
+        Ok(next.list().into_iter().find(|p| p.id == id))
     }
 }
 
@@ -470,6 +574,153 @@ mod tests {
             current(&s, &Arc::new(broken), "/r").unwrap_err().code,
             "git.failed"
         );
+    }
+
+    fn auto_apply(
+        store: &Arc<InMemoryDocumentStore<ProfilesSnapshot>>,
+        git: &Arc<FakeGitIdentity>,
+        repo: &str,
+    ) -> AppResult<Option<AppliedRuleDto>> {
+        run(
+            &AutoApplyIdentityHandler::new(store.clone(), git.clone()),
+            AutoApplyIdentity { repo: repo.into() },
+        )
+    }
+
+    fn import(
+        store: &Arc<InMemoryDocumentStore<ProfilesSnapshot>>,
+        ids: &Arc<SeqIds>,
+        git: &Arc<FakeGitIdentity>,
+    ) -> AppResult<Option<IdentityProfileDto>> {
+        run(
+            &ImportGlobalIdentityHandler::new(store.clone(), ids.clone(), git.clone()),
+            ImportGlobalIdentity,
+        )
+    }
+
+    fn work_git() -> Arc<FakeGitIdentity> {
+        let mut git = FakeGitIdentity::new();
+        git.home = Some("/home/ana".into());
+        Arc::new(git)
+    }
+
+    #[test]
+    fn f_20_3_aplica_una_sola_vez_la_regla_sin_identidad_local() {
+        let (s, ids) = (store(), Arc::new(SeqIds::default()));
+        let id = save(&s, &ids, dto()).unwrap().id;
+        run(&SaveRuleHandler::new(s.clone()), rule(&id, "~/work/**")).unwrap();
+        let git = work_git();
+
+        let applied = auto_apply(&s, &git, "/home/ana/work/api")
+            .unwrap()
+            .expect("debe aplicar la regla");
+        assert_eq!(
+            applied,
+            AppliedRuleDto {
+                profile_id: id,
+                label: "Trabajo".into(),
+                email: "ana@empresa.com".into(),
+            }
+        );
+        assert_eq!(git.written.lock().unwrap()[0].email, "ana@empresa.com");
+        assert_eq!(
+            git.config.lock().unwrap().local.email.as_deref(),
+            Some("ana@empresa.com")
+        );
+
+        assert_eq!(auto_apply(&s, &git, "/home/ana/work/api").unwrap(), None);
+        assert_eq!(
+            git.written.lock().unwrap().len(),
+            1,
+            "la segunda apertura es idempotente"
+        );
+    }
+
+    #[test]
+    fn f_20_3_no_aplica_si_ya_hay_identidad_local_ni_sin_regla() {
+        let (s, ids) = (store(), Arc::new(SeqIds::default()));
+        let id = save(&s, &ids, dto()).unwrap().id;
+        run(&SaveRuleHandler::new(s.clone()), rule(&id, "~/work/**")).unwrap();
+
+        let local = Arc::new(FakeGitIdentity::with(identity_ports::IdentityConfig {
+            local: identity_ports::GitIdentity {
+                user_name: Some("Otra".into()),
+                email: Some("otra@personal.com".into()),
+            },
+            global: identity_ports::GitIdentity::default(),
+        }));
+        assert_eq!(auto_apply(&s, &local, "/home/ana/work/api").unwrap(), None);
+        assert!(local.written.lock().unwrap().is_empty());
+
+        let empty = store();
+        let git = work_git();
+        assert_eq!(
+            auto_apply(&empty, &git, "/home/ana/work/api").unwrap(),
+            None
+        );
+        assert!(git.written.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn f_20_3_current_identity_sugiere_una_regla_con_home() {
+        let (s, ids) = (store(), Arc::new(SeqIds::default()));
+        let id = save(&s, &ids, dto()).unwrap().id;
+        run(&SaveRuleHandler::new(s.clone()), rule(&id, "~/work/**")).unwrap();
+        let git = work_git();
+        let r = current(&s, &git, "/home/ana/work/api").unwrap();
+        assert_eq!(r.suggested_profile_id, Some(id));
+    }
+
+    #[test]
+    fn f_20_6_importa_la_global_una_sola_vez_y_no_pisa_perfiles() {
+        let (s, ids) = (store(), Arc::new(SeqIds::default()));
+        let git = Arc::new(FakeGitIdentity::new());
+        let p = import(&s, &ids, &git)
+            .unwrap()
+            .expect("debe importar la identidad global");
+        assert_eq!(
+            (p.label.as_str(), p.user_name.as_str(), p.email.as_str()),
+            ("Global", "Ana", "ana@personal.com")
+        );
+        assert!(p.color < 8);
+        assert_eq!(list(&s).profiles.len(), 1);
+        assert_eq!(import(&s, &ids, &git).unwrap(), None);
+        assert_eq!(list(&s).profiles.len(), 1);
+    }
+
+    #[test]
+    fn f_20_6_no_importa_si_ya_hay_perfiles_ni_tras_borrarlos() {
+        let (s, ids) = (store(), Arc::new(SeqIds::default()));
+        save(&s, &ids, dto()).unwrap();
+        let git = Arc::new(FakeGitIdentity::new());
+        assert_eq!(import(&s, &ids, &git).unwrap(), None);
+        assert_eq!(list(&s).profiles[0].label, "Trabajo");
+
+        run(
+            &DeleteProfileHandler::new(s.clone()),
+            DeleteProfile { id: "p1".into() },
+        )
+        .unwrap();
+        assert_eq!(list(&s).profiles.len(), 0);
+        assert_eq!(
+            import(&s, &ids, &git).unwrap(),
+            None,
+            "la marca impide reimportar al borrar todos los perfiles"
+        );
+    }
+
+    #[test]
+    fn f_20_6_tolera_una_identidad_global_incompleta() {
+        let (s, ids) = (store(), Arc::new(SeqIds::default()));
+        let git = Arc::new(FakeGitIdentity::with(identity_ports::IdentityConfig {
+            local: identity_ports::GitIdentity::default(),
+            global: identity_ports::GitIdentity {
+                user_name: Some("Ana".into()),
+                email: None,
+            },
+        }));
+        assert_eq!(import(&s, &ids, &git).unwrap(), None);
+        assert!(list(&s).profiles.is_empty());
     }
 
     use crate::identity::application::ports as identity_ports;
