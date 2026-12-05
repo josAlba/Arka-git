@@ -29,6 +29,8 @@ pub enum RepoView {
     Changes,
     Activity,
     GitHub,
+    /// F-17: salud, fsck y mantenimiento del repositorio.
+    Health,
 }
 
 /// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.
