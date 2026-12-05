@@ -1975,6 +1975,15 @@ pub struct IssueDto {
     pub assignees: Vec<String>,
 }
 
+/// F-13.5: detalle de una issue. `body` es Markdown en crudo y la UI lo pinta como texto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDetailDto {
+    pub issue: IssueDto,
+    #[serde(default)]
+    pub body: String,
+}
+
 /// Resultado de crear una PR o una issue.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2045,6 +2054,26 @@ pub struct GhIssues {
     pub repo: String,
 }
 message!(GhIssues, "gh.issues", Query, Vec<IssueDto>);
+
+/// F-13.5: detalle de una issue con su cuerpo Markdown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhIssue {
+    pub repo: String,
+    pub number: u32,
+}
+message!(GhIssue, "gh.issue", Query, IssueDetailDto);
+
+/// F-13.5: crea una rama local desde una issue y hace checkout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreateIssueBranch {
+    pub repo: String,
+    pub number: u32,
+    pub branch: String,
+    pub base: String,
+}
+message!(GhCreateIssueBranch, "gh.createIssueBranch", Command, ());
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2204,7 +2233,9 @@ mod tests {
             GhCreatePullRequest::TYPE,
             GhCheckoutPullRequest::TYPE,
             GhIssues::TYPE,
+            GhIssue::TYPE,
             GhCreateIssue::TYPE,
+            GhCreateIssueBranch::TYPE,
             PickDirectory::TYPE,
             OpenExternal::TYPE,
             ShowInFolder::TYPE,
@@ -2507,6 +2538,26 @@ mod tests {
         let create: GhCreatePullRequest =
             serde_json::from_str(r#"{"repo":"/r","base":"main","head":"f","title":"t"}"#).unwrap();
         assert!(!create.draft && create.body.is_empty());
+        let detail = IssueDetailDto {
+            issue: IssueDto {
+                number: 7,
+                title: "Bug".into(),
+                author: "hubot".into(),
+                url: "https://github.com/o/r/issues/7".into(),
+                updated_at: "2026-12-04T10:00:00Z".into(),
+                labels: vec!["bug".into()],
+                assignees: vec!["monalisa".into()],
+            },
+            body: "Cuerpo".into(),
+        };
+        let json = serde_json::to_string(&detail).unwrap();
+        assert!(json.contains(r#""body":"Cuerpo""#), "{json}");
+        assert!(json.contains(r#""updatedAt":"#), "{json}");
+        let branch: GhCreateIssueBranch = serde_json::from_str(
+            r#"{"repo":"/r","number":7,"branch":"feature/7-x","base":"develop"}"#,
+        )
+        .unwrap();
+        assert_eq!((branch.number, branch.branch.as_str()), (7, "feature/7-x"));
         // Los ajustes antiguos sin `ghPath` siguen cargando con `gh` del PATH.
         let old: AppSettingsDto = serde_json::from_str(
             r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,

@@ -248,7 +248,9 @@ fn bus() -> Bus {
             github.clone(),
         ))
         .register::<GhIssues, _>(github::IssuesQueryHandler::new(github.clone()))
-        .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(github))
+        .register::<GhIssue, _>(github::IssueQueryHandler::new(github.clone()))
+        .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(github.clone()))
+        .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(github))
 }
 
 #[test]
@@ -261,7 +263,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 96 - app_only.len());
+    assert_eq!(registered.len(), 98 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

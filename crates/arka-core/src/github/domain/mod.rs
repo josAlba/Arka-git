@@ -4,7 +4,7 @@ pub mod issue;
 pub mod pull_request;
 pub mod status;
 
-pub use issue::{Issue, IssueDraft, validate_issue_number};
+pub use issue::{Issue, IssueBranchDraft, IssueDetail, IssueDraft, validate_issue_number};
 pub use pull_request::{
     CheckSummary, CreatedItem, PullRequest, PullRequestCheck, PullRequestCommit, PullRequestDetail,
     PullRequestDraft, validate_pull_request_number,

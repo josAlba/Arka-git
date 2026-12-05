@@ -1,21 +1,24 @@
 //! F-13: pestaña GitHub de la vista del repositorio.
 //!
 //! Estado de `gh`, PRs abiertas con checks, detalle, wizard de creación y checkout con
-//! confirmación. Las issues se listan y se pueden crear (F-13.5 parcial).
+//! confirmación. F-13.5 añade issues con filtros, detalle seguro, creación y rama desde issue.
+
+use std::collections::BTreeSet;
 
 use arka_contract::{
-    BranchDto, BranchesDto, GhCheckoutPullRequest, GhCreateIssue, GhCreatePullRequest, GhIssues,
-    GhPullRequest, GhPullRequests, GhStatus, GhStatusDto, IssueDto, OpenExternal, PullRequestDto,
-    Stash, StatusDto, VcBranches, VcStatus,
+    BranchDto, BranchesDto, GhCheckoutPullRequest, GhCreateIssue, GhCreateIssueBranch,
+    GhCreatePullRequest, GhIssue, GhIssues, GhPullRequest, GhPullRequests, GhStatus, GhStatusDto,
+    IssueDto, OpenExternal, PullRequestDto, Stash, StatusDto, VcBranches, VcStatus,
 };
 use leptos::prelude::*;
 
 use crate::components::ui::{
     Avatar, Callout, CommandPreview, Dialog, Empty, Field, Toggle, Wizard,
 };
-use crate::format::basename;
+use crate::format::{basename, branch_name_problem, issue_branch_name};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::markdown::{Block, Inline, parse_blocks, parse_inline};
 use crate::store::Store;
 use crate::util::{copy_to_clipboard, format_date, relative_time, spawn, use_async};
 
@@ -40,6 +43,13 @@ impl PrFilter {
             PrFilter::Review => "Para revisar",
         }
     }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum IssueFilter {
+    All,
+    Mine,
+    Label(String),
 }
 
 fn check_icon(state: &str) -> &'static str {
@@ -89,6 +99,81 @@ fn open_url(url: String) {
     spawn(async move {
         let _ = call(OpenExternal { url }).await;
     });
+}
+
+// ─────────────── Markdown seguro (F-13.5) ───────────────
+
+fn inline_nodes(text: &str) -> AnyView {
+    let parts: Vec<AnyView> = parse_inline(text)
+        .into_iter()
+        .map(|part| match part {
+            Inline::Text(text) => view! { <span>{text}</span> }.into_any(),
+            Inline::Code(text) => view! { <code class="gh-md-code">{text}</code> }.into_any(),
+            Inline::Strong(text) => view! { <strong>{text}</strong> }.into_any(),
+            Inline::Emphasis(text) => view! { <em>{text}</em> }.into_any(),
+            Inline::Link { text, url } => {
+                let title = url.clone();
+                view! {
+                    <button
+                        type="button"
+                        class="gh-md-link"
+                        title=title
+                        on:click=move |_| open_url(url.clone())
+                    >
+                        {text}
+                    </button>
+                }
+                .into_any()
+            }
+        })
+        .collect();
+    parts.into_any()
+}
+
+fn block_view(block: Block) -> AnyView {
+    match block {
+        Block::Heading { level, text } => match level {
+            1 | 2 => view! { <h3 class="gh-md-h">{inline_nodes(&text)}</h3> }.into_any(),
+            3 | 4 => view! { <h4 class="gh-md-h">{inline_nodes(&text)}</h4> }.into_any(),
+            _ => view! { <h5 class="gh-md-h">{inline_nodes(&text)}</h5> }.into_any(),
+        },
+        Block::Paragraph(text) => view! { <p class="gh-md-p">{inline_nodes(&text)}</p> }.into_any(),
+        Block::Code { language, text } => view! {
+            <pre class="gh-md-pre">
+                {language.map(|language| view! { <span class="gh-md-lang">{language}</span> })}
+                <code>{text}</code>
+            </pre>
+        }
+        .into_any(),
+        Block::List(items) => {
+            let rows: Vec<AnyView> = items
+                .into_iter()
+                .map(|item| view! { <li>{inline_nodes(&item)}</li> }.into_any())
+                .collect();
+            view! { <ul class="gh-md-list">{rows}</ul> }.into_any()
+        }
+        Block::Quote(text) => {
+            view! { <blockquote class="gh-md-quote">{inline_nodes(&text)}</blockquote> }.into_any()
+        }
+    }
+}
+
+/// Pinta el cuerpo sin `inner_html`: todo el Markdown se convierte en nodos de texto seguros.
+#[component]
+fn MarkdownBody(body: String) -> impl IntoView {
+    view! {
+        <div class="gh-md">
+            {if body.trim().is_empty() {
+                view! { <p class="muted">"Sin descripción."</p> }.into_any()
+            } else {
+                parse_blocks(&body)
+                    .into_iter()
+                    .map(block_view)
+                    .collect_view()
+                    .into_any()
+            }}
+        </div>
+    }
 }
 
 // ─────────────── Estado de gh (F-13.1) ───────────────
@@ -572,22 +657,27 @@ fn CreatePullRequestWizard(
     }
 }
 
-// ─────────────── Crear issue (F-13.5 parcial) ───────────────
+// ─────────────── Crear issue (F-13.5) ───────────────
 
 #[component]
-fn CreateIssueDialog(
+fn CreateIssueWizard(
     repo: String,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
+    let step = RwSignal::new(0usize);
     let title = RwSignal::new(String::new());
     let body = RwSignal::new(String::new());
     let labels = RwSignal::new(String::new());
     let assignees = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let can_create = move || !title.get().trim().is_empty() && !busy.get();
+    let step_problem = move || {
+        (step.get() == 0 && title.get().trim().is_empty())
+            .then(|| "Escribe un título para la issue".to_string())
+    };
     let command = move || {
         let mut c = format!(
             "gh issue create --title \"{}\" --body-file -",
@@ -602,7 +692,7 @@ fn CreateIssueDialog(
         c
     };
     let create = move || {
-        if !can_create() {
+        if !can_create() || step_problem().is_some() {
             return;
         }
         busy.set(true);
@@ -628,34 +718,17 @@ fn CreateIssueDialog(
             busy.try_set(false);
         });
     };
-    view! {
-        <Dialog
-            title="Nueva issue"
-            on_close=on_close
-            footer=Box::new(move || {
-                view! {
-                    <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                        "Cancelar"
-                    </button>
-                    <div class="grow"></div>
-                    <button
-                        class="btn primary"
-                        disabled=move || !can_create()
-                        on:click=move |_| create()
-                    >
-                        <Show when=move || busy.get()><span class="spinner"></span></Show>
-                        "Crear issue"
-                    </button>
-                }
-                    .into_any()
-            })
-        >
+
+    let body_step = move || {
+        match step.get() {
+        0 => view! {
             <Field label="Título">
                 <input
                     class="input"
                     aria-label="Título de la issue"
                     prop:value=move || title.get()
                     on:input=move |e| title.set(event_target_value(&e))
+                    placeholder="Resumen corto del problema o la propuesta"
                     autofocus
                 />
             </Field>
@@ -663,31 +736,385 @@ fn CreateIssueDialog(
                 <textarea
                     class="textarea"
                     aria-label="Descripción de la issue"
-                    rows="7"
+                    rows="9"
                     prop:value=move || body.get()
                     on:input=move |e| body.set(event_target_value(&e))
+                    placeholder="¿Qué ocurre? ¿Qué esperabas que ocurriera?"
                 ></textarea>
             </Field>
+            <CommandPreview>{command}</CommandPreview>
+        }
+            .into_any(),
+        1 => view! {
             <div class="wizard-grid">
-                <Field label="Etiquetas" help=|| "Separadas por comas">
+                <Field label="Etiquetas" help=|| "Separadas por comas; deben existir en el repositorio">
                     <input
                         class="input"
                         aria-label="Etiquetas de la issue"
                         prop:value=move || labels.get()
                         on:input=move |e| labels.set(event_target_value(&e))
+                        placeholder="bug, ui"
                     />
                 </Field>
-                <Field label="Asignados" help=|| "Usuarios separados por comas">
+                <Field label="Asignados" help=|| "Usuarios de GitHub separados por comas">
                     <input
                         class="input"
                         aria-label="Asignados de la issue"
                         prop:value=move || assignees.get()
                         on:input=move |e| assignees.set(event_target_value(&e))
+                        placeholder="hubot, monalisa"
                     />
                 </Field>
             </div>
+            <Callout kind="info">
+                "GitHub asignará la issue a tu cuenta si no indicas a nadie."
+            </Callout>
             <CommandPreview>{command}</CommandPreview>
-        </Dialog>
+        }
+            .into_any(),
+        _ => view! {
+            <div class="summary">
+                <div class="summary-row">
+                    <span class="muted">"Título"</span>
+                    <strong>{move || title.get()}</strong>
+                </div>
+                <div class="summary-row">
+                    <span class="muted">"Etiquetas"</span>
+                    <strong>{move || {
+                        let v = split_list(&labels.get());
+                        if v.is_empty() { "Sin etiquetas".to_string() } else { v.join(", ") }
+                    }}</strong>
+                </div>
+                <div class="summary-row">
+                    <span class="muted">"Asignados"</span>
+                    <strong>{move || {
+                        let v = split_list(&assignees.get());
+                        if v.is_empty() { "Sin asignar".to_string() } else { v.join(", ") }
+                    }}</strong>
+                </div>
+                {(!body.get().trim().is_empty())
+                    .then(|| {
+                        let b = body.get();
+                        view! {
+                            <div class="gh-summary-body">
+                                <span class="muted">"Descripción"</span>
+                                <pre>{b}</pre>
+                            </div>
+                        }
+                    })}
+                {step_problem().map(|problem| view! { <Callout kind="warn">{problem}</Callout> })}
+                <Callout kind="info">
+                    "La issue se crea abierta en el repositorio y la lista se actualizará al terminar."
+                </Callout>
+                <CommandPreview>{command}</CommandPreview>
+            </div>
+        }
+            .into_any(),
+    }
+    };
+
+    view! {
+        <Wizard
+            title="Nueva issue"
+            steps=vec!["Título y cuerpo", "Etiquetas y asignados", "Resumen"]
+            step=step
+            on_close=on_close
+            on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
+            on_next=move |()| {
+                if step.get_untracked() < 2 {
+                    if step_problem().is_none() {
+                        step.update(|s| *s += 1);
+                    }
+                } else {
+                    create();
+                }
+            }
+            next_label=Signal::derive(move || {
+                (step.get() == 2).then(|| "Crear issue".to_string())
+            })
+            next_disabled=Signal::derive(move || step_problem().is_some() || !can_create())
+            busy=busy
+        >
+            {body_step}
+        </Wizard>
+    }
+}
+
+// ─────────────── Rama desde issue (F-13.5) ───────────────
+
+#[component]
+fn CreateIssueBranchWizard(
+    repo: String,
+    issue: IssueDto,
+    #[prop(into)] branches: Signal<Option<BranchesDto>>,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_done: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo);
+    let issue_number = issue.number;
+    let issue_title = issue.title;
+    let step = RwSignal::new(0usize);
+    let branch = RwSignal::new(issue_branch_name(issue_number, &issue_title, "feature"));
+    let base = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let status = use_async(move || {
+        call(VcStatus {
+            repo: path.get_value(),
+        })
+    });
+    let locals = move || branches.get().map(|b| b.local).unwrap_or_default();
+    let dirty = move || {
+        status
+            .data
+            .with(|s| s.as_ref().map(dirty_count).unwrap_or(0))
+    };
+    let base_ready = move || status.data.with(Option::is_some);
+
+    Effect::new(move |_| {
+        let Some(list) = branches.get() else {
+            return;
+        };
+        if base.get_untracked().is_empty() {
+            let preferred = ["develop", "main", "master"]
+                .into_iter()
+                .find(|n| list.local.iter().any(|b| b.short_name == *n))
+                .map(str::to_string)
+                .or_else(|| list.local.first().map(|b| b.short_name.clone()));
+            if let Some(name) = preferred {
+                base.set(name);
+            }
+        }
+    });
+
+    let problem = move || {
+        if let Some(problem) = branch_name_problem(&branch.get()) {
+            return Some(problem.to_string());
+        }
+        if branch.get().trim() == base.get().trim() {
+            return Some("La rama nueva y la base deben ser distintas".to_string());
+        }
+        if locals().iter().any(|b| b.short_name == branch.get().trim()) {
+            return Some("Ya existe una rama local con ese nombre".to_string());
+        }
+        if step.get() == 1 && base.get().trim().is_empty() {
+            return Some("Elige la rama base".to_string());
+        }
+        if step.get() == 2 {
+            if !base_ready() {
+                return Some("Comprobando el estado del repositorio…".to_string());
+            }
+            if dirty() > 0 {
+                return Some(
+                    "Tienes cambios sin commit. Haz commit o stash antes de crear la rama."
+                        .to_string(),
+                );
+            }
+        }
+        None
+    };
+    let command = move || {
+        format!(
+            "gh issue develop {} --name {} --base {} --checkout",
+            issue_number,
+            if branch.get().trim().is_empty() {
+                "<rama>".to_string()
+            } else {
+                branch.get()
+            },
+            if base.get().trim().is_empty() {
+                "<base>".to_string()
+            } else {
+                base.get()
+            }
+        )
+    };
+    let create = move || {
+        if busy.get_untracked() || problem().is_some() {
+            return;
+        }
+        busy.set(true);
+        let msg = GhCreateIssueBranch {
+            repo: path.get_value(),
+            number: issue_number,
+            branch: branch.get_untracked().trim().to_string(),
+            base: base.get_untracked().trim().to_string(),
+        };
+        spawn(async move {
+            match call(msg).await {
+                Ok(()) => {
+                    store.success(
+                        format!("Rama {} creada", branch.get_untracked()),
+                        Some(format!(
+                            "Checkout realizado desde la issue #{}. Si tu gh admite issue develop, la rama queda ligada en GitHub.",
+                            issue_number
+                        )),
+                    );
+                    on_done.run(());
+                    on_close.run(());
+                }
+                Err(e) => store.report(&e, "No se pudo crear la rama"),
+            }
+            busy.try_set(false);
+        });
+    };
+    let slug_title = StoredValue::new(issue_title.clone());
+    let set_prefix = move |prefix: &'static str| {
+        branch.set(issue_branch_name(
+            issue_number,
+            slug_title.get_value().as_str(),
+            prefix,
+        ));
+    };
+
+    let body_step = move || {
+        let list = locals();
+        match step.get() {
+            0 => view! {
+                <Field
+                    label="Nombre de la rama"
+                    help=|| "Se propone desde el título de la issue; puedes editarlo"
+                >
+                    <input
+                        class="input mono"
+                        aria-label="Nombre de la rama"
+                        prop:value=move || branch.get()
+                        on:input=move |e| branch.set(event_target_value(&e))
+                        autofocus
+                    />
+                </Field>
+                <div class="gh-branch-flow">
+                    <span class="muted">"Prefijo"</span>
+                    <button class="chip" on:click=move |_| set_prefix("feature")>
+                        "feature/"
+                    </button>
+                    <button class="chip" on:click=move |_| set_prefix("fix")>
+                        "fix/"
+                    </button>
+                    <span class="grow"></span>
+                    <span class="badge">
+                        <Icon name="list" /> " Issue #" {issue_number}
+                    </span>
+                </div>
+                {problem()
+                    .map(|p| view! { <Callout kind="warn">{p}</Callout> })}
+                <CommandPreview>{command}</CommandPreview>
+            }
+                .into_any(),
+            1 => view! {
+                <Field
+                    label="Rama base"
+                    help=|| "La rama desde la que parte la nueva rama; normalmente develop o main"
+                >
+                    <select
+                        class="select"
+                        aria-label="Rama base de la nueva rama"
+                        on:change=move |e| base.set(event_target_value(&e))
+                    >
+                        {list
+                            .into_iter()
+                            .map(|b| {
+                                let name = b.short_name.clone();
+                                let selected = move || base.get() == name;
+                                view! {
+                                    <option value=b.short_name.clone() selected=selected>
+                                        {b.short_name.clone()}
+                                    </option>
+                                }
+                            })
+                            .collect_view()}
+                    </select>
+                </Field>
+                {move || {
+                    if let Some(e) = status.error.get() {
+                        return view! { <Callout kind="danger">{e.message}</Callout> }.into_any();
+                    }
+                    if !base_ready() {
+                        return view! {
+                            <Callout kind="info">"Comprobando que el árbol de trabajo esté limpio…"</Callout>
+                        }
+                            .into_any();
+                    }
+                    if dirty() > 0 {
+                        view! {
+                            <Callout kind="warn">
+                                "Tienes " <strong>{dirty()}</strong>
+                                " cambios sin commit. La rama no se creará hasta que hagas commit o stash."
+                            </Callout>
+                        }
+                            .into_any()
+                    } else {
+                        view! {
+                            <Callout kind="info">
+                                "Árbol limpio: se puede crear la rama y hacer checkout."
+                            </Callout>
+                        }
+                            .into_any()
+                    }
+                }}
+                {problem()
+                    .filter(|_| !base.get().trim().is_empty())
+                    .map(|p| view! { <Callout kind="warn">{p}</Callout> })}
+                <CommandPreview>{command}</CommandPreview>
+            }
+                .into_any(),
+            _ => view! {
+                <div class="summary">
+                    <div class="summary-row">
+                        <span class="muted">"Issue"</span>
+                        <strong>{format!("#{} · {}", issue_number, issue_title)}</strong>
+                    </div>
+                    <div class="summary-row">
+                        <span class="muted">"Rama nueva"</span>
+                        <strong class="mono">{move || branch.get()}</strong>
+                    </div>
+                    <div class="summary-row">
+                        <span class="muted">"Base"</span>
+                        <strong class="mono">{move || base.get()}</strong>
+                    </div>
+                    <div class="summary-row">
+                        <span class="muted">"Árbol de trabajo"</span>
+                        <strong>{move || {
+                            if !base_ready() { "Comprobando…".to_string() }
+                            else if dirty() > 0 { format!("{} cambios sin commit", dirty()) }
+                            else { "Limpio".to_string() }
+                        }}</strong>
+                    </div>
+                </div>
+                {problem().map(|p| view! { <Callout kind="warn">{p}</Callout> })}
+                <Callout kind="info">
+                    "Se crea la rama local y se hace checkout. Si tu gh no admite «issue develop», Arka usará git switch -c y la rama igualmente quedará lista."
+                </Callout>
+                <CommandPreview>{command}</CommandPreview>
+            }
+                .into_any(),
+        }
+    };
+
+    view! {
+        <Wizard
+            title=format!("Rama desde la issue #{}", issue_number)
+            steps=vec!["Nombre", "Base", "Resumen"]
+            step=step
+            on_close=on_close
+            on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
+            on_next=move |()| {
+                if step.get_untracked() < 2 {
+                    if problem().is_none() {
+                        step.update(|s| *s += 1);
+                    }
+                } else {
+                    create();
+                }
+            }
+            next_label=Signal::derive(move || {
+                (step.get() == 2).then(|| "Crear rama y checkout".to_string())
+            })
+            next_disabled=Signal::derive(move || problem().is_some())
+            busy=busy
+        >
+            {body_step}
+        </Wizard>
     }
 }
 
@@ -710,8 +1137,11 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
     let filter = RwSignal::new(PrFilter::All);
     let search = RwSignal::new(String::new());
     let selected = RwSignal::new(None::<u32>);
+    let selected_issue = RwSignal::new(None::<u32>);
+    let issue_filter = RwSignal::new(IssueFilter::All);
     let pr_wizard = RwSignal::new(false);
     let issue_dialog = RwSignal::new(false);
+    let issue_branch = RwSignal::new(None::<IssueDto>);
     let checkout = RwSignal::new(None::<CheckoutTarget>);
     let busy_checkout = RwSignal::new(false);
 
@@ -751,6 +1181,20 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
             }
         }
     });
+    let issue_detail = use_async(move || {
+        let number = selected_issue.get();
+        async move {
+            match number {
+                Some(number) => call(GhIssue {
+                    repo: path.get_value(),
+                    number,
+                })
+                .await
+                .map(Some),
+                None => Ok(None),
+            }
+        }
+    });
 
     let refresh = move || {
         tick.update(|t| *t += 1);
@@ -772,6 +1216,14 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
             && let Some(first) = list.as_ref().and_then(|l| l.first())
         {
             selected.set(Some(first.number));
+        }
+    });
+    Effect::new(move |_| {
+        let list = issues.data.get();
+        if selected_issue.get_untracked().is_none()
+            && let Some(first) = list.as_ref().and_then(|l| l.first())
+        {
+            selected_issue.set(Some(first.number));
         }
     });
 
@@ -866,10 +1318,22 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
     };
     let filtered_issues = move || {
         let needle = search.get().to_lowercase();
+        let me = user();
+        let current = issue_filter.get();
         issues.data.with(|list| {
             list.as_ref()
                 .map(|list| {
                     list.iter()
+                        .filter(|issue| match &current {
+                            IssueFilter::All => true,
+                            IssueFilter::Mine => {
+                                !me.is_empty()
+                                    && issue.assignees.iter().any(|a| a.eq_ignore_ascii_case(&me))
+                            }
+                            IssueFilter::Label(label) => {
+                                issue.labels.iter().any(|l| l.eq_ignore_ascii_case(label))
+                            }
+                        })
                         .filter(|issue| {
                             needle.is_empty()
                                 || issue.title.to_lowercase().contains(&needle)
@@ -885,6 +1349,15 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                 .unwrap_or_default()
         })
     };
+    let issue_labels = move || {
+        let labels: BTreeSet<String> = issues.data.with(|list| {
+            list.as_ref()
+                .map(|list| list.iter().flat_map(|i| i.labels.iter().cloned()).collect())
+                .unwrap_or_default()
+        });
+        labels.into_iter().collect::<Vec<_>>()
+    };
+    let issue_filter_active = move |filter: &IssueFilter| issue_filter.get() == *filter;
 
     let pr_subtitle = move || {
         let n = filtered_prs().len();
@@ -1010,6 +1483,60 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                 on:click=move |_| filter.set(f)
                                             >
                                                 {f.label()}
+                                            </button>
+                                        }
+                                    })
+                                    .collect_view()}
+                                <span class="grow"></span>
+                                {move || {
+                                    let user = user();
+                                    (!user.is_empty())
+                                        .then(|| view! { <span class="muted">"Sesión: @" {user}</span> })
+                                }}
+                            </div>
+                        }
+                    })
+            }}
+
+            {move || {
+                (tab.get() == GhTab::Issues && ready())
+                    .then(|| {
+                        view! {
+                            <div class="gh-filters" role="group" aria-label="Filtrar issues">
+                                <button
+                                    class=move || {
+                                        if issue_filter_active(&IssueFilter::All) { "chip active" } else { "chip" }
+                                    }
+                                    aria-pressed=move || if issue_filter_active(&IssueFilter::All) { "true" } else { "false" }
+                                    on:click=move |_| issue_filter.set(IssueFilter::All)
+                                >
+                                    "Todas"
+                                </button>
+                                <button
+                                    class=move || {
+                                        if issue_filter_active(&IssueFilter::Mine) { "chip active" } else { "chip" }
+                                    }
+                                    aria-pressed=move || if issue_filter_active(&IssueFilter::Mine) { "true" } else { "false" }
+                                    on:click=move |_| issue_filter.set(IssueFilter::Mine)
+                                >
+                                    "Asignadas a mí"
+                                </button>
+                                {issue_labels()
+                                    .into_iter()
+                                    .map(|label| {
+                                        let filter = IssueFilter::Label(label.clone());
+                                        let class_filter = filter.clone();
+                                        let aria_filter = filter.clone();
+                                        let click_filter = filter;
+                                        view! {
+                                            <button
+                                                class=move || {
+                                                    if issue_filter_active(&class_filter) { "chip active" } else { "chip" }
+                                                }
+                                                aria-pressed=move || if issue_filter_active(&aria_filter) { "true" } else { "false" }
+                                                on:click=move |_| issue_filter.set(click_filter.clone())
+                                            >
+                                                {label}
                                             </button>
                                         }
                                     })
@@ -1325,45 +1852,64 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                         }
                             .into_any(),
                         GhTab::Issues => view! {
-                            <div class="gh-issues">
-                                {move || {
-                                    if issues.loading.get() && issues.data.with(Option::is_none) {
-                                        return view! {
-                                            <div class="gh-skeleton-list">
-                                                {(0..4).map(|_| view! { <div class="gh-skeleton"></div> }).collect_view()}
-                                            </div>
+                            <div class="gh-split">
+                                <div class="gh-list" aria-label="Issues abiertas">
+                                    {move || {
+                                        if issues.loading.get() && issues.data.with(Option::is_none) {
+                                            return view! {
+                                                <div class="gh-skeleton-list">
+                                                    {(0..4).map(|_| view! { <div class="gh-skeleton"></div> }).collect_view()}
+                                                </div>
+                                            }
+                                                .into_any();
                                         }
-                                            .into_any();
-                                    }
-                                    if let Some(e) = issues.error.get() {
-                                        return view! { <Callout kind="danger">{e.message}</Callout> }.into_any();
-                                    }
-                                    let list = filtered_issues();
-                                    if list.is_empty() {
-                                        return view! {
-                                            <Empty title="No hay issues abiertas" icon="list">
-                                                <p class="muted">"Crea una issue para proponer un cambio o reportar un fallo."</p>
-                                            </Empty>
+                                        if let Some(e) = issues.error.get() {
+                                            return view! { <Callout kind="danger">{e.message}</Callout> }.into_any();
                                         }
-                                            .into_any();
-                                    }
-                                    view! {
-                                        <div class="gh-issue-list">
-                                            {list
-                                                .into_iter()
-                                                .map(|issue: IssueDto| {
+                                        let list = filtered_issues();
+                                        if list.is_empty() {
+                                            let filtered = !matches!(issue_filter.get(), IssueFilter::All)
+                                                || !search.get().is_empty();
+                                            let message = if filtered {
+                                                "Ninguna issue coincide con el filtro"
+                                            } else {
+                                                "No hay issues abiertas"
+                                            };
+                                            return view! {
+                                                <Empty title=message icon="list">
+                                                    <p class="muted">"Crea una issue para proponer un cambio o reportar un fallo."</p>
+                                                </Empty>
+                                            }
+                                                .into_any();
+                                        }
+                                        view! {
+                                            <For
+                                                each=move || filtered_issues()
+                                                key=|issue| issue.number
+                                                children=move |issue| {
+                                                    let number = issue.number;
                                                     let url = issue.url.clone();
+                                                    let branch_issue = issue.clone();
                                                     view! {
-                                                        <article class="gh-issue">
+                                                        <article
+                                                            class=move || {
+                                                                if selected_issue.get() == Some(number) { "gh-pr gh-issue active" } else { "gh-pr gh-issue" }
+                                                            }
+                                                            role="button"
+                                                            tabindex="0"
+                                                            aria-label=format!("Issue #{}: {}", issue.number, issue.title)
+                                                            on:click=move |_| selected_issue.set(Some(number))
+                                                            on:keydown=move |e| {
+                                                                if e.key() == "Enter" || e.key() == " " {
+                                                                    selected_issue.set(Some(number));
+                                                                }
+                                                            }
+                                                        >
                                                             <span class="gh-issue-icon"><Icon name="list" /></span>
-                                                            <div class="grow">
+                                                            <div class="gh-pr-text">
                                                                 <div class="gh-pr-line">
                                                                     <span class="gh-number">"#" {issue.number}</span>
-                                                                    <strong class="ellipsis">{issue.title.clone()}</strong>
-                                                                    {issue.labels
-                                                                        .iter()
-                                                                        .map(|l| view! { <span class="gh-label">{l.clone()}</span> })
-                                                                        .collect_view()}
+                                                                    <strong class="gh-pr-title ellipsis">{issue.title.clone()}</strong>
                                                                 </div>
                                                                 <div class="gh-pr-meta">
                                                                     <span class="gh-by">
@@ -1379,22 +1925,153 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                             view! { <span><Icon name="user" /> " " {a}</span> }
                                                                         })}
                                                                 </div>
+                                                                {(!issue.labels.is_empty())
+                                                                    .then(|| {
+                                                                        view! {
+                                                                            <div class="gh-labels">
+                                                                                {issue.labels
+                                                                                    .iter()
+                                                                                    .take(5)
+                                                                                    .map(|l| view! { <span class="gh-label">{l.clone()}</span> })
+                                                                                    .collect_view()}
+                                                                            </div>
+                                                                        }
+                                                                    })}
                                                             </div>
-                                                            <button
-                                                                class="btn ghost sm"
-                                                                title="Abrir en GitHub"
-                                                                on:click=move |_| open_url(url.clone())
-                                                            >
-                                                                <Icon name="cloud" />
-                                                            </button>
+                                                            <div class="gh-pr-actions">
+                                                                <button
+                                                                    class="btn ghost sm"
+                                                                    title="Abrir en GitHub"
+                                                                    on:click=move |e: web_sys::MouseEvent| {
+                                                                        e.stop_propagation();
+                                                                        open_url(url.clone());
+                                                                    }
+                                                                >
+                                                                    <Icon name="cloud" />
+                                                                </button>
+                                                                <button
+                                                                    class="btn ghost sm"
+                                                                    title="Crear una rama desde esta issue"
+                                                                    on:click=move |e: web_sys::MouseEvent| {
+                                                                        e.stop_propagation();
+                                                                        issue_branch.set(Some(branch_issue.clone()));
+                                                                    }
+                                                                >
+                                                                    <Icon name="branch" />
+                                                                </button>
+                                                            </div>
                                                         </article>
                                                     }
-                                                })
-                                                .collect_view()}
-                                        </div>
-                                    }
-                                        .into_any()
-                                }}
+                                                }
+                                            />
+                                        }
+                                            .into_any()
+                                    }}
+                                </div>
+                                <aside class="gh-detail" aria-label="Detalle de la issue">
+                                    {move || {
+                                        if selected_issue.get().is_none() {
+                                            return view! {
+                                                <Empty title="Selecciona una issue" icon="list" />
+                                            }
+                                                .into_any();
+                                        }
+                                        if issue_detail.loading.get() && issue_detail.data.with(Option::is_none) {
+                                            return view! {
+                                                <div class="gh-skeleton-detail">
+                                                    <div class="gh-skeleton"></div>
+                                                    <div class="gh-skeleton"></div>
+                                                    <div class="gh-skeleton"></div>
+                                                </div>
+                                            }
+                                                .into_any();
+                                        }
+                                        if let Some(e) = issue_detail.error.get() {
+                                            return view! {
+                                                <Callout kind="danger">{e.message}</Callout>
+                                            }
+                                                .into_any();
+                                        }
+                                        match issue_detail.data.get().flatten() {
+                                            Some(detail) => {
+                                                let issue = detail.issue;
+                                                let url = issue.url.clone();
+                                                let branch_issue = issue.clone();
+                                                let labels = issue.labels.clone();
+                                                let assignees = issue.assignees.clone();
+                                                view! {
+                                                    <div class="gh-detail-inner">
+                                                        <div class="gh-detail-head">
+                                                            <span class="gh-number">"#" {issue.number}</span>
+                                                            <strong>{issue.title.clone()}</strong>
+                                                        </div>
+                                                        <div class="gh-detail-meta">
+                                                            <Avatar name=issue.author.clone() size=18 />
+                                                            <span>{issue.author.clone()}</span>
+                                                            <span class="muted">"abrió la issue"</span>
+                                                            <span title=format_date(&issue.updated_at)>
+                                                                "Actualizada " {relative_time(&issue.updated_at)}
+                                                            </span>
+                                                        </div>
+                                                        {(!labels.is_empty())
+                                                            .then(|| {
+                                                                view! {
+                                                                    <div class="gh-labels">
+                                                                        {labels
+                                                                            .iter()
+                                                                            .map(|l| view! { <span class="gh-label">{l.clone()}</span> })
+                                                                            .collect_view()}
+                                                                    </div>
+                                                                }
+                                                            })}
+                                                        {(!assignees.is_empty())
+                                                            .then(|| {
+                                                                view! {
+                                                                    <div class="gh-detail-meta">
+                                                                        <span class="muted">"Asignada a"</span>
+                                                                        {assignees
+                                                                            .iter()
+                                                                            .map(|a| {
+                                                                                view! {
+                                                                                    <span class="badge">
+                                                                                        <Icon name="user" /> " " {a.clone()}
+                                                                                    </span>
+                                                                                }
+                                                                            })
+                                                                            .collect_view()}
+                                                                    </div>
+                                                                }
+                                                            })}
+                                                        <div class="gh-detail-actions">
+                                                            <button class="btn" on:click=move |_| open_url(url.clone())>
+                                                                <Icon name="cloud" /> " Abrir en GitHub"
+                                                            </button>
+                                                            <button
+                                                                class="btn primary"
+                                                                on:click=move |_| issue_branch.set(Some(branch_issue.clone()))
+                                                            >
+                                                                <Icon name="branch" /> " Crear rama"
+                                                            </button>
+                                                            <span class="grow"></span>
+                                                            <span class="muted gh-issue-url ellipsis" title=issue.url.clone()>
+                                                                {issue.url.clone()}
+                                                            </span>
+                                                        </div>
+                                                        <section class="gh-detail-section">
+                                                            <h3>"Descripción"</h3>
+                                                            <MarkdownBody body=detail.body />
+                                                        </section>
+                                                    </div>
+                                                }
+                                                    .into_any()
+                                            }
+                                            None => view! {
+                                                <Empty title="Selecciona una issue" icon="list" />
+                                            }
+                                                .into_any(),
+                                        }
+                                    }}
+                                </aside>
                             </div>
                         }
                             .into_any(),
@@ -1421,9 +2098,24 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                     .get()
                     .then(|| {
                         view! {
-                            <CreateIssueDialog
+                            <CreateIssueWizard
                                 repo=path.get_value()
                                 on_close=move |()| issue_dialog.set(false)
+                                on_done=refresh_repo
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                issue_branch
+                    .get()
+                    .map(|issue| {
+                        view! {
+                            <CreateIssueBranchWizard
+                                repo=path.get_value()
+                                issue=issue
+                                branches=Signal::derive(move || branches.data.get())
+                                on_close=move |()| issue_branch.set(None)
                                 on_done=refresh_repo
                             />
                         }

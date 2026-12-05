@@ -42,7 +42,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         AppSettingsDto::default(),
     ));
     let git = GitRunner::new();
-    let gh = GhCli::new();
+    let gh = GhCli::new().with_git(git.clone());
     let gateway: Arc<dyn GitHubGateway> = Arc::new(gh.clone());
     if let Some(saved) = std::fs::read_to_string(data("settings.json"))
         .ok()
@@ -337,7 +337,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             gateway.clone(),
         ))
         .register::<GhIssues, _>(github::IssuesQueryHandler::new(gateway.clone()))
-        .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(gateway))
+        .register::<GhIssue, _>(github::IssueQueryHandler::new(gateway.clone()))
+        .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(gateway.clone()))
+        .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(gateway))
 }
 
 /// `system.environment`: versiones de git y gh, plataforma y versión de la app.

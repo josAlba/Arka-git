@@ -5,6 +5,7 @@
 
 pub mod diff;
 pub mod format;
+pub mod markdown;
 
 #[cfg(target_arch = "wasm32")]
 mod app;

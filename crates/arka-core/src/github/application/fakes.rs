@@ -6,7 +6,8 @@ use async_trait::async_trait;
 
 use crate::github::application::ports::GitHubGateway;
 use crate::github::domain::{
-    CreatedItem, ForgeStatus, Issue, IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft,
+    CreatedItem, ForgeStatus, Issue, IssueDetail, IssueDraft, PullRequest, PullRequestDetail,
+    PullRequestDraft,
 };
 use crate::shared::{AppResult, DomainError, fail};
 
@@ -19,11 +20,15 @@ pub struct FakeGitHub {
     pub detail: Mutex<Option<PullRequestDetail>>,
     pub issues: Mutex<Vec<Issue>>,
     pub issues_failure: Option<DomainError>,
+    pub issue_detail: Mutex<Option<IssueDetail>>,
+    pub issue_detail_failure: Option<DomainError>,
     pub create_pr_failure: Option<DomainError>,
     pub create_pr_calls: Mutex<Vec<(String, PullRequestDraft)>>,
     pub checkout_failure: Option<DomainError>,
     pub checkouts: Mutex<Vec<(String, u32)>>,
     pub issue_calls: Mutex<Vec<(String, IssueDraft)>>,
+    pub issue_branch_failure: Option<DomainError>,
+    pub issue_branch_calls: Mutex<Vec<(String, u32, String, String)>>,
 }
 
 impl FakeGitHub {
@@ -100,6 +105,15 @@ impl GitHubGateway for FakeGitHub {
         Ok(self.issues.lock().unwrap().clone())
     }
 
+    async fn issue(&self, _repo: &str, _number: u32) -> AppResult<IssueDetail> {
+        Self::maybe_fail(&self.issue_detail_failure)?;
+        self.issue_detail
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| DomainError::new("gh.issue-not-found", "No se encontró la issue"))
+    }
+
     async fn create_issue(&self, repo: &str, draft: &IssueDraft) -> AppResult<CreatedItem> {
         self.issue_calls
             .lock()
@@ -109,5 +123,22 @@ impl GitHubGateway for FakeGitHub {
             number: 1,
             url: "https://github.com/o/r/issues/1".into(),
         })
+    }
+
+    async fn create_issue_branch(
+        &self,
+        repo: &str,
+        number: u32,
+        branch: &str,
+        base: &str,
+    ) -> AppResult<()> {
+        Self::maybe_fail(&self.issue_branch_failure)?;
+        self.issue_branch_calls.lock().unwrap().push((
+            repo.to_string(),
+            number,
+            branch.to_string(),
+            base.to_string(),
+        ));
+        Ok(())
     }
 }

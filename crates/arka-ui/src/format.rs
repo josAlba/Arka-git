@@ -321,6 +321,80 @@ pub fn folder_name_ok(name: &str) -> bool {
     !name.is_empty() && !name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
 }
 
+fn ascii_fold(c: char) -> Option<char> {
+    Some(match c {
+        'a'..='z' | '0'..='9' => c,
+        'A'..='Z' => c.to_ascii_lowercase(),
+        'á' | 'Á' | 'à' | 'À' | 'ä' | 'Ä' | 'â' | 'Â' | 'ã' | 'Ã' => 'a',
+        'é' | 'É' | 'è' | 'È' | 'ë' | 'Ë' | 'ê' | 'Ê' => 'e',
+        'í' | 'Í' | 'ì' | 'Ì' | 'ï' | 'Ï' | 'î' | 'Î' => 'i',
+        'ó' | 'Ó' | 'ò' | 'Ò' | 'ö' | 'Ö' | 'ô' | 'Ô' | 'õ' | 'Õ' => 'o',
+        'ú' | 'Ú' | 'ù' | 'Ù' | 'ü' | 'Ü' | 'û' | 'Û' => 'u',
+        'ñ' | 'Ñ' => 'n',
+        'ç' | 'Ç' => 'c',
+        _ => return None,
+    })
+}
+
+/// Slug ASCII y estable a partir del título de una issue.
+pub fn issue_branch_slug(title: &str) -> String {
+    let mut slug = String::new();
+    let mut dash = false;
+    for c in title.chars() {
+        if let Some(c) = ascii_fold(c) {
+            slug.push(c);
+            dash = false;
+        } else if !slug.is_empty() && !dash {
+            slug.push('-');
+            dash = true;
+        }
+    }
+    let slug = slug.trim_matches('-');
+    let mut slug: String = slug.chars().take(48).collect();
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        "issue".to_string()
+    } else {
+        slug
+    }
+}
+
+/// Rama propuesta para una issue: `feature/45-arregla-el-login` o `fix/…`.
+pub fn issue_branch_name(number: u32, title: &str, prefix: &str) -> String {
+    let prefix = prefix.trim().trim_matches('/');
+    let prefix = if prefix.is_empty() { "feature" } else { prefix };
+    format!("{prefix}/{number}-{}", issue_branch_slug(title))
+}
+
+/// Aviso inmediato de nombre de rama inválido (el núcleo vuelve a validarlo).
+pub fn branch_name_problem(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    if name.is_empty() {
+        Some("Escribe un nombre para la rama")
+    } else if name == "@" || name.starts_with('-') {
+        Some("La rama no puede ser «@» ni empezar por «-»")
+    } else if name.starts_with('/')
+        || name.ends_with('/')
+        || name.ends_with('.')
+        || name.ends_with(".lock")
+    {
+        Some("La rama no puede empezar/terminar por «/» ni terminar en «.» o «.lock»")
+    } else if name.contains("..") || name.contains("@{") || name.contains("//") {
+        Some("La rama no puede contener «..», «@{» ni «//»")
+    } else if name.contains(char::is_whitespace)
+        || name.contains(['~', '^', ':', '?', '*', '[', '\\'])
+        || name.chars().any(|c| c.is_control())
+    {
+        Some("La rama tiene espacios o caracteres no permitidos")
+    } else if name.split('/').any(|s| s.starts_with('.')) {
+        Some("Ningún segmento de la rama puede empezar por «.»")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,6 +514,31 @@ mod tests {
         assert_eq!(join_target("", "repo"), "");
         assert_eq!(branch_path_segment("feature/login"), "feature-login");
         assert_eq!(branch_path_segment(" fix/32 bug "), "fix-32-bug");
+    }
+
+    #[test]
+    fn f_13_5_propone_rama_desde_issue_con_slug_ascii() {
+        assert_eq!(
+            issue_branch_name(45, "Arregla el login", "feature"),
+            "feature/45-arregla-el-login"
+        );
+        assert_eq!(
+            issue_branch_name(12, "Corrige la versión Ñandú", "fix"),
+            "fix/12-corrige-la-version-nandu"
+        );
+        assert_eq!(issue_branch_slug("  ¡¡¡  "), "issue");
+        let long = issue_branch_slug(&"palabra ".repeat(20));
+        assert!(long.chars().count() <= 48, "{long}");
+        assert!(!long.ends_with('-'));
+        assert_eq!(issue_branch_name(1, "x", ""), "feature/1-x");
+    }
+
+    #[test]
+    fn f_13_5_avisa_de_nombres_de_rama_invalidos() {
+        assert_eq!(branch_name_problem("feature/45-x"), None);
+        for bad in ["", "mal nombre", "feature/x..y", "-x", "feature/", "@"] {
+            assert!(branch_name_problem(bad).is_some(), "{bad}");
+        }
     }
 
     #[test]

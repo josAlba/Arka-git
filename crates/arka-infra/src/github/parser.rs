@@ -5,8 +5,8 @@
 //! error estable (`gh.invalid-output`).
 
 use arka_core::github::domain::{
-    CheckSummary, CreatedItem, Issue, PullRequest, PullRequestCheck, PullRequestCommit,
-    PullRequestDetail,
+    CheckSummary, CreatedItem, Issue, IssueDetail, PullRequest, PullRequestCheck,
+    PullRequestCommit, PullRequestDetail,
 };
 use arka_core::shared::AppResult;
 use serde_json::Value;
@@ -221,6 +221,18 @@ pub fn parse_pull_request_detail(raw: &str) -> AppResult<PullRequestDetail> {
     })
 }
 
+fn issue(value: &Value) -> Issue {
+    Issue {
+        number: number(value, "number"),
+        title: text(value, "title").unwrap_or_default(),
+        author: author(value),
+        url: text(value, "url").unwrap_or_default(),
+        updated_at: text(value, "updatedAt").unwrap_or_default(),
+        labels: names(value.get("labels"), &["name"]),
+        assignees: names(value.get("assignees"), &["login", "name"]),
+    }
+}
+
 /// `gh issue list --json …`.
 pub fn parse_issues(raw: &str) -> AppResult<Vec<Issue>> {
     let value = parse_json(raw)?;
@@ -229,18 +241,19 @@ pub fn parse_issues(raw: &str) -> AppResult<Vec<Issue>> {
         Value::Null => return Ok(Vec::new()),
         _ => return Err(invalid("se esperaba una lista de issues")),
     };
-    Ok(items
-        .iter()
-        .map(|item| Issue {
-            number: number(item, "number"),
-            title: text(item, "title").unwrap_or_default(),
-            author: author(item),
-            url: text(item, "url").unwrap_or_default(),
-            updated_at: text(item, "updatedAt").unwrap_or_default(),
-            labels: names(item.get("labels"), &["name"]),
-            assignees: names(item.get("assignees"), &["login", "name"]),
-        })
-        .collect())
+    Ok(items.iter().map(issue).collect())
+}
+
+/// `gh issue view <n> --json …`.
+pub fn parse_issue_detail(raw: &str) -> AppResult<IssueDetail> {
+    let value = parse_json(raw)?;
+    if !value.is_object() {
+        return Err(invalid("se esperaba el detalle de una issue"));
+    }
+    Ok(IssueDetail {
+        issue: issue(&value),
+        body: text(&value, "body").unwrap_or_default(),
+    })
 }
 
 /// URL impresa por `gh pr create` / `gh issue create` (`https://…/pull/42`).
@@ -444,6 +457,21 @@ mod tests {
         assert_eq!(created.number, 42);
         assert_eq!(created.url, "https://github.com/o/r/pull/42");
         assert_eq!(parse_created("sin url").number, 0);
+    }
+
+    #[test]
+    fn f_13_5_el_detalle_de_issue_incluye_cuerpo_y_campos_tolerantes() {
+        let detail = parse_issue_detail(
+            "{\"number\":7,\"title\":\"Bug\",\"author\":{\"login\":\"hubot\"},\"url\":\"https://github.com/o/r/issues/7\",\"updatedAt\":\"2026-12-04T10:00:00Z\",\"body\":\"## Pasos\\n\\n```sh\\ncargo test\\n```\",\"labels\":[{\"name\":\"bug\"}],\"assignees\":[{\"login\":\"monalisa\"}],\"campoDesconocido\":true}",
+        )
+        .unwrap();
+        assert_eq!(detail.issue.number, 7);
+        assert_eq!(detail.issue.assignees, ["monalisa"]);
+        assert!(detail.body.contains("cargo test"));
+        assert_eq!(
+            parse_issue_detail("[]").unwrap_err().code,
+            "gh.invalid-output"
+        );
     }
 
     #[test]
