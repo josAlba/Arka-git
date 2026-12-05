@@ -119,7 +119,7 @@ impl GhCli {
     ) -> ProcessOutput {
         let started = Instant::now();
         let out = process::run(
-            &self.gh_path(),
+            &crate::binary::resolve_program(&self.gh_path()),
             &args,
             RunOptions {
                 cwd: cwd.map(PathBuf::from),

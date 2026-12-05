@@ -4,6 +4,65 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.4.1] - 2026-12-05
+
+### Corregido
+
+- **DMG de macOS**: se elimina `.VolumeIcon.icns` del volumen para que no aparezca en Finder.
+- **Diff de archivos**: al pulsar un archivo de un commit se abre en el centro con botón de cierre,
+  en lugar de quedar al final de la columna derecha.
+- **Detección de `gh`**: se resuelve el binario en `PATH` y ubicaciones habituales (Homebrew, MacPorts,
+  Program Files, snap), por lo que funciona al abrir la app desde Finder/Launchpad.
+- **Barra lateral**: pulsar una rama o un tag cambia automáticamente a Historial; se añade una sección
+  de Worktrees con cambio de contexto.
+- **Menú de perfil**: el nombre de usuario abre un menú (editar/gestionar perfil, IA y ajustes) en vez
+  de saltar directamente a Ajustes.
+- **Tarjeta de identidad** en Cambios: diseño compacto sin solapamientos.
+
+
+## [0.4.0] - 2026-12-05
+
+### Añadido
+
+- **Worktrees como sub-pestañas**: crear, cambiar, eliminar, lock/unlock, prune, color estable editable,
+  carpeta base global/por repo, espacio libre por unidad, aviso de poco espacio y unidades desconectadas.
+- **Terminales integradas por worktree**: PTY real con `portable-pty`, xterm.js, panel plegable (`Ctrl/Cmd+J`),
+  shell configurable, apertura en terminal del sistema y cierre seguro al eliminar un worktree.
+- **Git completo con wizards**: merge (`ff-only`/`no-ff`/`squash`), rebase interactivo visual,
+  cherry-pick, revert, reset, continuar/abortar/saltar operaciones y force push con `--force-with-lease`.
+- **Conflictos en tres paneles**: nuestro/base/suyo/resultado, navegación por bloques y resolución con IA
+  revisable; “Resolver todo con IA” deja propuestas pendientes y nunca aplica sin confirmación.
+- **Staging y descarte por hunk/línea**, con detección de cambios concurrentes y patch parcial seguro.
+- **Stash completo y tags**: listar, diff, apply, pop, drop; tags ligeros/anotados, push y borrado remoto.
+- **GitHub vía `gh`**: estado/auth, PRs con checks y revisores, crear PR, checkout, issues con detalle y
+  rama desde issue, notificaciones con badge, “Mis repos”, crear repositorio y clonar desde la lista.
+- **IA ampliada**: explicar commits, generar PRs, chat con adjuntos del repo, biblioteca de prompts,
+  historial de conversaciones y acciones seguras (wizard/copia, nunca ejecución directa).
+- **Proyectos**: grupos con drag & drop, filtros combinables, acciones rápidas, fetch global con concurrencia,
+  escaneo de carpetas y estado perezoso con máximo 4 procesos.
+- **Identidad 2.0**: perfil activo global, sincronización con `.gitconfig`, reglas por carpeta/remoto,
+  aviso preventivo e importación de la identidad global.
+- **Salud y mantenimiento**: tamaño/objetos, ramas remotas obsoletas, worktrees huérfanos, poda, `git fsck`
+  interpretado, `git maintenance start/stop/run` y botón de optimización con ahorro antes/después.
+- **Historial y blame**: `git log --follow` con renombrados y `git blame` agrupado por commit.
+- **Auditoría de comandos git/gh** con redacción de secretos, filtros y copia.
+- **Paleta de comandos `Ctrl/Cmd+K`**, registro central de atajos y ayuda de teclado.
+- **i18n español/inglés** con cambio instantáneo desde Ajustes.
+- **Accesibilidad WCAG 2.1 AA** y **E2E Playwright + axe** en CI.
+- **Panel de archivos** por commit con selección de padre en merges y fila WIP para cambios pendientes.
+- **Avatares Gravatar opt-in** con fallback a iniciales.
+- **Rendimiento del grafo**: layout incremental y caché paginada; 50 000 commits fluidos.
+- **Filtros del historial plegables** con resumen de filtros activos.
+
+### Corregido
+
+- Rutas de worktrees en Windows (comparaciones con `Path`).
+- `SettingsPatch` distingue campo ausente de `null`, por lo que “volver al valor por defecto” funciona.
+- Bucle reactivo al abrir un repositorio en el panel de terminal.
+- Éxito falso al crear un stash sin cambios.
+- CSS mal cerrado que anidaba y desactivaba los estilos posteriores en pantallas anchas.
+
+
 ## [0.3.0] - 2026-12-04
 ### Añadido
 - **Rediseño visual completo**: sistema de diseño con contraste AA, iconografía SVG (sin emojis), componentes y

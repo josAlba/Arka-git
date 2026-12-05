@@ -232,6 +232,8 @@ pub struct Store {
     pub shortcuts_open: RwSignal<bool>,
     /// #90: avatares de Gravatar (opt-in). Se carga al arrancar y se actualiza desde Ajustes.
     pub gravatar_enabled: RwSignal<bool>,
+    /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
+    pub settings_target: RwSignal<Option<String>>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -277,6 +279,7 @@ impl Store {
             palette_open: RwSignal::new(false),
             shortcuts_open: RwSignal::new(false),
             gravatar_enabled: RwSignal::new(false),
+            settings_target: RwSignal::new(None),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -356,6 +359,12 @@ impl Store {
 
     pub fn set_active(&self, active: Active) {
         self.active.set(active);
+    }
+
+    /// Abre Ajustes en una sección concreta (`general`, `terminal`, `ai`, `profiles`).
+    pub fn open_settings(&self, section: &str) {
+        self.settings_target.set(Some(section.to_string()));
+        self.active.set(Active::Settings);
     }
 
     pub fn set_view(&self, path: &str, view: RepoView) {

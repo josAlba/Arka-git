@@ -8,7 +8,7 @@ use leptos::prelude::*;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::CommitGraph;
 use crate::components::diff_view::DiffView;
-use crate::components::ui::{Avatar, Empty};
+use crate::components::ui::{Avatar, Dialog, Empty};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::page_max_width;
 use crate::history_filters::{active_filter_count, active_filters_label};
@@ -650,10 +650,35 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         selected=file
                     />
                 </section>
-                <Show when=move || file.with(Option::is_some)>
-                    <DiffView diff=diff loading=Signal::derive(move || diff.with(Option::is_none)) />
-                </Show>
             </aside>
+            {move || {
+                file.get()
+                    .map(|path| {
+                        let title = path.clone();
+                        view! {
+                            <Dialog
+                                title=title
+                                on_close=move |()| file.set(None)
+                                width=1100
+                                footer=Box::new(move || {
+                                    view! {
+                                        <button class="btn primary" on:click=move |_| file.set(None)>
+                                            {move || t("common.close")}
+                                        </button>
+                                    }
+                                        .into_any()
+                                })
+                            >
+                                <div class="commit-diff-modal">
+                                    <DiffView
+                                        diff=diff
+                                        loading=Signal::derive(move || diff.with(Option::is_none))
+                                    />
+                                </div>
+                            </Dialog>
+                        }
+                    })
+            }}
         }
         .into_any()
     }

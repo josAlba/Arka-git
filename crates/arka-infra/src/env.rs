@@ -32,8 +32,9 @@ impl EnvironmentProbe {
     }
 
     pub async fn versions(&self) -> ToolVersions {
-        let git_path = self.git.git_path();
-        let (git, gh) = tokio::join!(version(&git_path), version(&self.gh_path));
+        let git_path = crate::binary::resolve_program(&self.git.git_path());
+        let gh_path = crate::binary::resolve_program(&self.gh_path);
+        let (git, gh) = tokio::join!(version(&git_path), version(&gh_path));
         ToolVersions {
             git: git.map(|g| parse_git_version(&g)),
             gh: gh.and_then(|g| parse_gh_version(&g)),
