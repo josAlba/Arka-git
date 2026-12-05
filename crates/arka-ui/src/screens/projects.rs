@@ -1011,6 +1011,9 @@ enum WizardKind {
 #[component]
 pub fn Projects() -> impl IntoView {
     let store = Store::get();
+    // Al volver a Proyectos, las tarjetas visibles releen su estado (aunque el intervalo
+    // automático solo viva mientras la pantalla está montada).
+    store.refresh_project_snapshots();
     let recents = use_async(|| call(WorkspaceRecents));
     let groups = use_async(|| call(WorkspaceGroups));
     let settings = use_async(|| call(GetSettings));
