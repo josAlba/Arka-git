@@ -29,6 +29,8 @@ pub enum RepoView {
     Changes,
     Activity,
     GitHub,
+    /// F-21: índice de contexto (memoria) y servidor MCP.
+    Memory,
     /// F-17: salud, fsck y mantenimiento del repositorio.
     Health,
 }

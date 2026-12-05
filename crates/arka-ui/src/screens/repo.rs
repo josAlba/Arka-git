@@ -13,6 +13,7 @@ use super::changes_view::ChangesView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
+use super::memory::RepoMemoryView;
 use super::remotes::RemoteManager;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
@@ -1323,6 +1324,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     )}
                     {view_tab(RepoView::Activity, "chart", Signal::derive(|| t("repo.activity")))}
                     {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
+                    {view_tab(RepoView::Memory, "memory", Signal::derive(|| t("repo.memory")))}
                     {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
                 </div>
                 <div class="content">
@@ -1351,6 +1353,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         RepoView::Activity => view! { <ActivityView repo=current() /> }.into_any(),
                         RepoView::GitHub => {
                             view! { <GitHubView repo=current() on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Memory => {
+                            view! { <RepoMemoryView repo=current() /> }.into_any()
                         }
                         RepoView::Health => {
                             view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()

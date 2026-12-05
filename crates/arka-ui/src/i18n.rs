@@ -581,6 +581,7 @@ pub const DICT: &[Entry] = &[
     entry!("repo.changes_count", "Cambios ({n})", "Changes ({n})"),
     entry!("repo.activity", "Actividad", "Activity"),
     entry!("repo.github", "GitHub", "GitHub"),
+    entry!("repo.memory", "Memoria", "Memory"),
     entry!("repo.health", "Salud", "Health"),
     entry!("repo.worktrees", "Worktrees", "Worktrees"),
     entry!("repo.fetch", "Fetch", "Fetch"),
@@ -4564,6 +4565,454 @@ pub const DICT: &[Entry] = &[
         "Checks that every object and reference in the repository can be read. It changes nothing: read-only."
     ),
     entry!("health.clean_orphans", "Limpiar huérfanos", "Clean orphans"),
+    // ─────────── Memoria (F-21) ───────────
+    entry!(
+        "memory.title",
+        "Memoria del repositorio",
+        "Repository memory"
+    ),
+    entry!(
+        "memory.subtitle",
+        "Índice de contexto del código y servidor MCP para asistentes externos.",
+        "Code context index and MCP server for external assistants."
+    ),
+    entry!(
+        "memory.refresh",
+        "Actualizar el estado de la memoria",
+        "Refresh memory status"
+    ),
+    entry!("memory.loading", "Cargando la memoria…", "Loading memory…"),
+    entry!(
+        "memory.load_failed",
+        "No se pudo leer la memoria del repositorio: ",
+        "Could not read repository memory: "
+    ),
+    entry!("memory.status", "Estado del índice", "Index status"),
+    entry!("memory.phase", "Fase", "Phase"),
+    entry!("memory.phase.idle", "En reposo", "Idle"),
+    entry!(
+        "memory.phase.scanning",
+        "Explorando archivos",
+        "Scanning files"
+    ),
+    entry!(
+        "memory.phase.extracting",
+        "Extrayendo símbolos",
+        "Extracting symbols"
+    ),
+    entry!(
+        "memory.phase.linking",
+        "Enlazando referencias",
+        "Linking references"
+    ),
+    entry!(
+        "memory.phase.persisting",
+        "Guardando el índice",
+        "Persisting the index"
+    ),
+    entry!("memory.phase.paused", "En pausa", "Paused"),
+    entry!("memory.phase.disabled", "Desactivada", "Disabled"),
+    entry!("memory.phase.error", "Con errores", "Failed"),
+    entry!("memory.progress", "{n} % completado", "{n}% complete"),
+    entry!("memory.indexed_rev", "Commit indexado", "Indexed revision"),
+    entry!("memory.head_rev", "Commit actual", "Current revision"),
+    entry!("memory.stale", "Desactualizado", "Stale"),
+    entry!("memory.up_to_date", "Al día", "Up to date"),
+    entry!("memory.dirty", "Cambios sin indexar", "Unindexed changes"),
+    entry!(
+        "memory.clean",
+        "Sin cambios pendientes",
+        "No pending changes"
+    ),
+    entry!("memory.files", "Archivos", "Files"),
+    entry!("memory.symbols", "Símbolos", "Symbols"),
+    entry!("memory.edges", "Aristas", "Edges"),
+    entry!("memory.tests", "Tests", "Tests"),
+    entry!("memory.size", "Tamaño", "Size"),
+    entry!("memory.last_indexed", "Última indexación", "Last indexed"),
+    entry!("memory.never", "Nunca", "Never"),
+    entry!("memory.create", "Crear memoria", "Create memory"),
+    entry!("memory.reindex", "Reindexar", "Reindex"),
+    entry!("memory.pause", "Pausar", "Pause"),
+    entry!("memory.resume", "Reanudar", "Resume"),
+    entry!("memory.doctor", "Diagnóstico", "Diagnostics"),
+    entry!("memory.gc", "Compactar", "Compact"),
+    entry!("memory.eval", "Evaluar", "Evaluate"),
+    entry!("memory.enable", "Activar memoria", "Enable memory"),
+    entry!("memory.disable", "Desactivar memoria", "Disable memory"),
+    entry!(
+        "memory.disabled",
+        "La memoria de este repositorio está desactivada.",
+        "Memory is disabled for this repository."
+    ),
+    entry!(
+        "memory.disabled_hint",
+        "Actívala para indexar el código y compartirlo con asistentes.",
+        "Enable it to index the code and share it with assistants."
+    ),
+    entry!("memory.enabled_done", "Memoria activada", "Memory enabled"),
+    entry!(
+        "memory.disabled_done",
+        "Memoria desactivada",
+        "Memory disabled"
+    ),
+    entry!(
+        "memory.enable_failed",
+        "No se pudo cambiar la memoria",
+        "Could not change memory"
+    ),
+    entry!(
+        "memory.index_started",
+        "Indexación lanzada",
+        "Indexing started"
+    ),
+    entry!(
+        "memory.index_failed",
+        "No se pudo iniciar la indexación",
+        "Could not start indexing"
+    ),
+    entry!("memory.pause_done", "Memoria en pausa", "Memory paused"),
+    entry!(
+        "memory.pause_failed",
+        "No se pudo pausar la memoria",
+        "Could not pause memory"
+    ),
+    entry!("memory.resume_done", "Memoria reanudada", "Memory resumed"),
+    entry!(
+        "memory.resume_failed",
+        "No se pudo reanudar la memoria",
+        "Could not resume memory"
+    ),
+    entry!("memory.gc_done", "Memoria compactada", "Memory compacted"),
+    entry!(
+        "memory.gc_failed",
+        "No se pudo compactar la memoria",
+        "Could not compact memory"
+    ),
+    entry!("memory.search_title", "Buscar símbolos", "Search symbols"),
+    entry!(
+        "memory.search_placeholder",
+        "Nombre, ruta o módulo",
+        "Name, path or module"
+    ),
+    entry!("memory.search", "Buscar", "Search"),
+    entry!(
+        "memory.search_hint",
+        "Escribe para buscar en el índice.",
+        "Type to search the index."
+    ),
+    entry!("memory.search_empty", "Sin resultados.", "No results."),
+    entry!(
+        "memory.search_failed",
+        "No se pudo buscar en el índice",
+        "Could not search the index"
+    ),
+    entry!("memory.results", "{n} resultado(s)", "{n} result(s)"),
+    entry!(
+        "memory.truncated",
+        "Resultados truncados; afina la búsqueda.",
+        "Results truncated; refine your search."
+    ),
+    entry!("memory.detail", "Detalle del símbolo", "Symbol detail"),
+    entry!(
+        "memory.select_hint",
+        "Selecciona un símbolo para ver su detalle.",
+        "Select a symbol to see its details."
+    ),
+    entry!(
+        "memory.detail_failed",
+        "No se pudo cargar el símbolo",
+        "Could not load the symbol"
+    ),
+    entry!("memory.kind", "Tipo", "Kind"),
+    entry!("memory.location", "Ubicación", "Location"),
+    entry!("memory.rev", "Revisión", "Revision"),
+    entry!("memory.module", "Módulo", "Module"),
+    entry!("memory.tokens", "Tokens", "Tokens"),
+    entry!("memory.token_estimate", "≈ {n} tokens", "≈ {n} tokens"),
+    entry!("memory.test_count", "{n} test(s)", "{n} test(s)"),
+    entry!("memory.consumers", "Consumidores", "Consumers"),
+    entry!(
+        "memory.consumers_empty",
+        "Sin consumidores conocidos.",
+        "No known consumers."
+    ),
+    entry!("memory.confidence.extracted", "Extraído", "Extracted"),
+    entry!("memory.confidence.inferred", "Inferido", "Inferred"),
+    entry!("memory.confidence.ambiguous", "Ambiguo", "Ambiguous"),
+    entry!("memory.repo_map", "Mapa del repositorio", "Repository map"),
+    entry!(
+        "memory.repo_map_hint",
+        "Resumen para orientar al asistente sin leer archivos.",
+        "Summary to orient the assistant without reading files."
+    ),
+    entry!(
+        "memory.repo_map_empty",
+        "Aún no hay mapa. Crea la memoria para generarlo.",
+        "No map yet. Create memory to generate it."
+    ),
+    entry!(
+        "memory.map_failed",
+        "No se pudo cargar el mapa del repositorio",
+        "Could not load the repository map"
+    ),
+    entry!("memory.modules", "Módulos", "Modules"),
+    entry!(
+        "memory.central_symbols",
+        "Símbolos centrales",
+        "Central symbols"
+    ),
+    entry!("memory.entry_points", "Puntos de entrada", "Entry points"),
+    entry!(
+        "memory.negative_facts",
+        "Hechos negativos",
+        "Negative facts"
+    ),
+    entry!("memory.tests_section", "Tests", "Tests"),
+    entry!(
+        "memory.used_budget",
+        "{used} de {budget}",
+        "{used} of {budget}"
+    ),
+    entry!(
+        "memory.map_truncated",
+        "Mapa truncado por presupuesto.",
+        "Map truncated by budget."
+    ),
+    entry!("memory.no_modules", "Sin módulos.", "No modules."),
+    entry!(
+        "memory.no_central",
+        "Sin símbolos centrales.",
+        "No central symbols."
+    ),
+    entry!(
+        "memory.no_entries",
+        "Sin puntos de entrada.",
+        "No entry points."
+    ),
+    entry!(
+        "memory.no_tests",
+        "Sin tests indexados.",
+        "No indexed tests."
+    ),
+    entry!(
+        "memory.no_negative",
+        "Sin hechos negativos.",
+        "No negative facts."
+    ),
+    entry!(
+        "memory.doctor_title",
+        "Diagnóstico de la memoria",
+        "Memory diagnostics"
+    ),
+    entry!(
+        "memory.doctor_failed",
+        "El diagnóstico ha fallado",
+        "Diagnostics failed"
+    ),
+    entry!(
+        "memory.doctor_ok",
+        "Sin problemas detectados",
+        "No issues found"
+    ),
+    entry!(
+        "memory.doctor_issues",
+        "{n} comprobación(es) con avisos",
+        "{n} check(s) with warnings"
+    ),
+    entry!("memory.doctor_hint", "Sugerencia", "Hint"),
+    entry!(
+        "memory.doctor_exit",
+        "Código de salida: {n}",
+        "Exit code: {n}"
+    ),
+    entry!("memory.severity.ok", "Correcto", "OK"),
+    entry!("memory.severity.info", "Info", "Info"),
+    entry!("memory.severity.warning", "Aviso", "Warning"),
+    entry!("memory.severity.error", "Error", "Error"),
+    entry!(
+        "memory.eval_title",
+        "Evaluación de contexto",
+        "Context evaluation"
+    ),
+    entry!(
+        "memory.eval_failed",
+        "La evaluación ha fallado",
+        "Evaluation failed"
+    ),
+    entry!(
+        "memory.eval_tokens",
+        "Ahorro mediano de tokens",
+        "Median token saving"
+    ),
+    entry!(
+        "memory.eval_time",
+        "Ahorro mediano de tiempo",
+        "Median time saving"
+    ),
+    entry!(
+        "memory.eval_reads",
+        "Ahorro mediano de lecturas",
+        "Median read saving"
+    ),
+    entry!(
+        "memory.eval_evidence",
+        "Evidencia preservada",
+        "Evidence preserved"
+    ),
+    entry!("memory.eval_passed", "Umbral superado", "Threshold met"),
+    entry!(
+        "memory.eval_not_passed",
+        "Umbral no alcanzado",
+        "Threshold not met"
+    ),
+    entry!("memory.eval_threshold", "Umbral: {n} %", "Threshold: {n}%"),
+    entry!("memory.eval_cases", "Casos", "Cases"),
+    entry!("memory.eval_mode", "Modo", "Mode"),
+    entry!("memory.delete", "Borrar memoria", "Delete memory"),
+    entry!(
+        "memory.delete_title",
+        "Borrar la memoria del repositorio",
+        "Delete repository memory"
+    ),
+    entry!(
+        "memory.delete_hint",
+        "Se borrará el índice local. El repositorio no cambia.",
+        "The local index will be deleted. The repository is unchanged."
+    ),
+    entry!(
+        "memory.delete_running",
+        "La indexación está en curso; se detendrá al borrar.",
+        "Indexing is running; it will stop when deleted."
+    ),
+    entry!(
+        "memory.delete_confirm",
+        "Escribe {name} para confirmar.",
+        "Type {name} to confirm."
+    ),
+    entry!("memory.delete_button", "Borrar índice", "Delete index"),
+    entry!(
+        "memory.delete_mismatch",
+        "El nombre no coincide.",
+        "The name does not match."
+    ),
+    entry!(
+        "memory.delete_failed",
+        "No se pudo borrar la memoria",
+        "Could not delete memory"
+    ),
+    entry!(
+        "memory.delete_preview_failed",
+        "No se pudo preparar el borrado",
+        "Could not prepare deletion"
+    ),
+    entry!("memory.deleted", "Memoria borrada", "Memory deleted"),
+    entry!("memory.mcp_title", "Servidor MCP", "MCP server"),
+    entry!(
+        "memory.mcp_subtitle",
+        "Comparte el índice con asistentes externos.",
+        "Share the index with external assistants."
+    ),
+    entry!("memory.mcp_running", "Activo", "Running"),
+    entry!("memory.mcp_stopped", "Detenido", "Stopped"),
+    entry!(
+        "memory.mcp_disabled_cfg",
+        "Desactivado en ajustes",
+        "Disabled in settings"
+    ),
+    entry!("memory.mcp_start", "Iniciar servidor", "Start server"),
+    entry!("memory.mcp_stop", "Detener servidor", "Stop server"),
+    entry!(
+        "memory.mcp_started",
+        "Servidor MCP iniciado",
+        "MCP server started"
+    ),
+    entry!(
+        "memory.mcp_stopped_done",
+        "Servidor MCP detenido",
+        "MCP server stopped"
+    ),
+    entry!(
+        "memory.mcp_action_failed",
+        "La operación del servidor MCP ha fallado",
+        "The MCP server operation failed"
+    ),
+    entry!("memory.mcp_host", "Host", "Host"),
+    entry!("memory.mcp_port", "Puerto", "Port"),
+    entry!("memory.mcp_endpoint", "Endpoint", "Endpoint"),
+    entry!("memory.mcp_token", "Token (oculto)", "Token (hidden)"),
+    entry!("memory.mcp_clients", "Clientes", "Clients"),
+    entry!(
+        "memory.mcp_no_clients",
+        "Sin clientes conectados.",
+        "No connected clients."
+    ),
+    entry!("memory.mcp_connected", "Conectado", "Connected"),
+    entry!("memory.mcp_disconnected", "Desconectado", "Disconnected"),
+    entry!("memory.mcp_authorized", "Autorizado", "Authorized"),
+    entry!(
+        "memory.mcp_not_authorized",
+        "Sin autorizar",
+        "Not authorized"
+    ),
+    entry!("memory.mcp_last_seen", "Visto", "Last seen"),
+    entry!("memory.mcp_configure", "Configurar", "Configure"),
+    entry!(
+        "memory.mcp_configure_title",
+        "Configurar cliente MCP",
+        "Configure MCP client"
+    ),
+    entry!(
+        "memory.mcp_client_id",
+        "Cliente (claude, codex, opencode…)",
+        "Client (claude, codex, opencode…)"
+    ),
+    entry!("memory.mcp_preview", "Vista previa", "Preview"),
+    entry!("memory.mcp_path", "Ruta", "Path"),
+    entry!("memory.mcp_backup", "Copia de seguridad", "Backup"),
+    entry!("memory.mcp_guidance", "Instrucciones", "Guidance"),
+    entry!(
+        "memory.mcp_write",
+        "Escribir configuración",
+        "Write configuration"
+    ),
+    entry!(
+        "memory.mcp_config_failed",
+        "No se pudo preparar la configuración",
+        "Could not prepare the configuration"
+    ),
+    entry!(
+        "memory.mcp_written",
+        "Configuración escrita",
+        "Configuration written"
+    ),
+    entry!(
+        "memory.mcp_write_failed",
+        "No se pudo escribir la configuración",
+        "Could not write the configuration"
+    ),
+    entry!("memory.mcp_revoke", "Revocar", "Revoke"),
+    entry!(
+        "memory.mcp_revoke_title",
+        "Revocar cliente MCP",
+        "Revoke MCP client"
+    ),
+    entry!(
+        "memory.mcp_revoke_hint",
+        "El cliente dejará de poder consultar el índice hasta que se autorice de nuevo.",
+        "The client will no longer be able to query the index until authorized again."
+    ),
+    entry!("memory.mcp_revoked", "Cliente revocado", "Client revoked"),
+    entry!(
+        "memory.mcp_revoke_failed",
+        "No se pudo revocar el cliente",
+        "Could not revoke the client"
+    ),
+    entry!(
+        "memory.mcp_load_failed",
+        "No se pudo leer el estado del servidor MCP: ",
+        "Could not read the MCP server status: "
+    ),
     // ─────────── Worktrees y stashes ───────────
     entry!("worktrees.color", "Color del worktree", "Worktree color"),
     entry!(

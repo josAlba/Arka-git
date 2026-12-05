@@ -20,9 +20,16 @@ keyring = { workspace = true, features = ["apple-native", "windows-native", "syn
 sysinfo.workspace = true
 portable-pty.workspace = true
 
+rusqlite.workspace = true
+regex.workspace = true
+sha2.workspace = true
+hex.workspace = true
+walkdir.workspace = true
+notify.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "net"] }
 
 [lints]
 workspace = true
