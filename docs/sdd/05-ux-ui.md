@@ -53,6 +53,12 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 ## Accesibilidad
 - Contraste AA; foco visible; todos los controles con `aria-label`; el grafo expone una lista accesible equivalente.
 - Navegación: `↑/↓` filas del grafo, `Enter` detalle, `Space` stage/unstage, `Ctrl/Cmd+Enter` commit.
+- Enlace «Saltar al contenido» como primer foco; los diálogos atrapan `Tab`/`Shift+Tab`, enfocan su primer
+  control y devuelven el foco al cerrar. Los errores de formulario se anuncian (`role="alert"`).
+- El grafo es un `listbox` virtualizado con `aria-activedescendant`, `Home`/`End` y texto alternativo para lectores.
+- Las pestañas con botón de cerrar (documentos y worktrees) son botones de navegación con `aria-current`/
+  `aria-pressed` en lugar de `role="tab"`: así no se anidan controles interactivos y se mantiene el foco visible.
+- La auditoría automática vive en `e2e/tests/a11y.spec.ts` (axe, WCAG 2.1 AA, sin exclusiones).
 
 ## Paleta de comandos y atajos (F-53)
 - `Ctrl/Cmd+K` abre la paleta; se busca por nombre, sinónimos y sección con ranking difuso.

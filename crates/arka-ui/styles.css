@@ -96,6 +96,42 @@ select {
   outline-offset: 1px;
 }
 
+/* F-54: contenido solo para lectores de pantalla y enlace de salto. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.skip-link {
+  position: fixed;
+  top: -60px;
+  left: 12px;
+  z-index: 1000;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: #0b0e14;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top var(--transition);
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 8px;
+  outline: 2px solid var(--fg-0);
+  outline-offset: 2px;
+}
+.graph-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 /* Microinteracciones suaves (≤ 150 ms) y estados consistentes */
 .btn,
 .card,
@@ -177,6 +213,9 @@ select {
   user-select: none;
   -webkit-user-select: none;
 }
+.titlebar-tabs {
+  display: contents;
+}
 :root[data-platform='win32'] .titlebar,
 :root[data-platform='linux'] .titlebar {
   padding-left: 8px;
@@ -213,6 +252,28 @@ select {
 }
 .tab .close:hover {
   opacity: 1;
+}
+.tab-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.tab-main .ellipsis {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.tab-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 /* Clúster superior derecho: notificaciones · ajustes · perfil */
 .topbar-actions {
@@ -1650,10 +1711,26 @@ select {
   white-space: nowrap;
 }
 .worktab:hover,
-.worktab:focus-visible {
+.worktab:focus-visible,
+.worktab:focus-within {
   background: var(--bg-3);
   color: var(--fg-0);
   outline: none;
+}
+.worktab-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.worktab-tab .ellipsis {
+  max-width: 150px;
 }
 .worktab.active {
   color: var(--fg-0);
@@ -2343,7 +2420,8 @@ kbd {
   background: rgba(122, 162, 247, 0.14);
 }
 .graph-row.remote-only {
-  opacity: 0.55;
+  /* El pill «↓ en remoto» ya comunica el estado; bajar la opacidad rompía el contraste AA. */
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
 }
 .graph-row .summary {
   flex: 1;

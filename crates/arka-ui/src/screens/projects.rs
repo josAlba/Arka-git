@@ -1429,6 +1429,7 @@ pub fn Projects() -> impl IntoView {
             <div
                 class=move || if github.get() { "projects-layout hidden" } else { "projects-layout" }
                 aria-hidden=move || github.get().to_string()
+                inert=move || github.get().then_some("")
             >
                 <aside class="project-groups" aria-label="Grupos de proyectos">
                     <div class="group-head">
