@@ -92,8 +92,11 @@ export async function installTauriMock(
             return [];
           case 'settings.get':
             return data.settings;
-          case 'settings.update':
+          case 'settings.update': {
+            const patch = (payload.patch ?? {}) as Record<string, unknown>;
+            Object.assign(data.settings, patch);
             return null;
+          }
           case 'identity.importGlobal':
             return null;
           case 'identity.profiles':
