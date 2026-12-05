@@ -13,6 +13,7 @@ use super::changes_view::ChangesView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
+use super::memory::RepoMemoryView;
 use super::remotes::RemoteManager;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
@@ -293,6 +294,19 @@ fn Sidebar(
         );
         store.set_view(&path, RepoView::Graph);
     };
+    // #156: un clic en una rama filtra por ella, selecciona su tip y abre el detalle.
+    let focus_branch = move |name: String, head: String| {
+        let path = current();
+        store.set_filter(
+            &path,
+            HistoryFilterDto {
+                branches: vec![name],
+                ..Default::default()
+            },
+        );
+        store.set_view(&path, RepoView::Graph);
+        store.reveal_commit(&path, head);
+    };
 
     let local = move || {
         branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
@@ -300,10 +314,11 @@ fn Sidebar(
             let current = b.is_current;
             let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
             let bd = b.clone();
+            let head_click = b.head.clone();
             view! {
                 <div
                     class=if current { "side-item current" } else { "side-item " }
-                    on:click=move |_| show_only(s4.clone())
+                    on:click=move |_| focus_branch(s4.clone(), head_click.clone())
                     on:dblclick=move |_| {
                         if !current {
                             checkout(s1.clone());
@@ -364,10 +379,11 @@ fn Sidebar(
                         let short = b.short_name.clone();
                         let label = short.get(remote.len() + 1..).unwrap_or(&short).to_string();
                         let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
+                        let head_click = b.head.clone();
                         view! {
                             <div
                                 class="side-item"
-                                on:click=move |_| show_only(s3.clone())
+                                on:click=move |_| focus_branch(s3.clone(), head_click.clone())
                                 on:dblclick=move |_| checkout(s1.clone())
                                 title=move || t("repo.branch_tracks_remote")
                             >
@@ -1323,6 +1339,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     )}
                     {view_tab(RepoView::Activity, "chart", Signal::derive(|| t("repo.activity")))}
                     {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
+                    {view_tab(RepoView::Memory, "memory", Signal::derive(|| t("repo.memory")))}
                     {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
                 </div>
                 <div class="content">
@@ -1351,6 +1368,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         RepoView::Activity => view! { <ActivityView repo=current() /> }.into_any(),
                         RepoView::GitHub => {
                             view! { <GitHubView repo=current() on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Memory => {
+                            view! { <RepoMemoryView repo=current() /> }.into_any()
                         }
                         RepoView::Health => {
                             view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()

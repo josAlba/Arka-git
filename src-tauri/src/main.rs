@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod container;
+mod doctor;
 mod ipc;
 mod shell;
 mod smoke;
@@ -14,6 +15,15 @@ use std::sync::Arc;
 use tauri::Manager;
 
 fn main() {
+    // F-21.26: modo CLI de diagnóstico, sin arrancar la interfaz.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--doctor") {
+        let filtered = args
+            .into_iter()
+            .filter(|a| a != "--doctor")
+            .collect::<Vec<_>>();
+        std::process::exit(doctor::run(&filtered));
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

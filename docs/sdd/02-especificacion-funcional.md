@@ -74,6 +74,12 @@ Escenario: URL inválida
 ### F-02.1 Visualización
 - Grafo con carriles (lanes) coloreados por rama, nodos de commit, merges con curvas.
 - Columnas: grafo · mensaje (con etiquetas de ramas/tags) · autor (avatar por iniciales/Gravatar) · fecha relativa · hash corto.
+- Columnas configurables (#157): cabecera fija, separadores arrastrables/teclado, doble clic restaura el ancho y
+  selector para ocultar grafo/autor/fecha/hash/refs/badges, elegir autor solo avatar y fecha relativa/absoluta.
+  Los anchos y la visibilidad se persisten en Ajustes.
+- Con Gravatar activo, el avatar del autor también aparece dentro del nodo del commit (#162), conservando el anillo
+  del carril, el merge, el borde discontinuo de «sin subir» y la opacidad de «solo remoto»; si falta o falla, queda
+  el círculo de color.
 - Virtualización: solo se renderizan las filas visibles. Carga paginada (500 commits por página).
 - Fila especial "Cambios sin commit (N)" en la cabeza cuando hay working tree sucio. Es seleccionable,
   muestra el desglose (sin preparar / preparados / en conflicto), se actualiza al stage/unstage/commitear y
@@ -124,7 +130,8 @@ Escenario: Filtrar por email de autor
 Panel lateral: mensaje completo, autor/committer, fechas, padres (navegables), archivos cambiados con estado (A/M/D/R/C/T/U)
 y +/−, árbol de carpetas colapsable con filtro por ruta, y diff por archivo. En commits merge se puede elegir
 **vs padre 1 / vs padre 2**: la lista de archivos y el diff se recalculan contra el padre elegido. El panel se
-comparte con la vista Cambios (mismo árbol y estados) y es plegable cuando no hay ancho suficiente. Acciones
+comparte con la vista Cambios (mismo árbol y estados) y es plegable cuando no hay ancho suficiente. Si está
+plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo mueven la selección (#154). Acciones
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
 
@@ -161,6 +168,8 @@ Escenario: Commit con resumen vacío
 
 ## F-05 · Ramas — P0
 - Panel lateral: locales, remotas, tags, stashes, con ahead/behind (↑2 ↓1).
+- Un clic en una rama local o remota filtra el historial, selecciona su commit `head`, abre el panel derecho y
+  desplaza el grafo hasta él (#156); el doble clic sigue haciendo checkout.
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas.
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
@@ -196,6 +205,13 @@ Escenario: No se puede marcar resuelto con marcadores
 ## F-08 · Remotos y sincronización — P0
 - Fetch (todos / uno, prune), pull (merge o rebase), push (con upstream, tags), **force push con lease** solo vía wizard.
 - Gestionar remotos: añadir, renombrar, cambiar URL, borrar.
+- Añadir un remoto desde GitHub (#159): si `gh` está instalado y autenticado, el paso **Datos** ofrece
+  **Manual** o **Elegir de GitHub**. El picker reutiliza **Mis repos** (búsqueda, propietario usuario/organización,
+  visibilidad, lenguaje y fecha) y al elegir autocompleta nombre (`origin` si es el primero; si no, el nombre del
+  repositorio), URL de fetch (`clone_url`) y de push (la misma). Los campos siguen editables y pasan por
+  `ValidateRemote`. Se avisa y se bloquea el alta si el nombre o la URL normalizada (sin `.git`, sin barra final,
+  host case-insensitive) ya existen; si `gh` falta, no hay sesión o falla la lista, se muestra un aviso compacto con
+  reintento y el modo manual sigue disponible.
 - Indicador de progreso y errores comprensibles (auth, rechazado por no fast-forward → sugerir pull).
 
 ## F-09 · Stash — P1
@@ -226,7 +242,9 @@ Escenario: Generar título y descripción
 - **F-12.5** Sugerir resolución de conflicto.
 - **F-12.7** **Chat con la IA** (panel lateral "✨ Asistente", `Ctrl/Cmd+I`): conversación en streaming sobre el repo
   actual. Se puede **adjuntar contexto** con chips: cambios staged/unstaged, un commit, una rama vs. otra, un archivo,
-  la PR actual o los conflictos. Muestra cuántos tokens/caracteres se enviarán antes de enviar.
+  la PR actual o los conflictos. Si existe índice de memoria, se añade automáticamente un bundle citado y acotado
+  (sin MCP) con símbolos, consumidores, tests, decisiones y hechos negativos. Muestra cuántos tokens/caracteres se
+  enviarán antes de enviar.
 - **F-12.8** **Biblioteca de prompts**: prompts guardados con nombre y variables (`{{diff}}`, `{{branch}}`,
   `{{commits}}`), incluidos de serie ("Revisa este diff", "Escribe tests para…", "Resume la rama") y editables.
 - **F-12.9** Las respuestas con bloques de comandos git muestran "Ejecutar con wizard" (nunca ejecución directa) y
@@ -248,7 +266,8 @@ Ver [07](07-integracion-github.md).
 - **F-13.3** Crear PR (wizard): base → head → título/descripción (✨ IA) → draft/reviewers/labels → crear.
 - **F-13.4** Checkout de una PR (`gh pr checkout`).
 - **F-13.5** Listar issues abiertas con labels y filtros; ver detalle; crear issue; crear rama desde issue.
-- **F-13.6** Crear repositorio en GitHub (F-01.3) y clonar de la lista (F-01.4).
+- **F-13.6** Crear repositorio en GitHub (F-01.3), clonar de la lista (F-01.4) y elegir un repo para añadirlo como
+  remoto del repositorio abierto (#159). El picker de **Mis repos** se comparte entre clonar y añadir remoto.
 
 ## F-14 · Ajustes — P0
 - Identidad git (user.name/email global y por repo), tema (oscuro/claro/sistema), idioma (es/en),
@@ -418,4 +437,277 @@ Escenario: Los atajos no interrumpen la escritura
 Escenario: Ayuda de atajos
   Cuando pulso Ctrl/Cmd+/
   Entonces veo la lista de atajos agrupada por secciones
+```
+
+## F-21 · Índice de contexto del repositorio para asistentes (MCP) — P1
+
+**Historia**: Como desarrollador que trabaja con asistentes (Claude Code, Codex, OpenCode…) quiero que el asistente
+encuentre en una sola consulta los símbolos, consumidores, tests, cambios y decisiones de este repositorio, para
+gastar menos tokens y menos tiempo investigando, con citas verificables y sin exponer secretos.
+
+**Contexto de producto**: épica [#130](https://github.com/josAlba/Arka-git/issues/130), milestone «Contexto del
+repositorio para asistentes», propuesta [contexto-arquitectura](../propuestas/contexto-arquitectura.md) y
+[ADR-0009](../adr/0009-indice-de-contexto-sqlite-y-mcp.md). El índice es local y autoritativo; UI, IPC y MCP son
+derivados. Engram y `gh` son enriquecedores opcionales: sin ellos el producto funciona completo.
+
+**Invariantes** (se conservan en todas las subsecciones): fuente única local; un escritor por base y lectores por
+snapshot (WAL); ámbito nacido del estado de Git; presupuesto en bytes determinista; frescura explícita
+(`indexed_rev`, `stale`, `dirty`); confianza explícita (`EXTRACTED`, `INFERRED`, `AMBIGUOUS`) y hechos negativos;
+todo lo externo es un puerto con implementación nula; sin secretos (deny-list al indexar y redacción al servir).
+
+### F-21.1 Extractor y consultas que alimentan el contexto — #131
+
+- Spike con timebox (2–3 días) y sin código de producción; el entregable es el ADR-0009 y sus mediciones.
+- Comparar Graphify (como oráculo), un extractor Rust con tree-sitter y rust-analyzer/`cargo metadata` sobre
+  métodos, consumidores y un renombrado real, con un consumidor en otro crate.
+- Documentar precision/recall, proporción de aristas `AMBIGUOUS`, tiempos y coste de distribución.
+- Definir el contrato mínimo de consultas: símbolo, consumidores, fragmento y repo map.
+- La primera fase usa el extractor heurístico propio de `arka-core`; lo dudoso se marca, no se inventa.
+
+### F-21.2 Persistencia de hechos y relaciones por repositorio — #132
+
+- Un SQLite por repositorio en `memoria/<repo_id>/index.sqlite`; nunca una base global. `registry.sqlite` solo
+  resuelve identidad y alias, nunca guarda contexto.
+- Esquema versionado con `PRAGMA user_version`, WAL, `busy_timeout`, FTS5 y publicación atómica del snapshot.
+- Tablas `nodes`, `edges`, `gaps`, `revisions`, `files` y `meta`; `confidence` en nodos y aristas; tipos nuevos se
+  admiten sin migración.
+- El índice no duplica el código: `path`, `span`, `hash` y extractos acotados.
+- Los worktrees comparten base y se separan por `worktree_id`; mover la carpeta o cambiar de worktree no duplica la
+  base ni pierde el índice.
+- El mismo `(rev, consulta, presupuesto)` produce el mismo resultado.
+- Eliminar la memoria de un repositorio borra solo su base y su entrada de registro.
+
+### F-21.3 Indexación Rust en segundo plano y reanudable — #133
+
+- Indexar símbolos y relaciones con exclusiones configurables mientras Arka está abierta.
+- Watcher con debounce sobre archivos y sobre `.git` (HEAD, refs, index); polling como respaldo. Invalidación por
+  `mtime` + hash; un checkout, rebase o cambio de worktree invalida lo necesario sin reindexar todo.
+- Exclusiones: `target/`, `.git/`, binarios, no UTF-8, symlinks, submódulos, archivos grandes/generados; respetar
+  `.gitignore` y `.arkaignore`.
+- Deny-list de secretos **antes de leer**: `~/.ssh`, `.env*`, `*.pem`, `*.key`, credenciales, `.aws`,
+  `.config/gh/hosts.yml`.
+- Tras cerrar durante una actualización, reanudar sin duplicados y conservar la última instantánea completa.
+- Progreso por archivo, pausa real y cancelación con `Ctx`; medir duración, CPU en reposo y tamaño en Arka.
+
+### F-21.4 Estado de indexación y consulta en la UI «Memoria» — #134
+
+- Mostrar el estado por fase (escaneo, extracción, enlace, persistencia, pausa, desactivado, error), con pausa y
+  reanudación.
+- Al cambiar de repositorio, mostrar su estado, su última revisión indexada y el tamaño de **su** índice.
+- Ofrecer repo map y búsqueda de símbolos con consumidores, con navegación al código.
+- Mostrar `stale`, `dirty` y un acceso a «Diagnóstico» (F-21.26).
+- Permitir eliminar el índice de ese repositorio indicando cuánto espacio libera.
+- La pestaña se llama «Memoria» y va justo antes de «Salud». El grafo es una vista secundaria: SVG no escala a
+  5–8k nodos; layout en Rust persistido por revisión, pintado en canvas y LOD comunidad → módulo → archivo →
+  símbolo.
+
+### F-21.5 Servidor MCP: herramientas y recursos del contexto — #135
+
+- Con Arka abierta y MCP activo, un cliente consulta el repo map y un símbolo con ruta, líneas y revisión.
+- Exponer `neighbors`, `shortest_path`, `explain`, `god_nodes` y `graph_stats` con presupuesto.
+- Recursos `repo://map` y `repo://symbol/{id}` además de herramientas; paginación con cursor y truncado explícito.
+- Aislamiento entre repositorios y respuestas con `indexed_rev`, `stale`, `truncated` y `next_cursor`.
+- Servidor dentro del proceso Rust; solo `127.0.0.1`, nunca `0.0.0.0`; Streamable HTTP con versión fijada,
+  validación de `Host`/`Origin` contra DNS rebinding, token efímero y permisos 0600 (ACL en Windows).
+- Tests negativos: otro repositorio, token inválido y origen no permitido.
+
+### F-21.6 Activar, conectar y revocar clientes MCP — #136
+
+- Probar una instalación limpia con un cliente real por sistema; registrar la matriz de compatibilidad.
+- Arka escribe la configuración de Claude Code, Codex y OpenCode con copia de seguridad y vista previa; si no puede,
+  guía al usuario.
+- Desactivar bloquea consultas nuevas **y cierra las existentes**; salir de Arka cierra el servicio.
+- Volver a abrir con MCP activado restablece el acceso sin comandos ni arranques manuales.
+- Revocación por cliente y por repositorio; el servidor es de solo lectura.
+
+### F-21.7 Reservada (no aplicable en esta épica)
+
+Se reserva el número para futuras extensiones del contrato MCP que #130 deja fuera de alcance (chat, exportación,
+aportes de asistentes, etc.). No genera issue ni criterio de aceptación en esta oleada.
+
+### F-21.8 Reconstruir la evolución de un método desde Git — #138
+
+- Seguir un método anterior a la instalación de Arka a través de un renombrado, citando SHA y diff.
+- Combinar `git log -L :fn:ruta`, `--follow` y similitud de AST con umbral; cubrir también partial clone
+  (`--filter=blob:none`), no solo shallow.
+- Mostrar incertidumbre si la correspondencia es ambigua o el clon es superficial; nunca presentar una inferencia
+  como hecho.
+- Limitar coste con rango máximo de commits y caché de resultados.
+
+### F-21.9 Explicar una decisión desde commits, ADR, issues y PR — #139
+
+- Partiendo de una issue, recuperar la explicación documentada con su fuente.
+- Orden de fuentes: mensaje de commit, ADR del repositorio, issue/PR vía `gh` y código.
+- Distinguir motivo documentado de inferencia. Sin `gh` autenticado, degradar a evidencia local sin fallar.
+- Si nadie documentó el motivo, devolver la evidencia local y decirlo explícitamente.
+
+### F-21.10–21.15 Reservadas (no aplicables en esta épica)
+
+Números reservados para funcionalidades que #130 excluye: chat interno, portabilidad/export/import, generación de
+commits, revisión de PR como vista propia, comparación de ramas, riesgos de merge, autostart, detección de
+incidencias y grafo de personas. No se especifican en esta oleada.
+
+### F-21.16 Eliminar el índice del repositorio — #146
+
+- Desde Memoria, confirmar el repositorio con su nombre, detener su indexación y eliminar el índice y las cachés.
+- Las consultas MCP dejan de devolver datos de inmediato.
+- Al reiniciar, la indexación permanece desactivada para ese repositorio hasta pulsar «Crear memoria».
+- Verificar que se conservan el código, el historial Git y el índice de otros repositorios.
+- El flag «indexación desactivada» va por identidad de repositorio, no por ruta, para sobrevivir a mover el
+  directorio; borrado verificado en Windows (sin handles abiertos).
+
+### F-21.17–21.22 Reservadas (no aplicables en esta épica)
+
+Números reservados para extensiones de contexto y MCP no incluidas en el alcance de #130. No generan issues ni
+criterios en esta oleada.
+
+### F-21.23 Medir ahorro de tokens y tiempo con un baseline — #153
+
+- Banco publicado (Arka Git y un repositorio ajeno) con 10 tareas de implementación, revisión, diagnóstico y
+  explicación.
+- Baseline medido con el mismo cliente, `temperature 0`, misma revisión y versión, sin Arka.
+- Registrar tokens de entrada, tiempo hasta la evidencia y lecturas de archivo.
+- Reducir la mediana de tokens y de tiempo sin perder evidencia para el mismo diagnóstico.
+- Resultados por caso, distinguiendo medido de estimado. Sin telemetría externa: la medición se queda en local.
+- Umbral de éxito explícito: ≥ 30 % de ahorro de mediana y evidencia preservada.
+
+### F-21.24 Servicio de contexto: repo map y get_context — #158
+
+- `repo_map` devuelve, en un presupuesto de bytes acotado, módulos, símbolos más centrales, entry points y tests.
+- `get_context(task, scope, intent, budget_bytes)` devuelve un bundle único, deduplicado y con citas.
+- Cuatro capas: `repo_map` → `search` (preview con IDs) → `get_context` (bundle) → `explain`/`source` (detalle).
+- `intent` admite `implement`, `review`, `diagnose` y `explain`; `scope` admite `repo`, `branch`, `worktree`,
+  `staged_diff`, `diff`, `issue`, `pr` y `symbol`.
+- Cada respuesta incluye `indexed_rev`, `head_rev`, `stale`, `dirty`, `truncated` y `next_cursor`.
+- Los hechos negativos («sin consumidores», «sin tests», «no documentado») se devuelven como resultado.
+- El mismo `(rev, intent, scope, budget_bytes)` produce el mismo bundle y se cachea.
+- Cada fragmento se marca como dato no confiable (`untrusted`): el código puede contener instrucciones.
+
+### F-21.25 Conector opcional Engram: decisiones en el bundle — #160
+
+- Sin Engram instalado, el bundle es idéntico y no hay error, aviso bloqueante ni configuración extra.
+- Con Engram accesible, `get_context` añade hasta N aportes relevantes con origen, fecha y referencia.
+- Timeout corto y degradación explícita a «no disponible», sin bloquear el resto del bundle.
+- Solo lectura: Arka nunca escribe en Engram. No se acopla a su esquema: usa API HTTP local o MCP, nunca el SQLite
+  directamente.
+- El merge lo hace Arka: dedupe por cita, mismo presupuesto y origen marcado.
+- Puerto `ContextEnricher` con `NullEnricher` por defecto; adaptador Engram solo en infraestructura.
+
+### F-21.26 `arka doctor`: diagnóstico de índice y MCP — #161
+
+- Comprobar `user_version`, `PRAGMA quick_check`, frescura (`indexed_rev` frente a HEAD), tamaño y permisos de la
+  base del repositorio activo.
+- Verificar la coherencia del registro (`repo_id` ↔ ruta) y detectar worktrees huérfanos.
+- Verificar que las exclusiones de secretos están activas y que el índice no contiene rutas absolutas de `$HOME`.
+- Informar del estado de MCP (activo, puerto, clientes) sin exponer el token.
+- Salida legible y `--json`, con código de salida distinto por gravedad (0 sano, 1 avisos, 2 errores).
+- Solo lectura: no repara, no migra y no escribe. Nunca imprime claves ni contenido de archivos excluidos.
+
+### F-21.27 Contrato del agente para usar el contexto — #163 (PAUSADA)
+
+> **PAUSADA** — no empezar hasta que el usuario lo indique.
+
+- Publicar un `SKILL.md` (o equivalente por cliente) con el flujo
+  `repo_map` → `search` → `get_context` → `explain`/`source`.
+- Descripciones de herramientas que digan cuándo usarlas y cuándo no; ejemplos de implementar una issue, revisar un
+  diff y diagnosticar un bug.
+- Regla explícita: no leer un archivo completo si el bundle ya responde.
+- Medir el efecto con el banco de F-21.23: mismo modelo, con y sin contrato.
+- Instalación sin pasos manuales para Claude Code, Codex y OpenCode. Versionado junto al contrato MCP.
+
+### F-21.28 Índice de tests a símbolos — #164
+
+- Mapear cada test a los símbolos que ejercita mediante análisis estático (llamadas directas y transitivas).
+- `get_context` incluye los tests relevantes cuando `intent=implement|review|diagnose`.
+- Devolver «sin tests» como hecho negativo cuando no hay mapeo.
+- Medir la cobertura del mapeo sobre Arka Git (símbolos con test identificado).
+- No ejecutar tests ni requerir instrumentación.
+- Heurística inicial test → llamadas → símbolos, marcada como `INFERRED`; macros y tests generados se marcan como
+  ambiguos antes que inventar. Integrar en el grafo existente, sin tabla paralela.
+
+### F-21.29 Índice de documentos: ADRs, README y guías — #165
+
+- Indexar `docs/**/*.md`, `README*`, `CONTRIBUTING*` y ADRs con títulos, rutas y anclas.
+- Enlazar documentos con símbolos, issues y PRs por referencias textuales (`F-xx`, ADR, rutas).
+- `explain` cita el documento con ruta y sección.
+- Distinguir documento vigente de histórico (por ejemplo, un ADR sustituido).
+- Respetar exclusiones y no indexar documentos con secretos.
+- Sin embeddings: FTS5 más enlaces explícitos, para que el «por qué» no dependa de servicios externos.
+
+### F-21.30 Redacción de secretos y PII al indexar y servir — #166
+
+- Excluir antes de indexar: claves AWS/GitHub/Slack/Stripe, JWTs, `.env*`, `*.pem`, `*.key`, `~/.ssh`, `.aws` y
+  `gh/hosts.yml`.
+- Redactar emails, IPs, tokens y rutas absolutas de `$HOME` antes de servir un fragmento.
+- Tests con fixtures por tipo de secreto: el índice no debe contenerlos.
+- `arka doctor` verifica que la redacción está activa.
+- Nunca registrar en logs el contenido redactado ni el original.
+- La redacción ocurre en dos límites: al indexar y al servir. Mejor un falso positivo que una fuga.
+
+### F-21.31 Presupuesto de contexto por cliente y capacidad — #167
+
+- Cada conexión MCP declara una capacidad o usa un perfil por cliente.
+- `repo_map` y `get_context` ajustan el presupuesto al perfil sin cortar evidencia crítica.
+- Perfiles iniciales para Claude Code, Codex y OpenCode, configurables: `claude` 64 000, `codex` 32 000,
+  `opencode` 48 000, `small` 12 000; por defecto 24 000 bytes.
+- La respuesta indica el presupuesto aplicado y si se truncó.
+- Cambiar de perfil no invalida la caché por revisión.
+- Presupuesto en bytes; tokens solo para métricas. Evitar que un cliente con ventana pequeña reciba un bundle
+  pensado para otro.
+
+### F-21.32 Banco de evaluación reproducible en CI — #168
+
+- Fixtures versionados (Arka Git y un repositorio ajeno) con 10 tareas y respuesta esperada:
+  `docs/eval/casos-contexto.json` (E01–E10).
+- Script reproducible que compare baseline frente a Arka: tokens, tiempo, lecturas de archivo y evidencia
+  recuperada.
+- `temperature 0`, mismo cliente y versión, misma revisión; semilla y parámetros registrados.
+- Salida por caso y agregada (mediana), con umbral de éxito explícito (≥ 30 %).
+- Ejecutable en CI sin claves (modo seco) y en local con un cliente real.
+- Si el baseline no mejora, el banco falla el job; no solo avisa. Distinguir medido de estimado y reutilizar las
+  tareas de F-21.23.
+
+```gherkin
+Escenario: Indexar y consultar con frescura explícita
+  Dado un repositorio Rust abierto con la pestaña «Memoria» activada
+  Cuando termina la indexación en segundo plano
+  Entonces veo la revisión indexada, el tamaño de su índice y si está desfasada
+  Y una consulta de símbolos devuelve ruta, líneas, consumidores y tests
+  Y si HEAD cambió, la respuesta indica stale = true sin ocultar el resultado
+
+Escenario: get_context respeta el presupuesto y cita la evidencia
+  Dado un índice completo y una tarea «añadir un método al agregado de worktrees»
+  Cuando pido get_context con intent=implement y un presupuesto de 8000 bytes
+  Entonces recibo un bundle único y deduplicado con citas ruta:líneas@rev
+  Y usedBytes no supera budgetBytes
+  Y si se corta, truncated = true y nextCursor permite continuar
+
+Escenario: MCP aislado y revocable
+  Dado Arka abierta con MCP activo en 127.0.0.1 y un cliente autorizado para el repositorio A
+  Cuando el cliente consulta el repo map del repositorio A
+  Entonces recibe datos de A con indexed_rev y stale
+  Cuando el cliente intenta consultar el repositorio B o usa un token inválido
+  Entonces la petición se rechaza
+  Y al revocar el cliente, las sesiones abiertas se cierran y las consultas nuevas fallan
+
+Escenario: Borrado completo del índice
+  Dado un repositorio con índice y una consulta MCP en curso
+  Cuando confirmo «Eliminar memoria» escribiendo el nombre del repositorio
+  Entonces se detiene la indexación y se elimina su base y sus cachés
+  Y las consultas MCP dejan de devolver datos de inmediato
+  Y el código, el historial Git y el índice de otros repositorios se conservan intactos
+
+Escenario: Sin secretos en el índice ni en el bundle
+  Dado un repositorio con un archivo .env y una clave AWS en un fixture de test
+  Cuando se indexa y se sirve un fragmento
+  Entonces el archivo .env no se lee y la clave aparece redactada
+  Y el bundle no contiene emails, IPs, tokens ni rutas absolutas de $HOME
+  Y los logs no registran ni el contenido original ni el redactado
+
+Escenario: El banco de evaluación demuestra el ahorro
+  Dado el fixture versionado con 10 tareas E01–E10 y un baseline medido
+  Cuando ejecuto el banco reproducible en modo seco
+  Entonces obtengo resultados por caso y la mediana de tokens y tiempo
+  Y la evidencia esperada se conserva en todas las tareas
+  Y si el ahorro de mediana es menor que el 30 %, el job falla
 ```

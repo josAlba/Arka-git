@@ -5,6 +5,7 @@
 - { name: 'type: docs', color: '0075ca', description: 'Documentación' }
 - { name: 'type: refactor', color: 'bfd4f2', description: 'Mejora interna sin cambiar comportamiento' }
 - { name: 'type: test', color: 'e4e669', description: 'Tests' }
+- { name: 'type: spike', color: 'd4c5f9', description: 'Investigación con timebox; el entregable es un ADR' }
 - { name: epic, color: '3e4b9e', description: 'Agrupa varias issues de una feature' }
 # Área (bounded context / capa)
 - { name: 'area: workspace', color: 'fbca04', description: 'Proyectos, abrir, clonar, init' }
@@ -18,6 +19,11 @@
 - { name: 'area: architecture', color: '5319e7', description: 'DDD, CQRS, capas' }
 - { name: 'area: ci', color: '0e8a16', description: 'CI/CD, releases, empaquetado' }
 - { name: 'area: security', color: 'b60205', description: 'Seguridad' }
+- { name: 'area: memory', color: '5319e7', description: 'Índice local, grafo de código, MCP y memoria del repositorio' }
+# Fases del índice de contexto
+- { name: 'memoria:fase-1', color: 'c2e0c6', description: 'Fase 1 · Índice local' }
+- { name: 'memoria:fase-2', color: 'bfdadc', description: 'Fase 2 · Contexto para asistentes' }
+- { name: 'memoria:fase-3', color: 'd4c5f9', description: 'Fase 3 · Historia y decisiones' }
 # Prioridad
 - { name: 'priority: P0', color: 'b60205', description: 'Imprescindible para la oleada' }
 - { name: 'priority: P1', color: 'd93f0b', description: 'Importante' }

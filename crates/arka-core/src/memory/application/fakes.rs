@@ -1,0 +1,375 @@
+//! Dobles de prueba en memoria para los puertos de memoria (sin E/S).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use arka_contract::{ContextBundleDto, MemoryDoctorDto, SymbolEvolutionDto};
+use arka_contract::{
+    ContextEnrichmentDto, DecisionEvidenceDto, McpClientConfigDto, McpStatusDto,
+    MemoryDeletePreviewDto, MemorySearchDto, MemoryStatusDto, SymbolEvolutionStepDto,
+};
+use async_trait::async_trait;
+
+use super::ports::{
+    BackgroundIndexer, ContextEnricher, ContextFacade, HistorySource, McpControl, MemoryStore,
+    RepoSource, SearchPage, SourceFile,
+};
+use crate::memory::domain::types::{
+    DeleteInfo, IndexMeta, JobProgress, Node, Snapshot, StoreDiagnostics, SymbolHit,
+};
+use crate::shared::{AppResult, Ctx, DomainError};
+
+#[derive(Default)]
+pub struct InMemoryMemoryStore {
+    pub snapshots: Mutex<HashMap<String, Snapshot>>,
+    pub metas: Mutex<HashMap<String, IndexMeta>>,
+    pub jobs: Mutex<HashMap<String, JobProgress>>,
+}
+
+impl InMemoryMemoryStore {
+    pub fn with_snapshot(repo: &str, snapshot: Snapshot) -> Self {
+        let mut metas = HashMap::new();
+        metas.insert(
+            repo.into(),
+            IndexMeta {
+                repo_id: snapshot.repo_id.clone(),
+                enabled: true,
+                indexed_rev: Some(snapshot.rev.clone()),
+                files: snapshot.files.len() as u64,
+                symbols: snapshot.symbols().count() as u64,
+                edges: snapshot.edges.len() as u64,
+                ..Default::default()
+            },
+        );
+        let mut snapshots = HashMap::new();
+        snapshots.insert(repo.into(), snapshot);
+        Self {
+            snapshots: Mutex::new(snapshots),
+            metas: Mutex::new(metas),
+            jobs: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+#[async_trait]
+impl MemoryStore for InMemoryMemoryStore {
+    async fn meta(&self, repo: &str) -> AppResult<IndexMeta> {
+        Ok(self
+            .metas
+            .lock()
+            .unwrap()
+            .get(repo)
+            .cloned()
+            .unwrap_or_else(|| IndexMeta {
+                repo_id: format!("repo-{repo}"),
+                enabled: true,
+                ..Default::default()
+            }))
+    }
+    async fn save_snapshot(&self, repo: &str, snapshot: &Snapshot) -> AppResult<()> {
+        self.snapshots
+            .lock()
+            .unwrap()
+            .insert(repo.into(), snapshot.clone());
+        Ok(())
+    }
+    async fn load_snapshot(&self, repo: &str, rev: Option<&str>) -> AppResult<Option<Snapshot>> {
+        Ok(self
+            .snapshots
+            .lock()
+            .unwrap()
+            .get(repo)
+            .filter(|s| rev.is_none_or(|r| r == s.rev))
+            .cloned())
+    }
+    async fn search(
+        &self,
+        repo: &str,
+        query: &str,
+        limit: u32,
+        _cursor: Option<&str>,
+    ) -> AppResult<SearchPage> {
+        let Some(snapshot) = self.snapshots.lock().unwrap().get(repo).cloned() else {
+            return Ok(SearchPage::default());
+        };
+        let q = query.to_ascii_lowercase();
+        let mut hits: Vec<SymbolHit> = snapshot
+            .symbols()
+            .filter(|n| {
+                q.is_empty() || n.label.to_ascii_lowercase().contains(&q) || n.path.contains(&q)
+            })
+            .map(|n| SymbolHit {
+                node: n.clone(),
+                consumers: snapshot.consumers_of(&n.id).len() as u64,
+                tests: snapshot.tests_of(&n.id).len() as u64,
+            })
+            .collect();
+        hits.sort_by(|a, b| a.node.id.cmp(&b.node.id));
+        let total = hits.len() as u64;
+        hits.truncate(limit as usize);
+        Ok(SearchPage {
+            hits,
+            total,
+            next_cursor: None,
+        })
+    }
+    async fn symbol(&self, repo: &str, id: &str) -> AppResult<Option<Node>> {
+        Ok(self
+            .snapshots
+            .lock()
+            .unwrap()
+            .get(repo)
+            .and_then(|s| s.node(id).cloned()))
+    }
+    async fn set_enabled(&self, repo: &str, enabled: bool) -> AppResult<IndexMeta> {
+        let mut metas = self.metas.lock().unwrap();
+        let meta = metas.entry(repo.into()).or_default();
+        meta.enabled = enabled;
+        Ok(meta.clone())
+    }
+    async fn delete_info(&self, repo: &str, running: bool) -> AppResult<DeleteInfo> {
+        Ok(DeleteInfo {
+            repo_id: format!("repo-{repo}"),
+            size_bytes: 0,
+            running,
+        })
+    }
+    async fn delete(&self, repo: &str) -> AppResult<()> {
+        self.snapshots.lock().unwrap().remove(repo);
+        self.metas.lock().unwrap().remove(repo);
+        Ok(())
+    }
+    async fn gc(&self, repo: &str) -> AppResult<IndexMeta> {
+        self.meta(repo).await
+    }
+    async fn diagnostics(&self, _repo: Option<&str>) -> AppResult<StoreDiagnostics> {
+        Ok(StoreDiagnostics {
+            schema_version: Some(1),
+            quick_check: Some("ok".into()),
+            registry_ok: true,
+            ..Default::default()
+        })
+    }
+    async fn set_job(&self, repo: &str, job: &JobProgress) -> AppResult<()> {
+        self.jobs.lock().unwrap().insert(repo.into(), job.clone());
+        Ok(())
+    }
+    async fn job(&self, repo: &str) -> AppResult<Option<JobProgress>> {
+        Ok(self.jobs.lock().unwrap().get(repo).cloned())
+    }
+}
+
+#[derive(Default)]
+pub struct InMemorySource {
+    pub head: String,
+    pub dirty: bool,
+    pub files: HashMap<String, String>,
+}
+
+#[async_trait]
+impl RepoSource for InMemorySource {
+    async fn head_rev(&self, _repo: &str) -> AppResult<String> {
+        Ok(self.head.clone())
+    }
+    async fn branch(&self, _repo: &str) -> AppResult<String> {
+        Ok("main".into())
+    }
+    async fn is_dirty(&self, _repo: &str) -> AppResult<bool> {
+        Ok(self.dirty)
+    }
+    async fn is_shallow(&self, _repo: &str) -> AppResult<bool> {
+        Ok(false)
+    }
+    async fn list_files(&self, _repo: &str) -> AppResult<Vec<SourceFile>> {
+        Ok(self
+            .files
+            .keys()
+            .map(|p| SourceFile {
+                path: p.clone(),
+                ..Default::default()
+            })
+            .collect())
+    }
+    async fn read_text(&self, _repo: &str, path: &str) -> AppResult<String> {
+        self.files
+            .get(path)
+            .cloned()
+            .ok_or_else(|| DomainError::new("memory.not-found", path))
+    }
+    async fn changed_paths(&self, _repo: &str, _staged: bool) -> AppResult<Vec<String>> {
+        Ok(Vec::new())
+    }
+}
+
+#[derive(Default)]
+pub struct NullHistory;
+
+#[async_trait]
+impl HistorySource for NullHistory {
+    async fn symbol_steps(
+        &self,
+        _repo: &str,
+        _path: &str,
+        _symbol: &str,
+        _limit: u32,
+    ) -> AppResult<Vec<SymbolEvolutionStepDto>> {
+        Ok(Vec::new())
+    }
+    async fn decision_evidence(
+        &self,
+        _repo: &str,
+        _topic: &str,
+    ) -> AppResult<Vec<DecisionEvidenceDto>> {
+        Ok(Vec::new())
+    }
+}
+
+#[derive(Default)]
+pub struct NullEnricher;
+
+#[async_trait]
+impl ContextEnricher for NullEnricher {
+    async fn enrich(
+        &self,
+        _repo: &str,
+        _task: &str,
+        _limit: usize,
+    ) -> AppResult<Vec<ContextEnrichmentDto>> {
+        Ok(Vec::new())
+    }
+}
+
+#[derive(Default)]
+pub struct ManualIndexer {
+    pub job: Mutex<Option<JobProgress>>,
+}
+
+impl BackgroundIndexer for ManualIndexer {
+    fn start(&self, repo: &str, _incremental: bool) -> AppResult<()> {
+        *self.job.lock().unwrap() = Some(JobProgress {
+            repo: repo.into(),
+            running: true,
+            phase: "scanning".into(),
+            progress: Some(1),
+            message: None,
+        });
+        Ok(())
+    }
+    fn pause(&self, _repo: &str) -> AppResult<()> {
+        if let Some(j) = self.job.lock().unwrap().as_mut() {
+            j.phase = "paused".into();
+            j.running = false;
+        }
+        Ok(())
+    }
+    fn resume(&self, _repo: &str) -> AppResult<()> {
+        if let Some(j) = self.job.lock().unwrap().as_mut() {
+            j.running = true;
+            j.phase = "scanning".into();
+        }
+        Ok(())
+    }
+    fn cancel(&self, _repo: &str) -> AppResult<()> {
+        *self.job.lock().unwrap() = None;
+        Ok(())
+    }
+    fn progress(&self, _repo: &str) -> Option<JobProgress> {
+        self.job.lock().unwrap().clone()
+    }
+    fn running(&self, _repo: &str) -> bool {
+        self.job.lock().unwrap().as_ref().is_some_and(|j| j.running)
+    }
+}
+
+#[derive(Default)]
+pub struct FakeMcp {
+    pub status: Mutex<McpStatusDto>,
+}
+
+impl McpControl for FakeMcp {
+    fn status(&self) -> McpStatusDto {
+        self.status.lock().unwrap().clone()
+    }
+    fn start(&self) -> AppResult<()> {
+        self.status.lock().unwrap().running = true;
+        Ok(())
+    }
+    fn stop(&self) -> AppResult<()> {
+        self.status.lock().unwrap().running = false;
+        Ok(())
+    }
+    fn configure(
+        &self,
+        client: &str,
+        _repo: Option<&str>,
+        write: bool,
+    ) -> AppResult<McpClientConfigDto> {
+        Ok(McpClientConfigDto {
+            client: client.into(),
+            written: write,
+            ..Default::default()
+        })
+    }
+    fn revoke(&self, _client: &str) -> AppResult<()> {
+        Ok(())
+    }
+}
+
+/// Facade de prueba simple para el servidor MCP y el chat interno.
+#[derive(Default)]
+pub struct FakeFacade {
+    pub context: Option<ContextBundleDto>,
+}
+
+#[async_trait]
+impl ContextFacade for FakeFacade {
+    async fn status(&self, repo: &str, _ctx: &Ctx) -> AppResult<MemoryStatusDto> {
+        Ok(MemoryStatusDto {
+            repo: repo.into(),
+            ..Default::default()
+        })
+    }
+    async fn search(&self, _repo: &str, _query: &str, _limit: u32) -> AppResult<MemorySearchDto> {
+        Ok(MemorySearchDto::default())
+    }
+    async fn get_context(
+        &self,
+        _request: crate::memory::domain::context::ContextRequest,
+    ) -> AppResult<ContextBundleDto> {
+        Ok(self.context.clone().unwrap_or_default())
+    }
+    async fn doctor(&self, _repo: Option<&str>) -> AppResult<MemoryDoctorDto> {
+        Ok(MemoryDoctorDto::default())
+    }
+    async fn delete_preview(&self, repo: &str) -> AppResult<MemoryDeletePreviewDto> {
+        Ok(MemoryDeletePreviewDto {
+            repo: repo.into(),
+            ..Default::default()
+        })
+    }
+    async fn symbol_evolution(
+        &self,
+        repo: &str,
+        path: &str,
+        symbol: &str,
+        _limit: u32,
+    ) -> AppResult<SymbolEvolutionDto> {
+        Ok(SymbolEvolutionDto {
+            repo: repo.into(),
+            path: path.into(),
+            symbol: symbol.into(),
+            ..Default::default()
+        })
+    }
+    async fn explain(
+        &self,
+        repo: &str,
+        topic: &str,
+    ) -> AppResult<arka_contract::DecisionExplanationDto> {
+        Ok(arka_contract::DecisionExplanationDto {
+            repo: repo.into(),
+            topic: topic.into(),
+            ..Default::default()
+        })
+    }
+}

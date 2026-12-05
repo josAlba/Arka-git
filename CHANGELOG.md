@@ -4,6 +4,30 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Memoria en el chat interno (#130)**: el asistente usa automáticamente el índice del repositorio (extractos
+  citados, consumidores, tests, decisiones y hechos negativos) sin pasar por MCP; si no hay índice, el chat no cambia.
+  Un anillo junto a Enviar muestra el uso estimado de la ventana de contexto y avisa al acercarse al límite.
+- **Avatares dentro del grafo (#162)**: la foto de Gravatar se muestra dentro del nodo del commit conservando el
+  anillo del carril, los estados merge/sin subir/solo remoto y el fallback al círculo de color.
+- **Columnas del historial configurables (#157)**: cabecera fija, anchos arrastrables, selector para ocultar
+  grafo/autor/fecha/hash/refs/badges y persistencia en Ajustes.
+- **Añadir remoto desde GitHub (#159)**: picker reutilizable de Mis repos con búsqueda, propietario y
+  autocompletado de nombre/URLs; detecta duplicados y degrada al modo manual si `gh` no está listo.
+
+### Cambiado
+
+- **Gravatar activado por defecto (#169)**: el check de Ajustes → General viene marcado en instalaciones nuevas
+  y en ajustes antiguos sin el campo. Se puede desmarcar; solo se envía el hash MD5 del email y, si no hay cuenta
+  o falla la red, se muestran las iniciales.
+
+### Corregido
+
+- **Panel derecho del historial (#154)**: un clic en un commit lo reabre; las flechas no, y `Enter` o «Ver
+  detalle» también lo abren.
+- **Clic en una rama (#156)**: selecciona su último commit, abre el detalle y desplaza el grafo hasta él.
+
 ## [0.4.1] - 2026-12-05
 
 ### Corregido

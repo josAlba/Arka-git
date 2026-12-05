@@ -3,7 +3,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use arka_contract::{ErrorDto, HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot};
+use arka_contract::{
+    DEFAULT_GRAVATAR_ENABLED, ErrorDto, HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot,
+};
 use leptos::prelude::*;
 
 use crate::ipc::call;
@@ -29,6 +31,8 @@ pub enum RepoView {
     Changes,
     Activity,
     GitHub,
+    /// F-21: índice de contexto (memoria) y servidor MCP.
+    Memory,
     /// F-17: salud, fsck y mantenimiento del repositorio.
     Health,
 }
@@ -95,6 +99,8 @@ struct RepoArc {
     /// #84: panel de filtros del Historial visible (por repositorio, solo durante la sesión).
     filter_open: ArcRwSignal<bool>,
     selected: ArcRwSignal<Option<String>>,
+    /// #156: petición de revelar un commit y abrir su detalle (clic en rama).
+    reveal_tick: ArcRwSignal<u32>,
     tick: ArcRwSignal<u32>,
     /// Worktree activo de la pestaña (`None` = el principal del repositorio).
     worktree: ArcRwSignal<Option<String>>,
@@ -133,6 +139,7 @@ impl RepoArc {
             filter: ArcRwSignal::new(HistoryFilterDto::default()),
             filter_open: ArcRwSignal::new(false),
             selected: ArcRwSignal::new(None),
+            reveal_tick: ArcRwSignal::new(0),
             tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
             worktree_color: ArcRwSignal::new(None),
@@ -195,6 +202,8 @@ pub struct RepoState {
     /// #84: el panel de filtros del Historial está desplegado.
     pub filter_open: RwSignal<bool>,
     pub selected: RwSignal<Option<String>>,
+    /// #156: se incrementa al pedir «revelar este commit» desde la barra lateral.
+    pub reveal_tick: RwSignal<u32>,
     pub tick: RwSignal<u32>,
     pub worktree: RwSignal<Option<String>>,
     pub worktree_color: RwSignal<Option<u8>>,
@@ -278,7 +287,7 @@ impl Store {
             ai_wizard_open: RwSignal::new(false),
             palette_open: RwSignal::new(false),
             shortcuts_open: RwSignal::new(false),
-            gravatar_enabled: RwSignal::new(false),
+            gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
             settings_target: RwSignal::new(None),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
@@ -319,6 +328,7 @@ impl Store {
             filter: RwSignal::from(r.filter),
             filter_open: RwSignal::from(r.filter_open),
             selected: RwSignal::from(r.selected),
+            reveal_tick: RwSignal::from(r.reveal_tick),
             tick: RwSignal::from(r.tick),
             worktree: RwSignal::from(r.worktree),
             worktree_color: RwSignal::from(r.worktree_color),
@@ -377,6 +387,13 @@ impl Store {
 
     pub fn select_commit(&self, path: &str, hash: Option<String>) {
         self.arc(path).selected.set(hash);
+    }
+
+    /// #156: selecciona el tip de una rama y pide al grafo abrir su detalle.
+    pub fn reveal_commit(&self, path: &str, hash: String) {
+        let arc = self.arc(path);
+        arc.selected.set(Some(hash));
+        arc.reveal_tick.update(|t| *t += 1);
     }
 
     pub fn refresh(&self, path: &str) {

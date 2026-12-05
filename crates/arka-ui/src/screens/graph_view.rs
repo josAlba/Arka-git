@@ -1,6 +1,7 @@
 use arka_contract::{
-    Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GraphRowDto,
-    HistoryFilterDto, MergesFilter, StatusDto, VcAuthors, VcBranches, VcCommitDetail,
+    Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
+    GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergesFilter,
+    SettingsPatch, StatusDto, UpdateSettings, VcAuthors, VcBranches, VcCommitDetail,
     VcCommitFileDiff, VcHistory,
 };
 use leptos::prelude::*;
@@ -693,6 +694,42 @@ pub fn GraphView(
     let store = Store::get();
     let state = store.repo(&repo);
     let path = StoredValue::new(repo.clone());
+    // #157: columnas del Historial. Se cargan al montar y cada cambio se persiste como patch.
+    let columns = RwSignal::new(GraphColumnsDto::default());
+    let columns_open = RwSignal::new(false);
+    spawn(async move {
+        match call(GetSettings).await {
+            Ok(settings) => {
+                columns.try_set(settings.graph_columns.sanitized());
+            }
+            Err(_) => {
+                columns.try_set(GraphColumnsDto::default());
+            }
+        }
+    });
+    let save_columns = Callback::new(move |next: GraphColumnsDto| {
+        let next = next.sanitized();
+        columns.set(next.clone());
+        let patch = SettingsPatch {
+            graph_columns: Some(next),
+            ..Default::default()
+        };
+        spawn(async move {
+            if let Err(e) = call(UpdateSettings { patch }).await {
+                store.report(&e, &t("common.error"));
+            }
+        });
+    });
+    let set_flag = move |field: fn(&mut GraphColumnsDto) -> &mut bool, value: bool| {
+        let mut next = columns.get_untracked();
+        *field(&mut next) = value;
+        save_columns.run(next);
+    };
+    let set_author_mode = move |mode: GraphAuthorModeDto| {
+        let mut next = columns.get_untracked();
+        next.author_mode = mode;
+        save_columns.run(next);
+    };
     let rows = RwSignal::new(Vec::<GraphRowDto>::new());
     let chips = RwSignal::new(Vec::<FilterChipDto>::new());
     let has_more = RwSignal::new(false);
@@ -723,6 +760,16 @@ pub fn GraphView(
     Effect::new(move |_| {
         if !has_wip() {
             wip_selected.set(false);
+        }
+    });
+    // #156: un clic en la barra lateral pide revelar el tip de una rama y abrir su detalle.
+    let last_reveal = StoredValue::new(0u32);
+    Effect::new(move |_| {
+        let tick = state.reveal_tick.get();
+        if tick > last_reveal.get_value() {
+            last_reveal.set_value(tick);
+            wip_selected.set(false);
+            panel_open.set(true);
         }
     });
 
@@ -786,7 +833,170 @@ pub fn GraphView(
                     <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
                     <span style="color: var(--accent)">{move || t("graph.legend_unpushed")}</span>
                     <span style="color: var(--warn)">{move || t("graph.legend_incoming")}</span>
+                    <Show when=move || !columns.with(|c| c.show_graph)>
+                        <span class="muted">{move || t("graph.graph_hidden")}</span>
+                    </Show>
                     <span class="grow"></span>
+                    <div style="position: relative">
+                        <button
+                            class="btn ghost sm"
+                            type="button"
+                            aria-expanded=move || columns_open.get().to_string()
+                            aria-controls="history-columns"
+                            aria-label=move || t("graph.columns_aria")
+                            title=move || t("graph.columns_aria")
+                            on:click=move |_| columns_open.update(|open| *open = !*open)
+                        >
+                            <span class="icon" aria-hidden="true"><Icon name="menu" /></span>
+                            {move || format!(" {}", t("graph.columns"))}
+                        </button>
+                        <Show when=move || columns_open.get()>
+                            <div
+                                class="ctx-backdrop"
+                                on:click=move |_| columns_open.set(false)
+                            ></div>
+                            <div
+                                id="history-columns"
+                                role="group"
+                                aria-label=move || t("graph.columns_aria")
+                                style="position: absolute; right: 0; top: calc(100% + 4px); z-index: 51; min-width: 230px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-2); box-shadow: var(--shadow-md); display: flex; flex-direction: column; gap: 8px; text-align: left;"
+                            >
+                                <span class="muted" style="font-size: 11px">
+                                    {move || t("graph.column_show")}
+                                </span>
+                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || columns.with(|c| c.show_graph)
+                                        on:change=move |e| {
+                                            set_flag(|c| &mut c.show_graph, event_target_checked(&e))
+                                        }
+                                    />
+                                    <span>{move || t("graph.column_graph")}</span>
+                                </label>
+                                <div class="col" style="gap: 4px">
+                                    <span class="muted" style="font-size: 11px">
+                                        {move || t("graph.column_author")}
+                                    </span>
+                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                        <input
+                                            type="radio"
+                                            name="graph-author-mode"
+                                            value="avatarName"
+                                            prop:checked=move || {
+                                                columns.with(|c| {
+                                                    c.author_mode == GraphAuthorModeDto::AvatarName
+                                                })
+                                            }
+                                            on:change=move |_| {
+                                                set_author_mode(GraphAuthorModeDto::AvatarName)
+                                            }
+                                        />
+                                        <span>{move || t("graph.column_author_avatar_name")}</span>
+                                    </label>
+                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                        <input
+                                            type="radio"
+                                            name="graph-author-mode"
+                                            value="avatarOnly"
+                                            prop:checked=move || {
+                                                columns.with(|c| {
+                                                    c.author_mode == GraphAuthorModeDto::AvatarOnly
+                                                })
+                                            }
+                                            on:change=move |_| {
+                                                set_author_mode(GraphAuthorModeDto::AvatarOnly)
+                                            }
+                                        />
+                                        <span>{move || t("graph.column_author_avatar_only")}</span>
+                                    </label>
+                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                        <input
+                                            type="radio"
+                                            name="graph-author-mode"
+                                            value="hidden"
+                                            prop:checked=move || {
+                                                columns.with(|c| {
+                                                    c.author_mode == GraphAuthorModeDto::Hidden
+                                                })
+                                            }
+                                            on:change=move |_| {
+                                                set_author_mode(GraphAuthorModeDto::Hidden)
+                                            }
+                                        />
+                                        <span>{move || t("graph.column_author_hidden")}</span>
+                                    </label>
+                                </div>
+                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || columns.with(|c| c.show_date)
+                                        on:change=move |e| {
+                                            set_flag(|c| &mut c.show_date, event_target_checked(&e))
+                                        }
+                                    />
+                                    <span>{move || t("graph.column_date")}</span>
+                                </label>
+                                <label
+                                    class="row"
+                                    style="gap: 6px; font-size: 12px; cursor: pointer; padding-left: 18px"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || columns.with(|c| c.relative_date)
+                                        on:change=move |e| {
+                                            set_flag(
+                                                |c| &mut c.relative_date,
+                                                event_target_checked(&e),
+                                            )
+                                        }
+                                    />
+                                    <span>{move || t("graph.column_relative_date")}</span>
+                                </label>
+                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || columns.with(|c| c.show_hash)
+                                        on:change=move |e| {
+                                            set_flag(|c| &mut c.show_hash, event_target_checked(&e))
+                                        }
+                                    />
+                                    <span>{move || t("graph.column_hash")}</span>
+                                </label>
+                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || columns.with(|c| c.show_refs)
+                                        on:change=move |e| {
+                                            set_flag(|c| &mut c.show_refs, event_target_checked(&e))
+                                        }
+                                    />
+                                    <span>{move || t("graph.column_refs")}</span>
+                                </label>
+                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || columns.with(|c| c.show_badges)
+                                        on:change=move |e| {
+                                            set_flag(|c| &mut c.show_badges, event_target_checked(&e))
+                                        }
+                                    />
+                                    <span>{move || t("graph.column_badges")}</span>
+                                </label>
+                                <button
+                                    class="btn ghost sm"
+                                    type="button"
+                                    title=move || t("graph.column_reset_hint")
+                                    on:click=move |_| {
+                                        save_columns.run(GraphColumnsDto::default());
+                                    }
+                                >
+                                    <span class="icon" aria-hidden="true"><Icon name="refresh" /></span>
+                                    {move || format!(" {}", t("graph.columns_reset"))}
+                                </button>
+                            </div>
+                        </Show>
+                    </div>
                     <button
                         class="btn ghost sm panel-toggle"
                         type="button"
@@ -856,6 +1066,8 @@ pub fn GraphView(
                     <CommitGraph
                         rows=rows
                         max_width=max_width
+                        columns=columns
+                        on_columns=save_columns
                         selected=Signal::derive(move || {
                             if wip_selected.get() {
                                 None
@@ -866,6 +1078,11 @@ pub fn GraphView(
                         on_select=move |h: String| {
                             wip_selected.set(false);
                             store.select_commit(&path.get_value(), Some(h));
+                        }
+                        on_open=move |h: String| {
+                            wip_selected.set(false);
+                            store.select_commit(&path.get_value(), Some(h));
+                            panel_open.set(true);
                         }
                         on_context=move |(h, x, y)| {
                             wip_selected.set(false);
@@ -931,7 +1148,9 @@ pub fn GraphView(
                                         class="ctx-item"
                                         role="menuitem"
                                         on:click=move |_| {
+                                            wip_selected.set(false);
                                             store.select_commit(&path.get_value(), Some(detail_hash.clone()));
+                                            panel_open.set(true);
                                             ctx_menu.set(None);
                                         }
                                     >

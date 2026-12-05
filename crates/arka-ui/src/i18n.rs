@@ -581,6 +581,7 @@ pub const DICT: &[Entry] = &[
     entry!("repo.changes_count", "Cambios ({n})", "Changes ({n})"),
     entry!("repo.activity", "Actividad", "Activity"),
     entry!("repo.github", "GitHub", "GitHub"),
+    entry!("repo.memory", "Memoria", "Memory"),
     entry!("repo.health", "Salud", "Health"),
     entry!("repo.worktrees", "Worktrees", "Worktrees"),
     entry!("repo.fetch", "Fetch", "Fetch"),
@@ -1489,8 +1490,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.gravatar_help",
-        "Opcional y desactivado por defecto. Arka no envía el email: solo el hash MD5 que Gravatar usa para buscar la foto. Si no hay cuenta, se muestran las iniciales.",
-        "Optional and off by default. Arka never sends the email: only the MD5 hash Gravatar uses to find the photo. Without an account, initials are shown."
+        "Activado por defecto; puedes desmarcarlo cuando quieras. Arka nunca envía el email: solo el hash MD5 que Gravatar usa para buscar la foto. Si no hay cuenta o falla la red, se muestran las iniciales.",
+        "On by default; you can uncheck it anytime. Arka never sends the email: only the MD5 hash Gravatar uses to find the photo. Without an account or if the network fails, initials are shown."
     ),
     entry!(
         "settings.auto_refresh",
@@ -2455,6 +2456,57 @@ pub const DICT: &[Entry] = &[
         "Reset a este commit…",
         "Reset to this commit…"
     ),
+    // ─────────── #157 · Columnas del historial ───────────
+    entry!("graph.columns", "Columnas", "Columns"),
+    entry!(
+        "graph.columns_aria",
+        "Configurar columnas del historial",
+        "Configure history columns"
+    ),
+    entry!("graph.column_graph", "Grafo", "Graph"),
+    entry!("graph.column_message", "Mensaje", "Message"),
+    entry!("graph.column_author", "Autor", "Author"),
+    entry!("graph.column_date", "Fecha", "Date"),
+    entry!("graph.column_hash", "Hash", "Hash"),
+    entry!("graph.column_show", "Mostrar columna", "Show column"),
+    entry!(
+        "graph.column_author_avatar_name",
+        "Avatar y nombre",
+        "Avatar and name"
+    ),
+    entry!(
+        "graph.column_author_avatar_only",
+        "Solo avatar",
+        "Avatar only"
+    ),
+    entry!("graph.column_author_hidden", "Oculto", "Hidden"),
+    entry!(
+        "graph.column_relative_date",
+        "Fecha relativa",
+        "Relative date"
+    ),
+    entry!(
+        "graph.column_refs",
+        "Refs (ramas, tags, worktrees)",
+        "Refs (branches, tags, worktrees)"
+    ),
+    entry!("graph.column_badges", "Badges de estado", "Status badges"),
+    entry!(
+        "graph.columns_reset",
+        "Restablecer columnas",
+        "Reset columns"
+    ),
+    entry!(
+        "graph.column_width_aria",
+        "Ancho de la columna {name}",
+        "Width of the {name} column"
+    ),
+    entry!(
+        "graph.column_reset_hint",
+        "Doble clic para restaurar el ancho",
+        "Double-click to restore the width"
+    ),
+    entry!("graph.graph_hidden", "Grafo oculto", "Graph hidden"),
     // ─────────── Repos de GitHub y remotos ───────────
     entry!("github_repos.private", "Privado", "Private"),
     entry!("github_repos.public", "Público", "Public"),
@@ -3694,6 +3746,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("assistant.branch_attachment", "Rama {ref}", "Branch {ref}"),
     entry!("assistant.file_attachment", "Archivo {ref}", "File {ref}"),
+    entry!(
+        "assistant.memory_attachment",
+        "Memoria del repositorio",
+        "Repository memory"
+    ),
     entry!("assistant.conflicts_attachment", "Conflictos", "Conflicts"),
     entry!("assistant.current_pr_attachment", "PR actual", "Current PR"),
     entry!("assistant.code", "código", "code"),
@@ -3891,6 +3948,16 @@ pub const DICT: &[Entry] = &[
         "Remove this context"
     ),
     entry!("assistant.tokens", "~{n} tokens", "~{n} tokens"),
+    entry!(
+        "assistant.context_usage_hint",
+        "Contexto estimado: {used} de {limit} tokens ({percent}%). Incluye la conversación, el borrador, los adjuntos y la memoria del repositorio.",
+        "Estimated context: {used} of {limit} tokens ({percent}%). Includes the conversation, draft, attachments and repository memory."
+    ),
+    entry!(
+        "assistant.context_usage_aria",
+        "Uso del contexto: {percent}%, {used} de {limit} tokens",
+        "Context usage: {percent}%, {used} of {limit} tokens"
+    ),
     entry!("assistant.characters", "{n} caracteres", "{n} characters"),
     entry!(
         "assistant.no_conversations",
@@ -4564,6 +4631,454 @@ pub const DICT: &[Entry] = &[
         "Checks that every object and reference in the repository can be read. It changes nothing: read-only."
     ),
     entry!("health.clean_orphans", "Limpiar huérfanos", "Clean orphans"),
+    // ─────────── Memoria (F-21) ───────────
+    entry!(
+        "memory.title",
+        "Memoria del repositorio",
+        "Repository memory"
+    ),
+    entry!(
+        "memory.subtitle",
+        "Índice de contexto del código y servidor MCP para asistentes externos.",
+        "Code context index and MCP server for external assistants."
+    ),
+    entry!(
+        "memory.refresh",
+        "Actualizar el estado de la memoria",
+        "Refresh memory status"
+    ),
+    entry!("memory.loading", "Cargando la memoria…", "Loading memory…"),
+    entry!(
+        "memory.load_failed",
+        "No se pudo leer la memoria del repositorio: ",
+        "Could not read repository memory: "
+    ),
+    entry!("memory.status", "Estado del índice", "Index status"),
+    entry!("memory.phase", "Fase", "Phase"),
+    entry!("memory.phase.idle", "En reposo", "Idle"),
+    entry!(
+        "memory.phase.scanning",
+        "Explorando archivos",
+        "Scanning files"
+    ),
+    entry!(
+        "memory.phase.extracting",
+        "Extrayendo símbolos",
+        "Extracting symbols"
+    ),
+    entry!(
+        "memory.phase.linking",
+        "Enlazando referencias",
+        "Linking references"
+    ),
+    entry!(
+        "memory.phase.persisting",
+        "Guardando el índice",
+        "Persisting the index"
+    ),
+    entry!("memory.phase.paused", "En pausa", "Paused"),
+    entry!("memory.phase.disabled", "Desactivada", "Disabled"),
+    entry!("memory.phase.error", "Con errores", "Failed"),
+    entry!("memory.progress", "{n} % completado", "{n}% complete"),
+    entry!("memory.indexed_rev", "Commit indexado", "Indexed revision"),
+    entry!("memory.head_rev", "Commit actual", "Current revision"),
+    entry!("memory.stale", "Desactualizado", "Stale"),
+    entry!("memory.up_to_date", "Al día", "Up to date"),
+    entry!("memory.dirty", "Cambios sin indexar", "Unindexed changes"),
+    entry!(
+        "memory.clean",
+        "Sin cambios pendientes",
+        "No pending changes"
+    ),
+    entry!("memory.files", "Archivos", "Files"),
+    entry!("memory.symbols", "Símbolos", "Symbols"),
+    entry!("memory.edges", "Aristas", "Edges"),
+    entry!("memory.tests", "Tests", "Tests"),
+    entry!("memory.size", "Tamaño", "Size"),
+    entry!("memory.last_indexed", "Última indexación", "Last indexed"),
+    entry!("memory.never", "Nunca", "Never"),
+    entry!("memory.create", "Crear memoria", "Create memory"),
+    entry!("memory.reindex", "Reindexar", "Reindex"),
+    entry!("memory.pause", "Pausar", "Pause"),
+    entry!("memory.resume", "Reanudar", "Resume"),
+    entry!("memory.doctor", "Diagnóstico", "Diagnostics"),
+    entry!("memory.gc", "Compactar", "Compact"),
+    entry!("memory.eval", "Evaluar", "Evaluate"),
+    entry!("memory.enable", "Activar memoria", "Enable memory"),
+    entry!("memory.disable", "Desactivar memoria", "Disable memory"),
+    entry!(
+        "memory.disabled",
+        "La memoria de este repositorio está desactivada.",
+        "Memory is disabled for this repository."
+    ),
+    entry!(
+        "memory.disabled_hint",
+        "Actívala para indexar el código y compartirlo con asistentes.",
+        "Enable it to index the code and share it with assistants."
+    ),
+    entry!("memory.enabled_done", "Memoria activada", "Memory enabled"),
+    entry!(
+        "memory.disabled_done",
+        "Memoria desactivada",
+        "Memory disabled"
+    ),
+    entry!(
+        "memory.enable_failed",
+        "No se pudo cambiar la memoria",
+        "Could not change memory"
+    ),
+    entry!(
+        "memory.index_started",
+        "Indexación lanzada",
+        "Indexing started"
+    ),
+    entry!(
+        "memory.index_failed",
+        "No se pudo iniciar la indexación",
+        "Could not start indexing"
+    ),
+    entry!("memory.pause_done", "Memoria en pausa", "Memory paused"),
+    entry!(
+        "memory.pause_failed",
+        "No se pudo pausar la memoria",
+        "Could not pause memory"
+    ),
+    entry!("memory.resume_done", "Memoria reanudada", "Memory resumed"),
+    entry!(
+        "memory.resume_failed",
+        "No se pudo reanudar la memoria",
+        "Could not resume memory"
+    ),
+    entry!("memory.gc_done", "Memoria compactada", "Memory compacted"),
+    entry!(
+        "memory.gc_failed",
+        "No se pudo compactar la memoria",
+        "Could not compact memory"
+    ),
+    entry!("memory.search_title", "Buscar símbolos", "Search symbols"),
+    entry!(
+        "memory.search_placeholder",
+        "Nombre, ruta o módulo",
+        "Name, path or module"
+    ),
+    entry!("memory.search", "Buscar", "Search"),
+    entry!(
+        "memory.search_hint",
+        "Escribe para buscar en el índice.",
+        "Type to search the index."
+    ),
+    entry!("memory.search_empty", "Sin resultados.", "No results."),
+    entry!(
+        "memory.search_failed",
+        "No se pudo buscar en el índice",
+        "Could not search the index"
+    ),
+    entry!("memory.results", "{n} resultado(s)", "{n} result(s)"),
+    entry!(
+        "memory.truncated",
+        "Resultados truncados; afina la búsqueda.",
+        "Results truncated; refine your search."
+    ),
+    entry!("memory.detail", "Detalle del símbolo", "Symbol detail"),
+    entry!(
+        "memory.select_hint",
+        "Selecciona un símbolo para ver su detalle.",
+        "Select a symbol to see its details."
+    ),
+    entry!(
+        "memory.detail_failed",
+        "No se pudo cargar el símbolo",
+        "Could not load the symbol"
+    ),
+    entry!("memory.kind", "Tipo", "Kind"),
+    entry!("memory.location", "Ubicación", "Location"),
+    entry!("memory.rev", "Revisión", "Revision"),
+    entry!("memory.module", "Módulo", "Module"),
+    entry!("memory.tokens", "Tokens", "Tokens"),
+    entry!("memory.token_estimate", "≈ {n} tokens", "≈ {n} tokens"),
+    entry!("memory.test_count", "{n} test(s)", "{n} test(s)"),
+    entry!("memory.consumers", "Consumidores", "Consumers"),
+    entry!(
+        "memory.consumers_empty",
+        "Sin consumidores conocidos.",
+        "No known consumers."
+    ),
+    entry!("memory.confidence.extracted", "Extraído", "Extracted"),
+    entry!("memory.confidence.inferred", "Inferido", "Inferred"),
+    entry!("memory.confidence.ambiguous", "Ambiguo", "Ambiguous"),
+    entry!("memory.repo_map", "Mapa del repositorio", "Repository map"),
+    entry!(
+        "memory.repo_map_hint",
+        "Resumen para orientar al asistente sin leer archivos.",
+        "Summary to orient the assistant without reading files."
+    ),
+    entry!(
+        "memory.repo_map_empty",
+        "Aún no hay mapa. Crea la memoria para generarlo.",
+        "No map yet. Create memory to generate it."
+    ),
+    entry!(
+        "memory.map_failed",
+        "No se pudo cargar el mapa del repositorio",
+        "Could not load the repository map"
+    ),
+    entry!("memory.modules", "Módulos", "Modules"),
+    entry!(
+        "memory.central_symbols",
+        "Símbolos centrales",
+        "Central symbols"
+    ),
+    entry!("memory.entry_points", "Puntos de entrada", "Entry points"),
+    entry!(
+        "memory.negative_facts",
+        "Hechos negativos",
+        "Negative facts"
+    ),
+    entry!("memory.tests_section", "Tests", "Tests"),
+    entry!(
+        "memory.used_budget",
+        "{used} de {budget}",
+        "{used} of {budget}"
+    ),
+    entry!(
+        "memory.map_truncated",
+        "Mapa truncado por presupuesto.",
+        "Map truncated by budget."
+    ),
+    entry!("memory.no_modules", "Sin módulos.", "No modules."),
+    entry!(
+        "memory.no_central",
+        "Sin símbolos centrales.",
+        "No central symbols."
+    ),
+    entry!(
+        "memory.no_entries",
+        "Sin puntos de entrada.",
+        "No entry points."
+    ),
+    entry!(
+        "memory.no_tests",
+        "Sin tests indexados.",
+        "No indexed tests."
+    ),
+    entry!(
+        "memory.no_negative",
+        "Sin hechos negativos.",
+        "No negative facts."
+    ),
+    entry!(
+        "memory.doctor_title",
+        "Diagnóstico de la memoria",
+        "Memory diagnostics"
+    ),
+    entry!(
+        "memory.doctor_failed",
+        "El diagnóstico ha fallado",
+        "Diagnostics failed"
+    ),
+    entry!(
+        "memory.doctor_ok",
+        "Sin problemas detectados",
+        "No issues found"
+    ),
+    entry!(
+        "memory.doctor_issues",
+        "{n} comprobación(es) con avisos",
+        "{n} check(s) with warnings"
+    ),
+    entry!("memory.doctor_hint", "Sugerencia", "Hint"),
+    entry!(
+        "memory.doctor_exit",
+        "Código de salida: {n}",
+        "Exit code: {n}"
+    ),
+    entry!("memory.severity.ok", "Correcto", "OK"),
+    entry!("memory.severity.info", "Info", "Info"),
+    entry!("memory.severity.warning", "Aviso", "Warning"),
+    entry!("memory.severity.error", "Error", "Error"),
+    entry!(
+        "memory.eval_title",
+        "Evaluación de contexto",
+        "Context evaluation"
+    ),
+    entry!(
+        "memory.eval_failed",
+        "La evaluación ha fallado",
+        "Evaluation failed"
+    ),
+    entry!(
+        "memory.eval_tokens",
+        "Ahorro mediano de tokens",
+        "Median token saving"
+    ),
+    entry!(
+        "memory.eval_time",
+        "Ahorro mediano de tiempo",
+        "Median time saving"
+    ),
+    entry!(
+        "memory.eval_reads",
+        "Ahorro mediano de lecturas",
+        "Median read saving"
+    ),
+    entry!(
+        "memory.eval_evidence",
+        "Evidencia preservada",
+        "Evidence preserved"
+    ),
+    entry!("memory.eval_passed", "Umbral superado", "Threshold met"),
+    entry!(
+        "memory.eval_not_passed",
+        "Umbral no alcanzado",
+        "Threshold not met"
+    ),
+    entry!("memory.eval_threshold", "Umbral: {n} %", "Threshold: {n}%"),
+    entry!("memory.eval_cases", "Casos", "Cases"),
+    entry!("memory.eval_mode", "Modo", "Mode"),
+    entry!("memory.delete", "Borrar memoria", "Delete memory"),
+    entry!(
+        "memory.delete_title",
+        "Borrar la memoria del repositorio",
+        "Delete repository memory"
+    ),
+    entry!(
+        "memory.delete_hint",
+        "Se borrará el índice local. El repositorio no cambia.",
+        "The local index will be deleted. The repository is unchanged."
+    ),
+    entry!(
+        "memory.delete_running",
+        "La indexación está en curso; se detendrá al borrar.",
+        "Indexing is running; it will stop when deleted."
+    ),
+    entry!(
+        "memory.delete_confirm",
+        "Escribe {name} para confirmar.",
+        "Type {name} to confirm."
+    ),
+    entry!("memory.delete_button", "Borrar índice", "Delete index"),
+    entry!(
+        "memory.delete_mismatch",
+        "El nombre no coincide.",
+        "The name does not match."
+    ),
+    entry!(
+        "memory.delete_failed",
+        "No se pudo borrar la memoria",
+        "Could not delete memory"
+    ),
+    entry!(
+        "memory.delete_preview_failed",
+        "No se pudo preparar el borrado",
+        "Could not prepare deletion"
+    ),
+    entry!("memory.deleted", "Memoria borrada", "Memory deleted"),
+    entry!("memory.mcp_title", "Servidor MCP", "MCP server"),
+    entry!(
+        "memory.mcp_subtitle",
+        "Comparte el índice con asistentes externos.",
+        "Share the index with external assistants."
+    ),
+    entry!("memory.mcp_running", "Activo", "Running"),
+    entry!("memory.mcp_stopped", "Detenido", "Stopped"),
+    entry!(
+        "memory.mcp_disabled_cfg",
+        "Desactivado en ajustes",
+        "Disabled in settings"
+    ),
+    entry!("memory.mcp_start", "Iniciar servidor", "Start server"),
+    entry!("memory.mcp_stop", "Detener servidor", "Stop server"),
+    entry!(
+        "memory.mcp_started",
+        "Servidor MCP iniciado",
+        "MCP server started"
+    ),
+    entry!(
+        "memory.mcp_stopped_done",
+        "Servidor MCP detenido",
+        "MCP server stopped"
+    ),
+    entry!(
+        "memory.mcp_action_failed",
+        "La operación del servidor MCP ha fallado",
+        "The MCP server operation failed"
+    ),
+    entry!("memory.mcp_host", "Host", "Host"),
+    entry!("memory.mcp_port", "Puerto", "Port"),
+    entry!("memory.mcp_endpoint", "Endpoint", "Endpoint"),
+    entry!("memory.mcp_token", "Token (oculto)", "Token (hidden)"),
+    entry!("memory.mcp_clients", "Clientes", "Clients"),
+    entry!(
+        "memory.mcp_no_clients",
+        "Sin clientes conectados.",
+        "No connected clients."
+    ),
+    entry!("memory.mcp_connected", "Conectado", "Connected"),
+    entry!("memory.mcp_disconnected", "Desconectado", "Disconnected"),
+    entry!("memory.mcp_authorized", "Autorizado", "Authorized"),
+    entry!(
+        "memory.mcp_not_authorized",
+        "Sin autorizar",
+        "Not authorized"
+    ),
+    entry!("memory.mcp_last_seen", "Visto", "Last seen"),
+    entry!("memory.mcp_configure", "Configurar", "Configure"),
+    entry!(
+        "memory.mcp_configure_title",
+        "Configurar cliente MCP",
+        "Configure MCP client"
+    ),
+    entry!(
+        "memory.mcp_client_id",
+        "Cliente (claude, codex, opencode…)",
+        "Client (claude, codex, opencode…)"
+    ),
+    entry!("memory.mcp_preview", "Vista previa", "Preview"),
+    entry!("memory.mcp_path", "Ruta", "Path"),
+    entry!("memory.mcp_backup", "Copia de seguridad", "Backup"),
+    entry!("memory.mcp_guidance", "Instrucciones", "Guidance"),
+    entry!(
+        "memory.mcp_write",
+        "Escribir configuración",
+        "Write configuration"
+    ),
+    entry!(
+        "memory.mcp_config_failed",
+        "No se pudo preparar la configuración",
+        "Could not prepare the configuration"
+    ),
+    entry!(
+        "memory.mcp_written",
+        "Configuración escrita",
+        "Configuration written"
+    ),
+    entry!(
+        "memory.mcp_write_failed",
+        "No se pudo escribir la configuración",
+        "Could not write the configuration"
+    ),
+    entry!("memory.mcp_revoke", "Revocar", "Revoke"),
+    entry!(
+        "memory.mcp_revoke_title",
+        "Revocar cliente MCP",
+        "Revoke MCP client"
+    ),
+    entry!(
+        "memory.mcp_revoke_hint",
+        "El cliente dejará de poder consultar el índice hasta que se autorice de nuevo.",
+        "The client will no longer be able to query the index until authorized again."
+    ),
+    entry!("memory.mcp_revoked", "Cliente revocado", "Client revoked"),
+    entry!(
+        "memory.mcp_revoke_failed",
+        "No se pudo revocar el cliente",
+        "Could not revoke the client"
+    ),
+    entry!(
+        "memory.mcp_load_failed",
+        "No se pudo leer el estado del servidor MCP: ",
+        "Could not read the MCP server status: "
+    ),
     // ─────────── Worktrees y stashes ───────────
     entry!("worktrees.color", "Color del worktree", "Worktree color"),
     entry!(
@@ -5232,6 +5747,90 @@ pub const DICT: &[Entry] = &[
         "wizard.remote_delete_action",
         "Borrar remoto",
         "Delete remote"
+    ),
+    entry!(
+        "wizard.remote_source_aria",
+        "Origen del remoto",
+        "Remote source"
+    ),
+    entry!("wizard.remote_mode_manual", "Manual", "Manual"),
+    entry!(
+        "wizard.remote_mode_github",
+        "Elegir de GitHub",
+        "Choose from GitHub"
+    ),
+    entry!(
+        "wizard.remote_gh_loading",
+        "Comprobando `gh`…",
+        "Checking `gh`…"
+    ),
+    entry!(
+        "wizard.remote_gh_missing",
+        "Instala `gh` para elegir el repositorio sin pegar la URL.",
+        "Install `gh` to choose the repository without pasting the URL."
+    ),
+    entry!(
+        "wizard.remote_gh_no_session",
+        "Conecta tu cuenta de GitHub para elegir el repo.",
+        "Connect your GitHub account to choose the repo."
+    ),
+    entry!(
+        "wizard.remote_gh_unavailable",
+        "No se pudo comprobar `gh`.",
+        "Could not check `gh`."
+    ),
+    entry!("wizard.remote_gh_open", "Ir a GitHub", "Go to GitHub"),
+    entry!(
+        "wizard.remote_pick_title",
+        "Elige un repositorio",
+        "Choose a repository"
+    ),
+    entry!("wizard.remote_pick_action", "Elegir", "Choose"),
+    entry!("wizard.remote_pick_aria", "Elegir {name}", "Choose {name}"),
+    entry!(
+        "wizard.remote_pick_another",
+        "Elegir otro",
+        "Choose another"
+    ),
+    entry!(
+        "wizard.remote_pick_another_aria",
+        "Elegir otro repositorio de GitHub",
+        "Choose another GitHub repository"
+    ),
+    entry!(
+        "wizard.remote_pick_search_aria",
+        "Buscar repositorio para el remoto",
+        "Search repository for the remote"
+    ),
+    entry!(
+        "wizard.remote_pick_search_placeholder",
+        "Buscar por nombre, descripción o lenguaje…",
+        "Search by name, description or language…"
+    ),
+    entry!(
+        "wizard.remote_duplicate_url",
+        "Ya existe el remoto «{name}» apuntando a este repositorio.",
+        "Remote “{name}” already points to this repository."
+    ),
+    entry!(
+        "wizard.remote_duplicate_url_hint",
+        "Edita ese remoto o cambia la URL para continuar.",
+        "Edit that remote or change the URL to continue."
+    ),
+    entry!(
+        "wizard.remote_duplicate_name",
+        "Ya existe un remoto llamado «{name}».",
+        "A remote named “{name}” already exists."
+    ),
+    entry!(
+        "wizard.remote_edit_duplicate",
+        "Editar remoto existente",
+        "Edit existing remote"
+    ),
+    entry!(
+        "wizard.remote_summary_github",
+        "Desde GitHub: ",
+        "From GitHub: "
     ),
     entry!("wizard.review", "Revisar", "Review"),
     // ─────────── Wizards: perfil ───────────

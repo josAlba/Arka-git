@@ -28,6 +28,27 @@ pub fn gravatar_url(email: &str, size: u32) -> Option<String> {
     ))
 }
 
+/// Tamaño (px, incluido el anillo) de la foto dentro de un nodo del grafo.
+///
+/// El nodo normal mide 12–16 px; el merge conserva un radio menor para seguir siendo
+/// distinguible aunque la foto tape el círculo de color.
+pub fn graph_node_avatar_size(parents: usize) -> u32 {
+    if parents > 1 { 10 } else { 14 }
+}
+
+/// Decide si el nodo del grafo debe pedir/mostrar la foto de Gravatar.
+///
+/// `enabled` es el ajuste opt-in y `failed` recuerda un 404/error de red para no repetirlo
+/// ni dejar una imagen rota. Con el ajuste apagado no se construye ninguna URL.
+pub fn graph_node_avatar_visible(enabled: bool, email: &str, failed: bool) -> bool {
+    enabled && !failed && normalize_email(email).is_some()
+}
+
+/// Clave estable para cachear fallos de avatar por hash de email (nunca el email en claro).
+pub fn avatar_cache_key(email: &str) -> Option<String> {
+    normalize_email(email).map(|normalized| md5_hex(&normalized))
+}
+
 /// MD5 en hexadecimal minúsculas (RFC 1321), suficiente para la huella pública de Gravatar.
 ///
 /// Se implementa aquí para no añadir una dependencia de criptografía a la UI: no se usa para
@@ -217,5 +238,33 @@ mod tests {
         let big = gravatar_url("ana@example.com", 9999).unwrap();
         assert!(big.contains("?s=2048&d=404"), "{big}");
         assert_eq!(gravatar_url("sin-arroba", 24), None);
+    }
+
+    #[test]
+    fn decide_la_foto_dentro_del_nodo_del_grafo() {
+        assert!(graph_node_avatar_visible(true, "ana@example.com", false));
+        // Ajuste apagado: ni URL ni petición.
+        assert!(!graph_node_avatar_visible(false, "ana@example.com", false));
+        // Fallo recordado: se queda el círculo de color, sin imagen rota.
+        assert!(!graph_node_avatar_visible(true, "ana@example.com", true));
+        // Email inválido: no hay avatar que pedir.
+        assert!(!graph_node_avatar_visible(true, "sin-arroba", false));
+    }
+
+    #[test]
+    fn el_nodo_merge_conserva_un_avatar_mas_pequeno() {
+        assert_eq!(graph_node_avatar_size(0), 14);
+        assert_eq!(graph_node_avatar_size(1), 14);
+        assert_eq!(graph_node_avatar_size(2), 10);
+        assert_eq!(graph_node_avatar_size(3), 10);
+    }
+
+    #[test]
+    fn cachea_los_fallos_por_hash_de_email() {
+        assert_eq!(
+            avatar_cache_key("  Ana@Example.com "),
+            Some(md5_hex("ana@example.com"))
+        );
+        assert_eq!(avatar_cache_key("sin-arroba"), None);
     }
 }

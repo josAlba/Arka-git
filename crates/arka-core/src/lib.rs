@@ -10,6 +10,7 @@ pub mod audit;
 pub mod github;
 pub mod identity;
 pub mod insights;
+pub mod memory;
 pub mod settings;
 pub mod system;
 pub mod version_control;

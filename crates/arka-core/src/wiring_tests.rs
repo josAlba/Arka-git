@@ -18,6 +18,11 @@ use crate::identity::application as identity;
 use crate::identity::application::fakes::{FakeGitIdentity, SeqIds};
 use crate::identity::domain::ProfilesSnapshot;
 use crate::insights::application as insights;
+use crate::memory::application as memory;
+use crate::memory::application::fakes::{
+    FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher, NullHistory,
+};
+use crate::memory::application::handlers::MemoryService;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::system::application as system;
@@ -67,6 +72,16 @@ fn bus() -> Bus {
     let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
     let github = Arc::new(FakeGitHub::ready());
     let audit_trail = Arc::new(FakeAuditTrail::default());
+
+    let memory_service = Arc::new(MemoryService::new(
+        Arc::new(InMemoryMemoryStore::default()),
+        Arc::new(InMemorySource::default()),
+        Arc::new(NullHistory),
+        Arc::new(NullEnricher),
+        Arc::new(ManualIndexer::default()),
+        Arc::new(FakeMcp::default()),
+        "/home/ci".into(),
+    ));
 
     Bus::new()
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
@@ -368,6 +383,35 @@ fn bus() -> Bus {
         .register::<GhMarkAllNotificationsRead, _>(github::MarkAllNotificationsReadHandler::new(
             github,
         ))
+        .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
+        .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))
+        .register::<MemoryRepoMap, _>(memory::RepoMapHandler::new(memory_service.clone()))
+        .register::<MemoryGetContext, _>(memory::GetContextHandler::new(memory_service.clone()))
+        .register::<MemorySymbol, _>(memory::SymbolHandler::new(memory_service.clone()))
+        .register::<MemoryConsumers, _>(memory::ConsumersHandler::new(memory_service.clone()))
+        .register::<MemoryNeighbors, _>(memory::NeighborsHandler::new(memory_service.clone()))
+        .register::<MemoryShortestPath, _>(memory::ShortestPathHandler::new(memory_service.clone()))
+        .register::<MemoryGodNodes, _>(memory::GodNodesHandler::new(memory_service.clone()))
+        .register::<MemoryGraphStats, _>(memory::GraphStatsHandler::new(memory_service.clone()))
+        .register::<MemoryEvolution, _>(memory::EvolutionHandler::new(memory_service.clone()))
+        .register::<MemoryExplain, _>(memory::ExplainHandler::new(memory_service.clone()))
+        .register::<MemoryDoctor, _>(memory::DoctorHandler::new(memory_service.clone()))
+        .register::<MemoryEval, _>(memory::EvalHandler::new(memory_service.clone()))
+        .register::<MemoryDeletePreview, _>(memory::DeletePreviewHandler::new(
+            memory_service.clone(),
+        ))
+        .register::<MemoryIndexNow, _>(memory::IndexNowHandler::new(memory_service.clone()))
+        .register::<MemoryPause, _>(memory::PauseHandler::new(memory_service.clone()))
+        .register::<MemoryResume, _>(memory::ResumeHandler::new(memory_service.clone()))
+        .register::<MemorySetEnabled, _>(memory::SetEnabledHandler::new(memory_service.clone()))
+        .register::<MemoryDelete, _>(memory::DeleteHandler::new(memory_service.clone()))
+        .register::<MemoryGc, _>(memory::GcHandler::new(memory_service.clone()))
+        .register::<McpStatus, _>(memory::McpStatusHandler::new(memory_service.clone()))
+        .register::<McpClients, _>(memory::McpClientsHandler::new(memory_service.clone()))
+        .register::<McpConfigureClient, _>(memory::McpConfigureHandler::new(memory_service.clone()))
+        .register::<McpStart, _>(memory::McpStartHandler::new(memory_service.clone()))
+        .register::<McpStop, _>(memory::McpStopHandler::new(memory_service.clone()))
+        .register::<McpRevokeClient, _>(memory::McpRevokeHandler::new(memory_service.clone()))
 }
 
 #[test]
@@ -380,7 +424,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 149 - app_only.len());
+    assert_eq!(registered.len(), 176 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

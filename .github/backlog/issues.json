@@ -25,6 +25,10 @@
       "description": "Blame, auditoría, salud del repo, i18n, accesibilidad, E2E"
     },
     {
+      "title": "Contexto del repositorio para asistentes",
+      "description": "Índice local en SQLite y MCP para que los asistentes gasten menos tokens y menos tiempo investigando el código."
+    },
+    {
       "title": "Oleada 6 · 1.0.0",
       "description": "Firma, auto-update, rendimiento, documentación"
     }
@@ -621,6 +625,308 @@
       ],
       "state": "open",
       "body": "**Spec:** NFR-2\n\nLayout incremental y workers.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md` y `docs/sdd/10-roadmap.md`."
+    },
+    {
+      "number": 131,
+      "title": "M01 · Elegir extractor y consultas que alimentan el contexto",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 1 · Índice local",
+      "labels": [
+        "type: spike",
+        "area: architecture",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.1\n**Fase:** 1 · Índice local\n**Parte de:** #130\n**Depende de:** —\n\nSpike con timebox. Comparar Graphify, tree-sitter y rust-analyzer/`cargo metadata`; entregar ADR con precision/recall, aristas `AMBIGUOUS` y coste de distribución.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 132,
+      "title": "M02 · Persistir hechos y relaciones por repositorio",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 1 · Índice local",
+      "labels": [
+        "type: feature",
+        "area: architecture",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.2\n**Fase:** 1 · Índice local\n**Parte de:** #130\n**Depende de:** #131 (M01)\n\nUn SQLite por repositorio, esquema versionado, WAL, snapshots atómicos, FTS5 y `registry.sqlite` mínimo.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 133,
+      "title": "M03 · Indexar Rust en segundo plano y reanudar tareas",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 1 · Índice local",
+      "labels": [
+        "type: feature",
+        "area: architecture",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.3\n**Fase:** 1 · Índice local\n**Parte de:** #130\n**Depende de:** #132 (M02)\n\nIndexación incremental, watcher con debounce, exclusiones y reanudación tras un cierre inesperado.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 134,
+      "title": "M04 · Estado de indexación y consulta del contexto",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 1 · Índice local",
+      "labels": [
+        "type: feature",
+        "area: ui",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.4\n**Fase:** 1 · Índice local\n**Parte de:** #130\n**Depende de:** #133 (M03)\n\nPestaña «Memoria»: estado por fase, repo map, búsqueda, `stale`/`dirty` y borrado con espacio liberado.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 146,
+      "title": "M16 · Eliminar el índice del repositorio",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 1 · Índice local",
+      "labels": [
+        "type: feature",
+        "area: ui",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.16\n**Fase:** 1 · Índice local\n**Parte de:** #130\n**Depende de:** #133 (M03), #134 (M04)\n\nBorrado completo y verificable: detener indexación, eliminar base y cachés, conservar código/historial y desactivar por identidad.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 166,
+      "title": "M30 · Redacción de secretos y PII al indexar y servir",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 1 · Índice local",
+      "labels": [
+        "type: feature",
+        "area: security",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-1"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.30\n**Fase:** 1 · Índice local\n**Parte de:** #130\n**Depende de:** #133 (M03), #158 (M24)\n\nDeny-list antes de leer y redacción en dos límites; tests por tipo de secreto y verificación con `arka doctor`.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 158,
+      "title": "M24 · Servicio de contexto: repo map y get_context",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: feature",
+        "area: architecture",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.24\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #132 (M02), #133 (M03)\n\nCompilador puro y determinista: cuatro capas, presupuesto en bytes, citas, hechos negativos y caché por revisión.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 135,
+      "title": "M05 · Servidor MCP: herramientas y recursos del contexto",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: feature",
+        "area: architecture",
+        "area: security",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.5\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #158 (M24)\n\nMCP loopback en el proceso Tauri, `127.0.0.1`, token efímero, recursos `repo://map` y `repo://symbol/{id}`.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 136,
+      "title": "M06 · Activar, conectar y revocar clientes MCP desde Opciones",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: feature",
+        "area: security",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.6\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #135 (M05)\n\nConfiguración de Claude Code, Codex y OpenCode con copia de seguridad, revocación efectiva y matriz por sistema.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 153,
+      "title": "M23 · Medir ahorro de tokens y tiempo con un baseline",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: feature",
+        "area: ai",
+        "priority: P1",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.23\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #135 (M05), #158 (M24)\n\nBaseline con 10 tareas, `temperature 0`, misma revisión y versión; mediana de tokens, tiempo y lecturas, evidencia preservada.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 161,
+      "title": "M26 · arka doctor: diagnóstico de índice y MCP",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: feature",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.26\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #132 (M02), #135 (M05)\n\nDiagnóstico de solo lectura: `user_version`, integridad, frescura, tamaño, permisos, registro, secretos y estado MCP; salida legible y `--json`.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 164,
+      "title": "M28 · Índice de tests a símbolos",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: feature",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.28\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #132 (M02), #133 (M03)\n\nMapeo estático test → llamadas → símbolos, marcado `INFERRED`; «sin tests» como hecho negativo.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 167,
+      "title": "M31 · Presupuesto de contexto por cliente y capacidad",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: feature",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.31\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #135 (M05), #158 (M24)\n\nPerfiles Claude/Codex/OpenCode configurables, presupuesto en bytes, truncado explícito y caché que no se invalida al cambiar de perfil.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 168,
+      "title": "M32 · Banco de evaluación reproducible en CI",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: test",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.32\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #153 (M23), #158 (M24)\n\nFixtures E01–E10 en `docs/eval/casos-contexto.json`, modo seco en CI, umbral ≥ 30 % y fallo del job si no mejora.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 163,
+      "title": "M27 · Contrato del agente para usar el contexto (pausada)",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 2 · Contexto para asistentes",
+      "labels": [
+        "type: docs",
+        "area: ai",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-2",
+        "status: paused"
+      ],
+      "state": "open",
+      "body": "> **PAUSADA** — no empezar hasta que el usuario lo indique.\n\n**Spec:** F-21.27\n**Fase:** 2 · Contexto para asistentes\n**Parte de:** #130\n**Depende de:** #135 (M05), #158 (M24)\n\n`SKILL.md` con el flujo `repo_map` → `search` → `get_context` → `explain`/`source`, ejemplos y medición con el banco.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 138,
+      "title": "M08 · Reconstruir la evolución de un método desde Git",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 3 · Historia y decisiones",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-3"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.8\n**Fase:** 3 · Historia y decisiones\n**Parte de:** #130\n**Depende de:** #133 (M03)\n\nSeguir un símbolo a través de renombrados con `git log -L`, `--follow` y similitud; cubrir shallow y partial clone; incertidumbre explícita.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 139,
+      "title": "M09 · Explicar una decisión desde commits, ADR, issues y PR",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 3 · Historia y decisiones",
+      "labels": [
+        "type: feature",
+        "area: version-control",
+        "area: github",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-3"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.9\n**Fase:** 3 · Historia y decisiones\n**Parte de:** #130\n**Depende de:** #135 (M05), #138 (M08)\n\nOrden de fuentes commit → ADR → issue/PR vía `gh` → código; distinguir motivo documentado de inferencia y degradar sin `gh`.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 160,
+      "title": "M25 · Conector opcional Engram: decisiones en el bundle",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 3 · Historia y decisiones",
+      "labels": [
+        "type: feature",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-3"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.25\n**Fase:** 3 · Historia y decisiones\n**Parte de:** #130\n**Depende de:** #158 (M24)\n\n`ContextEnricher` con `NullEnricher` por defecto; Engram opcional, solo lectura, timeout corto y merge con dedupe en Arka.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
+    },
+    {
+      "number": 165,
+      "title": "M29 · Índice de documentos: ADRs, README y guías",
+      "milestone": "Contexto del repositorio para asistentes",
+      "phase": "Fase 3 · Historia y decisiones",
+      "labels": [
+        "type: feature",
+        "area: architecture",
+        "priority: P2",
+        "status: needs-spec",
+        "area: memory",
+        "memoria:fase-3"
+      ],
+      "state": "open",
+      "body": "**Spec:** F-21.29\n**Fase:** 3 · Historia y decisiones\n**Parte de:** #130\n**Depende de:** #132 (M02), #133 (M03), #139 (M09)\n\nIndexar `docs/**/*.md`, README, CONTRIBUTING y ADRs con FTS5, títulos, anclas y enlaces explícitos; distinguir vigente de histórico.\n\n---\nVer `docs/sdd/02-especificacion-funcional.md`, `docs/propuestas/contexto-arquitectura.md` y `docs/adr/0009-indice-de-contexto-sqlite-y-mcp.md`."
     }
   ]
 }

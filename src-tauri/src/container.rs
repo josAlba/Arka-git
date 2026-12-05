@@ -1,6 +1,6 @@
 //! Composition root (constitución V-D): único lugar donde se instancian los adaptadores.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -13,12 +13,19 @@ use arka_core::github::application::GitHubGateway;
 use arka_core::identity::application as identity;
 use arka_core::identity::domain::ProfilesSnapshot;
 use arka_core::insights::application as insights;
+use arka_core::memory::application as memory;
+use arka_core::memory::application::handlers::MemoryService;
+use arka_core::memory::application::ports::McpControl;
 use arka_core::settings::application as settings;
 use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
 use arka_core::system::application as system;
 use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
+use arka_infra::engram::EngramEnricher;
+use arka_infra::git_history::GitHistorySource;
+use arka_infra::mcp::McpServer;
+use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
     GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitRemotes,
@@ -129,6 +136,34 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     static START: OnceLock<Instant> = OnceLock::new();
     let monotonic_ms = Arc::new(|| START.get_or_init(Instant::now).elapsed().as_millis() as u64);
 
+    // F-21: índice de contexto por repositorio, indexador en segundo plano y MCP.
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
+    let memory_store = Arc::new(
+        SqliteMemoryStore::new(data_dir, home.clone())
+            .expect("no se pudo abrir el registro de memoria"),
+    );
+    let memory_source = Arc::new(MemoryRepoSource::new(git.clone(), home.clone()));
+    let memory_indexer = Arc::new(MemoryIndexer::new(
+        memory_store.clone(),
+        memory_source.clone(),
+        home.clone(),
+    ));
+    let memory_history = Arc::new(GitHistorySource::new(git.clone()));
+    let memory_enricher = Arc::new(EngramEnricher::from_env());
+    let lazy_mcp = Arc::new(LazyMcp::new(data_dir.to_path_buf()));
+    let memory_service = Arc::new(MemoryService::new(
+        memory_store.clone(),
+        memory_source.clone(),
+        memory_history,
+        memory_enricher,
+        memory_indexer.clone(),
+        lazy_mcp.clone(),
+        home.clone(),
+    ));
+    lazy_mcp.attach(memory_service.clone());
+
     Bus::new()
         // Sistema y entrega
         .register::<SystemEnvironment, _>(EnvironmentHandler {
@@ -173,11 +208,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             recents.clone(),
             clock.clone(),
         ))
-        .register::<OpenRepository, _>(ws::OpenRepositoryHandler::new(
-            inspector,
-            recents.clone(),
-            clock.clone(),
-        ))
+        .register::<OpenRepository, _>(OpenRepositoryAndMemory {
+            inner: ws::OpenRepositoryHandler::new(inspector, recents.clone(), clock.clone()),
+            memory: memory_service.clone(),
+        })
         .register::<InitRepository, _>(ws::InitRepositoryHandler::new(
             factory.clone(),
             recents.clone(),
@@ -397,15 +431,19 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             registry.clone(),
             text_source.clone(),
         ))
-        .register::<Chat, _>(assistant::ChatHandler::new(
-            ai_store.clone(),
-            secrets.clone(),
-            registry.clone(),
-            text_source.clone(),
-        ))
-        .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
-            text_source.clone(),
-        ))
+        .register::<Chat, _>(
+            assistant::ChatHandler::new(
+                ai_store.clone(),
+                secrets.clone(),
+                registry.clone(),
+                text_source.clone(),
+            )
+            .with_memory(memory_service.clone()),
+        )
+        .register::<ChatContextPreview, _>(
+            assistant::ChatContextPreviewHandler::new(text_source.clone())
+                .with_memory(memory_service.clone()),
+        )
         .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
             text_source.clone(),
         ))
@@ -474,6 +512,141 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<GhMarkAllNotificationsRead, _>(github::MarkAllNotificationsReadHandler::new(
             gateway,
         ))
+        // F-21: memoria del repositorio y MCP
+        .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
+        .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))
+        .register::<MemoryRepoMap, _>(memory::RepoMapHandler::new(memory_service.clone()))
+        .register::<MemoryGetContext, _>(memory::GetContextHandler::new(memory_service.clone()))
+        .register::<MemorySymbol, _>(memory::SymbolHandler::new(memory_service.clone()))
+        .register::<MemoryConsumers, _>(memory::ConsumersHandler::new(memory_service.clone()))
+        .register::<MemoryNeighbors, _>(memory::NeighborsHandler::new(memory_service.clone()))
+        .register::<MemoryShortestPath, _>(memory::ShortestPathHandler::new(memory_service.clone()))
+        .register::<MemoryGodNodes, _>(memory::GodNodesHandler::new(memory_service.clone()))
+        .register::<MemoryGraphStats, _>(memory::GraphStatsHandler::new(memory_service.clone()))
+        .register::<MemoryEvolution, _>(memory::EvolutionHandler::new(memory_service.clone()))
+        .register::<MemoryExplain, _>(memory::ExplainHandler::new(memory_service.clone()))
+        .register::<MemoryDoctor, _>(memory::DoctorHandler::new(memory_service.clone()))
+        .register::<MemoryEval, _>(memory::EvalHandler::new(memory_service.clone()))
+        .register::<MemoryDeletePreview, _>(memory::DeletePreviewHandler::new(
+            memory_service.clone(),
+        ))
+        .register::<MemoryIndexNow, _>(memory::IndexNowHandler::new(memory_service.clone()))
+        .register::<MemoryPause, _>(memory::PauseHandler::new(memory_service.clone()))
+        .register::<MemoryResume, _>(memory::ResumeHandler::new(memory_service.clone()))
+        .register::<MemorySetEnabled, _>(memory::SetEnabledHandler::new(memory_service.clone()))
+        .register::<MemoryDelete, _>(memory::DeleteHandler::new(memory_service.clone()))
+        .register::<MemoryGc, _>(memory::GcHandler::new(memory_service.clone()))
+        .register::<McpStatus, _>(memory::McpStatusHandler::new(memory_service.clone()))
+        .register::<McpClients, _>(memory::McpClientsHandler::new(memory_service.clone()))
+        .register::<McpConfigureClient, _>(memory::McpConfigureHandler::new(memory_service.clone()))
+        .register::<McpStart, _>(memory::McpStartHandler::new(memory_service.clone()))
+        .register::<McpStop, _>(memory::McpStopHandler::new(memory_service.clone()))
+        .register::<McpRevokeClient, _>(memory::McpRevokeHandler::new(memory_service.clone()))
+}
+
+/// F-21.5/F-21.6: servidor MCP creado de forma perezosa para romper el ciclo
+/// `MemoryService ↔ McpControl` sin abrir puertos hasta que el usuario lo pida.
+struct LazyMcp {
+    data_dir: PathBuf,
+    facade: OnceLock<Arc<MemoryService>>,
+    server: std::sync::Mutex<Option<Arc<McpServer>>>,
+}
+
+impl LazyMcp {
+    fn new(data_dir: PathBuf) -> Self {
+        Self {
+            data_dir,
+            facade: OnceLock::new(),
+            server: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn attach(&self, facade: Arc<MemoryService>) {
+        let _ = self.facade.set(facade);
+        // M06: si la sesión anterior dejó MCP activo, se restablece sin comandos manuales.
+        if self.data_dir.join("mcp-session.json").exists()
+            && let Ok(server) = self.ensure()
+        {
+            let _ = server.start();
+        }
+    }
+
+    fn ensure(&self) -> AppResult<Arc<McpServer>> {
+        if let Some(server) = self
+            .server
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Ok(server);
+        }
+        let facade = self.facade.get().cloned().ok_or_else(|| {
+            arka_core::shared::DomainError::new("mcp.not-ready", "MCP aún no está listo")
+        })?;
+        let server = Arc::new(McpServer::new(facade, self.data_dir.clone()));
+        *self.server.lock().unwrap_or_else(|e| e.into_inner()) = Some(server.clone());
+        Ok(server)
+    }
+}
+
+impl McpControl for LazyMcp {
+    fn status(&self) -> McpStatusDto {
+        self.server
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|s| s.status())
+            .unwrap_or_else(|| McpStatusDto {
+                enabled: false,
+                running: false,
+                host: "127.0.0.1".into(),
+                ..Default::default()
+            })
+    }
+
+    fn start(&self) -> AppResult<()> {
+        self.ensure()?.start()
+    }
+
+    fn stop(&self) -> AppResult<()> {
+        if let Some(server) = self
+            .server
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            server.stop()?;
+        }
+        Ok(())
+    }
+
+    fn configure(
+        &self,
+        client: &str,
+        repo: Option<&str>,
+        write: bool,
+    ) -> AppResult<McpClientConfigDto> {
+        self.ensure()?.configure(client, repo, write)
+    }
+
+    fn revoke(&self, client: &str) -> AppResult<()> {
+        self.ensure()?.revoke(client)
+    }
+}
+
+/// F-21.3: al abrir un repo se lanza la indexación en segundo plano si está desfasado.
+struct OpenRepositoryAndMemory {
+    inner: ws::OpenRepositoryHandler,
+    memory: Arc<MemoryService>,
+}
+
+#[async_trait]
+impl Handler<OpenRepository> for OpenRepositoryAndMemory {
+    async fn handle(&self, msg: OpenRepository, ctx: &Ctx) -> AppResult<RecentRepositoryDto> {
+        let out = self.inner.handle(msg, ctx).await?;
+        self.memory.auto_index(&out.path).await;
+        Ok(out)
+    }
 }
 
 /// `system.environment`: versiones de git y gh, plataforma y versión de la app.

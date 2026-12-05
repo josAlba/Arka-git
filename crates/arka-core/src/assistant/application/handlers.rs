@@ -8,10 +8,10 @@ use arka_contract::{
     ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
     ChatHistoryList, ChatHistorySave, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatPromptsDto,
     ChatRole, CommitSuggestionDto, ConfigureProvider, ConflictConfidenceDto,
-    ConflictFileSuggestionDto, ConflictSuggestionDto, DeleteChatPrompt, ExplainCommit,
-    GenerateCommitMessage, GeneratePullRequest, LatencyDto, ListModels, PullRequestSuggestionDto,
-    RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
-    TestConnection, UpdateAiPreferences,
+    ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto, ContextScopeDto,
+    DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest, LatencyDto,
+    ListModels, PullRequestSuggestionDto, RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt,
+    SuggestConflictResolution, TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
@@ -27,6 +27,8 @@ use crate::assistant::domain::{
     parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
     validate_prompt,
 };
+use crate::memory::application::ports::ContextFacade;
+use crate::memory::domain::context::{ContextRequest, render_bundle_for_chat};
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
 use crate::version_control::application::handlers::safe_diff_path;
 
@@ -471,6 +473,12 @@ impl ChatContextResolver {
                 };
                 (label, content)
             }
+            ChatAttachmentKind::Memory => {
+                return fail(
+                    "ai.memory-automatic",
+                    "El contexto de memoria se añade automáticamente; no es un adjunto manual",
+                );
+            }
             ChatAttachmentKind::Conflicts => {
                 let files = self.source.conflicted_files(repo).await?;
                 let content = if files.is_empty() {
@@ -506,10 +514,76 @@ fn repo_name(repo: Option<&str>) -> Option<&str> {
     repo.and_then(|r| r.rsplit(['/', '\\']).next())
 }
 
+/// Presupuesto acotado del contexto automático de memoria por mensaje de chat.
+const CHAT_MEMORY_BUDGET_BYTES: u64 = 12_000;
+
+/// #130: intención aproximada para el compilador de contexto del chat interno.
+fn chat_memory_intent(task: &str) -> ContextIntentDto {
+    let text = task.to_ascii_lowercase();
+    if ["revisa", "review", "revisión", "audita"]
+        .iter()
+        .any(|k| text.contains(k))
+    {
+        ContextIntentDto::Review
+    } else if ["error", "falla", "fallo", "bug", "diagn", "rompe", "roto"]
+        .iter()
+        .any(|k| text.contains(k))
+    {
+        ContextIntentDto::Diagnose
+    } else if ["por qué", "porque", "explica", "decisi", "motivo"]
+        .iter()
+        .any(|k| text.contains(k))
+    {
+        ContextIntentDto::Explain
+    } else {
+        ContextIntentDto::Implement
+    }
+}
+
+/// #130: recupera el bundle de memoria del repo para el chat interno.
+///
+/// Es el mismo `MemoryService` que usa MCP, pero llamado en proceso: no requiere servidor,
+/// token ni configuración MCP. Si no hay índice, falla o está vacío, el chat sigue sin él.
+async fn chat_memory_attachment(
+    memory: &dyn ContextFacade,
+    repo: &str,
+    task: &str,
+) -> Option<Attachment> {
+    let task = if task.trim().is_empty() {
+        "resumen del repositorio"
+    } else {
+        task.trim()
+    };
+    let bundle = memory
+        .get_context(ContextRequest {
+            repo: repo.to_string(),
+            task: task.to_string(),
+            intent: chat_memory_intent(task),
+            scope: ContextScopeDto::Repo,
+            budget_bytes: CHAT_MEMORY_BUDGET_BYTES,
+            client: None,
+            symbol: None,
+        })
+        .await
+        .ok()?;
+    if bundle.indexed_rev.is_none() && bundle.fragments.is_empty() {
+        return None;
+    }
+    let content = render_bundle_for_chat(&bundle, task);
+    Some(Attachment {
+        label: format!(
+            "Memoria del repositorio · {} extracto(s)",
+            bundle.fragments.len()
+        ),
+        content,
+    })
+}
+
 /// F-12.7: chat sobre el repo con contexto adjunto, en streaming.
 pub struct ChatHandler {
     completion: Completion,
     context: ChatContextResolver,
+    memory: Option<Arc<dyn ContextFacade>>,
 }
 
 impl ChatHandler {
@@ -526,7 +600,14 @@ impl ChatHandler {
                 registry,
             },
             context: ChatContextResolver::new(source),
+            memory: None,
         }
+    }
+
+    /// #130: conecta el índice de memoria interno; no pasa por MCP.
+    pub fn with_memory(mut self, memory: Arc<dyn ContextFacade>) -> Self {
+        self.memory = Some(memory);
+        self
     }
 }
 
@@ -536,10 +617,20 @@ impl Handler<Chat> for ChatHandler {
         if p.messages.last().is_none_or(|m| m.role != ChatRole::User) {
             return fail("ai.invalid-chat", "Escribe un mensaje");
         }
-        let attachments = match &p.repo {
+        let question = p
+            .messages
+            .last()
+            .map(|m| m.content.clone())
+            .unwrap_or_default();
+        let mut attachments = match &p.repo {
             Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
             None => Vec::new(),
         };
+        if let (Some(memory), Some(repo)) = (self.memory.as_deref(), p.repo.as_deref())
+            && let Some(memory) = chat_memory_attachment(memory, repo, &question).await
+        {
+            attachments.push(memory);
+        }
         let messages = p
             .messages
             .into_iter()
@@ -608,13 +699,21 @@ impl SuggestConflictResolutionHandler {
 /// F-12.7: vista previa antes de enviar (misma resolución que el chat, sin llamar a la IA).
 pub struct ChatContextPreviewHandler {
     context: ChatContextResolver,
+    memory: Option<Arc<dyn ContextFacade>>,
 }
 
 impl ChatContextPreviewHandler {
     pub fn new(source: Arc<dyn RepoTextSource>) -> Self {
         Self {
             context: ChatContextResolver::new(source),
+            memory: None,
         }
+    }
+
+    /// #130: el preview incluye el mismo contexto automático de memoria que el chat.
+    pub fn with_memory(mut self, memory: Arc<dyn ContextFacade>) -> Self {
+        self.memory = Some(memory);
+        self
     }
 }
 
@@ -654,11 +753,23 @@ impl Handler<SuggestConflictResolution> for SuggestConflictResolutionHandler {
 #[async_trait]
 impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
     async fn handle(&self, p: ChatContextPreview, _ctx: &Ctx) -> AppResult<ChatPreviewDto> {
-        let resolved = match &p.repo {
+        let mut resolved = match &p.repo {
             Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
             None => Vec::new(),
         };
-        let previews = p
+        let mut memory_preview = None;
+        if let (Some(memory), Some(repo)) = (self.memory.as_deref(), p.repo.as_deref())
+            && let Some(memory) = chat_memory_attachment(memory, repo, &p.text).await
+        {
+            memory_preview = Some(ChatAttachmentPreviewDto {
+                kind: ChatAttachmentKind::Memory,
+                reference: None,
+                label: memory.label.clone(),
+                characters: attachment_block(&memory).chars().count() as u64,
+            });
+            resolved.push(memory);
+        }
+        let mut previews: Vec<ChatAttachmentPreviewDto> = p
             .attachments
             .iter()
             .zip(&resolved)
@@ -669,6 +780,9 @@ impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
                 characters: attachment_block(attachment).chars().count() as u64,
             })
             .collect();
+        if let Some(memory) = memory_preview {
+            previews.push(memory);
+        }
         let prompt = PromptBuilder::chat(
             repo_name(p.repo.as_deref()),
             vec![PromptMessage {
@@ -1136,6 +1250,54 @@ mod tests {
     };
 
     const KEY: &str = "sk-or-v1-xxxxxxxxxxxx";
+
+    #[test]
+    fn f_130_el_chat_elige_intencion_y_convierte_el_bundle_en_adjunto() {
+        use crate::memory::application::fakes::FakeFacade;
+        use arka_contract::{ConfidenceDto, ContextBundleDto, ContextFragmentDto};
+
+        assert_eq!(
+            chat_memory_intent("revisa el parser"),
+            ContextIntentDto::Review
+        );
+        assert_eq!(
+            chat_memory_intent("hay un bug que rompe"),
+            ContextIntentDto::Diagnose
+        );
+        assert_eq!(
+            chat_memory_intent("por qué se decidió esto"),
+            ContextIntentDto::Explain
+        );
+        assert_eq!(
+            chat_memory_intent("añade el método"),
+            ContextIntentDto::Implement
+        );
+
+        let facade = FakeFacade {
+            context: Some(ContextBundleDto {
+                indexed_rev: Some("r1".into()),
+                fragments: vec![ContextFragmentDto {
+                    symbol_id: "f:parse".into(),
+                    name: "parse".into(),
+                    kind: "function".into(),
+                    path: "src/parse.rs".into(),
+                    start_line: 10,
+                    end_line: 20,
+                    excerpt: "pub fn parse() {}".into(),
+                    citation: "src/parse.rs:10-20@r1".into(),
+                    confidence: ConfidenceDto::Extracted,
+                    token_estimate: 10,
+                    untrusted: true,
+                }],
+                ..Default::default()
+            }),
+        };
+        let attachment = block_on(chat_memory_attachment(&facade, "/repo", "revisa parse"))
+            .expect("adjunto de memoria");
+        assert!(attachment.label.contains("Memoria del repositorio"));
+        assert!(attachment.content.contains("src/parse.rs:10-20@r1"));
+        assert!(attachment.content.contains("DATO NO CONFIABLE"));
+    }
 
     #[test]
     fn f_12_1_sin_llavero_del_sistema_los_ajustes_se_muestran_sin_configurar() {

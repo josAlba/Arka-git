@@ -6,17 +6,18 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use arka_contract::{
-    Chat, ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto,
-    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatMessageDto,
-    ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout, DeleteChatPrompt, ErrorDto,
-    Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, Stash, VcBranches,
+    AiSettings, Chat, ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview,
+    ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet, ChatHistoryList,
+    ChatHistorySave, ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole,
+    Checkout, DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt,
+    Stash, VcBranches,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::chat::{
-    ChatCommand, ChatSegment, CommandKind, commands_in_block, commit_proposal, parse_markdown,
-    pull_request_proposal,
+    ChatCommand, ChatSegment, CommandKind, commands_in_block, commit_proposal,
+    context_limit_for_model, estimate_tokens, parse_markdown, pull_request_proposal,
 };
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
 use crate::format::basename;
@@ -63,6 +64,7 @@ fn attachment_label(a: &ChatAttachmentDto) -> String {
             _ => t("assistant.current_pr_attachment"),
         },
         ChatAttachmentKind::Conflicts => t("assistant.conflicts_attachment"),
+        ChatAttachmentKind::Memory => t("assistant.memory_attachment"),
     }
 }
 
@@ -640,6 +642,9 @@ pub fn AssistantPanel(
     let prompts_open = RwSignal::new(false);
     let attach_open = RwSignal::new(false);
     let ai_ready = RwSignal::new(None::<bool>);
+    // #130: anillo de contexto. La ventana se estima por familia de modelo; el uso incluye
+    // conversación, borrador y adjuntos automáticos (memoria) vía la vista previa.
+    let context_limit = RwSignal::new(128_000u64);
     let cancel = StoredValue::new(None::<Cancel>);
     let scroller = NodeRef::<Div>::new();
     let commit_ref = RwSignal::new("HEAD".to_string());
@@ -689,11 +694,15 @@ pub fn AssistantPanel(
         }
         let repo = repo_sv.get_value();
         spawn(async move {
-            if let Ok(settings) = call(arka_contract::AiSettings).await {
-                let ready = settings
+            if let Ok(settings) = call(AiSettings).await {
+                let active = settings
                     .active_provider
-                    .and_then(|kind| settings.providers.into_iter().find(|p| p.kind == kind))
-                    .is_some_and(|p| p.configured);
+                    .and_then(|kind| settings.providers.iter().find(|p| p.kind == kind).cloned());
+                let ready = active.as_ref().is_some_and(|p| p.configured);
+                let model = active
+                    .and_then(|p| p.model.or(Some(p.default_model)))
+                    .unwrap_or_default();
+                context_limit.try_set(context_limit_for_model(&model));
                 ai_ready.try_set(Some(ready));
             }
             if let Ok(list) = call(ChatHistoryList { repo }).await {
@@ -1016,6 +1025,21 @@ pub fn AssistantPanel(
         })
     };
 
+    // #130: uso del contexto para el anillo. Los tokens del historial se estiman localmente;
+    // la vista previa ya incluye borrador, adjuntos manuales y la memoria automática.
+    let context_usage = Memo::new(move |_| {
+        let history = messages.with(|list| {
+            list.iter()
+                .map(|m| estimate_tokens(&m.content))
+                .sum::<u64>()
+        });
+        let draft = preview.get().map(|p| p.estimated_tokens).unwrap_or(0);
+        let used = history + draft;
+        let limit = context_limit.get().max(1);
+        let percent = ((used.saturating_mul(100)) / limit).min(100) as u32;
+        (used, limit, percent)
+    });
+
     let history_items = move || {
         let list = history.get();
         if list.is_empty() {
@@ -1286,6 +1310,66 @@ pub fn AssistantPanel(
                         <Icon name="plus" /> " " {move || t("assistant.context")}
                     </button>
                     <span class="grow"></span>
+                    <div
+                        class=move || {
+                            let (_, _, percent) = context_usage.get();
+                            format!(
+                                "assistant-context-ring {}",
+                                if percent >= 90 {
+                                    "danger"
+                                } else if percent >= 70 {
+                                    "warning"
+                                } else {
+                                    ""
+                                },
+                            )
+                        }
+                        title=move || {
+                            let (used, limit, percent) = context_usage.get();
+                            tf(
+                                "assistant.context_usage_hint",
+                                &[
+                                    ("used", used.to_string()),
+                                    ("limit", limit.to_string()),
+                                    ("percent", percent.to_string()),
+                                ],
+                            )
+                        }
+                        aria-label=move || {
+                            let (used, limit, percent) = context_usage.get();
+                            tf(
+                                "assistant.context_usage_aria",
+                                &[
+                                    ("used", used.to_string()),
+                                    ("limit", limit.to_string()),
+                                    ("percent", percent.to_string()),
+                                ],
+                            )
+                        }
+                        role="img"
+                    >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" fill="none" stroke="var(--border)" stroke-width="3" />
+                            <circle
+                                cx="12"
+                                cy="12"
+                                r="9"
+                                fill="none"
+                                stroke-width="3"
+                                stroke-linecap="round"
+                                transform="rotate(-90 12 12)"
+                                style=move || {
+                                    let (_, _, percent) = context_usage.get();
+                                    let circumference = 2.0 * std::f64::consts::PI * 9.0;
+                                    let filled = circumference * (percent as f64 / 100.0);
+                                    format!("stroke-dasharray: {filled:.2} {circumference:.2}; stroke-dashoffset: 0;")
+                                }
+                            />
+                        </svg>
+                        <span class="assistant-context-pct">
+                            {move || format!("{}%", context_usage.get().2)}
+                        </span>
+                    </div>
                     <Show when=move || running.get() fallback=|| ()>
                         <button class="btn ghost sm" on:click=move |_| cancel_run()>
                             {move || t("common.stop")}

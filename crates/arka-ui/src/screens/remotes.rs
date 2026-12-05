@@ -33,6 +33,14 @@ pub fn RemoteManager(
         remote_list.reload();
         on_changed.run(());
     });
+    let add_remotes = Signal::derive(move || {
+        remote_list
+            .data
+            .get()
+            .or_else(|| remotes.get())
+            .unwrap_or_default()
+    });
+    let edit_existing = Callback::new(move |remote: RemoteDto| edit.set(Some(remote)));
     let rows = move || {
         let list = remote_list
             .data
@@ -133,6 +141,8 @@ pub fn RemoteManager(
             <Show when=move || add_open.get()>
                 <RemoteAddWizard
                     repo=path.get_value()
+                    remotes=add_remotes
+                    on_edit=edit_existing
                     on_close=move |()| add_open.set(false)
                     on_done=reload_lists
                 />
