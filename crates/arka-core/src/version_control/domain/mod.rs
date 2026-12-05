@@ -10,6 +10,8 @@ pub mod history_filter;
 pub mod integration;
 pub mod refs;
 pub mod repository_size;
+pub mod stash;
+pub mod tag;
 pub mod working_tree_status;
 pub mod worktree;
 pub mod worktree_color;
@@ -33,6 +35,8 @@ pub use integration::{
 };
 pub use refs::decorate_refs;
 pub use repository_size::{RepositorySize, SizeSavings};
+pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
+pub use tag::{TagEntry, TagName, parse_tag_list};
 pub use working_tree_status::WorkingTreeStatus;
 pub use worktree::{
     Worktree, WorktreePathState, WorktreeSet, ensure_destination, validate_worktree_path,

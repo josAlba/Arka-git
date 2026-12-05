@@ -11,12 +11,13 @@ use async_trait::async_trait;
 use super::ports::{
     BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
     IntegrationGateway, LogEntry, MergePreviewData, OperationOutcome, PatchApplication,
-    PatchGateway, RemoteGateway, RepoStatus, RepositoryMaintenance, WorkingTreeGateway,
-    WorktreeGateway,
+    PatchGateway, RemoteGateway, RepoStatus, RepositoryMaintenance, StashGateway, TagGateway,
+    TagPushResult, WorkingTreeGateway, WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{
-    MergeStrategy, RebasePlan, RepositorySize, ResetKind, Worktree, WorktreePathState,
+    MergeStrategy, RebasePlan, RepositorySize, ResetKind, StashEntry, TagEntry, Worktree,
+    WorktreePathState,
 };
 
 #[derive(Default)]
@@ -177,6 +178,121 @@ impl WorkingTreeGateway for FakeWorkingTree {
     async fn stash_pop(&self, _repo: &str) -> AppResult<()> {
         self.calls.lock().unwrap().push("stashPop".into());
         Ok(())
+    }
+}
+
+/// F-09: pila de stashes en memoria con conflictos simulables.
+#[derive(Default)]
+pub struct FakeStashes {
+    pub entries: Mutex<Vec<StashEntry>>,
+    pub diff: String,
+    pub conflicted: Mutex<Vec<String>>,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeStashes {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn outcome(&self, action: &str, index: u32) -> AppResult<OperationOutcome> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls.lock().unwrap().push(format!("{action}:{index}"));
+        let conflicted = self.conflicted.lock().unwrap().clone();
+        Ok(OperationOutcome {
+            operation: None,
+            in_progress: !conflicted.is_empty(),
+            conflicted_files: conflicted,
+            message: format!("{action} {index}"),
+        })
+    }
+}
+
+#[async_trait]
+impl StashGateway for FakeStashes {
+    async fn list(&self, _repo: &str) -> AppResult<Vec<StashEntry>> {
+        self.calls.lock().unwrap().push("list".into());
+        Ok(self.entries.lock().unwrap().clone())
+    }
+    async fn diff(&self, _repo: &str, index: u32) -> AppResult<String> {
+        self.calls.lock().unwrap().push(format!("diff:{index}"));
+        Ok(self.diff.clone())
+    }
+    async fn apply(&self, _repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        self.outcome("apply", index)
+    }
+    async fn pop(&self, _repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        self.outcome("pop", index)
+    }
+    async fn discard(&self, _repo: &str, index: u32) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("drop:{index}"));
+        Ok(())
+    }
+}
+
+/// F-10: tags en memoria.
+#[derive(Default)]
+pub struct FakeTags {
+    pub entries: Mutex<Vec<TagEntry>>,
+    pub push_results: Mutex<Vec<TagPushResult>>,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeTags {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl TagGateway for FakeTags {
+    async fn list(&self, _repo: &str) -> AppResult<Vec<TagEntry>> {
+        self.calls.lock().unwrap().push("list".into());
+        Ok(self.entries.lock().unwrap().clone())
+    }
+    async fn create(
+        &self,
+        _repo: &str,
+        name: &str,
+        target: &str,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("create:{name}:{target}:{}", message.unwrap_or("")));
+        Ok(())
+    }
+    async fn delete(&self, _repo: &str, name: &str, remote: bool) -> AppResult<()> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("delete:{name}:{remote}"));
+        Ok(())
+    }
+    async fn push(
+        &self,
+        _repo: &str,
+        names: &[String],
+        _progress: Option<Progress>,
+    ) -> AppResult<Vec<TagPushResult>> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("push:{}", names.join(",")));
+        Ok(self.push_results.lock().unwrap().clone())
     }
 }
 

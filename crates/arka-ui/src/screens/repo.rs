@@ -1,8 +1,8 @@
 use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
     CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull, Push, RepoOperation, ShowInFolder,
-    SkipOperation, Stash, StashPop, StatusDto, ValidateBranchName, VcBranches, VcRepoSize,
-    VcStatus,
+    SkipOperation, StashDto, StatusDto, TagInfoDto, ValidateBranchName, VcBranches, VcRepoSize,
+    VcStashes, VcStatus, VcTags,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -12,6 +12,9 @@ use super::assistant::{AssistantPanel, ChatWizard};
 use super::changes_view::ChangesView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
+use super::stash_tags::{
+    StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
+};
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::rebase::RebaseWizard;
@@ -236,6 +239,8 @@ fn Sidebar(
     #[prop(into)] active: Signal<Option<String>>,
     #[prop(into)] branches: Signal<Option<BranchesDto>>,
     #[prop(into)] status: Signal<Option<StatusDto>>,
+    stashes: crate::util::Async<Vec<StashDto>>,
+    tags: crate::util::Async<Vec<TagInfoDto>>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
@@ -243,7 +248,6 @@ fn Sidebar(
     let del = RwSignal::new(None::<BranchDto>);
     let open_local = RwSignal::new(true);
     let open_remote = RwSignal::new(true);
-    let open_tags = RwSignal::new(true);
     let base = StoredValue::new(repo);
     let current = move || active.get().unwrap_or_else(|| base.get_value());
 
@@ -375,25 +379,20 @@ fn Sidebar(
             .collect_view()
     };
 
-    let tags = move || {
-        let tags = branches.get().map(|b| b.tags).unwrap_or_default();
-        let items = tags
-            .into_iter()
-            .map(|t| {
-                let n = t.name.clone();
-                view! {
-                    <div class="side-item" on:click=move |_| show_only(n.clone())>
-                        <span><Icon name="menu" /></span>
-                        <span class="grow ellipsis">{t.name.clone()}</span>
-                    </div>
-                }
-            })
-            .collect_view();
-        view! { {items} }
-    };
+    let branch_names = Signal::derive(move || {
+        branches.get().map(|b| {
+            b.local
+                .into_iter()
+                .map(|x| x.short_name)
+                .collect::<Vec<String>>()
+        })
+    });
+    let has_remote = Signal::derive(move || branches.get().is_some_and(|b| !b.remotes.is_empty()));
+    let show_tag = Callback::new(show_only);
 
     view! {
-        <aside class="sidebar" aria-label="Ramas">
+        <aside class="sidebar" aria-label="Ramas, stashes y tags">
+            <StashesSection repo=current() stashes=stashes on_changed=on_changed />
             <div class="side-section">
                 <button
                     class="side-section-toggle"
@@ -449,28 +448,14 @@ fn Sidebar(
                 {remotes}
             </Show>
 
-            <div class="side-section">
-                <button
-                    class="side-section-toggle"
-                    on:click=move |_| open_tags.update(|o| *o = !*o)
-                >
-                    <span class="icon chevron">
-                        {move || if open_tags.get() {
-                            view! { <Icon name="chevron-down" /> }.into_any()
-                        } else {
-                            view! { <Icon name="chevron-right" /> }.into_any()
-                        }}
-                    </span>
-                    <span class="icon"><Icon name="menu" /></span>
-                    <span class="grow sec-label">"Tags"</span>
-                    <span class="sec-count">
-                        {move || branches.get().map(|b| b.tags.len()).unwrap_or(0)}
-                    </span>
-                </button>
-            </div>
-            <Show when=move || open_tags.get() fallback=|| ()>
-                {tags}
-            </Show>
+            <TagsSection
+                repo=current()
+                tags=tags
+                branches=branch_names
+                has_remote=has_remote
+                on_show=show_tag
+                on_changed=on_changed
+            />
             {move || {
                 new_from
                     .get()
@@ -681,6 +666,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let pull_kind = RwSignal::new(PullKind::FfIfPossible);
     let pull_menu = RwSignal::new(false);
     let branch_from = RwSignal::new(None::<String>);
+    let stash_open = RwSignal::new(false);
+    let pop_open = RwSignal::new(false);
     let base = StoredValue::new(repo.clone());
     let optimize_open = RwSignal::new(false);
     let integrate_menu = RwSignal::new(false);
@@ -703,6 +690,14 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let branches = use_async(move || {
         state.tick.track();
         call(VcBranches { repo: current() })
+    });
+    let stashes = use_async(move || {
+        state.tick.track();
+        call(VcStashes { repo: current() })
+    });
+    let tags = use_async(move || {
+        state.tick.track();
+        call(VcTags { repo: current() })
     });
     let size = use_async(move || {
         state.tick.track();
@@ -788,37 +783,6 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
             busy.try_set(None);
             reload.run(());
-        });
-    };
-
-    let stash = move || {
-        let repo = current();
-        spawn(async move {
-            match call(Stash {
-                repo,
-                message: None,
-                include_untracked: true,
-            })
-            .await
-            {
-                Ok(()) => {
-                    store.success("Cambios guardados en el stash", None);
-                    reload.run(());
-                }
-                Err(e) => store.report(&e, "No se pudo guardar el stash"),
-            }
-        });
-    };
-    let stash_pop = move || {
-        let repo = current();
-        spawn(async move {
-            match call(StashPop { repo }).await {
-                Ok(()) => {
-                    store.success("Stash recuperado", None);
-                    reload.run(());
-                }
-                Err(e) => store.report(&e, "No se pudo recuperar el stash"),
-            }
         });
     };
 
@@ -1022,7 +986,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <button
                     class="tool"
                     title="Guardar los cambios sin commit en el stash"
-                    on:click=move |_| stash()
+                    on:click=move |_| stash_open.set(true)
                 >
                     <span class="ico"><Icon name="stash" /></span>
                     "Stash"
@@ -1030,7 +994,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <button
                     class="tool"
                     title="Recuperar y eliminar el último stash"
-                    on:click=move |_| stash_pop()
+                    on:click=move |_| pop_open.set(true)
                 >
                     <span class="ico"><Icon name="pop" /></span>
                     "Pop"
@@ -1150,6 +1114,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 active=active_signal
                 branches=branches_signal
                 status=status_signal
+                stashes=stashes
+                tags=tags
                 on_changed=reload
             />
             <div class="main">
@@ -1205,6 +1171,34 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                 repo=current()
                                 from=from
                                 on_close=move |()| branch_from.set(None)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                stash_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <StashCreateDialog
+                                repo=current()
+                                on_close=move |()| stash_open.set(false)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                pop_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <StashConfirmWizard
+                                repo=current()
+                                label="último stash"
+                                kind=StashConfirmKind::Pop
+                                on_close=move |()| pop_open.set(false)
                                 on_done=reload
                             />
                         }

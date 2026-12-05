@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use arka_contract::{
     AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, MergesFilter, RemoteDto,
@@ -10,14 +11,16 @@ use arka_contract::{
 use arka_core::assistant::application::ports::RepoTextSource;
 use arka_core::shared::{AppResult, DomainError, Progress};
 use arka_core::version_control::application::ports::{
-    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, PatchApplication, PatchGateway,
-    RemoteGateway, RepoStatus, WorkingTreeGateway,
+    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, OperationOutcome, PatchApplication,
+    PatchGateway, RemoteGateway, RepoStatus, StashGateway, TagGateway, TagPushResult,
+    WorkingTreeGateway,
 };
+use arka_core::version_control::domain::{StashEntry, TagEntry, parse_stash_list, parse_tag_list};
 use async_trait::async_trait;
 
 use super::parsers::{
-    BRANCH_FORMAT, DETAIL_FORMAT, LOG_FORMAT, parse_commit_files, parse_log, parse_refs,
-    parse_status_v2,
+    BRANCH_FORMAT, DETAIL_FORMAT, LOG_FORMAT, STASH_LIST_FORMAT, TAG_LIST_FORMAT,
+    parse_commit_files, parse_log, parse_refs, parse_status_v2,
 };
 use super::runner::{GitOptions, GitRunner, check};
 use crate::git_args;
@@ -548,6 +551,281 @@ impl PatchGateway for GitWorkingTree {
             ..Default::default()
         };
         self.git.exec_with(Some(repo), &args, &opts).await.map(drop)
+    }
+}
+
+// ───────────────────────────── Stashes (F-09) ─────────────────────────────
+
+#[derive(Clone)]
+pub struct GitStashes {
+    git: GitRunner,
+}
+
+impl GitStashes {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+
+    fn reference(index: u32) -> String {
+        format!("stash@{{{index}}}")
+    }
+
+    /// Archivos con conflictos tras aplicar un stash (status porcelain v2).
+    async fn conflicts(&self, repo: &str) -> AppResult<Vec<String>> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args!["status", "--porcelain=v2", "-z", "--untracked-files=no"],
+            )
+            .await?;
+        Ok(parse_status_v2(&out)
+            .files
+            .into_iter()
+            .filter(|f| {
+                matches!(
+                    (f.index, f.worktree),
+                    (
+                        arka_contract::FileState::Conflicted,
+                        arka_contract::FileState::Conflicted
+                    )
+                )
+            })
+            .map(|f| f.path)
+            .collect())
+    }
+
+    /// Ejecuta `stash apply`/`pop`: código 1 con conflictos no es un fallo fatal.
+    async fn apply_or_pop(
+        &self,
+        repo: &str,
+        verb: &str,
+        index: u32,
+    ) -> AppResult<OperationOutcome> {
+        let reference = Self::reference(index);
+        let args = git_args!["stash", verb, reference];
+        let opts = GitOptions {
+            ok_codes: Some(vec![0, 1]),
+            ..Default::default()
+        };
+        let out = self.git.run_raw(Some(repo), &args, &opts).await;
+        check(out.clone(), &[0, 1])?;
+        let conflicts = self.conflicts(repo).await?;
+        if out.code != 0 && conflicts.is_empty() {
+            return Err(super::runner::map_git_error(&out.stderr, out.code));
+        }
+        let message = if conflicts.is_empty() {
+            "Cambios aplicados desde el stash".to_string()
+        } else {
+            format!(
+                "Stash aplicado con {} archivo(s) en conflicto: resuélvelos antes de continuar",
+                conflicts.len()
+            )
+        };
+        Ok(OperationOutcome {
+            operation: None,
+            in_progress: !conflicts.is_empty(),
+            conflicted_files: conflicts,
+            message,
+        })
+    }
+}
+
+#[async_trait]
+impl StashGateway for GitStashes {
+    async fn list(&self, repo: &str) -> AppResult<Vec<StashEntry>> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args!["stash", "list", format!("--format={STASH_LIST_FORMAT}")],
+            )
+            .await?;
+        Ok(parse_stash_list(&out))
+    }
+
+    async fn diff(&self, repo: &str, index: u32) -> AppResult<String> {
+        self.git
+            .exec(
+                repo,
+                &git_args![
+                    "stash",
+                    "show",
+                    "--patch",
+                    "--no-color",
+                    "--include-untracked",
+                    Self::reference(index)
+                ],
+            )
+            .await
+    }
+
+    async fn apply(&self, repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        self.apply_or_pop(repo, "apply", index).await
+    }
+
+    async fn pop(&self, repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        self.apply_or_pop(repo, "pop", index).await
+    }
+
+    async fn discard(&self, repo: &str, index: u32) -> AppResult<()> {
+        self.git
+            .exec(repo, &git_args!["stash", "drop", Self::reference(index)])
+            .await
+            .map(drop)
+    }
+}
+
+// ───────────────────────────── Tags (F-10) ─────────────────────────────
+
+#[derive(Clone)]
+pub struct GitTags {
+    git: GitRunner,
+}
+
+impl GitTags {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+
+    /// Remoto preferido (`origin`) o el primero configurado.
+    async fn remote(&self, repo: &str) -> AppResult<String> {
+        let out = self
+            .git
+            .try_exec(repo, &git_args!["remote"])
+            .await
+            .unwrap_or_default();
+        let remotes: Vec<&str> = lines(&out).collect();
+        remotes
+            .iter()
+            .find(|r| **r == "origin")
+            .or_else(|| remotes.first())
+            .map(|r| (*r).to_string())
+            .ok_or_else(|| {
+                DomainError::new(
+                    "git.no-remote",
+                    "No hay remoto configurado. Añade uno para publicar tags.",
+                )
+            })
+    }
+
+    /// Tags que existen en el remoto preferido, consultados sin modificar nada.
+    /// Con un límite corto: si el remoto no responde, los tags quedan como «solo local».
+    async fn published_names(&self, repo: &str) -> Vec<String> {
+        let Ok(remote) = self.remote(repo).await else {
+            return Vec::new();
+        };
+        let opts = GitOptions {
+            timeout: Some(Duration::from_secs(4)),
+            ..Default::default()
+        };
+        let out = self
+            .git
+            .run_raw(Some(repo), &git_args!["ls-remote", "--tags", remote], &opts)
+            .await;
+        if out.code != 0 {
+            return Vec::new();
+        }
+        out.stdout
+            .lines()
+            .filter_map(|l| l.split_once("refs/tags/"))
+            .map(|(_, name)| name.trim_end_matches("^{}").to_string())
+            .collect()
+    }
+}
+
+#[async_trait]
+impl TagGateway for GitTags {
+    async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "for-each-ref",
+                    format!("--format={TAG_LIST_FORMAT}"),
+                    "refs/tags"
+                ],
+            )
+            .await?;
+        let published = self.published_names(repo).await;
+        let mut tags = parse_tag_list(&out);
+        for tag in &mut tags {
+            tag.published = published.iter().any(|n| n == &tag.name);
+        }
+        Ok(tags)
+    }
+
+    async fn create(
+        &self,
+        repo: &str,
+        name: &str,
+        target: &str,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        let target = safe_ref(target)?;
+        let mut args = git_args!["tag"];
+        if let Some(m) = message.filter(|m| !m.trim().is_empty()) {
+            args.extend(git_args!["-a", name, "-m", m, target]);
+        } else {
+            args.extend(git_args![name, target]);
+        }
+        self.git.exec(repo, &args).await.map(drop)
+    }
+
+    async fn delete(&self, repo: &str, name: &str, remote: bool) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        if remote {
+            let remote = self.remote(repo).await?;
+            self.git
+                .exec(
+                    repo,
+                    &git_args!["push", "--progress", remote, format!(":refs/tags/{name}")],
+                )
+                .await?;
+        }
+        self.git
+            .exec(repo, &git_args!["tag", "-d", name])
+            .await
+            .map(drop)
+    }
+
+    async fn push(
+        &self,
+        repo: &str,
+        names: &[String],
+        progress: Option<Progress>,
+    ) -> AppResult<Vec<TagPushResult>> {
+        let remote = self.remote(repo).await?;
+        let mut results = Vec::with_capacity(names.len());
+        for name in names {
+            let name = safe_ref(name)?;
+            let out = self
+                .git
+                .run_raw(
+                    Some(repo),
+                    &git_args![
+                        "push",
+                        "--progress",
+                        remote.clone(),
+                        format!("refs/tags/{name}")
+                    ],
+                    &GitOptions::with_progress(progress.clone()),
+                )
+                .await;
+            let message = out
+                .stderr
+                .lines()
+                .rfind(|l| !l.trim().is_empty())
+                .map(str::to_string);
+            results.push(TagPushResult {
+                name: name.to_string(),
+                ok: out.code == 0,
+                message,
+            });
+        }
+        Ok(results)
     }
 }
 

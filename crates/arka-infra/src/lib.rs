@@ -19,8 +19,8 @@ pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
     GitBranches, GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitOptions,
     GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
-    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitWorkingTree, GitWorktrees,
-    map_git_error,
+    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes, GitTags, GitWorkingTree,
+    GitWorktrees, map_git_error,
 };
 pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};

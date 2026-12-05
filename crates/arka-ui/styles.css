@@ -1236,6 +1236,130 @@ select {
 .side-item:hover .actions {
   display: flex;
 }
+/* ───────── Stashes y tags (F-09/F-10) ───────── */
+.side-item.stash {
+  height: auto;
+  min-height: 34px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  align-items: flex-start;
+}
+.side-item.stash .side-ico,
+.side-item.tag .side-ico {
+  display: inline-flex;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--fg-2);
+}
+.side-item.tag {
+  gap: 6px;
+}
+.stash-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.stash-msg {
+  font-size: 12px;
+  color: var(--fg-0);
+  max-width: 100%;
+}
+.stash-meta {
+  font-size: 10px;
+  color: var(--fg-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-date {
+  font-size: 10px;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.tag-badge {
+  flex: 0 0 auto;
+  font-size: 9px;
+  line-height: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--fg-2);
+}
+.side-item.stash .actions,
+.side-item.tag .actions {
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.side-item.stash:hover .actions,
+.side-item.tag:hover .actions,
+.side-item.stash:focus-within .actions,
+.side-item.tag:focus-within .actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.side-empty,
+.side-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 12px 8px 16px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--fg-2);
+}
+.side-error {
+  color: var(--danger);
+}
+.raw-diff {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 0;
+  background: var(--bg-0);
+}
+.raw-diff .ln {
+  padding: 0 10px;
+}
+.push-log {
+  max-height: 180px;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-0);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+.push-results {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.push-results li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.push-results li.ok .icon {
+  color: var(--ok);
+}
+.push-results li.fail .icon {
+  color: var(--danger);
+}
 /* ───────── Worktrees (F-16) ───────── */
 .worktabs {
   grid-column: 1 / -1;

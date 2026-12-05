@@ -10,7 +10,9 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, Progress};
-use crate::version_control::domain::{RepositorySize, Worktree, WorktreePathState};
+use crate::version_control::domain::{
+    RepositorySize, StashEntry, TagEntry, Worktree, WorktreePathState,
+};
 
 /// Entrada cruda de `git log` (antes de calcular carriles).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +87,50 @@ pub trait WorkingTreeGateway: Send + Sync {
         include_untracked: bool,
     ) -> AppResult<()>;
     async fn stash_pop(&self, repo: &str) -> AppResult<()>;
+}
+
+/// F-09: lectura y manipulación de la pila de stashes.
+#[async_trait]
+pub trait StashGateway: Send + Sync {
+    async fn list(&self, repo: &str) -> AppResult<Vec<StashEntry>>;
+    /// Diff del stash contra su commit base.
+    async fn diff(&self, repo: &str, index: u32) -> AppResult<String>;
+    /// Aplica sin borrar; los conflictos quedan en el árbol de trabajo.
+    async fn apply(&self, repo: &str, index: u32) -> AppResult<OperationOutcome>;
+    /// Aplica y borra; si hay conflictos, conserva el stash.
+    async fn pop(&self, repo: &str, index: u32) -> AppResult<OperationOutcome>;
+    async fn discard(&self, repo: &str, index: u32) -> AppResult<()>;
+}
+
+/// Resultado del push de un tag (F-10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagPushResult {
+    pub name: String,
+    pub ok: bool,
+    pub message: Option<String>,
+}
+
+/// F-10: etiquetas locales y su publicación en el remoto.
+#[async_trait]
+pub trait TagGateway: Send + Sync {
+    async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>>;
+    /// `message: None` crea un tag ligero; con mensaje, uno anotado.
+    async fn create(
+        &self,
+        repo: &str,
+        name: &str,
+        target: &str,
+        message: Option<&str>,
+    ) -> AppResult<()>;
+    /// `remote: true` borra además la referencia en el remoto.
+    async fn delete(&self, repo: &str, name: &str, remote: bool) -> AppResult<()>;
+    /// Publica los tags indicados y devuelve el resultado de cada uno.
+    async fn push(
+        &self,
+        repo: &str,
+        names: &[String],
+        progress: Option<Progress>,
+    ) -> AppResult<Vec<TagPushResult>>;
 }
 
 /// Destino de un patch parcial construido por el dominio (F-04.2/F-04.3).
