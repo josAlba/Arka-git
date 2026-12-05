@@ -48,6 +48,26 @@ impl WorkingTreeStatus {
         self.files.is_empty()
     }
 
+    /// ¿`git stash push` guardaría algo con esta configuración? (F-06, #92)
+    ///
+    /// Los archivos sin seguimiento solo cuentan cuando se piden con `include_untracked`;
+    /// los ignorados nunca se guardan. Los conflictos cuentan como cambios (git decidirá).
+    pub fn has_stashable_changes(&self, include_untracked: bool) -> bool {
+        let tracked_change = |s: FileState| {
+            !matches!(
+                s,
+                FileState::Unmodified | FileState::Untracked | FileState::Ignored
+            )
+        };
+        self.files.iter().any(|f| {
+            is_conflict(f)
+                || tracked_change(f.index)
+                || tracked_change(f.worktree)
+                || (include_untracked
+                    && (f.index == FileState::Untracked || f.worktree == FileState::Untracked))
+        })
+    }
+
     pub fn has_conflicts(&self) -> bool {
         self.files.iter().any(is_conflict)
     }
@@ -100,6 +120,26 @@ mod tests {
     fn f_04_1_is_clean_solo_si_no_hay_cambios() {
         assert!(!status().is_clean());
         assert!(WorkingTreeStatus::new(vec![]).is_clean());
+    }
+
+    #[test]
+    fn f_06_solo_hay_stash_si_git_guardaria_algo() {
+        let clean = WorkingTreeStatus::new(vec![]);
+        assert!(!clean.has_stashable_changes(false));
+        assert!(!clean.has_stashable_changes(true));
+
+        let staged = WorkingTreeStatus::new(vec![f("a", Added, Unmodified)]);
+        assert!(staged.has_stashable_changes(false));
+
+        let modified = WorkingTreeStatus::new(vec![f("b", Unmodified, Modified)]);
+        assert!(modified.has_stashable_changes(false));
+
+        let untracked = WorkingTreeStatus::new(vec![f("c", Untracked, Untracked)]);
+        assert!(!untracked.has_stashable_changes(false));
+        assert!(untracked.has_stashable_changes(true));
+
+        let ignored = WorkingTreeStatus::new(vec![f("d", Ignored, Ignored)]);
+        assert!(!ignored.has_stashable_changes(true));
     }
 
     #[test]

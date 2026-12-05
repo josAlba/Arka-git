@@ -7,6 +7,9 @@ license.workspace = true
 
 [dependencies]
 arka-contract.workspace = true
+
+# La UI solo se compila para WASM; en el host únicamente se prueban `diff` y `format`.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 serde.workspace = true
 leptos = { version = "0.8", features = ["csr"] }
 wasm-bindgen = "0.2"
@@ -14,7 +17,7 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 serde-wasm-bindgen = "0.6"
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "KeyboardEvent", "MouseEvent", "Event", "EventTarget", "ResizeObserver", "ResizeObserverEntry", "DomRect", "Storage", "Clipboard", "Navigator", "MediaQueryList", "CssStyleDeclaration"] }
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlDivElement", "CustomEvent", "KeyboardEvent", "MouseEvent", "Event", "EventTarget", "ResizeObserver", "ResizeObserverEntry", "DomRect", "Storage", "Clipboard", "Navigator", "MediaQueryList", "CssStyleDeclaration", "IntersectionObserver", "IntersectionObserverEntry", "IntersectionObserverInit", "DragEvent", "DataTransfer", "Node", "NodeList"] }
 
 [lints]
 workspace = true

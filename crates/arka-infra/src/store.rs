@@ -3,9 +3,10 @@
 use std::marker::PhantomData;
 use std::path::PathBuf;
 
-use arka_core::assistant::application::ports::SecretStore;
+use arka_core::assistant::application::ports::{ChatIdGenerator, SecretStore};
 use arka_core::identity::application::ports::IdGenerator;
 use arka_core::shared::{AppResult, Clock, DocumentStore, DomainError};
+use arka_core::workspace::application::ports::GroupIdGenerator;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -165,9 +166,24 @@ impl IdGenerator for UuidIdGenerator {
     }
 }
 
+/// F-19.2: los grupos usan el mismo generador de ids opacos que los perfiles.
+impl GroupIdGenerator for UuidIdGenerator {
+    fn next_id(&self) -> String {
+        <Self as IdGenerator>::next_id(self)
+    }
+}
+
+/// F-12.8/F-12.10: prompts e historial también usan ids opacos.
+impl ChatIdGenerator for UuidIdGenerator {
+    fn next_id(&self) -> String {
+        <Self as IdGenerator>::next_id(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arka_core::version_control::domain::WorktreeColors;
     use serde::Deserialize;
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -221,6 +237,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn f_16_6_los_colores_de_worktree_se_persisten_por_ruta() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("worktree-colors.json");
+        let store = JsonDocumentStore::new(&file, WorktreeColors::default());
+        let mut colors = WorktreeColors::default();
+        colors.set("/repos/app", 5);
+        colors.set("/repos/app.worktrees/feature", 2);
+        store.save(&colors).await.unwrap();
+        assert_eq!(store.load().await.unwrap(), colors);
+
+        // Reinicio: un store nuevo sobre el mismo fichero conserva ruta → color.
+        let reopened = JsonDocumentStore::new(&file, WorktreeColors::default());
+        let loaded = reopened.load().await.unwrap();
+        assert_eq!(loaded.color_of("/repos/app"), Some(5));
+        assert_eq!(loaded.color_of("/repos/app.worktrees/feature"), Some(2));
+    }
+
+    #[tokio::test]
+    async fn f_16_7_la_carpeta_base_por_repositorio_se_persiste() {
+        use arka_core::version_control::domain::WorktreeLocations;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("worktree-locations.json");
+        let store = JsonDocumentStore::new(&file, WorktreeLocations::default());
+        let mut locations = WorktreeLocations::default();
+        locations.set("/repos/app", "/Volumes/Externo");
+        store.save(&locations).await.unwrap();
+        assert_eq!(store.load().await.unwrap(), locations);
+
+        let reopened = JsonDocumentStore::new(&file, WorktreeLocations::default());
+        assert_eq!(
+            reopened.load().await.unwrap().override_for("/repos/app"),
+            Some("/Volumes/Externo")
+        );
+        assert_eq!(
+            reopened.load().await.unwrap().override_for("/repos/otro"),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn f_19_2_los_grupos_y_asignaciones_se_persisten_por_ruta() {
+        use arka_core::workspace::domain::ProjectGroups;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("workspace-groups.json");
+        let store = JsonDocumentStore::new(&file, ProjectGroups::empty());
+        let groups = ProjectGroups::empty()
+            .add("g1", "Trabajo")
+            .unwrap()
+            .add("g2", "Personal")
+            .unwrap()
+            .assign("/repos/app", Some("g1"))
+            .unwrap();
+        store.save(&groups).await.unwrap();
+
+        // Reinicio: un store nuevo sobre el mismo fichero conserva grupos y asignaciones.
+        let reopened = JsonDocumentStore::new(&file, ProjectGroups::empty());
+        let loaded = reopened.load().await.unwrap();
+        assert_eq!(loaded.find("g1").unwrap().name, "Trabajo");
+        assert_eq!(loaded.group_of("/repos/app").unwrap().id, "g1");
+        assert!(loaded.group_of("/repos/otro").is_none());
+
+        let raw = tokio::fs::read_to_string(&file).await.unwrap();
+        assert!(raw.contains(r#""groupId": "g1""#), "{raw}");
+    }
+
+    #[tokio::test]
     async fn llavero_sin_entrada_devuelve_none_y_borrar_no_falla() {
         // Credenciales simuladas: el test no toca el llavero real (en CI puede no haberlo).
         keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
@@ -233,8 +317,11 @@ mod tests {
     #[test]
     fn ids_unicos_y_reloj_actual() {
         let ids = UuidIdGenerator;
-        assert_ne!(ids.next_id(), ids.next_id());
-        assert_eq!(ids.next_id().len(), 36);
+        assert_ne!(
+            <UuidIdGenerator as IdGenerator>::next_id(&ids),
+            <UuidIdGenerator as IdGenerator>::next_id(&ids)
+        );
+        assert_eq!(<UuidIdGenerator as IdGenerator>::next_id(&ids).len(), 36);
         let before = Utc::now();
         assert!(SystemClock.now() >= before);
     }

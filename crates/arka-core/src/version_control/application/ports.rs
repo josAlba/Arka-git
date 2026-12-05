@@ -1,12 +1,19 @@
 //! Puertos de `version-control` (los implementa `arka-infra`).
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use arka_contract::{
     AuthorDto, BranchesDto, CommitDetailDto, FileChangeDto, HashDto, HistoryFilterDto,
-    RepoOperation,
+    MergeCommitDto, RebaseCommitDto, RemoteDto, RepoOperation,
 };
 use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, Progress};
+use crate::version_control::domain::{
+    BlameReport, FileHistoryEntry, FsckReport, MaintenanceStatus, RepositorySize,
+    StaleRemoteBranch, StashEntry, TagEntry, Worktree, WorktreePathState,
+};
 
 /// Entrada cruda de `git log` (antes de calcular carriles).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,10 +57,51 @@ pub trait CommitHistoryReader: Send + Sync {
         filter: &HistoryFilterDto,
         limit: u32,
     ) -> AppResult<Vec<LogEntry>>;
+    /// Página del historial: omite los primeros `skip` commits y devuelve como máximo `limit`.
+    ///
+    /// Los adaptadores pueden implementarlo con `git log --skip` para no volver a parsear el
+    /// prefijo ya cargado (F-02.1, fluidez con 50 000 commits). Por defecto reutiliza `log` y
+    /// recorta, de modo que los dobles de prueba no necesitan cambios.
+    async fn log_page(
+        &self,
+        repo: &str,
+        filter: &HistoryFilterDto,
+        skip: u32,
+        limit: u32,
+    ) -> AppResult<Vec<LogEntry>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut entries = self.log(repo, filter, skip.saturating_add(limit)).await?;
+        let start = (skip as usize).min(entries.len());
+        Ok(entries.split_off(start))
+    }
     /// Hashes del rango (`a..b`); vacío si el rango no se puede resolver (p. ej. sin upstream).
     async fn rev_list(&self, repo: &str, range: &str) -> AppResult<Vec<String>>;
     async fn commit_detail(&self, repo: &str, hash: &str) -> AppResult<CommitDetailDto>;
     async fn commit_file_diff(&self, repo: &str, hash: &str, path: &str) -> AppResult<String>;
+    /// #94: detalle calculado contra un padre concreto (merges). Por defecto reutiliza
+    /// `commit_detail`, de modo que los dobles de prueba no necesitan cambiar.
+    async fn commit_detail_at(
+        &self,
+        repo: &str,
+        hash: &str,
+        parent: Option<&str>,
+    ) -> AppResult<CommitDetailDto> {
+        let _ = parent;
+        self.commit_detail(repo, hash).await
+    }
+    /// #94: diff de un archivo contra un padre concreto (merges).
+    async fn commit_file_diff_at(
+        &self,
+        repo: &str,
+        hash: &str,
+        path: &str,
+        parent: Option<&str>,
+    ) -> AppResult<String> {
+        let _ = parent;
+        self.commit_file_diff(repo, hash, path).await
+    }
     async fn authors(&self, repo: &str) -> AppResult<Vec<AuthorDto>>;
     async fn commit_dates(
         &self,
@@ -62,6 +110,20 @@ pub trait CommitHistoryReader: Send + Sync {
         since: &str,
     ) -> AppResult<Vec<CommitDate>>;
     async fn remote_names(&self, repo: &str) -> AppResult<Vec<String>>;
+}
+
+/// F-11: historial de un archivo con renombrados y blame línea a línea.
+#[async_trait]
+pub trait FileHistoryReader: Send + Sync {
+    /// Commits que tocaron `path` (siguiendo renombrados), como máximo `limit`.
+    async fn file_history(
+        &self,
+        repo: &str,
+        path: &str,
+        limit: u32,
+    ) -> AppResult<Vec<FileHistoryEntry>>;
+    /// Autores y líneas del archivo en el árbol de trabajo/HEAD.
+    async fn blame(&self, repo: &str, path: &str) -> AppResult<BlameReport>;
 }
 
 #[async_trait]
@@ -83,12 +145,95 @@ pub trait WorkingTreeGateway: Send + Sync {
     async fn stash_pop(&self, repo: &str) -> AppResult<()>;
 }
 
+/// F-09: lectura y manipulación de la pila de stashes.
+#[async_trait]
+pub trait StashGateway: Send + Sync {
+    async fn list(&self, repo: &str) -> AppResult<Vec<StashEntry>>;
+    /// Diff del stash contra su commit base.
+    async fn diff(&self, repo: &str, index: u32) -> AppResult<String>;
+    /// Aplica sin borrar; los conflictos quedan en el árbol de trabajo.
+    async fn apply(&self, repo: &str, index: u32) -> AppResult<OperationOutcome>;
+    /// Aplica y borra; si hay conflictos, conserva el stash.
+    async fn pop(&self, repo: &str, index: u32) -> AppResult<OperationOutcome>;
+    async fn discard(&self, repo: &str, index: u32) -> AppResult<()>;
+}
+
+/// Resultado del push de un tag (F-10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagPushResult {
+    pub name: String,
+    pub ok: bool,
+    pub message: Option<String>,
+}
+
+/// F-10: etiquetas locales y su publicación en el remoto.
+#[async_trait]
+pub trait TagGateway: Send + Sync {
+    async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>>;
+    /// `message: None` crea un tag ligero; con mensaje, uno anotado.
+    async fn create(
+        &self,
+        repo: &str,
+        name: &str,
+        target: &str,
+        message: Option<&str>,
+    ) -> AppResult<()>;
+    /// `remote: true` borra además la referencia en el remoto.
+    async fn delete(&self, repo: &str, name: &str, remote: bool) -> AppResult<()>;
+    /// Publica los tags indicados y devuelve el resultado de cada uno.
+    async fn push(
+        &self,
+        repo: &str,
+        names: &[String],
+        progress: Option<Progress>,
+    ) -> AppResult<Vec<TagPushResult>>;
+}
+
+/// Destino de un patch parcial construido por el dominio (F-04.2/F-04.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatchApplication {
+    /// `git apply --cached`: índice, sin tocar el árbol de trabajo.
+    Stage,
+    /// `git apply --cached`: revierte líneas del índice sin tocar el árbol de trabajo.
+    Unstage,
+    /// `git apply`: descarta líneas del árbol de trabajo sin tocar el índice.
+    Discard,
+}
+
+/// Aplica un patch unificado ya validado por el dominio. La UI nunca envía el patch crudo.
+#[async_trait]
+pub trait PatchGateway: Send + Sync {
+    async fn apply(&self, repo: &str, patch: &str, application: PatchApplication) -> AppResult<()>;
+}
+
 #[async_trait]
 pub trait BranchGateway: Send + Sync {
     async fn list(&self, repo: &str) -> AppResult<BranchesDto>;
     async fn checkout(&self, repo: &str, reference: &str) -> AppResult<()>;
     async fn create(&self, repo: &str, name: &str, from: &str, checkout: bool) -> AppResult<()>;
     async fn delete(&self, repo: &str, name: &str, force: bool) -> AppResult<()>;
+}
+
+/// Commit del remoto que se perdería al forzar (F-08).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LostCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    pub date: String,
+}
+
+/// Estado del remoto antes de un force push con lease (F-08).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForcePushPreview {
+    pub remote: String,
+    pub branch: String,
+    pub remote_ref: String,
+    pub local_hash: String,
+    pub remote_hash: Option<String>,
+    pub fast_forward: bool,
+    pub lost_commits: Vec<LostCommit>,
 }
 
 #[async_trait]
@@ -107,6 +252,235 @@ pub trait RemoteGateway: Send + Sync {
         set_upstream: bool,
         progress: Option<Progress>,
     ) -> AppResult<()>;
+
+    /// Remotos configurados con sus URLs de fetch y push.
+    async fn list(&self, repo: &str) -> AppResult<Vec<RemoteDto>>;
+    async fn add(&self, repo: &str, name: &str, url: &str, push_url: Option<&str>)
+    -> AppResult<()>;
+    async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()>;
+    async fn set_url(
+        &self,
+        repo: &str,
+        name: &str,
+        fetch_url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()>;
+    async fn remove(&self, repo: &str, name: &str) -> AppResult<()>;
+
+    /// Compara la rama local con la rama remota real (`ls-remote`) para enseñar qué se perdería.
+    async fn force_push_preview(
+        &self,
+        repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview>;
+
+    /// `git push --force-with-lease=<ref>[:<hash esperado>] <remote> <branch>`.
+    async fn force_push(
+        &self,
+        repo: &str,
+        remote: &str,
+        branch: &str,
+        expected_remote: Option<&str>,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait WorktreeGateway: Send + Sync {
+    /// Worktrees del repositorio en el orden de `git worktree list`.
+    async fn list(&self, repo: &str) -> AppResult<Vec<Worktree>>;
+    /// `git worktree add [-b nueva] <ruta> <ref>`.
+    async fn add(
+        &self,
+        repo: &str,
+        path: &str,
+        reference: &str,
+        new_branch: Option<&str>,
+    ) -> AppResult<()>;
+    async fn remove(&self, repo: &str, path: &str, force: bool) -> AppResult<()>;
+    async fn lock(&self, repo: &str, path: &str, reason: Option<&str>) -> AppResult<()>;
+    async fn unlock(&self, repo: &str, path: &str) -> AppResult<()>;
+    async fn prune(&self, repo: &str) -> AppResult<()>;
+    /// Si la carpeta no existe, está vacía o ya tiene contenido.
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState>;
+    /// Si la rama ya está mergeada en el HEAD del worktree principal.
+    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool>;
+}
+
+/// Señal cooperativa de cancelación compartida con el `Ctx` del mensaje.
+pub type CancelToken = Arc<AtomicBool>;
+
+/// Previsualización de un merge (F-06).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MergePreviewData {
+    pub commits: Vec<MergeCommitDto>,
+    pub conflicted_files: Vec<String>,
+    pub fast_forward: bool,
+    pub already_up_to_date: bool,
+}
+
+/// Resultado de una operación que puede quedar a medias por conflictos (F-06).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OperationOutcome {
+    pub operation: Option<RepoOperation>,
+    pub in_progress: bool,
+    pub conflicted_files: Vec<String>,
+    pub message: String,
+}
+
+/// Tres versiones de un archivo en conflicto (F-07.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConflictVersions {
+    pub base: Option<String>,
+    pub ours: String,
+    pub theirs: String,
+    pub ours_label: String,
+    pub theirs_label: String,
+    /// Mensajes de los commits implicados en la operación en curso.
+    pub commit_messages: Vec<String>,
+}
+
+/// Lectura/escritura de archivos en conflicto y `git add` para marcarlos resueltos (F-07).
+#[async_trait]
+pub trait ConflictGateway: Send + Sync {
+    async fn read(&self, repo: &str, path: &str) -> AppResult<String>;
+    async fn write(&self, repo: &str, path: &str, content: &str) -> AppResult<()>;
+    /// `git show :1:path` (base), `:2:path` (ours) y `:3:path` (theirs).
+    async fn versions(&self, repo: &str, path: &str) -> AppResult<ConflictVersions>;
+    /// `git add -- <path>` cuando el archivo ya no tiene marcadores.
+    async fn stage(&self, repo: &str, path: &str) -> AppResult<()>;
+}
+
+impl OperationOutcome {
+    pub fn done(message: impl Into<String>) -> Self {
+        Self {
+            operation: None,
+            in_progress: false,
+            conflicted_files: Vec::new(),
+            message: message.into(),
+        }
+    }
+}
+
+/// Operaciones de integración de ramas: merge, rebase, cherry-pick, revert y reset (F-06).
+#[async_trait]
+pub trait IntegrationGateway: Send + Sync {
+    async fn merge_preview(
+        &self,
+        repo: &str,
+        source: &str,
+        target: &str,
+    ) -> AppResult<MergePreviewData>;
+
+    async fn merge(
+        &self,
+        repo: &str,
+        source: &str,
+        target: &str,
+        strategy: crate::version_control::domain::MergeStrategy,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn rebase_preview(&self, repo: &str, upstream: &str) -> AppResult<Vec<RebaseCommitDto>>;
+
+    async fn rebase(
+        &self,
+        repo: &str,
+        upstream: &str,
+        plan: &crate::version_control::domain::RebasePlan,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn cherry_pick(
+        &self,
+        repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn revert(
+        &self,
+        repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        message: Option<&str>,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn reset(
+        &self,
+        repo: &str,
+        target: &str,
+        kind: crate::version_control::domain::ResetKind,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome>;
+
+    async fn continue_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
+    async fn abort_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
+    async fn skip_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
+}
+
+/// F-17.1–F-17.4: almacén de objetos, salud, fsck y mantenimiento programado.
+#[async_trait]
+pub trait RepositoryMaintenance: Send + Sync {
+    /// Salida interpretada de `git count-objects -v`.
+    async fn size(&self, repo: &str) -> AppResult<RepositorySize>;
+    /// `git gc --prune=now` (con `--aggressive` si se pide), reportando progreso.
+    async fn optimize(
+        &self,
+        repo: &str,
+        aggressive: bool,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
+
+    /// F-17.2: remotos configurados (`git remote`).
+    async fn remotes(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// F-17.2: ramas que `git remote prune` eliminaría, sin tocar ninguna referencia.
+    async fn stale_remote_branches(&self, repo: &str) -> AppResult<Vec<StaleRemoteBranch>>;
+    /// F-17.2: `git remote prune <remoto>` con progreso y cancelación.
+    async fn prune_remote(
+        &self,
+        repo: &str,
+        remote: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
+
+    /// F-17.3: `git fsck` interpretado; los hallazgos no se convierten en error de dominio.
+    async fn fsck(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<FsckReport>;
+
+    /// F-17.4: si git soporta `maintenance`, si el repo está registrado y sus tareas.
+    async fn maintenance_status(&self, repo: &str) -> AppResult<MaintenanceStatus>;
+    /// F-17.4: `git maintenance run` una vez, con progreso y cancelación.
+    async fn maintenance_run(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
+    /// F-17.4: `git maintenance start` (registra y programa).
+    async fn maintenance_start(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
+    /// F-17.4: `git maintenance stop` (desregistra y detiene).
+    async fn maintenance_stop(&self, repo: &str) -> AppResult<()>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

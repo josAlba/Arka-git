@@ -2,7 +2,7 @@
 //!
 //! Tema, idioma y modo de pull son enums del contrato: los valores desconocidos se rechazan al deserializar.
 
-use arka_contract::{AppSettingsDto, SettingsPatch};
+use arka_contract::{AppSettingsDto, DEFAULT_GH_PATH, MAX_AUTO_REFRESH_MINUTES, SettingsPatch};
 
 use crate::shared::{AppResult, fail};
 
@@ -15,6 +15,15 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
         }
         next.git_path = git.to_string();
     }
+    if let Some(gh) = patch.gh_path {
+        // F-13.1: vaciar el campo vuelve a `gh` del PATH.
+        next.gh_path = gh
+            .as_deref()
+            .map(str::trim)
+            .filter(|gh| !gh.is_empty())
+            .unwrap_or(DEFAULT_GH_PATH)
+            .to_string();
+    }
     if let Some(theme) = patch.theme {
         next.theme = theme;
     }
@@ -25,9 +34,46 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
         next.pull_mode = pull_mode;
     }
     if let Some(dir) = patch.worktrees_base_dir {
-        next.worktrees_base_dir = dir;
+        // F-16.7: vaciar el campo equivale a volver a la carpeta por defecto (padre del repo).
+        next.worktrees_base_dir = dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|dir| !dir.is_empty())
+            .map(str::to_string);
+    }
+    if let Some(shell) = patch.terminal_shell {
+        // F-18.5: vaciar el campo vuelve al shell del sistema ($SHELL / PowerShell).
+        next.terminal_shell = normalize_optional(shell);
+    }
+    if let Some(app) = patch.terminal_app {
+        // F-18.4: vaciar el campo vuelve a la detección automática de terminal.
+        next.terminal_app = normalize_optional(app);
+    }
+    if let Some(minutes) = patch.auto_refresh_minutes {
+        // F-19.5: 0 desactiva el refresco; se acota para no dejar intervalos absurdos.
+        if minutes > MAX_AUTO_REFRESH_MINUTES {
+            return fail(
+                "settings.invalid-refresh",
+                format!(
+                    "El refresco automático debe estar entre 0 y {MAX_AUTO_REFRESH_MINUTES} minutos"
+                ),
+            );
+        }
+        next.auto_refresh_minutes = minutes;
+    }
+    // #90: opt-in; sin este campo en el patch se conserva el consentimiento guardado.
+    if let Some(enabled) = patch.gravatar_enabled {
+        next.gravatar_enabled = enabled;
     }
     Ok(next)
+}
+
+fn normalize_optional(value: Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
 }
 
 #[cfg(test)]
@@ -75,6 +121,82 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cleared.worktrees_base_dir, None);
+        let trimmed = apply_patch(
+            &next,
+            SettingsPatch {
+                worktrees_base_dir: Some(Some("  /Volumes/Y  ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(trimmed.worktrees_base_dir.as_deref(), Some("/Volumes/Y"));
+        let blank = apply_patch(
+            &trimmed,
+            SettingsPatch {
+                worktrees_base_dir: Some(Some("   ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            blank.worktrees_base_dir, None,
+            "vaciar el campo vuelve al padre del repositorio"
+        );
+    }
+
+    #[test]
+    fn f_13_1_la_ruta_de_gh_se_normaliza_y_vaciar_vuelve_al_path() {
+        let next = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                gh_path: Some(Some("  /opt/gh/bin/gh  ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.gh_path, "/opt/gh/bin/gh");
+        let cleared = apply_patch(
+            &next,
+            SettingsPatch {
+                gh_path: Some(None),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cleared.gh_path, DEFAULT_GH_PATH);
+        let blank = apply_patch(
+            &cleared,
+            SettingsPatch {
+                gh_path: Some(Some("   ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(blank.gh_path, DEFAULT_GH_PATH);
+    }
+
+    #[test]
+    fn f_18_5_mezcla_la_configuracion_de_terminal_y_permite_volver_al_valor_por_defecto() {
+        let patch = SettingsPatch {
+            terminal_shell: Some(Some("  /usr/bin/fish  ".into())),
+            terminal_app: Some(Some(" iTerm ".into())),
+            ..Default::default()
+        };
+        let next = apply_patch(&AppSettingsDto::default(), patch).unwrap();
+        assert_eq!(next.terminal_shell.as_deref(), Some("/usr/bin/fish"));
+        assert_eq!(next.terminal_app.as_deref(), Some("iTerm"));
+
+        let cleared = apply_patch(
+            &next,
+            SettingsPatch {
+                terminal_shell: Some(None),
+                terminal_app: Some(Some("   ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cleared.terminal_shell, None);
+        assert_eq!(cleared.terminal_app, None);
     }
 
     #[test]
@@ -89,5 +211,85 @@ mod tests {
         .unwrap_err();
         assert_eq!(e.code, "settings.invalid-git");
         assert_eq!(e.message, "Indica la ruta de git");
+    }
+
+    #[test]
+    fn f_90_los_avatares_de_gravatar_son_opt_in_y_se_mezclan() {
+        assert!(
+            !AppSettingsDto::default().gravatar_enabled,
+            "sin consentimiento no se pide ninguna imagen a gravatar.com"
+        );
+        let enabled = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                gravatar_enabled: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(enabled.gravatar_enabled);
+
+        let absent = apply_patch(
+            &enabled,
+            SettingsPatch {
+                theme: Some(Theme::Light),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            absent.gravatar_enabled,
+            "un patch sin el campo conserva el ajuste guardado"
+        );
+
+        let disabled = apply_patch(
+            &absent,
+            SettingsPatch {
+                gravatar_enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!disabled.gravatar_enabled);
+    }
+
+    #[test]
+    fn f_19_5_el_refresco_automatico_se_puede_ajustar_y_desactivar() {
+        let next = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                auto_refresh_minutes: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.auto_refresh_minutes, 0, "0 significa «desactivado»");
+        let custom = apply_patch(
+            &next,
+            SettingsPatch {
+                auto_refresh_minutes: Some(30),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(custom.auto_refresh_minutes, 30);
+        let max = apply_patch(
+            &custom,
+            SettingsPatch {
+                auto_refresh_minutes: Some(MAX_AUTO_REFRESH_MINUTES),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(max.auto_refresh_minutes, MAX_AUTO_REFRESH_MINUTES);
+        let e = apply_patch(
+            &max,
+            SettingsPatch {
+                auto_refresh_minutes: Some(MAX_AUTO_REFRESH_MINUTES + 1),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "settings.invalid-refresh");
     }
 }

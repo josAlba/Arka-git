@@ -9,9 +9,13 @@ use serde_json::Value;
 use tauri::State;
 use tauri::ipc::Channel;
 
+use crate::terminal::TerminalSessions;
+
 pub struct AppState {
     pub bus: Bus,
     pub streams: Mutex<HashMap<String, Ctx>>,
+    /// F-18: sesiones PTY vivas de la ventana (transporte, no dominio).
+    pub terminals: Arc<TerminalSessions>,
 }
 
 impl AppState {
@@ -19,7 +23,13 @@ impl AppState {
         Self {
             bus,
             streams: Mutex::new(HashMap::new()),
+            terminals: Arc::new(TerminalSessions::new()),
         }
+    }
+
+    /// F-18.5/F-18.6: cierra todas las terminales al salir de la app.
+    pub fn close_all_terminals(&self) {
+        self.terminals.close_all();
     }
 }
 

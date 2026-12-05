@@ -1,10 +1,16 @@
 use arka_contract::{
-    CurrentIdentity, EnvironmentDto, GetSettings, ListProfiles, OpenExternal, SystemEnvironment,
+    CurrentIdentity, EnvironmentDto, GetSettings, ImportGlobalIdentity, ListProfiles, OpenExternal,
+    SystemEnvironment,
 };
+use leptos::ev;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
+use crate::components::command_palette::CommandPalette;
+use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
-use crate::format::basename;
+use crate::format::{basename, worktree_color};
+use crate::i18n::{init_language, set_language, t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::screens::projects::Projects;
@@ -12,16 +18,145 @@ use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
 use crate::screens::wizards::ai_setup::AiSetupWizard;
 use crate::screens::wizards::profile_setup::ProfileSetupWizard;
-use crate::store::{Active, Store};
+use crate::shortcuts::{self, ShortcutAction};
+use crate::store::{Active, RepoView, Store, ToastKind};
 use crate::util::{apply_platform, apply_theme, spawn};
+
+fn repo_required(store: Store) {
+    store.toast(
+        ToastKind::Info,
+        t("app.repo_required_title"),
+        Some(t("app.repo_required_body")),
+    );
+}
 
 #[component]
 pub fn App() -> impl IntoView {
+    // F-14: la señal del idioma nace en el owner raíz; así sobrevive a tareas y vistas.
+    init_language();
     let store = Store::new();
     provide_context(store);
+
+    // F-14 + #90: idioma de la interfaz y avatares se cargan una vez al arrancar.
+    spawn(async move {
+        if let Ok(settings) = call(GetSettings).await {
+            set_language(settings.language);
+            store.set_gravatar_enabled(settings.gravatar_enabled);
+        }
+    });
+
+    // F-53: un único listener global resuelve los atajos con el registro central.
+    let shortcut_handle =
+        window_event_listener(ev::keydown, move |event: web_sys::KeyboardEvent| {
+            let typing = event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|element| {
+                    let editable = element
+                        .get_attribute("contenteditable")
+                        .is_some_and(|value| value != "false");
+                    shortcuts::is_typing_target(&element.tag_name(), editable)
+                });
+            let info = shortcuts::KeyEventInfo {
+                key: event.key(),
+                ctrl: event.ctrl_key(),
+                meta: event.meta_key(),
+                alt: event.alt_key(),
+                shift: event.shift_key(),
+            };
+            let Some(action) = shortcuts::resolve(&info, typing) else {
+                return;
+            };
+            event.prevent_default();
+            let active_repo = || match store.active.get_untracked() {
+                Active::Repo(path) => Some(path),
+                _ => None,
+            };
+            match action {
+                ShortcutAction::Palette => {
+                    let opening = !store.palette_open.get_untracked();
+                    if opening {
+                        store.shortcuts_open.set(false);
+                    }
+                    store.palette_open.set(opening);
+                }
+                ShortcutAction::Help => {
+                    let opening = !store.shortcuts_open.get_untracked();
+                    if opening {
+                        store.palette_open.set(false);
+                    }
+                    store.shortcuts_open.set(opening);
+                }
+                ShortcutAction::Settings => {
+                    store.palette_open.set(false);
+                    store.shortcuts_open.set(false);
+                    store.set_active(Active::Settings);
+                }
+                ShortcutAction::Terminal => {
+                    if let Some(repo) = active_repo() {
+                        store.toggle_terminal_panel(&repo);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::Assistant => {
+                    if let Some(repo) = active_repo() {
+                        store.toggle_assistant(&repo);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::Commit => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Changes);
+                        store.request_commit_focus(&repo);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewHistory => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Graph);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewChanges => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Changes);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewActivity => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Activity);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewGitHub => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::GitHub);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewHealth => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Health);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+            }
+        });
+    on_cleanup(move || shortcut_handle.remove());
+
     let env = RwSignal::new(None::<EnvironmentDto>);
     let profile_name = RwSignal::new(None::<String>);
     let profile_email = RwSignal::new(None::<String>);
+    let profile_color = RwSignal::new(None::<u8>);
     let prefill_name = RwSignal::new(None::<String>);
     let prefill_email = RwSignal::new(None::<String>);
     let profile_setup_open = RwSignal::new(false);
@@ -36,11 +171,24 @@ pub fn App() -> impl IntoView {
         if let Ok(s) = call(GetSettings).await {
             apply_theme(&s.theme);
         }
+        // F-20.6: importa la identidad global una única vez, antes de listar perfiles.
+        if let Ok(Some(imported)) = call(ImportGlobalIdentity).await {
+            store.toast(
+                ToastKind::Info,
+                t("app.identity_imported"),
+                Some(tf("app.identity_ready", &[("name", imported.label)])),
+            );
+        }
         if let Ok(p) = call(ListProfiles).await
-            && let Some(first) = p.profiles.first()
+            && let Some(first) = p
+                .active_profile_id
+                .as_ref()
+                .and_then(|id| p.profiles.iter().find(|profile| &profile.id == id))
+                .or_else(|| p.profiles.first())
         {
             profile_name.set(Some(first.user_name.clone()));
             profile_email.set(Some(first.email.clone()));
+            profile_color.set(Some(first.color));
         }
     });
 
@@ -62,19 +210,27 @@ pub fn App() -> impl IntoView {
 
     let is_active = move |a: &Active| store.active.with(|x| x == a);
 
+    // F-16.6: color del worktree activo para la barra de estado.
+    let active_worktree_color = Memo::new(move |_| match store.active.get() {
+        Active::Repo(path) => store.worktree_color(&path).get(),
+        _ => None,
+    });
+
     view! {
         <div class="app">
-            <div class="titlebar" role="tablist" aria-label="Pestañas" data-tauri-drag-region>
+            <a class="skip-link" href="#main">{move || t("app.skip_link")}</a>
+            <div class="titlebar" data-tauri-drag-region>
+                <div class="titlebar-tabs" role="navigation" aria-label=move || t("app.tabs")>
                 <button
                     class=move || if is_active(&Active::Projects) { "tab active" } else { "tab " }
                     on:click=move |_| store.set_active(Active::Projects)
-                    role="tab"
-                    aria-selected=move || if is_active(&Active::Projects) { "true" } else { "false" }
+                    aria-current=move || if is_active(&Active::Projects) { "page" } else { "false" }
+                    tabindex=move || if is_active(&Active::Projects) { "0" } else { "-1" }
                 >
                     <span class="icon folder">
                         <Icon name="folder" />
                     </span>
-                    "Proyectos"
+                    {move || t("app.projects")}
                 </button>
                 <For
                     each=move || store.open_repos.get()
@@ -82,21 +238,30 @@ pub fn App() -> impl IntoView {
                     children=move |p| {
                         let me = Active::Repo(p.clone());
                         let me2 = me.clone();
+                        let me3 = me.clone();
                         let (p1, p2) = (p.clone(), p.clone());
+                        let p3 = p.clone();
                         view! {
-                            <div
-                                class=move || if is_active(&me) { "tab active" } else { "tab " }
-                                role="tab"
-                                aria-selected=move || if is_active(&me2) { "true" } else { "false" }
-                                on:click=move |_| store.set_active(Active::Repo(p1.clone()))
-                                title=p.clone()
-                            >
-                                <span class="ellipsis">
-                                    <Icon name="branch" /> {basename(&p).to_string()}
-                                </span>
+                            <div class=move || if is_active(&me) { "tab active" } else { "tab " } role="presentation" title=p.clone()>
+                                <button
+                                    class="tab-main"
+                                    aria-current=move || if is_active(&me2) { "page" } else { "false" }
+                                    tabindex=move || if is_active(&me3) { "0" } else { "-1" }
+                                    on:click=move |_| store.set_active(Active::Repo(p1.clone()))
+                                    on:keydown=move |e| {
+                                        if e.key() == "Enter" || e.key() == " " {
+                                            e.prevent_default();
+                                            store.set_active(Active::Repo(p3.clone()));
+                                        }
+                                    }
+                                >
+                                    <span class="ellipsis">
+                                        <Icon name="branch" /> {basename(&p).to_string()}
+                                    </span>
+                                </button>
                                 <button
                                     class="close"
-                                    aria-label="Cerrar pestaña"
+                                    aria-label=move || t("app.close_tab")
                                     on:click=move |e| {
                                         e.stop_propagation();
                                         store.close_repo(&p2);
@@ -108,14 +273,15 @@ pub fn App() -> impl IntoView {
                         }
                     }
                 />
+                </div>
                 <div class="grow" data-tauri-drag-region></div>
                 <div class="topbar-actions">
                     <div class="notif-wrap">
                         <button
                             class=move || if notif_open.get() { "icon-btn active" } else { "icon-btn " }
                             on:click=move |_| notif_open.update(|o| *o = !*o)
-                            aria-label="Notificaciones"
-                            title="Notificaciones"
+                            aria-label=move || t("app.notifications")
+                            title=move || t("app.notifications")
                         >
                             <span class="icon"><Icon name="bell" /></span>
                             {move || {
@@ -124,27 +290,27 @@ pub fn App() -> impl IntoView {
                             }}
                         </button>
                         <Show when=move || notif_open.get() fallback=|| ()>
-                            <div class="popover">
-                                <div class="popover-head">"Notificaciones"</div>
+                            <div class="popover" role="dialog" aria-label=move || t("app.notifications")>
+                                <div class="popover-head">{move || t("app.notifications")}</div>
                                 {move || {
                                     let list = store.toasts.get();
                                     if list.is_empty() {
-                                        view! { <div class="popover-empty">"Sin notificaciones"</div> }.into_any()
+                                        view! { <div class="popover-empty">{move || t("app.no_notifications")}</div> }.into_any()
                                     } else {
                                         list
                                             .into_iter()
-                                            .map(|t| {
-                                                let id = t.id;
+                                            .map(|toast| {
+                                                let id = toast.id;
                                                 view! {
                                                     <div class="notif-item">
-                                                        <span class=format!("notif-dot {}", t.kind.class())></span>
+                                                        <span class=format!("notif-dot {}", toast.kind.class())></span>
                                                         <div class="grow">
-                                                            <strong>{t.title}</strong>
-                                                            {t.message.clone().map(|m| view! { <div class="muted">{m}</div> })}
+                                                            <strong>{toast.title}</strong>
+                                                            {toast.message.clone().map(|m| view! { <div class="muted">{m}</div> })}
                                                         </div>
                                                         <button
                                                             class="btn ghost sm"
-                                                            aria-label="Descartar notificación"
+                                                            aria-label=move || t("app.dismiss_notification")
                                                             on:click=move |_| store.dismiss(id)
                                                         >
                                                             <Icon name="close" />
@@ -162,8 +328,8 @@ pub fn App() -> impl IntoView {
                     <button
                         class=move || if is_active(&Active::Settings) { "tab active" } else { "tab " }
                         on:click=move |_| store.set_active(Active::Settings)
-                        aria-label="Ajustes"
-                        title="Ajustes"
+                        aria-label=move || t("app.settings")
+                        title=move || t("app.settings")
                     >
                         <span class="icon gear">
                             <Icon name="gear" />
@@ -179,28 +345,28 @@ pub fn App() -> impl IntoView {
                                 store.set_active(Active::Settings);
                             }
                         }
-                        title="Perfil e identidad"
-                        aria-label="Perfil"
+                        title=move || t("app.profile")
                     >
                         {move || {
                             view! {
                                 <Avatar
                                     name=profile_name
                                         .get()
-                                        .unwrap_or_else(|| "Configurar perfil".to_string())
+                                        .unwrap_or_else(|| t("app.configure_profile"))
                                     email=profile_email.get().unwrap_or_default()
                                     size=24
+                                    color=profile_color.get()
                                 />
                             }
                         }}
                         <span class="profile-name">
-                            {move || profile_name.get().unwrap_or_else(|| "Configurar perfil".to_string())}
+                            {move || profile_name.get().unwrap_or_else(|| t("app.configure_profile"))}
                         </span>
                         <span class="icon"><Icon name="chevron-down" /></span>
                     </button>
                 </div>
             </div>
-            <main style="min-height: 0; overflow: hidden">
+            <main id="main" tabindex="-1" style="min-height: 0; overflow: hidden">
                 {move || match store.active.get() {
                     Active::Projects => view! { <Projects /> }.into_any(),
                     Active::Settings => view! { <Settings /> }.into_any(),
@@ -218,11 +384,26 @@ pub fn App() -> impl IntoView {
                     {move || {
                         env.with(|e| match e.as_ref().and_then(|e| e.git_version.as_ref()) {
                             Some(v) => format!("git {v}"),
-                            None => "git no encontrado".to_string(),
+                            None => t("app.git_not_found"),
                         })
                     }}
                 </span>
                 {move || env.with(|e| e.as_ref().and_then(|e| e.gh_version.clone())).map(|v| view! { <span>"gh " {v}</span> })}
+                {move || {
+                    active_worktree_color
+                        .get()
+                        .map(|color| {
+                            view! {
+                                <span class="statusbar-worktree" title=move || t("app.worktree_color")>
+                                    <span
+                                        class="worktree-dot"
+                                        style=format!("background: {}", worktree_color(color))
+                                    ></span>
+                                    "worktree"
+                                </span>
+                            }
+                        })
+                }}
                 <span class="grow"></span>
                 <span>"Arka Git " {move || env.with(|e| e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default())}</span>
             </footer>
@@ -233,10 +414,10 @@ pub fn App() -> impl IntoView {
                             <div class="overlay">
                                 <div class="dialog">
                                     <header>
-                                        <h2>"Arka necesita git"</h2>
+                                        <h2>{move || t("app.git_required_title")}</h2>
                                     </header>
                                     <div class="body">
-                                        <p>"No se ha encontrado el programa " <code>"git"</code> " en tu sistema."</p>
+                                        <p>{move || t("app.git_required_body")} <code>"git"</code> {move || t("app.git_required_body_suffix")}</p>
                                         <button
                                             class="btn primary"
                                             on:click=move |_| {
@@ -245,10 +426,10 @@ pub fn App() -> impl IntoView {
                                                 });
                                             }
                                         >
-                                            "Descargar git"
+                                            {move || t("app.download_git")}
                                         </button>
                                         <button class="btn" on:click=move |_| store.set_active(Active::Settings)>
-                                            "Indicar la ruta en Ajustes"
+                                            {move || t("app.set_git_path")}
                                         </button>
                                     </div>
                                 </div>
@@ -268,10 +449,17 @@ pub fn App() -> impl IntoView {
                                 on_saved=move |()| {
                                     spawn(async move {
                                         if let Ok(p) = call(ListProfiles).await
-                                            && let Some(f) = p.profiles.first()
+                                            && let Some(f) = p
+                                                .active_profile_id
+                                                .as_ref()
+                                                .and_then(|id| {
+                                                    p.profiles.iter().find(|profile| &profile.id == id)
+                                                })
+                                                .or_else(|| p.profiles.first())
                                         {
                                             profile_name.set(Some(f.user_name.clone()));
                                             profile_email.set(Some(f.email.clone()));
+                                            profile_color.set(Some(f.color));
                                         }
                                     });
                                 }
@@ -280,6 +468,8 @@ pub fn App() -> impl IntoView {
                         }
                     })
             }}
+            <CommandPalette />
+            <ShortcutHelp />
             <Toasts />
         </div>
     }

@@ -1,20 +1,23 @@
 use arka_contract::{
-    AiSettings, DeleteProfile, DeleteRule, GetSettings, IdentityProfileDto, Language, ListProfiles,
-    ProfileRuleDto, PullMode, RuleKind, SaveProfile, SaveRule, SettingsPatch, SigningFormat,
+    AiSettings, ApplyProfile, DeleteProfile, DeleteRule, GetSettings, GlobalIdentityDto,
+    IdentityProfileDto, Language, ListProfiles, PickDirectory, ProfileRuleDto, PullMode, RuleKind,
+    SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat, SyncGlobalIdentity,
     SystemEnvironment, Theme, UpdateAiPreferences, UpdateSettings,
 };
 use leptos::prelude::*;
 
-use crate::components::ui::{Callout, Dialog, Field, Toggle};
+use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
 use crate::format::{email_looks_valid, lane_color};
+use crate::i18n::{set_language, t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
-use crate::store::Store;
+use crate::store::{Active, Store, ToastKind};
 use crate::util::{apply_theme, spawn, use_async};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
+    Terminal,
     Ai,
     Profiles,
 }
@@ -27,26 +30,35 @@ fn General() -> impl IntoView {
     let update = move |patch: SettingsPatch| {
         spawn(async move {
             let theme = patch.theme.clone();
+            let language = patch.language;
             match call(UpdateSettings { patch }).await {
                 Ok(()) => {
                     if let Some(t) = theme {
                         apply_theme(&t);
+                        crate::terminal::refresh_theme();
+                    }
+                    // F-14: el idioma cambia al instante, sin recargar la aplicación.
+                    if let Some(language) = language {
+                        set_language(language);
                     }
                     data.reload();
                 }
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
     move || {
         let d = data.data.get()?;
         let git_path = d.git_path.clone();
+        let gh_path = d.gh_path.clone();
         let theme = d.theme.clone();
+        let language = d.language;
         let pull = d.pull_mode;
+        let worktrees_base = d.worktrees_base_dir.clone().unwrap_or_default();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <h2>"General"</h2>
-                <Field label="Tema">
+                <h2>{move || t("settings.general")}</h2>
+                <Field label=move || t("settings.theme")>
                     <select
                         class="select"
                         on:change=move |e| {
@@ -58,22 +70,38 @@ fn General() -> impl IntoView {
                             update(SettingsPatch { theme: Some(t), ..Default::default() });
                         }
                     >
-                        <option value="dark" selected=theme == Theme::Dark>"Oscuro"</option>
-                        <option value="light" selected=theme == Theme::Light>"Claro"</option>
-                        <option value="system" selected=theme == Theme::System>"Según el sistema"</option>
+                        <option value="dark" selected=theme == Theme::Dark>{move || t("settings.theme_dark")}</option>
+                        <option value="light" selected=theme == Theme::Light>{move || t("settings.theme_light")}</option>
+                        <option value="system" selected=theme == Theme::System>{move || t("settings.theme_system")}</option>
                     </select>
                 </Field>
                 <Field
-                    label="Ruta del binario git"
+                    label=move || t("settings.language")
+                    help=move || t("settings.language_help")
+                >
+                    <select
+                        class="select"
+                        aria-label=move || t("settings.language")
+                        on:change=move |e| {
+                            let language = if event_target_value(&e) == "en" { Language::En } else { Language::Es };
+                            update(SettingsPatch { language: Some(language), ..Default::default() });
+                        }
+                    >
+                        <option value="es" selected=language == Language::Es>"Español"</option>
+                        <option value="en" selected=language == Language::En>"English"</option>
+                    </select>
+                </Field>
+                <Field
+                    label=move || t("settings.git_path")
                     help=move || {
                         env.data
                             .with(|e| e.as_ref().and_then(|e| e.git_version.clone()))
-                            .map_or_else(|| "No se ha encontrado git".to_string(), |v| format!("Detectado git {v}"))
+                            .map_or_else(|| t("settings.git_missing"), |v| tf("settings.git_detected", &[("version", v)]))
                     }
                     error=Signal::derive(move || {
                         env.data
                             .with(|e| e.as_ref().is_some_and(|e| e.git_version.is_none()))
-                            .then(|| "Instala git o indica su ruta".to_string())
+                            .then(|| t("settings.git_missing_help"))
                     })
                 >
                     <input
@@ -87,7 +115,34 @@ fn General() -> impl IntoView {
                         }
                     />
                 </Field>
-                <Field label="Al hacer pull">
+                <Field
+                    label=move || t("settings.gh_path")
+                    help=move || {
+                        env.data
+                            .with(|e| e.as_ref().and_then(|e| e.gh_version.clone()))
+                            .map_or_else(
+                                || t("settings.gh_missing"),
+                                |v| tf("settings.gh_detected", &[("version", v)]),
+                            )
+                    }
+                >
+                    <input
+                        class="input mono"
+                        aria-label=move || t("settings.gh_path")
+                        value=gh_path.clone()
+                        placeholder="gh"
+                        on:blur=move |e| {
+                            let v = event_target_value(&e);
+                            if v != gh_path {
+                                update(SettingsPatch {
+                                    gh_path: Some((!v.trim().is_empty()).then_some(v)),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    />
+                </Field>
+                <Field label=move || t("settings.pull_mode")>
                     <select
                         class="select"
                         on:change=move |e| {
@@ -95,9 +150,101 @@ fn General() -> impl IntoView {
                             update(SettingsPatch { pull_mode: Some(m), ..Default::default() });
                         }
                     >
-                        <option value="merge" selected=pull == PullMode::Merge>"Merge (por defecto)"</option>
-                        <option value="rebase" selected=pull == PullMode::Rebase>"Rebase"</option>
+                        <option value="merge" selected=pull == PullMode::Merge>{move || t("settings.pull_merge")}</option>
+                        <option value="rebase" selected=pull == PullMode::Rebase>{move || t("settings.pull_rebase")}</option>
                     </select>
+                </Field>
+                <Toggle
+                    checked=d.gravatar_enabled
+                    on_change=move |enabled| {
+                        store.set_gravatar_enabled(enabled);
+                        update(SettingsPatch {
+                            gravatar_enabled: Some(enabled),
+                            ..Default::default()
+                        });
+                    }
+                    label=move || t("settings.gravatar")
+                />
+                <p class="muted" style="margin: -10px 0 0">
+                    {move || t("settings.gravatar_help")}
+                </p>
+                <Field
+                    label=move || t("settings.auto_refresh")
+                    help=move || t("settings.auto_refresh_help")
+                >
+                    <select
+                        class="select"
+                        aria-label=move || t("settings.auto_refresh")
+                        on:change=move |e| {
+                            let minutes = event_target_value(&e).parse::<u32>().unwrap_or(10);
+                            update(SettingsPatch {
+                                auto_refresh_minutes: Some(minutes),
+                                ..Default::default()
+                            });
+                        }
+                    >
+                        {[0u32, 1, 5, 10, 15, 30, 60]
+                            .into_iter()
+                            .map(|m| {
+                                view! {
+                                    <option value=m.to_string() selected=d.auto_refresh_minutes == m>
+                                        {if m == 0 { t("settings.auto_refresh_off") } else { tf("settings.auto_refresh_every", &[("n", m.to_string())]) }}
+                                    </option>
+                                }
+                            })
+                            .collect_view()}
+                    </select>
+                </Field>
+                <Field
+                    label=move || t("settings.worktrees_base")
+                    help=move || t("settings.worktrees_base_help")
+                >
+                    <div class="row">
+                        <input
+                            class="input mono"
+                            aria-label=move || t("settings.worktrees_base")
+                            value=worktrees_base.clone()
+                            placeholder=move || t("settings.worktrees_base_placeholder")
+                            on:blur=move |e| {
+                                let v = event_target_value(&e);
+                                update(SettingsPatch {
+                                    worktrees_base_dir: Some((!v.trim().is_empty()).then_some(v)),
+                                    ..Default::default()
+                                });
+                            }
+                        />
+                        <button
+                            class="btn"
+                            on:click=move |_| {
+                                spawn(async move {
+                                    if let Ok(Some(dir)) = call(PickDirectory {
+                                        title: Some(t("settings.worktrees_base_pick")),
+                                    })
+                                    .await
+                                    {
+                                        update(SettingsPatch {
+                                            worktrees_base_dir: Some(Some(dir)),
+                                            ..Default::default()
+                                        });
+                                    }
+                                });
+                            }
+                        >
+                            {move || t("settings.pick_folder")}
+                        </button>
+                        <button
+                            class="btn ghost"
+                            disabled=move || worktrees_base.is_empty()
+                            on:click=move |_| {
+                                update(SettingsPatch {
+                                    worktrees_base_dir: Some(None),
+                                    ..Default::default()
+                                });
+                            }
+                        >
+                            {move || t("common.remove")}
+                        </button>
+                    </div>
                 </Field>
                 <Callout>
                     "GitHub CLI (" <code>"gh"</code> "): "
@@ -105,13 +252,85 @@ fn General() -> impl IntoView {
                         env.data
                             .with(|e| {
                                 let gh = match e.as_ref().and_then(|e| e.gh_version.clone()) {
-                                    Some(v) => format!("instalado ({v}) — la integración de PRs e issues llega en la oleada 4"),
-                                    None => "no instalado (opcional)".to_string(),
+                                    Some(v) => tf("settings.gh_status_installed", &[("version", v)]),
+                                    None => t("settings.gh_status_missing"),
                                 };
                                 let app = e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default();
                                 format!("{gh} · Arka {app}")
                             })
                     }}
+                </Callout>
+            </div>
+        })
+    }
+}
+
+#[component]
+fn TerminalSection() -> impl IntoView {
+    let store = Store::get();
+    let data = use_async(|| call(GetSettings));
+    let update = move |patch: SettingsPatch| {
+        spawn(async move {
+            match call(UpdateSettings { patch }).await {
+                Ok(()) => data.reload(),
+                Err(e) => store.report(&e, &t("common.error")),
+            }
+        });
+    };
+    move || {
+        let d = data.data.get()?;
+        let shell = d.terminal_shell.clone().unwrap_or_default();
+        let app = d.terminal_app.clone().unwrap_or_default();
+        Some(view! {
+            <div class="col" style="gap: 18px">
+                <h2>{move || t("settings.terminal")}</h2>
+                <p class="muted" style="margin: 0">
+                    {move || t("settings.terminal_intro")}
+                    <kbd>"Ctrl/Cmd+J"</kbd>
+                    {move || t("settings.terminal_intro_suffix")} <code>"＞_"</code> {move || t("settings.terminal_button_suffix")}
+                </p>
+                <Field
+                    label=move || t("settings.terminal_shell")
+                    help=move || t("settings.terminal_shell_help")
+                >
+                    <input
+                        class="input mono"
+                        aria-label=move || t("settings.terminal_shell")
+                        value=shell.clone()
+                        placeholder="$SHELL / PowerShell"
+                        on:blur=move |e| {
+                            let value = event_target_value(&e);
+                            if value != shell {
+                                update(SettingsPatch {
+                                    terminal_shell: Some((!value.trim().is_empty()).then_some(value)),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    />
+                </Field>
+                <Field
+                    label=move || t("settings.terminal_app")
+                    help=move || t("settings.terminal_app_help")
+                >
+                    <input
+                        class="input mono"
+                        aria-label=move || t("settings.terminal_app")
+                        value=app.clone()
+                        placeholder=move || t("settings.terminal_auto")
+                        on:blur=move |e| {
+                            let value = event_target_value(&e);
+                            if value != app {
+                                update(SettingsPatch {
+                                    terminal_app: Some((!value.trim().is_empty()).then_some(value)),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    />
+                </Field>
+                <Callout>
+                    {move || t("settings.terminal_note")}
                 </Callout>
             </div>
         })
@@ -135,7 +354,7 @@ fn AiSection() -> impl IntoView {
         };
         spawn(async move {
             if let Err(e) = call(msg).await {
-                store.report(&e, "Algo ha fallado");
+                store.report(&e, &t("common.error"));
             }
             data.reload();
         });
@@ -152,18 +371,18 @@ fn AiSection() -> impl IntoView {
                         <div class="grow">
                             <div class="row">
                                 <strong>{p.label.clone()}</strong>
-                                {p.recommended.then(|| view! { <span class="badge up">"Recomendado"</span> })}
-                                {active.then(|| view! { <span class="badge" style="color: var(--ok)">"● Activo"</span> })}
+                                {p.recommended.then(|| view! { <span class="badge up">{move || t("settings.ai_recommended")}</span> })}
+                                {active.then(|| view! { <span class="badge" style="color: var(--ok)">"● " {move || t("settings.ai_active")}</span> })}
                             </div>
                             <div class="muted">
                                 {if p.configured {
-                                    format!("Modelo: {}", p.model.clone().unwrap_or_else(|| p.default_model.clone()))
+                                    tf("settings.ai_model", &[("model", p.model.clone().unwrap_or_else(|| p.default_model.clone()))])
                                 } else {
                                     p.description.clone()
                                 }}
                             </div>
                         </div>
-                        <span class="muted"><Icon name="key" />{if p.configured { " clave guardada" } else { " Sin configurar" }}</span>
+                        <span class="muted"><Icon name="key" />{if p.configured { format!(" {}", t("settings.ai_key_saved")) } else { format!(" {}", t("settings.ai_not_configured")) }}</span>
                     </div>
                 }
             })
@@ -172,16 +391,16 @@ fn AiSection() -> impl IntoView {
         Some(view! {
             <div class="col" style="gap: 18px">
                 <div class="row">
-                    <h2 class="grow">"Asistente de IA"</h2>
+                    <h2 class="grow">{move || t("settings.ai_title")}</h2>
                     <button class="btn ai" on:click=move |_| store.set_ai_wizard(true)>
                         <span class="icon sparkle">
                             <Icon name="sparkle" />
                         </span>
-                        " Conectar proveedor"
+                        {move || format!(" {}", t("settings.ai_connect"))}
                     </button>
                 </div>
                 {providers}
-                <Field label="Idioma de los mensajes generados">
+                <Field label=move || t("settings.ai_language")>
                     <select
                         class="select"
                         on:change=move |e| {
@@ -196,11 +415,19 @@ fn AiSection() -> impl IntoView {
                 <Toggle
                     checked=d.conventional_commits
                     on_change=move |v| prefs(None, Some(v))
-                    label="Usar Conventional Commits (feat:, fix:, docs:…)"
+                    label=move || t("settings.ai_conventional")
                 />
             </div>
         })
     }
+}
+
+/// F-20.2: repositorio sobre el que actúan las acciones rápidas de un perfil.
+fn action_repo(store: Store) -> Option<String> {
+    store.active.with(|active| match active {
+        Active::Repo(path) => Some(path.clone()),
+        _ => store.open_repos.with(|repos| repos.first().cloned()),
+    })
 }
 
 fn empty_profile() -> IdentityProfileDto {
@@ -246,22 +473,22 @@ fn ProfileEditor(
     let email_invalid = move || p.with(|p| !p.email.is_empty()) && !email_ok();
     view! {
         <Dialog
-            title=if is_new { "Nuevo perfil de identidad" } else { "Editar perfil" }
+            title=move || if is_new { t("settings.profile_new_title") } else { t("settings.profile_edit_title") }
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button class="btn primary" disabled=move || !can_save() on:click=move |_| save()>
-                        "Guardar"
+                        {move || t("common.save")}
                     </button>
                 }
                     .into_any()
             })
         >
             {move || error.get().map(|e| view! { <Callout kind="danger">{e}</Callout> })}
-            <Field label="Nombre del perfil" help=|| "Por ejemplo: Trabajo, Personal, Cliente X">
+            <Field label=move || t("settings.profile_name") help=move || t("settings.profile_name_help")>
                 <input
                     class="input"
                     prop:value=move || p.with(|p| p.label.clone())
@@ -269,7 +496,7 @@ fn ProfileEditor(
                     autofocus
                 />
             </Field>
-            <Field label="Nombre de autor (user.name)">
+            <Field label=move || t("settings.profile_author")>
                 <input
                     class="input"
                     prop:value=move || p.with(|p| p.user_name.clone())
@@ -277,8 +504,8 @@ fn ProfileEditor(
                 />
             </Field>
             <Field
-                label="Email (user.email)"
-                error=Signal::derive(move || email_invalid().then(|| "Introduce un email válido".to_string()))
+                label=move || t("settings.profile_email")
+                error=Signal::derive(move || email_invalid().then(|| t("settings.profile_email_invalid")))
             >
                 <input
                     class=move || if email_invalid() { "input invalid" } else { "input" }
@@ -288,10 +515,10 @@ fn ProfileEditor(
             </Field>
             <details>
                 <summary class="muted" style="cursor: pointer">
-                    "Firma de commits (opcional)"
+                    {move || t("settings.profile_signing")}
                 </summary>
                 <div class="col" style="margin-top: 10px">
-                    <Field label="Clave de firma (user.signingkey)">
+                    <Field label=move || t("settings.profile_signing_key")>
                         <input
                             class="input mono"
                             prop:value=move || p.with(|p| p.signing_key.clone().unwrap_or_default())
@@ -304,7 +531,7 @@ fn ProfileEditor(
                             }
                         />
                     </Field>
-                    <Field label="Formato">
+                    <Field label=move || t("settings.profile_format")>
                         <select
                             class="select"
                             on:change=move |e| {
@@ -323,17 +550,17 @@ fn ProfileEditor(
                     <Toggle
                         checked=Signal::derive(move || p.with(|p| p.sign_by_default))
                         on_change=move |v| p.update(|p| p.sign_by_default = v)
-                        label="Firmar todos los commits"
+                        label=move || t("settings.profile_sign_all")
                     />
                 </div>
             </details>
-            <Field label="Color">
+            <Field label=move || t("settings.profile_color")>
                 <div class="row">
                     {(0u8..8)
                         .map(|i| {
                             view! {
                                 <button
-                                    aria-label=format!("Color {}", i + 1)
+                                    aria-label=move || tf("settings.profile_color_aria", &[("n", (i + 1).to_string())])
                                     on:click=move |_| p.update(|p| p.color = i)
                                     style=move || {
                                         format!(
@@ -353,10 +580,176 @@ fn ProfileEditor(
 }
 
 #[component]
+fn DeleteProfileDialog(
+    profile: IdentityProfileDto,
+    is_active: bool,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_deleted: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let busy = RwSignal::new(false);
+    let id = StoredValue::new(profile.id.clone());
+    let label = StoredValue::new(profile.label.clone());
+    let email = StoredValue::new(profile.email.clone());
+    let confirm = move || {
+        busy.set(true);
+        let id = id.get_value();
+        let label = label.get_value();
+        spawn(async move {
+            match call(DeleteProfile { id }).await {
+                Ok(()) => {
+                    store.success(t("settings.profile_deleted"), Some(label));
+                    on_deleted.run(());
+                    on_close.run(());
+                }
+                Err(e) => {
+                    store.report(&e, &t("settings.profile_delete_failed"));
+                    busy.set(false);
+                }
+            }
+        });
+    };
+    view! {
+        <Dialog
+            title=move || t("settings.profile_delete_title")
+            on_close=on_close
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" disabled=move || busy.get() on:click=move |_| on_close.run(())>
+                        {move || t("common.cancel")}
+                    </button>
+                    <button class="btn danger" disabled=move || busy.get() on:click=move |_| confirm()>
+                        {move || t("settings.profile_delete_title")}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            <Callout kind="danger">
+                {move || tf("settings.profile_delete_warning", &[("name", label.get_value()), ("email", email.get_value())])}
+            </Callout>
+            {is_active
+                .then(|| {
+                    view! {
+                        <p class="muted" style="margin: 0">
+                            {move || t("settings.profile_delete_active")}
+                        </p>
+                    }
+                })}
+        </Dialog>
+    }
+}
+
+#[component]
+fn SyncGlobalDialog(
+    global: Option<GlobalIdentityDto>,
+    target_label: Option<String>,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_synced: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let busy = RwSignal::new(false);
+    let has_global = global.as_ref().is_some_and(|g| {
+        g.user_name.as_deref().is_some_and(|v| !v.trim().is_empty())
+            && g.email.as_deref().is_some_and(|v| !v.trim().is_empty())
+    });
+    let user_name = global
+        .as_ref()
+        .and_then(|g| g.user_name.clone())
+        .unwrap_or_else(|| t("settings.identity_no_name"));
+    let email = global
+        .as_ref()
+        .and_then(|g| g.email.clone())
+        .unwrap_or_else(|| t("settings.identity_no_email"));
+    let action = target_label.map_or_else(
+        || t("settings.sync_new"),
+        |label| tf("settings.sync_update", &[("name", label)]),
+    );
+    let sync = move || {
+        busy.set(true);
+        spawn(async move {
+            match call(SyncGlobalIdentity).await {
+                Ok(result) => {
+                    let title = if result.created {
+                        t("settings.sync_done_created")
+                    } else if result.updated {
+                        t("settings.sync_done_updated")
+                    } else {
+                        t("settings.sync_done_same")
+                    };
+                    store.success(
+                        title,
+                        Some(format!(
+                            "«{}» · {}",
+                            result.profile.label, result.profile.email
+                        )),
+                    );
+                    on_synced.run(());
+                    on_close.run(());
+                }
+                Err(e) => {
+                    store.report(&e, &t("settings.sync_failed"));
+                    busy.set(false);
+                }
+            }
+        });
+    };
+    view! {
+        <Dialog
+            title=move || t("settings.sync_title")
+            on_close=on_close
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" disabled=move || busy.get() on:click=move |_| on_close.run(())>
+                        {move || t("common.cancel")}
+                    </button>
+                    <button
+                        class="btn primary"
+                        disabled=move || busy.get() || !has_global
+                        on:click=move |_| sync()
+                    >
+                        {move || t("settings.profile_sync")}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            {(!has_global)
+                .then(|| {
+                    view! {
+                        <Callout kind="warn">
+                            {move || t("settings.sync_missing")}
+                        </Callout>
+                    }
+                })}
+            <div class="summary-list">
+                <div class="row">
+                    <span class="muted grow">{move || t("settings.sync_global_name")}</span>
+                    <strong>{user_name.clone()}</strong>
+                </div>
+                <div class="row">
+                    <span class="muted grow">{move || t("settings.sync_global_email")}</span>
+                    <span>{email.clone()}</span>
+                </div>
+                <div class="row">
+                    <span class="muted grow">{move || t("settings.sync_action")}</span>
+                    <span>{action.clone()}</span>
+                </div>
+            </div>
+            <Callout kind="info">
+                {move || t("settings.sync_note")}
+            </Callout>
+        </Dialog>
+    }
+}
+
+#[component]
 fn Profiles() -> impl IntoView {
     let store = Store::get();
     let data = use_async(|| call(ListProfiles));
     let editing = RwSignal::new(None::<IdentityProfileDto>);
+    let deleting = RwSignal::new(None::<IdentityProfileDto>);
+    let sync_open = RwSignal::new(false);
     let rule = RwSignal::new(ProfileRuleDto {
         profile_id: String::new(),
         kind: RuleKind::Path,
@@ -370,67 +763,307 @@ fn Profiles() -> impl IntoView {
                     rule.try_update(|r| r.pattern.clear());
                     data.reload();
                 }
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
     let on_saved = Callback::new(move |()| data.reload());
+    let apply = Callback::new(move |profile_id: String| {
+        let Some(repo) = action_repo(store) else {
+            store.toast(
+                ToastKind::Info,
+                t("app.repo_required_title"),
+                Some(t("settings.profile_apply_repo_hint")),
+            );
+            return;
+        };
+        spawn(async move {
+            match call(ApplyProfile {
+                repo: repo.clone(),
+                profile_id,
+            })
+            .await
+            {
+                Ok(()) => {
+                    store.success(t("settings.profile_applied"), None);
+                    store.touch_identity(&repo);
+                    data.reload();
+                }
+                Err(e) => store.report(&e, &t("settings.profile_apply_failed")),
+            }
+        });
+    });
+    let use_global = Callback::new(move |profile_id: String| {
+        spawn(async move {
+            match call(SetGlobalProfile { profile_id }).await {
+                Ok(_) => {
+                    store.success(
+                        t("settings.profile_global_updated"),
+                        Some(t("settings.profile_global_updated_hint")),
+                    );
+                    store.open_repos.with_untracked(|repos| {
+                        for repo in repos {
+                            store.touch_identity(repo);
+                        }
+                    });
+                    data.reload();
+                }
+                Err(e) => store.report(&e, &t("settings.profile_global_failed")),
+            }
+        });
+    });
+    let duplicate = Callback::new(move |profile: IdentityProfileDto| {
+        let existing = data
+            .data
+            .get_untracked()
+            .map(|d| d.profiles)
+            .unwrap_or_default();
+        let base = format!("{}{}", profile.label, t("settings.profile_copy_suffix"));
+        let mut label = base.clone();
+        let mut n = 2;
+        while existing
+            .iter()
+            .any(|p| p.label.eq_ignore_ascii_case(&label))
+        {
+            label = format!("{base} {n}");
+            n += 1;
+        }
+        let copy = IdentityProfileDto {
+            id: String::new(),
+            label,
+            ..profile
+        };
+        spawn(async move {
+            match call(SaveProfile { profile: copy }).await {
+                Ok(_) => {
+                    store.success(t("settings.profile_duplicated"), None);
+                    data.reload();
+                }
+                Err(e) => store.report(&e, &t("settings.profile_duplicate_failed")),
+            }
+        });
+    });
 
     let content = move || {
         let d = data.data.get()?;
+        let active_id = d.active_profile_id.clone();
         let profiles = d
             .profiles
             .iter()
             .map(|p| {
                 let edit = p.clone();
-                let id = p.id.clone();
+                let remove = p.clone();
+                let duplicating = p.clone();
+                let apply_id = p.id.clone();
+                let global_id = p.id.clone();
+                let label = p.label.clone();
+                let label_apply = label.clone();
+                let label_global = label.clone();
+                let label_edit = label.clone();
+                let label_duplicate = label.clone();
+                let label_remove = label.clone();
+                let is_active = active_id.as_deref() == Some(p.id.as_str());
+                let rule_count = d.rules.iter().filter(|r| r.profile_id == p.id).count();
+                let signing = p.signing_key.is_some().then(|| {
+                    view! {
+                        <span class="signature-chip" title=move || t("settings.profile_sign_hint")>
+                            <Icon name="key" />
+                            {if p.signing_format == Some(SigningFormat::Gpg) { "GPG" } else { "SSH" }}
+                        </span>
+                    }
+                });
+                let card_class = if is_active {
+                    "profile-card active-profile"
+                } else {
+                    "profile-card"
+                };
+                let apply_title = action_repo(store).map_or_else(
+                    || t("settings.profile_no_repo"),
+                    |repo| tf("settings.profile_apply_title", &[("repo", repo)]),
+                );
                 view! {
-                    <div class="provider-card">
-                        <span style=format!(
-                            "width: 12px; height: 12px; border-radius: 50%; background: {}",
-                            lane_color(i64::from(p.color)),
-                        )></span>
-                        <div class="grow">
-                            <strong>{p.label.clone()}</strong>
-                            <div class="muted">
-                                {format!("{} <{}>", p.user_name, p.email)}
-                                {p.signing_key.is_some().then(|| view! { <span>" "<Icon name="key" />" firma"</span> })}
+                    <div class=card_class>
+                        <Avatar
+                            name=p.user_name.clone()
+                            email=p.email.clone()
+                            size=36
+                            color=Some(p.color)
+                        />
+                        <div class="profile-card-main grow">
+                            <div class="row" style="gap: 6px; flex-wrap: wrap">
+                                <strong>{label.clone()}</strong>
+                                {is_active
+                                    .then(|| {
+                                        view! {
+                                            <span class="identity-state global" title=move || t("settings.profile_active_global_hint")>
+                                                {move || t("settings.profile_active_global")}
+                                            </span>
+                                        }
+                                    })}
+                                {signing}
+                                {(rule_count > 0)
+                                    .then(|| {
+                                        view! {
+                                            <span class="profile-rule-count" title=move || t("settings.profile_rule_count_hint")>
+                                                <Icon name="filter" />
+                                                {rule_count}
+                                            </span>
+                                        }
+                                    })}
                             </div>
+                            <span class="muted ellipsis" title=format!("{} <{}>", p.user_name, p.email)>
+                                {format!("{} · {}", p.user_name, p.email)}
+                            </span>
                         </div>
-                        <button class="btn sm" on:click=move |_| editing.set(Some(edit.clone()))>
-                            "Editar"
-                        </button>
-                        <button
-                            class="btn ghost sm"
-                            title="Eliminar perfil"
-                            on:click=move |_| {
-                                let id = id.clone();
-                                spawn(async move {
-                                    let _ = call(DeleteProfile { id }).await;
-                                    data.reload();
-                                });
-                            }
-                        >
-                            <Icon name="close" />
-                        </button>
+                        <div class="profile-actions">
+                            <button
+                                class="btn sm"
+                                title=apply_title
+                                aria-label=move || tf("settings.profile_use_repo_hint", &[("name", label_apply.clone())])
+                                on:click=move |_| apply.run(apply_id.clone())
+                            >
+                                <Icon name="target" />
+                                {move || t("settings.profile_use_repo")}
+                            </button>
+                            <button
+                                class="btn sm"
+                                title=move || t("settings.profile_use_global_title")
+                                aria-label=move || tf("settings.profile_use_global_hint", &[("name", label_global.clone())])
+                                on:click=move |_| use_global.run(global_id.clone())
+                            >
+                                <Icon name="star" />
+                                {move || t("settings.profile_use_global")}
+                            </button>
+                            <button
+                                class="btn ghost sm"
+                                title=move || t("common.edit")
+                                aria-label=move || tf("settings.profile_edit_hint", &[("name", label_edit.clone())])
+                                on:click=move |_| editing.set(Some(edit.clone()))
+                            >
+                                <Icon name="pencil" />
+                            </button>
+                            <button
+                                class="btn ghost sm"
+                                title=move || t("settings.profile_duplicate")
+                                aria-label=move || tf("settings.profile_duplicate_hint", &[("name", label_duplicate.clone())])
+                                on:click=move |_| duplicate.run(duplicating.clone())
+                            >
+                                <Icon name="layers" />
+                            </button>
+                            <button
+                                class="btn ghost sm"
+                                title=move || t("settings.profile_delete_title")
+                                aria-label=move || tf("settings.profile_delete_hint", &[("name", label_remove.clone())])
+                                on:click=move |_| deleting.set(Some(remove.clone()))
+                            >
+                                <Icon name="close" />
+                            </button>
+                        </div>
                     </div>
                 }
             })
             .collect_view();
+        let global_section = match d.global.as_ref() {
+            Some(g) => {
+                let name = g
+                    .user_name
+                    .clone()
+                    .unwrap_or_else(|| t("settings.identity_no_name"));
+                let email = g
+                    .email
+                    .clone()
+                    .unwrap_or_else(|| t("settings.identity_no_email"));
+                let target = d
+                    .global_profile_id
+                    .as_ref()
+                    .and_then(|id| d.profiles.iter().find(|p| &p.id == id))
+                    .map(|p| p.label.clone());
+                let differs = d.global_differs;
+                view! {
+                    <div class=if differs { "global-identity-card differs" } else { "global-identity-card" }>
+                        <div class="row" style="gap: 10px; align-items: flex-start">
+                            <span class="global-identity-icon"><Icon name="computer" /></span>
+                            <div class="grow">
+                                <div class="row" style="gap: 6px; flex-wrap: wrap">
+                                    <strong>{move || t("settings.profile_global_card")}</strong>
+                                    {differs
+                                        .then(|| {
+                                            view! {
+                                                <span class="identity-state none" title=move || t("settings.profile_global_changed")>
+                                                    {move || t("settings.profile_global_differs")}
+                                                </span>
+                                            }
+                                        })}
+                                </div>
+                                <span class="muted ellipsis" title=format!("{name} <{email}>")>
+                                    {format!("{name} · {email}")}
+                                </span>
+                                {target
+                                    .map(|label| {
+                                        view! {
+                                            <span class="muted" style="font-size: var(--font-xs)">
+                                                {tf("settings.profile_global_target", &[("name", label)])}
+                                            </span>
+                                        }
+                                    })}
+                            </div>
+                            <button
+                                class="btn sm"
+                                aria-label=move || t("settings.profile_sync_hint")
+                                on:click=move |_| sync_open.set(true)
+                            >
+                                <Icon name="refresh" />
+                                {move || t("settings.profile_sync")}
+                            </button>
+                        </div>
+                        {differs
+                            .then(|| {
+                                view! {
+                                    <p class="muted" style="margin: 6px 0 0">
+                                        {move || t("settings.profile_global_changed")}
+                                    </p>
+                                }
+                            })}
+                    </div>
+                }
+                    .into_any()
+            }
+            None => view! {
+                <Callout kind="warn">
+                    {move || t("settings.profile_global_unreadable")}
+                </Callout>
+            }
+            .into_any(),
+        };
         let rules_section = (!d.profiles.is_empty()).then(|| {
             let rules = d
                 .rules
                 .iter()
                 .map(|r| {
                     let (kind, pattern) = (r.kind, r.pattern.clone());
-                    let label = d.profiles.iter().find(|p| p.id == r.profile_id).map(|p| p.label.clone()).unwrap_or_default();
+                    let target = d.profiles.iter().find(|p| p.id == r.profile_id);
+                    let label = target.map(|p| p.label.clone()).unwrap_or_default();
+                    let color = target
+                        .map(|p| lane_color(i64::from(p.color)))
+                        .unwrap_or_else(|| "var(--fg-2)".to_string());
+                    let pattern_label = pattern.clone();
                     view! {
-                        <div class="row">
-                            <span class="badge"><Icon name="folder" />{if r.kind == RuleKind::Path { " carpeta" } else { " remoto" }}</span>
-                            <code class="grow">{r.pattern.clone()}</code>
-                            <span>"→ " {label}</span>
+                        <div class="rule-row">
+                            <span class="rule-kind">
+                                <Icon name=if r.kind == RuleKind::Path { "folder" } else { "cloud" } />
+                                {if r.kind == RuleKind::Path { t("settings.rules_folder") } else { t("settings.rules_remote") }}
+                            </span>
+                            <code class="rule-pattern grow ellipsis" title=pattern.clone()>
+                                {pattern.clone()}
+                            </code>
+                            <span class="identity-target" title=format!("Perfil {label}")>
+                                <span class="color-dot" style=format!("background: {color}")></span>
+                                {label.clone()}
+                            </span>
                             <button
                                 class="btn ghost sm"
+                                title=move || t("settings.rules_delete")
+                                aria-label=move || tf("settings.rules_delete_hint", &[("pattern", pattern_label.clone())])
                                 on:click=move |_| {
                                     let pattern = pattern.clone();
                                     spawn(async move {
@@ -439,7 +1072,7 @@ fn Profiles() -> impl IntoView {
                                     });
                                 }
                             >
-                                "×"
+                                <Icon name="close" />
                             </button>
                         </div>
                     }
@@ -458,43 +1091,60 @@ fn Profiles() -> impl IntoView {
                 })
                 .collect_view();
             view! {
-                <h3 style="margin-bottom: 0">"Reglas automáticas"</h3>
+                <h3 style="margin-bottom: 0">{move || t("settings.rules")}</h3>
                 <p class="muted" style="margin: 0">
-                    "Sugieren el perfil correcto según la carpeta o el remoto. Ej.: " <code>"/Users/tu/work/**"</code> " o "
+                    {move || t("settings.rules_help")}
+                    <code>"~/trabajo/**"</code>
+                    {move || t("settings.rules_personal")}
                     <code>"github.com/mi-empresa/*"</code>
+                    {move || t("settings.rules_help_suffix")}
                 </p>
-                {rules}
-                <div class="row">
+                <div class="rule-list">
+                    {rules}
+                    {d.rules
+                        .is_empty()
+                        .then(|| {
+                            view! {
+                                <div class="muted" style="font-size: 12px; padding: 2px 2px 4px">
+                                    {move || t("settings.rules_empty")}
+                                </div>
+                            }
+                        })}
+                </div>
+                <div class="rule-form">
                     <select
                         class="select"
                         style="width: 130px"
+                        aria-label=move || t("settings.rules_kind")
                         on:change=move |e| {
                             let k = if event_target_value(&e) == "remote" { RuleKind::Remote } else { RuleKind::Path };
                             rule.update(|r| r.kind = k);
                         }
                     >
                         <option value="path" prop:selected=move || rule.with(|r| r.kind == RuleKind::Path)>
-                            "Carpeta"
+                            {move || t("settings.rules_folder")}
                         </option>
                         <option value="remote" prop:selected=move || rule.with(|r| r.kind == RuleKind::Remote)>
-                            "Remoto"
+                            {move || t("settings.rules_remote")}
                         </option>
                     </select>
                     <input
-                        class="input"
+                        class="input grow"
+                        aria-label=move || t("settings.rules_pattern")
                         placeholder=move || {
-                            if rule.with(|r| r.kind == RuleKind::Path) { "/Users/tu/work/**" } else { "github.com/mi-empresa/*" }
+                            if rule.with(|r| r.kind == RuleKind::Path) { "~/trabajo/**" } else { "github.com/mi-empresa/*" }
                         }
                         prop:value=move || rule.with(|r| r.pattern.clone())
                         on:input=move |e| rule.update(|r| r.pattern = event_target_value(&e))
                     />
                     <select
                         class="select"
-                        style="width: 160px"
+                        style="width: 170px"
+                        aria-label=move || t("settings.rules_profile")
                         on:change=move |e| rule.update(|r| r.profile_id = event_target_value(&e))
                     >
                         <option value="" prop:selected=move || rule.with(|r| r.profile_id.is_empty())>
-                            "Perfil…"
+                            {move || t("settings.profile_rules_profile_placeholder")}
                         </option>
                         {options}
                     </select>
@@ -503,7 +1153,7 @@ fn Profiles() -> impl IntoView {
                         disabled=move || rule.with(|r| r.pattern.is_empty() || r.profile_id.is_empty())
                         on:click=move |_| add_rule()
                     >
-                        "Añadir"
+                        {move || t("settings.rules_add")}
                     </button>
                 </div>
             }
@@ -512,17 +1162,18 @@ fn Profiles() -> impl IntoView {
         Some(view! {
             <div class="col" style="gap: 18px">
                 <div class="row">
-                    <h2 class="grow">"Perfiles de identidad"</h2>
+                    <h2 class="grow">{move || t("settings.profiles_title")}</h2>
                     <button class="btn primary" on:click=move |_| editing.set(Some(empty_profile()))>
-                        "+ Nuevo perfil"
+                        {move || format!("+ {}", t("settings.profile_new"))}
                     </button>
                 </div>
                 <p class="muted" style="margin: 0">
-                    "Define quién firma tus commits (nombre y email) y cámbialo por repositorio desde la vista de Cambios."
+                    {move || t("settings.profiles_intro")}
                 </p>
+                {global_section}
                 {empty
                     .then(|| {
-                        view! { <Callout>"Aún no tienes perfiles. Crea uno para «Trabajo» y otro para «Personal»."</Callout> }
+                        view! { <Callout>{move || t("settings.no_profiles")}</Callout> }
                     })}
                 {profiles}
                 {rules_section}
@@ -537,6 +1188,46 @@ fn Profiles() -> impl IntoView {
                 .get()
                 .map(|p| view! { <ProfileEditor initial=p on_close=move |()| editing.set(None) on_saved=on_saved /> })
         }}
+        {move || {
+            deleting
+                .get()
+                .map(|profile| {
+                    let id = profile.id.clone();
+                    let is_active = data
+                        .data
+                        .get_untracked()
+                        .and_then(|d| d.active_profile_id)
+                        .as_deref()
+                        == Some(id.as_str());
+                    view! {
+                        <DeleteProfileDialog
+                            profile=profile
+                            is_active=is_active
+                            on_close=move |()| deleting.set(None)
+                            on_deleted=on_saved
+                        />
+                    }
+                })
+        }}
+        {move || {
+            if !sync_open.get() {
+                return None;
+            }
+            let d = data.data.get()?;
+            let target_label = d
+                .global_profile_id
+                .as_ref()
+                .and_then(|id| d.profiles.iter().find(|p| &p.id == id))
+                .map(|p| p.label.clone());
+            Some(view! {
+                <SyncGlobalDialog
+                    global=d.global.clone()
+                    target_label=target_label
+                    on_close=move |()| sync_open.set(false)
+                    on_synced=on_saved
+                />
+            })
+        }}
     }
 }
 
@@ -544,25 +1235,31 @@ fn Profiles() -> impl IntoView {
 pub fn Settings() -> impl IntoView {
     let section = RwSignal::new(Section::General);
     let items = [
-        (Section::General, ("gear", "General")),
-        (Section::Ai, ("sparkle", "Inteligencia artificial")),
-        (Section::Profiles, ("user", "Perfiles de identidad")),
+        (Section::General, "gear"),
+        (Section::Terminal, "computer"),
+        (Section::Ai, "sparkle"),
+        (Section::Profiles, "user"),
     ];
     view! {
         <div class="settings">
             <nav>
                 {items
                     .into_iter()
-                    .map(|(id, label)| {
+                    .map(|(id, icon)| {
                         view! {
                             <button
                                 class=move || if section.get() == id { "side-item current" } else { "side-item " }
                                 on:click=move |_| section.set(id)
                             >
                                 <span class="icon">
-                                    <Icon name=label.0 />
+                                    <Icon name=icon />
                                 </span>
-                                {label.1}
+                                {move || match id {
+                                    Section::General => t("settings.general"),
+                                    Section::Terminal => t("settings.terminal"),
+                                    Section::Ai => t("settings.ai"),
+                                    Section::Profiles => t("settings.profiles"),
+                                }}
                             </button>
                         }
                     })
@@ -571,6 +1268,7 @@ pub fn Settings() -> impl IntoView {
             <div class="pane">
                 {move || match section.get() {
                     Section::General => view! { <General /> }.into_any(),
+                    Section::Terminal => view! { <TerminalSection /> }.into_any(),
                     Section::Ai => view! { <AiSection /> }.into_any(),
                     Section::Profiles => view! { <Profiles /> }.into_any(),
                 }}

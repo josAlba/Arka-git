@@ -4,18 +4,33 @@
 //! por HTTP con streaming SSE, documentos JSON, llavero del sistema, reloj e identificadores.
 
 pub mod ai;
+pub mod assistant_context;
+pub mod audit;
 pub mod env;
 pub mod git;
+pub mod github;
 pub mod process;
 pub mod store;
+pub mod system;
+pub mod terminal;
 
 pub use ai::{AnthropicProvider, OpenAiCompatibleProvider};
+pub use assistant_context::{ChatRepoTextSource, format_pull_request};
+pub use audit::{AuditLog, DEFAULT_AUDIT_CAPACITY, redact};
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
-    GitBranches, GitHistoryReader, GitIdentityConfig, GitOptions, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRunner, GitWorkingTree, map_git_error,
+    GitBranches, GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitOptions,
+    GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
+    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes, GitTags, GitWorkingTree,
+    GitWorktrees, map_git_error,
 };
+pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};
 pub use store::{
     JsonDocumentStore, KEYRING_SERVICE, KeyringSecretStore, SystemClock, UuidIdGenerator,
+};
+pub use system::SystemVolumesProbe;
+pub use terminal::{
+    DEFAULT_COLS, DEFAULT_ROWS, PtyOptions, PtySession, SystemTerminalCommand,
+    open_system_terminal, resolve_shell, system_terminal_candidates, terminal_title,
 };

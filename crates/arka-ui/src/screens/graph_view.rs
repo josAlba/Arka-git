@@ -1,17 +1,27 @@
 use arka_contract::{
-    Checkout, CommitDetailDto, FilterChipDto, FilterKey, GraphRowDto, HistoryFilterDto,
-    MergesFilter, VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcHistory,
+    Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GraphRowDto,
+    HistoryFilterDto, MergesFilter, StatusDto, VcAuthors, VcBranches, VcCommitDetail,
+    VcCommitFileDiff, VcHistory,
 };
 use leptos::prelude::*;
 
+use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::CommitGraph;
 use crate::components::diff_view::DiffView;
-use crate::components::ui::{Avatar, Empty, StatusIcon};
+use crate::components::ui::{Avatar, Empty};
+use crate::file_tree::{commit_tree_files, wip_groups};
+use crate::format::page_max_width;
+use crate::history_filters::{active_filter_count, active_filters_label};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
-use crate::ipc::call;
-use crate::store::{Store, ToastKind};
+use crate::ipc::{Cancel, call, stream};
+use crate::screens::github::MarkdownBody;
+use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
+use crate::screens::wizards::reset::ResetWizard;
+use crate::store::{RepoView, Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
+/// Tamaño de página del grafo (F-02.1): suficiente para varias pantallas y barato de parsear.
 const PAGE: u32 = 400;
 
 fn get_text(f: &HistoryFilterDto, key: FilterKey) -> String {
@@ -57,12 +67,70 @@ fn merges_value(m: MergesFilter) -> &'static str {
     }
 }
 
+/// Chips eliminables de F-02.2. Se reutilizan en el panel y en el resumen compacto cerrado (#84).
+#[component]
+fn FilterChips(
+    #[prop(into)] chips: Signal<Vec<FilterChipDto>>,
+    #[prop(into)] on_remove: Callback<FilterKey>,
+    #[prop(optional)] on_clear: Option<Callback<()>>,
+) -> impl IntoView {
+    view! {
+        <Show when=move || !chips.with(Vec::is_empty)>
+            <div class="filter-chips">
+                {move || {
+                    chips
+                        .get()
+                        .into_iter()
+                        .map(|c| {
+                            let key = c.key;
+                            view! {
+                                <span class="chip">
+                                    {c.label.clone()}
+                                    <button
+                                        type="button"
+                                        aria-label=tf("graph.remove_filter", &[("name", c.label.clone())])
+                                        title=tf("graph.remove_filter", &[("name", c.label.clone())])
+                                        on:click=move |_| on_remove.run(key)
+                                    >
+                                        <span class="icon">
+                                            <Icon name="close" />
+                                        </span>
+                                    </button>
+                                </span>
+                            }
+                        })
+                        .collect_view()
+                }}
+                {on_clear
+                    .map(|clear| {
+                        view! {
+                            <button
+                                class="btn ghost sm"
+                                type="button"
+                                aria-label=move || t("graph.clear_all_filters")
+                                on:click=move |_| clear.run(())
+                            >
+                                {move || t("graph.clear_filters")}
+                            </button>
+                        }
+                    })}
+            </div>
+        </Show>
+    }
+}
+
 /// Barra de filtros (F-02.2): los campos se aplican con Enter o al salir.
+///
+/// #84: el panel está cerrado por defecto para dar más espacio al grafo. Un botón con
+/// `aria-expanded`/`aria-controls` lo muestra, y al cerrarlo los filtros activos quedan
+/// visibles como resumen compacto con chips eliminables.
 #[component]
 fn FilterBar(
     repo: String,
     #[prop(into)] filter: Signal<HistoryFilterDto>,
     #[prop(into)] chips: Signal<Vec<FilterChipDto>>,
+    #[prop(into)] open: Signal<bool>,
+    #[prop(into)] on_toggle: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo.clone());
@@ -80,11 +148,15 @@ fn FilterBar(
     });
     let apply = move |next: HistoryFilterDto| store.set_filter(&path.get_value(), next);
     let apply_draft = move || apply(draft.get_untracked());
-    let remove = move |key: FilterKey| {
+    let remove = Callback::new(move |key: FilterKey| {
         let mut next = filter.get_untracked();
         clear(&mut next, key);
         apply(next);
-    };
+    });
+    let clear_all = Callback::new(move |()| apply(HistoryFilterDto::default()));
+    let count = Signal::derive(move || active_filter_count(&filter.get()));
+    let summary = Signal::derive(move || active_filters_label(count.get()));
+    let panel_id = "history-filters";
 
     let input = move |key: FilterKey, placeholder: &'static str, width: u32, kind: &'static str| {
         view! {
@@ -108,176 +180,287 @@ fn FilterBar(
     let list_id = format!("authors-{repo}");
 
     view! {
-        <div class="filterbar">
-            <span class="muted"><Icon name="menu" /></span>
-            {input(FilterKey::Text, "Mensaje…", 160, "text")}
-            <input
-                class="input"
-                style="width: 190px"
-                list=list_id.clone()
-                placeholder="Autor o email…"
-                prop:value=move || draft.with(|d| get_text(d, FilterKey::Author))
-                on:input=move |e| draft.update(|d| set_text(d, FilterKey::Author, event_target_value(&e)))
-                on:keydown=move |e| {
-                    if e.key() == "Enter" {
-                        apply_draft();
-                    }
-                }
-                on:blur=move |_| apply_draft()
-                aria-label="Autor o email"
-            />
-            <datalist id=list_id>
-                {move || {
-                    authors
-                        .data
-                        .get()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|a| view! { <option value=a.email.clone()>{format!("{} ({})", a.name, a.commits)}</option> })
-                        .collect_view()
-                }}
-            </datalist>
-            <select
-                class="input"
-                style="width: 150px"
-                on:change=move |e| {
-                    let v = event_target_value(&e);
-                    let mut next = draft.get_untracked();
-                    next.branches = if v.is_empty() { Vec::new() } else { vec![v] };
-                    apply(next);
-                }
-                aria-label="Rama"
-            >
-                <option value="" prop:selected=move || draft.with(|d| d.branches.is_empty())>
-                    "Todas las ramas"
-                </option>
-                {move || {
-                    let b = branches.data.get().unwrap_or_default();
-                    let current = draft.with(|d| d.branches.first().cloned());
-                    b.local
-                        .into_iter()
-                        .map(|b| ("", b.short_name))
-                        .chain(b.remote.into_iter().map(|b| ("(remoto) ", b.short_name)))
-                        .map(|(prefix, name)| {
-                            let selected = current.as_deref() == Some(name.as_str());
-                            view! {
-                                <option value=name.clone() prop:selected=selected>
-                                    {format!("{prefix}{name}")}
-                                </option>
-                            }
-                        })
-                        .collect_view()
-                }}
-            </select>
-            {input(FilterKey::Since, "Desde", 130, "date")}
-            {input(FilterKey::Until, "Hasta", 130, "date")}
-            {input(FilterKey::Path, "Ruta de archivo…", 150, "text")}
-            <select
-                class="input"
-                style="width: 120px"
-                on:change=move |e| {
-                    let mut next = draft.get_untracked();
-                    next.merges = match event_target_value(&e).as_str() {
-                        "only" => MergesFilter::Only,
-                        "exclude" => MergesFilter::Exclude,
-                        _ => MergesFilter::All,
-                    };
-                    apply(next);
-                }
-                aria-label="Merges"
-            >
-                {[("all", "Con merges"), ("exclude", "Sin merges"), ("only", "Solo merges")]
-                    .into_iter()
-                    .map(|(v, l)| {
-                        view! {
-                            <option value=v prop:selected=move || draft.with(|d| merges_value(d.merges) == v)>
-                                {l}
-                            </option>
+        <div class="filter-shell">
+            <div class="filter-toolbar">
+                <button
+                    class="btn ghost sm filter-toggle"
+                    type="button"
+                    aria-expanded=move || open.get().to_string()
+                    aria-controls=panel_id
+                    aria-label=move || {
+                        let n = count.get();
+                        if n == 0 {
+                            t("graph.filters")
+                        } else {
+                            tf("graph.filters_active", &[("n", n.to_string())])
                         }
-                    })
-                    .collect_view()}
-            </select>
-            {move || {
-                let chips = chips.get();
-                (!chips.is_empty())
-                    .then(|| {
-                        view! {
-                            <div class="row" style="flex-basis: 100%; flex-wrap: wrap">
-                                {chips
+                    }
+                    title=move || {
+                        if open.get() { t("graph.filters_hide") } else { t("graph.filters_show") }
+                    }
+                    on:click=move |_| on_toggle.run(())
+                >
+                    <span class="icon"><Icon name="filter" /></span>
+                    {move || format!(" {}", t("graph.filters"))}
+                    <Show when=move || { count.get() > 0 }>
+                        <span class="filter-count" aria-hidden="true">
+                            {move || count.get()}
+                        </span>
+                    </Show>
+                    <span class="icon filter-chevron" aria-hidden="true">
+                        <Icon name="chevron-down" />
+                    </span>
+                </button>
+                <Show when=move || { !open.get() && count.get() > 0 }>
+                    <div class="filter-summary" aria-label=move || t("graph.filters")>
+                        <span class="filter-summary-label">{move || summary.get()}</span>
+                        <FilterChips chips=chips on_remove=remove />
+                    </div>
+                </Show>
+            </div>
+            <div
+                class=move || if open.get() { "filter-panel open" } else { "filter-panel" }
+                inert=move || (!open.get()).then_some("")
+                aria-hidden=move || (!open.get()).to_string()
+            >
+                <div class="filter-panel-inner">
+                    <div class="filterbar" id=panel_id role="region" aria-label=move || t("graph.filters_history")>
+                        <span class="muted"><Icon name="menu" /></span>
+                        {input(FilterKey::Text, ts("graph.filter_message"), 160, "text")}
+                        <input
+                            class="input"
+                            style="width: 190px"
+                            list=list_id.clone()
+                            placeholder=move || t("graph.filter_author")
+                            prop:value=move || draft.with(|d| get_text(d, FilterKey::Author))
+                            on:input=move |e| draft.update(|d| set_text(d, FilterKey::Author, event_target_value(&e)))
+                            on:keydown=move |e| {
+                                if e.key() == "Enter" {
+                                    apply_draft();
+                                }
+                            }
+                            on:blur=move |_| apply_draft()
+                            aria-label=move || t("graph.filter_author_label")
+                        />
+                        <datalist id=list_id>
+                            {move || {
+                                authors
+                                    .data
+                                    .get()
+                                    .unwrap_or_default()
                                     .into_iter()
-                                    .map(|c| {
-                                        let key = c.key;
+                                    .map(|a| view! { <option value=a.email.clone()>{format!("{} ({})", a.name, a.commits)}</option> })
+                                    .collect_view()
+                            }}
+                        </datalist>
+                        <select
+                            class="input"
+                            style="width: 150px"
+                            on:change=move |e| {
+                                let v = event_target_value(&e);
+                                let mut next = draft.get_untracked();
+                                next.branches = if v.is_empty() { Vec::new() } else { vec![v] };
+                                apply(next);
+                            }
+                            aria-label=move || t("common.branch")
+                        >
+                            <option value="" prop:selected=move || draft.with(|d| d.branches.is_empty())>
+                                {move || t("graph.filter_branch")}
+                            </option>
+                            {move || {
+                                let b = branches.data.get().unwrap_or_default();
+                                let current = draft.with(|d| d.branches.first().cloned());
+                                b.local
+                                    .into_iter()
+                                    .map(|b| ("", b.short_name))
+                                    .chain(b.remote.into_iter().map(|b| ("(remoto) ", b.short_name)))
+                                    .map(|(prefix, name)| {
+                                        let selected = current.as_deref() == Some(name.as_str());
                                         view! {
-                                            <span class="chip">
-                                                {c.label.clone()}
-                                                <button
-                                                    aria-label=format!("Quitar filtro {}", c.label)
-                                                    on:click=move |_| remove(key)
-                                                >
-                                                    <span class="icon">
-                                                        <Icon name="close" />
-                                                    </span>
-                                                </button>
-                                            </span>
+                                            <option value=name.clone() prop:selected=selected>
+                                                {format!("{prefix}{name}")}
+                                            </option>
                                         }
                                     })
-                                    .collect_view()}
-                                <button class="btn ghost sm" on:click=move |_| apply(HistoryFilterDto::default())>
-                                    "Limpiar filtros"
-                                </button>
-                            </div>
-                        }
-                    })
-            }}
+                                    .collect_view()
+                            }}
+                        </select>
+                        {input(FilterKey::Since, ts("graph.filter_from"), 130, "date")}
+                        {input(FilterKey::Until, ts("graph.filter_to"), 130, "date")}
+                        {input(FilterKey::Path, ts("graph.filter_path"), 150, "text")}
+                        <select
+                            class="input"
+                            style="width: 120px"
+                            on:change=move |e| {
+                                let mut next = draft.get_untracked();
+                                next.merges = match event_target_value(&e).as_str() {
+                                    "only" => MergesFilter::Only,
+                                    "exclude" => MergesFilter::Exclude,
+                                    _ => MergesFilter::All,
+                                };
+                                apply(next);
+                            }
+                            aria-label="Merges"
+                        >
+                            {[("all", ts("graph.filter_merges_with")), ("exclude", ts("graph.filter_merges_without")), ("only", ts("graph.filter_merges_only"))]
+                                .into_iter()
+                                .map(|(v, l)| {
+                                    view! {
+                                        <option value=v prop:selected=move || draft.with(|d| merges_value(d.merges) == v)>
+                                            {l}
+                                        </option>
+                                    }
+                                })
+                                .collect_view()}
+                        </select>
+                        <FilterChips chips=chips on_remove=remove on_clear=clear_all />
+                    </div>
+                </div>
+            </div>
         </div>
     }
 }
 
 #[component]
-fn CommitDetail(repo: String, hash: String) -> impl IntoView {
+fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoView {
     let store = Store::get();
     let detail = RwSignal::new(None::<CommitDetailDto>);
+    let loading = RwSignal::new(true);
     let file = RwSignal::new(None::<String>);
     let diff = RwSignal::new(None::<String>);
+    let parent = RwSignal::new(None::<String>);
     let repo = StoredValue::new(repo);
-    let hash = StoredValue::new(hash);
-    spawn(async move {
-        match call(VcCommitDetail {
-            repo: repo.get_value(),
-            hash: hash.get_value(),
-        })
-        .await
-        {
-            Ok(d) => {
-                detail.try_set(Some(d));
-            }
-            Err(e) => store.report(&e, "Algo ha fallado"),
+    let explanation = RwSignal::new(None::<String>);
+    let explaining = RwSignal::new(false);
+    let ai_cancel = StoredValue::new(None::<Cancel>);
+    let detail_seq = StoredValue::new(0u64);
+    let diff_seq = StoredValue::new(0u64);
+    let explain = Callback::new(move |()| {
+        if explaining.get_untracked() {
+            return;
         }
-    });
-    Effect::new(move |_| {
-        let Some(path) = file.get() else { return };
-        diff.set(None);
-        spawn(async move {
-            match call(VcCommitFileDiff {
+        explaining.set(true);
+        explanation.set(Some(String::new()));
+        let (fut, cancel) = stream(
+            ExplainCommit {
                 repo: repo.get_value(),
-                hash: hash.get_value(),
-                path,
+                hash: hash.get_untracked(),
+            },
+            move |chunk| {
+                explanation.try_update(|text| {
+                    if let Some(text) = text {
+                        text.push_str(&chunk);
+                    }
+                });
+            },
+        );
+        ai_cancel.set_value(Some(cancel));
+        spawn(async move {
+            let result = fut.await;
+            explaining.try_set(false);
+            ai_cancel.set_value(None);
+            match result {
+                Ok(text) => {
+                    explanation.try_set(Some(text));
+                }
+                Err(e) if e.code == "ai.not-configured" => {
+                    explanation.try_set(None);
+                    store.set_ai_wizard(true);
+                }
+                Err(e) if e.code == "ai.cancelled" => {
+                    if explanation
+                        .with(|text| text.as_deref().unwrap_or_default().trim().is_empty())
+                    {
+                        explanation.try_set(None);
+                    }
+                }
+                Err(e) => {
+                    explanation.try_set(None);
+                    store.report(&e, &t("graph.explain_failed"));
+                }
+            }
+        });
+    });
+    // #94: al cambiar de commit se limpia la selección y el selector de padre.
+    Effect::new(move |_| {
+        hash.track();
+        file.set(None);
+        diff.set(None);
+        parent.set(None);
+        explanation.set(None);
+    });
+    // #94: el detalle se recarga al cambiar el commit o el padre elegido en un merge.
+    Effect::new(move |_| {
+        let selected_parent = parent.get();
+        let current_hash = hash.get();
+        let id = detail_seq.with_value(|n| n + 1);
+        detail_seq.set_value(id);
+        loading.set(true);
+        let repo = repo.get_value();
+        spawn(async move {
+            let result = call(VcCommitDetail {
+                repo,
+                hash: current_hash,
+                parent: selected_parent,
             })
-            .await
-            {
+            .await;
+            if detail_seq.try_with_value(|n| *n) != Some(id) {
+                return;
+            }
+            match result {
                 Ok(d) => {
-                    diff.try_set(Some(d));
+                    detail.try_set(Some(d));
                 }
                 Err(e) => store.report(&e, "Algo ha fallado"),
             }
+            loading.try_set(false);
         });
+    });
+    Effect::new(move |_| {
+        let selected_parent = parent.get();
+        let Some(path) = file.get() else { return };
+        diff.set(None);
+        let id = diff_seq.with_value(|n| n + 1);
+        diff_seq.set_value(id);
+        let repo = repo.get_value();
+        let current_hash = hash.get_untracked();
+        spawn(async move {
+            let result = call(VcCommitFileDiff {
+                repo,
+                hash: current_hash,
+                path,
+                parent: selected_parent,
+            })
+            .await;
+            if diff_seq.try_with_value(|n| *n) == Some(id) {
+                match result {
+                    Ok(d) => {
+                        diff.try_set(Some(d));
+                    }
+                    Err(e) => store.report(&e, "Algo ha fallado"),
+                }
+            }
+        });
+    });
+
+    let tree_files = Memo::new(move |_| {
+        detail.with(|detail| {
+            detail
+                .as_ref()
+                .map(|detail| commit_tree_files(&detail.files))
+                .unwrap_or_default()
+        })
     });
 
     move || {
         let Some(d) = detail.get() else {
             return view! {
-                <aside class="detail">
-                    <Empty icon="sparkle" title="Cargando historial…" />
+                <aside class="detail" aria-busy="true" aria-label=move || t("graph.detail_loading")>
+                    <div class="detail-skeleton" role="status">
+                        <p class="muted">{move || t("graph.detail_loading")}</p>
+                        <div class="file-skeleton"></div>
+                        <div class="file-skeleton short"></div>
+                    </div>
                 </aside>
             }
             .into_any();
@@ -285,7 +468,7 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
         let adds: u32 = d.files.iter().map(|f| f.additions).sum();
         let dels: u32 = d.files.iter().map(|f| f.deletions).sum();
         let full_hash = d.hash.clone();
-        let parents = d
+        let parent_nav = d
             .parents
             .iter()
             .map(|p| {
@@ -293,7 +476,7 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
                 view! {
                     <button
                         class="btn ghost sm mono"
-                        title="Ir al commit padre"
+                        title=move || t("graph.parent")
                         on:click=move |_| store.select_commit(&repo.get_value(), Some(target.clone()))
                     >
                         " "
@@ -302,33 +485,33 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
                 }
             })
             .collect_view();
-        let files = d
-            .files
+        let parent_choices = d
+            .parents
             .iter()
-            .map(|f| {
-                let p = f.path.clone();
-                let p_sel = f.path.clone();
-                let title = match &f.original_path {
-                    Some(o) => format!("{o} → {}", f.path),
-                    None => f.path.clone(),
-                };
+            .enumerate()
+            .map(|(index, parent_hash)| {
+                let active = parent.get().as_deref() == Some(parent_hash.as_str())
+                    || (parent.get().is_none() && index == 0);
+                let target = parent_hash.clone();
                 view! {
-                    <div
-                        class=move || if file.with(|x| x.as_deref() == Some(p_sel.as_str())) { "file-row selected" } else { "file-row " }
-                        on:click=move |_| file.set(Some(p.clone()))
+                    <button
+                        class=if active { "btn primary sm parent-choice" } else { "btn ghost sm parent-choice" }
+                        type="button"
+                        aria-pressed=active.to_string()
+                        title=tf("graph.compare_parent", &[("n", (index + 1).to_string())])
+                        on:click=move |_| {
+                            file.set(None);
+                            diff.set(None);
+                            parent.set(Some(target.clone()));
+                        }
                     >
-                        <StatusIcon status=f.status.clone() />
-                        <span class="grow ellipsis mono" style="font-size: 12px" title=title>
-                            {f.path.clone()}
-                        </span>
-                        <span style="color: var(--ok); font-size: 11px">"+" {f.additions}</span>
-                        <span style="color: var(--danger); font-size: 11px">"−" {f.deletions}</span>
-                    </div>
+                        {tf("graph.vs_parent", &[("n", (index + 1).to_string())])}
+                    </button>
                 }
             })
             .collect_view();
         view! {
-            <aside class="detail" aria-label="Detalle del commit">
+            <aside class="detail" aria-label=move || t("graph.detail_title")>
                 <section>
                     <div style="font-size: 15px; font-weight: 600; margin-bottom: 6px">{d.summary.clone()}</div>
                     {(!d.body.is_empty())
@@ -349,20 +532,123 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
                         </div>
                     </div>
                     <div class="row" style="margin-top: 10px; flex-wrap: wrap">
-                        <button class="btn sm mono" title="Copiar hash" on:click=move |_| copy_to_clipboard(&full_hash)>
+                        <button class="btn sm mono" title=move || t("graph.copy_hash") on:click=move |_| copy_to_clipboard(&full_hash)>
                             {d.hash.chars().take(10).collect::<String>()}
                             " ⧉"
                         </button>
-                        {parents}
+                        {parent_nav}
+                        <span class="grow"></span>
+                        <button
+                            class="btn ghost sm commit-ai-trigger"
+                            aria-label=move || t("graph.explain_ai")
+                            title=move || t("graph.explain_ai_hint")
+                            on:click=move |_| explain.run(())
+                        >
+                            <span class="icon"><Icon name="sparkle" /></span>
+                            {move || format!(" {}", t("graph.explain_ai_button"))}
+                        </button>
                     </div>
+                    {(d.parents.len() > 1)
+                        .then(|| {
+                            view! {
+                                <div
+                                    class="parent-selector"
+                                    role="group"
+                                    aria-label=move || t("graph.compare_parent_aria")
+                                >
+                                    <span class="muted">{move || t("graph.merge_prefix")}</span>
+                                    {parent_choices}
+                                </div>
+                            }
+                        })}
                 </section>
-                <section>
+                {move || {
+                    (explaining.get() || explanation.with(Option::is_some))
+                        .then(|| {
+                            view! {
+                            <section
+                                class="commit-ai"
+                                aria-label=move || t("graph.explanation")
+                                aria-live="polite"
+                            >
+                                <div class="commit-ai-head">
+                                    <span class="icon"><Icon name="sparkle" /></span>
+                                    <strong>{move || t("graph.explanation_title")}</strong>
+                                    <span class="grow"></span>
+                                    {if explaining.get() {
+                                        view! {
+                                            <button
+                                                class="btn sm"
+                                                aria-label=move || t("graph.explanation_stop")
+                                                on:click=move |_| {
+                                                    if let Some(cancel) = ai_cancel.get_value() {
+                                                        cancel.cancel();
+                                                    }
+                                                }
+                                            >
+                                                <span class="spinner"></span>
+                                                {move || format!(" {}", t("common.stop"))}
+                                            </button>
+                                        }
+                                            .into_any()
+                                    } else {
+                                        view! {
+                                            <button
+                                                class="btn ghost sm"
+                                                aria-label=move || t("graph.explanation_regenerate")
+                                                on:click=move |_| explain.run(())
+                                            >
+                                                <span class="icon"><Icon name="refresh" /></span>
+                                                {move || format!(" {}", t("common.generate"))}
+                                            </button>
+                                        }
+                                            .into_any()
+                                    }}
+                                </div>
+                                {move || {
+                                    let text = explanation.get().unwrap_or_default();
+                                    if text.trim().is_empty() {
+                                        view! {
+                                            <p class="muted commit-ai-note">
+                                                {if explaining.get() {
+                                                    t("graph.explanation_analyzing")
+                                                } else {
+                                                    t("graph.explanation_none")
+                                                }}
+                                            </p>
+                                        }
+                                            .into_any()
+                                    } else {
+                                        view! {
+                                            <div class="commit-ai-body">
+                                                <MarkdownBody body=text.clone() />
+                                                {explaining
+                                                    .get()
+                                                    .then(|| {
+                                                        view! {
+                                                            <span class="assistant-cursor" aria-hidden="true"></span>
+                                                        }
+                                                    })}
+                                            </div>
+                                        }
+                                            .into_any()
+                                    }
+                                }}
+                            </section>
+                        }
+                    })
+                }}
+                <section class="commit-files-section">
                     <div class="row" style="margin-bottom: 6px">
                         <strong class="grow">{d.files.len()} " archivos"</strong>
                         <span style="color: var(--ok)">"+" {adds}</span>
                         <span style="color: var(--danger)">"−" {dels}</span>
                     </div>
-                    {files}
+                    <CommitFilesPanel
+                        files=Signal::derive(move || tree_files.get())
+                        loading=Signal::derive(move || loading.get())
+                        selected=file
+                    />
                 </section>
                 <Show when=move || file.with(Option::is_some)>
                     <DiffView diff=diff loading=Signal::derive(move || diff.with(Option::is_none)) />
@@ -374,7 +660,11 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
 }
 
 #[component]
-pub fn GraphView(repo: String) -> impl IntoView {
+pub fn GraphView(
+    repo: String,
+    #[prop(into)] status: Signal<Option<StatusDto>>,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
     let store = Store::get();
     let state = store.repo(&repo);
     let path = StoredValue::new(repo.clone());
@@ -384,16 +674,41 @@ pub fn GraphView(repo: String) -> impl IntoView {
     let loading = RwSignal::new(true);
     let loading_more = StoredValue::new(false);
     let seq = StoredValue::new(0u64);
+    // Ancho máximo de carril de lo ya cargado, actualizado por página (no se re-escanea el
+    // historial completo en cada append).
+    let max_width = RwSignal::new(1u32);
     let ctx_menu = RwSignal::new(None::<(String, f64, f64)>);
+    let pick_commit = RwSignal::new(None::<String>);
+    let revert_commit = RwSignal::new(None::<String>);
+    let reset_commit = RwSignal::new(None::<String>);
+    // #94: fila WIP y panel derecho plegable (se conserva el commit seleccionado).
+    let wip_selected = RwSignal::new(false);
+    let panel_open = RwSignal::new(true);
+    let wip = Memo::new(move |_| {
+        status.with(|status| status.as_ref().map(wip_groups).unwrap_or_default())
+    });
+    let has_wip = move || wip.with(|groups| !groups.is_empty());
+    let wip_total = move || wip.with(|groups| groups.total());
+    let wip_summary = move || wip.with(|groups| groups.summary());
+    let open_changes = Callback::new(move |(file, staged): (String, bool)| {
+        let repo = path.get_value();
+        store.request_changes_focus(&repo, file, staged);
+        store.set_view(&repo, RepoView::Changes);
+    });
+    Effect::new(move |_| {
+        if !has_wip() {
+            wip_selected.set(false);
+        }
+    });
 
-    let load = move |skip: u32| {
+    let load = move |skip: u32, replace: bool| {
         let id = seq.with_value(|n| n + 1);
         seq.set_value(id);
         let msg = VcHistory {
             repo: path.get_value(),
             filter: state.filter.get_untracked(),
-            skip: 0,
-            limit: skip + PAGE,
+            skip,
+            limit: PAGE,
         };
         spawn(async move {
             let r = call(msg).await;
@@ -402,13 +717,22 @@ pub fn GraphView(repo: String) -> impl IntoView {
             }
             match r {
                 Ok(page) => {
-                    rows.try_set(page.rows);
+                    if replace {
+                        max_width.try_set(page_max_width(&page.rows));
+                        rows.try_set(page.rows);
+                    } else if !page.rows.is_empty() {
+                        let next = page_max_width(&page.rows);
+                        max_width.try_update(|w| *w = (*w).max(next));
+                        rows.try_update(|rows| rows.extend(page.rows));
+                    }
                     chips.try_set(page.chips);
                     has_more.try_set(page.has_more);
                 }
-                Err(e) => store.report(&e, "No se pudo cargar el historial"),
+                Err(e) => store.report(&e, &t("graph.load_failed")),
             }
-            loading.try_set(false);
+            if replace {
+                loading.try_set(false);
+            }
             loading_more.try_set_value(false);
         });
     };
@@ -417,30 +741,83 @@ pub fn GraphView(repo: String) -> impl IntoView {
         state.filter.track();
         state.tick.track();
         loading.set(true);
-        load(0);
+        loading_more.set_value(false);
+        load(0, true);
     });
 
     view! {
-        <div class="row" style="flex: 1; min-width: 0; align-items: stretch; gap: 0">
+        <div class="row graph-layout" style="flex: 1; min-width: 0; align-items: stretch; gap: 0">
             <div class="graph-wrap">
-                <FilterBar repo=repo.clone() filter=state.filter chips=chips />
+                <FilterBar
+                    repo=repo.clone()
+                    filter=state.filter
+                    chips=chips
+                    open=state.filter_open
+                    on_toggle=move |()| state.filter_open.update(|open| *open = !*open)
+                />
                 <div class="row muted" style="padding: 4px 12px; font-size: 11px; gap: 14px">
-                    <span class="row" style="gap: 4px"><Icon name="computer" /> " local"</span>
-                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " remoto"</span>
-                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " sincronizado"</span>
-                    <span style="color: var(--accent)">"◌ sin subir"</span>
-                    <span style="color: var(--warn)">"↓ en remoto, sin bajar"</span>
+                    <span class="row" style="gap: 4px"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
+                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
+                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
+                    <span style="color: var(--accent)">{move || t("graph.legend_unpushed")}</span>
+                    <span style="color: var(--warn)">{move || t("graph.legend_incoming")}</span>
                     <span class="grow"></span>
-                    <span>{move || format!("{} commits{}", rows.with(Vec::len), if has_more.get() { "+" } else { "" })}</span>
+                    <button
+                        class="btn ghost sm panel-toggle"
+                        type="button"
+                        aria-expanded=move || panel_open.get().to_string()
+                        aria-controls="repo-detail-panel"
+                        aria-label=move || {
+                            if panel_open.get() {
+                                t("graph.panel_hide")
+                            } else {
+                                t("graph.panel_show")
+                            }
+                        }
+                        title=move || {
+                            if panel_open.get() {
+                                t("graph.panel_hide")
+                            } else {
+                                t("graph.panel_show")
+                            }
+                        }
+                        on:click=move |_| panel_open.update(|open| *open = !*open)
+                    >
+                        <span class="icon" aria-hidden="true"><Icon name="layers" /></span>
+                        {move || format!(" {}", t("graph.panel"))}
+                    </button>
+                    <span>{move || {
+                        let more = if has_more.get() { "+" } else { "" };
+                        format!("{}{more}", tf("graph.commits", &[("n", rows.with(Vec::len).to_string())]))
+                    }}</span>
                 </div>
+                <Show when=move || has_wip()>
+                    <button
+                        class="wip-row"
+                        type="button"
+                        aria-pressed=move || wip_selected.get().to_string()
+                        title=move || t("graph.wip_hint")
+                        on:click=move |_| {
+                            wip_selected.set(true);
+                            panel_open.set(true);
+                        }
+                    >
+                        <span class="wip-node" aria-hidden="true"></span>
+                        <span class="wip-label">{move || t("graph.wip")}</span>
+                        <span class="badge wip-count">{move || wip_total()}</span>
+                        <span class="muted wip-summary">{move || wip_summary()}</span>
+                        <span class="grow"></span>
+                        <span class="muted wip-hint">{move || t("graph.wip_open")}</span>
+                    </button>
+                </Show>
                 {move || {
                     if loading.get() {
-                        view! { <Empty title="Cargando historial…" /> }.into_any()
+                        view! { <Empty title=move || t("graph.loading") /> }.into_any()
                     } else if rows.with(Vec::is_empty) {
                         let title = if chips.with(Vec::is_empty) {
-                            "Este repositorio aún no tiene commits"
+                            t("graph.empty_repo")
                         } else {
-                            "Ningún commit coincide con los filtros"
+                            t("graph.empty_filter")
                         };
                         view! { <Empty title=title /> }.into_any()
                     } else {
@@ -448,15 +825,31 @@ pub fn GraphView(repo: String) -> impl IntoView {
                     }
                 }}
                 <Show when=move || !loading.get() && !rows.with(Vec::is_empty)>
+                    <p id="graph-help" class="sr-only">
+                        {move || t("graph.list_aria")}
+                    </p>
                     <CommitGraph
                         rows=rows
-                        selected=state.selected
-                        on_select=move |h: String| store.select_commit(&path.get_value(), Some(h))
-                        on_context=move |(h, x, y)| ctx_menu.set(Some((h, x, y)))
+                        max_width=max_width
+                        selected=Signal::derive(move || {
+                            if wip_selected.get() {
+                                None
+                            } else {
+                                state.selected.get()
+                            }
+                        })
+                        on_select=move |h: String| {
+                            wip_selected.set(false);
+                            store.select_commit(&path.get_value(), Some(h));
+                        }
+                        on_context=move |(h, x, y)| {
+                            wip_selected.set(false);
+                            ctx_menu.set(Some((h, x, y)));
+                        }
                         on_end_reached=move |()| {
                             if has_more.get_untracked() && !loading_more.get_value() {
                                 loading_more.set_value(true);
-                                load(rows.with_untracked(|r| r.len() as u32));
+                                load(rows.with_untracked(|r| r.len() as u32), false);
                             }
                         }
                     />
@@ -468,6 +861,9 @@ pub fn GraphView(repo: String) -> impl IntoView {
                             let checkout_hash = h.clone();
                             let copy_hash = h.clone();
                             let detail_hash = h.clone();
+                            let pick_hash = h.clone();
+                            let revert_hash = h.clone();
+                            let reset_hash = h.clone();
                             view! {
                                 <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
                                 <div
@@ -485,26 +881,26 @@ pub fn GraphView(repo: String) -> impl IntoView {
                                             spawn(async move {
                                                 match call(Checkout { repo: repo.clone(), reference }).await {
                                                     Ok(()) => {
-                                                        store.toast(ToastKind::Success, "Checkout hecho", Some("HEAD movido al commit".into()));
+                                                        store.toast(ToastKind::Success, t("graph.checkout_done"), Some(t("graph.checkout_moved")));
                                                         store.refresh(&repo);
                                                     }
-                                                    Err(e) => store.report(&e, "No se pudo hacer checkout"),
+                                                    Err(e) => store.report(&e, &t("graph.checkout_failed")),
                                                 }
                                             });
                                         }
                                     >
-                                        "Checkout this commit"
+                                        {move || t("graph.checkout_this")}
                                     </button>
                                     <button
                                         class="ctx-item"
                                         role="menuitem"
                                         on:click=move |_| {
                                             copy_to_clipboard(&copy_hash);
-                                            store.toast(ToastKind::Info, "SHA copiado", None);
+                                            store.toast(ToastKind::Info, t("graph.sha_copied"), None);
                                             ctx_menu.set(None);
                                         }
                                     >
-                                        "Copy commit sha"
+                                        {move || t("graph.copy_sha")}
                                     </button>
                                     <button
                                         class="ctx-item"
@@ -514,16 +910,123 @@ pub fn GraphView(repo: String) -> impl IntoView {
                                             ctx_menu.set(None);
                                         }
                                     >
-                                        "View commit detail"
+                                        {move || t("graph.view_detail")}
+                                    </button>
+                                    <div class="ctx-sep" role="separator"></div>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            pick_commit.set(Some(pick_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.cherry_pick")}
+                                    </button>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            revert_commit.set(Some(revert_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.revert")}
+                                    </button>
+                                    <button
+                                        class="ctx-item danger"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            reset_commit.set(Some(reset_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.reset")}
                                     </button>
                                 </div>
                             }
                         })
                 }}
+                {move || {
+                    pick_commit
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <CommitActionWizard
+                                    repo=path.get_value()
+                                    hashes=vec![hash]
+                                    action=Signal::derive(|| CommitAction::CherryPick)
+                                    on_close=move |()| pick_commit.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    revert_commit
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <CommitActionWizard
+                                    repo=path.get_value()
+                                    hashes=vec![hash]
+                                    action=Signal::derive(|| CommitAction::Revert)
+                                    on_close=move |()| revert_commit.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    reset_commit
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <ResetWizard
+                                    repo=path.get_value()
+                                    target=hash
+                                    on_close=move |()| reset_commit.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
             </div>
-            {move || {
-                state.selected.get().map(|h| view! { <CommitDetail repo=path.get_value() hash=h /> })
-            }}
+            <div
+                id="repo-detail-panel"
+                class="detail-panel"
+                hidden=move || (!panel_open.get()).then_some("")
+            >
+                {move || {
+                    if !panel_open.get() {
+                        return ().into_any();
+                    }
+                    if wip_selected.get() {
+                        return view! {
+                            <WipPanel
+                                repo=path.get_value()
+                                status=status
+                                on_changed=on_changed
+                                on_open_changes=open_changes
+                            />
+                        }
+                            .into_any();
+                    }
+                    state
+                        .selected
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <CommitDetail
+                                    repo=path.get_value()
+                                    hash=Signal::derive(move || hash.clone())
+                                />
+                            }
+                                .into_any()
+                        })
+                        .unwrap_or_else(|| ().into_any())
+                }}
+            </div>
         </div>
     }
 }

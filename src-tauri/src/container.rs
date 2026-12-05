@@ -6,25 +6,33 @@ use std::time::Instant;
 
 use arka_contract::*;
 use arka_core::assistant::application::{self as assistant, AiProviderRegistry};
-use arka_core::assistant::domain::AiSettingsState;
+use arka_core::assistant::domain::{AiSettingsState, ChatHistoryState, PromptLibrary};
+use arka_core::audit::application as audit;
+use arka_core::github::application as github;
+use arka_core::github::application::GitHubGateway;
 use arka_core::identity::application as identity;
 use arka_core::identity::domain::ProfilesSnapshot;
 use arka_core::insights::application as insights;
 use arka_core::settings::application as settings;
 use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
+use arka_core::system::application as system;
 use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
-use arka_core::workspace::domain::RecentRepository;
+use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::{
-    AnthropicProvider, EnvironmentProbe, GitBranches, GitHistoryReader, GitIdentityConfig,
-    GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRunner,
-    GitWorkingTree, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
-    UuidIdGenerator,
+    AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
+    GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitRemotes,
+    GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
+    GitRepositoryScanner, GitRunner, GitStashes, GitTags, GitWorkingTree, GitWorktrees,
+    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
+    SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
-use crate::shell::{OpenExternalHandler, PickDirectoryHandler, ShowInFolderHandler};
+use crate::shell::{
+    OpenExternalHandler, OpenSystemTerminalHandler, PickDirectoryHandler, ShowInFolderHandler,
+};
 
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let data = |f: &str| data_dir.join(f);
@@ -35,29 +43,64 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         data("settings.json"),
         AppSettingsDto::default(),
     ));
-    let git = GitRunner::new();
-    if let Some(path) = std::fs::read_to_string(data("settings.json"))
+    // F-15: un único registro en memoria para todo lo que ejecutan git y gh.
+    let audit_log = Arc::new(AuditLog::default());
+    let git = GitRunner::new().with_audit(audit_log.hook());
+    let gh = GhCli::new()
+        .with_git(git.clone())
+        .with_audit(audit_log.hook());
+    let gateway: Arc<dyn GitHubGateway> = Arc::new(gh.clone());
+    if let Some(saved) = std::fs::read_to_string(data("settings.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<AppSettingsDto>(&s).ok())
-        .map(|s| s.git_path)
-        .filter(|p| !p.trim().is_empty())
     {
-        git.set_git_path(path);
+        if !saved.git_path.trim().is_empty() {
+            git.set_git_path(saved.git_path);
+        }
+        if !saved.gh_path.trim().is_empty() {
+            gh.set_gh_path(saved.gh_path);
+        }
     }
 
     let clock = Arc::new(SystemClock);
     let history = Arc::new(GitHistoryReader::new(git.clone()));
     let working_tree = Arc::new(GitWorkingTree::new(git.clone()));
     let branches = Arc::new(GitBranches::new(git.clone()));
+    let stashes = Arc::new(GitStashes::new(git.clone()));
+    let tags = Arc::new(GitTags::new(git.clone()));
+    let worktrees = Arc::new(GitWorktrees::new(git.clone()));
     let remotes = Arc::new(GitRemotes::new(git.clone()));
+    let maintenance = Arc::new(GitRepositoryMaintenance::new(git.clone()));
+    let integration = Arc::new(GitIntegration::new(git.clone()));
+    let conflict = Arc::new(GitConflict::new(git.clone()));
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
-    let text_source = Arc::new(GitRepoTextSource::new(git.clone()));
+    // F-12.7: el chat lee git y, si está disponible, la PR actual vía `gh`.
+    let text_source = Arc::new(ChatRepoTextSource::new(
+        GitRepoTextSource::new(git.clone()),
+        gateway.clone(),
+    ));
 
     let recents = Arc::new(JsonDocumentStore::<Vec<RecentRepository>>::new(
         data("recents.json"),
         Vec::new(),
+    ));
+    // F-19.2: grupos de proyectos en su propio documento JSON.
+    let groups = Arc::new(JsonDocumentStore::<ProjectGroups>::new(
+        data("workspace-groups.json"),
+        ProjectGroups::empty(),
+    ));
+    let scanner = Arc::new(GitRepositoryScanner::new());
+    // F-16.6: color estable por ruta de worktree; sobrevive a reinicios.
+    let worktree_colors = Arc::new(JsonDocumentStore::new(
+        data("worktree-colors.json"),
+        arka_core::version_control::domain::WorktreeColors::default(),
+    ));
+    // F-16.7: carpeta base por repositorio (el global vive en settings.json).
+    let worktree_locations = Arc::new(JsonDocumentStore::new(
+        data("worktree-locations.json"),
+        arka_core::version_control::domain::WorktreeLocations::default(),
     ));
     let profiles = Arc::new(JsonDocumentStore::new(
         data("profiles.json"),
@@ -67,6 +110,16 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         data("ai.json"),
         AiSettingsState::default(),
     ));
+    // F-12.8: biblioteca de prompts editable; F-12.10: historial local por repositorio.
+    let prompts_store = Arc::new(JsonDocumentStore::new(
+        data("chat-prompts.json"),
+        PromptLibrary::default(),
+    ));
+    let chat_history_store = Arc::new(JsonDocumentStore::new(
+        data("chat-history.json"),
+        ChatHistoryState::default(),
+    ));
+    let chat_ids = Arc::new(UuidIdGenerator);
     let secrets = Arc::new(KeyringSecretStore::new());
     let registry = Arc::new(AiProviderRegistry::new(vec![
         Arc::new(OpenAiCompatibleProvider::openrouter()),
@@ -79,24 +132,47 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     Bus::new()
         // Sistema y entrega
         .register::<SystemEnvironment, _>(EnvironmentHandler {
-            probe: EnvironmentProbe::new(git.clone()),
+            probe: EnvironmentProbe::new(git.clone()).with_gh_path(gh.gh_path()),
             app_version,
         })
         .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
+        // F-18.4: abrir en la terminal del sistema (preferencia en Ajustes).
+        .register::<OpenSystemTerminal, _>(OpenSystemTerminalHandler::new(settings_store.clone()))
+        // Sistema: unidades con espacio libre (F-16.7)
+        .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
+            SystemVolumesProbe,
+        )))
+        // Auditoría de comandos (F-15)
+        .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_log.clone()))
+        .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_log))
         // Ajustes
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(settings_store.clone()))
-        .register::<UpdateSettings, _>(UpdateSettingsAndGitPath {
+        .register::<UpdateSettings, _>(UpdateSettingsAndPaths {
             inner: settings::UpdateSettingsHandler::new(settings_store.clone()),
-            store: settings_store,
+            store: settings_store.clone(),
             git,
+            gh: gh.clone(),
         })
         // Workspace
         .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
         .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
         .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
         .register::<ValidateCloneUrl, _>(ws::ValidateCloneUrlHandler)
+        .register::<WorkspaceGroups, _>(ws::GroupsQueryHandler::new(groups.clone()))
+        .register::<SaveProjectGroup, _>(ws::SaveProjectGroupHandler::new(
+            groups.clone(),
+            Arc::new(UuidIdGenerator),
+        ))
+        .register::<DeleteProjectGroup, _>(ws::DeleteProjectGroupHandler::new(groups.clone()))
+        .register::<AssignProjectGroup, _>(ws::AssignProjectGroupHandler::new(groups))
+        .register::<ScanWorkspaceFolder, _>(ws::ScanFolderQueryHandler::new(scanner))
+        .register::<AddWorkspaceRepositories, _>(ws::AddRepositoriesHandler::new(
+            inspector.clone(),
+            recents.clone(),
+            clock.clone(),
+        ))
         .register::<OpenRepository, _>(ws::OpenRepositoryHandler::new(
             inspector,
             recents.clone(),
@@ -115,11 +191,22 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<ToggleFavorite, _>(ws::ToggleFavoriteHandler::new(recents.clone()))
         .register::<RemoveRecent, _>(ws::RemoveRecentHandler::new(recents))
         // Version control
-        .register::<VcHistory, _>(vc::HistoryQueryHandler::new(history.clone()))
+        .register::<VcHistory, _>(
+            vc::HistoryQueryHandler::new(history.clone())
+                .with_worktrees(worktrees.clone(), worktree_colors.clone()),
+        )
         .register::<VcCommitDetail, _>(vc::CommitDetailQueryHandler::new(history.clone()))
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
+        .register::<VcFileHistory, _>(vc::FileHistoryQueryHandler::new(history.clone()))
+        .register::<VcBlame, _>(vc::BlameQueryHandler::new(history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(working_tree.clone()))
         .register::<VcDiff, _>(vc::DiffQueryHandler::new(working_tree.clone()))
+        .register::<VcFileDiff, _>(vc::FileDiffQueryHandler::new(working_tree.clone()))
+        .register::<ApplyDiffSelection, _>(vc::ApplyDiffSelectionHandler::new(
+            working_tree.clone(),
+            working_tree.clone(),
+        ))
+        .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
         .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
@@ -128,18 +215,128 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Unstage, _>(vc::UnstageHandler::new(working_tree.clone()))
         .register::<Discard, _>(vc::DiscardHandler::new(working_tree.clone()))
         .register::<Stash, _>(vc::StashHandler::new(working_tree.clone()))
-        .register::<StashPop, _>(vc::StashPopHandler::new(working_tree.clone()))
-        .register::<Commit, _>(vc::CommitHandler::new(working_tree))
+        .register::<StashPop, _>(vc::StashPopHandler::new(stashes.clone()))
+        .register::<VcStashes, _>(vc::StashesQueryHandler::new(stashes.clone()))
+        .register::<VcStashDiff, _>(vc::StashDiffQueryHandler::new(stashes.clone()))
+        .register::<StashApply, _>(vc::StashApplyHandler::new(stashes.clone()))
+        .register::<StashDrop, _>(vc::StashDropHandler::new(stashes.clone()))
+        .register::<VcTags, _>(vc::TagsQueryHandler::new(tags.clone()))
+        .register::<CreateTag, _>(vc::CreateTagHandler::new(tags.clone()))
+        .register::<DeleteTag, _>(vc::DeleteTagHandler::new(tags.clone()))
+        .register::<PushTags, _>(vc::PushTagsHandler::new(tags.clone()))
+        .register::<VcRepoHealth, _>(vc::RepoHealthQueryHandler::new(
+            maintenance.clone(),
+            worktrees.clone(),
+        ))
+        .register::<VcFsck, _>(vc::FsckQueryHandler::new(maintenance.clone()))
+        .register::<VcMaintenanceStatus, _>(vc::MaintenanceStatusQueryHandler::new(
+            maintenance.clone(),
+        ))
+        .register::<PruneRemote, _>(vc::PruneRemoteHandler::new(maintenance.clone()))
+        .register::<RunMaintenance, _>(vc::RunMaintenanceHandler::new(maintenance.clone()))
+        .register::<StartMaintenance, _>(vc::StartMaintenanceHandler::new(maintenance.clone()))
+        .register::<StopMaintenance, _>(vc::StopMaintenanceHandler::new(maintenance.clone()))
+        .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
+        .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
+        .register::<Merge, _>(vc::MergeHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+            branches.clone(),
+        ))
+        .register::<VcRebasePreview, _>(vc::RebasePreviewHandler::new(integration.clone()))
+        .register::<VcValidateRebasePlan, _>(vc::ValidateRebasePlanHandler)
+        .register::<Rebase, _>(vc::RebaseHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+        ))
+        .register::<CherryPick, _>(vc::CherryPickHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+        ))
+        .register::<Revert, _>(vc::RevertHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+        ))
+        .register::<Reset, _>(vc::ResetHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+        ))
+        .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
+        .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
+        .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
+        .register::<VcConflictFile, _>(vc::ConflictFileQueryHandler::new(conflict.clone()))
+        .register::<SaveConflictResolution, _>(vc::SaveConflictResolutionHandler::new(
+            conflict.clone(),
+        ))
+        .register::<MarkConflictResolved, _>(vc::MarkConflictResolvedHandler::new(conflict.clone()))
+        .register::<Commit, _>(vc::CommitHandler::new(working_tree.clone()))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
-        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches))
+        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches.clone()))
+        .register::<VcWorktrees, _>(vc::WorktreesQueryHandler::new(
+            worktrees.clone(),
+            working_tree.clone(),
+            worktree_colors.clone(),
+        ))
+        .register::<VcWorktreeLocation, _>(vc::WorktreeLocationQueryHandler::new(
+            settings_store.clone(),
+            worktree_locations.clone(),
+        ))
+        .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler::new(
+            settings_store.clone(),
+            worktree_locations.clone(),
+        ))
+        .register::<VcValidateWorktreeCreate, _>(vc::ValidateWorktreeCreateHandler::new(
+            worktrees.clone(),
+            settings_store,
+            worktree_locations.clone(),
+        ))
+        .register::<VcWorktreeDeletePreview, _>(vc::WorktreeDeletePreviewHandler::new(
+            worktrees.clone(),
+            working_tree.clone(),
+        ))
+        .register::<VcWorktreePrunePreview, _>(vc::WorktreePrunePreviewHandler::new(
+            worktrees.clone(),
+        ))
+        .register::<CreateWorktree, _>(vc::CreateWorktreeHandler::new(worktrees.clone()))
+        .register::<RemoveWorktree, _>(vc::RemoveWorktreeHandler::new(
+            worktrees.clone(),
+            working_tree.clone(),
+            branches,
+        ))
+        .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
+        .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
+        .register::<SetWorktreeRepoBase, _>(vc::SetWorktreeRepoBaseHandler::new(worktree_locations))
+        .register::<SetWorktreeColor, _>(vc::SetWorktreeColorHandler::new(
+            worktrees.clone(),
+            worktree_colors.clone(),
+        ))
+        .register::<EnsureWorktreeColors, _>(vc::EnsureWorktreeColorsHandler::new(
+            worktrees.clone(),
+            worktree_colors,
+        ))
+        .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
+        .register::<VcRemotes, _>(vc::RemotesQueryHandler::new(remotes.clone()))
+        .register::<ValidateRemote, _>(vc::ValidateRemoteHandler)
+        .register::<VcForcePushPreview, _>(vc::ForcePushPreviewHandler::new(remotes.clone()))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
-        .register::<Push, _>(vc::PushHandler::new(remotes))
+        .register::<Push, _>(vc::PushHandler::new(remotes.clone()))
+        .register::<ForcePush, _>(vc::ForcePushHandler::new(remotes.clone()))
+        .register::<AddRemote, _>(vc::AddRemoteHandler::new(remotes.clone()))
+        .register::<RenameRemote, _>(vc::RenameRemoteHandler::new(remotes.clone()))
+        .register::<SetRemoteUrl, _>(vc::SetRemoteUrlHandler::new(remotes.clone()))
+        .register::<RemoveRemote, _>(vc::RemoveRemoteHandler::new(remotes))
         // Insights
-        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
+        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(
+            history,
+            clock.clone(),
+        ))
         // Identity
-        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
+        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
             profiles.clone(),
             identity_git.clone(),
@@ -151,7 +348,28 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<DeleteProfile, _>(identity::DeleteProfileHandler::new(profiles.clone()))
         .register::<SaveRule, _>(identity::SaveRuleHandler::new(profiles.clone()))
         .register::<DeleteRule, _>(identity::DeleteRuleHandler::new(profiles.clone()))
-        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(profiles, identity_git))
+        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
+        .register::<AutoApplyIdentity, _>(identity::AutoApplyIdentityHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
+        .register::<ImportGlobalIdentity, _>(identity::ImportGlobalIdentityHandler::new(
+            profiles.clone(),
+            Arc::new(UuidIdGenerator),
+            identity_git.clone(),
+        ))
+        .register::<SetGlobalProfile, _>(identity::SetGlobalProfileHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
+        .register::<SyncGlobalIdentity, _>(identity::SyncGlobalIdentityHandler::new(
+            profiles,
+            Arc::new(UuidIdGenerator),
+            identity_git,
+        ))
         // Assistant
         .register::<AiSettings, _>(assistant::AiSettingsQueryHandler::new(
             ai_store.clone(),
@@ -167,11 +385,59 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             registry.clone(),
             text_source.clone(),
         ))
+        .register::<ExplainCommit, _>(assistant::ExplainCommitHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            text_source.clone(),
+        ))
+        .register::<GeneratePullRequest, _>(assistant::GeneratePullRequestHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            text_source.clone(),
+        ))
         .register::<Chat, _>(assistant::ChatHandler::new(
             ai_store.clone(),
             secrets.clone(),
             registry.clone(),
-            text_source,
+            text_source.clone(),
+        ))
+        .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
+            text_source.clone(),
+        ))
+        .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
+            text_source.clone(),
+        ))
+        .register::<ChatPrompts, _>(assistant::ChatPromptsQueryHandler::new(
+            prompts_store.clone(),
+        ))
+        .register::<SaveChatPrompt, _>(assistant::SaveChatPromptHandler::new(
+            prompts_store.clone(),
+            chat_ids.clone(),
+        ))
+        .register::<DeleteChatPrompt, _>(assistant::DeleteChatPromptHandler::new(prompts_store))
+        .register::<ChatHistoryList, _>(assistant::ChatHistoryListHandler::new(
+            chat_history_store.clone(),
+        ))
+        .register::<ChatHistoryGet, _>(assistant::ChatHistoryGetHandler::new(
+            chat_history_store.clone(),
+        ))
+        .register::<ChatHistorySave, _>(assistant::SaveChatHistoryHandler::new(
+            chat_history_store.clone(),
+            chat_ids,
+            clock.clone(),
+        ))
+        .register::<ChatHistoryDelete, _>(assistant::DeleteChatHistoryHandler::new(
+            chat_history_store,
+        ))
+        .register::<SuggestConflictResolution, _>(assistant::SuggestConflictResolutionHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            conflict.clone(),
+        ))
+        .register::<ResolveAllConflicts, _>(assistant::ResolveAllConflictsHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            conflict,
         ))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
             ai_store.clone(),
@@ -185,6 +451,28 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             secrets,
             registry,
             monotonic_ms,
+        ))
+        // GitHub mediante `gh` (F-13)
+        .register::<GhStatus, _>(github::StatusQueryHandler::new(gateway.clone()))
+        .register::<GhPullRequests, _>(github::PullRequestsQueryHandler::new(gateway.clone()))
+        .register::<GhPullRequest, _>(github::PullRequestQueryHandler::new(gateway.clone()))
+        .register::<GhCreatePullRequest, _>(github::CreatePullRequestHandler::new(gateway.clone()))
+        .register::<GhCheckoutPullRequest, _>(github::CheckoutPullRequestHandler::new(
+            gateway.clone(),
+        ))
+        .register::<GhIssues, _>(github::IssuesQueryHandler::new(gateway.clone()))
+        .register::<GhIssue, _>(github::IssueQueryHandler::new(gateway.clone()))
+        .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(gateway.clone()))
+        .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(gateway.clone()))
+        .register::<GhRepositories, _>(github::RepositoriesQueryHandler::new(gateway.clone()))
+        .register::<GhOwners, _>(github::OwnersQueryHandler::new(gateway.clone()))
+        .register::<GhCreateRepository, _>(github::CreateRepositoryHandler::new(gateway.clone()))
+        .register::<GhNotifications, _>(github::NotificationsQueryHandler::new(gateway.clone()))
+        .register::<GhMarkNotificationRead, _>(github::MarkNotificationReadHandler::new(
+            gateway.clone(),
+        ))
+        .register::<GhMarkAllNotificationsRead, _>(github::MarkAllNotificationsReadHandler::new(
+            gateway,
         ))
 }
 
@@ -219,21 +507,24 @@ fn platform() -> &'static str {
     }
 }
 
-/// Decorador de `settings.update`: además de guardar, aplica la nueva ruta de git al runner compartido.
-struct UpdateSettingsAndGitPath<S: DocumentStore<AppSettingsDto>> {
+/// Decorador de `settings.update`: además de guardar, aplica las rutas de git y `gh`
+/// a los adaptadores compartidos.
+struct UpdateSettingsAndPaths<S: DocumentStore<AppSettingsDto>> {
     inner: settings::UpdateSettingsHandler,
     store: Arc<S>,
     git: GitRunner,
+    gh: GhCli,
 }
 
 #[async_trait]
 impl<S: DocumentStore<AppSettingsDto> + 'static> Handler<UpdateSettings>
-    for UpdateSettingsAndGitPath<S>
+    for UpdateSettingsAndPaths<S>
 {
     async fn handle(&self, msg: UpdateSettings, ctx: &Ctx) -> AppResult<()> {
         self.inner.handle(msg, ctx).await?;
         let settings = self.store.load().await?;
         self.git.set_git_path(settings.git_path);
+        self.gh.set_gh_path(settings.gh_path);
         Ok(())
     }
 }

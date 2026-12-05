@@ -31,6 +31,24 @@ pub fn normalize_remote(url: &str) -> String {
     without_git.trim_end_matches('/').to_string()
 }
 
+/// `~/work/**` → `<home>/work/**` (sin tocar rutas absolutas ni remotos).
+/// Sin `home` la regla se queda literal: `arka-core` no consulta el entorno.
+pub fn expand_home(pattern: &str, home: Option<&str>) -> String {
+    let Some(home) = home.map(str::trim).filter(|h| !h.is_empty()) else {
+        return pattern.to_string();
+    };
+    let home = home.trim_end_matches(['/', '\\']);
+    if pattern == "~" {
+        home.to_string()
+    } else if let Some(rest) = pattern.strip_prefix("~/") {
+        format!("{home}/{rest}")
+    } else if let Some(rest) = pattern.strip_prefix("~\\") {
+        format!("{home}\\{rest}")
+    } else {
+        pattern.to_string()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Token {
     Literal(char),
@@ -132,5 +150,29 @@ mod tests {
         );
         assert!(!glob_match("a.b", "axb"));
         assert!(glob_match("**/cliente/*", "x/y/cliente/api"));
+    }
+
+    #[test]
+    fn f_20_3_expande_el_home_en_las_reglas_de_ruta() {
+        assert_eq!(
+            expand_home("~/work/**", Some("/Users/ana")),
+            "/Users/ana/work/**"
+        );
+        assert_eq!(expand_home("~", Some("/Users/ana/")), "/Users/ana");
+        assert_eq!(
+            expand_home("~/work/**", None),
+            "~/work/**",
+            "sin home la regla queda literal"
+        );
+        assert_eq!(
+            expand_home("/abs/**", Some("/Users/ana")),
+            "/abs/**",
+            "las rutas absolutas no cambian"
+        );
+        assert_eq!(
+            expand_home("github.com/ana/*", Some("/Users/ana")),
+            "github.com/ana/*",
+            "los remotos nunca se expanden"
+        );
     }
 }

@@ -64,85 +64,124 @@ fn dedupe(edges: Vec<GraphEdgeDto>) -> Vec<GraphEdgeDto> {
     out
 }
 
-pub fn layout_graph(commits: &[GraphCommitInput]) -> Vec<GraphRowLayout> {
-    let mut active: Lanes = Vec::new();
-    let mut rows: Vec<GraphRowLayout> = Vec::with_capacity(commits.len());
+/// Estado incremental del layout: conserva los carriles activos y las filas ya calculadas.
+///
+/// Permite añadir una página nueva sin volver a recorrer el historial anterior (F-02.1,
+/// NFR de fluidez con 50 000 commits). `layout_graph` es un envoltorio sobre este estado.
+#[derive(Debug, Default)]
+pub struct GraphLayout {
+    active: Lanes,
+    rows: Vec<GraphRowLayout>,
+}
 
-    for commit in commits {
-        let lanes_before = active.iter().filter(|x| x.is_some()).count() as u32;
-        let incoming: Vec<usize> = active
-            .iter()
-            .enumerate()
-            .filter(|(_, h)| h.as_deref() == Some(commit.hash.as_str()))
-            .map(|(i, _)| i)
-            .collect();
-        let lane = incoming
-            .first()
-            .copied()
-            .unwrap_or_else(|| first_free(&active));
-        if incoming.is_empty() {
-            set_lane(&mut active, lane, Some(commit.hash.clone()));
-        }
-
-        // Los carriles que convergían en este commit se liberan y su tramo anterior se curva hacia el nodo.
-        for &i in incoming.iter().filter(|&&i| i != lane) {
-            active[i] = None;
-            if let Some(prev) = rows.last_mut() {
-                for e in prev
-                    .edges
-                    .iter_mut()
-                    .filter(|e| e.from as usize == i && e.to as usize == i)
-                {
-                    *e = edge(i, lane, EdgeKind::Fork);
-                }
-            }
-        }
-
-        // Carriles pasantes.
-        let mut edges: Vec<GraphEdgeDto> = active
-            .iter()
-            .enumerate()
-            .filter(|(i, h)| h.is_some() && *i != lane)
-            .map(|(i, _)| edge(i, i, EdgeKind::Straight))
-            .collect();
-
-        match commit.parents.split_first() {
-            None => active[lane] = None,
-            Some((first, others)) => {
-                // Varios carriles pueden esperar al mismo padre: al llegar a él, el de índice menor gana.
-                active[lane] = Some(first.clone());
-                edges.push(edge(lane, lane, EdgeKind::Straight));
-                for p in others {
-                    let target = match active.iter().position(|h| h.as_deref() == Some(p.as_str()))
-                    {
-                        Some(t) => t,
-                        None => {
-                            let t = first_free(&active);
-                            set_lane(&mut active, t, Some(p.clone()));
-                            t
-                        }
-                    };
-                    edges.push(edge(lane, target, EdgeKind::Merge));
-                }
-            }
-        }
-
-        trim_tail(&mut active);
-        let width = edges
-            .iter()
-            .map(|e| e.from.max(e.to) + 1)
-            .fold(lane as u32 + 1, u32::max);
-        rows.push(GraphRowLayout {
-            hash: commit.hash.clone(),
-            lane: lane as u32,
-            color: lane as u32 % PALETTE_SIZE,
-            lanes_before,
-            incoming: incoming.iter().map(|&i| i as u32).collect(),
-            edges: dedupe(edges),
-            width,
-        });
+impl GraphLayout {
+    pub fn new() -> Self {
+        Self::default()
     }
-    rows
+
+    /// Añade un commit (debe ser posterior en orden topológico a los ya añadidos).
+    pub fn push(&mut self, commit: &GraphCommitInput) {
+        push_row(&mut self.active, &mut self.rows, commit);
+    }
+
+    /// Añade una página de commits conservando el estado anterior.
+    pub fn extend<'a>(&mut self, commits: impl IntoIterator<Item = &'a GraphCommitInput>) {
+        for commit in commits {
+            self.push(commit);
+        }
+    }
+
+    pub fn rows(&self) -> &[GraphRowLayout] {
+        &self.rows
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+fn push_row(active: &mut Lanes, rows: &mut Vec<GraphRowLayout>, commit: &GraphCommitInput) {
+    let lanes_before = active.iter().filter(|x| x.is_some()).count() as u32;
+    let incoming: Vec<usize> = active
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| h.as_deref() == Some(commit.hash.as_str()))
+        .map(|(i, _)| i)
+        .collect();
+    let lane = incoming
+        .first()
+        .copied()
+        .unwrap_or_else(|| first_free(active));
+    if incoming.is_empty() {
+        set_lane(active, lane, Some(commit.hash.clone()));
+    }
+
+    // Los carriles que convergían en este commit se liberan y su tramo anterior se curva hacia el nodo.
+    for &i in incoming.iter().filter(|&&i| i != lane) {
+        active[i] = None;
+        if let Some(prev) = rows.last_mut() {
+            for e in prev
+                .edges
+                .iter_mut()
+                .filter(|e| e.from as usize == i && e.to as usize == i)
+            {
+                *e = edge(i, lane, EdgeKind::Fork);
+            }
+        }
+    }
+
+    // Carriles pasantes.
+    let mut edges: Vec<GraphEdgeDto> = active
+        .iter()
+        .enumerate()
+        .filter(|(i, h)| h.is_some() && *i != lane)
+        .map(|(i, _)| edge(i, i, EdgeKind::Straight))
+        .collect();
+
+    match commit.parents.split_first() {
+        None => active[lane] = None,
+        Some((first, others)) => {
+            // Varios carriles pueden esperar al mismo padre: al llegar a él, el de índice menor gana.
+            active[lane] = Some(first.clone());
+            edges.push(edge(lane, lane, EdgeKind::Straight));
+            for p in others {
+                let target = match active.iter().position(|h| h.as_deref() == Some(p.as_str())) {
+                    Some(t) => t,
+                    None => {
+                        let t = first_free(active);
+                        set_lane(active, t, Some(p.clone()));
+                        t
+                    }
+                };
+                edges.push(edge(lane, target, EdgeKind::Merge));
+            }
+        }
+    }
+
+    trim_tail(active);
+    let width = edges
+        .iter()
+        .map(|e| e.from.max(e.to) + 1)
+        .fold(lane as u32 + 1, u32::max);
+    rows.push(GraphRowLayout {
+        hash: commit.hash.clone(),
+        lane: lane as u32,
+        color: lane as u32 % PALETTE_SIZE,
+        lanes_before,
+        incoming: incoming.iter().map(|&i| i as u32).collect(),
+        edges: dedupe(edges),
+        width,
+    });
+}
+
+pub fn layout_graph(commits: &[GraphCommitInput]) -> Vec<GraphRowLayout> {
+    let mut state = GraphLayout::new();
+    state.extend(commits);
+    state.rows
 }
 
 #[cfg(test)]
@@ -241,5 +280,43 @@ mod tests {
         let rows = layout_graph(&heads);
         assert_eq!(rows[8].lane, 8);
         assert_eq!(rows[8].color, 0);
+    }
+
+    #[test]
+    fn f_02_1_layout_incremental_por_paginas_equivale_al_completo() {
+        let commits = [
+            c("m", &["b", "f"]),
+            c("x", &["a"]),
+            c("b", &["a"]),
+            c("f", &["a"]),
+            c("y", &["a"]),
+            c("a", &[]),
+        ];
+        let full = layout_graph(&commits);
+        let mut state = GraphLayout::new();
+        for chunk in commits.chunks(2) {
+            state.extend(chunk);
+        }
+        assert_eq!(state.rows(), full.as_slice());
+        assert_eq!(state.len(), commits.len());
+    }
+
+    #[test]
+    fn f_02_1_layout_incremental_solo_calcula_lo_nuevo() {
+        let mut state = GraphLayout::new();
+        for i in 0..10 {
+            state.push(&c(&format!("c{i}"), &[&format!("c{}", i + 1)]));
+        }
+        let seen = state.rows().len();
+        let mut page = Vec::new();
+        for i in 10..13 {
+            let commit = c(&format!("c{i}"), &[&format!("c{}", i + 1)]);
+            state.push(&commit);
+            page.push(commit);
+        }
+        // El estado conserva el prefijo y solo añade las filas de la página.
+        assert_eq!(state.len(), 13);
+        assert_eq!(state.rows().len(), seen + page.len());
+        assert_eq!(state.rows()[12].hash, "c12");
     }
 }

@@ -1,0 +1,601 @@
+//! F-53: paleta de comandos `Ctrl/Cmd+K`.
+//!
+//! El componente solo pinta el catálogo y traduce la selección a acciones ya existentes
+//! (store, wizards y vistas). La búsqueda/ranking son lógica pura en `commands`.
+
+use std::time::Duration;
+
+use arka_contract::{GetSettings, SettingsPatch, Theme, UpdateSettings, VcStatus};
+use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+
+use crate::commands::{self, CommandContext, CommandId, CommandSpec};
+use crate::format::basename;
+use crate::i18n::{t, tf, ts};
+use crate::icons::Icon;
+use crate::ipc::call;
+use crate::shortcuts::{self, Platform};
+use crate::store::{Active, RepoCommand, RepoView, Store, ToastKind};
+use crate::util::{apply_theme, spawn};
+
+#[derive(Clone, PartialEq)]
+enum Row {
+    Section(&'static str),
+    Command { index: usize, spec: CommandSpec },
+}
+
+fn icon_for(id: CommandId) -> &'static str {
+    match id {
+        CommandId::Palette => "search",
+        CommandId::Shortcuts => "key",
+        CommandId::Settings => "gear",
+        CommandId::ToggleTheme => "eye",
+        CommandId::Projects => "folder",
+        CommandId::OpenRepo => "branch",
+        CommandId::CloseRepo => "close",
+        CommandId::ViewHistory => "branch",
+        CommandId::ViewChanges => "file",
+        CommandId::ViewActivity => "chart",
+        CommandId::ViewGitHub => "pull-request",
+        CommandId::ViewHealth => "health",
+        CommandId::ToggleTerminal => "computer",
+        CommandId::ToggleAudit => "list",
+        CommandId::ToggleAssistant => "sparkle",
+        CommandId::Fetch => "refresh",
+        CommandId::Pull => "arrow-down",
+        CommandId::Push => "arrow-up",
+        CommandId::Commit => "check",
+        CommandId::NewBranch => "branch",
+        CommandId::Stash => "stash",
+        CommandId::StashPop => "pop",
+        CommandId::NewTag => "tag",
+        CommandId::NewWorktree => "layers",
+        CommandId::Optimize => "sparkle",
+    }
+}
+
+fn active_repo(store: &Store) -> Option<String> {
+    match store.active.get_untracked() {
+        Active::Repo(path) => Some(path),
+        _ => None,
+    }
+}
+
+fn execute_command(store: Store, spec: CommandSpec) {
+    let active = active_repo(&store);
+    let target = spec.repo.clone().or(active);
+    match spec.id {
+        CommandId::Palette => {}
+        CommandId::Shortcuts => {
+            store.shortcuts_open.set(true);
+        }
+        CommandId::Settings => store.set_active(Active::Settings),
+        CommandId::ToggleTheme => toggle_theme(store),
+        CommandId::Projects => store.set_active(Active::Projects),
+        CommandId::OpenRepo => {
+            if let Some(path) = spec.repo {
+                store.open_repo(&path);
+            }
+        }
+        CommandId::CloseRepo => {
+            if let Some(path) = spec.repo {
+                store.close_repo(&path);
+            }
+        }
+        CommandId::ViewHistory => set_view(store, target, RepoView::Graph),
+        CommandId::ViewChanges => set_view(store, target, RepoView::Changes),
+        CommandId::ViewActivity => set_view(store, target, RepoView::Activity),
+        CommandId::ViewGitHub => set_view(store, target, RepoView::GitHub),
+        CommandId::ViewHealth => set_view(store, target, RepoView::Health),
+        CommandId::Optimize => {
+            if let Some(repo) = require_repo(store, target) {
+                store.send_repo_command(&repo, RepoCommand::Optimize);
+            }
+        }
+        CommandId::ToggleTerminal => {
+            if let Some(repo) = require_repo(store, target) {
+                store.toggle_terminal_panel(&repo);
+            }
+        }
+        CommandId::ToggleAudit => {
+            if let Some(repo) = require_repo(store, target) {
+                store.toggle_audit_panel(&repo);
+            }
+        }
+        CommandId::ToggleAssistant => {
+            if let Some(repo) = require_repo(store, target) {
+                store.toggle_assistant(&repo);
+            }
+        }
+        CommandId::Fetch => send(store, target, RepoCommand::Fetch),
+        CommandId::Pull => send(store, target, RepoCommand::Pull),
+        CommandId::Push => send(store, target, RepoCommand::Push),
+        CommandId::Commit => {
+            if let Some(repo) = require_repo(store, target) {
+                store.set_view(&repo, RepoView::Changes);
+                store.request_commit_focus(&repo);
+            }
+        }
+        CommandId::NewBranch => send(store, target, RepoCommand::NewBranch),
+        CommandId::Stash => send(store, target, RepoCommand::Stash),
+        CommandId::StashPop => send(store, target, RepoCommand::StashPop),
+        CommandId::NewTag => {
+            if let Some(repo) = require_repo(store, target) {
+                store.request_create_tag(&repo);
+            }
+        }
+        CommandId::NewWorktree => {
+            if let Some(repo) = require_repo(store, target) {
+                store.request_create_worktree(&repo);
+            }
+        }
+    }
+}
+
+fn require_repo(store: Store, repo: Option<String>) -> Option<String> {
+    if repo.is_none() {
+        store.toast(
+            ToastKind::Info,
+            t("app.repo_required_title"),
+            Some(t("app.repo_required_body")),
+        );
+    }
+    repo
+}
+
+fn send(store: Store, repo: Option<String>, command: RepoCommand) {
+    if let Some(repo) = require_repo(store, repo) {
+        store.send_repo_command(&repo, command);
+    }
+}
+
+fn set_view(store: Store, repo: Option<String>, view: RepoView) {
+    if let Some(repo) = require_repo(store, repo) {
+        store.set_active(Active::Repo(repo.clone()));
+        store.set_view(&repo, view);
+    }
+}
+
+fn toggle_theme(store: Store) {
+    spawn(async move {
+        let Ok(settings) = call(GetSettings).await else {
+            return;
+        };
+        let next = match settings.theme {
+            Theme::Dark => Theme::Light,
+            Theme::Light => Theme::Dark,
+            Theme::System => Theme::Light,
+        };
+        let label = if next == Theme::Light {
+            t("settings.theme_light").to_lowercase()
+        } else {
+            t("settings.theme_dark").to_lowercase()
+        };
+        let patch = SettingsPatch {
+            theme: Some(next.clone()),
+            ..Default::default()
+        };
+        match call(UpdateSettings { patch }).await {
+            Ok(()) => {
+                apply_theme(&next);
+                crate::terminal::refresh_theme();
+                store.success(tf("palette.theme_changed", &[("theme", label)]), None);
+            }
+            Err(e) => store.report(&e, &t("palette.theme_failed")),
+        }
+    });
+}
+
+fn detect_platform() -> Platform {
+    let name = web_sys::window()
+        .map(|window| {
+            let navigator = window.navigator();
+            let platform = navigator.platform().unwrap_or_default();
+            let agent = navigator.user_agent().unwrap_or_default();
+            format!("{platform} {agent}")
+        })
+        .unwrap_or_default();
+    Platform::from_platform(&name)
+}
+
+#[component]
+pub fn CommandPalette() -> impl IntoView {
+    let store = Store::get();
+    let open = store.palette_open;
+    let query = RwSignal::new(String::new());
+    let selected = RwSignal::new(0usize);
+    let staged = RwSignal::new(false);
+    let platform = detect_platform();
+    let input_ref = NodeRef::<leptos::html::Input>::new();
+    let previous_focus: StoredValue<Option<web_sys::HtmlElement>> = StoredValue::new(None);
+    let was_open = StoredValue::new(false);
+    // Ejecutar un comando puede abrir otro diálogo: en ese caso no devolvemos el foco.
+    let restore_focus = StoredValue::new(true);
+
+    // Foco: al abrir se captura el elemento anterior y se enfoca la búsqueda; al cerrar se devuelve.
+    Effect::new(move |_| {
+        let is_open = open.get();
+        if is_open && !was_open.get_value() {
+            let previous = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.active_element())
+                .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+            previous_focus.set_value(previous);
+            restore_focus.set_value(true);
+            query.set(String::new());
+            selected.set(0);
+            let input = input_ref;
+            set_timeout(
+                move || {
+                    if let Some(el) = input.get_untracked() {
+                        let _ = el.focus();
+                    }
+                },
+                Duration::from_millis(0),
+            );
+        } else if !is_open
+            && was_open.get_value()
+            && restore_focus.get_value()
+            && let Some(el) = previous_focus.get_value()
+        {
+            set_timeout(
+                move || {
+                    let _ = el.focus();
+                },
+                Duration::from_millis(0),
+            );
+        }
+        was_open.set_value(is_open);
+    });
+
+    // Saber si hay cambios preparados para ofrecer «Crear commit».
+    Effect::new(move |_| {
+        if !open.get() {
+            return;
+        }
+        let repo = match store.active.get() {
+            Active::Repo(path) => path,
+            _ => {
+                staged.set(false);
+                return;
+            }
+        };
+        staged.set(false);
+        spawn(async move {
+            if let Ok(status) = call(VcStatus { repo }).await {
+                staged.try_set(!status.staged.is_empty());
+            }
+        });
+    });
+
+    let commands = Memo::new(move |_| {
+        let has_repo = matches!(store.active.get(), Active::Repo(_));
+        let mut list = commands::available_commands(&CommandContext {
+            has_repo,
+            has_staged: staged.get(),
+        });
+        for path in store.open_repos.get() {
+            let name = basename(&path).to_string();
+            list.push(
+                CommandSpec::new(
+                    CommandId::OpenRepo,
+                    tf("commands.open_repo", &[("name", name.clone())]),
+                    ts("commands.section_open_repos"),
+                    &[
+                        "pestaña",
+                        "repositorio",
+                        "abrir",
+                        "cambiar",
+                        "tab",
+                        "repository",
+                        "open",
+                        "switch",
+                    ],
+                )
+                .with_repo(path.clone()),
+            );
+            list.push(
+                CommandSpec::new(
+                    CommandId::CloseRepo,
+                    tf("commands.close_repo", &[("name", name.clone())]),
+                    ts("commands.section_open_repos"),
+                    &[
+                        "pestaña",
+                        "repositorio",
+                        "cerrar",
+                        "tab",
+                        "repository",
+                        "close",
+                    ],
+                )
+                .with_repo(path),
+            );
+        }
+        list
+    });
+
+    let matches = Memo::new(move |_| commands::rank_commands(&commands.get(), &query.get()));
+
+    let rows = Memo::new(move |_| {
+        let mut rows = Vec::new();
+        let mut index = 0usize;
+        for group in commands::group_matches(matches.get()) {
+            rows.push(Row::Section(group.section));
+            for item in group.items {
+                rows.push(Row::Command {
+                    index,
+                    spec: item.spec,
+                });
+                index += 1;
+            }
+        }
+        rows
+    });
+
+    let count = Memo::new(move |_| {
+        rows.get()
+            .iter()
+            .filter(|row| matches!(row, Row::Command { .. }))
+            .count()
+    });
+
+    Effect::new(move |_| {
+        let total = count.get();
+        let current = selected.get();
+        if total == 0 && current != 0 {
+            selected.set(0);
+        } else if total > 0 && current >= total {
+            selected.set(total - 1);
+        }
+    });
+
+    // Mantén visible la opción activa al navegar con ↑/↓.
+    Effect::new(move |_| {
+        if !open.get() {
+            return;
+        }
+        let index = selected.get();
+        if let Some(document) = web_sys::window().and_then(|window| window.document())
+            && let Some(option) = document.get_element_by_id(&format!("cmdk-option-{index}"))
+        {
+            option.scroll_into_view();
+        }
+    });
+
+    let run_selected = move || {
+        let current = selected.get_untracked();
+        let spec = rows.get_untracked().into_iter().find_map(|row| match row {
+            Row::Command { index, spec } if index == current => Some(spec),
+            _ => None,
+        });
+        if let Some(spec) = spec {
+            restore_focus.set_value(false);
+            store.palette_open.set(false);
+            execute_command(store, spec);
+        }
+    };
+
+    let on_keydown = move |event: web_sys::KeyboardEvent| {
+        let total = count.get_untracked();
+        let key = event.key();
+        if matches!(
+            key.as_str(),
+            "ArrowDown" | "ArrowUp" | "Home" | "End" | "Enter" | "Escape" | "Tab"
+        ) {
+            // Evita que un diálogo abierto debajo reaccione al mismo Escape/Enter.
+            event.stop_propagation();
+        }
+        match key.as_str() {
+            "ArrowDown" => {
+                event.prevent_default();
+                if total > 0 {
+                    selected.update(|index| *index = (*index + 1) % total);
+                }
+            }
+            "ArrowUp" => {
+                event.prevent_default();
+                if total > 0 {
+                    selected.update(|index| {
+                        *index = if *index == 0 { total - 1 } else { *index - 1 };
+                    });
+                }
+            }
+            "Home" => {
+                event.prevent_default();
+                selected.set(0);
+            }
+            "End" => {
+                event.prevent_default();
+                selected.set(total.saturating_sub(1));
+            }
+            "Enter" => {
+                event.prevent_default();
+                run_selected();
+            }
+            "Escape" => {
+                event.prevent_default();
+                restore_focus.set_value(true);
+                store.palette_open.set(false);
+            }
+            "Tab" => {
+                // Foco atrapado: la paleta no deja escapar el tabulador al resto de la app.
+                event.prevent_default();
+                if let Some(el) = input_ref.get_untracked() {
+                    let _ = el.focus();
+                }
+            }
+            _ => {}
+        }
+    };
+
+    let run = move |spec: CommandSpec| {
+        restore_focus.set_value(false);
+        store.palette_open.set(false);
+        execute_command(store, spec);
+    };
+
+    view! {
+        {move || {
+            open.get()
+                .then(|| {
+                    view! {
+                        <div
+                            class="cmdk-overlay"
+                            role="presentation"
+                            on:mousedown=move |event| {
+                                if event.target().is_some()
+                                    && event.target() == event.current_target()
+                                {
+                                    restore_focus.set_value(true);
+                                    store.palette_open.set(false);
+                                }
+                            }
+                            on:keydown=on_keydown
+                        >
+                            <div
+                                class="cmdk"
+                                role="dialog"
+                                aria-modal="true"
+                                aria-label=move || t("palette.title")
+                            >
+                                <div class="cmdk-search">
+                                    <span class="icon"><Icon name="search" /></span>
+                                    <input
+                                        node_ref=input_ref
+                                        class="cmdk-input"
+                                        placeholder=move || t("palette.placeholder")
+                                        aria-label=move || t("palette.search")
+                                        role="combobox"
+                                        aria-haspopup="listbox"
+                                        aria-expanded="true"
+                                        aria-controls="cmdk-list"
+                                        aria-autocomplete="list"
+                                        aria-activedescendant=move || {
+                                            if count.get() > 0 {
+                                                format!("cmdk-option-{}", selected.get())
+                                            } else {
+                                                String::new()
+                                            }
+                                        }
+                                        prop:value=move || query.get()
+                                        on:input=move |event| {
+                                            query.set(event_target_value(&event));
+                                            selected.set(0);
+                                        }
+                                    />
+                                    <span class="cmdk-count" aria-live="polite">
+                                        {move || tf("palette.counter", &[("n", count.get().to_string()), ("total", commands.get().len().to_string())])}
+                                    </span>
+                                    <button
+                                        class="btn ghost sm cmdk-close"
+                                        aria-label=move || t("palette.close")
+                                        title=move || t("palette.close_hint")
+                                        on:click=move |_| {
+                                            restore_focus.set_value(true);
+                                            store.palette_open.set(false);
+                                        }
+                                    >
+                                        <Icon name="close" />
+                                    </button>
+                                </div>
+                                <div
+                                    id="cmdk-list"
+                                    class="cmdk-list"
+                                    role="listbox"
+                                    aria-label=move || t("palette.available")
+                                >
+                                    {move || {
+                                        if count.get() == 0 {
+                                            view! {
+                                                <div class="cmdk-empty" role="status">
+                                                    <span class="icon"><Icon name="search" /></span>
+                                                    <strong>{move || t("palette.empty_title")}</strong>
+                                                    <span>
+                                                        {move || t("palette.empty_hint")}
+                                                    </span>
+                                                </div>
+                                            }
+                                                .into_any()
+                                        } else {
+                                            rows.get()
+                                                .into_iter()
+                                                .map(|row| match row {
+                                                    Row::Section(section) => {
+                                                        view! {
+                                                            <div class="cmdk-section" role="presentation">
+                                                                {section}
+                                                            </div>
+                                                        }
+                                                            .into_any()
+                                                    }
+                                                    Row::Command { index, spec } => {
+                                                        let selected_now = move || selected.get() == index;
+                                                        let spec_click = spec.clone();
+                                                        let shortcut = spec
+                                                            .shortcut
+                                                            .and_then(|action| {
+                                                                shortcuts::display_shortcut(action, platform)
+                                                            });
+                                                        view! {
+                                                            <button
+                                                                id=format!("cmdk-option-{index}")
+                                                                class=move || {
+                                                                    if selected_now() {
+                                                                        "cmdk-item active"
+                                                                    } else {
+                                                                        "cmdk-item"
+                                                                    }
+                                                                }
+                                                                role="option"
+                                                                aria-selected=move || {
+                                                                    if selected_now() { "true" } else { "false" }
+                                                                }
+                                                                on:mouseenter=move |_| {
+                                                                    selected.set(index);
+                                                                }
+                                                                on:click=move |_| run(spec_click.clone())
+                                                            >
+                                                                <span class="cmdk-icon">
+                                                                    <Icon name=icon_for(spec.id) />
+                                                                </span>
+                                                                <span class="grow ellipsis">{spec.title.clone()}</span>
+                                                                {shortcut
+                                                                    .map(|keys| {
+                                                                        view! { <kbd class="cmdk-kbd">{keys}</kbd> }
+                                                                    })}
+                                                            </button>
+                                                        }
+                                                            .into_any()
+                                                    }
+                                                })
+                                                .collect_view()
+                                                .into_any()
+                                        }
+                                    }}
+                                </div>
+                                <div class="cmdk-footer">
+                                    <span>
+                                        <kbd>"↑"</kbd>
+                                        <kbd>"↓"</kbd>
+                                        " " {move || t("palette.navigate")}
+                                    </span>
+                                    <span>
+                                        <kbd>"Enter"</kbd>
+                                        " " {move || t("palette.run")}
+                                    </span>
+                                    <span>
+                                        <kbd>"Esc"</kbd>
+                                        " " {move || t("palette.close_keys")}
+                                    </span>
+                                    <span class="grow"></span>
+                                    <span class="muted">
+                                        {move || tf("palette.count", &[("n", commands.get().len().to_string())])}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                })
+        }}
+    }
+}

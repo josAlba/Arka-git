@@ -1,9 +1,27 @@
 //! Formato de fechas, iniciales y colores (port de `lib/format.ts`). Lógica pura, sin DOM.
 
+use arka_contract::{GraphRowDto, VolumeDto};
+
+use crate::i18n::{t, tf, ts};
+
 /// Meses abreviados como los escribe `Intl` en español.
-const MONTHS_SHORT: [&str; 12] = [
-    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
-];
+fn month_short(month: u32) -> &'static str {
+    match month {
+        1 => ts("month.jan"),
+        2 => ts("month.feb"),
+        3 => ts("month.mar"),
+        4 => ts("month.apr"),
+        5 => ts("month.may"),
+        6 => ts("month.jun"),
+        7 => ts("month.jul"),
+        8 => ts("month.aug"),
+        9 => ts("month.sep"),
+        10 => ts("month.oct"),
+        11 => ts("month.nov"),
+        12 => ts("month.dec"),
+        _ => "?",
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Unit {
@@ -27,35 +45,70 @@ const UNITS: [(Unit, f64); 6] = [
 /// Equivalente a `Intl.RelativeTimeFormat('es', { numeric: 'auto' }).format(value, unit)`.
 fn format_relative(value: i64, unit: Unit) -> String {
     let special = match (unit, value) {
-        (Unit::Year, -1) => Some("el año pasado"),
-        (Unit::Year, 1) => Some("el próximo año"),
-        (Unit::Month, -1) => Some("el mes pasado"),
-        (Unit::Month, 1) => Some("el próximo mes"),
-        (Unit::Week, -1) => Some("la semana pasada"),
-        (Unit::Week, 1) => Some("la próxima semana"),
-        (Unit::Day, -2) => Some("anteayer"),
-        (Unit::Day, -1) => Some("ayer"),
-        (Unit::Day, 1) => Some("mañana"),
-        (Unit::Day, 2) => Some("pasado mañana"),
+        (Unit::Year, -1) => Some(t("time.last_year")),
+        (Unit::Year, 1) => Some(t("time.next_year")),
+        (Unit::Month, -1) => Some(t("time.last_month")),
+        (Unit::Month, 1) => Some(t("time.next_month")),
+        (Unit::Week, -1) => Some(t("time.last_week")),
+        (Unit::Week, 1) => Some(t("time.next_week")),
+        (Unit::Day, -2) => Some(t("time.before_yesterday")),
+        (Unit::Day, -1) => Some(t("time.yesterday")),
+        (Unit::Day, 1) => Some(t("time.tomorrow")),
+        (Unit::Day, 2) => Some(t("time.day_after_tomorrow")),
         _ => None,
     };
     if let Some(s) = special {
-        return s.to_string();
+        return s;
     }
     let n = value.unsigned_abs();
-    let (one, many) = match unit {
-        Unit::Year => ("año", "años"),
-        Unit::Month => ("mes", "meses"),
-        Unit::Week => ("semana", "semanas"),
-        Unit::Day => ("día", "días"),
-        Unit::Hour => ("hora", "horas"),
-        Unit::Minute => ("minuto", "minutos"),
+    let word = match unit {
+        Unit::Year => {
+            if n == 1 {
+                t("time.year_one")
+            } else {
+                t("time.year_many")
+            }
+        }
+        Unit::Month => {
+            if n == 1 {
+                t("time.month_one")
+            } else {
+                t("time.month_many")
+            }
+        }
+        Unit::Week => {
+            if n == 1 {
+                t("time.week_one")
+            } else {
+                t("time.week_many")
+            }
+        }
+        Unit::Day => {
+            if n == 1 {
+                t("time.day_one")
+            } else {
+                t("time.day_many")
+            }
+        }
+        Unit::Hour => {
+            if n == 1 {
+                t("time.hour_one")
+            } else {
+                t("time.hour_many")
+            }
+        }
+        Unit::Minute => {
+            if n == 1 {
+                t("time.minute_one")
+            } else {
+                t("time.minute_many")
+            }
+        }
     };
-    let word = if n == 1 { one } else { many };
     if value < 0 {
-        format!("hace {n} {word}")
+        tf("time.ago", &[("n", n.to_string()), ("unit", word)])
     } else {
-        format!("dentro de {n} {word}")
+        tf("time.in", &[("n", n.to_string()), ("unit", word)])
     }
 }
 
@@ -67,7 +120,7 @@ pub fn relative_from_diff(diff_secs: f64) -> String {
             return format_relative((diff_secs / secs).round() as i64, unit);
         }
     }
-    "ahora mismo".to_string()
+    t("time.now")
 }
 
 /// Iniciales (primera letra de la primera y la última palabra) en mayúsculas.
@@ -86,6 +139,22 @@ pub fn initials(name: &str) -> String {
 /// Color de carril (`var(--lane-0..7)`), también para índices negativos.
 pub fn lane_color(index: i64) -> String {
     format!("var(--lane-{})", index.rem_euclid(8))
+}
+
+/// Ancho máximo de carril de una página del grafo.
+///
+/// El ancho del SVG se acumula con `max` entre páginas (F-02.1): así el scroll y los append no
+/// vuelven a recorrer las 50 000 filas ya cargadas.
+pub fn page_max_width(rows: &[GraphRowDto]) -> u32 {
+    rows.iter().map(|r| r.width).max().unwrap_or(1).max(1)
+}
+
+/// Color estable de un worktree (F-16.6).
+///
+/// Es la función que deben usar también las pestañas de terminal de F-18 (#35): reciben
+/// `WorktreeDto.color` y pintan el borde/indicador con este mismo color.
+pub fn worktree_color(index: u8) -> String {
+    lane_color(i64::from(index))
 }
 
 /// Color estable a partir de un texto (mismo hash que el renderer original).
@@ -110,17 +179,14 @@ pub fn day_parts(day: &str) -> Option<(i32, u32, u32)> {
 /// `5 mar 2024` (como `toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })`).
 pub fn format_day(day: &str) -> String {
     match day_parts(day) {
-        Some((y, m, d)) => format!("{d} {} {y}", MONTHS_SHORT[(m - 1) as usize]),
+        Some((y, m, d)) => format!("{d} {} {y}", month_short(m)),
         None => day.to_string(),
     }
 }
 
 /// `05 mar 2024, 14:30` a partir de los componentes en hora local (mes 1..=12).
 pub fn format_date_parts(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> String {
-    let m = MONTHS_SHORT
-        .get(month.saturating_sub(1) as usize)
-        .copied()
-        .unwrap_or("?");
+    let m = month_short(month);
     format!("{day:02} {m} {year}, {hour:02}:{minute:02}")
 }
 
@@ -138,12 +204,63 @@ pub fn basename(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+/// Segmento de carpeta para una rama: `feature/login` → `feature-login`.
+pub fn branch_path_segment(branch: &str) -> String {
+    branch
+        .trim()
+        .trim_matches('/')
+        .replace('/', "-")
+        .chars()
+        .map(|c| if c.is_whitespace() { '-' } else { c })
+        .collect()
+}
+
 /// Carpeta padre conservando el separador de la ruta.
 pub fn parent_dir(path: &str) -> String {
     let sep = if path.contains('\\') { '\\' } else { '/' };
     let mut parts: Vec<&str> = path.split(sep).collect();
     parts.pop();
     parts.join(&sep.to_string())
+}
+
+/// Espacio legible en GB/TB con coma decimal (`4,6 GB`, `512 GB`, `2,0 TB`).
+pub fn format_bytes(bytes: u64) -> String {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const TB: f64 = GB * 1024.0;
+    let value = bytes as f64;
+    let text = if value >= TB {
+        format!("{:.1} TB", value / TB)
+    } else if value >= 10.0 * GB {
+        format!("{:.0} GB", value / GB)
+    } else {
+        format!("{:.1} GB", value / GB)
+    };
+    text.replace('.', ",")
+}
+
+/// Unidad que contiene una ruta (gana el punto de montaje más específico, F-16.7).
+pub fn volume_for_path<'a>(volumes: &'a [VolumeDto], path: &str) -> Option<&'a VolumeDto> {
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    volumes
+        .iter()
+        .filter(|volume| contains_path(path, &volume.mount_point))
+        .max_by_key(|volume| volume.mount_point.len())
+}
+
+fn contains_path(path: &str, mount: &str) -> bool {
+    if path == mount {
+        return true;
+    }
+    let mount = mount.trim_end_matches(['/', '\\']);
+    if mount.is_empty() {
+        // La raíz `/` o `\` contiene cualquier ruta absoluta.
+        return path.starts_with('/') || path.starts_with('\\');
+    }
+    path.strip_prefix(mount)
+        .is_some_and(|rest| rest.starts_with('/') || rest.starts_with('\\'))
 }
 
 /// Ruta destino `padre/nombre` (vacía si falta alguno).
@@ -154,6 +271,79 @@ pub fn join_target(parent: &str, name: &str) -> String {
     let sep = if parent.contains('\\') { '\\' } else { '/' };
     let trimmed = parent.strip_suffix(['/', '\\']).unwrap_or(parent);
     format!("{trimmed}{sep}{name}")
+}
+
+/// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
+pub fn terminal_title(branch: &str, shell: &str) -> String {
+    format!("{branch} · {shell}")
+}
+
+/// Línea de comando copiable para la auditoría (F-15).
+///
+/// Escapa con comillas simples los argumentos que tienen espacios o metacaracteres, de modo que
+/// lo que se copia se pueda pegar en una shell.
+pub fn command_line(command: &str, args: &[String]) -> String {
+    let mut out = shell_quote(command);
+    for arg in args {
+        out.push(' ');
+        out.push_str(&shell_quote(arg));
+    }
+    out
+}
+
+fn shell_quote(value: &str) -> String {
+    if value.is_empty() {
+        return "''".into();
+    }
+    let safe = value.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '-' | '_' | '/' | '.' | ':' | '@' | '%' | '+' | '=')
+    });
+    if safe {
+        return value.to_string();
+    }
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Tamaño legible en base 1024 (`120 MB`, `1.5 MB`, `0 B`) para F-17.1.
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if value >= 10.0 || (value - value.round()).abs() < 0.05 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Resumen del Gherkin: `120 MB → 84 MB (−30 %)`.
+pub fn format_savings(before: u64, after: u64, percent: u32) -> String {
+    if before == 0 || after >= before {
+        return format!(
+            "{} → {} ({})",
+            format_size(before),
+            format_size(after),
+            t("format.no_changes")
+        );
+    }
+    let percent = if percent == 0 {
+        "−<1 %".to_string()
+    } else {
+        format!("−{} %", percent.min(100))
+    };
+    format!(
+        "{} → {} ({percent})",
+        format_size(before),
+        format_size(after)
+    )
 }
 
 /// Porcentaje de una línea de progreso de git (`Receiving objects:  42% …`).
@@ -168,6 +358,31 @@ pub fn progress_percent(line: &str) -> Option<u32> {
         return None;
     }
     line[pct - digits..pct].parse().ok()
+}
+
+/// F-20.5: qué aviso preventivo mostrar en el formulario de commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityWarning {
+    /// La identidad actual coincide con la regla (o no hay regla aplicable).
+    None,
+    /// No hay `user.name`/`user.email` efectivos.
+    Missing,
+    /// Hay identidad, pero la regla sugiere otro perfil.
+    Suggested,
+}
+
+pub fn identity_warning(
+    has_identity: bool,
+    current_profile: Option<&str>,
+    suggested_profile: Option<&str>,
+) -> IdentityWarning {
+    if !has_identity {
+        IdentityWarning::Missing
+    } else if suggested_profile.is_some_and(|suggested| Some(suggested) != current_profile) {
+        IdentityWarning::Suggested
+    } else {
+        IdentityWarning::None
+    }
 }
 
 /// Validación de formato de email del formulario de perfiles.
@@ -188,6 +403,80 @@ pub fn email_looks_valid(email: &str) -> bool {
 /// El nombre de carpeta no contiene caracteres prohibidos en Windows/Unix.
 pub fn folder_name_ok(name: &str) -> bool {
     !name.is_empty() && !name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+}
+
+fn ascii_fold(c: char) -> Option<char> {
+    Some(match c {
+        'a'..='z' | '0'..='9' => c,
+        'A'..='Z' => c.to_ascii_lowercase(),
+        'á' | 'Á' | 'à' | 'À' | 'ä' | 'Ä' | 'â' | 'Â' | 'ã' | 'Ã' => 'a',
+        'é' | 'É' | 'è' | 'È' | 'ë' | 'Ë' | 'ê' | 'Ê' => 'e',
+        'í' | 'Í' | 'ì' | 'Ì' | 'ï' | 'Ï' | 'î' | 'Î' => 'i',
+        'ó' | 'Ó' | 'ò' | 'Ò' | 'ö' | 'Ö' | 'ô' | 'Ô' | 'õ' | 'Õ' => 'o',
+        'ú' | 'Ú' | 'ù' | 'Ù' | 'ü' | 'Ü' | 'û' | 'Û' => 'u',
+        'ñ' | 'Ñ' => 'n',
+        'ç' | 'Ç' => 'c',
+        _ => return None,
+    })
+}
+
+/// Slug ASCII y estable a partir del título de una issue.
+pub fn issue_branch_slug(title: &str) -> String {
+    let mut slug = String::new();
+    let mut dash = false;
+    for c in title.chars() {
+        if let Some(c) = ascii_fold(c) {
+            slug.push(c);
+            dash = false;
+        } else if !slug.is_empty() && !dash {
+            slug.push('-');
+            dash = true;
+        }
+    }
+    let slug = slug.trim_matches('-');
+    let mut slug: String = slug.chars().take(48).collect();
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        "issue".to_string()
+    } else {
+        slug
+    }
+}
+
+/// Rama propuesta para una issue: `feature/45-arregla-el-login` o `fix/…`.
+pub fn issue_branch_name(number: u32, title: &str, prefix: &str) -> String {
+    let prefix = prefix.trim().trim_matches('/');
+    let prefix = if prefix.is_empty() { "feature" } else { prefix };
+    format!("{prefix}/{number}-{}", issue_branch_slug(title))
+}
+
+/// Aviso inmediato de nombre de rama inválido (el núcleo vuelve a validarlo).
+pub fn branch_name_problem(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    if name.is_empty() {
+        Some(ts("branch.name_required"))
+    } else if name == "@" || name.starts_with('-') {
+        Some(ts("branch.cannot_at_dash"))
+    } else if name.starts_with('/')
+        || name.ends_with('/')
+        || name.ends_with('.')
+        || name.ends_with(".lock")
+    {
+        Some(ts("branch.slash_dot"))
+    } else if name.contains("..") || name.contains("@{") || name.contains("//") {
+        Some(ts("branch.double_dot"))
+    } else if name.contains(char::is_whitespace)
+        || name.contains(['~', '^', ':', '?', '*', '[', '\\'])
+        || name.chars().any(|c| c.is_control())
+    {
+        Some(ts("branch.invalid_chars"))
+    } else if name.split('/').any(|s| s.starts_with('.')) {
+        Some(ts("branch.dot_segment"))
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -220,10 +509,53 @@ mod tests {
     }
 
     #[test]
+    fn ancho_de_una_pagina_del_grafo() {
+        use arka_contract::GraphRowDto;
+        let row = |width: u32| GraphRowDto {
+            hash: String::new(),
+            short_hash: String::new(),
+            parents: vec![],
+            summary: String::new(),
+            author_name: String::new(),
+            author_email: String::new(),
+            date: String::new(),
+            refs: vec![],
+            lane: 0,
+            color: 0,
+            edges: vec![],
+            width,
+            worktrees: vec![],
+            unpushed: false,
+            remote_only: false,
+        };
+        assert_eq!(page_max_width(&[]), 1);
+        assert_eq!(page_max_width(&[row(0), row(3), row(2)]), 3);
+    }
+
+    #[test]
     fn colores_de_carril() {
         assert_eq!(lane_color(3), "var(--lane-3)");
         assert_eq!(lane_color(9), "var(--lane-1)");
         assert_eq!(lane_color(-1), "var(--lane-7)");
+    }
+
+    #[test]
+    fn f_18_1_el_titulo_de_la_pestana_combina_rama_y_shell() {
+        assert_eq!(
+            terminal_title("feature/login", "zsh"),
+            "feature/login · zsh"
+        );
+        assert_eq!(
+            terminal_title("fix/123", "powershell.exe"),
+            "fix/123 · powershell.exe"
+        );
+    }
+
+    #[test]
+    fn f_16_6_color_de_worktree_reutiliza_la_paleta() {
+        assert_eq!(worktree_color(0), "var(--lane-0)");
+        assert_eq!(worktree_color(7), "var(--lane-7)");
+        assert_eq!(worktree_color(9), "var(--lane-1)");
     }
 
     #[test]
@@ -234,6 +566,31 @@ mod tests {
         assert_eq!(hash_color("dev@example.com"), hash_color("dev@example.com"));
         // Desbordamiento de 32 bits sin pánico.
         let _ = hash_color(&"z".repeat(500));
+    }
+
+    #[test]
+    fn f_20_5_el_aviso_prioriza_la_falta_de_identidad() {
+        assert_eq!(
+            identity_warning(false, None, None),
+            IdentityWarning::Missing
+        );
+        assert_eq!(
+            identity_warning(false, None, Some("work")),
+            IdentityWarning::Missing,
+            "sin identidad el aviso es el mismo aunque haya sugerencia"
+        );
+        assert_eq!(
+            identity_warning(true, Some("oss"), Some("work")),
+            IdentityWarning::Suggested
+        );
+        assert_eq!(
+            identity_warning(true, Some("work"), Some("work")),
+            IdentityWarning::None
+        );
+        assert_eq!(
+            identity_warning(true, Some("work"), None),
+            IdentityWarning::None
+        );
     }
 
     #[test]
@@ -263,6 +620,114 @@ mod tests {
         assert_eq!(join_target("/tmp/", "repo"), "/tmp/repo");
         assert_eq!(join_target(r"C:\dev", "repo"), r"C:\dev\repo");
         assert_eq!(join_target("", "repo"), "");
+        assert_eq!(branch_path_segment("feature/login"), "feature-login");
+        assert_eq!(branch_path_segment(" fix/32 bug "), "fix-32-bug");
+    }
+
+    #[test]
+    fn f_13_5_propone_rama_desde_issue_con_slug_ascii() {
+        assert_eq!(
+            issue_branch_name(45, "Arregla el login", "feature"),
+            "feature/45-arregla-el-login"
+        );
+        assert_eq!(
+            issue_branch_name(12, "Corrige la versión Ñandú", "fix"),
+            "fix/12-corrige-la-version-nandu"
+        );
+        assert_eq!(issue_branch_slug("  ¡¡¡  "), "issue");
+        let long = issue_branch_slug(&"palabra ".repeat(20));
+        assert!(long.chars().count() <= 48, "{long}");
+        assert!(!long.ends_with('-'));
+        assert_eq!(issue_branch_name(1, "x", ""), "feature/1-x");
+    }
+
+    #[test]
+    fn f_13_5_avisa_de_nombres_de_rama_invalidos() {
+        assert_eq!(branch_name_problem("feature/45-x"), None);
+        for bad in ["", "mal nombre", "feature/x..y", "-x", "feature/", "@"] {
+            assert!(branch_name_problem(bad).is_some(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn f_16_7_espacio_legible_en_gb_y_tb() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(format_bytes(0), "0,0 GB");
+        assert_eq!(format_bytes(5 * GB), "5,0 GB");
+        assert_eq!(format_bytes(512 * GB), "512 GB");
+        assert_eq!(format_bytes(2 * 1024 * GB), "2,0 TB");
+        assert_eq!(format_bytes(GB / 2), "0,5 GB");
+    }
+
+    #[test]
+    fn f_16_7_elige_la_unidad_mas_especifica() {
+        let volumes = vec![
+            VolumeDto {
+                name: "Sistema".into(),
+                mount_point: "/".into(),
+                total_bytes: 1,
+                available_bytes: 1,
+                is_low_space: false,
+            },
+            VolumeDto {
+                name: "Externo".into(),
+                mount_point: "/Volumes/Externo".into(),
+                total_bytes: 2,
+                available_bytes: 2,
+                is_low_space: false,
+            },
+        ];
+        assert_eq!(
+            volume_for_path(&volumes, "/Volumes/Externo/app.worktrees/x").map(|v| v.name.as_str()),
+            Some("Externo")
+        );
+        assert_eq!(
+            volume_for_path(&volumes, "/home/ana/app").map(|v| v.name.as_str()),
+            Some("Sistema")
+        );
+        assert_eq!(volume_for_path(&volumes, ""), None);
+        // Rutas que solo comparten prefijo textual no deben coincidir.
+        assert_eq!(
+            volume_for_path(&volumes, "/Volumes/Externo2/x").map(|v| v.name.as_str()),
+            Some("Sistema")
+        );
+    }
+
+    #[test]
+    fn f_17_1_tamanos_y_ahorro_formateados() {
+        assert_eq!(format_size(0), "0 B");
+        assert_eq!(format_size(512), "512 B");
+        assert_eq!(format_size(1024), "1 KB");
+        assert_eq!(format_size(1536), "1.5 KB");
+        assert_eq!(format_size(120 * 1024 * 1024), "120 MB");
+        assert_eq!(format_size(84 * 1024 * 1024), "84 MB");
+        assert_eq!(
+            format_savings(120 * 1024 * 1024, 84 * 1024 * 1024, 30),
+            "120 MB → 84 MB (−30 %)"
+        );
+        assert_eq!(format_savings(1024, 1024, 0), "1 KB → 1 KB (sin cambios)");
+        assert_eq!(format_savings(2048, 1024, 0), "2 KB → 1 KB (−<1 %)");
+    }
+
+    #[test]
+    fn f_15_la_linea_de_comando_escapa_argumentos() {
+        assert_eq!(
+            command_line(
+                "git",
+                &[
+                    "commit".into(),
+                    "-m".into(),
+                    "hola mundo".into(),
+                    "O'Brien".into()
+                ]
+            ),
+            "git commit -m 'hola mundo' 'O'\\''Brien'"
+        );
+        assert_eq!(
+            command_line("gh", &["pr".into(), "list".into()]),
+            "gh pr list"
+        );
+        assert_eq!(command_line("git", &[String::new()]), "git ''");
     }
 
     #[test]

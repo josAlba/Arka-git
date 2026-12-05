@@ -5,13 +5,16 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
 use super::ui::Avatar;
-use crate::format::lane_color;
+use crate::format::{basename, lane_color, worktree_color};
+use crate::i18n::{t, tf, ts};
 use crate::util::{locale_string, relative_time};
 
 const ROW: f64 = 30.0;
 const LANE: f64 = 16.0;
 const PAD: f64 = 12.0;
 const OVERSCAN: usize = 12;
+/// Filas antes del final en las que se pide la página siguiente (prefetch suave).
+const PREFETCH_ROWS: f64 = 30.0;
 
 fn x(lane: u32) -> f64 {
     PAD + f64::from(lane) * LANE
@@ -51,9 +54,9 @@ fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
         }
         _ => {
             let (icon, title) = match r.location {
-                Some(RefLocation::Both) => ("", "Local y remoto sincronizados"),
-                Some(RefLocation::Remote) => ("", "Solo en el remoto"),
-                _ => ("", "Solo local"),
+                Some(RefLocation::Both) => ("", ts("commit_graph.synced")),
+                Some(RefLocation::Remote) => ("", ts("commit_graph.remote_only_ref")),
+                _ => ("", ts("commit_graph.local_only_ref")),
             };
             view! {
                 <span
@@ -75,6 +78,9 @@ fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
 #[component]
 pub fn CommitGraph(
     #[prop(into)] rows: Signal<Vec<GraphRowDto>>,
+    /// Máximo de carriles de lo cargado; lo mantiene la vista al anexar páginas.
+    #[prop(into)]
+    max_width: Signal<u32>,
     #[prop(into)] selected: Signal<Option<String>>,
     #[prop(into)] on_select: Callback<String>,
     #[prop(into)] on_context: Callback<(String, f64, f64)>,
@@ -109,11 +115,8 @@ pub fn CommitGraph(
         });
     });
 
-    let graph_width = Memo::new(move |_| {
-        rows.with(|r| {
-            PAD * 2.0 + f64::from(r.iter().map(|r| r.width).max().unwrap_or(1).max(1)) * LANE
-        })
-    });
+    // O(1) por página: la vista acumula el ancho máximo, no se re-escanea el historial.
+    let graph_width = Memo::new(move |_| PAD * 2.0 + f64::from(max_width.get().max(1)) * LANE);
     let range = Memo::new(move |_| {
         let len = rows.with(Vec::len);
         let st = scroll_top.get();
@@ -130,14 +133,18 @@ pub fn CommitGraph(
         };
         let st = f64::from(el.scroll_top());
         scroll_top.set(st);
-        if st + f64::from(el.client_height()) > f64::from(el.scroll_height()) - ROW * 20.0 {
+        if st + f64::from(el.client_height()) > f64::from(el.scroll_height()) - ROW * PREFETCH_ROWS
+        {
             on_end_reached.run(());
         }
     };
 
     let on_key = move |e: web_sys::KeyboardEvent| {
         let key = e.key();
-        if key != "ArrowDown" && key != "ArrowUp" {
+        if !matches!(
+            key.as_str(),
+            "ArrowDown" | "ArrowUp" | "Home" | "End" | "Enter" | " "
+        ) {
             return;
         }
         e.prevent_default();
@@ -149,11 +156,18 @@ pub fn CommitGraph(
             let idx = sel
                 .as_ref()
                 .and_then(|h| rows.iter().position(|r| &r.hash == h));
-            let target = match (idx, key.as_str()) {
-                (None, "ArrowDown") => 0,
-                (None, _) => 0,
-                (Some(i), "ArrowDown") => (i + 1).min(rows.len() - 1),
-                (Some(i), _) => i.saturating_sub(1),
+            let target = match key.as_str() {
+                "Home" => 0,
+                "End" => rows.len() - 1,
+                "Enter" | " " => idx.unwrap_or(0),
+                "ArrowDown" => match idx {
+                    Some(i) => (i + 1).min(rows.len() - 1),
+                    None => 0,
+                },
+                _ => match idx {
+                    Some(i) => i.saturating_sub(1),
+                    None => 0,
+                },
             };
             Some((target, rows[target].hash.clone()))
         });
@@ -168,6 +182,11 @@ pub fn CommitGraph(
                 } else if top + ROW > st + h {
                     el.set_scroll_top((top + ROW - h) as i32);
                 }
+            }
+            // Al bajar con el teclado cerca del final, pide la página siguiente con antelación.
+            let near_end = rows.with_untracked(|rows| idx + 8 >= rows.len());
+            if near_end {
+                on_end_reached.run(());
             }
         }
     };
@@ -270,8 +289,15 @@ pub fn CommitGraph(
             on:scroll=on_scroll
             tabindex="0"
             on:keydown=on_key
-            role="list"
-            aria-label="Historial de commits"
+            role="listbox"
+            aria-label=move || t("commit_graph.aria")
+            aria-describedby="graph-help"
+            aria-activedescendant=move || {
+                selected
+                    .get()
+                    .map(|hash| format!("graph-row-{hash}"))
+                    .unwrap_or_default()
+            }
         >
             <div style=move || format!("height: {}px; position: relative", rows.with(Vec::len) as f64 * ROW)>
                 {svg}
@@ -281,13 +307,48 @@ pub fn CommitGraph(
                     children=move |(idx, r)| {
                         let hash = r.hash.clone();
                         let hash_sel = r.hash.clone();
+                        let hash_aria = r.hash.clone();
                         let hash_ctx = r.hash.clone();
+                        let row_id = format!("graph-row-{}", r.hash);
                         let remote_only = r.remote_only;
                         let color = lane_color(i64::from(r.color));
                         let refs = r.refs.iter().map(|rf| ref_chip(rf, &color)).collect_view();
+                        let worktrees = r
+                            .worktrees
+                            .iter()
+                            .map(|w| {
+                                let color = worktree_color(w.color);
+                                let label = w
+                                    .branch
+                                    .clone()
+                                    .unwrap_or_else(|| basename(&w.path).to_string());
+                                view! {
+                                    <span
+                                        class="ref worktree"
+                                        style=format!("color: {color}; border-color: {color}")
+                                        title=tf("commit_graph.worktree", &[("path", w.path.clone())])
+                                    >
+                                        <span
+                                            class="worktree-dot"
+                                            style=format!("background: {color}")
+                                        ></span>
+                                        {if w.is_main { "⌂ " } else { "" }}
+                                        {label}
+                                    </span>
+                                }
+                            })
+                            .collect_view();
                         view! {
                             <div
-                                role="listitem"
+                                id=row_id
+                                role="option"
+                                aria-selected=move || {
+                                    if selected.with(|s| s.as_deref() == Some(hash_aria.as_str())) {
+                                        "true"
+                                    } else {
+                                        "false"
+                                    }
+                                }
                                 class=move || {
                                     let sel = selected.with(|s| s.as_deref() == Some(hash_sel.as_str()));
                                     format!(
@@ -317,9 +378,9 @@ pub fn CommitGraph(
                                             view! {
                                                 <span
                                                     class="pill-unpushed"
-                                                    title="Commit local que aún no está en el remoto"
+                                                    title=move || t("commit_graph.unpushed_hint")
                                                 >
-                                                    "↑ sin subir"
+                                                    {move || t("commit_graph.unpushed")}
                                                 </span>
                                             }
                                         })}
@@ -329,13 +390,14 @@ pub fn CommitGraph(
                                             view! {
                                                 <span
                                                     class="pill-remote"
-                                                    title="Commit del remoto que aún no tienes en local"
+                                                    title=move || t("commit_graph.remote_only_hint")
                                                 >
-                                                    "↓ en remoto"
+                                                    {move || t("commit_graph.remote_only")}
                                                 </span>
                                             }
                                         })}
                                     {refs}
+                                    {worktrees}
                                     {r.summary.clone()}
                                 </span>
                                 <Avatar name=r.author_name.clone() email=r.author_email.clone() />

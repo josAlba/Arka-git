@@ -85,7 +85,7 @@ fn message_args<M: Message>(msg: &M) -> Result<Object, ErrorDto> {
     Ok(args)
 }
 
-async fn invoke(cmd: &str, args: &JsValue) -> Result<JsValue, ErrorDto> {
+pub(crate) async fn invoke(cmd: &str, args: &JsValue) -> Result<JsValue, ErrorDto> {
     let core = tauri_core()?;
     let invoke: Function = get(&core, "invoke")?
         .dyn_into()
@@ -96,6 +96,34 @@ async fn invoke(cmd: &str, args: &JsValue) -> Result<JsValue, ErrorDto> {
         .dyn_into()
         .map_err(js_error)?;
     JsFuture::from(promise).await.map_err(js_error)
+}
+
+/// Canal Tauri vivo mientras dure la suscripción (terminal, F-18). Al soltarlo, JS deja de
+/// entregar mensajes.
+pub struct ChannelHandle {
+    channel: JsValue,
+    _handler: Closure<dyn FnMut(JsValue)>,
+}
+
+impl ChannelHandle {
+    pub fn value(&self) -> &JsValue {
+        &self.channel
+    }
+}
+
+/// Crea un `Channel` de Tauri y retiene su `onmessage` en Rust.
+pub fn channel(mut on_message: impl FnMut(JsValue) + 'static) -> Result<ChannelHandle, ErrorDto> {
+    let core = tauri_core()?;
+    let ctor: Function = get(&core, "Channel")?
+        .dyn_into()
+        .map_err(|_| err("ipc.unavailable", "__TAURI__.core.Channel no disponible"))?;
+    let channel = Reflect::construct(&ctor, &Array::new()).map_err(js_error)?;
+    let handler = Closure::<dyn FnMut(JsValue)>::new(move |value: JsValue| on_message(value));
+    Reflect::set(&channel, &JsValue::from_str("onmessage"), handler.as_ref()).map_err(js_error)?;
+    Ok(ChannelHandle {
+        channel,
+        _handler: handler,
+    })
 }
 
 /// Envía una query o un command y espera su resultado tipado.

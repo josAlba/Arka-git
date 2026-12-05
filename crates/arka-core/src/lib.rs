@@ -6,9 +6,12 @@
 pub mod shared;
 
 pub mod assistant;
+pub mod audit;
+pub mod github;
 pub mod identity;
 pub mod insights;
 pub mod settings;
+pub mod system;
 pub mod version_control;
 pub mod workspace;
 
