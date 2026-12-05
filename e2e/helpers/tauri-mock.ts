@@ -189,6 +189,11 @@ export async function installTauriMock(
           case 'gh.pullRequests':
           case 'gh.issues':
             return [];
+          case 'gh.notifications':
+            return data.ghNotifications;
+          case 'gh.markNotificationRead':
+          case 'gh.markAllNotificationsRead':
+            return null;
           case 'audit.entries':
             return [];
           case 'vc.validateBranchName':

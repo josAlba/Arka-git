@@ -464,6 +464,29 @@ export const ghStatus = {
   detail: null,
 };
 
+export const ghNotifications = [
+  {
+    id: '101',
+    reason: 'review_requested',
+    title: 'Arregla el login',
+    itemType: 'PullRequest',
+    url: 'https://github.com/ana-e2e/arka-git/pull/42',
+    repository: 'ana-e2e/arka-git',
+    unread: true,
+    updatedAt: '2026-12-05T10:00:00Z',
+  },
+  {
+    id: '102',
+    reason: 'mention',
+    title: 'Bug en la caja',
+    itemType: 'Issue',
+    url: 'https://github.com/ana-e2e/arka-git/issues/7',
+    repository: 'ana-e2e/arka-git',
+    unread: false,
+    updatedAt: '2026-12-04T10:00:00Z',
+  },
+];
+
 export const fixtures = {
   recents,
   snapshots,
@@ -485,6 +508,7 @@ export const fixtures = {
   groups,
   aiSettings,
   ghStatus,
+  ghNotifications,
   chatPrompts: { prompts: [] },
   chatHistory: [],
 };
