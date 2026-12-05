@@ -2,7 +2,21 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.5.1] - 2026-12-05
+
+### Añadido
+
+- **Agente interno de solo lectura (#171)**: el chat puede investigar en varios pasos con `repo_map`, búsqueda,
+  contexto, lecturas acotadas, Git e historial; muestra la traza, conserva citas y hechos negativos y no escribe nada.
+- **Modo Plan y descarga Markdown (#172)**: genera un plan basado en la revisión real, bloquea el plan si no hay
+  evidencia suficiente y permite guardarlo con el diálogo nativo en `.md`.
+
+### Corregido
+
+- **Redimensionar columnas del historial**: los separadores ahora se arrastran en horizontal, tienen un trazo
+  discreto, foco de teclado y doble clic para restaurar el ancho; ya no aparecen como controles blancos.
+
+## [0.5.0] - 2026-12-05
 
 ### Añadido
 

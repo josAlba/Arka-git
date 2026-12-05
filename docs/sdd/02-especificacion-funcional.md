@@ -711,3 +711,42 @@ Escenario: El banco de evaluación demuestra el ahorro
   Y la evidencia esperada se conserva en todas las tareas
   Y si el ahorro de mediana es menor que el 30 %, el job falla
 ```
+
+## F-22 · Agente interno de solo lectura y modo Plan — P1
+
+**Historia**: Como usuario quiero que el asistente investigue el repositorio en varios pasos antes de responder y que pueda convertir esa revisión en un plan descargable, sin ejecutar nada ni pasar por MCP.
+
+### F-22.1 Agente interno de solo lectura — #171
+- Bucle acotado de herramientas: `repo_map`, `search`, `context`, `read_file`, `git` y `history`.
+- Solo lectura: sin escritura, shell, commits, ramas ni acciones destructivas.
+- Cada paso conserva citas, confianza, hechos negativos, presupuesto y cancelación.
+- UI: traza de pasos, evidencia y estado de investigación.
+
+### F-22.2 Modo Plan y exportación Markdown — #172
+- El plan se construye desde la revisión real de #171; sin evidencia suficiente se devuelve un error explícito.
+- Estructura: evidencia, archivos/símbolos, pasos, tests, riesgos, criterios y frescura.
+- Descarga `.md` con diálogo nativo, cabecera de repositorio/revisión/modelo y aviso de contenido no confiable.
+- No aplica cambios ni ejecuta comandos.
+
+```gherkin
+Escenario: Investigar antes de responder
+  Dado un repositorio indexado
+  Cuando pido localizar un símbolo y sus tests
+  Entonces el agente usa varias herramientas
+  Y responde con rutas, líneas y revisión indexada
+
+Escenario: Plan con evidencia
+  Cuando genero un plan para una tarea
+  Entonces el plan incluye evidencia citada, pasos, tests y riesgos
+  Y puedo descargarlo en Markdown
+
+Escenario: Sin evidencia
+  Dado que el agente no puede revisar nada
+  Cuando pido un plan
+  Entonces veo un error explícito
+  Y no se genera un plan inventado
+
+Escenario: Solo lectura
+  Dado el agente en ejecución
+  Entonces no puede escribir archivos, cambiar ramas, hacer commit/push ni ejecutar shell
+```

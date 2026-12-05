@@ -2718,6 +2718,61 @@ message!(
     ChatPreviewDto
 );
 
+/// F-22.1: modo del agente interno de solo lectura.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentModeDto {
+    #[default]
+    Investigate,
+    Plan,
+}
+
+/// F-22.1: una herramienta usada durante la investigación.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentStepDto {
+    pub tool: String,
+    pub detail: String,
+    #[serde(default)]
+    pub citations: Vec<String>,
+    pub confidence: ConfidenceDto,
+}
+
+/// F-22.1/F-22.2: petición del agente interno (sin MCP, solo lectura).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRun {
+    pub repo: String,
+    pub task: String,
+    #[serde(default)]
+    pub mode: AgentModeDto,
+    #[serde(default = "default_agent_steps")]
+    pub max_steps: u32,
+    #[serde(default = "default_agent_budget")]
+    pub budget_bytes: u64,
+}
+message!(AgentRun, "assistant.agent", Query, AgentRunDto);
+
+fn default_agent_steps() -> u32 {
+    8
+}
+fn default_agent_budget() -> u64 {
+    24_000
+}
+
+/// F-22.1/F-22.2: respuesta del agente con su traza y, en modo plan, el Markdown.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRunDto {
+    pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_markdown: Option<String>,
+    pub steps: Vec<AgentStepDto>,
+    pub indexed_rev: Option<String>,
+    pub stale: bool,
+    pub truncated: bool,
+}
+
 /// F-12.8: resuelve las variables de una plantilla con el contexto actual del repositorio.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderChatPrompt {
@@ -3323,6 +3378,16 @@ pub struct PickDirectory {
     pub title: Option<String>,
 }
 message!(PickDirectory, "shell.pickDirectory", Query, Option<String>);
+
+/// F-22.2: guarda un plan Markdown con el diálogo nativo. Devuelve la ruta o `None` si se cancela.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveMarkdown {
+    #[serde(default)]
+    pub suggested_name: String,
+    pub content: String,
+}
+message!(SaveMarkdown, "shell.saveMarkdown", Command, Option<String>);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenExternal {

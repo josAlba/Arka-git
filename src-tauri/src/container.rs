@@ -38,7 +38,8 @@ use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
 use crate::shell::{
-    OpenExternalHandler, OpenSystemTerminalHandler, PickDirectoryHandler, ShowInFolderHandler,
+    OpenExternalHandler, OpenSystemTerminalHandler, PickDirectoryHandler, SaveMarkdownHandler,
+    ShowInFolderHandler,
 };
 
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
@@ -171,6 +172,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             app_version,
         })
         .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
+        .register::<SaveMarkdown, _>(SaveMarkdownHandler(app.clone()))
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
         // F-18.4: abrir en la terminal del sistema (preferencia en Ajustes).
@@ -444,6 +446,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             assistant::ChatContextPreviewHandler::new(text_source.clone())
                 .with_memory(memory_service.clone()),
         )
+        .register::<AgentRun, _>(assistant::AgentRunHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            memory_service.clone(),
+            text_source.clone(),
+        ))
         .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
             text_source.clone(),
         ))

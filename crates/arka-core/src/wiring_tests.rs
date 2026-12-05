@@ -20,7 +20,8 @@ use crate::identity::domain::ProfilesSnapshot;
 use crate::insights::application as insights;
 use crate::memory::application as memory;
 use crate::memory::application::fakes::{
-    FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher, NullHistory,
+    FakeFacade, FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher,
+    NullHistory,
 };
 use crate::memory::application::handlers::MemoryService;
 use crate::settings::application as settings;
@@ -330,6 +331,11 @@ fn bus() -> Bus {
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
+        .register::<AgentRun, _>(assistant::AgentRunHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            Arc::new(FakeFacade::default()),
+            source.clone(),
+        ))
         .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(source.clone()))
         .register::<ChatPrompts, _>(assistant::ChatPromptsQueryHandler::new(
             prompts_store.clone(),
@@ -422,9 +428,10 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         PickDirectory::TYPE,
         OpenExternal::TYPE,
         ShowInFolder::TYPE,
+        SaveMarkdown::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 176 - app_only.len());
+    assert_eq!(registered.len(), 178 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

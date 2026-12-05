@@ -6,11 +6,11 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use arka_contract::{
-    AiSettings, Chat, ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview,
-    ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet, ChatHistoryList,
-    ChatHistorySave, ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole,
-    Checkout, DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt,
-    Stash, VcBranches,
+    AgentModeDto, AgentRun, AgentStepDto, AiSettings, Chat, ChatAttachmentDto, ChatAttachmentKind,
+    ChatContextPreview, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
+    ChatHistoryList, ChatHistorySave, ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts,
+    ChatRole, Checkout, DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt,
+    SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
@@ -635,6 +635,10 @@ pub fn AssistantPanel(
     let preview = RwSignal::new(None::<ChatPreviewDto>);
     let preview_seq = StoredValue::new(0u64);
     let running = RwSignal::new(false);
+    // F-22.1/F-22.2: agente interno de solo lectura y último plan exportable.
+    let agent_running = RwSignal::new(false);
+    let agent_steps = RwSignal::new(Vec::<AgentStepDto>::new());
+    let last_plan = RwSignal::new(None::<String>);
     let conversation_id = RwSignal::new(None::<String>);
     let conversation_title = RwSignal::new(None::<String>);
     let history = RwSignal::new(Vec::<ChatConversationSummaryDto>::new());
@@ -860,6 +864,95 @@ pub fn AssistantPanel(
             }
         });
     };
+
+    let run_agent = move |mode: AgentModeDto| {
+        if running.get_untracked() || agent_running.get_untracked() {
+            return;
+        }
+        let task = draft.get_untracked().trim().to_string();
+        if task.is_empty() {
+            store.toast(ToastKind::Info, t("assistant.agent_empty_task"), None);
+            return;
+        }
+        let repo = repo_sv.get_value();
+        let mut next = messages.get_untracked();
+        next.push(ChatMessageDto {
+            role: ChatRole::User,
+            content: task.clone(),
+        });
+        let atts = attachments.get_untracked();
+        messages.set(next.clone());
+        draft.set(String::new());
+        preview.set(None);
+        error.set(None);
+        agent_steps.set(Vec::new());
+        agent_running.set(true);
+        spawn(async move {
+            match call(AgentRun {
+                repo,
+                task,
+                mode,
+                max_steps: 8,
+                budget_bytes: 24_000,
+            })
+            .await
+            {
+                Ok(result) => {
+                    if let Some(plan) = result.plan_markdown.clone() {
+                        last_plan.set(Some(plan));
+                    }
+                    agent_steps.set(result.steps);
+                    let mut all = next;
+                    all.push(ChatMessageDto {
+                        role: ChatRole::Assistant,
+                        content: result.answer,
+                    });
+                    messages.set(all.clone());
+                    persist.run((all, atts));
+                }
+                Err(e) => {
+                    if e.code == "ai.not-configured" {
+                        store.set_ai_wizard(true);
+                    }
+                    error.set(Some(e.message));
+                }
+            }
+            agent_running.try_set(false);
+        });
+    };
+
+    let plan_repo = repo_label.clone();
+    let download_plan = StoredValue::new(move || {
+        let Some(plan) = last_plan.get_untracked() else {
+            return;
+        };
+        let stamp = js_sys::Date::new_0()
+            .to_iso_string()
+            .as_string()
+            .unwrap_or_else(|| "plan".into())
+            .replace([':', '.', 'T', 'Z'], "-");
+        let slug = plan_repo
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let name = format!("plan-{slug}-{stamp}");
+        spawn(async move {
+            match call(SaveMarkdown {
+                suggested_name: name,
+                content: plan,
+            })
+            .await
+            {
+                Ok(Some(path)) => {
+                    store.toast(ToastKind::Success, t("assistant.agent_saved"), Some(path))
+                }
+                Ok(None) => {}
+                Err(e) => store.report(&e, &t("assistant.agent_save_failed")),
+            }
+        });
+    });
 
     let cancel_run = move || {
         cancel.with_value(|c| {
@@ -1287,6 +1380,39 @@ pub fn AssistantPanel(
                     </div>
                 </Show>
                 {preview_line}
+                <Show when=move || !agent_steps.with(Vec::is_empty)>
+                    <details class="assistant-agent-trace" open>
+                        <summary>
+                            {move || {
+                                tf(
+                                    "assistant.agent_steps",
+                                    &[("n", agent_steps.with(Vec::len).to_string())],
+                                )
+                            }}
+                        </summary>
+                        <ol>
+                            {move || {
+                                agent_steps
+                                    .get()
+                                    .into_iter()
+                                    .map(|step| {
+                                        let citations = step.citations.join(" · ");
+                                        view! {
+                                            <li>
+                                                <span class="mono">{step.tool}</span>
+                                                " — "
+                                                {step.detail}
+                                                {(!citations.is_empty()).then(|| {
+                                                    view! { <div class="muted mono">{citations}</div> }
+                                                })}
+                                            </li>
+                                        }
+                                    })
+                                    .collect_view()
+                            }}
+                        </ol>
+                    </details>
+                </Show>
                 <textarea
                     class="textarea assistant-input"
                     aria-label=move || t("assistant.message_label")
@@ -1309,6 +1435,32 @@ pub fn AssistantPanel(
                     >
                         <Icon name="plus" /> " " {move || t("assistant.context")}
                     </button>
+                    <button
+                        class="btn ghost sm"
+                        disabled=move || agent_running.get() || running.get()
+                        on:click=move |_| run_agent(AgentModeDto::Investigate)
+                        title=move || t("assistant.agent_hint")
+                    >
+                        <Icon name="search" /> " " {move || t("assistant.agent")}
+                    </button>
+                    <button
+                        class="btn ghost sm"
+                        disabled=move || agent_running.get() || running.get()
+                        on:click=move |_| run_agent(AgentModeDto::Plan)
+                        title=move || t("assistant.plan_hint")
+                    >
+                        <Icon name="list" /> " " {move || t("assistant.plan")}
+                    </button>
+                    <Show when=move || last_plan.get().is_some()>
+                        <button class="btn ghost sm" on:click=move |_| download_plan.get_value()()>
+                            <Icon name="download" /> " " {move || t("assistant.plan_download")}
+                        </button>
+                    </Show>
+                    <Show when=move || agent_running.get()>
+                        <span class="muted" role="status">
+                            {move || t("assistant.agent_running")}
+                        </span>
+                    </Show>
                     <span class="grow"></span>
                     <div
                         class=move || {

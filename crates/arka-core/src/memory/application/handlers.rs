@@ -707,6 +707,12 @@ impl ContextFacade for MemoryService {
     async fn search(&self, repo: &str, query: &str, limit: u32) -> AppResult<MemorySearchDto> {
         MemoryService::search(self, repo, query, limit).await
     }
+    async fn repo_map(
+        &self,
+        request: &arka_contract::MemoryRepoMap,
+    ) -> AppResult<arka_contract::RepoMapDto> {
+        MemoryService::repo_map(self, request).await
+    }
     async fn get_context(&self, request: ContextRequest) -> AppResult<ContextBundleDto> {
         MemoryService::get_context(self, request).await
     }
