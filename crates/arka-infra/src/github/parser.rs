@@ -6,7 +6,7 @@
 
 use arka_core::github::domain::{
     CheckSummary, CreatedItem, Issue, IssueDetail, PullRequest, PullRequestCheck,
-    PullRequestCommit, PullRequestDetail,
+    PullRequestCommit, PullRequestDetail, RemoteRepository,
 };
 use arka_core::shared::AppResult;
 use serde_json::Value;
@@ -271,6 +271,103 @@ pub fn parse_created(stdout: &str) -> CreatedItem {
     CreatedItem { number, url }
 }
 
+fn repository(value: &Value) -> RemoteRepository {
+    let owner = value
+        .get("owner")
+        .and_then(|o| text(o, "login").or_else(|| text(o, "name")))
+        .or_else(|| text(value, "owner"))
+        .unwrap_or_default();
+    let name = text(value, "name").unwrap_or_default();
+    let name_with_owner = text(value, "nameWithOwner")
+        .or_else(|| text(value, "name_with_owner"))
+        .unwrap_or_else(|| {
+            if owner.is_empty() {
+                name.clone()
+            } else {
+                format!("{owner}/{name}")
+            }
+        });
+    let owner = if owner.is_empty() {
+        name_with_owner
+            .split_once('/')
+            .map(|(owner, _)| owner.to_string())
+            .unwrap_or_default()
+    } else {
+        owner
+    };
+    let language = value
+        .get("primaryLanguage")
+        .and_then(|l| {
+            text(l, "name")
+                .or_else(|| text(l, "id"))
+                .or_else(|| l.as_str().map(str::to_string))
+        })
+        .or_else(|| text(value, "language"));
+    let url = text(value, "url").unwrap_or_default();
+    let clone_url = text(value, "sshUrl")
+        .or_else(|| text(value, "cloneUrl"))
+        .unwrap_or_else(|| url.clone());
+    RemoteRepository {
+        name,
+        name_with_owner,
+        owner,
+        description: text(value, "description"),
+        url,
+        clone_url,
+        is_private: value
+            .get("isPrivate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        updated_at: text(value, "updatedAt")
+            .or_else(|| text(value, "updated_at"))
+            .unwrap_or_default(),
+        language,
+    }
+}
+
+/// `gh repo list --json …`.
+pub fn parse_repositories(raw: &str) -> AppResult<Vec<RemoteRepository>> {
+    let value = parse_json(raw)?;
+    match value {
+        Value::Array(items) => Ok(items.iter().map(repository).collect()),
+        Value::Null => Ok(Vec::new()),
+        _ => Err(invalid("se esperaba una lista de repositorios")),
+    }
+}
+
+/// `gh repo view <owner/repo> --json …` (respuesta de un único repositorio).
+pub fn parse_repository(raw: &str) -> AppResult<RemoteRepository> {
+    let value = parse_json(raw)?;
+    if !value.is_object() {
+        return Err(invalid("se esperaba el detalle de un repositorio"));
+    }
+    Ok(repository(&value))
+}
+
+/// Salida de `gh api user --jq .login` y `gh api user/orgs --jq .[].login`.
+pub fn parse_owners(raw: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |login: String| {
+        let login = login.trim().to_string();
+        if !login.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(&login)) {
+            out.push(login);
+        }
+    };
+    if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw.trim()) {
+        for item in items {
+            let login = text(&item, "login")
+                .or_else(|| item.as_str().map(str::to_string))
+                .unwrap_or_default();
+            push(login);
+        }
+        return out;
+    }
+    for line in raw.lines() {
+        push(line.to_string());
+    }
+    out
+}
+
 /// Primera cuenta activa de `gh auth status --json hosts`.
 pub fn parse_auth_json(raw: &str) -> Option<(String, String)> {
     let value: Value = serde_json::from_str(raw.trim()).ok()?;
@@ -472,6 +569,68 @@ mod tests {
             parse_issue_detail("[]").unwrap_err().code,
             "gh.invalid-output"
         );
+    }
+
+    #[test]
+    fn f_13_6_parsea_repositorios_visibilidad_lenguaje_y_urls() {
+        let repos = parse_repositories(
+            r#"[
+              {
+                "name": "arka-git",
+                "nameWithOwner": "josAlba/arka-git",
+                "owner": {"login": "josAlba"},
+                "description": "Cliente git",
+                "url": "https://github.com/josAlba/arka-git",
+                "sshUrl": "git@github.com:josAlba/arka-git.git",
+                "isPrivate": true,
+                "updatedAt": "2026-12-05T10:00:00Z",
+                "primaryLanguage": {"name": "Rust"},
+                "campoDesconocido": true
+              },
+              {
+                "name": "web",
+                "owner": {"login": "Arka-Labs"},
+                "url": "https://github.com/Arka-Labs/web",
+                "updatedAt": "2026-12-04T10:00:00Z"
+              }
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(repos.len(), 2);
+        assert_eq!(repos[0].name_with_owner, "josAlba/arka-git");
+        assert_eq!(repos[0].owner, "josAlba");
+        assert_eq!(repos[0].language.as_deref(), Some("Rust"));
+        assert_eq!(repos[0].clone_url, "git@github.com:josAlba/arka-git.git");
+        assert!(repos[0].is_private);
+        assert_eq!(repos[1].name_with_owner, "Arka-Labs/web");
+        assert_eq!(repos[1].clone_url, "https://github.com/Arka-Labs/web");
+        assert!(!repos[1].is_private);
+        assert_eq!(repos[1].description, None);
+
+        let one = parse_repository(
+            r#"{"name":"demo","nameWithOwner":"monalisa/demo","url":"https://github.com/monalisa/demo","sshUrl":"git@github.com:monalisa/demo.git"}"#,
+        )
+        .unwrap();
+        assert_eq!(one.name_with_owner, "monalisa/demo");
+        assert_eq!(
+            parse_repositories("{}").unwrap_err().code,
+            "gh.invalid-output"
+        );
+        assert!(parse_repositories("null").unwrap().is_empty());
+    }
+
+    #[test]
+    fn f_13_6_parsea_owners_en_texto_o_json() {
+        assert_eq!(
+            parse_owners("monalisa\nArka-Labs\n"),
+            ["monalisa", "Arka-Labs"]
+        );
+        assert_eq!(
+            parse_owners(r#"[{"login":"monalisa"},{"login":"Arka-Labs"}]"#),
+            ["monalisa", "Arka-Labs"]
+        );
+        assert_eq!(parse_owners("monalisa\nmonalisa\n\n"), ["monalisa"]);
+        assert!(parse_owners("").is_empty());
     }
 
     #[test]

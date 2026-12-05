@@ -305,7 +305,10 @@ fn bus() -> Bus {
         .register::<GhIssues, _>(github::IssuesQueryHandler::new(github.clone()))
         .register::<GhIssue, _>(github::IssueQueryHandler::new(github.clone()))
         .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(github.clone()))
-        .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(github))
+        .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(github.clone()))
+        .register::<GhRepositories, _>(github::RepositoriesQueryHandler::new(github.clone()))
+        .register::<GhOwners, _>(github::OwnersQueryHandler::new(github.clone()))
+        .register::<GhCreateRepository, _>(github::CreateRepositoryHandler::new(github))
 }
 
 #[test]
@@ -318,7 +321,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 120 - app_only.len());
+    assert_eq!(registered.len(), 123 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

@@ -408,7 +408,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<GhIssues, _>(github::IssuesQueryHandler::new(gateway.clone()))
         .register::<GhIssue, _>(github::IssueQueryHandler::new(gateway.clone()))
         .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(gateway.clone()))
-        .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(gateway))
+        .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(gateway.clone()))
+        .register::<GhRepositories, _>(github::RepositoriesQueryHandler::new(gateway.clone()))
+        .register::<GhOwners, _>(github::OwnersQueryHandler::new(gateway.clone()))
+        .register::<GhCreateRepository, _>(github::CreateRepositoryHandler::new(gateway))
 }
 
 /// `system.environment`: versiones de git y gh, plataforma y versión de la app.

@@ -3,17 +3,19 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    GhCheckoutPullRequest, GhCreateIssue, GhCreateIssueBranch, GhCreatePullRequest, GhCreatedDto,
-    GhIssue, GhIssues, GhPullRequest, GhPullRequests, GhStatus, GhStatusDto, IssueDetailDto,
-    IssueDto, PullRequestCheckDto, PullRequestChecksDto, PullRequestCommitDto,
-    PullRequestDetailDto, PullRequestDto,
+    GhCheckoutPullRequest, GhCreateIssue, GhCreateIssueBranch, GhCreatePullRequest,
+    GhCreateRepository, GhCreatedDto, GhIssue, GhIssues, GhOwners, GhPullRequest, GhPullRequests,
+    GhRepositories, GhRepositoryCreatedDto, GhStatus, GhStatusDto, IssueDetailDto, IssueDto,
+    PullRequestCheckDto, PullRequestChecksDto, PullRequestCommitDto, PullRequestDetailDto,
+    PullRequestDto, RemoteRepositoryDto,
 };
 use async_trait::async_trait;
 
 use super::ports::GitHubGateway;
 use crate::github::domain::{
-    CreatedItem, ForgeStatus, Issue, IssueBranchDraft, IssueDetail, IssueDraft, PullRequest,
-    PullRequestDetail, PullRequestDraft, validate_issue_number, validate_pull_request_number,
+    CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueBranchDraft,
+    IssueDetail, IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
+    validate_issue_number, validate_pull_request_number,
 };
 use crate::shared::{AppResult, Ctx, Handler, fail};
 
@@ -115,6 +117,32 @@ impl From<IssueDetail> for IssueDetailDto {
         Self {
             issue: d.issue.into(),
             body: d.body,
+        }
+    }
+}
+
+impl From<RemoteRepository> for RemoteRepositoryDto {
+    fn from(r: RemoteRepository) -> Self {
+        Self {
+            name: r.name,
+            name_with_owner: r.name_with_owner,
+            owner: r.owner,
+            description: r.description,
+            url: r.url,
+            clone_url: r.clone_url,
+            is_private: r.is_private,
+            updated_at: r.updated_at,
+            language: r.language,
+        }
+    }
+}
+
+impl From<CreatedRepository> for GhRepositoryCreatedDto {
+    fn from(r: CreatedRepository) -> Self {
+        Self {
+            full_name: r.name_with_owner,
+            url: r.url,
+            pushed: r.pushed,
         }
     }
 }
@@ -236,7 +264,86 @@ impl Handler<GhIssue> for IssueQueryHandler {
     }
 }
 
+/// F-13.6/F-01.4: repositorios para «Mis repos».
+pub struct RepositoriesQueryHandler {
+    gateway: Arc<dyn GitHubGateway>,
+}
+
+impl RepositoriesQueryHandler {
+    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+#[async_trait]
+impl Handler<GhRepositories> for RepositoriesQueryHandler {
+    async fn handle(&self, msg: GhRepositories, _ctx: &Ctx) -> AppResult<Vec<RemoteRepositoryDto>> {
+        let owner = msg
+            .owner
+            .as_deref()
+            .map(str::trim)
+            .filter(|o| !o.is_empty());
+        let limit = msg.limit.unwrap_or(100).clamp(1, 100);
+        Ok(self
+            .gateway
+            .list_own_repositories(owner, limit)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+}
+
+/// F-13.6: propietarios disponibles (usuario y organizaciones).
+pub struct OwnersQueryHandler {
+    gateway: Arc<dyn GitHubGateway>,
+}
+
+impl OwnersQueryHandler {
+    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+#[async_trait]
+impl Handler<GhOwners> for OwnersQueryHandler {
+    async fn handle(&self, _msg: GhOwners, _ctx: &Ctx) -> AppResult<Vec<String>> {
+        Ok(self.gateway.list_owners().await?)
+    }
+}
+
 // ─────────────── Commands ───────────────
+
+/// F-01.3/F-13.6: valida y crea el repositorio remoto.
+pub struct CreateRepositoryHandler {
+    gateway: Arc<dyn GitHubGateway>,
+}
+
+impl CreateRepositoryHandler {
+    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+        Self { gateway }
+    }
+}
+
+#[async_trait]
+impl Handler<GhCreateRepository> for CreateRepositoryHandler {
+    async fn handle(
+        &self,
+        msg: GhCreateRepository,
+        _ctx: &Ctx,
+    ) -> AppResult<GhRepositoryCreatedDto> {
+        let options = CreateRepositoryOptions::validated(
+            &msg.owner,
+            &msg.name,
+            &msg.description,
+            msg.private,
+            msg.with_readme,
+            msg.local_path.as_deref(),
+            msg.push,
+        )?;
+        Ok(self.gateway.create_repository(&options).await?.into())
+    }
+}
 
 /// F-13.3: valida el borrador y crea la PR.
 pub struct CreatePullRequestHandler {
@@ -576,6 +683,88 @@ mod tests {
         .unwrap_err();
         assert_eq!(e.code, "branch.invalid-name");
         assert_eq!(gateway.issue_branch_calls.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn f_01_3_f_13_6_lista_repositorios_y_crea_remotos_validados() {
+        let gateway = Arc::new(FakeGitHub::ready());
+        gateway.repositories.lock().unwrap().extend([
+            RemoteRepository {
+                name: "arka-git".into(),
+                name_with_owner: "josAlba/arka-git".into(),
+                owner: "josAlba".into(),
+                description: Some("Cliente git".into()),
+                url: "https://github.com/josAlba/arka-git".into(),
+                clone_url: "git@github.com:josAlba/arka-git.git".into(),
+                is_private: true,
+                updated_at: "2026-12-05T10:00:00Z".into(),
+                language: Some("Rust".into()),
+            },
+            RemoteRepository {
+                name: "web".into(),
+                name_with_owner: "Arka-Labs/web".into(),
+                owner: "Arka-Labs".into(),
+                description: None,
+                url: "https://github.com/Arka-Labs/web".into(),
+                clone_url: "https://github.com/Arka-Labs/web".into(),
+                is_private: false,
+                updated_at: "2026-12-04T10:00:00Z".into(),
+                language: None,
+            },
+        ]);
+        gateway
+            .owners
+            .lock()
+            .unwrap()
+            .extend(["monalisa".into(), "Arka-Labs".into()]);
+
+        let list = run(
+            &RepositoriesQueryHandler::new(gateway.clone()),
+            GhRepositories {
+                owner: Some(" arka-labs ".into()),
+                limit: Some(500),
+            },
+        )
+        .unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name_with_owner, "Arka-Labs/web");
+        assert!(list[0].clone_url.ends_with("/web"));
+        let owners = run(&OwnersQueryHandler::new(gateway.clone()), GhOwners).unwrap();
+        assert_eq!(owners, ["monalisa", "Arka-Labs"]);
+
+        let created = run(
+            &CreateRepositoryHandler::new(gateway.clone()),
+            GhCreateRepository {
+                owner: " Arka-Labs ".into(),
+                name: " nueva ".into(),
+                description: " Demo ".into(),
+                private: true,
+                with_readme: true,
+                local_path: Some(" /tmp/nueva ".into()),
+                push: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(created.full_name, "Arka-Labs/nueva");
+        assert!(created.pushed);
+        let calls = gateway.create_repository_calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].owner, "Arka-Labs");
+        assert_eq!(calls[0].name, "nueva");
+        assert_eq!(calls[0].description, "Demo");
+        assert_eq!(calls[0].local_path.as_deref(), Some("/tmp/nueva"));
+        drop(calls);
+
+        let e = run(
+            &CreateRepositoryHandler::new(gateway.clone()),
+            GhCreateRepository {
+                name: "repo.git".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "gh.invalid-repository-name");
+        assert_eq!(gateway.create_repository_calls.lock().unwrap().len(), 1);
     }
 
     #[test]
