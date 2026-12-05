@@ -792,13 +792,6 @@ pub fn GraphView(
                         class="wip-row"
                         type="button"
                         aria-pressed=move || wip_selected.get().to_string()
-                        aria-label=move || {
-                            format!(
-                                "Cambios sin commit: {} archivos. {}",
-                                wip_total(),
-                                wip_summary(),
-                            )
-                        }
                         title="Ver y preparar los cambios pendientes sin salir del historial"
                         on:click=move |_| {
                             wip_selected.set(true);

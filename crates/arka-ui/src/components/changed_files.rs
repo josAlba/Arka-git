@@ -295,7 +295,7 @@ fn row_view(
             <div
                 id=dom_id
                 role="treeitem"
-                attr:aria-level=(depth + 1).to_string()
+                aria-level=(depth + 1).to_string()
                 aria-expanded=expanded.to_string()
                 class=class
                 style=format!("padding-left: {}px", 8 + depth * 14)
@@ -371,7 +371,7 @@ fn row_view(
         <div
             id=dom_id
             role="treeitem"
-            attr:aria-level=(depth + 1).to_string()
+            aria-level=(depth + 1).to_string()
             aria-selected=move || is_selected().to_string()
             class=class
             style=format!("padding-left: {}px", 8 + depth * 14)

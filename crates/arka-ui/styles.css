@@ -5879,7 +5879,9 @@ kbd {
   min-width: 18px;
   padding: 0 5px;
 }
-.wip-hint {
+.wip-hint,
+.wip-summary {
+  color: var(--fg-1);
   font-size: 11px;
 }
 @media (max-width: 900px) {
