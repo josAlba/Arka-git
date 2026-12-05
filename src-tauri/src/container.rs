@@ -293,9 +293,17 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             worktree_colors,
         ))
         .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
+        .register::<VcRemotes, _>(vc::RemotesQueryHandler::new(remotes.clone()))
+        .register::<ValidateRemote, _>(vc::ValidateRemoteHandler)
+        .register::<VcForcePushPreview, _>(vc::ForcePushPreviewHandler::new(remotes.clone()))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
-        .register::<Push, _>(vc::PushHandler::new(remotes))
+        .register::<Push, _>(vc::PushHandler::new(remotes.clone()))
+        .register::<ForcePush, _>(vc::ForcePushHandler::new(remotes.clone()))
+        .register::<AddRemote, _>(vc::AddRemoteHandler::new(remotes.clone()))
+        .register::<RenameRemote, _>(vc::RenameRemoteHandler::new(remotes.clone()))
+        .register::<SetRemoteUrl, _>(vc::SetRemoteUrlHandler::new(remotes.clone()))
+        .register::<RemoveRemote, _>(vc::RemoveRemoteHandler::new(remotes))
         // Insights
         .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(
             history,

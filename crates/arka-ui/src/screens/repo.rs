@@ -12,9 +12,11 @@ use super::assistant::{AssistantPanel, ChatWizard};
 use super::changes_view::ChangesView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
+use super::remotes::RemoteManager;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
 };
+use super::wizards::force_push::ForcePushWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::rebase::RebaseWizard;
@@ -248,6 +250,7 @@ fn Sidebar(
     let del = RwSignal::new(None::<BranchDto>);
     let open_local = RwSignal::new(true);
     let open_remote = RwSignal::new(true);
+    let add_remote = RwSignal::new(false);
     let base = StoredValue::new(repo);
     let current = move || active.get().unwrap_or_else(|| base.get_value());
 
@@ -443,8 +446,22 @@ fn Sidebar(
                         {move || branches.get().map(|b| b.remote.len()).unwrap_or(0)}
                     </span>
                 </button>
+                <button
+                    class="btn ghost sm sec-action"
+                    aria-label="Añadir remoto"
+                    title="Añadir un remoto"
+                    on:click=move |_| add_remote.set(true)
+                >
+                    <Icon name="plus" />
+                </button>
             </div>
             <Show when=move || open_remote.get() fallback=|| ()>
+                <RemoteManager
+                    repo=current()
+                    remotes=Signal::derive(move || branches.get().map(|b| b.remotes))
+                    add_open=add_remote
+                    on_changed=on_changed
+                />
                 {remotes}
             </Show>
 
@@ -670,6 +687,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let pop_open = RwSignal::new(false);
     let base = StoredValue::new(repo.clone());
     let optimize_open = RwSignal::new(false);
+    let force_push_open = RwSignal::new(false);
+    let force_push_remote = RwSignal::new(None::<String>);
     let integrate_menu = RwSignal::new(false);
     let integration_op = RwSignal::new(None::<IntegrationOp>);
     let integration_target = RwSignal::new(None::<String>);
@@ -779,7 +798,19 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         spawn(async move {
             match fut.await {
                 Ok(()) => store.success(format!("{} completado", op.label()), None),
-                Err(e) => store.report(&e, &format!("{} ha fallado", op.label())),
+                Err(e) => {
+                    store.report(&e, &format!("{} ha fallado", op.label()));
+                    // F-08: si el push normal se rechaza por no ser avance rápido,
+                    // ofrecemos el wizard de force push con lease.
+                    if matches!(
+                        e.code.as_str(),
+                        "git.push-rejected" | "git.not-fast-forward"
+                    ) && matches!(op, RemoteOp::Push | RemoteOp::Publish)
+                    {
+                        force_push_remote.set(None);
+                        force_push_open.set(true);
+                    }
+                }
             }
             busy.try_set(None);
             reload.run(());
@@ -1217,6 +1248,27 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                     })
             }}
+            <Show when=move || force_push_open.get()>
+                {move || match force_push_remote.get() {
+                    Some(remote) => view! {
+                        <ForcePushWizard
+                            repo=current()
+                            remote=remote
+                            on_close=move |()| force_push_open.set(false)
+                            on_done=reload
+                        />
+                    }
+                        .into_any(),
+                    None => view! {
+                        <ForcePushWizard
+                            repo=current()
+                            on_close=move |()| force_push_open.set(false)
+                            on_done=reload
+                        />
+                    }
+                        .into_any(),
+                }}
+            </Show>
             {move || {
                 integration_op
                     .get()

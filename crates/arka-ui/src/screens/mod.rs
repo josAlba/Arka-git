@@ -5,6 +5,7 @@ pub mod github;
 pub mod github_repos;
 pub mod graph_view;
 pub mod projects;
+pub mod remotes;
 pub mod repo;
 pub mod settings;
 pub mod stash_tags;

@@ -4,15 +4,15 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use arka_contract::{
-    AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, RebaseCommitDto,
+    AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, RebaseCommitDto, RemoteDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
     BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
-    IntegrationGateway, LogEntry, MergePreviewData, OperationOutcome, PatchApplication,
-    PatchGateway, RemoteGateway, RepoStatus, RepositoryMaintenance, StashGateway, TagGateway,
-    TagPushResult, WorkingTreeGateway, WorktreeGateway,
+    ForcePushPreview, IntegrationGateway, LogEntry, MergePreviewData, OperationOutcome,
+    PatchApplication, PatchGateway, RemoteGateway, RepoStatus, RepositoryMaintenance, StashGateway,
+    TagGateway, TagPushResult, WorkingTreeGateway, WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{
@@ -453,9 +453,26 @@ impl WorktreeGateway for FakeWorktrees {
 }
 
 /// Registra las llamadas y reenvía una línea de progreso para comprobar el streaming.
-#[derive(Default)]
 pub struct FakeRemotes {
     pub calls: Mutex<Vec<String>>,
+    pub list: Mutex<Vec<RemoteDto>>,
+    pub preview: Mutex<ForcePushPreview>,
+    pub error: Option<DomainError>,
+}
+
+impl Default for FakeRemotes {
+    fn default() -> Self {
+        Self {
+            calls: Mutex::default(),
+            list: Mutex::default(),
+            preview: Mutex::new(ForcePushPreview {
+                fast_forward: true,
+                remote_ref: "refs/heads/main".into(),
+                ..Default::default()
+            }),
+            error: None,
+        }
+    }
 }
 
 impl FakeRemotes {
@@ -464,7 +481,13 @@ impl FakeRemotes {
             p(format!("progreso {call}"));
         }
         self.calls.lock().unwrap().push(call);
-        Ok(())
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
     }
 }
 
@@ -489,6 +512,66 @@ impl RemoteGateway for FakeRemotes {
         progress: Option<Progress>,
     ) -> AppResult<()> {
         self.record(format!("push:{set_upstream}"), progress)
+    }
+    async fn list(&self, _repo: &str) -> AppResult<Vec<RemoteDto>> {
+        self.record("list".into(), None)?;
+        Ok(self.list.lock().unwrap().clone())
+    }
+    async fn add(
+        &self,
+        _repo: &str,
+        name: &str,
+        url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        self.record(format!("add:{name}:{url}:{}", push_url.unwrap_or("")), None)
+    }
+    async fn rename(&self, _repo: &str, from: &str, to: &str) -> AppResult<()> {
+        self.record(format!("rename:{from}:{to}"), None)
+    }
+    async fn set_url(
+        &self,
+        _repo: &str,
+        name: &str,
+        fetch_url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        self.record(
+            format!("setUrl:{name}:{fetch_url}:{}", push_url.unwrap_or("")),
+            None,
+        )
+    }
+    async fn remove(&self, _repo: &str, name: &str) -> AppResult<()> {
+        self.record(format!("remove:{name}"), None)
+    }
+    async fn force_push_preview(
+        &self,
+        _repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview> {
+        self.record(
+            format!("preview:{}:{}", remote.unwrap_or(""), branch.unwrap_or("")),
+            None,
+        )?;
+        Ok(self.preview.lock().unwrap().clone())
+    }
+    async fn force_push(
+        &self,
+        _repo: &str,
+        remote: &str,
+        branch: &str,
+        expected_remote: Option<&str>,
+        progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.record(
+            format!(
+                "forcePush:{remote}:{branch}:{}",
+                expected_remote.unwrap_or("")
+            ),
+            progress,
+        )
     }
 }
 

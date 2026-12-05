@@ -179,9 +179,17 @@ fn bus() -> Bus {
         ))
         .register::<SetWorktreeRepoBase, _>(vc::SetWorktreeRepoBaseHandler::new(worktree_locations))
         .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
+        .register::<VcRemotes, _>(vc::RemotesQueryHandler::new(remotes.clone()))
+        .register::<ValidateRemote, _>(vc::ValidateRemoteHandler)
+        .register::<VcForcePushPreview, _>(vc::ForcePushPreviewHandler::new(remotes.clone()))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
-        .register::<Push, _>(vc::PushHandler::new(remotes))
+        .register::<Push, _>(vc::PushHandler::new(remotes.clone()))
+        .register::<ForcePush, _>(vc::ForcePushHandler::new(remotes.clone()))
+        .register::<AddRemote, _>(vc::AddRemoteHandler::new(remotes.clone()))
+        .register::<RenameRemote, _>(vc::RenameRemoteHandler::new(remotes.clone()))
+        .register::<SetRemoteUrl, _>(vc::SetRemoteUrlHandler::new(remotes.clone()))
+        .register::<RemoveRemote, _>(vc::RemoveRemoteHandler::new(remotes))
         .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
         .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
         .register::<Merge, _>(vc::MergeHandler::new(
@@ -333,7 +341,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 125 - app_only.len());
+    assert_eq!(registered.len(), 133 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

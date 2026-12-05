@@ -452,6 +452,141 @@ async fn staging_commit_historial_local_vs_remoto_y_ramas() {
 }
 
 #[tokio::test]
+async fn f_08_gestiona_remotos_add_rename_set_url_y_remove() {
+    let sb = Sandbox::new();
+    let remote = sb.path("remote.git");
+    let repo = sb.path("repo");
+    sb.sh(sb.root(), &["init", "-q", "--bare", "-b", "main", &remote])
+        .await;
+    sb.sh(sb.root(), &["clone", "-q", &remote, &repo]).await;
+    let remotes = GitRemotes::new(sb.git.clone());
+
+    let list = remotes.list(&repo).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].name, "origin");
+    assert_eq!(list[0].fetch_url, remote);
+    assert_eq!(list[0].push_url, remote);
+
+    let second = sb.path("second.git");
+    let second_push = format!("{second}-push");
+    sb.sh(sb.root(), &["init", "-q", "--bare", "-b", "main", &second])
+        .await;
+    remotes
+        .add(&repo, "upstream", &second, Some(&second_push))
+        .await
+        .expect("add");
+    let list = remotes.list(&repo).await.unwrap();
+    let up = list
+        .iter()
+        .find(|r| r.name == "upstream")
+        .expect("upstream");
+    assert_eq!(up.fetch_url, second);
+    assert_eq!(up.push_url, second_push);
+
+    remotes.rename(&repo, "upstream", "mirror").await.unwrap();
+    let list = remotes.list(&repo).await.unwrap();
+    assert!(list.iter().any(|r| r.name == "mirror"));
+    assert!(!list.iter().any(|r| r.name == "upstream"));
+
+    let second_fetch = format!("{second}-fetch");
+    remotes
+        .set_url(&repo, "mirror", &second_fetch, None)
+        .await
+        .unwrap();
+    let list = remotes.list(&repo).await.unwrap();
+    let mirror = list.iter().find(|r| r.name == "mirror").unwrap();
+    assert_eq!(mirror.fetch_url, second_fetch);
+    assert_eq!(mirror.push_url, second_fetch);
+
+    remotes.remove(&repo, "mirror").await.unwrap();
+    let list = remotes.list(&repo).await.unwrap();
+    assert_eq!(
+        list.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["origin"]
+    );
+}
+
+#[tokio::test]
+async fn f_08_previsualiza_y_fuerza_push_con_lease() {
+    let sb = Sandbox::new();
+    let remote = sb.path("remote.git");
+    let repo = sb.path("repo");
+    let other = sb.path("other");
+    sb.sh(sb.root(), &["init", "-q", "--bare", "-b", "main", &remote])
+        .await;
+    sb.sh(sb.root(), &["clone", "-q", &remote, &repo]).await;
+    sb.sh(&repo, &["config", "user.name", "Test"]).await;
+    sb.sh(&repo, &["config", "user.email", "t@x.com"]).await;
+
+    sb.commit_file(&repo, "a.txt", "local\n", "feat: base")
+        .await;
+    let remotes = GitRemotes::new(sb.git.clone());
+    remotes.push(&repo, true, None).await.expect("push inicial");
+
+    sb.sh(sb.root(), &["clone", "-q", &remote, &other]).await;
+    sb.sh(&other, &["config", "user.name", "Test"]).await;
+    sb.sh(&other, &["config", "user.email", "t@x.com"]).await;
+    sb.commit_file(&other, "b.txt", "remoto\n", "feat: desde otro clon")
+        .await;
+    sb.sh(&other, &["push", "-q"]).await;
+
+    // actualizar la referencia de seguimiento permite enseñar qué se perdería
+    remotes.fetch(&repo, None).await.unwrap();
+    sb.commit_file(&repo, "a.txt", "local 2\n", "fix: local diverge")
+        .await;
+    assert_eq!(
+        remotes.push(&repo, false, None).await.unwrap_err().code,
+        "git.push-rejected"
+    );
+
+    let preview = remotes
+        .force_push_preview(&repo, Some("origin"), Some("main"))
+        .await
+        .expect("preview");
+    assert_eq!(preview.remote, "origin");
+    assert_eq!(preview.branch, "main");
+    assert_eq!(preview.remote_ref, "refs/heads/main");
+    assert!(!preview.fast_forward);
+    assert_eq!(
+        preview.remote_hash.as_deref(),
+        Some(sb.sh(&other, &["rev-parse", "HEAD"]).await.trim())
+    );
+    assert_eq!(
+        preview
+            .lost_commits
+            .iter()
+            .map(|c| c.summary.as_str())
+            .collect::<Vec<_>>(),
+        ["feat: desde otro clon"]
+    );
+
+    // un lease con un hash que ya no coincide aborta sin tocar el remoto
+    let lease_error = remotes
+        .force_push(&repo, "origin", "main", Some(&"0".repeat(40)), None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(lease_error.code, "git.lease-failed");
+
+    let progress = Arc::new(Mutex::new(Vec::<String>::new()));
+    let p = progress.clone();
+    remotes
+        .force_push(
+            &repo,
+            "origin",
+            "main",
+            preview.remote_hash.as_deref(),
+            Some(Arc::new(move |l| p.lock().unwrap().push(l))),
+            None,
+        )
+        .await
+        .expect("force push con lease");
+    assert!(!progress.lock().unwrap().is_empty(), "git emite progreso");
+    let local = sb.sh(&repo, &["rev-parse", "HEAD"]).await;
+    let remote_head = sb.sh(&remote, &["rev-parse", "refs/heads/main"]).await;
+    assert_eq!(remote_head.trim(), local.trim());
+}
+
+#[tokio::test]
 async fn sin_upstream_y_fuera_de_un_repositorio() {
     let sb = Sandbox::new();
     sb.init(sb.root()).await;

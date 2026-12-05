@@ -1236,6 +1236,77 @@ select {
 .side-item:hover .actions {
   display: flex;
 }
+/* ───────── Remotos configurados (F-08) ───────── */
+.remote-manager {
+  display: flex;
+  flex-direction: column;
+}
+.side-item.remote-config {
+  height: auto;
+  min-height: 38px;
+  align-items: flex-start;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  cursor: default;
+}
+.remote-config .side-ico {
+  display: inline-flex;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--fg-2);
+}
+.remote-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.remote-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-0);
+}
+.remote-url {
+  font-size: 10px;
+  color: var(--fg-2);
+  max-width: 100%;
+}
+.remote-config .actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.remote-config:hover .actions,
+.remote-config:focus-within .actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* ───────── Force push con lease (F-08) ───────── */
+.force-push-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.force-push-hashes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.force-push-hashes > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+}
 /* ───────── Stashes y tags (F-09/F-10) ───────── */
 .side-item.stash {
   height: auto;

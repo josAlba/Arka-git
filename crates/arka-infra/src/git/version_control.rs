@@ -11,11 +11,13 @@ use arka_contract::{
 use arka_core::assistant::application::ports::{CommitContext, RepoTextSource};
 use arka_core::shared::{AppResult, DomainError, Progress};
 use arka_core::version_control::application::ports::{
-    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, OperationOutcome, PatchApplication,
-    PatchGateway, RemoteGateway, RepoStatus, StashGateway, TagGateway, TagPushResult,
-    WorkingTreeGateway,
+    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ForcePushPreview, LogEntry,
+    LostCommit, OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
+    StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
 };
-use arka_core::version_control::domain::{StashEntry, TagEntry, parse_stash_list, parse_tag_list};
+use arka_core::version_control::domain::{
+    StashEntry, TagEntry, parse_remote_verbose, parse_stash_list, parse_tag_list,
+};
 use async_trait::async_trait;
 
 use super::parsers::{
@@ -842,20 +844,16 @@ impl GitBranches {
     }
 }
 
-/// `git remote -v` → pares (nombre, url) sin duplicados, en orden.
+/// `git remote -v` → remotos con URL de fetch y push, sin duplicados y en orden.
 pub(crate) fn parse_remotes(out: &str) -> Vec<RemoteDto> {
-    let mut remotes: Vec<RemoteDto> = Vec::new();
-    for l in lines(out) {
-        let mut it = l.split_whitespace();
-        let name = it.next().unwrap_or_default().to_string();
-        let url = it.next().unwrap_or_default().to_string();
-        match remotes.iter_mut().find(|r| r.name == name) {
-            // como el Map del original: la última línea (push) gana
-            Some(r) => r.url = url,
-            None => remotes.push(RemoteDto { name, url }),
-        }
-    }
-    remotes
+    parse_remote_verbose(out)
+        .into_iter()
+        .map(|r| RemoteDto {
+            name: r.name,
+            fetch_url: r.fetch_url,
+            push_url: r.push_url,
+        })
+        .collect()
 }
 
 #[async_trait]
@@ -954,10 +952,302 @@ impl GitRemotes {
     pub fn new(git: GitRunner) -> Self {
         Self { git }
     }
+
+    async fn current_branch(&self, repo: &str) -> AppResult<String> {
+        let branch = self
+            .git
+            .exec(repo, &git_args!["branch", "--show-current"])
+            .await?;
+        let branch = branch.trim();
+        if branch.is_empty() {
+            return Err(DomainError::new(
+                "git.detached-head",
+                "HEAD está desacoplado; cambia a una rama antes de publicar.",
+            ));
+        }
+        Ok(branch.to_string())
+    }
+
+    async fn remote_names(&self, repo: &str) -> AppResult<Vec<String>> {
+        let out = self.git.exec(repo, &git_args!["remote"]).await?;
+        Ok(lines(&out).map(str::to_string).collect())
+    }
+
+    /// Remoto explícito, el configurado como upstream o `origin` (o el primero).
+    async fn resolve_remote(
+        &self,
+        repo: &str,
+        branch: &str,
+        explicit: Option<&str>,
+    ) -> AppResult<String> {
+        if let Some(r) = explicit {
+            return Ok(safe_ref(r)?.to_string());
+        }
+        let upstream = self
+            .git
+            .try_exec(
+                repo,
+                &git_args!["config", "--get", format!("branch.{branch}.remote")],
+            )
+            .await
+            .unwrap_or_default();
+        let upstream = upstream.trim();
+        if !upstream.is_empty() && upstream != "." {
+            return Ok(upstream.to_string());
+        }
+        let names = self.remote_names(repo).await?;
+        if names.iter().any(|r| r == "origin") {
+            return Ok("origin".to_string());
+        }
+        names.into_iter().next().ok_or_else(|| {
+            DomainError::new(
+                "git.no-remote",
+                "No hay remoto configurado. Añade uno desde la barra lateral.",
+            )
+        })
+    }
+
+    async fn remote_branch_hash(
+        &self,
+        repo: &str,
+        remote: &str,
+        branch: &str,
+    ) -> AppResult<Option<String>> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "ls-remote",
+                    "--heads",
+                    remote,
+                    format!("refs/heads/{branch}")
+                ],
+            )
+            .await?;
+        Ok(out
+            .lines()
+            .find_map(|l| l.split_whitespace().next().map(str::to_string))
+            .filter(|h| !h.is_empty()))
+    }
+
+    async fn lost_commits(
+        &self,
+        repo: &str,
+        local_hash: &str,
+        remote: &str,
+        branch: &str,
+        remote_hash: &str,
+    ) -> Vec<LostCommit> {
+        // `ls-remote` puede devolver un commit que aún no está en el clon; en ese caso
+        // usamos la referencia de seguimiento (puede estar algo desactualizada).
+        let tracking = format!("refs/remotes/{remote}/{branch}");
+        let has_remote_object = self
+            .git
+            .try_exec(
+                repo,
+                &git_args!["cat-file", "-e", format!("{remote_hash}^{{commit}}")],
+            )
+            .await
+            .is_some();
+        let range_end = if has_remote_object {
+            remote_hash
+        } else if self
+            .git
+            .try_exec(repo, &git_args!["show-ref", "--verify", &tracking])
+            .await
+            .is_some()
+        {
+            tracking.as_str()
+        } else {
+            return Vec::new();
+        };
+        let out = self
+            .git
+            .try_exec(
+                repo,
+                &git_args![
+                    "log",
+                    "--max-count=50",
+                    "--format=%H%x1f%h%x1f%s%x1f%an%x1f%aI",
+                    format!("{local_hash}..{range_end}")
+                ],
+            )
+            .await
+            .unwrap_or_default();
+        out.lines()
+            .filter_map(|line| {
+                let fields: Vec<&str> = line.split('\u{1f}').collect();
+                (fields.len() >= 5).then(|| LostCommit {
+                    hash: fields[0].to_string(),
+                    short_hash: fields[1].to_string(),
+                    summary: fields[2].to_string(),
+                    author_name: fields[3].to_string(),
+                    date: fields[4].to_string(),
+                })
+            })
+            .collect()
+    }
+}
+
+fn force_push_args(remote: &str, branch: &str, expected: Option<&str>) -> Vec<String> {
+    let lease = match expected.filter(|h| !h.is_empty()) {
+        Some(hash) => format!("--force-with-lease=refs/heads/{branch}:{hash}"),
+        None => format!("--force-with-lease=refs/heads/{branch}"),
+    };
+    git_args!["push", "--progress", lease, remote, branch]
 }
 
 #[async_trait]
 impl RemoteGateway for GitRemotes {
+    async fn list(&self, repo: &str) -> AppResult<Vec<RemoteDto>> {
+        let out = self.git.exec(repo, &git_args!["remote", "-v"]).await?;
+        Ok(parse_remotes(&out))
+    }
+
+    async fn add(
+        &self,
+        repo: &str,
+        name: &str,
+        url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        self.git
+            .exec(repo, &git_args!["remote", "add", name, url])
+            .await?;
+        if let Some(push) = push_url.filter(|p| *p != url) {
+            self.git
+                .exec(repo, &git_args!["remote", "set-url", "--push", name, push])
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()> {
+        let from = safe_ref(from)?;
+        let to = safe_ref(to)?;
+        self.git
+            .exec(repo, &git_args!["remote", "rename", from, to])
+            .await
+            .map(drop)
+    }
+
+    async fn set_url(
+        &self,
+        repo: &str,
+        name: &str,
+        fetch_url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        self.git
+            .exec(repo, &git_args!["remote", "set-url", name, fetch_url])
+            .await?;
+        self.git
+            .exec(
+                repo,
+                &git_args![
+                    "remote",
+                    "set-url",
+                    "--push",
+                    name,
+                    push_url.unwrap_or(fetch_url)
+                ],
+            )
+            .await
+            .map(drop)
+    }
+
+    async fn remove(&self, repo: &str, name: &str) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        self.git
+            .exec(repo, &git_args!["remote", "remove", name])
+            .await
+            .map(drop)
+    }
+
+    async fn force_push_preview(
+        &self,
+        repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview> {
+        if let Some(r) = remote {
+            safe_ref(r)?;
+        }
+        if let Some(b) = branch {
+            safe_ref(b)?;
+        }
+        let branch = match branch {
+            Some(b) => b.to_string(),
+            None => self.current_branch(repo).await?,
+        };
+        let remote = self.resolve_remote(repo, &branch, remote).await?;
+        let local_hash = self
+            .git
+            .exec(repo, &git_args!["rev-parse", "HEAD"])
+            .await?
+            .trim()
+            .to_string();
+        let remote_hash = self.remote_branch_hash(repo, &remote, &branch).await?;
+        let fast_forward = match remote_hash.as_deref() {
+            None => true,
+            Some(hash) => {
+                let out = self
+                    .git
+                    .run_raw(
+                        Some(repo),
+                        &git_args!["merge-base", "--is-ancestor", hash, &local_hash],
+                        &GitOptions::default(),
+                    )
+                    .await;
+                out.code == 0
+            }
+        };
+        let lost_commits = match remote_hash.as_deref() {
+            Some(hash) if !fast_forward => {
+                self.lost_commits(repo, &local_hash, &remote, &branch, hash)
+                    .await
+            }
+            _ => Vec::new(),
+        };
+        Ok(ForcePushPreview {
+            remote: remote.clone(),
+            branch: branch.clone(),
+            remote_ref: format!("refs/heads/{branch}"),
+            local_hash,
+            remote_hash,
+            fast_forward,
+            lost_commits,
+        })
+    }
+
+    async fn force_push(
+        &self,
+        repo: &str,
+        remote: &str,
+        branch: &str,
+        expected_remote: Option<&str>,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        let remote = safe_ref(remote)?;
+        let branch = safe_ref(branch)?;
+        let args = force_push_args(remote, branch, expected_remote);
+        self.git
+            .exec_with(
+                Some(repo),
+                &args,
+                &GitOptions {
+                    progress,
+                    cancel,
+                    ..Default::default()
+                },
+            )
+            .await
+            .map(drop)
+    }
     async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()> {
         let args = git_args!["fetch", "--all", "--prune", "--progress"];
         self.git
@@ -1211,21 +1501,37 @@ mod tests {
     }
 
     #[test]
-    fn remotos_sin_duplicados() {
-        let out = "origin\thttps://x/a.git (fetch)\norigin\thttps://x/a.git (push)\nup\tgit@y:b.git (fetch)\n";
+    fn remotos_sin_duplicados_y_con_urls_de_fetch_y_push() {
+        let out = "origin\thttps://x/a.git (fetch)\norigin\tgit@x:a.git (push)\nup\tgit@y:b.git (fetch)\n";
         assert_eq!(
             parse_remotes(out),
             vec![
                 RemoteDto {
                     name: "origin".into(),
-                    url: "https://x/a.git".into()
+                    fetch_url: "https://x/a.git".into(),
+                    push_url: "git@x:a.git".into(),
                 },
                 RemoteDto {
                     name: "up".into(),
-                    url: "git@y:b.git".into()
+                    fetch_url: "git@y:b.git".into(),
+                    push_url: "git@y:b.git".into(),
                 },
             ]
         );
+    }
+
+    #[test]
+    fn force_push_siempre_usa_lease_y_el_hash_esperado() {
+        let args = force_push_args("origin", "main", Some("abc1234"));
+        assert!(args.contains(&"--force-with-lease=refs/heads/main:abc1234".to_string()));
+        assert!(!args.iter().any(|a| a == "--force" || a == "-f"));
+        assert_eq!(
+            &args[args.len() - 2..],
+            ["origin".to_string(), "main".to_string()]
+        );
+        let args = force_push_args("origin", "main", None);
+        assert!(args.contains(&"--force-with-lease=refs/heads/main".to_string()));
+        assert!(!args.iter().any(|a| a == "--force" || a == "-f"));
     }
 
     #[test]

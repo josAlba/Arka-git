@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use arka_contract::{
     AuthorDto, BranchesDto, CommitDetailDto, FileChangeDto, HashDto, HistoryFilterDto,
-    MergeCommitDto, RebaseCommitDto, RepoOperation,
+    MergeCommitDto, RebaseCommitDto, RemoteDto, RepoOperation,
 };
 use async_trait::async_trait;
 
@@ -158,6 +158,28 @@ pub trait BranchGateway: Send + Sync {
     async fn delete(&self, repo: &str, name: &str, force: bool) -> AppResult<()>;
 }
 
+/// Commit del remoto que se perdería al forzar (F-08).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LostCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    pub date: String,
+}
+
+/// Estado del remoto antes de un force push con lease (F-08).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForcePushPreview {
+    pub remote: String,
+    pub branch: String,
+    pub remote_ref: String,
+    pub local_hash: String,
+    pub remote_hash: Option<String>,
+    pub fast_forward: bool,
+    pub lost_commits: Vec<LostCommit>,
+}
+
 #[async_trait]
 pub trait RemoteGateway: Send + Sync {
     async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
@@ -173,6 +195,39 @@ pub trait RemoteGateway: Send + Sync {
         repo: &str,
         set_upstream: bool,
         progress: Option<Progress>,
+    ) -> AppResult<()>;
+
+    /// Remotos configurados con sus URLs de fetch y push.
+    async fn list(&self, repo: &str) -> AppResult<Vec<RemoteDto>>;
+    async fn add(&self, repo: &str, name: &str, url: &str, push_url: Option<&str>)
+    -> AppResult<()>;
+    async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()>;
+    async fn set_url(
+        &self,
+        repo: &str,
+        name: &str,
+        fetch_url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()>;
+    async fn remove(&self, repo: &str, name: &str) -> AppResult<()>;
+
+    /// Compara la rama local con la rama remota real (`ls-remote`) para enseñar qué se perdería.
+    async fn force_push_preview(
+        &self,
+        repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview>;
+
+    /// `git push --force-with-lease=<ref>[:<hash esperado>] <remote> <branch>`.
+    async fn force_push(
+        &self,
+        repo: &str,
+        remote: &str,
+        branch: &str,
+        expected_remote: Option<&str>,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
     ) -> AppResult<()>;
 }
 
