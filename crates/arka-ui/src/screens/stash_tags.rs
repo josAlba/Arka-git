@@ -449,6 +449,7 @@ fn StashRow(
 pub fn StashesSection(
     repo: String,
     stashes: Async<Vec<StashDto>>,
+    #[prop(into)] has_changes: Signal<bool>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let path = StoredValue::new(repo);
@@ -477,7 +478,12 @@ pub fn StashesSection(
             <button
                 class="btn ghost sm sec-action"
                 aria-label="Crear stash"
-                title="Guardar los cambios sin commit en el stash"
+                disabled=move || !has_changes.get()
+                title=move || if has_changes.get() {
+                    "Guardar los cambios sin commit en el stash"
+                } else {
+                    "No hay cambios que guardar en el stash"
+                }
                 on:click=move |_| create_open.set(true)
             >
                 <Icon name="plus" />

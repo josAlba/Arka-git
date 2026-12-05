@@ -1,10 +1,14 @@
 //! F-09/F-10: integración real de stash y tags sobre git en carpetas temporales.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use arka_contract::{Stash, StashPop};
+use arka_core::shared::{Ctx, Handler};
 use arka_core::version_control::application::ports::{
     StashGateway, TagGateway, WorkingTreeGateway,
 };
+use arka_core::version_control::application::{StashHandler, StashPopHandler};
 use arka_core::version_control::domain::TagName;
 use arka_infra::{GitRunner, GitStashes, GitTags, GitWorkingTree};
 use tempfile::TempDir;
@@ -149,6 +153,118 @@ async fn f_09_aplicar_sobre_el_mismo_cambio_produce_conflicto() {
     let out = stashes.apply(repo, 0).await.expect("apply con conflicto");
     assert!(out.in_progress);
     assert_eq!(out.conflicted_files, ["a.txt"]);
+}
+
+#[tokio::test]
+async fn f_06_stash_en_repo_limpio_no_crea_nada_ni_devuelve_exito() {
+    let sb = Sandbox::new();
+    sb.init(sb.root()).await;
+    sb.commit_file("a.txt", "uno\n", "inicial").await;
+    let repo = sb.root();
+    let wt = GitWorkingTree::new(sb.git.clone());
+    let stashes = GitStashes::new(sb.git.clone());
+    let handler = StashHandler::new(Arc::new(wt));
+
+    let e = handler
+        .handle(
+            Stash {
+                repo: repo.into(),
+                message: Some("wip".into()),
+                include_untracked: true,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect_err("un árbol limpio no puede crear un stash");
+    assert_eq!(e.code, "git.nothing-to-stash");
+    assert!(stashes.list(repo).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn f_06_stash_con_cambios_con_seguimiento_si_crea_el_stash() {
+    let sb = Sandbox::new();
+    sb.init(sb.root()).await;
+    sb.commit_file("a.txt", "uno\n", "inicial").await;
+    let repo = sb.root();
+    let stashes = GitStashes::new(sb.git.clone());
+    let handler = StashHandler::new(Arc::new(GitWorkingTree::new(sb.git.clone())));
+
+    write(repo, "a.txt", "uno\ndos\n");
+    handler
+        .handle(
+            Stash {
+                repo: repo.into(),
+                message: Some("wip".into()),
+                include_untracked: false,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("stash con cambios");
+    assert_eq!(read(repo, "a.txt"), "uno\n");
+    assert_eq!(stashes.list(repo).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn f_06_stash_solo_untracked_respeta_include_untracked() {
+    let sb = Sandbox::new();
+    sb.init(sb.root()).await;
+    sb.commit_file("a.txt", "uno\n", "inicial").await;
+    let repo = sb.root();
+    let stashes = GitStashes::new(sb.git.clone());
+    let handler = StashHandler::new(Arc::new(GitWorkingTree::new(sb.git.clone())));
+
+    write(repo, "nuevo.txt", "sin seguimiento\n");
+    let e = handler
+        .handle(
+            Stash {
+                repo: repo.into(),
+                message: None,
+                include_untracked: false,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect_err("sin -u los untracked no se guardan");
+    assert_eq!(e.code, "git.nothing-to-stash");
+    assert!(stashes.list(repo).await.unwrap().is_empty());
+    assert!(Path::new(repo).join("nuevo.txt").exists());
+
+    handler
+        .handle(
+            Stash {
+                repo: repo.into(),
+                message: None,
+                include_untracked: true,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("stash con untracked e -u");
+    assert!(!Path::new(repo).join("nuevo.txt").exists());
+    assert_eq!(stashes.list(repo).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn f_09_pop_sin_stashes_devuelve_un_error_claro() {
+    let sb = Sandbox::new();
+    sb.init(sb.root()).await;
+    sb.commit_file("a.txt", "uno\n", "inicial").await;
+    let repo = sb.root();
+    let stashes = Arc::new(GitStashes::new(sb.git.clone()));
+    let handler = StashPopHandler::new(stashes);
+
+    let e = handler
+        .handle(
+            StashPop {
+                repo: repo.into(),
+                index: None,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect_err("no hay stashes que recuperar");
+    assert_eq!(e.code, "stash.none");
 }
 
 #[tokio::test]

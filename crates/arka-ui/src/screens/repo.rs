@@ -29,7 +29,7 @@ use crate::format::{basename, format_size, worktree_color};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::screens::worktrees::WorktreeBar;
-use crate::store::{RepoCommand, RepoView, Store};
+use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{spawn, use_async};
 
 #[component]
@@ -393,11 +393,22 @@ fn Sidebar(
         })
     });
     let has_remote = Signal::derive(move || branches.get().is_some_and(|b| !b.remotes.is_empty()));
+    // #92: sin cambios el stash no guardaría nada; el botón de crear queda deshabilitado.
+    let has_changes = Signal::derive(move || {
+        status.get().is_some_and(|s| {
+            !s.staged.is_empty() || !s.unstaged.is_empty() || !s.conflicted.is_empty()
+        })
+    });
     let show_tag = Callback::new(show_only);
 
     view! {
         <aside class="sidebar" aria-label="Ramas, stashes y tags">
-            <StashesSection repo=current() stashes=stashes on_changed=on_changed />
+            <StashesSection
+                repo=current()
+                stashes=stashes
+                has_changes=has_changes
+                on_changed=on_changed
+            />
             <div class="side-section">
                 <button
                     class="side-section-toggle"
@@ -831,8 +842,36 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     .unwrap_or_else(|| "HEAD".into());
                 branch_from.set(Some(from));
             }
-            RepoCommand::Stash => stash_open.set(true),
-            RepoCommand::StashPop => pop_open.set(true),
+            RepoCommand::Stash => {
+                // #92: sin cambios reales no se abre un diálogo que acabaría en falso éxito.
+                let dirty = status.data.with_untracked(|s| {
+                    s.as_ref().is_some_and(|s| {
+                        !s.staged.is_empty() || !s.unstaged.is_empty() || !s.conflicted.is_empty()
+                    })
+                });
+                if dirty {
+                    stash_open.set(true);
+                } else {
+                    store.toast(
+                        ToastKind::Info,
+                        "No hay cambios que guardar en el stash",
+                        Some(
+                            "Modifica archivos con seguimiento o incluye los nuevos en el diálogo."
+                                .into(),
+                        ),
+                    );
+                }
+            }
+            RepoCommand::StashPop => {
+                let empty = stashes
+                    .data
+                    .with_untracked(|s| s.as_ref().is_none_or(|v| v.is_empty()));
+                if empty {
+                    store.toast(ToastKind::Info, "No hay stashes que recuperar", None);
+                } else {
+                    pop_open.set(true);
+                }
+            }
             RepoCommand::Optimize => optimize_open.set(true),
         }
     });
@@ -849,6 +888,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 s.staged.len() + s.unstaged.len() + s.conflicted.len()
             })
         })
+    };
+    // #92: el botón de stash solo tiene sentido con cambios, y Pop con stashes.
+    let has_changes = move || changes() > 0;
+    let no_stashes = move || {
+        stashes
+            .data
+            .with(|s| s.as_ref().is_none_or(|v| v.is_empty()))
     };
     let spinner_or = move |ops: &'static [RemoteOp], icon: &'static str| {
         move || {
@@ -1036,7 +1082,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 </button>
                 <button
                     class="tool"
-                    title="Guardar los cambios sin commit en el stash"
+                    disabled=move || busy.get().is_some() || !has_changes()
+                    title=move || if has_changes() {
+                        "Guardar los cambios sin commit en el stash"
+                    } else {
+                        "No hay cambios que guardar en el stash"
+                    }
                     on:click=move |_| stash_open.set(true)
                 >
                     <span class="ico"><Icon name="stash" /></span>
@@ -1044,7 +1095,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 </button>
                 <button
                     class="tool"
-                    title="Recuperar y eliminar el último stash"
+                    disabled=move || busy.get().is_some() || no_stashes()
+                    title=move || if no_stashes() {
+                        "No hay stashes que recuperar"
+                    } else {
+                        "Recuperar y eliminar el último stash"
+                    }
                     on:click=move |_| pop_open.set(true)
                 >
                     <span class="ico"><Icon name="pop" /></span>
