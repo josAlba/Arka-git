@@ -57,6 +57,7 @@ pub fn CommitActionWizard(
                     call(VcCommitDetail {
                         repo: repo.clone(),
                         hash,
+                        parent: None,
                     })
                     .await?,
                 );

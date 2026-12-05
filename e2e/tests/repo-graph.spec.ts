@@ -48,6 +48,59 @@ test.describe('F-54 E2E · Grafo del repositorio', () => {
     );
   });
 
+  test('el detalle de commit agrupa los archivos en un árbol filtrable', async ({
+    page,
+  }) => {
+    const graph = page.locator('.graph-scroll');
+    await graph.focus();
+    await graph.press('ArrowDown');
+
+    const tree = page.locator('aside.detail [role="tree"]');
+    await expect(tree).toBeVisible();
+    await expect(page.locator('aside.detail [role="treeitem"]')).not.toHaveCount(0);
+    await expect(
+      page.locator('aside.detail [role="treeitem"][aria-level="1"]').first(),
+    ).toContainText('crates');
+
+    const filter = page.getByRole('searchbox', {
+      name: 'Filtrar archivos por ruta',
+    });
+    await filter.fill('e2e');
+    await expect(
+      page.locator('aside.detail [role="treeitem"]', {
+        hasText: 'a11y.spec.ts',
+      }),
+    ).toBeVisible();
+    await expect(
+      page.locator('aside.detail [role="treeitem"]', {
+        hasText: 'a11y.rs',
+      }),
+    ).toHaveCount(0);
+  });
+
+  test('la fila WIP abre los cambios pendientes y selecciona el archivo', async ({
+    page,
+  }) => {
+    const wip = page.locator('.wip-row');
+    await expect(wip).toContainText('Cambios sin commit');
+    await expect(wip).toContainText('1');
+
+    await wip.click();
+    const panel = page.locator('aside.wip-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Cambios pendientes');
+    await expect(panel).toContainText('README.md');
+
+    await panel
+      .locator('[role="treeitem"]', { hasText: 'README.md' })
+      .click();
+    await expect(page.getByRole('tab', { name: /^Cambios/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.locator('.file-row.selected')).toContainText('README.md');
+  });
+
   test('las pestañas de vista cambian con clic y exponen aria-selected', async ({
     page,
   }) => {

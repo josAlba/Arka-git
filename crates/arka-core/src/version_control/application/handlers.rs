@@ -299,12 +299,12 @@ impl Handler<VcHistory> for HistoryQueryHandler {
 delegating_query!(
     /// F-02.3: detalle de un commit.
     CommitDetailQueryHandler, CommitHistoryReader, history, VcCommitDetail => CommitDetailDto,
-    |h, p| h.commit_detail(&p.repo, &p.hash)
+    |h, p| h.commit_detail_at(&p.repo, &p.hash, p.parent.as_deref())
 );
 delegating_query!(
     /// F-02.3: diff de un archivo dentro de un commit.
     CommitFileDiffQueryHandler, CommitHistoryReader, history, VcCommitFileDiff => String,
-    |h, p| h.commit_file_diff(&p.repo, &p.hash, &p.path)
+    |h, p| h.commit_file_diff_at(&p.repo, &p.hash, &p.path, p.parent.as_deref())
 );
 delegating_query!(
     /// F-02.2: autores para el filtro.
@@ -1959,6 +1959,7 @@ mod tests {
             VcCommitDetail {
                 repo: "/r".into(),
                 hash: "abc".into(),
+                parent: None,
             },
         );
         assert!(detail.is_err());
@@ -1966,6 +1967,7 @@ mod tests {
             repo: "/r".into(),
             hash: "abc".into(),
             path: "a".into(),
+            parent: None,
         };
         assert_eq!(
             run(&CommitFileDiffQueryHandler::new(h.clone()), diff),

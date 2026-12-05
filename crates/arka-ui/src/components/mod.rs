@@ -1,4 +1,5 @@
 pub mod audit_panel;
+pub mod changed_files;
 pub mod command_palette;
 pub mod commit_graph;
 pub mod conflict_editor;
