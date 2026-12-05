@@ -179,7 +179,7 @@ fn MarkdownBody(body: String) -> impl IntoView {
 // ─────────────── Estado de gh (F-13.1) ───────────────
 
 #[component]
-fn GhStatusCard(
+pub(crate) fn GhStatusCard(
     #[prop(into)] status: Signal<Option<GhStatusDto>>,
     #[prop(into)] error: Signal<Option<String>>,
     #[prop(into)] on_retry: Callback<()>,

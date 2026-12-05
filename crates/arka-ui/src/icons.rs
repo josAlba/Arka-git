@@ -43,6 +43,7 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "pencil" => include_str!("icons/pencil.svg"),
         "layers" => include_str!("icons/layers.svg"),
         "pull-request" => include_str!("icons/pull-request.svg"),
+        "external" => include_str!("icons/external.svg"),
         _ => panic!("unknown icon name: {name}"),
     };
     view! {
