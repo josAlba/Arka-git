@@ -242,7 +242,9 @@ Escenario: Generar título y descripción
 - **F-12.5** Sugerir resolución de conflicto.
 - **F-12.7** **Chat con la IA** (panel lateral "✨ Asistente", `Ctrl/Cmd+I`): conversación en streaming sobre el repo
   actual. Se puede **adjuntar contexto** con chips: cambios staged/unstaged, un commit, una rama vs. otra, un archivo,
-  la PR actual o los conflictos. Muestra cuántos tokens/caracteres se enviarán antes de enviar.
+  la PR actual o los conflictos. Si existe índice de memoria, se añade automáticamente un bundle citado y acotado
+  (sin MCP) con símbolos, consumidores, tests, decisiones y hechos negativos. Muestra cuántos tokens/caracteres se
+  enviarán antes de enviar.
 - **F-12.8** **Biblioteca de prompts**: prompts guardados con nombre y variables (`{{diff}}`, `{{branch}}`,
   `{{commits}}`), incluidos de serie ("Revisa este diff", "Escribe tests para…", "Resume la rama") y editables.
 - **F-12.9** Las respuestas con bloques de comandos git muestran "Ejecutar con wizard" (nunca ejecución directa) y

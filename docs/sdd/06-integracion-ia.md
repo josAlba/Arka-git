@@ -38,6 +38,10 @@ cliente HTTP falso; así cualquier proveedor nuevo (Ollama, Gemini, …) cumple 
 - Adjuntos: `staged`, `unstaged`, `commit`, `branch` (`base...head`), `file`, `pullRequest` y `conflicts`.
   `branch` usa `git diff base...head`; `conflicts` lee los archivos sin resolver; `pullRequest` usa `gh` si está disponible y,
   si no, el chat sigue funcionando con una nota en el contexto.
+- **Memoria interna (#130):** si el repositorio tiene índice de memoria, el chat añade automáticamente un
+  bundle acotado (`get_context`, 12 KB) con extractos citados, consumidores, tests, decisiones y hechos negativos.
+  No requiere MCP, token ni servidor: usa el mismo `MemoryService` en proceso. Si no hay índice, el chat sigue
+  exactamente igual. La vista previa muestra este adjunto como «Memoria del repositorio».
 - La vista previa resuelve exactamente los mismos adjuntos que el envío (`chatPreview`), sin llamar al modelo.
 - La biblioteca de prompts vive en `chat-prompts.json` con tres prompts de serie editables; el historial en
   `chat-history.json`, con título automático del primer mensaje del usuario. Nunca se persisten claves.
