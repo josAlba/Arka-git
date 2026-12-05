@@ -19,11 +19,11 @@ use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::{
-    AnthropicProvider, EnvironmentProbe, GhCli, GitBranches, GitHistoryReader, GitIdentityConfig,
-    GitIntegration, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
-    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitWorkingTree, GitWorktrees,
-    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
-    SystemVolumesProbe, UuidIdGenerator,
+    AnthropicProvider, EnvironmentProbe, GhCli, GitBranches, GitConflict, GitHistoryReader,
+    GitIdentityConfig, GitIntegration, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
+    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner,
+    GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
+    SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -64,6 +64,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let remotes = Arc::new(GitRemotes::new(git.clone()));
     let maintenance = Arc::new(GitRepositoryMaintenance::new(git.clone()));
     let integration = Arc::new(GitIntegration::new(git.clone()));
+    let conflict = Arc::new(GitConflict::new(git.clone()));
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
@@ -216,6 +217,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
         .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
         .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
+        .register::<VcConflictFile, _>(vc::ConflictFileQueryHandler::new(conflict.clone()))
+        .register::<SaveConflictResolution, _>(vc::SaveConflictResolutionHandler::new(
+            conflict.clone(),
+        ))
+        .register::<MarkConflictResolved, _>(vc::MarkConflictResolvedHandler::new(conflict.clone()))
         .register::<Commit, _>(vc::CommitHandler::new(working_tree.clone()))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
@@ -314,6 +320,14 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             secrets.clone(),
             registry.clone(),
             text_source,
+        ))
+        .register::<SuggestConflictResolution, _>(assistant::SuggestConflictResolutionHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            conflict.clone(),
+        ))
+        .register::<ResolveAllConflicts, _>(assistant::ResolveAllConflictsHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            conflict,
         ))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
             ai_store.clone(),

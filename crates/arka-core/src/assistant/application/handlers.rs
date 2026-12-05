@@ -5,16 +5,22 @@ use std::sync::Arc;
 use arka_contract::{
     AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
     ChatAttachmentDto, ChatAttachmentKind, ChatRole, CommitSuggestionDto, ConfigureProvider,
-    GenerateCommitMessage, LatencyDto, ListModels, TestConnection, UpdateAiPreferences,
+    ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, GenerateCommitMessage,
+    LatencyDto, ListModels, ResolveAllConflicts, SuggestConflictResolution, TestConnection,
+    UpdateAiPreferences,
 };
 use async_trait::async_trait;
 
-use super::ports::{AiCompletionPort, CompletionRequest, RepoTextSource, SecretStore, secret_key};
+use super::ports::{
+    AiCompletionPort, CompletionRequest, ConflictContext, ConflictContextSource, RepoTextSource,
+    SecretStore, secret_key,
+};
 use crate::assistant::domain::{
-    AiProviderConfig, AiSettingsState, Attachment, Prompt, PromptBuilder, PromptMessage,
-    parse_commit_suggestion, provider_info, providers,
+    AiProviderConfig, AiSettingsState, Attachment, ConflictPrompt, Prompt, PromptBuilder,
+    PromptMessage, parse_commit_suggestion, parse_conflict_suggestion, provider_info, providers,
 };
 use crate::shared::{AppResult, Ctx, DocumentStore, Handler, fail};
+use crate::version_control::application::handlers::safe_diff_path;
 
 /// Preferencias del asistente (sin claves).
 pub type AiSettingsStore = dyn DocumentStore<AiSettingsState>;
@@ -83,21 +89,27 @@ async fn active_provider(
 
 /// Dependencias comunes de los casos de uso que llaman al modelo activo.
 #[derive(Clone)]
-struct Completion {
+pub struct Completion {
     store: Arc<AiSettingsStore>,
     secrets: Arc<dyn SecretStore>,
     registry: Arc<AiProviderRegistry>,
 }
 
 impl Completion {
-    async fn run(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
-        let active = active_provider(
-            self.store.as_ref(),
-            self.secrets.as_ref(),
-            &self.registry,
-            None,
-        )
-        .await?;
+    pub fn new(
+        store: Arc<AiSettingsStore>,
+        secrets: Arc<dyn SecretStore>,
+        registry: Arc<AiProviderRegistry>,
+    ) -> Self {
+        Self {
+            store,
+            secrets,
+            registry,
+        }
+    }
+
+    pub async fn run(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
+        let active = self.active().await?;
         let req = CompletionRequest {
             model: active.model,
             system: prompt.system,
@@ -105,6 +117,21 @@ impl Completion {
             max_tokens: prompt.max_tokens,
         };
         active.port.complete(req, &active.key, ctx).await
+    }
+
+    async fn active(&self) -> AppResult<ActiveProvider> {
+        active_provider(
+            self.store.as_ref(),
+            self.secrets.as_ref(),
+            &self.registry,
+            None,
+        )
+        .await
+    }
+
+    /// Comprueba proveedor + clave sin llamar al modelo (para no leer archivos si no hay IA).
+    pub async fn ensure_configured(&self) -> AppResult<()> {
+        self.active().await.map(drop)
     }
 }
 
@@ -319,6 +346,159 @@ impl Handler<Chat> for ChatHandler {
     }
 }
 
+/// F-07.3/F-07.4: confianza heurística (el modelo no se autoevalúa).
+fn confidence(
+    proposal: &str,
+    context: &ConflictContext,
+    explanation: &str,
+) -> ConflictConfidenceDto {
+    let proposal = proposal.trim();
+    if proposal.is_empty() {
+        return ConflictConfidenceDto::Low;
+    }
+    if proposal == context.ours.trim() || proposal == context.theirs.trim() {
+        return ConflictConfidenceDto::High;
+    }
+    let explanation = explanation.to_lowercase();
+    if ["ambig", "duda", "no se puede", "revisa", "manual"]
+        .iter()
+        .any(|needle| explanation.contains(needle))
+    {
+        return ConflictConfidenceDto::Low;
+    }
+    ConflictConfidenceDto::Medium
+}
+
+fn conflict_prompt(context: &ConflictContext, whole_file: bool) -> Prompt {
+    PromptBuilder::resolve_conflict(ConflictPrompt {
+        path: &context.path,
+        ours: &context.ours,
+        theirs: &context.theirs,
+        base: context.base.as_deref(),
+        ours_label: &context.ours_label,
+        theirs_label: &context.theirs_label,
+        commit_messages: &context.commit_messages,
+        whole_file,
+    })
+}
+
+/// F-07.3: propuesta para un bloque o para el archivo completo, en streaming.
+pub struct SuggestConflictResolutionHandler {
+    completion: Completion,
+    source: Arc<dyn ConflictContextSource>,
+}
+
+impl SuggestConflictResolutionHandler {
+    pub fn new(completion: Completion, source: Arc<dyn ConflictContextSource>) -> Self {
+        Self { completion, source }
+    }
+}
+
+#[async_trait]
+impl Handler<SuggestConflictResolution> for SuggestConflictResolutionHandler {
+    async fn handle(
+        &self,
+        p: SuggestConflictResolution,
+        ctx: &Ctx,
+    ) -> AppResult<ConflictSuggestionDto> {
+        safe_diff_path(&p.path)?;
+        self.completion.ensure_configured().await?;
+        let context = self.source.context(&p.repo, &p.path, p.block).await?;
+        let text = self
+            .completion
+            .run(conflict_prompt(&context, p.block.is_none()), ctx)
+            .await?;
+        let (proposal, explanation) = parse_conflict_suggestion(&text);
+        if proposal.trim().is_empty() {
+            return fail(
+                "ai.empty-response",
+                "La IA no devolvió una propuesta. Prueba de nuevo u otro modelo.",
+            );
+        }
+        Ok(ConflictSuggestionDto {
+            path: p.path,
+            block: p.block,
+            confidence: confidence(&proposal, &context, &explanation),
+            proposal,
+            explanation,
+            // Nunca se aplica sola: la UI exige aceptación explícita.
+            pending_review: true,
+        })
+    }
+}
+
+/// F-07.4: recorre los archivos en conflicto y deja una propuesta pendiente por archivo.
+pub struct ResolveAllConflictsHandler {
+    completion: Completion,
+    source: Arc<dyn ConflictContextSource>,
+}
+
+impl ResolveAllConflictsHandler {
+    pub fn new(completion: Completion, source: Arc<dyn ConflictContextSource>) -> Self {
+        Self { completion, source }
+    }
+
+    async fn file_suggestion(
+        &self,
+        repo: &str,
+        path: &str,
+        ctx: &Ctx,
+    ) -> AppResult<ConflictFileSuggestionDto> {
+        let context = self.source.context(repo, path, None).await?;
+        let text = self
+            .completion
+            .run(conflict_prompt(&context, true), ctx)
+            .await?;
+        let (proposal, explanation) = parse_conflict_suggestion(&text);
+        if proposal.trim().is_empty() {
+            return fail(
+                "ai.empty-response",
+                "La IA no devolvió una propuesta. Prueba de nuevo u otro modelo.",
+            );
+        }
+        let confidence = confidence(&proposal, &context, &explanation);
+        Ok(ConflictFileSuggestionDto {
+            path: path.to_string(),
+            confidence: Some(confidence),
+            suggestion: Some(ConflictSuggestionDto {
+                path: path.to_string(),
+                block: None,
+                proposal,
+                explanation,
+                confidence,
+                pending_review: true,
+            }),
+            error: None,
+        })
+    }
+}
+
+#[async_trait]
+impl Handler<ResolveAllConflicts> for ResolveAllConflictsHandler {
+    async fn handle(
+        &self,
+        p: ResolveAllConflicts,
+        ctx: &Ctx,
+    ) -> AppResult<Vec<ConflictFileSuggestionDto>> {
+        self.completion.ensure_configured().await?;
+        let files = self.source.conflicted_files(&p.repo).await?;
+        let mut out = Vec::with_capacity(files.len());
+        for path in files {
+            match self.file_suggestion(&p.repo, &path, ctx).await {
+                Ok(item) => out.push(item),
+                Err(e) if e.code == "ai.not-configured" => return Err(e),
+                Err(e) => out.push(ConflictFileSuggestionDto {
+                    path,
+                    confidence: Some(ConflictConfidenceDto::Low),
+                    suggestion: None,
+                    error: Some(e.message),
+                }),
+            }
+        }
+        Ok(out)
+    }
+}
+
 // ─────────────── Commands ───────────────
 
 /// F-12.1: guardar proveedor y modelo; la clave va al `SecretStore`, nunca al documento de ajustes.
@@ -442,7 +622,7 @@ mod tests {
 
     use super::*;
     use crate::assistant::application::fakes::{
-        FakeAi, FakeSource, MemorySecrets, UnavailableSecrets,
+        FakeAi, FakeConflicts, FakeSource, MemorySecrets, UnavailableSecrets,
     };
     use crate::assistant::domain::AiSettingsState;
     use crate::shared::testing::{capturing_ctx, run, run_with};
@@ -925,5 +1105,158 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "ai.unknown-provider");
+    }
+
+    fn conflict_source() -> Arc<FakeConflicts> {
+        let source = FakeConflicts::default();
+        source.contexts.lock().unwrap().insert(
+            "a.txt".into(),
+            ConflictContext {
+                path: "a.txt".into(),
+                ours: "nuestro\n".into(),
+                theirs: "suyo\n".into(),
+                base: Some("base\n".into()),
+                ours_label: "main".into(),
+                theirs_label: "feature".into(),
+                commit_messages: vec!["feat: uno".into()],
+            },
+        );
+        Arc::new(source)
+    }
+
+    fn conflict_handler(s: &Setup, source: Arc<FakeConflicts>) -> SuggestConflictResolutionHandler {
+        SuggestConflictResolutionHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            source,
+        )
+    }
+
+    #[test]
+    fn f_07_3_la_propuesta_llega_pendiente_con_diff_y_explicacion() {
+        let s = setup_with(
+            FakeAi::new(Ok(
+                "nuestro\n---EXPLANATION---\nSe conserva el cambio de main.".into(),
+            )),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let source = conflict_source();
+        let (ctx, chunks) = capturing_ctx();
+        let out = run_with(
+            &conflict_handler(&s, source.clone()),
+            SuggestConflictResolution {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                block: Some(0),
+            },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(out.proposal, "nuestro");
+        assert_eq!(out.explanation, "Se conserva el cambio de main.");
+        assert_eq!(out.confidence, ConflictConfidenceDto::High);
+        assert!(out.pending_review, "nunca se aplica sola");
+        assert_eq!(*source.calls.lock().unwrap(), ["/r:a.txt:Some(0)"]);
+        assert!(chunks.lock().unwrap().concat().contains("nuestro"));
+        let req = s.ai.requests()[0].0.clone();
+        assert!(req.system.contains("conflicting block"));
+        let content = &req.messages[0].content;
+        assert!(content.contains("COMMITS INVOLVED:\n- feat: uno"));
+        assert!(content.contains("OURS (main):\nnuestro"));
+        assert!(content.contains("THEIRS (feature):\nsuyo"));
+        assert!(content.contains("BASE:\nbase"));
+    }
+
+    #[test]
+    fn f_07_3_el_archivo_completo_usa_el_prompt_de_archivo() {
+        let s = setup_with(
+            FakeAi::new(Ok(
+                "archivo entero\n---EXPLANATION---\nRevisa manualmente el resto.".into(),
+            )),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let out = run(
+            &conflict_handler(&s, conflict_source()),
+            SuggestConflictResolution {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                block: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(out.confidence, ConflictConfidenceDto::Low);
+        assert_eq!(out.block, None);
+        assert!(s.ai.requests()[0].0.system.contains("whole merged file"));
+    }
+
+    #[test]
+    fn f_07_3_sin_proveedor_o_con_respuesta_vacia_no_hay_propuesta() {
+        let source = conflict_source();
+        let s = setup();
+        let e = run(
+            &conflict_handler(&s, source.clone()),
+            SuggestConflictResolution {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                block: Some(0),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "ai.not-configured");
+        assert!(source.calls.lock().unwrap().is_empty());
+
+        let s = setup_with(FakeAi::new(Ok("   ".into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        let e = run(
+            &conflict_handler(&s, conflict_source()),
+            SuggestConflictResolution {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                block: Some(0),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "ai.empty-response");
+    }
+
+    #[test]
+    fn f_07_4_resolver_todo_recorre_los_archivos_y_no_marca_nada() {
+        let s = setup_with(
+            FakeAi::new(Ok(
+                "resuelto\n---EXPLANATION---\nSe combinan ambos cambios.".into(),
+            )),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let source = conflict_source();
+        source
+            .conflicted
+            .lock()
+            .unwrap()
+            .extend(["a.txt".into(), "b.txt".into()]);
+        source.contexts.lock().unwrap().insert(
+            "b.txt".into(),
+            ConflictContext {
+                path: "b.txt".into(),
+                ours: "b-ours".into(),
+                theirs: "b-theirs".into(),
+                ..Default::default()
+            },
+        );
+        let handler = ResolveAllConflictsHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            source.clone(),
+        );
+        let out = run(&handler, ResolveAllConflicts { repo: "/r".into() }).unwrap();
+        assert_eq!(out.len(), 2);
+        assert!(
+            out.iter()
+                .all(|f| f.suggestion.as_ref().is_some_and(|s| s.pending_review))
+        );
+        assert_eq!(
+            *source.calls.lock().unwrap(),
+            ["/r:a.txt:None", "/r:b.txt:None"]
+        );
     }
 }

@@ -6,7 +6,10 @@ use std::sync::Mutex;
 use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
-use super::ports::{AiCompletionPort, CompletionRequest, RepoTextSource, SecretStore};
+use super::ports::{
+    AiCompletionPort, CompletionRequest, ConflictContext, ConflictContextSource, RepoTextSource,
+    SecretStore,
+};
 use crate::shared::DomainError;
 use crate::shared::{AppResult, Ctx};
 
@@ -154,5 +157,45 @@ impl RepoTextSource for FakeSource {
     }
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
         self.record(format!("file:{repo}:{path}"), "contenido")
+    }
+}
+
+/// F-07: contexto de conflicto configurable por ruta y bloque.
+#[derive(Default)]
+pub struct FakeConflicts {
+    pub contexts: Mutex<HashMap<String, ConflictContext>>,
+    pub conflicted: Mutex<Vec<String>>,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+#[async_trait]
+impl ConflictContextSource for FakeConflicts {
+    async fn context(
+        &self,
+        repo: &str,
+        path: &str,
+        block: Option<u32>,
+    ) -> AppResult<ConflictContext> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("{repo}:{path}:{block:?}"));
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.contexts
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .ok_or_else(|| DomainError::new("conflict.not-found", "Archivo sin conflicto"))
+    }
+
+    async fn conflicted_files(&self, _repo: &str) -> AppResult<Vec<String>> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        Ok(self.conflicted.lock().unwrap().clone())
     }
 }

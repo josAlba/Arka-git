@@ -173,6 +173,29 @@ pub struct OperationOutcome {
     pub message: String,
 }
 
+/// Tres versiones de un archivo en conflicto (F-07.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConflictVersions {
+    pub base: Option<String>,
+    pub ours: String,
+    pub theirs: String,
+    pub ours_label: String,
+    pub theirs_label: String,
+    /// Mensajes de los commits implicados en la operación en curso.
+    pub commit_messages: Vec<String>,
+}
+
+/// Lectura/escritura de archivos en conflicto y `git add` para marcarlos resueltos (F-07).
+#[async_trait]
+pub trait ConflictGateway: Send + Sync {
+    async fn read(&self, repo: &str, path: &str) -> AppResult<String>;
+    async fn write(&self, repo: &str, path: &str, content: &str) -> AppResult<()>;
+    /// `git show :1:path` (base), `:2:path` (ours) y `:3:path` (theirs).
+    async fn versions(&self, repo: &str, path: &str) -> AppResult<ConflictVersions>;
+    /// `git add -- <path>` cuando el archivo ya no tiene marcadores.
+    async fn stage(&self, repo: &str, path: &str) -> AppResult<()>;
+}
+
 impl OperationOutcome {
     pub fn done(message: impl Into<String>) -> Self {
         Self {

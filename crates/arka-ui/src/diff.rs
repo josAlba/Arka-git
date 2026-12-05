@@ -137,6 +137,76 @@ pub fn parse_unified_diff(diff: &str) -> Vec<DiffLine> {
     lines
 }
 
+/// Diff de líneas entre dos textos, para mostrar una propuesta de IA sobre el resultado (F-07.3).
+/// Usa LCS; si el texto es enorme cae a «todo borrado + todo añadido» para no bloquear la UI.
+pub fn diff_lines(old: &str, new: &str) -> Vec<DiffLine> {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    if a.is_empty() && b.is_empty() {
+        return Vec::new();
+    }
+    if a.len().saturating_mul(b.len()) > 4_000_000 {
+        let mut out = Vec::with_capacity(a.len() + b.len());
+        for (i, line) in a.iter().enumerate() {
+            out.push(DiffLine::new(
+                DiffKind::Del,
+                *line,
+                Some(i as u32 + 1),
+                None,
+            ));
+        }
+        for (i, line) in b.iter().enumerate() {
+            out.push(DiffLine::new(
+                DiffKind::Add,
+                *line,
+                None,
+                Some(i as u32 + 1),
+            ));
+        }
+        return out;
+    }
+    // LCS por sufijos: `dp[i][j]` = longitud de la subsecuencia común de a[i..] y b[j..].
+    let mut dp = vec![vec![0u32; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            dp[i][j] = if a[i] == b[j] {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
+        }
+    }
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            out.push(DiffLine::new(
+                DiffKind::Ctx,
+                a[i],
+                Some(i as u32 + 1),
+                Some(j as u32 + 1),
+            ));
+            i += 1;
+            j += 1;
+        } else if dp[i + 1][j] >= dp[i][j + 1] {
+            out.push(DiffLine::new(DiffKind::Del, a[i], Some(i as u32 + 1), None));
+            i += 1;
+        } else {
+            out.push(DiffLine::new(DiffKind::Add, b[j], None, Some(j as u32 + 1)));
+            j += 1;
+        }
+    }
+    while i < a.len() {
+        out.push(DiffLine::new(DiffKind::Del, a[i], Some(i as u32 + 1), None));
+        i += 1;
+    }
+    while j < b.len() {
+        out.push(DiffLine::new(DiffKind::Add, b[j], None, Some(j as u32 + 1)));
+        j += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +270,39 @@ mod tests {
         let l = parse_unified_diff("@@ -1 +1 @@\n+ñandú\n ¿qué?");
         assert_eq!(l[1].text, "ñandú");
         assert_eq!(l[2].text, "¿qué?");
+    }
+
+    #[test]
+    fn f_07_3_diff_lines_marca_cambios_y_contexto() {
+        let d = diff_lines("uno\ndos\ntres\n", "uno\nDOS\ntres\ncuatro\n");
+        assert_eq!(
+            d.iter()
+                .map(|l| (l.kind, l.text.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (DiffKind::Ctx, "uno"),
+                (DiffKind::Del, "dos"),
+                (DiffKind::Add, "DOS"),
+                (DiffKind::Ctx, "tres"),
+                (DiffKind::Add, "cuatro"),
+            ]
+        );
+        assert_eq!(d[1].old_no, Some(2));
+        assert_eq!(d[2].new_no, Some(2));
+        assert_eq!(d[4].new_no, Some(4));
+    }
+
+    #[test]
+    fn f_07_3_diff_lines_sin_cambios_y_vacio() {
+        assert!(diff_lines("", "").is_empty());
+        assert!(
+            diff_lines("a\nb\n", "a\nb\n")
+                .iter()
+                .all(|l| l.kind == DiffKind::Ctx)
+        );
+        let only_del = diff_lines("a\n", "");
+        assert_eq!((only_del.len(), only_del[0].kind), (1, DiffKind::Del));
+        let only_add = diff_lines("", "a\n");
+        assert_eq!((only_add.len(), only_add[0].kind), (1, DiffKind::Add));
     }
 }

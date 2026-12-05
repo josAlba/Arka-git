@@ -1,15 +1,18 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use arka_contract::{
-    ApplyDiffSelection, ApplyProfile, Commit, CurrentIdentity, CurrentIdentityDto,
-    DiffApplyModeDto, DiffLineKindDto, Discard, FileChangeDto, FileDiffDto, FileState,
-    GenerateCommitMessage, HunkSelectionDto, IdentityProfileDto, IdentityScope, ListProfiles,
-    SigningFormat, Stage, StatusDto, Unstage, VcFileDiff,
+    AiSettings, AiSettingsDto, ApplyDiffSelection, ApplyProfile, Commit, ConflictConfidenceDto,
+    ConflictFileDto, ConflictFileSuggestionDto, ConflictSuggestionDto, CurrentIdentity,
+    CurrentIdentityDto, DiffApplyModeDto, DiffLineKindDto, Discard, FileChangeDto, FileDiffDto,
+    FileState, GenerateCommitMessage, HunkSelectionDto, IdentityProfileDto, IdentityScope,
+    ListProfiles, ResolveAllConflicts, SigningFormat, Stage, StatusDto, Unstage, VcConflictFile,
+    VcFileDiff,
 };
 use leptos::prelude::*;
 
+use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
-use crate::components::ui::{Avatar, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
+use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
 use crate::format::{IdentityWarning, identity_warning};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
@@ -78,6 +81,22 @@ pub fn file_state_str(s: FileState) -> &'static str {
         FileState::Untracked => "untracked",
         FileState::Ignored => "ignored",
         FileState::Conflicted => "conflicted",
+    }
+}
+
+fn confidence_text(c: ConflictConfidenceDto) -> &'static str {
+    match c {
+        ConflictConfidenceDto::High => "Confianza alta",
+        ConflictConfidenceDto::Medium => "Confianza media",
+        ConflictConfidenceDto::Low => "Confianza baja",
+    }
+}
+
+fn confidence_css(c: ConflictConfidenceDto) -> &'static str {
+    match c {
+        ConflictConfidenceDto::High => "confidence high",
+        ConflictConfidenceDto::Medium => "confidence medium",
+        ConflictConfidenceDto::Low => "confidence low",
     }
 }
 
@@ -427,6 +446,21 @@ pub fn ChangesView(
     let cancel_ai = StoredValue::new(None::<Cancel>);
     let diff_seq = StoredValue::new(0u64);
     let reload_diff = RwSignal::new(0u32);
+    // F-07: archivo en conflicto, propuestas de IA y «resolver todo».
+    let conflict_file = RwSignal::new(None::<ConflictFileDto>);
+    let conflict_error = RwSignal::new(None::<String>);
+    let reload_conflict = RwSignal::new(0u32);
+    let ai_settings = RwSignal::new(None::<AiSettingsDto>);
+    let pending_ai = RwSignal::new(HashMap::<String, ConflictSuggestionDto>::new());
+    let resolve_all_running = RwSignal::new(false);
+    let resolve_all_results = RwSignal::new(None::<Vec<ConflictFileSuggestionDto>>);
+
+    let is_conflicted = move |path: &str| {
+        status.with(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.conflicted.iter().any(|f| f.path == path))
+        })
+    };
 
     Effect::new(move |_| {
         status.track();
@@ -437,6 +471,12 @@ pub fn ChangesView(
             selection.set(HashSet::new());
             return;
         };
+        if is_conflicted(&p) {
+            file_diff.set(None);
+            diff_error.set(None);
+            selection.set(HashSet::new());
+            return;
+        }
         file_diff.set(None);
         diff_error.set(None);
         selection.set(HashSet::new());
@@ -462,6 +502,48 @@ pub fn ChangesView(
         });
     });
 
+    // F-07: al seleccionar un archivo en conflicto se carga su editor de bloques.
+    Effect::new(move |_| {
+        status.track();
+        reload_conflict.track();
+        let Some((p, _)) = sel.get() else {
+            conflict_file.set(None);
+            conflict_error.set(None);
+            return;
+        };
+        if !is_conflicted(&p) {
+            conflict_file.set(None);
+            conflict_error.set(None);
+            return;
+        }
+        conflict_file.set(None);
+        conflict_error.set(None);
+        let repo = path.get_value();
+        spawn(async move {
+            match call(VcConflictFile { repo, path: p }).await {
+                Ok(file) => {
+                    conflict_file.try_set(Some(file));
+                }
+                Err(e) => {
+                    conflict_error.try_set(Some(e.message));
+                }
+            }
+        });
+    });
+
+    // F-07.3: saber si hay proveedor de IA sin exponer claves.
+    spawn(async move {
+        if let Ok(settings) = call(AiSettings).await {
+            ai_settings.try_set(Some(settings));
+        }
+    });
+    let ai_available = move || {
+        ai_settings.with(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.providers.iter().any(|p| p.configured))
+        })
+    };
+
     let act = move |staged: bool, paths: Vec<String>| {
         let repo = path.get_value();
         spawn(async move {
@@ -474,6 +556,21 @@ pub fn ChangesView(
                 Ok(()) => on_changed.run(()),
                 Err(e) => store.report(&e, "Algo ha fallado"),
             }
+        });
+    };
+
+    let resolve_all = move || {
+        resolve_all_running.set(true);
+        let repo = path.get_value();
+        spawn(async move {
+            match call(ResolveAllConflicts { repo }).await {
+                Ok(results) => {
+                    resolve_all_results.try_set(Some(results));
+                }
+                Err(e) if e.code == "ai.not-configured" => store.set_ai_wizard(true),
+                Err(e) => store.report(&e, "La IA no pudo resolver los conflictos"),
+            }
+            resolve_all_running.try_set(false);
         });
     };
 
@@ -687,19 +784,55 @@ pub fn ChangesView(
     let unstaged = list_of(|s| &s.unstaged);
     let staged = list_of(|s| &s.staged);
     let has_status = move || status.with(Option::is_some);
+    let conflict_selected = move || sel.with(|s| s.as_ref().is_some_and(|(p, _)| is_conflicted(p)));
+    let selected_path =
+        move || sel.with(|s| s.as_ref().map(|(p, _)| p.clone()).unwrap_or_default());
+    let open_conflict = move |p: Vec<String>| {
+        if let Some(path) = p.first() {
+            sel.set(Some((path.clone(), false)));
+        }
+    };
 
     view! {
         <Show when=has_status fallback=|| view! { <Empty title="Cargando cambios…" /> }>
             <div class="changes">
                 <div class="lists">
+                    {move || {
+                        (conflicts() > 0 && ai_available())
+                            .then(|| {
+                                view! {
+                                    <div class="conflict-ai-bar">
+                                        <div class="grow">
+                                            <strong>{format!("{} archivo(s) en conflicto", conflicts())}</strong>
+                                            <div class="muted">
+                                                "Puedes resolverlos a mano o pedir propuestas a la IA."
+                                            </div>
+                                        </div>
+                                        <button
+                                            class="btn ai sm"
+                                            on:click=move |_| resolve_all()
+                                            disabled=move || resolve_all_running.get()
+                                            aria-label="Resolver todos los conflictos con IA"
+                                            title="Propone una resolución por archivo; nada se aplica ni se marca como resuelto"
+                                        >
+                                            <Show when=move || resolve_all_running.get()>
+                                                <span class="spinner"></span>
+                                            </Show>
+                                            <span class="icon"><Icon name="sparkle" /></span>
+                                            " Resolver todo con IA"
+                                        </button>
+                                    </div>
+                                }
+                            })
+                    }}
                     <Show when=move || { conflicts() > 0 }>
                         <FileList
                             title="En conflicto"
                             files=conflicted
                             staged=false
                             sel=sel
-                            on_action=move |p| act(true, p)
-                            action_label="Marcar resuelto"
+                            on_action=open_conflict
+                            action_label="Abrir"
                         />
                     </Show>
                     <FileList
@@ -859,7 +992,11 @@ pub fn ChangesView(
                                 }
                             })
                     }}
-                    <div class="diff-actions" role="toolbar" aria-label="Acciones del diff">
+                    {move || {
+                        (!conflict_selected())
+                            .then(|| {
+                                view! {
+                                    <div class="diff-actions" role="toolbar" aria-label="Acciones del diff">
                         <span class="muted selection-count" aria-live="polite">
                             {move || {
                                 let n = selected_count();
@@ -937,7 +1074,54 @@ pub fn ChangesView(
                             }
                         }}
                     </div>
+                                }
+                            })
+                    }}
                     {move || {
+                        if conflict_selected() {
+                            if let Some(error) = conflict_error.get() {
+                                return view! {
+                                    <div class="callout danger diff-error" role="alert">
+                                        <div class="grow">
+                                            <strong>"No se pudo cargar el conflicto"</strong>
+                                            <div class="muted">{error}</div>
+                                        </div>
+                                        <button
+                                            class="btn sm"
+                                            on:click=move |_| reload_conflict.update(|n| *n += 1)
+                                        >
+                                            "Recargar"
+                                        </button>
+                                    </div>
+                                }
+                                    .into_any();
+                            }
+                            if conflict_file.with(Option::is_none) {
+                                return view! { <Empty title="Cargando conflicto…" /> }.into_any();
+                            }
+                            return view! {
+                                <ConflictEditor
+                                    repo=path.get_value()
+                                    file=Signal::derive(move || conflict_file.get())
+                                    ai_available=Signal::derive(ai_available)
+                                    pending_ai=Signal::derive(move || {
+                                        let p = selected_path();
+                                        pending_ai.with(|m| m.get(&p).cloned())
+                                    })
+                                    on_clear_pending=move |()| {
+                                        let p = selected_path();
+                                        pending_ai.update(|m| {
+                                            m.remove(&p);
+                                        });
+                                    }
+                                    on_changed=move |()| {
+                                        on_changed.run(());
+                                        reload_conflict.update(|n| *n += 1);
+                                    }
+                                />
+                            }
+                                .into_any();
+                        }
                         if let Some(error) = diff_error.get() {
                             view! {
                                 <div class="callout danger diff-error" role="alert">
@@ -968,6 +1152,85 @@ pub fn ChangesView(
                         }
                     }}
                 </div>
+                {move || {
+                    resolve_all_results
+                        .get()
+                        .map(|results| {
+                            let total = results.len();
+                            let pending = results
+                                .iter()
+                                .filter(|r| r.suggestion.is_some())
+                                .count();
+                            let rows = results
+                                .iter()
+                                .map(|r| {
+                                    let path = r.path.clone();
+                                    let suggestion = r.suggestion.clone();
+                                    let error = r.error.clone();
+                                    let confidence = r.confidence;
+                                    view! {
+                                        <li class="conflict-review-row">
+                                            <span class="mono grow ellipsis" title=path.clone()>{path.clone()}</span>
+                                            {match error {
+                                                Some(error) => view! {
+                                                    <span class="muted" style="color: var(--danger)">{error}</span>
+                                                }
+                                                    .into_any(),
+                                                None => {
+                                                    let c = confidence.unwrap_or(ConflictConfidenceDto::Low);
+                                                    view! {
+                                                        <span class=confidence_css(c)>{confidence_text(c)}</span>
+                                                    }
+                                                        .into_any()
+                                                }
+                                            }}
+                                            {suggestion
+                                                .map(|suggestion| {
+                                                    let path_for_select = path.clone();
+                                                    view! {
+                                                        <button
+                                                            class="btn sm"
+                                                            on:click=move |_| {
+                                                                pending_ai.update(|m| {
+                                                                    m.insert(path_for_select.clone(), suggestion.clone());
+                                                                });
+                                                                sel.set(Some((path_for_select.clone(), false)));
+                                                                resolve_all_results.set(None);
+                                                            }
+                                                        >
+                                                            "Revisar propuesta"
+                                                        </button>
+                                                    }
+                                                })}
+                                        </li>
+                                    }
+                                })
+                                .collect_view();
+                            view! {
+                                <Dialog
+                                    title="Resolver todo con IA"
+                                    on_close=move |()| resolve_all_results.set(None)
+                                    footer=Box::new(move || {
+                                        view! {
+                                            <button class="btn ghost" on:click=move |_| resolve_all_results.set(None)>
+                                                "Cerrar"
+                                            </button>
+                                        }
+                                            .into_any()
+                                    })
+                                >
+                                    <Callout kind="info">
+                                        {format!(
+                                            "{pending} de {total} archivo(s) tienen propuesta pendiente. Nada se aplica ni se marca como resuelto hasta que revises cada archivo.",
+                                        )}
+                                    </Callout>
+                                    <ul class="summary-list conflict-review-list">
+                                        {rows}
+                                    </ul>
+                                </Dialog>
+                            }
+                        })
+                }}
                 {move || {
                     pending_discard
                         .get()

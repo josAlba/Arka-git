@@ -9,9 +9,10 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, IntegrationGateway, LogEntry,
-    MergePreviewData, OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
-    RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway,
+    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
+    IntegrationGateway, LogEntry, MergePreviewData, OperationOutcome, PatchApplication,
+    PatchGateway, RemoteGateway, RepoStatus, RepositoryMaintenance, WorkingTreeGateway,
+    WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{
@@ -418,6 +419,69 @@ impl RepositoryMaintenance for FakeMaintenance {
     }
 }
 
+/// F-07: archivos en conflicto en memoria y registro de escrituras/`git add`.
+#[derive(Default)]
+pub struct FakeConflicts {
+    pub files: Mutex<HashMap<String, String>>,
+    pub versions: Mutex<HashMap<String, ConflictVersions>>,
+    pub staged: Mutex<Vec<String>>,
+    pub writes: Mutex<Vec<(String, String)>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeConflicts {
+    fn check(&self) -> AppResult<()> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+}
+
+#[async_trait]
+impl ConflictGateway for FakeConflicts {
+    async fn read(&self, _repo: &str, path: &str) -> AppResult<String> {
+        self.check()?;
+        Ok(self
+            .files
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn write(&self, _repo: &str, path: &str, content: &str) -> AppResult<()> {
+        self.check()?;
+        self.files
+            .lock()
+            .unwrap()
+            .insert(path.to_string(), content.to_string());
+        self.writes
+            .lock()
+            .unwrap()
+            .push((path.to_string(), content.to_string()));
+        Ok(())
+    }
+
+    async fn versions(&self, _repo: &str, path: &str) -> AppResult<ConflictVersions> {
+        self.check()?;
+        Ok(self
+            .versions
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn stage(&self, _repo: &str, path: &str) -> AppResult<()> {
+        self.check()?;
+        self.staged.lock().unwrap().push(path.to_string());
+        Ok(())
+    }
+}
+
 /// F-06: doble de prueba de integración de ramas; registra cada operación.
 #[derive(Default)]
 pub struct FakeIntegration {
@@ -441,7 +505,6 @@ impl FakeIntegration {
         }
     }
 }
-
 #[async_trait]
 impl IntegrationGateway for FakeIntegration {
     async fn merge_preview(

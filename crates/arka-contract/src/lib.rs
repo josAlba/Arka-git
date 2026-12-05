@@ -1407,6 +1407,123 @@ pub struct OperationOutcomeDto {
     pub message: String,
 }
 
+// ───────────────────────────── Conflictos (F-07) ─────────────────────────────
+
+/// Tipo de segmento del archivo con conflictos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictSegmentKindDto {
+    Text,
+    Conflict,
+}
+
+/// Segmento del archivo: texto de contexto o una referencia a un bloque.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSegmentDto {
+    pub kind: ConflictSegmentKindDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<u32>,
+}
+
+/// Un bloque en conflicto listo para el editor de tres paneles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictBlockDto {
+    pub index: u32,
+    pub start_line: u32,
+    pub end_line: u32,
+    pub ours: String,
+    pub theirs: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    pub ours_label: String,
+    pub theirs_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_label: Option<String>,
+    /// Texto original del bloque con sus marcadores.
+    pub raw: String,
+}
+
+/// Archivo con conflictos parseado desde el árbol de trabajo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictFileDto {
+    pub path: String,
+    pub diff3: bool,
+    /// Quedan marcadores `<<<<<<<`/`=======`/`>>>>>>>` (o `|||||||` en diff3).
+    pub has_markers: bool,
+    /// Huella del contenido leído; evita guardar sobre un archivo que cambió.
+    pub fingerprint: String,
+    pub blocks: Vec<ConflictBlockDto>,
+    pub segments: Vec<ConflictSegmentDto>,
+}
+
+/// Elección de resolución de un bloque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConflictChoiceKindDto {
+    Ours,
+    Theirs,
+    BothOursFirst,
+    BothTheirsFirst,
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictChoiceDto {
+    pub kind: ConflictChoiceKindDto,
+    /// Obligatorio solo para `custom`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictBlockResolutionDto {
+    pub block: u32,
+    pub choice: ConflictChoiceDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcConflictFile {
+    pub repo: String,
+    pub path: String,
+}
+message!(VcConflictFile, "vc.conflictFile", Query, ConflictFileDto);
+
+/// Guarda bloques resueltos o un contenido completo propuesto (F-07.2/F-07.3).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveConflictResolution {
+    pub repo: String,
+    pub path: String,
+    pub fingerprint: String,
+    /// Resoluciones por bloque; los bloques ausentes conservan sus marcadores.
+    #[serde(default)]
+    pub resolutions: Vec<ConflictBlockResolutionDto>,
+    /// Contenido completo ya resuelto (p. ej. propuesta de IA para el archivo entero).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_content: Option<String>,
+}
+message!(SaveConflictResolution, "vc.conflict.save", Command, ());
+
+/// `git add` solo si ya no quedan marcadores (F-07.5).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarkConflictResolved {
+    pub repo: String,
+    pub path: String,
+}
+message!(
+    MarkConflictResolved,
+    "vc.conflict.markResolved",
+    Command,
+    ()
+);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcMergePreview {
     pub repo: String,
@@ -1764,6 +1881,73 @@ pub struct CommitSuggestionDto {
     pub summary: String,
     pub body: String,
 }
+
+/// Nivel de confianza heurístico de una propuesta de resolución (F-07.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictConfidenceDto {
+    High,
+    Medium,
+    Low,
+}
+
+/// Propuesta de la IA para un bloque o para un archivo completo (F-07.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSuggestionDto {
+    pub path: String,
+    /// `None` = archivo completo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<u32>,
+    /// Código o archivo propuesto; nunca se aplica solo.
+    pub proposal: String,
+    pub explanation: String,
+    pub confidence: ConflictConfidenceDto,
+    /// Siempre `true`: el usuario debe revisar y aceptar (F-07.3/F-07.4).
+    pub pending_review: bool,
+}
+
+/// Resultado de «Resolver todo con IA» para un archivo (F-07.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictFileSuggestionDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<ConflictSuggestionDto>,
+    /// Nivel de confianza del resumen (también viaja dentro de `suggestion`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<ConflictConfidenceDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Query de una propuesta de resolución; `block = None` pide el archivo completo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestConflictResolution {
+    pub repo: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<u32>,
+}
+message!(
+    SuggestConflictResolution,
+    "assistant.suggestConflictResolution",
+    Query,
+    ConflictSuggestionDto
+);
+
+/// Recorre todos los archivos en conflicto y devuelve propuestas pendientes de revisión (F-07.4).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolveAllConflicts {
+    pub repo: String,
+}
+message!(
+    ResolveAllConflicts,
+    "assistant.resolveAllConflicts",
+    Query,
+    Vec<ConflictFileSuggestionDto>
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -2210,6 +2394,9 @@ mod tests {
             ContinueOperation::TYPE,
             AbortOperation::TYPE,
             SkipOperation::TYPE,
+            VcConflictFile::TYPE,
+            SaveConflictResolution::TYPE,
+            MarkConflictResolved::TYPE,
             InsightsActivity::TYPE,
             ListProfiles::TYPE,
             CurrentIdentity::TYPE,
@@ -2224,6 +2411,8 @@ mod tests {
             ListModels::TYPE,
             GenerateCommitMessage::TYPE,
             Chat::TYPE,
+            SuggestConflictResolution::TYPE,
+            ResolveAllConflicts::TYPE,
             ConfigureProvider::TYPE,
             UpdateAiPreferences::TYPE,
             TestConnection::TYPE,

@@ -41,6 +41,30 @@ pub trait RepoTextSource: Send + Sync {
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String>;
 }
 
+/// Contexto textual de un conflicto (F-07.3). El contexto `assistant` no conoce git: recibe texto.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConflictContext {
+    pub path: String,
+    pub ours: String,
+    pub theirs: String,
+    pub base: Option<String>,
+    pub ours_label: String,
+    pub theirs_label: String,
+    pub commit_messages: Vec<String>,
+}
+
+/// Fuente de contexto para resolver conflictos; `block = None` pide el archivo completo.
+#[async_trait]
+pub trait ConflictContextSource: Send + Sync {
+    async fn context(
+        &self,
+        repo: &str,
+        path: &str,
+        block: Option<u32>,
+    ) -> AppResult<ConflictContext>;
+    async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>>;
+}
+
 pub fn secret_key(kind: AiProviderKind) -> String {
     let k = match kind {
         AiProviderKind::Openrouter => "openrouter",

@@ -5,7 +5,9 @@ use std::sync::Arc;
 use arka_contract::*;
 use futures::executor::block_on;
 
-use crate::assistant::application::fakes::{FakeAi, FakeSource, MemorySecrets};
+use crate::assistant::application::fakes::{
+    FakeAi, FakeConflicts as FakeAiConflicts, FakeSource, MemorySecrets,
+};
 use crate::assistant::application::{self as assistant, AiProviderRegistry};
 use crate::assistant::domain::AiSettingsState;
 use crate::github::application as github;
@@ -20,8 +22,8 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeHistory, FakeIntegration, FakeMaintenance, FakePatch, FakeRemotes,
-    FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeConflicts, FakeHistory, FakeIntegration, FakeMaintenance, FakePatch,
+    FakeRemotes, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -40,6 +42,8 @@ fn bus() -> Bus {
     let maintenance = Arc::new(FakeMaintenance::default());
     let patches = Arc::new(FakePatch::default());
     let integration = Arc::new(FakeIntegration::default());
+    let conflicts = Arc::new(FakeConflicts::default());
+    let ai_conflicts = Arc::new(FakeAiConflicts::default());
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
     let recents = Arc::new(InMemoryDocumentStore::new(Vec::new()));
@@ -181,6 +185,11 @@ fn bus() -> Bus {
         .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
         .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
         .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
+        .register::<VcConflictFile, _>(vc::ConflictFileQueryHandler::new(conflicts.clone()))
+        .register::<SaveConflictResolution, _>(vc::SaveConflictResolutionHandler::new(
+            conflicts.clone(),
+        ))
+        .register::<MarkConflictResolved, _>(vc::MarkConflictResolvedHandler::new(conflicts))
         .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
         .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
@@ -227,6 +236,14 @@ fn bus() -> Bus {
             registry.clone(),
             source,
         ))
+        .register::<SuggestConflictResolution, _>(assistant::SuggestConflictResolutionHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            ai_conflicts.clone(),
+        ))
+        .register::<ResolveAllConflicts, _>(assistant::ResolveAllConflictsHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            ai_conflicts,
+        ))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
             ai_store.clone(),
             secrets.clone(),
@@ -263,7 +280,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 98 - app_only.len());
+    assert_eq!(registered.len(), 103 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

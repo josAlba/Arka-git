@@ -595,11 +595,20 @@ fn OperationBanner(
                     <span class="operation-badge">{name}</span>
                     <strong class="grow">
                         {if count > 0 {
-                            format!("Operación en curso · {count} archivo(s) en conflicto")
+                            format!("{name} en curso · {count} archivo(s) en conflicto")
                         } else {
-                            "Operación en curso".to_string()
+                            format!("{name} en curso")
                         }}
                     </strong>
+                    {(!conflicts.is_empty()).then(|| view! {
+                        <button
+                            class="btn sm"
+                            on:click=move |_| store.set_view(&path.get_value(), RepoView::Changes)
+                            title="Abrir la vista de Cambios para resolver los archivos"
+                        >
+                            "Ver conflictos"
+                        </button>
+                    })}
                     <button
                         class="btn primary sm"
                         disabled=move || busy.get()
@@ -636,7 +645,11 @@ fn OperationBanner(
                     </ul>
                 })}
                 <div class="muted operation-hint">
-                    "El editor visual de conflictos llega en F-07. Mientras tanto, resuelve los archivos y pulsa Continuar."
+                    {if count > 0 {
+                        "Abre «Ver conflictos», elige un archivo y usa el editor de tres paneles. «Marcar como resuelto» solo se activa cuando no quedan marcadores."
+                    } else {
+                        "No quedan conflictos: revisa el resultado y pulsa Continuar."
+                    }}
                 </div>
             </div>
         })

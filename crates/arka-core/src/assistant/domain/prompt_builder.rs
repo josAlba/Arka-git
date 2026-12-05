@@ -167,6 +167,19 @@ fn language_name(language: Language) -> &'static str {
     }
 }
 
+/// Datos de un conflicto para construir el prompt (F-07.3).
+#[derive(Debug, Clone, Copy)]
+pub struct ConflictPrompt<'a> {
+    pub path: &'a str,
+    pub ours: &'a str,
+    pub theirs: &'a str,
+    pub base: Option<&'a str>,
+    pub ours_label: &'a str,
+    pub theirs_label: &'a str,
+    pub commit_messages: &'a [String],
+    pub whole_file: bool,
+}
+
 pub struct PromptBuilder;
 
 impl PromptBuilder {
@@ -252,23 +265,40 @@ impl PromptBuilder {
         }
     }
 
-    /// F-12.5: propuesta de resolución de un bloque en conflicto.
-    pub fn resolve_conflict(
-        path: &str,
-        ours: &str,
-        theirs: &str,
-        base: Option<&str>,
-        ours_label: &str,
-        theirs_label: &str,
-    ) -> Prompt {
-        let base = base.map(|b| format!("\n\nBASE:\n{b}")).unwrap_or_default();
+    /// F-12.5/F-07.3: propuesta de resolución de un bloque o de un archivo completo.
+    pub fn resolve_conflict(input: ConflictPrompt<'_>) -> Prompt {
+        let base = input
+            .base
+            .map(|b| format!("\n\nBASE:\n{b}"))
+            .unwrap_or_default();
+        let commits = if input.commit_messages.is_empty() {
+            String::new()
+        } else {
+            let list = input
+                .commit_messages
+                .iter()
+                .map(|m| format!("- {}", m.trim()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!("\n\nCOMMITS INVOLVED:\n{list}")
+        };
+        let target = if input.whole_file {
+            "the whole merged file"
+        } else {
+            "the merged code for the conflicting block"
+        };
         Prompt {
-            system: "You resolve git merge conflicts. Return ONLY the merged code for the conflicting block (no markers, no fences), \
-                     then a line \"---EXPLANATION---\" and one or two sentences explaining the choice, in the language of the code comments or Spanish by default."
-                .to_string(),
+            system: format!(
+                "You resolve git merge conflicts. Return ONLY {target} (no markers, no fences), \
+                 then a line \"---EXPLANATION---\" and one or two sentences explaining the choice, \
+                 in the language of the code comments or Spanish by default."
+            ),
             messages: vec![PromptMessage {
                 role: ChatRole::User,
-                content: format!("File: {path}\n\nOURS ({ours_label}):\n{ours}\n\nTHEIRS ({theirs_label}):\n{theirs}{base}"),
+                content: format!(
+                    "File: {}{commits}\n\nOURS ({}):\n{}\n\nTHEIRS ({}):\n{}{base}",
+                    input.path, input.ours_label, input.ours, input.theirs_label, input.theirs
+                ),
             }],
             max_tokens: 4096,
         }
@@ -315,6 +345,23 @@ pub fn parse_commit_suggestion(raw: &str) -> (String, String) {
     let rest = lines.collect::<Vec<_>>().join("\n");
     let body = strip_quotes(rest.trim()).trim().to_string();
     (summary, body)
+}
+
+/// Separa una propuesta de conflicto en `(código, explicación)` (F-07.3).
+pub fn parse_conflict_suggestion(raw: &str) -> (String, String) {
+    let text = strip_fences(raw);
+    match text.split_once("---EXPLANATION---") {
+        Some((proposal, explanation)) => (
+            proposal
+                .trim_end_matches(['\n', ' ', '\t', '\r'])
+                .to_string(),
+            explanation.trim().to_string(),
+        ),
+        None => (
+            text.trim_end_matches(['\n', ' ', '\t', '\r']).to_string(),
+            String::new(),
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -478,17 +525,67 @@ mod tests {
     }
 
     #[test]
-    fn f_12_5_resolver_conflicto_incluye_ambos_lados_y_base() {
-        let p =
-            PromptBuilder::resolve_conflict("a.ts", "uno", "dos", Some("cero"), "main", "feature");
+    fn f_12_5_resolver_conflicto_incluye_ambos_lados_base_y_commits() {
+        let commits = ["feat: uno".to_string(), "fix: dos".to_string()];
+        let p = PromptBuilder::resolve_conflict(ConflictPrompt {
+            path: "a.ts",
+            ours: "uno",
+            theirs: "dos",
+            base: Some("cero"),
+            ours_label: "main",
+            theirs_label: "feature",
+            commit_messages: &commits,
+            whole_file: false,
+        });
         let c = &p.messages[0].content;
-        assert!(c.starts_with("File: a.ts\n\nOURS (main):\nuno\n\nTHEIRS (feature):\ndos"));
+        assert!(c.starts_with("File: a.ts\n\nCOMMITS INVOLVED:\n- feat: uno\n- fix: dos"));
+        assert!(c.contains("\n\nOURS (main):\nuno\n\nTHEIRS (feature):\ndos"));
         assert!(c.ends_with("\n\nBASE:\ncero"));
         assert!(p.system.contains("---EXPLANATION---"));
+        assert!(p.system.contains("conflicting block"));
         assert!(
-            !PromptBuilder::resolve_conflict("a", "1", "2", None, "o", "t").messages[0]
+            !PromptBuilder::resolve_conflict(ConflictPrompt {
+                path: "a",
+                ours: "1",
+                theirs: "2",
+                base: None,
+                ours_label: "o",
+                theirs_label: "t",
+                commit_messages: &[],
+                whole_file: false,
+            })
+            .messages[0]
                 .content
                 .contains("BASE")
+        );
+        let whole = PromptBuilder::resolve_conflict(ConflictPrompt {
+            path: "a",
+            ours: "1",
+            theirs: "2",
+            base: None,
+            ours_label: "o",
+            theirs_label: "t",
+            commit_messages: &[],
+            whole_file: true,
+        });
+        assert!(whole.system.contains("whole merged file"));
+        assert!(!whole.messages[0].content.contains("COMMITS INVOLVED"));
+    }
+
+    #[test]
+    fn f_07_3_parsea_propuesta_y_explicacion() {
+        let (proposal, explanation) = parse_conflict_suggestion(
+            "```rust\nlet x = 1;\n```\n---EXPLANATION---\nSe conserva el valor de main.",
+        );
+        assert_eq!(proposal, "let x = 1;");
+        assert_eq!(explanation, "Se conserva el valor de main.");
+        assert_eq!(
+            parse_conflict_suggestion("sin separador\n"),
+            ("sin separador".to_string(), String::new())
+        );
+        assert_eq!(
+            parse_conflict_suggestion("  \n"),
+            (String::new(), String::new())
         );
     }
 }
