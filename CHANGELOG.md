@@ -4,6 +4,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.4.1] - 2026-12-05
+
+### Corregido
+
+- **DMG de macOS**: se elimina `.VolumeIcon.icns` del volumen para que no aparezca en Finder.
+- **Diff de archivos**: al pulsar un archivo de un commit se abre en el centro con botón de cierre,
+  en lugar de quedar al final de la columna derecha.
+- **Detección de `gh`**: se resuelve el binario en `PATH` y ubicaciones habituales (Homebrew, MacPorts,
+  Program Files, snap), por lo que funciona al abrir la app desde Finder/Launchpad.
+- **Barra lateral**: pulsar una rama o un tag cambia automáticamente a Historial; se añade una sección
+  de Worktrees con cambio de contexto.
+- **Menú de perfil**: el nombre de usuario abre un menú (editar/gestionar perfil, IA y ajustes) en vez
+  de saltar directamente a Ajustes.
+- **Tarjeta de identidad** en Cambios: diseño compacto sin solapamientos.
+
+
 ## [0.4.0] - 2026-12-05
 
 ### Añadido

@@ -6,6 +6,7 @@
 pub mod ai;
 pub mod assistant_context;
 pub mod audit;
+pub mod binary;
 pub mod env;
 pub mod git;
 pub mod github;
@@ -17,6 +18,7 @@ pub mod terminal;
 pub use ai::{AnthropicProvider, OpenAiCompatibleProvider};
 pub use assistant_context::{ChatRepoTextSource, format_pull_request};
 pub use audit::{AuditLog, DEFAULT_AUDIT_CAPACITY, redact};
+pub use binary::resolve_program;
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
     GitBranches, GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitOptions,

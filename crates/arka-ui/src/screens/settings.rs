@@ -1233,7 +1233,19 @@ fn Profiles() -> impl IntoView {
 
 #[component]
 pub fn Settings() -> impl IntoView {
+    let store = Store::get();
     let section = RwSignal::new(Section::General);
+    Effect::new(move |_| {
+        if let Some(target) = store.settings_target.get() {
+            section.set(match target.as_str() {
+                "terminal" => Section::Terminal,
+                "ai" => Section::Ai,
+                "profiles" => Section::Profiles,
+                _ => Section::General,
+            });
+            store.settings_target.set(None);
+        }
+    });
     let items = [
         (Section::General, "gear"),
         (Section::Terminal, "computer"),
