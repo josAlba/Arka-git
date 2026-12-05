@@ -1214,7 +1214,10 @@ async fn aplicar_perfil_escribe_la_identidad_local() {
         read.local,
         GitIdentity {
             user_name: Some("Ana".into()),
-            email: Some("ana@empresa.com".into())
+            email: Some("ana@empresa.com".into()),
+            signing_key: Some("ABC123".into()),
+            signing_format: Some(arka_contract::SigningFormat::Ssh),
+            sign_by_default: true,
         }
     );
     assert_eq!(
@@ -1256,6 +1259,74 @@ async fn aplicar_perfil_escribe_la_identidad_local() {
     assert_eq!(
         id.remote_urls(dir).await.unwrap(),
         vec!["git@github.com:empresa/app.git"]
+    );
+}
+
+#[tokio::test]
+async fn f_20_1_aplicar_como_global_escribe_la_configuracion_sandbox() {
+    let sb = Sandbox::new();
+    let id = GitIdentityConfig::new(sb.git.clone());
+    let mut profile = IdentityProfileDto {
+        id: "1".into(),
+        label: "Trabajo".into(),
+        user_name: "Ana Global".into(),
+        email: "ana@global.test".into(),
+        signing_key: Some("GPG-KEY".into()),
+        signing_format: Some(arka_contract::SigningFormat::Gpg),
+        sign_by_default: true,
+        color: 3,
+    };
+    id.write_global(&profile).await.expect("write global");
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "user.name"])
+            .await
+            .trim(),
+        "Ana Global"
+    );
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "user.email"])
+            .await
+            .trim(),
+        "ana@global.test"
+    );
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "gpg.format"])
+            .await
+            .trim(),
+        "openpgp"
+    );
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "commit.gpgsign"])
+            .await
+            .trim(),
+        "true"
+    );
+    let read = id.read_global().await.unwrap();
+    assert_eq!(
+        read,
+        GitIdentity {
+            user_name: Some("Ana Global".into()),
+            email: Some("ana@global.test".into()),
+            signing_key: Some("GPG-KEY".into()),
+            signing_format: Some(arka_contract::SigningFormat::Gpg),
+            sign_by_default: true,
+        }
+    );
+
+    // Quitar la firma limpia la clave global y desactiva la firma por defecto.
+    profile.signing_key = None;
+    profile.sign_by_default = false;
+    id.write_global(&profile).await.expect("write sin firma");
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "commit.gpgsign"])
+            .await
+            .trim(),
+        "false"
+    );
+    assert_eq!(
+        id.read_global().await.unwrap().signing_key,
+        None,
+        "user.signingkey se elimina de la config global sandbox"
     );
 }
 

@@ -26,30 +26,37 @@ impl GitIdentityConfig {
         let v = v.trim();
         (!v.is_empty()).then(|| v.to_string())
     }
-}
 
-#[async_trait]
-impl IdentityConfigGateway for GitIdentityConfig {
-    async fn read(&self, repo: &str) -> AppResult<IdentityConfig> {
-        let (ln, le, gn, ge) = tokio::join!(
-            self.get(repo, "--local", "user.name"),
-            self.get(repo, "--local", "user.email"),
-            self.get(repo, "--global", "user.name"),
-            self.get(repo, "--global", "user.email"),
+    async fn read_identity(&self, repo: &str, scope: &str) -> GitIdentity {
+        let (user_name, email, signing_key, signing_format, sign_by_default) = tokio::join!(
+            self.get(repo, scope, "user.name"),
+            self.get(repo, scope, "user.email"),
+            self.get(repo, scope, "user.signingkey"),
+            self.get(repo, scope, "gpg.format"),
+            self.get(repo, scope, "commit.gpgsign"),
         );
-        Ok(IdentityConfig {
-            local: GitIdentity {
-                user_name: ln,
-                email: le,
-            },
-            global: GitIdentity {
-                user_name: gn,
-                email: ge,
-            },
-        })
+        let format = signing_key.as_ref().map(|_| {
+            if signing_format.as_deref() == Some("ssh") {
+                SigningFormat::Ssh
+            } else {
+                SigningFormat::Gpg
+            }
+        });
+        GitIdentity {
+            user_name,
+            email,
+            signing_key,
+            signing_format: format,
+            sign_by_default: sign_by_default.as_deref() == Some("true"),
+        }
     }
 
-    async fn write_local(&self, repo: &str, p: &IdentityProfileDto) -> AppResult<()> {
+    async fn write_identity(
+        &self,
+        repo: &str,
+        scope: &str,
+        p: &IdentityProfileDto,
+    ) -> AppResult<()> {
         let signing_key = p.signing_key.as_deref().filter(|k| !k.is_empty());
         let mut sets: Vec<(&str, String)> = vec![
             ("user.name", p.user_name.clone()),
@@ -68,7 +75,7 @@ impl IdentityConfigGateway for GitIdentityConfig {
         sets.push(("commit.gpgsign", sign.to_string()));
         for (k, v) in sets {
             self.git
-                .exec(repo, &git_args!["config", "--local", k, v])
+                .exec(repo, &git_args!["config", scope, k, v])
                 .await?;
         }
         if signing_key.is_none() {
@@ -77,11 +84,34 @@ impl IdentityConfigGateway for GitIdentityConfig {
                 .git
                 .try_exec(
                     repo,
-                    &git_args!["config", "--local", "--unset", "user.signingkey"],
+                    &git_args!["config", scope, "--unset", "user.signingkey"],
                 )
                 .await;
         }
         Ok(())
+    }
+}
+
+#[async_trait]
+impl IdentityConfigGateway for GitIdentityConfig {
+    async fn read(&self, repo: &str) -> AppResult<IdentityConfig> {
+        let (local, global) = tokio::join!(
+            self.read_identity(repo, "--local"),
+            self.read_identity(repo, "--global"),
+        );
+        Ok(IdentityConfig { local, global })
+    }
+
+    async fn read_global(&self) -> AppResult<GitIdentity> {
+        Ok(self.read_identity(".", "--global").await)
+    }
+
+    async fn write_local(&self, repo: &str, p: &IdentityProfileDto) -> AppResult<()> {
+        self.write_identity(repo, "--local", p).await
+    }
+
+    async fn write_global(&self, p: &IdentityProfileDto) -> AppResult<()> {
+        self.write_identity(".", "--global", p).await
     }
 
     async fn remote_urls(&self, repo: &str) -> AppResult<Vec<String>> {

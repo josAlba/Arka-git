@@ -105,6 +105,9 @@ pub struct ProfilesSnapshot {
     /// F-20.6: marca de importación para no repetirla aunque se borren los perfiles.
     #[serde(default, rename = "importedGlobal")]
     pub imported_global: bool,
+    /// F-20.1: perfil cuya identidad se escribió en `git config --global`.
+    #[serde(default, rename = "activeProfileId")]
+    pub active_profile_id: Option<String>,
 }
 
 /// Color estable (0..8) para un perfil importado o creado sin color explícito.
@@ -122,6 +125,7 @@ pub struct IdentityProfiles {
     profiles: Vec<IdentityProfile>,
     rules: Vec<ProfileRuleDto>,
     imported_global: bool,
+    active_profile_id: Option<String>,
 }
 
 fn same_rule(r: &ProfileRuleDto, kind: RuleKind, pattern: &str) -> bool {
@@ -145,10 +149,14 @@ impl IdentityProfiles {
             .into_iter()
             .filter(|r| profiles.iter().any(|p| p.id() == r.profile_id))
             .collect();
+        let active_profile_id = s
+            .active_profile_id
+            .filter(|id| profiles.iter().any(|p| p.id() == id));
         Self {
             profiles,
             rules,
             imported_global: s.imported_global,
+            active_profile_id,
         }
     }
 
@@ -157,11 +165,35 @@ impl IdentityProfiles {
             profiles: self.list(),
             rules: self.rules.clone(),
             imported_global: self.imported_global,
+            active_profile_id: self.active_profile_id.clone(),
         }
     }
 
     pub fn imported_global(&self) -> bool {
         self.imported_global
+    }
+
+    pub fn active_profile_id(&self) -> Option<&str> {
+        self.active_profile_id.as_deref()
+    }
+
+    pub fn active(&self) -> Option<&IdentityProfile> {
+        self.active_profile_id
+            .as_deref()
+            .and_then(|id| self.get(id))
+    }
+
+    /// F-20.1: marca un perfil existente como activo para la identidad global.
+    pub fn set_active(&self, id: &str) -> AppResult<Self> {
+        if self.get(id).is_none() {
+            return fail("identity.unknown-profile", "El perfil no existe");
+        }
+        Ok(Self {
+            profiles: self.profiles.clone(),
+            rules: self.rules.clone(),
+            imported_global: self.imported_global,
+            active_profile_id: Some(id.to_string()),
+        })
     }
 
     /// F-20.6: marca que la identidad global ya se intentó importar.
@@ -170,6 +202,7 @@ impl IdentityProfiles {
             profiles: self.profiles.clone(),
             rules: self.rules.clone(),
             imported_global: true,
+            active_profile_id: self.active_profile_id.clone(),
         }
     }
 
@@ -207,10 +240,11 @@ impl IdentityProfiles {
             profiles,
             rules: self.rules.clone(),
             imported_global: self.imported_global,
+            active_profile_id: self.active_profile_id.clone(),
         })
     }
 
-    /// Borra el perfil y sus reglas.
+    /// Borra el perfil y sus reglas; si era el activo, deja de haberlo.
     pub fn remove(&self, id: &str) -> Self {
         Self {
             profiles: self
@@ -226,6 +260,7 @@ impl IdentityProfiles {
                 .cloned()
                 .collect(),
             imported_global: self.imported_global,
+            active_profile_id: self.active_profile_id.clone().filter(|active| active != id),
         }
     }
 
@@ -246,6 +281,7 @@ impl IdentityProfiles {
                 .cloned()
                 .collect(),
             imported_global: self.imported_global,
+            active_profile_id: self.active_profile_id.clone(),
         }
     }
 
@@ -463,6 +499,64 @@ mod tests {
         let legacy: ProfilesSnapshot =
             serde_json::from_str(r#"{"profiles":[],"rules":[]}"#).unwrap();
         assert!(!IdentityProfiles::from_snapshot(legacy).imported_global());
+    }
+
+    #[test]
+    fn f_20_1_el_perfil_activo_se_persiste_y_es_compatible_con_json_antiguo() {
+        let s = IdentityProfiles::empty()
+            .save(profile("work", "a@empresa.com"))
+            .unwrap()
+            .save(profile("oss", "a@personal.com"))
+            .unwrap()
+            .set_active("oss")
+            .unwrap();
+        assert_eq!(s.active_profile_id(), Some("oss"));
+        assert_eq!(s.active().map(IdentityProfile::id), Some("oss"));
+        let json = serde_json::to_value(s.to_snapshot()).unwrap();
+        assert_eq!(json["activeProfileId"], "oss");
+        let restored = IdentityProfiles::from_snapshot(serde_json::from_value(json).unwrap());
+        assert_eq!(restored.active_profile_id(), Some("oss"));
+
+        let legacy: ProfilesSnapshot =
+            serde_json::from_str(r#"{"profiles":[],"rules":[]}"#).unwrap();
+        assert_eq!(legacy.active_profile_id, None);
+    }
+
+    #[test]
+    fn f_20_1_activar_un_perfil_inexistente_falla_y_borrarlo_limpia_el_activo() {
+        let s = IdentityProfiles::empty()
+            .save(profile("work", "a@empresa.com"))
+            .unwrap()
+            .set_active("work")
+            .unwrap();
+        assert_eq!(
+            s.set_active("nope").unwrap_err().code,
+            "identity.unknown-profile"
+        );
+        assert_eq!(s.remove("work").active_profile_id(), None);
+
+        let invalid = ProfilesSnapshot {
+            profiles: vec![dto("ok", "Ok", "a@x.com")],
+            active_profile_id: Some("fuera".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            IdentityProfiles::from_snapshot(invalid).active_profile_id(),
+            None,
+            "un id activo huérfano se descarta al cargar"
+        );
+    }
+
+    #[test]
+    fn f_20_1_guardar_una_regla_conserva_el_perfil_activo() {
+        let s = IdentityProfiles::empty()
+            .save(profile("work", "a@empresa.com"))
+            .unwrap()
+            .set_active("work")
+            .unwrap()
+            .add_rule(rule("work", RuleKind::Path, "/w/**"))
+            .remove_rule(RuleKind::Path, "/w/**");
+        assert_eq!(s.active_profile_id(), Some("work"));
     }
 
     fn build() -> IdentityProfiles {

@@ -333,7 +333,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             clock.clone(),
         ))
         // Identity
-        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
+        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
             profiles.clone(),
             identity_git.clone(),
@@ -354,6 +357,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             identity_git.clone(),
         ))
         .register::<ImportGlobalIdentity, _>(identity::ImportGlobalIdentityHandler::new(
+            profiles.clone(),
+            Arc::new(UuidIdGenerator),
+            identity_git.clone(),
+        ))
+        .register::<SetGlobalProfile, _>(identity::SetGlobalProfileHandler::new(
+            profiles.clone(),
+            identity_git.clone(),
+        ))
+        .register::<SyncGlobalIdentity, _>(identity::SyncGlobalIdentityHandler::new(
             profiles,
             Arc::new(UuidIdGenerator),
             identity_git,

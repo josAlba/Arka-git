@@ -2248,10 +2248,39 @@ pub struct ProfileRuleDto {
     pub pattern: String,
 }
 
+/// F-20.1: identidad global leída de `.gitconfig` (sin secretos de la clave, solo su id).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalIdentityDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_format: Option<SigningFormat>,
+    #[serde(default)]
+    pub sign_by_default: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProfilesDto {
     pub profiles: Vec<IdentityProfileDto>,
     pub rules: Vec<ProfileRuleDto>,
+    /// F-20.1: perfil que Arka considera activo para la identidad global.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_profile_id: Option<String>,
+    /// Identidad actual de git global; `None` si no se pudo leer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global: Option<GlobalIdentityDto>,
+    /// Perfil con el mismo email que la identidad global (destino de una sincronización).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global_profile_id: Option<String>,
+    /// `true` cuando la identidad global no coincide exactamente con el perfil activo.
+    #[serde(default)]
+    pub global_differs: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2353,6 +2382,46 @@ message!(
     "identity.importGlobal",
     Command,
     Option<IdentityProfileDto>
+);
+
+/// F-20.1: perfil activo global tras escribir `.gitconfig`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveProfileDto {
+    #[serde(default)]
+    pub active_profile_id: Option<String>,
+}
+
+/// F-20.1: escribe la identidad del perfil en `git config --global` y lo marca como activo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetGlobalProfile {
+    pub profile_id: String,
+}
+message!(
+    SetGlobalProfile,
+    "identity.setGlobal",
+    Command,
+    ActiveProfileDto
+);
+
+/// F-20.3: resultado de importar/actualizar un perfil desde la identidad global.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncGlobalResultDto {
+    pub profile: IdentityProfileDto,
+    pub created: bool,
+    pub updated: bool,
+    pub active_profile_id: String,
+}
+
+/// F-20.3: crea o actualiza (sin duplicar) un perfil con la identidad global actual.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SyncGlobalIdentity;
+message!(
+    SyncGlobalIdentity,
+    "identity.syncGlobal",
+    Command,
+    SyncGlobalResultDto
 );
 
 // ───────────────────────────── Assistant (F-12) ─────────────────────────────
@@ -3289,6 +3358,8 @@ mod tests {
             ApplyProfile::TYPE,
             AutoApplyIdentity::TYPE,
             ImportGlobalIdentity::TYPE,
+            SetGlobalProfile::TYPE,
+            SyncGlobalIdentity::TYPE,
             AiSettings::TYPE,
             ListModels::TYPE,
             GenerateCommitMessage::TYPE,

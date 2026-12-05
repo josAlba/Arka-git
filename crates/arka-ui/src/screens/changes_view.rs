@@ -208,6 +208,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
     let store = Store::get();
     let current = RwSignal::new(None::<CurrentIdentityDto>);
     let profiles = RwSignal::new(Vec::<IdentityProfileDto>::new());
+    let active_profile_id = RwSignal::new(None::<String>);
     let tick = store.identity_tick(&repo);
     let repo = StoredValue::new(repo);
     let load = move || {
@@ -220,6 +221,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                 current.try_set(Some(c));
             }
             if let Ok(p) = call(ListProfiles).await {
+                active_profile_id.try_set(p.active_profile_id);
                 profiles.try_set(p.profiles);
             }
         });
@@ -269,6 +271,11 @@ fn IdentityChip(repo: String) -> impl IntoView {
                     Some(CurrentIdentityDto { email: Some(email), user_name, scope, .. }) => {
                         let name = user_name.unwrap_or_default();
                         let profile = current_profile();
+                        let is_active = profile
+                            .as_ref()
+                            .is_some_and(|p| {
+                                active_profile_id.with(|a| a.as_deref() == Some(p.id.as_str()))
+                            });
                         let signing = profile.as_ref().and_then(|p| {
                             p.signing_key.as_ref().map(|_| p.signing_format)
                         });
@@ -288,6 +295,14 @@ fn IdentityChip(repo: String) -> impl IntoView {
                                 <div class="identity-chip-line">
                                     <strong>{name}</strong>
                                     <span class=format!("identity-state {state_class}")>{state_label}</span>
+                                    {is_active
+                                        .then(|| {
+                                            view! {
+                                                <span class="identity-state global" title="Perfil activo para git global">
+                                                    "Activo (global)"
+                                                </span>
+                                            }
+                                        })}
                                     {signing
                                         .map(|f| {
                                             let format = if f == Some(SigningFormat::Gpg) { "GPG" } else { "SSH" };
@@ -338,9 +353,12 @@ fn IdentityChip(repo: String) -> impl IntoView {
                             .into_iter()
                             .map(|p| {
                                 let selected = cur.as_deref() == Some(p.id.as_str());
+                                let is_active = active_profile_id
+                                    .with(|a| a.as_deref() == Some(p.id.as_str()));
+                                let suffix = if is_active { " · global" } else { "" };
                                 view! {
                                     <option value=p.id.clone() prop:selected=selected>
-                                        {format!("{} — {}", p.label, p.email)}
+                                        {format!("{} — {}{}", p.label, p.email, suffix)}
                                     </option>
                                 }
                             })
