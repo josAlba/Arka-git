@@ -454,7 +454,7 @@ paths_command!(
 );
 
 /// La ruta debe ser relativa, no vacía y no escapar del repositorio.
-fn safe_diff_path(path: &str) -> AppResult<()> {
+pub(crate) fn safe_diff_path(path: &str) -> AppResult<()> {
     use std::path::{Component, Path};
     let invalid = path.trim().is_empty()
         || path.starts_with('-')
