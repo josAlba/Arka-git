@@ -11,8 +11,8 @@ use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, Progress};
 use crate::version_control::domain::{
-    BlameReport, FileHistoryEntry, RepositorySize, StashEntry, TagEntry, Worktree,
-    WorktreePathState,
+    BlameReport, FileHistoryEntry, FsckReport, MaintenanceStatus, RepositorySize,
+    StaleRemoteBranch, StashEntry, TagEntry, Worktree, WorktreePathState,
 };
 
 /// Entrada cruda de `git log` (antes de calcular carriles).
@@ -387,7 +387,7 @@ pub trait IntegrationGateway: Send + Sync {
     async fn skip_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
 }
 
-/// F-17.1: lectura del tamaño y mantenimiento del almacén de objetos.
+/// F-17.1–F-17.4: almacén de objetos, salud, fsck y mantenimiento programado.
 #[async_trait]
 pub trait RepositoryMaintenance: Send + Sync {
     /// Salida interpretada de `git count-objects -v`.
@@ -400,6 +400,46 @@ pub trait RepositoryMaintenance: Send + Sync {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<()>;
+
+    /// F-17.2: remotos configurados (`git remote`).
+    async fn remotes(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// F-17.2: ramas que `git remote prune` eliminaría, sin tocar ninguna referencia.
+    async fn stale_remote_branches(&self, repo: &str) -> AppResult<Vec<StaleRemoteBranch>>;
+    /// F-17.2: `git remote prune <remoto>` con progreso y cancelación.
+    async fn prune_remote(
+        &self,
+        repo: &str,
+        remote: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
+
+    /// F-17.3: `git fsck` interpretado; los hallazgos no se convierten en error de dominio.
+    async fn fsck(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<FsckReport>;
+
+    /// F-17.4: si git soporta `maintenance`, si el repo está registrado y sus tareas.
+    async fn maintenance_status(&self, repo: &str) -> AppResult<MaintenanceStatus>;
+    /// F-17.4: `git maintenance run` una vez, con progreso y cancelación.
+    async fn maintenance_run(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
+    /// F-17.4: `git maintenance start` (registra y programa).
+    async fn maintenance_start(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()>;
+    /// F-17.4: `git maintenance stop` (desregistra y detiene).
+    async fn maintenance_stop(&self, repo: &str) -> AppResult<()>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

@@ -1641,3 +1641,181 @@ async fn f_17_1_size_coherente_y_gc_reduce_objetos_sueltos() {
     let e = maintenance.size(sb.root()).await.unwrap_err();
     assert_eq!(e.code, "git.not-a-repository");
 }
+
+#[tokio::test]
+async fn f_17_2_salud_detecta_ramas_remotas_obsoletas_y_worktrees_huerfanos() {
+    let sb = Sandbox::new();
+    let bare = sb.path("remoto.git");
+    std::fs::create_dir(&bare).expect("bare");
+    sb.sh(&bare, &["init", "-q", "--bare", "-b", "main"]).await;
+
+    let repo = sb.path("salud");
+    std::fs::create_dir(&repo).expect("repo");
+    sb.init(&repo).await;
+    sb.sh(&repo, &["remote", "add", "origin", &bare]).await;
+    sb.commit_file(&repo, "a.txt", "1\n", "inicial").await;
+    sb.sh(&repo, &["push", "-q", "origin", "main"]).await;
+
+    // Rama que existió en el remoto y se borró fuera de este clon.
+    sb.sh(&repo, &["checkout", "-q", "-b", "vieja"]).await;
+    sb.commit_file(&repo, "b.txt", "2\n", "rama vieja").await;
+    sb.sh(&repo, &["push", "-q", "-u", "origin", "vieja"]).await;
+    sb.sh(&repo, &["checkout", "-q", "main"]).await;
+    sb.sh(&bare, &["branch", "-D", "vieja"]).await;
+
+    // Worktree huérfano: se crea y se borra su carpeta.
+    let huerfano = sb.path("wt-huerfano");
+    sb.sh(
+        &repo,
+        &["worktree", "add", "-q", "-b", "temporal", &huerfano, "main"],
+    )
+    .await;
+    std::fs::remove_dir_all(&huerfano).expect("borrar carpeta del worktree");
+
+    let maintenance = GitRepositoryMaintenance::new(sb.git.clone());
+    assert_eq!(maintenance.remotes(&repo).await.unwrap(), ["origin"]);
+    let stale = maintenance
+        .stale_remote_branches(&repo)
+        .await
+        .expect("dry-run");
+    assert_eq!(stale.len(), 1, "{stale:?}");
+    assert_eq!(stale[0].remote, "origin");
+    assert_eq!(stale[0].branch, "vieja");
+    assert_eq!(stale[0].full_name, "origin/vieja");
+
+    let worktrees = GitWorktrees::new(sb.git.clone());
+    let list = worktrees.list(&repo).await.expect("list worktrees");
+    assert!(
+        list.iter()
+            .any(|w| w.is_prunable
+                && std::path::Path::new(&w.path) == std::path::Path::new(&huerfano)),
+        "{list:?}"
+    );
+
+    // `--dry-run` no toca las referencias; prune sí las elimina.
+    let refs = sb
+        .sh(
+            &repo,
+            &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+        )
+        .await;
+    assert!(refs.contains("refs/remotes/origin/vieja"), "{refs}");
+    maintenance
+        .prune_remote(&repo, "origin", None, None)
+        .await
+        .expect("prune remoto");
+    assert!(
+        maintenance
+            .stale_remote_branches(&repo)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let refs = sb
+        .sh(
+            &repo,
+            &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+        )
+        .await;
+    assert!(!refs.contains("refs/remotes/origin/vieja"), "{refs}");
+
+    worktrees.prune(&repo).await.expect("prune worktrees");
+    assert!(
+        worktrees
+            .list(&repo)
+            .await
+            .unwrap()
+            .iter()
+            .all(|w| !w.is_prunable)
+    );
+}
+
+#[tokio::test]
+async fn f_17_3_fsck_limpio_dangling_y_objeto_corrupto() {
+    let sb = Sandbox::new();
+    let repo = sb.root();
+    sb.init(repo).await;
+    sb.commit_file(repo, "a.txt", "1\n", "inicial").await;
+
+    let maintenance = GitRepositoryMaintenance::new(sb.git.clone());
+    let clean = maintenance
+        .fsck(repo, None, None)
+        .await
+        .expect("fsck limpio");
+    assert!(clean.ok(), "{clean:?}");
+    assert!(clean.dangling.is_empty());
+    assert!(clean.broken.is_empty());
+
+    // Blob escrito pero no referenciado: fsck lo marca como dangling sin invalidar el repo.
+    write(repo, "suelto.txt", "contenido suelto\n");
+    let hash = sb
+        .sh(repo, &["hash-object", "-w", "suelto.txt"])
+        .await
+        .trim()
+        .to_string();
+    let with_dangling = maintenance
+        .fsck(repo, None, None)
+        .await
+        .expect("fsck dangling");
+    assert!(with_dangling.ok(), "{with_dangling:?}");
+    assert!(
+        with_dangling.dangling.iter().any(|f| f.hash == hash),
+        "{with_dangling:?}"
+    );
+
+    // Corromper el objeto suelto: fsck debe informar del problema, no devolver un error opaco.
+    let object = std::path::Path::new(repo)
+        .join(".git")
+        .join("objects")
+        .join(&hash[..2])
+        .join(&hash[2..]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&object, std::fs::Permissions::from_mode(0o644))
+            .expect("hacer escribible el objeto");
+    }
+    #[cfg(not(unix))]
+    {
+        let mut permissions = std::fs::metadata(&object)
+            .expect("metadata del objeto")
+            .permissions();
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&object, permissions).expect("hacer escribible el objeto");
+    }
+    std::fs::write(&object, b"basura").expect("corromper objeto");
+    let broken = maintenance.fsck(repo, None, None).await.expect("fsck roto");
+    assert!(!broken.ok(), "{broken:?}");
+    assert!(
+        !broken.errors.is_empty() || !broken.broken.is_empty(),
+        "{broken:?}"
+    );
+}
+
+#[tokio::test]
+async fn f_17_4_estado_y_ejecucion_del_mantenimiento() {
+    let sb = Sandbox::new();
+    let repo = sb.root();
+    sb.init(repo).await;
+    sb.commit_file(repo, "a.txt", "1\n", "inicial").await;
+
+    let maintenance = GitRepositoryMaintenance::new(sb.git.clone());
+    let status = maintenance
+        .maintenance_status(repo)
+        .await
+        .expect("maintenance status");
+    assert!(status.supported, "git moderno soporta maintenance");
+    assert!(!status.enabled, "el sandbox no registra el repo");
+    assert!(status.tasks.is_empty(), "{status:?}");
+
+    let progress = Arc::new(Mutex::new(Vec::<String>::new()));
+    let p = progress.clone();
+    maintenance
+        .maintenance_run(
+            repo,
+            Some(Arc::new(move |line| p.lock().unwrap().push(line))),
+            None,
+        )
+        .await
+        .expect("maintenance run");
+}

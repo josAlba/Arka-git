@@ -1,11 +1,16 @@
-//! Adaptador de `RepositoryMaintenance` (F-17.1) sobre `git count-objects` y `git gc`.
+//! Adaptador de `RepositoryMaintenance` (F-17.1–F-17.4) sobre `git count-objects`, `gc`,
+//! `remote prune`, `fsck` y `maintenance`.
 
-use arka_core::shared::{AppResult, Progress};
+use arka_core::shared::{AppResult, DomainError, Progress};
 use arka_core::version_control::application::ports::{CancelToken, RepositoryMaintenance};
-use arka_core::version_control::domain::RepositorySize;
+use arka_core::version_control::domain::{
+    FsckReport, MaintenanceStatus, RepositorySize, StaleRemoteBranch, parse_maintenance_tasks,
+    parse_remote_prune, repo_is_registered, supports_maintenance,
+};
 use async_trait::async_trait;
 
-use super::runner::{GitOptions, GitRunner};
+use super::runner::{GitOptions, GitRunner, check};
+use super::version_control::safe_ref;
 use crate::git_args;
 
 /// Argumentos de `git gc` (siempre en array, nunca a través de un shell).
@@ -17,6 +22,47 @@ pub(crate) fn gc_args(aggressive: bool) -> Vec<String> {
     args
 }
 
+/// Argumentos de `git fsck`; `--progress` hace que el progreso llegue por stderr en streaming.
+pub(crate) fn fsck_args() -> Vec<String> {
+    git_args!["fsck", "--progress"]
+}
+
+/// Argumentos de `git maintenance <acción>`; la acción se valida con una lista cerrada.
+pub(crate) fn maintenance_args(action: &str) -> Vec<String> {
+    debug_assert!(matches!(action, "run" | "start" | "stop"));
+    git_args!["maintenance", action]
+}
+
+fn output_text(out: &crate::process::ProcessOutput) -> String {
+    format!("{}\n{}", out.stdout, out.stderr)
+}
+
+/// Traduce el fallo de `git maintenance` a un mensaje que explique si el sistema no lo soporta.
+fn maintenance_error(action: &str, e: DomainError) -> DomainError {
+    let lower = e.message.to_lowercase();
+    if lower.contains("not a git command")
+        || lower.contains("unknown subcommand")
+        || (lower.contains("maintenance") && lower.contains("unknown"))
+    {
+        return DomainError::new(
+            "maintenance.unsupported",
+            "Tu versión de git no incluye `git maintenance` (necesitas git 2.30 o superior). Actualiza git para programar el mantenimiento automático.",
+        );
+    }
+    DomainError::new(
+        format!("maintenance.{action}-failed"),
+        format!(
+            "No se pudo {} el mantenimiento automático en este sistema: {}",
+            if action == "start" {
+                "programar"
+            } else {
+                "detener"
+            },
+            e.message
+        ),
+    )
+}
+
 #[derive(Clone)]
 pub struct GitRepositoryMaintenance {
     git: GitRunner,
@@ -25,6 +71,20 @@ pub struct GitRepositoryMaintenance {
 impl GitRepositoryMaintenance {
     pub fn new(git: GitRunner) -> Self {
         Self { git }
+    }
+
+    /// Ejecuta git conservando stdout y stderr (fsck y `remote prune` reparten su salida entre ambos).
+    async fn capture(
+        &self,
+        repo: &str,
+        args: &[String],
+        opts: &GitOptions,
+        ok_codes: &[i32],
+    ) -> AppResult<String> {
+        let out = self.git.run_raw(Some(repo), args, opts).await;
+        let text = output_text(&out);
+        check(out, ok_codes)?;
+        Ok(text)
     }
 }
 
@@ -64,6 +124,141 @@ impl RepositoryMaintenance for GitRepositoryMaintenance {
         }
         result.map(drop)
     }
+
+    async fn remotes(&self, repo: &str) -> AppResult<Vec<String>> {
+        let out = self.git.exec(repo, &git_args!["remote"]).await?;
+        Ok(out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    async fn stale_remote_branches(&self, repo: &str) -> AppResult<Vec<StaleRemoteBranch>> {
+        let mut stale = Vec::new();
+        for remote in self.remotes(repo).await? {
+            let args = git_args!["remote", "prune", "--dry-run", &remote];
+            let text = self
+                .capture(repo, &args, &GitOptions::default(), &[0])
+                .await?;
+            for item in parse_remote_prune(&text, &remote) {
+                if !stale.contains(&item) {
+                    stale.push(item);
+                }
+            }
+        }
+        Ok(stale)
+    }
+
+    async fn prune_remote(
+        &self,
+        repo: &str,
+        remote: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        let remote = safe_ref(remote)?;
+        let opts = GitOptions {
+            progress,
+            cancel,
+            ..Default::default()
+        };
+        self.git
+            .exec_with(Some(repo), &git_args!["remote", "prune", remote], &opts)
+            .await
+            .map(drop)
+    }
+
+    async fn fsck(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<FsckReport> {
+        let opts = GitOptions {
+            progress,
+            cancel,
+            ..Default::default()
+        };
+        // fsck devuelve 1 cuando encuentra problemas: son parte del informe, no un fallo del puerto.
+        let text = self.capture(repo, &fsck_args(), &opts, &[0, 1]).await?;
+        Ok(FsckReport::parse(&text))
+    }
+
+    async fn maintenance_status(&self, repo: &str) -> AppResult<MaintenanceStatus> {
+        let version = self.git.exec(repo, &git_args!["version"]).await?;
+        if !supports_maintenance(&version) {
+            return Ok(MaintenanceStatus::default());
+        }
+        let root = self
+            .git
+            .try_exec(repo, &git_args!["rev-parse", "--show-toplevel"])
+            .await
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| repo.to_string());
+        let opts = GitOptions {
+            ok_codes: Some(vec![1]),
+            ..Default::default()
+        };
+        let config = self
+            .git
+            .exec_with(
+                Some(repo),
+                &git_args!["config", "--get-regexp", "^maintenance\\."],
+                &opts,
+            )
+            .await?;
+        Ok(MaintenanceStatus {
+            supported: true,
+            enabled: repo_is_registered(&config, &root),
+            tasks: parse_maintenance_tasks(&config),
+        })
+    }
+
+    async fn maintenance_run(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        let opts = GitOptions {
+            progress,
+            cancel,
+            ..Default::default()
+        };
+        self.git
+            .exec_with(Some(repo), &maintenance_args("run"), &opts)
+            .await
+            .map(drop)
+    }
+
+    async fn maintenance_start(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        let opts = GitOptions {
+            progress,
+            cancel,
+            ..Default::default()
+        };
+        self.git
+            .exec_with(Some(repo), &maintenance_args("start"), &opts)
+            .await
+            .map(drop)
+            .map_err(|e| maintenance_error("start", e))
+    }
+
+    async fn maintenance_stop(&self, repo: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &maintenance_args("stop"))
+            .await
+            .map(drop)
+            .map_err(|e| maintenance_error("stop", e))
+    }
 }
 
 #[cfg(test)]
@@ -74,5 +269,34 @@ mod tests {
     fn f_17_1_los_argumentos_de_gc_van_en_array() {
         assert_eq!(gc_args(false), vec!["gc", "--prune=now"]);
         assert_eq!(gc_args(true), vec!["gc", "--prune=now", "--aggressive"]);
+    }
+
+    #[test]
+    fn f_17_3_fsck_va_sin_shell() {
+        assert_eq!(fsck_args(), vec!["fsck", "--progress"]);
+    }
+
+    #[test]
+    fn f_17_4_las_acciones_de_maintenance_son_una_lista_cerrada() {
+        assert_eq!(maintenance_args("run"), vec!["maintenance", "run"]);
+        assert_eq!(maintenance_args("start"), vec!["maintenance", "start"]);
+        assert_eq!(maintenance_args("stop"), vec!["maintenance", "stop"]);
+    }
+
+    #[test]
+    fn f_17_4_el_error_explica_cuando_git_no_soporta_maintenance() {
+        let e = maintenance_error(
+            "start",
+            DomainError::new("git.failed", "git: 'maintenance' is not a git command"),
+        );
+        assert_eq!(e.code, "maintenance.unsupported");
+        assert!(e.message.contains("2.30"));
+
+        let e = maintenance_error(
+            "start",
+            DomainError::new("git.failed", "crontab: no se pudo instalar"),
+        );
+        assert_eq!(e.code, "maintenance.start-failed");
+        assert!(e.message.contains("programar"));
     }
 }
