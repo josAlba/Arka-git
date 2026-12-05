@@ -1,4 +1,5 @@
 pub mod commit_graph;
+pub mod diff_selection;
 pub mod diff_view;
 pub mod heatmap;
 pub mod terminal_panel;

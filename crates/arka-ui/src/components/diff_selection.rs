@@ -1,0 +1,203 @@
+//! Diff con selección por hunk y por línea (F-04.2/F-04.3).
+
+use std::collections::HashSet;
+
+use arka_contract::{DiffHunkDto, DiffLineDto, DiffLineKindDto, FileDiffDto};
+use leptos::prelude::*;
+
+use super::ui::Empty;
+
+pub fn line_class(kind: DiffLineKindDto) -> &'static str {
+    match kind {
+        DiffLineKindDto::Context => "ctx",
+        DiffLineKindDto::Add => "add",
+        DiffLineKindDto::Remove => "del",
+    }
+}
+
+pub fn line_prefix(kind: DiffLineKindDto) -> &'static str {
+    match kind {
+        DiffLineKindDto::Context => "  ",
+        DiffLineKindDto::Add => "+ ",
+        DiffLineKindDto::Remove => "- ",
+    }
+}
+
+/// Marca/desmarca una línea cambiada. `(hunk, línea)` identifica la selección en el DTO.
+fn toggle_line(selection: RwSignal<HashSet<(u32, u32)>>, hunk: u32, line: u32) {
+    selection.update(|set| {
+        if !set.remove(&(hunk, line)) {
+            set.insert((hunk, line));
+        }
+    });
+}
+
+fn changed_lines(hunk: &DiffHunkDto) -> Vec<u32> {
+    hunk.lines
+        .iter()
+        .filter(|l| l.kind != DiffLineKindDto::Context)
+        .map(|l| l.index)
+        .collect()
+}
+
+#[component]
+pub fn SelectableDiff(
+    #[prop(into)] diff: Signal<Option<FileDiffDto>>,
+    selection: RwSignal<HashSet<(u32, u32)>>,
+) -> impl IntoView {
+    move || match diff.get() {
+        None => ().into_any(),
+        Some(file) if file.binary => view! {
+            <Empty title="Archivo binario" icon="file">
+                <span class="muted">"No se puede seleccionar por líneas."</span>
+            </Empty>
+        }
+        .into_any(),
+        Some(file) if file.hunks.is_empty() => view! {
+            <Empty title="Sin cambios de texto">
+                <span class="muted">"Solo hay cambios de modo o metadatos."</span>
+            </Empty>
+        }
+        .into_any(),
+        Some(file) => {
+            let rows = file
+                .hunks
+                .into_iter()
+                .map(|h| hunk_view(h, selection))
+                .collect_view();
+            view! {
+                <div class="diff selectable" role="table" aria-label="Diferencias">
+                    {rows}
+                </div>
+            }
+            .into_any()
+        }
+    }
+}
+
+fn hunk_view(hunk: DiffHunkDto, selection: RwSignal<HashSet<(u32, u32)>>) -> impl IntoView {
+    let hunk_index = hunk.index;
+    let changed = StoredValue::new(changed_lines(&hunk));
+    let header = format!(
+        "@@ -{},{} +{},{} @@{}",
+        hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count, hunk.section
+    );
+    let all_checked = move || {
+        let set = selection.get();
+        changed.with_value(|lines| {
+            !lines.is_empty() && lines.iter().all(|line| set.contains(&(hunk_index, *line)))
+        })
+    };
+    let some_checked = move || {
+        let set = selection.get();
+        changed.with_value(|lines| lines.iter().any(|line| set.contains(&(hunk_index, *line))))
+    };
+    let toggle_hunk = move |_| {
+        let select_all = !all_checked();
+        selection.update(|set| {
+            changed.with_value(|lines| {
+                for line in lines {
+                    if select_all {
+                        set.insert((hunk_index, *line));
+                    } else {
+                        set.remove(&(hunk_index, *line));
+                    }
+                }
+            });
+        });
+    };
+    let aria = format!("Seleccionar todo el hunk {header}");
+    let rows = hunk
+        .lines
+        .into_iter()
+        .map(|line| line_view(hunk_index, line, selection))
+        .collect_view();
+    view! {
+        <div class=move || {
+            if all_checked() { "ln hunk checked" } else { "ln hunk" }
+        }>
+            <label class="pick" title="Seleccionar todo el hunk">
+                <input
+                    type="checkbox"
+                    prop:checked=all_checked
+                    prop:indeterminate=move || some_checked() && !all_checked()
+                    on:change=toggle_hunk
+                    aria-label=aria
+                />
+            </label>
+            <span class="hunk-text">{header}</span>
+        </div>
+        {rows}
+    }
+}
+
+fn line_view(
+    hunk: u32,
+    line: DiffLineDto,
+    selection: RwSignal<HashSet<(u32, u32)>>,
+) -> impl IntoView {
+    let class = line_class(line.kind);
+    let old_no = line.old_no.map(|n| n.to_string()).unwrap_or_default();
+    let new_no = line.new_no.map(|n| n.to_string()).unwrap_or_default();
+    let text = format!("{}{}", line_prefix(line.kind), line.text);
+    let marker = line.no_newline.then(|| {
+        view! {
+            <div class="ln meta no-newline">
+                <span class="pick"></span>
+                <span class="no"></span>
+                <span class="no"></span>
+                <span>"\\ No newline at end of file"</span>
+            </div>
+        }
+    });
+    if line.kind == DiffLineKindDto::Context {
+        return view! {
+            <>
+                <div class=format!("ln {class}")>
+                    <span class="pick"></span>
+                    <span class="no">{old_no}</span>
+                    <span class="no">{new_no}</span>
+                    <span>{text}</span>
+                </div>
+                {marker}
+            </>
+        }
+        .into_any();
+    }
+
+    let index = line.index;
+    let checked = move || selection.with(|set| set.contains(&(hunk, index)));
+    let change = move |_| toggle_line(selection, hunk, index);
+    let number = line.new_no.or(line.old_no).unwrap_or(index + 1);
+    let action = if line.kind == DiffLineKindDto::Add {
+        "adición"
+    } else {
+        "eliminación"
+    };
+    let aria = format!("Seleccionar {action} de la línea {number}");
+    view! {
+        <>
+            <label class=move || {
+                if checked() {
+                    format!("ln {class} selectable picked")
+                } else {
+                    format!("ln {class} selectable")
+                }
+            }>
+                <span class="pick">
+                    <input
+                        type="checkbox"
+                        prop:checked=checked
+                        on:change=change
+                        aria-label=aria
+                    />
+                </span>
+                <span class="no">{old_no}</span>
+                <span class="no">{new_no}</span>
+                <span>{text}</span>
+            </label>
+            {marker}
+        </>
+    }
+    .into_any()
+}
