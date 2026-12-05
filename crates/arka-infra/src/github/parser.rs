@@ -5,7 +5,7 @@
 //! error estable (`gh.invalid-output`).
 
 use arka_core::github::domain::{
-    CheckSummary, CreatedItem, Issue, IssueDetail, PullRequest, PullRequestCheck,
+    CheckSummary, CreatedItem, Issue, IssueDetail, Notification, PullRequest, PullRequestCheck,
     PullRequestCommit, PullRequestDetail, RemoteRepository,
 };
 use arka_core::shared::AppResult;
@@ -368,6 +368,100 @@ pub fn parse_owners(raw: &str) -> Vec<String> {
     out
 }
 
+fn id_text(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .or_else(|| v.as_u64().map(|n| n.to_string()))
+        })
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_default()
+}
+
+/// Convierte una ruta de la API (`repos/o/r/pulls/42`) en su equivalente web.
+fn subject_web_path(rest: &str) -> Option<String> {
+    let mut segments = rest.split('/');
+    let kind = segments.next()?;
+    let id = segments.next().unwrap_or_default();
+    let path = match kind {
+        "pulls" if !id.is_empty() => format!("pull/{id}"),
+        "issues" if !id.is_empty() => format!("issues/{id}"),
+        "commits" if !id.is_empty() => format!("commit/{id}"),
+        "discussions" if !id.is_empty() => format!("discussions/{id}"),
+        "releases" => "releases".to_string(),
+        _ => return None,
+    };
+    Some(path)
+}
+
+/// URL web del hilo. La API entrega URLs `api.github.com`; nunca abrimos esas en el navegador.
+fn notification_web_url(subject_url: &str, repo_html_url: &str) -> String {
+    if let Some(rest) = subject_url.strip_prefix("https://api.github.com/repos/") {
+        let mut parts = rest.splitn(3, '/');
+        if let (Some(owner), Some(repo), Some(path)) = (parts.next(), parts.next(), parts.next())
+            && let Some(web) = subject_web_path(path)
+        {
+            return format!("https://github.com/{owner}/{repo}/{web}");
+        }
+        if let (Some(owner), Some(repo)) = (rest.split('/').next(), rest.split('/').nth(1)) {
+            return format!("https://github.com/{owner}/{repo}");
+        }
+    }
+    if subject_url.starts_with("https://github.com/") {
+        return subject_url.to_string();
+    }
+    repo_html_url.trim_end_matches('/').to_string()
+}
+
+fn notification(value: &Value) -> Notification {
+    let subject = value.get("subject").unwrap_or(&Value::Null);
+    let repository = value.get("repository").unwrap_or(&Value::Null);
+    let subject_url = text(subject, "url").unwrap_or_default();
+    let repo_html_url = text(repository, "html_url")
+        .or_else(|| text(repository, "htmlUrl"))
+        .unwrap_or_default();
+    let full_name = text(repository, "full_name")
+        .or_else(|| text(repository, "fullName"))
+        .or_else(|| text(repository, "nameWithOwner"))
+        .unwrap_or_else(|| {
+            subject_url
+                .strip_prefix("https://api.github.com/repos/")
+                .and_then(|rest| {
+                    let mut parts = rest.split('/');
+                    Some(format!("{}/{}", parts.next()?, parts.next()?))
+                })
+                .unwrap_or_default()
+        });
+    Notification {
+        id: id_text(value, "id"),
+        reason: text(value, "reason").unwrap_or_default(),
+        title: text(subject, "title").unwrap_or_default(),
+        item_type: text(subject, "type").unwrap_or_default(),
+        url: notification_web_url(&subject_url, &repo_html_url),
+        repository: full_name,
+        unread: value
+            .get("unread")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        updated_at: text(value, "updated_at")
+            .or_else(|| text(value, "updatedAt"))
+            .unwrap_or_default(),
+    }
+}
+
+/// `gh api notifications` (lista de hilos de la API REST de GitHub).
+pub fn parse_notifications(raw: &str) -> AppResult<Vec<Notification>> {
+    let value = parse_json(raw)?;
+    match value {
+        Value::Array(items) => Ok(items.iter().map(notification).collect()),
+        Value::Null => Ok(Vec::new()),
+        _ => Err(invalid("se esperaba una lista de notificaciones")),
+    }
+}
+
 /// Primera cuenta activa de `gh auth status --json hosts`.
 pub fn parse_auth_json(raw: &str) -> Option<(String, String)> {
     let value: Value = serde_json::from_str(raw.trim()).ok()?;
@@ -631,6 +725,101 @@ mod tests {
         );
         assert_eq!(parse_owners("monalisa\nmonalisa\n\n"), ["monalisa"]);
         assert!(parse_owners("").is_empty());
+    }
+
+    #[test]
+    fn f_13_1_parsea_notificaciones_y_deriva_su_url_web() {
+        let raw = r#"[
+          {
+            "id": "101",
+            "unread": true,
+            "reason": "review_requested",
+            "updated_at": "2026-12-05T10:00:00Z",
+            "subject": {
+              "title": "Arregla el login",
+              "url": "https://api.github.com/repos/o/r/pulls/42",
+              "latest_comment_url": "https://api.github.com/repos/o/r/pulls/42",
+              "type": "PullRequest"
+            },
+            "repository": {
+              "id": 9,
+              "name": "r",
+              "full_name": "o/r",
+              "html_url": "https://github.com/o/r",
+              "owner": {"login": "o"}
+            },
+            "url": "https://api.github.com/notifications/threads/101",
+            "campoDesconocido": true
+          },
+          {
+            "id": 202,
+            "unread": false,
+            "reason": "mention",
+            "updated_at": "2026-12-04T10:00:00Z",
+            "subject": {
+              "title": "Bug en la caja",
+              "url": "https://api.github.com/repos/o/r/issues/7",
+              "type": "Issue"
+            },
+            "repository": {"full_name": "o/r", "html_url": "https://github.com/o/r"}
+          },
+          {
+            "id": "303",
+            "unread": true,
+            "reason": "release",
+            "subject": {
+              "title": "v1.2.0",
+              "url": "https://api.github.com/repos/o/r/releases/99",
+              "type": "Release"
+            },
+            "repository": {"full_name": "o/r", "html_url": "https://github.com/o/r"}
+          },
+          {
+            "id": "404",
+            "unread": true,
+            "reason": "subscribed",
+            "subject": {
+              "title": "Hilo sin URL reconocida",
+              "url": "https://api.github.com/repos/o/r/check-suites/5",
+              "type": "CheckSuite"
+            },
+            "repository": {"full_name": "o/r", "html_url": "https://github.com/o/r"}
+          }
+        ]"#;
+        let list = parse_notifications(raw).unwrap();
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[0].id, "101");
+        assert_eq!(list[0].reason, "review_requested");
+        assert_eq!(list[0].item_type, "PullRequest");
+        assert_eq!(list[0].url, "https://github.com/o/r/pull/42");
+        assert_eq!(list[0].repository, "o/r");
+        assert!(list[0].unread);
+        assert_eq!(list[1].id, "202");
+        assert_eq!(list[1].url, "https://github.com/o/r/issues/7");
+        assert!(!list[1].unread);
+        assert_eq!(list[2].url, "https://github.com/o/r/releases");
+        // Un sujeto sin ruta web conocida cae al repositorio, nunca a `api.github.com`.
+        assert_eq!(list[3].url, "https://github.com/o/r");
+        assert!(!list[3].url.contains("api."));
+    }
+
+    #[test]
+    fn f_13_1_el_parser_de_notificaciones_tolera_campos_ausentes() {
+        let list = parse_notifications(
+            r#"[{"id":"1","reason":"assign","subject":{"title":"Sin repo"},"unread":true}]"#,
+        )
+        .unwrap();
+        assert_eq!(list[0].id, "1");
+        assert_eq!(list[0].title, "Sin repo");
+        assert_eq!(list[0].repository, "");
+        assert_eq!(list[0].url, "");
+        assert_eq!(list[0].item_type, "");
+        assert!(list[0].updated_at.is_empty());
+        assert!(parse_notifications("null").unwrap().is_empty());
+        assert_eq!(
+            parse_notifications("{}").unwrap_err().code,
+            "gh.invalid-output"
+        );
     }
 
     #[test]

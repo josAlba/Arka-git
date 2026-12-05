@@ -454,7 +454,14 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(gateway.clone()))
         .register::<GhRepositories, _>(github::RepositoriesQueryHandler::new(gateway.clone()))
         .register::<GhOwners, _>(github::OwnersQueryHandler::new(gateway.clone()))
-        .register::<GhCreateRepository, _>(github::CreateRepositoryHandler::new(gateway))
+        .register::<GhCreateRepository, _>(github::CreateRepositoryHandler::new(gateway.clone()))
+        .register::<GhNotifications, _>(github::NotificationsQueryHandler::new(gateway.clone()))
+        .register::<GhMarkNotificationRead, _>(github::MarkNotificationReadHandler::new(
+            gateway.clone(),
+        ))
+        .register::<GhMarkAllNotificationsRead, _>(github::MarkAllNotificationsReadHandler::new(
+            gateway,
+        ))
 }
 
 /// `system.environment`: versiones de git y gh, plataforma y versión de la app.

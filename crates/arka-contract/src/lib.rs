@@ -3074,6 +3074,60 @@ pub struct GhRepositoryCreatedDto {
     pub pushed: bool,
 }
 
+/// F-13.1: hilo del centro de notificaciones de GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhNotificationDto {
+    /// Identificador del hilo (`notifications/threads/<id>`).
+    pub id: String,
+    /// Motivo: `review_requested`, `mention`, `assign`, `ci_activity`…
+    pub reason: String,
+    pub title: String,
+    /// Tipo del sujeto: `PullRequest`, `Issue`, `Release`, `Discussion`…
+    pub item_type: String,
+    /// URL web `https://github.com/...` para abrir el hilo.
+    pub url: String,
+    pub repository: String,
+    pub unread: bool,
+    pub updated_at: String,
+}
+
+/// F-13.1: lista de notificaciones. Por defecto solo las no leídas.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhNotifications {
+    #[serde(default)]
+    pub all: bool,
+}
+message!(
+    GhNotifications,
+    "gh.notifications",
+    Query,
+    Vec<GhNotificationDto>
+);
+
+/// F-13.1: marca un hilo como leído.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhMarkNotificationRead {
+    pub id: String,
+}
+message!(
+    GhMarkNotificationRead,
+    "gh.markNotificationRead",
+    Command,
+    ()
+);
+
+/// F-13.1: marca todos los hilos como leídos.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhMarkAllNotificationsRead;
+message!(
+    GhMarkAllNotificationsRead,
+    "gh.markAllNotificationsRead",
+    Command,
+    ()
+);
+
 // ───────────────────────────── Shell (solo entrega; los resuelve la app) ─────────────────────────────
 
 /// F-18.1/F-18.2: resultado de abrir una pestaña de terminal integrada.
@@ -3267,6 +3321,9 @@ mod tests {
             GhRepositories::TYPE,
             GhOwners::TYPE,
             GhCreateRepository::TYPE,
+            GhNotifications::TYPE,
+            GhMarkNotificationRead::TYPE,
+            GhMarkAllNotificationsRead::TYPE,
             PickDirectory::TYPE,
             OpenExternal::TYPE,
             ShowInFolder::TYPE,
@@ -3731,6 +3788,29 @@ mod tests {
         assert!(create.owner.is_empty() && !create.with_readme);
         let owners: Vec<String> = serde_json::from_str(r#"["monalisa","Arka-Labs"]"#).unwrap();
         assert_eq!(owners.len(), 2);
+
+        let notification = GhNotificationDto {
+            id: "1".into(),
+            reason: "review_requested".into(),
+            title: "Arregla el login".into(),
+            item_type: "PullRequest".into(),
+            url: "https://github.com/o/r/pull/42".into(),
+            repository: "o/r".into(),
+            unread: true,
+            updated_at: "2026-12-05T10:00:00Z".into(),
+        };
+        let json = serde_json::to_string(&notification).unwrap();
+        assert!(json.contains(r#""itemType":"PullRequest""#), "{json}");
+        assert!(json.contains(r#""updatedAt":"#), "{json}");
+        let all: GhNotifications = serde_json::from_str("{}").unwrap();
+        assert!(!all.all);
+        let read: GhMarkNotificationRead = serde_json::from_str(r#"{"id":"1"}"#).unwrap();
+        assert_eq!(read.id, "1");
+        assert_eq!(
+            serde_json::to_string(&GhMarkAllNotificationsRead).unwrap(),
+            "null"
+        );
+
         // Los ajustes antiguos sin `ghPath` siguen cargando con `gh` del PATH.
         let old: AppSettingsDto = serde_json::from_str(
             r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,

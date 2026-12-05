@@ -4,7 +4,7 @@ use async_trait::async_trait;
 
 use crate::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
-    IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
+    IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
 };
 use crate::shared::AppResult;
 
@@ -51,4 +51,10 @@ pub trait GitHubGateway: Send + Sync {
         &self,
         options: &CreateRepositoryOptions,
     ) -> AppResult<CreatedRepository>;
+    /// F-13.1: hilos de notificación. `all = false` devuelve solo los no leídos.
+    async fn list_notifications(&self, all: bool) -> AppResult<Vec<Notification>>;
+    /// F-13.1: marca un hilo como leído (`PATCH notifications/threads/<id>`).
+    async fn mark_notification_read(&self, id: &str) -> AppResult<()>;
+    /// F-13.1: marca todas las notificaciones como leídas (`PUT notifications`).
+    async fn mark_all_notifications_read(&self) -> AppResult<()>;
 }
