@@ -3948,6 +3948,16 @@ pub const DICT: &[Entry] = &[
         "Remove this context"
     ),
     entry!("assistant.tokens", "~{n} tokens", "~{n} tokens"),
+    entry!(
+        "assistant.context_usage_hint",
+        "Contexto estimado: {used} de {limit} tokens ({percent}%). Incluye la conversación, el borrador, los adjuntos y la memoria del repositorio.",
+        "Estimated context: {used} of {limit} tokens ({percent}%). Includes the conversation, draft, attachments and repository memory."
+    ),
+    entry!(
+        "assistant.context_usage_aria",
+        "Uso del contexto: {percent}%, {used} de {limit} tokens",
+        "Context usage: {percent}%, {used} of {limit} tokens"
+    ),
     entry!("assistant.characters", "{n} caracteres", "{n} characters"),
     entry!(
         "assistant.no_conversations",

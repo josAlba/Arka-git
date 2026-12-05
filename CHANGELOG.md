@@ -8,6 +8,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 - **Memoria en el chat interno (#130)**: el asistente usa automáticamente el índice del repositorio (extractos
   citados, consumidores, tests, decisiones y hechos negativos) sin pasar por MCP; si no hay índice, el chat no cambia.
+  Un anillo junto a Enviar muestra el uso estimado de la ventana de contexto y avisa al acercarse al límite.
 - **Avatares dentro del grafo (#162)**: la foto de Gravatar se muestra dentro del nodo del commit conservando el
   anillo del carril, los estados merge/sin subir/solo remoto y el fallback al círculo de color.
 - **Columnas del historial configurables (#157)**: cabecera fija, anchos arrastrables, selector para ocultar

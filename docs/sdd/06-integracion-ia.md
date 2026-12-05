@@ -42,6 +42,9 @@ cliente HTTP falso; así cualquier proveedor nuevo (Ollama, Gemini, …) cumple 
   bundle acotado (`get_context`, 12 KB) con extractos citados, consumidores, tests, decisiones y hechos negativos.
   No requiere MCP, token ni servidor: usa el mismo `MemoryService` en proceso. Si no hay índice, el chat sigue
   exactamente igual. La vista previa muestra este adjunto como «Memoria del repositorio».
+- **Anillo de contexto:** junto al botón Enviar se muestra un círculo con el porcentaje estimado de la ventana
+  del modelo usado (conversación + borrador + adjuntos + memoria). El tooltip indica tokens usados/límite; amarillo
+  a partir del 70 % y rojo a partir del 90 %. La ventana se estima por familia de modelo si el proveedor no la expone.
 - La vista previa resuelve exactamente los mismos adjuntos que el envío (`chatPreview`), sin llamar al modelo.
 - La biblioteca de prompts vive en `chat-prompts.json` con tres prompts de serie editables; el historial en
   `chat-history.json`, con título automático del primer mensaje del usuario. Nunca se persisten claves.

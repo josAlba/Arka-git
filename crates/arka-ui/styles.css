@@ -5732,6 +5732,29 @@ kbd {
   color: var(--accent);
   border-color: var(--accent);
 }
+.assistant-context-ring {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--fg-2);
+  flex: none;
+}
+.assistant-context-ring svg circle:last-child {
+  stroke: var(--accent);
+  transition: stroke-dasharray 0.25s ease;
+}
+.assistant-context-ring.warning svg circle:last-child {
+  stroke: var(--warn);
+}
+.assistant-context-ring.danger svg circle:last-child {
+  stroke: var(--danger);
+}
+.assistant-context-pct {
+  font-family: var(--mono);
+  font-size: 10px;
+  min-width: 26px;
+  text-align: right;
+}
 .assistant-preview {
   display: flex;
   align-items: center;
