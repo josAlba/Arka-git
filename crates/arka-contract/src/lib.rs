@@ -1963,12 +1963,17 @@ pub struct ChatMessageDto {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 pub enum ChatAttachmentKind {
     Staged,
     Unstaged,
     Commit,
+    /// `ref` = `"base...head"` (la rama que se compara con la base).
+    Branch,
     File,
+    /// `ref` = número de PR; sin `ref`, la PR abierta de la rama actual.
+    PullRequest,
+    Conflicts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1977,6 +1982,165 @@ pub struct ChatAttachmentDto {
     #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
 }
+
+/// F-12.7: contexto que se enviará con el próximo mensaje (caracteres y tokens estimados).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatAttachmentPreviewDto {
+    pub kind: ChatAttachmentKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    pub label: String,
+    pub characters: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPreviewDto {
+    pub characters: u64,
+    /// Aproximación estable (caracteres / 4) para avisar antes de enviar.
+    pub estimated_tokens: u64,
+    pub attachments: Vec<ChatAttachmentPreviewDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatContextPreview {
+    #[serde(default)]
+    pub repo: Option<String>,
+    pub text: String,
+    #[serde(default)]
+    pub attachments: Vec<ChatAttachmentDto>,
+}
+message!(
+    ChatContextPreview,
+    "assistant.chatPreview",
+    Query,
+    ChatPreviewDto
+);
+
+/// F-12.8: resuelve las variables de una plantilla con el contexto actual del repositorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderChatPrompt {
+    pub repo: String,
+    pub body: String,
+}
+message!(RenderChatPrompt, "assistant.renderPrompt", Query, String);
+
+/// F-12.8: prompt guardado por el usuario (los de serie también se pueden editar).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPromptDto {
+    pub id: String,
+    pub name: String,
+    pub body: String,
+    pub builtin: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatPromptsDto {
+    pub prompts: Vec<ChatPromptDto>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPrompts;
+message!(ChatPrompts, "assistant.prompts", Query, ChatPromptsDto);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveChatPrompt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub name: String,
+    pub body: String,
+}
+message!(
+    SaveChatPrompt,
+    "assistant.savePrompt",
+    Command,
+    ChatPromptDto
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteChatPrompt {
+    pub id: String,
+}
+message!(DeleteChatPrompt, "assistant.deletePrompt", Command, ());
+
+/// F-12.10: resumen de una conversación guardada en `chat-history.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatConversationSummaryDto {
+    pub id: String,
+    pub repo: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub message_count: u32,
+    pub attachment_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatConversationDto {
+    pub id: String,
+    pub repo: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub messages: Vec<ChatMessageDto>,
+    pub attachments: Vec<ChatAttachmentDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatHistoryList {
+    pub repo: String,
+}
+message!(
+    ChatHistoryList,
+    "assistant.history",
+    Query,
+    Vec<ChatConversationSummaryDto>
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatHistoryGet {
+    pub repo: String,
+    pub id: String,
+}
+message!(
+    ChatHistoryGet,
+    "assistant.historyGet",
+    Query,
+    Option<ChatConversationDto>
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatHistorySave {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Si falta, se deriva del primer mensaje del usuario.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub messages: Vec<ChatMessageDto>,
+    #[serde(default)]
+    pub attachments: Vec<ChatAttachmentDto>,
+}
+message!(
+    ChatHistorySave,
+    "assistant.historySave",
+    Command,
+    ChatConversationDto
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatHistoryDelete {
+    pub repo: String,
+    pub id: String,
+}
+message!(ChatHistoryDelete, "assistant.historyDelete", Command, ());
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2413,6 +2577,15 @@ mod tests {
             Chat::TYPE,
             SuggestConflictResolution::TYPE,
             ResolveAllConflicts::TYPE,
+            ChatContextPreview::TYPE,
+            RenderChatPrompt::TYPE,
+            ChatPrompts::TYPE,
+            SaveChatPrompt::TYPE,
+            DeleteChatPrompt::TYPE,
+            ChatHistoryList::TYPE,
+            ChatHistoryGet::TYPE,
+            ChatHistorySave::TYPE,
+            ChatHistoryDelete::TYPE,
             ConfigureProvider::TYPE,
             UpdateAiPreferences::TYPE,
             TestConnection::TYPE,
@@ -2755,5 +2928,51 @@ mod tests {
         assert_eq!(old.gh_path, DEFAULT_GH_PATH);
         let clear: SettingsPatch = serde_json::from_str(r#"{"ghPath":null}"#).unwrap();
         assert_eq!(clear.gh_path, Some(None));
+    }
+
+    #[test]
+    fn f_12_7_los_adjuntos_del_chat_serializan_sus_variantes() {
+        let branch = ChatAttachmentDto {
+            kind: ChatAttachmentKind::Branch,
+            reference: Some("main...feature/x".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&branch).unwrap(),
+            r#"{"kind":"branch","ref":"main...feature/x"}"#
+        );
+        let pr = ChatAttachmentDto {
+            kind: ChatAttachmentKind::PullRequest,
+            reference: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&pr).unwrap(),
+            r#"{"kind":"pullRequest"}"#
+        );
+        let preview = ChatPreviewDto {
+            characters: 4000,
+            estimated_tokens: 1000,
+            attachments: vec![ChatAttachmentPreviewDto {
+                kind: ChatAttachmentKind::Conflicts,
+                reference: None,
+                label: "Conflictos abiertos".into(),
+                characters: 120,
+            }],
+        };
+        let json = serde_json::to_string(&preview).unwrap();
+        assert!(json.contains(r#""estimatedTokens":1000"#), "{json}");
+        assert!(json.contains(r#""kind":"conflicts""#), "{json}");
+    }
+
+    #[test]
+    fn f_12_8_y_f_12_10_los_mensajes_de_prompts_e_historial_toleran_campos_ausentes() {
+        let save: ChatHistorySave =
+            serde_json::from_str(r#"{"repo":"/r","messages":[{"role":"user","content":"hola"}]}"#)
+                .unwrap();
+        assert!(save.id.is_none() && save.title.is_none() && save.attachments.is_empty());
+        let prompt: SaveChatPrompt =
+            serde_json::from_str(r#"{"name":"Tests","body":"{{diff}}"}"#).unwrap();
+        assert!(prompt.id.is_none());
+        let list: ChatHistoryList = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(list.repo, "/r");
     }
 }

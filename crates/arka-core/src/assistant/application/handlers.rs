@@ -4,26 +4,36 @@ use std::sync::Arc;
 
 use arka_contract::{
     AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
-    ChatAttachmentDto, ChatAttachmentKind, ChatRole, CommitSuggestionDto, ConfigureProvider,
-    ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, GenerateCommitMessage,
-    LatencyDto, ListModels, ResolveAllConflicts, SuggestConflictResolution, TestConnection,
-    UpdateAiPreferences,
+    ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
+    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
+    ChatHistoryList, ChatHistorySave, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatPromptsDto,
+    ChatRole, CommitSuggestionDto, ConfigureProvider, ConflictConfidenceDto,
+    ConflictFileSuggestionDto, ConflictSuggestionDto, DeleteChatPrompt, GenerateCommitMessage,
+    LatencyDto, ListModels, RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt,
+    SuggestConflictResolution, TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
+use chrono::SecondsFormat;
 
 use super::ports::{
-    AiCompletionPort, CompletionRequest, ConflictContext, ConflictContextSource, RepoTextSource,
-    SecretStore, secret_key,
+    AiCompletionPort, ChatIdGenerator, CompletionRequest, ConflictContext, ConflictContextSource,
+    RepoTextSource, SecretStore, secret_key,
 };
 use crate::assistant::domain::{
-    AiProviderConfig, AiSettingsState, Attachment, ConflictPrompt, Prompt, PromptBuilder,
-    PromptMessage, parse_commit_suggestion, parse_conflict_suggestion, provider_info, providers,
+    AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, ConflictPrompt, Prompt,
+    PromptBuilder, PromptLibrary, PromptMessage, SavedConversation, SavedPrompt, attachment_block,
+    estimate_tokens, is_builtin, normalize_title, parse_commit_suggestion, parse_conflict_suggestion,
+    provider_info, providers, render_template, validate_prompt,
 };
-use crate::shared::{AppResult, Ctx, DocumentStore, Handler, fail};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
 use crate::version_control::application::handlers::safe_diff_path;
 
 /// Preferencias del asistente (sin claves).
 pub type AiSettingsStore = dyn DocumentStore<AiSettingsState>;
+/// Biblioteca de prompts (JSON local).
+pub type ChatPromptStore = dyn DocumentStore<PromptLibrary>;
+/// Historial de conversaciones (JSON local, sin claves).
+pub type ChatHistoryStore = dyn DocumentStore<ChatHistoryState>;
 
 /// Reloj monotónico en milisegundos (inyectado para medir latencias de forma determinista en tests).
 pub type MonotonicMs = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -266,10 +276,109 @@ impl Handler<GenerateCommitMessage> for GenerateCommitMessageHandler {
     }
 }
 
+/// Resuelve los chips de contexto en texto real del repositorio (F-12.7).
+#[derive(Clone)]
+struct ChatContextResolver {
+    source: Arc<dyn RepoTextSource>,
+}
+
+impl ChatContextResolver {
+    fn new(source: Arc<dyn RepoTextSource>) -> Self {
+        Self { source }
+    }
+
+    async fn resolve(&self, repo: &str, a: &ChatAttachmentDto) -> AppResult<Attachment> {
+        let reference = a.reference.as_deref();
+        let (label, content) = match a.kind {
+            ChatAttachmentKind::Staged => (
+                "Cambios en staged".to_string(),
+                self.source.staged_diff(repo).await?,
+            ),
+            ChatAttachmentKind::Unstaged => (
+                "Cambios sin preparar".to_string(),
+                self.source.unstaged_diff(repo).await?,
+            ),
+            ChatAttachmentKind::Commit => {
+                let hash = reference.filter(|r| !r.trim().is_empty()).unwrap_or("HEAD");
+                (
+                    format!("Commit {}", hash.chars().take(7).collect::<String>()),
+                    self.source.commit_patch(repo, hash).await?,
+                )
+            }
+            ChatAttachmentKind::Branch => {
+                let range = reference
+                    .filter(|r| !r.trim().is_empty())
+                    .unwrap_or("HEAD...HEAD");
+                let (base, head) = range
+                    .split_once("...")
+                    .or_else(|| range.split_once(".."))
+                    .unwrap_or((range, "HEAD"));
+                let (base, head) = (base.trim(), head.trim());
+                (
+                    format!("Rama {base}...{head}"),
+                    self.source.branch_diff(repo, base, head).await?,
+                )
+            }
+            ChatAttachmentKind::File => {
+                let path = reference.unwrap_or_default();
+                let body = self.source.file_content(repo, path).await?;
+                (format!("Archivo {path}"), body)
+            }
+            ChatAttachmentKind::PullRequest => {
+                let number = reference.and_then(|r| r.trim().parse::<u32>().ok());
+                let label = number.map_or_else(
+                    || "Pull request actual".to_string(),
+                    |n| format!("Pull request #{n}"),
+                );
+                // Sin `gh`/sesión el chat sigue funcionando: se explica en el contexto.
+                let content = match self.source.pull_request_text(repo, number).await {
+                    Ok(text) => text,
+                    Err(e) if e.code.starts_with("gh.") => {
+                        format!("No se pudo cargar la pull request: {}", e.message)
+                    }
+                    Err(e) => return Err(e),
+                };
+                (label, content)
+            }
+            ChatAttachmentKind::Conflicts => {
+                let files = self.source.conflicted_files(repo).await?;
+                let content = if files.is_empty() {
+                    "No hay conflictos abiertos.".to_string()
+                } else {
+                    let mut blocks = Vec::new();
+                    for path in files {
+                        let body = self.source.file_content(repo, &path).await?;
+                        blocks.push(format!("### {path}\n\n{body}"));
+                    }
+                    blocks.join("\n\n")
+                };
+                ("Conflictos abiertos".to_string(), content)
+            }
+        };
+        Ok(Attachment { label, content })
+    }
+
+    async fn resolve_all(
+        &self,
+        repo: &str,
+        attachments: &[ChatAttachmentDto],
+    ) -> AppResult<Vec<Attachment>> {
+        let mut resolved = Vec::new();
+        for a in attachments {
+            resolved.push(self.resolve(repo, a).await?);
+        }
+        Ok(resolved)
+    }
+}
+
+fn repo_name(repo: Option<&str>) -> Option<&str> {
+    repo.and_then(|r| r.rsplit(['/', '\\']).next())
+}
+
 /// F-12.7: chat sobre el repo con contexto adjunto, en streaming.
 pub struct ChatHandler {
     completion: Completion,
-    source: Arc<dyn RepoTextSource>,
+    context: ChatContextResolver,
 }
 
 impl ChatHandler {
@@ -285,37 +394,8 @@ impl ChatHandler {
                 secrets,
                 registry,
             },
-            source,
+            context: ChatContextResolver::new(source),
         }
-    }
-
-    async fn resolve(&self, repo: &str, a: &ChatAttachmentDto) -> AppResult<Attachment> {
-        let reference = a.reference.as_deref();
-        let (label, content) = match a.kind {
-            ChatAttachmentKind::Staged => (
-                "Cambios en staged".to_string(),
-                self.source.staged_diff(repo).await?,
-            ),
-            ChatAttachmentKind::Unstaged => (
-                "Cambios sin preparar".to_string(),
-                self.source.unstaged_diff(repo).await?,
-            ),
-            ChatAttachmentKind::Commit => {
-                let hash = reference.unwrap_or("HEAD");
-                (
-                    format!("Commit {}", hash.chars().take(7).collect::<String>()),
-                    self.source.commit_patch(repo, hash).await?,
-                )
-            }
-            ChatAttachmentKind::File => {
-                let path = reference.unwrap_or_default();
-                (
-                    format!("Archivo {path}"),
-                    self.source.file_content(repo, path).await?,
-                )
-            }
-        };
-        Ok(Attachment { label, content })
     }
 }
 
@@ -325,13 +405,10 @@ impl Handler<Chat> for ChatHandler {
         if p.messages.last().is_none_or(|m| m.role != ChatRole::User) {
             return fail("ai.invalid-chat", "Escribe un mensaje");
         }
-        let mut attachments = Vec::new();
-        if let Some(repo) = &p.repo {
-            for a in &p.attachments {
-                attachments.push(self.resolve(repo, a).await?);
-            }
-        }
-        let repo_name = p.repo.as_deref().and_then(|r| r.rsplit(['/', '\\']).next());
+        let attachments = match &p.repo {
+            Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
+            None => Vec::new(),
+        };
         let messages = p
             .messages
             .into_iter()
@@ -341,7 +418,10 @@ impl Handler<Chat> for ChatHandler {
             })
             .collect();
         self.completion
-            .run(PromptBuilder::chat(repo_name, messages, &attachments), ctx)
+            .run(
+                PromptBuilder::chat(repo_name(p.repo.as_deref()), messages, &attachments),
+                ctx,
+            )
             .await
     }
 }
@@ -394,6 +474,19 @@ impl SuggestConflictResolutionHandler {
     }
 }
 
+/// F-12.7: vista previa antes de enviar (misma resolución que el chat, sin llamar a la IA).
+pub struct ChatContextPreviewHandler {
+    context: ChatContextResolver,
+}
+
+impl ChatContextPreviewHandler {
+    pub fn new(source: Arc<dyn RepoTextSource>) -> Self {
+        Self {
+            context: ChatContextResolver::new(source),
+        }
+    }
+}
+
 #[async_trait]
 impl Handler<SuggestConflictResolution> for SuggestConflictResolutionHandler {
     async fn handle(
@@ -423,6 +516,46 @@ impl Handler<SuggestConflictResolution> for SuggestConflictResolutionHandler {
             explanation,
             // Nunca se aplica sola: la UI exige aceptación explícita.
             pending_review: true,
+        })
+    }
+}
+
+#[async_trait]
+impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
+    async fn handle(&self, p: ChatContextPreview, _ctx: &Ctx) -> AppResult<ChatPreviewDto> {
+        let resolved = match &p.repo {
+            Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
+            None => Vec::new(),
+        };
+        let previews = p
+            .attachments
+            .iter()
+            .zip(&resolved)
+            .map(|(dto, attachment)| ChatAttachmentPreviewDto {
+                kind: dto.kind,
+                reference: dto.reference.clone(),
+                label: attachment.label.clone(),
+                characters: attachment_block(attachment).chars().count() as u64,
+            })
+            .collect();
+        let prompt = PromptBuilder::chat(
+            repo_name(p.repo.as_deref()),
+            vec![PromptMessage {
+                role: ChatRole::User,
+                content: p.text,
+            }],
+            &resolved,
+        );
+        let chars = prompt.system.chars().count()
+            + prompt
+                .messages
+                .iter()
+                .map(|m| m.content.chars().count())
+                .sum::<usize>();
+        Ok(ChatPreviewDto {
+            characters: chars as u64,
+            estimated_tokens: estimate_tokens(chars),
+            attachments: previews,
         })
     }
 }
@@ -473,6 +606,17 @@ impl ResolveAllConflictsHandler {
     }
 }
 
+/// F-12.8: sustituye `{{diff}}`, `{{branch}}` y `{{commits}}` con el estado actual.
+pub struct RenderChatPromptHandler {
+    source: Arc<dyn RepoTextSource>,
+}
+
+impl RenderChatPromptHandler {
+    pub fn new(source: Arc<dyn RepoTextSource>) -> Self {
+        Self { source }
+    }
+}
+
 #[async_trait]
 impl Handler<ResolveAllConflicts> for ResolveAllConflictsHandler {
     async fn handle(
@@ -496,6 +640,235 @@ impl Handler<ResolveAllConflicts> for ResolveAllConflictsHandler {
             }
         }
         Ok(out)
+    }
+}
+
+#[async_trait]
+impl Handler<RenderChatPrompt> for RenderChatPromptHandler {
+    async fn handle(&self, p: RenderChatPrompt, _ctx: &Ctx) -> AppResult<String> {
+        let branch = self.source.current_branch(&p.repo).await?;
+        let mut diff = self.source.staged_diff(&p.repo).await?;
+        if diff.trim().is_empty() {
+            diff = self.source.unstaged_diff(&p.repo).await?;
+        }
+        let commits = self.source.recent_commits(&p.repo).await?;
+        Ok(render_template(
+            &p.body,
+            &[
+                ("diff", diff.trim()),
+                ("branch", branch.trim()),
+                ("commits", commits.trim()),
+            ],
+        ))
+    }
+}
+
+/// F-12.8: biblioteca de prompts guardados.
+pub struct ChatPromptsQueryHandler {
+    store: Arc<ChatPromptStore>,
+}
+
+impl ChatPromptsQueryHandler {
+    pub fn new(store: Arc<ChatPromptStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatPrompts> for ChatPromptsQueryHandler {
+    async fn handle(&self, _p: ChatPrompts, _ctx: &Ctx) -> AppResult<ChatPromptsDto> {
+        Ok(ChatPromptsDto {
+            prompts: self.store.load().await?.dtos(),
+        })
+    }
+}
+
+pub struct SaveChatPromptHandler {
+    store: Arc<ChatPromptStore>,
+    ids: Arc<dyn ChatIdGenerator>,
+}
+
+impl SaveChatPromptHandler {
+    pub fn new(store: Arc<ChatPromptStore>, ids: Arc<dyn ChatIdGenerator>) -> Self {
+        Self { store, ids }
+    }
+}
+
+#[async_trait]
+impl Handler<SaveChatPrompt> for SaveChatPromptHandler {
+    async fn handle(&self, p: SaveChatPrompt, _ctx: &Ctx) -> AppResult<ChatPromptDto> {
+        if let Err((code, message)) = validate_prompt(&p.name, &p.body) {
+            return fail(code, message);
+        }
+        let mut library = self.store.load().await?;
+        let id = match p.id.filter(|id| !id.trim().is_empty()) {
+            Some(id) => {
+                if library.find(&id).is_none() {
+                    return fail("prompt.not-found", "Ese prompt ya no existe");
+                }
+                id
+            }
+            None => self.ids.next_id(),
+        };
+        let saved = library.upsert(SavedPrompt {
+            id: id.clone(),
+            name: p.name.trim().to_string(),
+            body: p.body,
+        });
+        self.store.save(&library).await?;
+        Ok(ChatPromptDto {
+            id: saved.id,
+            name: saved.name,
+            body: saved.body,
+            builtin: is_builtin(&id),
+        })
+    }
+}
+
+pub struct DeleteChatPromptHandler {
+    store: Arc<ChatPromptStore>,
+}
+
+impl DeleteChatPromptHandler {
+    pub fn new(store: Arc<ChatPromptStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<DeleteChatPrompt> for DeleteChatPromptHandler {
+    async fn handle(&self, p: DeleteChatPrompt, _ctx: &Ctx) -> AppResult<()> {
+        let mut library = self.store.load().await?;
+        if !library.delete(&p.id) {
+            return fail("prompt.not-found", "Ese prompt ya no existe");
+        }
+        self.store.save(&library).await
+    }
+}
+
+/// F-12.10: conversaciones guardadas del repositorio actual.
+pub struct ChatHistoryListHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl ChatHistoryListHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryList> for ChatHistoryListHandler {
+    async fn handle(
+        &self,
+        p: ChatHistoryList,
+        _ctx: &Ctx,
+    ) -> AppResult<Vec<ChatConversationSummaryDto>> {
+        Ok(self.store.load().await?.list(&p.repo))
+    }
+}
+
+pub struct ChatHistoryGetHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl ChatHistoryGetHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryGet> for ChatHistoryGetHandler {
+    async fn handle(
+        &self,
+        p: ChatHistoryGet,
+        _ctx: &Ctx,
+    ) -> AppResult<Option<ChatConversationDto>> {
+        Ok(self
+            .store
+            .load()
+            .await?
+            .find(&p.repo, &p.id)
+            .map(ChatConversationDto::from))
+    }
+}
+
+pub struct SaveChatHistoryHandler {
+    store: Arc<ChatHistoryStore>,
+    ids: Arc<dyn ChatIdGenerator>,
+    clock: Arc<dyn Clock>,
+}
+
+impl SaveChatHistoryHandler {
+    pub fn new(
+        store: Arc<ChatHistoryStore>,
+        ids: Arc<dyn ChatIdGenerator>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self { store, ids, clock }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistorySave> for SaveChatHistoryHandler {
+    async fn handle(&self, p: ChatHistorySave, _ctx: &Ctx) -> AppResult<ChatConversationDto> {
+        if p.repo.trim().is_empty() {
+            return fail(
+                "chat.repo-required",
+                "Abre un repositorio para guardar el chat",
+            );
+        }
+        if p.messages.is_empty() {
+            return fail("chat.empty", "La conversación está vacía");
+        }
+        let mut state = self.store.load().await?;
+        let now = self
+            .clock
+            .now()
+            .to_rfc3339_opts(SecondsFormat::Millis, true);
+        let existing =
+            p.id.as_deref()
+                .and_then(|id| state.find(&p.repo, id).cloned());
+        if p.id.is_some() && existing.is_none() {
+            return fail("chat.not-found", "Esa conversación ya no existe");
+        }
+        let id = existing
+            .as_ref()
+            .map_or_else(|| self.ids.next_id(), |c| c.id.clone());
+        let conversation = SavedConversation {
+            id,
+            repo: p.repo,
+            title: normalize_title(p.title.as_deref(), &p.messages),
+            created_at: existing.map_or_else(|| now.clone(), |c| c.created_at),
+            updated_at: now,
+            messages: p.messages,
+            attachments: p.attachments,
+        };
+        let saved = state.upsert(conversation);
+        self.store.save(&state).await?;
+        Ok(ChatConversationDto::from(&saved))
+    }
+}
+
+pub struct DeleteChatHistoryHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl DeleteChatHistoryHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryDelete> for DeleteChatHistoryHandler {
+    async fn handle(&self, p: ChatHistoryDelete, _ctx: &Ctx) -> AppResult<()> {
+        let mut state = self.store.load().await?;
+        if !state.delete(&p.repo, &p.id) {
+            return fail("chat.not-found", "Esa conversación ya no existe");
+        }
+        self.store.save(&state).await
     }
 }
 
@@ -618,15 +991,18 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use arka_contract::*;
+    use async_trait::async_trait;
     use futures::executor::block_on;
 
     use super::*;
     use crate::assistant::application::fakes::{
-        FakeAi, FakeConflicts, FakeSource, MemorySecrets, UnavailableSecrets,
+        FakeAi, FakeConflicts, FakeSource, MemorySecrets, SeqChatIds, UnavailableSecrets,
     };
-    use crate::assistant::domain::AiSettingsState;
+    use crate::assistant::domain::{BUILTIN_REVIEW_DIFF, ChatHistoryState, PromptLibrary};
     use crate::shared::testing::{capturing_ctx, run, run_with};
-    use crate::shared::{AppResult, Ctx, DocumentStore, DomainError, InMemoryDocumentStore};
+    use crate::shared::{
+        AppResult, Ctx, DocumentStore, DomainError, FixedClock, InMemoryDocumentStore,
+    };
 
     const KEY: &str = "sk-or-v1-xxxxxxxxxxxx";
 
@@ -660,6 +1036,10 @@ mod tests {
         ai: Arc<FakeAi>,
         registry: Arc<AiProviderRegistry>,
         source: Arc<FakeSource>,
+        prompts: Arc<InMemoryDocumentStore<PromptLibrary>>,
+        history: Arc<InMemoryDocumentStore<ChatHistoryState>>,
+        ids: Arc<SeqChatIds>,
+        clock: Arc<FixedClock>,
     }
 
     fn setup_with(ai: FakeAi, source: FakeSource) -> Setup {
@@ -670,6 +1050,10 @@ mod tests {
             registry: Arc::new(AiProviderRegistry::new(vec![ai.clone()])),
             ai,
             source: Arc::new(source),
+            prompts: Arc::new(InMemoryDocumentStore::new(PromptLibrary::default())),
+            history: Arc::new(InMemoryDocumentStore::new(ChatHistoryState::default())),
+            ids: Arc::new(SeqChatIds::default()),
+            clock: Arc::new(FixedClock::at("2026-12-05T10:00:00Z")),
         }
     }
 
@@ -711,6 +1095,73 @@ mod tests {
                     self.source.clone(),
                 ),
                 msg,
+            )
+        }
+        fn preview(&self, msg: ChatContextPreview) -> AppResult<ChatPreviewDto> {
+            run(&ChatContextPreviewHandler::new(self.source.clone()), msg)
+        }
+        fn render(&self, repo: &str, body: &str) -> AppResult<String> {
+            run(
+                &RenderChatPromptHandler::new(self.source.clone()),
+                RenderChatPrompt {
+                    repo: repo.into(),
+                    body: body.into(),
+                },
+            )
+        }
+        fn prompts(&self) -> ChatPromptsDto {
+            run(
+                &ChatPromptsQueryHandler::new(self.prompts.clone()),
+                ChatPrompts,
+            )
+            .unwrap()
+        }
+        fn save_prompt(&self, msg: SaveChatPrompt) -> AppResult<ChatPromptDto> {
+            run(
+                &SaveChatPromptHandler::new(self.prompts.clone(), self.ids.clone()),
+                msg,
+            )
+        }
+        fn delete_prompt(&self, id: &str) -> AppResult<()> {
+            run(
+                &DeleteChatPromptHandler::new(self.prompts.clone()),
+                DeleteChatPrompt { id: id.into() },
+            )
+        }
+        fn history(&self, repo: &str) -> Vec<ChatConversationSummaryDto> {
+            run(
+                &ChatHistoryListHandler::new(self.history.clone()),
+                ChatHistoryList { repo: repo.into() },
+            )
+            .unwrap()
+        }
+        fn history_get(&self, repo: &str, id: &str) -> Option<ChatConversationDto> {
+            run(
+                &ChatHistoryGetHandler::new(self.history.clone()),
+                ChatHistoryGet {
+                    repo: repo.into(),
+                    id: id.into(),
+                },
+            )
+            .unwrap()
+        }
+        fn save_history(&self, msg: ChatHistorySave) -> AppResult<ChatConversationDto> {
+            run(
+                &SaveChatHistoryHandler::new(
+                    self.history.clone(),
+                    self.ids.clone(),
+                    self.clock.clone(),
+                ),
+                msg,
+            )
+        }
+        fn delete_history(&self, repo: &str, id: &str) -> AppResult<()> {
+            run(
+                &DeleteChatHistoryHandler::new(self.history.clone()),
+                ChatHistoryDelete {
+                    repo: repo.into(),
+                    id: id.into(),
+                },
             )
         }
         fn settings(&self) -> AiSettingsDto {
@@ -1006,6 +1457,296 @@ mod tests {
         s.chat(msg).unwrap();
         assert!(s.source.calls.lock().unwrap().is_empty());
         assert_eq!(s.ai.requests()[0].0.messages[0].content, "hola");
+    }
+
+    #[test]
+    fn f_12_7_resuelve_rama_conflictos_y_pr_y_la_vista_previa_los_cuenta() {
+        let s = setup();
+        let msg = ChatContextPreview {
+            repo: Some("/r/arka".into()),
+            text: "Explícame los conflictos".into(),
+            attachments: vec![
+                attachment(ChatAttachmentKind::Staged, None),
+                attachment(ChatAttachmentKind::Branch, Some("main...feature/x")),
+                attachment(ChatAttachmentKind::PullRequest, Some("7")),
+                attachment(ChatAttachmentKind::Conflicts, None),
+            ],
+        };
+        let preview = s.preview(msg).unwrap();
+        assert_eq!(preview.attachments.len(), 4);
+        assert_eq!(
+            preview
+                .attachments
+                .iter()
+                .map(|a| a.label.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "Cambios en staged",
+                "Rama main...feature/x",
+                "Pull request #7",
+                "Conflictos abiertos",
+            ]
+        );
+        assert!(preview.characters > 0);
+        assert_eq!(
+            preview.estimated_tokens,
+            crate::assistant::domain::estimate_tokens(preview.characters as usize)
+        );
+        assert!(preview.attachments.iter().all(|a| a.characters > 0));
+        let calls = s.source.calls.lock().unwrap().clone();
+        assert!(calls.contains(&"branch:/r/arka:main...feature/x".to_string()));
+        assert!(calls.contains(&"pr:/r/arka:7".to_string()));
+        assert!(calls.contains(&"conflicts:/r/arka".to_string()));
+        assert!(calls.contains(&"file:/r/arka:a.ts".to_string()));
+    }
+
+    #[test]
+    fn f_12_7_la_pr_no_disponible_no_rompe_el_contexto() {
+        struct NoGh(Arc<FakeSource>);
+        #[async_trait]
+        impl RepoTextSource for NoGh {
+            async fn staged_diff(&self, repo: &str) -> AppResult<String> {
+                self.0.staged_diff(repo).await
+            }
+            async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
+                self.0.unstaged_diff(repo).await
+            }
+            async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
+                self.0.commit_patch(repo, hash).await
+            }
+            async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
+                self.0.file_content(repo, path).await
+            }
+            async fn branch_diff(&self, repo: &str, base: &str, head: &str) -> AppResult<String> {
+                self.0.branch_diff(repo, base, head).await
+            }
+            async fn current_branch(&self, repo: &str) -> AppResult<String> {
+                self.0.current_branch(repo).await
+            }
+            async fn recent_commits(&self, repo: &str) -> AppResult<String> {
+                self.0.recent_commits(repo).await
+            }
+            async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>> {
+                self.0.conflicted_files(repo).await
+            }
+            async fn pull_request_text(
+                &self,
+                _repo: &str,
+                _number: Option<u32>,
+            ) -> AppResult<String> {
+                Err(DomainError::new(
+                    "gh.not-installed",
+                    "No se encuentra GitHub CLI.",
+                ))
+            }
+        }
+        let source = Arc::new(FakeSource::default());
+        let h = ChatContextPreviewHandler::new(Arc::new(NoGh(source)));
+        let preview = run(
+            &h,
+            ChatContextPreview {
+                repo: Some("/r".into()),
+                text: "hola".into(),
+                attachments: vec![attachment(ChatAttachmentKind::PullRequest, None)],
+            },
+        )
+        .unwrap();
+        assert_eq!(preview.attachments[0].label, "Pull request actual");
+        assert!(preview.attachments[0].characters > 0);
+    }
+
+    #[test]
+    fn f_12_8_resuelve_las_variables_con_el_contexto_actual() {
+        let s = setup();
+        let text = s
+            .render(
+                "/r",
+                "Rama {{branch}}\n{{diff}}\n{{commits}}\n{{desconocida}}",
+            )
+            .unwrap();
+        assert!(text.contains("Rama feature/x"));
+        assert!(text.contains("diff --git a/a.ts"));
+        assert!(text.contains("- feat: uno"));
+        assert!(text.ends_with("{{desconocida}}"));
+        let calls = s.source.calls.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            vec![
+                "current:/r".to_string(),
+                "staged:/r".to_string(),
+                "commits:/r".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn f_12_8_si_no_hay_staged_usa_el_diff_sin_preparar() {
+        let s = setup_with(
+            FakeAi::default(),
+            FakeSource {
+                staged: "  \n".into(),
+                ..Default::default()
+            },
+        );
+        let text = s.render("/r", "{{diff}}").unwrap();
+        assert!(text.contains("b.ts"));
+    }
+
+    #[test]
+    fn f_12_8_la_biblioteca_permite_crear_editar_y_borrar() {
+        let s = setup();
+        assert_eq!(s.prompts().prompts.len(), 3);
+        let created = s
+            .save_prompt(SaveChatPrompt {
+                id: None,
+                name: "  Mi prompt  ".into(),
+                body: "Mira {{diff}}".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            (created.id.as_str(), created.name.as_str()),
+            ("id-1", "Mi prompt")
+        );
+        assert!(!created.builtin);
+        assert_eq!(s.prompts().prompts.len(), 4);
+        let edited = s
+            .save_prompt(SaveChatPrompt {
+                id: Some("id-1".into()),
+                name: "Editado".into(),
+                body: "Nuevo".into(),
+            })
+            .unwrap();
+        assert_eq!(edited.name, "Editado");
+        assert_eq!(s.prompts().prompts.len(), 4);
+        assert_eq!(
+            s.save_prompt(SaveChatPrompt {
+                id: Some("no-existe".into()),
+                name: "x".into(),
+                body: "y".into()
+            })
+            .unwrap_err()
+            .code,
+            "prompt.not-found"
+        );
+        assert_eq!(
+            s.save_prompt(SaveChatPrompt {
+                id: None,
+                name: " ".into(),
+                body: "y".into()
+            })
+            .unwrap_err()
+            .code,
+            "prompt.name-required"
+        );
+        s.delete_prompt("id-1").unwrap();
+        assert_eq!(s.prompts().prompts.len(), 3);
+        assert_eq!(
+            s.delete_prompt("id-1").unwrap_err().code,
+            "prompt.not-found"
+        );
+        s.delete_prompt(BUILTIN_REVIEW_DIFF).unwrap();
+        assert!(
+            !s.prompts()
+                .prompts
+                .iter()
+                .any(|p| p.id == BUILTIN_REVIEW_DIFF)
+        );
+    }
+
+    #[test]
+    fn f_12_10_guarda_lista_carga_y_borra_conversaciones_por_repo() {
+        let s = setup();
+        let saved = s
+            .save_history(ChatHistorySave {
+                repo: "/r/arka".into(),
+                id: None,
+                title: None,
+                messages: vec![user("¿Qué cambia en esta rama?")],
+                attachments: vec![attachment(ChatAttachmentKind::Staged, None)],
+            })
+            .unwrap();
+        assert_eq!(saved.id, "id-1");
+        assert_eq!(saved.title, "¿Qué cambia en esta rama?");
+        assert_eq!(saved.created_at, "2026-12-05T10:00:00.000Z");
+        assert_eq!(saved.updated_at, saved.created_at);
+        let list = s.history("/r/arka");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].message_count, 1);
+        assert_eq!(list[0].attachment_count, 1);
+        assert!(s.history("/otro").is_empty());
+
+        let updated = s
+            .save_history(ChatHistorySave {
+                repo: "/r/arka".into(),
+                id: Some(saved.id.clone()),
+                title: Some("Título propio".into()),
+                messages: vec![
+                    user("¿Qué cambia en esta rama?"),
+                    ChatMessageDto {
+                        role: ChatRole::Assistant,
+                        content: "Cambia el login".into(),
+                    },
+                ],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert_eq!(updated.id, saved.id);
+        assert_eq!(updated.title, "Título propio");
+        assert_eq!(updated.created_at, saved.created_at);
+        assert_eq!(s.history("/r/arka")[0].message_count, 2);
+
+        let loaded = s.history_get("/r/arka", &saved.id).unwrap();
+        assert_eq!(loaded.messages.len(), 2);
+        assert!(s.history_get("/otro", &saved.id).is_none());
+        s.delete_history("/r/arka", &saved.id).unwrap();
+        assert!(s.history_get("/r/arka", &saved.id).is_none());
+        assert_eq!(
+            s.delete_history("/r/arka", &saved.id).unwrap_err().code,
+            "chat.not-found"
+        );
+        let json = serde_json::to_string(&block_on(s.history.load()).unwrap()).unwrap();
+        assert!(!json.contains("apiKey") && !json.contains("sk-"));
+    }
+
+    #[test]
+    fn f_12_10_rechaza_conversaciones_vacias_o_con_id_desconocido() {
+        let s = setup();
+        assert_eq!(
+            s.save_history(ChatHistorySave {
+                repo: "/r".into(),
+                id: None,
+                title: None,
+                messages: vec![],
+                attachments: vec![],
+            })
+            .unwrap_err()
+            .code,
+            "chat.empty"
+        );
+        assert_eq!(
+            s.save_history(ChatHistorySave {
+                repo: " ".into(),
+                id: None,
+                title: None,
+                messages: vec![user("hola")],
+                attachments: vec![],
+            })
+            .unwrap_err()
+            .code,
+            "chat.repo-required"
+        );
+        assert_eq!(
+            s.save_history(ChatHistorySave {
+                repo: "/r".into(),
+                id: Some("id-9".into()),
+                title: None,
+                messages: vec![user("hola")],
+                attachments: vec![],
+            })
+            .unwrap_err()
+            .code,
+            "chat.not-found"
+        );
     }
 
     #[test]

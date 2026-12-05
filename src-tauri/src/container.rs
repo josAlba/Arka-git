@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use arka_contract::*;
 use arka_core::assistant::application::{self as assistant, AiProviderRegistry};
-use arka_core::assistant::domain::AiSettingsState;
+use arka_core::assistant::domain::{AiSettingsState, ChatHistoryState, PromptLibrary};
 use arka_core::github::application as github;
 use arka_core::github::application::GitHubGateway;
 use arka_core::identity::application as identity;
@@ -19,7 +19,8 @@ use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::{
-    AnthropicProvider, EnvironmentProbe, GhCli, GitBranches, GitConflict, GitHistoryReader,
+    AnthropicProvider, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches, GitConflict,
+    GitHistoryReader,
     GitIdentityConfig, GitIntegration, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
     GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner,
     GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
@@ -68,7 +69,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
-    let text_source = Arc::new(GitRepoTextSource::new(git.clone()));
+    // F-12.7: el chat lee git y, si está disponible, la PR actual vía `gh`.
+    let text_source = Arc::new(ChatRepoTextSource::new(
+        GitRepoTextSource::new(git.clone()),
+        gateway.clone(),
+    ));
 
     let recents = Arc::new(JsonDocumentStore::<Vec<RecentRepository>>::new(
         data("recents.json"),
@@ -98,6 +103,16 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         data("ai.json"),
         AiSettingsState::default(),
     ));
+    // F-12.8: biblioteca de prompts editable; F-12.10: historial local por repositorio.
+    let prompts_store = Arc::new(JsonDocumentStore::new(
+        data("chat-prompts.json"),
+        PromptLibrary::default(),
+    ));
+    let chat_history_store = Arc::new(JsonDocumentStore::new(
+        data("chat-history.json"),
+        ChatHistoryState::default(),
+    ));
+    let chat_ids = Arc::new(UuidIdGenerator);
     let secrets = Arc::new(KeyringSecretStore::new());
     let registry = Arc::new(AiProviderRegistry::new(vec![
         Arc::new(OpenAiCompatibleProvider::openrouter()),
@@ -273,7 +288,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
         .register::<Push, _>(vc::PushHandler::new(remotes))
         // Insights
-        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
+        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(
+            history,
+            clock.clone(),
+        ))
         // Identity
         .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
@@ -319,7 +337,35 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             ai_store.clone(),
             secrets.clone(),
             registry.clone(),
-            text_source,
+            text_source.clone(),
+        ))
+        .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
+            text_source.clone(),
+        ))
+        .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
+            text_source.clone(),
+        ))
+        .register::<ChatPrompts, _>(assistant::ChatPromptsQueryHandler::new(
+            prompts_store.clone(),
+        ))
+        .register::<SaveChatPrompt, _>(assistant::SaveChatPromptHandler::new(
+            prompts_store.clone(),
+            chat_ids.clone(),
+        ))
+        .register::<DeleteChatPrompt, _>(assistant::DeleteChatPromptHandler::new(prompts_store))
+        .register::<ChatHistoryList, _>(assistant::ChatHistoryListHandler::new(
+            chat_history_store.clone(),
+        ))
+        .register::<ChatHistoryGet, _>(assistant::ChatHistoryGetHandler::new(
+            chat_history_store.clone(),
+        ))
+        .register::<ChatHistorySave, _>(assistant::SaveChatHistoryHandler::new(
+            chat_history_store.clone(),
+            chat_ids,
+            clock.clone(),
+        ))
+        .register::<ChatHistoryDelete, _>(assistant::DeleteChatHistoryHandler::new(
+            chat_history_store,
         ))
         .register::<SuggestConflictResolution, _>(assistant::SuggestConflictResolutionHandler::new(
             assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),

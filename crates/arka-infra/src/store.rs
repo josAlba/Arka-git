@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 use std::path::PathBuf;
 
-use arka_core::assistant::application::ports::SecretStore;
+use arka_core::assistant::application::ports::{ChatIdGenerator, SecretStore};
 use arka_core::identity::application::ports::IdGenerator;
 use arka_core::shared::{AppResult, Clock, DocumentStore, DomainError};
 use arka_core::workspace::application::ports::GroupIdGenerator;
@@ -168,6 +168,13 @@ impl IdGenerator for UuidIdGenerator {
 
 /// F-19.2: los grupos usan el mismo generador de ids opacos que los perfiles.
 impl GroupIdGenerator for UuidIdGenerator {
+    fn next_id(&self) -> String {
+        <Self as IdGenerator>::next_id(self)
+    }
+}
+
+/// F-12.8/F-12.10: prompts e historial también usan ids opacos.
+impl ChatIdGenerator for UuidIdGenerator {
     fn next_id(&self) -> String {
         <Self as IdGenerator>::next_id(self)
     }

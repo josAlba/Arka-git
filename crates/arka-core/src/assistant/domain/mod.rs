@@ -2,11 +2,19 @@
 
 pub mod ai_provider;
 pub mod ai_settings;
+pub mod history;
 pub mod prompt_builder;
+pub mod prompts;
 
 pub use ai_provider::{AiProviderConfig, AiProviderInfo, provider_info, providers};
 pub use ai_settings::AiSettingsState;
+pub use history::{ChatHistoryState, SavedConversation, normalize_title, title_from_messages};
 pub use prompt_builder::{
-    Attachment, CondensedDiff, ConflictPrompt, Prompt, PromptBuilder, PromptMessage, condense_diff,
-    parse_commit_suggestion, parse_conflict_suggestion,
+    Attachment, CondensedDiff, ConflictPrompt, Prompt, PromptBuilder, PromptMessage,
+    attachment_block, condense_diff, estimate_tokens, parse_commit_suggestion,
+    parse_conflict_suggestion,
+};
+pub use prompts::{
+    BUILTIN_REVIEW_DIFF, BUILTIN_SUMMARY, BUILTIN_WRITE_TESTS, PromptLibrary, SavedPrompt,
+    TEMPLATE_VARIABLES, is_builtin, render_template, validate_prompt,
 };

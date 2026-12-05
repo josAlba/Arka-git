@@ -30,6 +30,22 @@ pub struct Attachment {
     pub content: String,
 }
 
+/// Bloque exacto que se enviará para un adjunto (condensado y con presupuesto).
+pub fn attachment_block(a: &Attachment) -> String {
+    let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS).text;
+    let body = if condensed.is_empty() {
+        a.content.as_str()
+    } else {
+        condensed.as_str()
+    };
+    format!("### {}\n\n{body}", a.label)
+}
+
+/// Estimación estable para avisar antes de enviar: ~4 caracteres por token.
+pub fn estimate_tokens(chars: usize) -> u64 {
+    (chars as u64).div_ceil(4)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CondensedDiff {
     pub text: String,
@@ -239,21 +255,16 @@ impl PromptBuilder {
         system.push(
             "When you suggest git commands, put them in ```bash blocks; the app will offer to run them through a guided wizard.".into(),
         );
+        system.push(
+            "When you propose a commit message, put it in a ```commit block. When you propose a pull request, put its title on the first line and the body after, inside a ```pr block.".into(),
+        );
         if let Some(last) = messages
             .last_mut()
             .filter(|m| m.role == ChatRole::User && !attachments.is_empty())
         {
             let context = attachments
                 .iter()
-                .map(|a| {
-                    let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS).text;
-                    let body = if condensed.is_empty() {
-                        a.content.as_str()
-                    } else {
-                        condensed.as_str()
-                    };
-                    format!("### {}\n\n{body}", a.label)
-                })
+                .map(attachment_block)
                 .collect::<Vec<_>>()
                 .join("\n\n");
             last.content = format!("{context}\n\n---\n\n{}", last.content);
@@ -570,6 +581,29 @@ mod tests {
         });
         assert!(whole.system.contains("whole merged file"));
         assert!(!whole.messages[0].content.contains("COMMITS INVOLVED"));
+    }
+
+    #[test]
+    fn f_12_7_el_bloque_de_adjunto_es_reutilizable_para_la_vista_previa() {
+        let a = Attachment {
+            label: "Cambios staged".into(),
+            content: diff("a.ts", 2),
+        };
+        let block = attachment_block(&a);
+        assert!(block.starts_with("### Cambios staged\n\n"));
+        assert!(block.contains("+línea 1"));
+        assert_eq!(estimate_tokens(0), 0);
+        assert_eq!(estimate_tokens(1), 1);
+        assert_eq!(estimate_tokens(4), 1);
+        assert_eq!(estimate_tokens(5), 2);
+    }
+
+    #[test]
+    fn f_12_9_el_sistema_pide_bloques_de_commit_y_pr_detectables() {
+        let p = PromptBuilder::chat(Some("arka"), vec![user("propón")], &[]);
+        assert!(p.system.contains("```commit"));
+        assert!(p.system.contains("```pr"));
+        assert!(p.system.contains("guided wizard"));
     }
 
     #[test]

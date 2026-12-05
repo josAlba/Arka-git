@@ -4,6 +4,7 @@
 //! por HTTP con streaming SSE, documentos JSON, llavero del sistema, reloj e identificadores.
 
 pub mod ai;
+pub mod assistant_context;
 pub mod env;
 pub mod git;
 pub mod github;
@@ -13,6 +14,7 @@ pub mod system;
 pub mod terminal;
 
 pub use ai::{AnthropicProvider, OpenAiCompatibleProvider};
+pub use assistant_context::{ChatRepoTextSource, format_pull_request};
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
     GitBranches, GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitOptions,

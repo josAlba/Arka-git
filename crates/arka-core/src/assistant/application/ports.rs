@@ -39,6 +39,20 @@ pub trait RepoTextSource: Send + Sync {
     async fn unstaged_diff(&self, repo: &str) -> AppResult<String>;
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String>;
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String>;
+    /// `git diff base...head` para comparar dos ramas.
+    async fn branch_diff(&self, repo: &str, base: &str, head: &str) -> AppResult<String>;
+    async fn current_branch(&self, repo: &str) -> AppResult<String>;
+    /// Asuntos de los commits recientes (`{{commits}}`).
+    async fn recent_commits(&self, repo: &str) -> AppResult<String>;
+    /// Rutas con conflicto abierto.
+    async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// Texto de una PR (por número o la de la rama actual) vía `gh`, si está disponible.
+    async fn pull_request_text(&self, repo: &str, number: Option<u32>) -> AppResult<String>;
+}
+
+/// Ids opacos para prompts e historial (inyectados para tests deterministas).
+pub trait ChatIdGenerator: Send + Sync {
+    fn next_id(&self) -> String;
 }
 
 /// Contexto textual de un conflicto (F-07.3). El contexto `assistant` no conoce git: recibe texto.

@@ -28,6 +28,22 @@ cliente HTTP falso; así cualquier proveedor nuevo (Ollama, Gemini, …) cumple 
 | `assistant.explainCommit` | repo, hash | Markdown |
 | `assistant.generatePullRequest` | repo, base, head | título + cuerpo |
 | `assistant.suggestConflictResolution` | ours/theirs/base | bloque propuesto + explicación |
+| `assistant.chat` | repo, mensajes, adjuntos | respuesta en streaming |
+| `assistant.chatPreview` | repo, texto, adjuntos | caracteres y tokens estimados (≈ caracteres / 4) |
+| `assistant.renderPrompt` | repo, plantilla | plantilla con `{{diff}}`, `{{branch}}`, `{{commits}}` resueltos |
+| `assistant.prompts` / `savePrompt` / `deletePrompt` | biblioteca editable | prompts guardados (JSON local) |
+| `assistant.history` / `historyGet` / `historySave` / `historyDelete` | repo | conversaciones locales (`chat-history.json`) |
+
+### Chat (F-12.7–F-12.10)
+- Adjuntos: `staged`, `unstaged`, `commit`, `branch` (`base...head`), `file`, `pullRequest` y `conflicts`.
+  `branch` usa `git diff base...head`; `conflicts` lee los archivos sin resolver; `pullRequest` usa `gh` si está disponible y,
+  si no, el chat sigue funcionando con una nota en el contexto.
+- La vista previa resuelve exactamente los mismos adjuntos que el envío (`chatPreview`), sin llamar al modelo.
+- La biblioteca de prompts vive en `chat-prompts.json` con tres prompts de serie editables; el historial en
+  `chat-history.json`, con título automático del primer mensaje del usuario. Nunca se persisten claves.
+- F-12.9: los bloques ```bash ofrecen revisión y confirmación explícita; fetch/pull/push/checkout/stash se ejecutan solo
+  tras confirmar y merge/rebase/reset abren su wizard. Los bloques ```commit y ```pr ofrecen «Usar como mensaje».
+  Los comandos que no tienen una equivalencia segura exacta se muestran para copiar; nunca se ejecutan directamente.
 
 ## Prompts
 - Viven en `crates/arka-core/src/assistant/domain` (`PromptBuilder`), con tests.
