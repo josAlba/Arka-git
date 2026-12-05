@@ -300,6 +300,10 @@ fn GhStatusCard(
 fn CreatePullRequestWizard(
     repo: String,
     #[prop(into)] branches: Signal<Option<BranchesDto>>,
+    /// F-12.9: propuesta del asistente para el título/cuerpo.
+    #[prop(optional, into)]
+    initial_title: Option<String>,
+    #[prop(optional, into)] initial_body: Option<String>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
@@ -308,8 +312,8 @@ fn CreatePullRequestWizard(
     let step = RwSignal::new(0usize);
     let base = RwSignal::new(String::new());
     let head = RwSignal::new(String::new());
-    let title = RwSignal::new(String::new());
-    let body = RwSignal::new(String::new());
+    let title = RwSignal::new(initial_title.unwrap_or_default());
+    let body = RwSignal::new(initial_body.unwrap_or_default());
     let draft = RwSignal::new(false);
     let reviewers = RwSignal::new(String::new());
     let labels = RwSignal::new(String::new());
@@ -1140,8 +1144,21 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
     let selected_issue = RwSignal::new(None::<u32>);
     let issue_filter = RwSignal::new(IssueFilter::All);
     let pr_wizard = RwSignal::new(false);
+    let wizard_title = RwSignal::new(String::new());
+    let wizard_body = RwSignal::new(String::new());
     let issue_dialog = RwSignal::new(false);
     let issue_branch = RwSignal::new(None::<IssueDto>);
+
+    // F-12.9: «Usar como mensaje» del chat rellena el wizard de PR y lo abre.
+    let pr_draft = store.pr_draft(&path.get_value());
+    Effect::new(move |_| {
+        if let Some(draft) = pr_draft.get() {
+            wizard_title.set(draft.title);
+            wizard_body.set(draft.body);
+            pr_draft.set(None);
+            pr_wizard.set(true);
+        }
+    });
     let checkout = RwSignal::new(None::<CheckoutTarget>);
     let busy_checkout = RwSignal::new(false);
 
@@ -2087,7 +2104,13 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                             <CreatePullRequestWizard
                                 repo=path.get_value()
                                 branches=Signal::derive(move || branches.data.get())
-                                on_close=move |()| pr_wizard.set(false)
+                                initial_title=wizard_title.get()
+                                initial_body=wizard_body.get()
+                                on_close=move |()| {
+                                    pr_wizard.set(false);
+                                    wizard_title.set(String::new());
+                                    wizard_body.set(String::new());
+                                }
                                 on_done=refresh_repo
                             />
                         }

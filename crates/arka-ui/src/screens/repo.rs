@@ -8,6 +8,7 @@ use leptos::ev;
 use leptos::prelude::*;
 
 use super::activity_view::ActivityView;
+use super::assistant::{AssistantPanel, ChatWizard};
 use super::changes_view::ChangesView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
@@ -684,6 +685,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let optimize_open = RwSignal::new(false);
     let integrate_menu = RwSignal::new(false);
     let integration_op = RwSignal::new(None::<IntegrationOp>);
+    let integration_target = RwSignal::new(None::<String>);
+    let assistant_open = store.assistant_open(&repo);
     let path = StoredValue::new(repo.clone());
     let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
     let active_signal = Signal::derive(move || state.worktree.get());
@@ -725,6 +728,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
 
     let handle = window_event_listener(ev::focus, move |_| reload.run(()));
     on_cleanup(move || handle.remove());
+
+    // F-12.7: Ctrl/Cmd+I abre y cierra el panel «Asistente».
+    let shortcut_repo = repo.clone();
+    let shortcut = window_event_listener(ev::keydown, move |e| {
+        if (e.meta_key() || e.ctrl_key()) && e.key().eq_ignore_ascii_case("i") {
+            e.prevent_default();
+            store.toggle_assistant(&shortcut_repo);
+        }
+    });
+    on_cleanup(move || shortcut.remove());
 
     let remote_op = move |op: RemoteOp| {
         busy.set(Some(op));
@@ -848,7 +861,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
 
     view! {
         <div
-            class="repo"
+            class=move || {
+                if assistant_open.get() {
+                    "repo assistant-open"
+                } else {
+                    "repo"
+                }
+            }
             style=move || {
                 state
                     .worktree_color
@@ -1067,6 +1086,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                             class="tool-menu-item"
                                             role="menuitem"
                                             on:click=move |_| {
+                                                integration_target.set(None);
                                                 integration_op.set(Some(IntegrationOp::Reset));
                                                 integrate_menu.set(false);
                                             }
@@ -1094,6 +1114,15 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     .map(|s| view! { <span class="tool-meta">{format_size(s.total_bytes)}</span> })
                             })
                     }}
+                </button>
+                <button
+                    class=move || if assistant_open.get() { "tool active" } else { "tool" }
+                    on:click=move |_| store.toggle_assistant(&base.get_value())
+                    title="Abrir el asistente de IA (Ctrl/Cmd+I)"
+                    aria-pressed=move || if assistant_open.get() { "true" } else { "false" }
+                >
+                    <span class="ico"><Icon name="sparkle" /></span>
+                    "Asistente"
                 </button>
                 <span class="sep"></span>
                 <button
@@ -1151,6 +1180,21 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     }}
                 </div>
             </div>
+            <AssistantPanel
+                repo=current()
+                open=Signal::derive(move || assistant_open.get())
+                on_close=move |()| store.set_assistant_open(&base.get_value(), false)
+                on_changed=reload
+                on_wizard=Callback::new(move |wizard| {
+                    let (op, target) = match wizard {
+                        ChatWizard::Merge => (IntegrationOp::Merge, None),
+                        ChatWizard::Rebase => (IntegrationOp::Rebase, None),
+                        ChatWizard::Reset(target) => (IntegrationOp::Reset, target),
+                    };
+                    integration_target.set(target);
+                    integration_op.set(Some(op));
+                })
+            />
             <TerminalPanel repo=repo.clone() active_worktree=active_signal />
             {move || {
                 branch_from
@@ -1199,14 +1243,31 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             />
                         }
                             .into_any(),
-                        IntegrationOp::Reset => view! {
-                            <ResetWizard
-                                repo=current()
-                                on_close=move |()| integration_op.set(None)
-                                on_done=reload
-                            />
+                        IntegrationOp::Reset => {
+                            let close = Callback::new(move |()| {
+                                integration_op.set(None);
+                                integration_target.set(None);
+                            });
+                            match integration_target.get() {
+                                Some(target) => view! {
+                                    <ResetWizard
+                                        repo=current()
+                                        target=target
+                                        on_close=close
+                                        on_done=reload
+                                    />
+                                }
+                                    .into_any(),
+                                None => view! {
+                                    <ResetWizard
+                                        repo=current()
+                                        on_close=close
+                                        on_done=reload
+                                    />
+                                }
+                                    .into_any(),
+                            }
                         }
-                            .into_any(),
                     })
             }}
         </div>
