@@ -8,6 +8,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
 use crate::format::{email_looks_valid, lane_color};
+use crate::i18n::{set_language, t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{Active, Store, ToastKind};
@@ -29,15 +30,20 @@ fn General() -> impl IntoView {
     let update = move |patch: SettingsPatch| {
         spawn(async move {
             let theme = patch.theme.clone();
+            let language = patch.language;
             match call(UpdateSettings { patch }).await {
                 Ok(()) => {
                     if let Some(t) = theme {
                         apply_theme(&t);
                         crate::terminal::refresh_theme();
                     }
+                    // F-14: el idioma cambia al instante, sin recargar la aplicación.
+                    if let Some(language) = language {
+                        set_language(language);
+                    }
                     data.reload();
                 }
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
@@ -46,12 +52,13 @@ fn General() -> impl IntoView {
         let git_path = d.git_path.clone();
         let gh_path = d.gh_path.clone();
         let theme = d.theme.clone();
+        let language = d.language;
         let pull = d.pull_mode;
         let worktrees_base = d.worktrees_base_dir.clone().unwrap_or_default();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <h2>"General"</h2>
-                <Field label="Tema">
+                <h2>{move || t("settings.general")}</h2>
+                <Field label=move || t("settings.theme")>
                     <select
                         class="select"
                         on:change=move |e| {
@@ -63,22 +70,38 @@ fn General() -> impl IntoView {
                             update(SettingsPatch { theme: Some(t), ..Default::default() });
                         }
                     >
-                        <option value="dark" selected=theme == Theme::Dark>"Oscuro"</option>
-                        <option value="light" selected=theme == Theme::Light>"Claro"</option>
-                        <option value="system" selected=theme == Theme::System>"Según el sistema"</option>
+                        <option value="dark" selected=theme == Theme::Dark>{move || t("settings.theme_dark")}</option>
+                        <option value="light" selected=theme == Theme::Light>{move || t("settings.theme_light")}</option>
+                        <option value="system" selected=theme == Theme::System>{move || t("settings.theme_system")}</option>
                     </select>
                 </Field>
                 <Field
-                    label="Ruta del binario git"
+                    label=move || t("settings.language")
+                    help=move || t("settings.language_help")
+                >
+                    <select
+                        class="select"
+                        aria-label=move || t("settings.language")
+                        on:change=move |e| {
+                            let language = if event_target_value(&e) == "en" { Language::En } else { Language::Es };
+                            update(SettingsPatch { language: Some(language), ..Default::default() });
+                        }
+                    >
+                        <option value="es" selected=language == Language::Es>"Español"</option>
+                        <option value="en" selected=language == Language::En>"English"</option>
+                    </select>
+                </Field>
+                <Field
+                    label=move || t("settings.git_path")
                     help=move || {
                         env.data
                             .with(|e| e.as_ref().and_then(|e| e.git_version.clone()))
-                            .map_or_else(|| "No se ha encontrado git".to_string(), |v| format!("Detectado git {v}"))
+                            .map_or_else(|| t("settings.git_missing"), |v| tf("settings.git_detected", &[("version", v)]))
                     }
                     error=Signal::derive(move || {
                         env.data
                             .with(|e| e.as_ref().is_some_and(|e| e.git_version.is_none()))
-                            .then(|| "Instala git o indica su ruta".to_string())
+                            .then(|| t("settings.git_missing_help"))
                     })
                 >
                     <input
@@ -93,19 +116,19 @@ fn General() -> impl IntoView {
                     />
                 </Field>
                 <Field
-                    label="Ruta del binario GitHub CLI (gh)"
+                    label=move || t("settings.gh_path")
                     help=move || {
                         env.data
                             .with(|e| e.as_ref().and_then(|e| e.gh_version.clone()))
                             .map_or_else(
-                                || "No se ha encontrado gh; GitHub quedará desactivado".to_string(),
-                                |v| format!("Detectado gh {v}"),
+                                || t("settings.gh_missing"),
+                                |v| tf("settings.gh_detected", &[("version", v)]),
                             )
                     }
                 >
                     <input
                         class="input mono"
-                        aria-label="Ruta del binario GitHub CLI"
+                        aria-label=move || t("settings.gh_path")
                         value=gh_path.clone()
                         placeholder="gh"
                         on:blur=move |e| {
@@ -119,7 +142,7 @@ fn General() -> impl IntoView {
                         }
                     />
                 </Field>
-                <Field label="Al hacer pull">
+                <Field label=move || t("settings.pull_mode")>
                     <select
                         class="select"
                         on:change=move |e| {
@@ -127,8 +150,8 @@ fn General() -> impl IntoView {
                             update(SettingsPatch { pull_mode: Some(m), ..Default::default() });
                         }
                     >
-                        <option value="merge" selected=pull == PullMode::Merge>"Merge (por defecto)"</option>
-                        <option value="rebase" selected=pull == PullMode::Rebase>"Rebase"</option>
+                        <option value="merge" selected=pull == PullMode::Merge>{move || t("settings.pull_merge")}</option>
+                        <option value="rebase" selected=pull == PullMode::Rebase>{move || t("settings.pull_rebase")}</option>
                     </select>
                 </Field>
                 <Toggle
@@ -140,18 +163,18 @@ fn General() -> impl IntoView {
                             ..Default::default()
                         });
                     }
-                    label="Usar avatares de Gravatar (envía el hash del email a gravatar.com)"
+                    label=move || t("settings.gravatar")
                 />
                 <p class="muted" style="margin: -10px 0 0">
-                    "Opcional y desactivado por defecto. Arka no envía el email: solo el hash MD5 que Gravatar usa para buscar la foto. Si no hay cuenta, se muestran las iniciales."
+                    {move || t("settings.gravatar_help")}
                 </p>
                 <Field
-                    label="Refresco automático de Proyectos"
-                    help=|| "Actualiza en segundo plano el estado de las tarjetas visibles. No ejecuta fetch de red."
+                    label=move || t("settings.auto_refresh")
+                    help=move || t("settings.auto_refresh_help")
                 >
                     <select
                         class="select"
-                        aria-label="Refresco automático de Proyectos"
+                        aria-label=move || t("settings.auto_refresh")
                         on:change=move |e| {
                             let minutes = event_target_value(&e).parse::<u32>().unwrap_or(10);
                             update(SettingsPatch {
@@ -165,7 +188,7 @@ fn General() -> impl IntoView {
                             .map(|m| {
                                 view! {
                                     <option value=m.to_string() selected=d.auto_refresh_minutes == m>
-                                        {if m == 0 { "Desactivado".to_string() } else { format!("Cada {m} min") }}
+                                        {if m == 0 { t("settings.auto_refresh_off") } else { tf("settings.auto_refresh_every", &[("n", m.to_string())]) }}
                                     </option>
                                 }
                             })
@@ -173,15 +196,15 @@ fn General() -> impl IntoView {
                     </select>
                 </Field>
                 <Field
-                    label="Carpeta base de los worktrees"
-                    help=|| "Se usa para todos los repositorios salvo que uno tenga su propia carpeta. Por defecto, junto al repositorio."
+                    label=move || t("settings.worktrees_base")
+                    help=move || t("settings.worktrees_base_help")
                 >
                     <div class="row">
                         <input
                             class="input mono"
-                            aria-label="Carpeta base de los worktrees"
+                            aria-label=move || t("settings.worktrees_base")
                             value=worktrees_base.clone()
-                            placeholder="Por defecto: junto al repositorio"
+                            placeholder=move || t("settings.worktrees_base_placeholder")
                             on:blur=move |e| {
                                 let v = event_target_value(&e);
                                 update(SettingsPatch {
@@ -195,7 +218,7 @@ fn General() -> impl IntoView {
                             on:click=move |_| {
                                 spawn(async move {
                                     if let Ok(Some(dir)) = call(PickDirectory {
-                                        title: Some("Carpeta base para los worktrees".into()),
+                                        title: Some(t("settings.worktrees_base_pick")),
                                     })
                                     .await
                                     {
@@ -207,7 +230,7 @@ fn General() -> impl IntoView {
                                 });
                             }
                         >
-                            "Elegir carpeta…"
+                            {move || t("settings.pick_folder")}
                         </button>
                         <button
                             class="btn ghost"
@@ -219,7 +242,7 @@ fn General() -> impl IntoView {
                                 });
                             }
                         >
-                            "Quitar"
+                            {move || t("common.remove")}
                         </button>
                     </div>
                 </Field>
@@ -229,8 +252,8 @@ fn General() -> impl IntoView {
                         env.data
                             .with(|e| {
                                 let gh = match e.as_ref().and_then(|e| e.gh_version.clone()) {
-                                    Some(v) => format!("instalado ({v}) — la integración de PRs e issues llega en la oleada 4"),
-                                    None => "no instalado (opcional)".to_string(),
+                                    Some(v) => tf("settings.gh_status_installed", &[("version", v)]),
+                                    None => t("settings.gh_status_missing"),
                                 };
                                 let app = e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default();
                                 format!("{gh} · Arka {app}")
@@ -250,7 +273,7 @@ fn TerminalSection() -> impl IntoView {
         spawn(async move {
             match call(UpdateSettings { patch }).await {
                 Ok(()) => data.reload(),
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
@@ -260,19 +283,19 @@ fn TerminalSection() -> impl IntoView {
         let app = d.terminal_app.clone().unwrap_or_default();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <h2>"Terminal"</h2>
+                <h2>{move || t("settings.terminal")}</h2>
                 <p class="muted" style="margin: 0">
-                    "Terminales integradas por worktree. Abre el panel con "
+                    {move || t("settings.terminal_intro")}
                     <kbd>"Ctrl/Cmd+J"</kbd>
-                    " o con el botón " <code>"＞_"</code> " de cada sub-pestaña."
+                    {move || t("settings.terminal_intro_suffix")} <code>"＞_"</code> {move || t("settings.terminal_button_suffix")}
                 </p>
                 <Field
-                    label="Shell de la terminal integrada"
-                    help=|| "Vacío = $SHELL en macOS/Linux y PowerShell en Windows."
+                    label=move || t("settings.terminal_shell")
+                    help=move || t("settings.terminal_shell_help")
                 >
                     <input
                         class="input mono"
-                        aria-label="Shell de la terminal integrada"
+                        aria-label=move || t("settings.terminal_shell")
                         value=shell.clone()
                         placeholder="$SHELL / PowerShell"
                         on:blur=move |e| {
@@ -287,16 +310,14 @@ fn TerminalSection() -> impl IntoView {
                     />
                 </Field>
                 <Field
-                    label="Terminal del sistema"
-                    help=|| {
-                        "Vacío = detección automática: Terminal/iTerm en macOS, Windows Terminal/PowerShell en Windows y x-terminal-emulator/GNOME Terminal/Konsole/xfce4-terminal/xterm en Linux."
-                    }
+                    label=move || t("settings.terminal_app")
+                    help=move || t("settings.terminal_app_help")
                 >
                     <input
                         class="input mono"
-                        aria-label="Terminal del sistema"
+                        aria-label=move || t("settings.terminal_app")
                         value=app.clone()
-                        placeholder="Automático"
+                        placeholder=move || t("settings.terminal_auto")
                         on:blur=move |e| {
                             let value = event_target_value(&e);
                             if value != app {
@@ -309,8 +330,7 @@ fn TerminalSection() -> impl IntoView {
                     />
                 </Field>
                 <Callout>
-                    "Al eliminar un worktree, Arka avisa y cierra antes sus terminales para que ningún proceso se quede usando la carpeta. "
-                    "Las terminales se ejecutan con un PTY local y nunca interpretan la ruta como una shell string."
+                    {move || t("settings.terminal_note")}
                 </Callout>
             </div>
         })
@@ -334,7 +354,7 @@ fn AiSection() -> impl IntoView {
         };
         spawn(async move {
             if let Err(e) = call(msg).await {
-                store.report(&e, "Algo ha fallado");
+                store.report(&e, &t("common.error"));
             }
             data.reload();
         });
@@ -351,18 +371,18 @@ fn AiSection() -> impl IntoView {
                         <div class="grow">
                             <div class="row">
                                 <strong>{p.label.clone()}</strong>
-                                {p.recommended.then(|| view! { <span class="badge up">"Recomendado"</span> })}
-                                {active.then(|| view! { <span class="badge" style="color: var(--ok)">"● Activo"</span> })}
+                                {p.recommended.then(|| view! { <span class="badge up">{move || t("settings.ai_recommended")}</span> })}
+                                {active.then(|| view! { <span class="badge" style="color: var(--ok)">"● " {move || t("settings.ai_active")}</span> })}
                             </div>
                             <div class="muted">
                                 {if p.configured {
-                                    format!("Modelo: {}", p.model.clone().unwrap_or_else(|| p.default_model.clone()))
+                                    tf("settings.ai_model", &[("model", p.model.clone().unwrap_or_else(|| p.default_model.clone()))])
                                 } else {
                                     p.description.clone()
                                 }}
                             </div>
                         </div>
-                        <span class="muted"><Icon name="key" />{if p.configured { " clave guardada" } else { " Sin configurar" }}</span>
+                        <span class="muted"><Icon name="key" />{if p.configured { format!(" {}", t("settings.ai_key_saved")) } else { format!(" {}", t("settings.ai_not_configured")) }}</span>
                     </div>
                 }
             })
@@ -371,16 +391,16 @@ fn AiSection() -> impl IntoView {
         Some(view! {
             <div class="col" style="gap: 18px">
                 <div class="row">
-                    <h2 class="grow">"Asistente de IA"</h2>
+                    <h2 class="grow">{move || t("settings.ai_title")}</h2>
                     <button class="btn ai" on:click=move |_| store.set_ai_wizard(true)>
                         <span class="icon sparkle">
                             <Icon name="sparkle" />
                         </span>
-                        " Conectar proveedor"
+                        {move || format!(" {}", t("settings.ai_connect"))}
                     </button>
                 </div>
                 {providers}
-                <Field label="Idioma de los mensajes generados">
+                <Field label=move || t("settings.ai_language")>
                     <select
                         class="select"
                         on:change=move |e| {
@@ -395,7 +415,7 @@ fn AiSection() -> impl IntoView {
                 <Toggle
                     checked=d.conventional_commits
                     on_change=move |v| prefs(None, Some(v))
-                    label="Usar Conventional Commits (feat:, fix:, docs:…)"
+                    label=move || t("settings.ai_conventional")
                 />
             </div>
         })
@@ -453,22 +473,22 @@ fn ProfileEditor(
     let email_invalid = move || p.with(|p| !p.email.is_empty()) && !email_ok();
     view! {
         <Dialog
-            title=if is_new { "Nuevo perfil de identidad" } else { "Editar perfil" }
+            title=move || if is_new { t("settings.profile_new_title") } else { t("settings.profile_edit_title") }
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button class="btn primary" disabled=move || !can_save() on:click=move |_| save()>
-                        "Guardar"
+                        {move || t("common.save")}
                     </button>
                 }
                     .into_any()
             })
         >
             {move || error.get().map(|e| view! { <Callout kind="danger">{e}</Callout> })}
-            <Field label="Nombre del perfil" help=|| "Por ejemplo: Trabajo, Personal, Cliente X">
+            <Field label=move || t("settings.profile_name") help=move || t("settings.profile_name_help")>
                 <input
                     class="input"
                     prop:value=move || p.with(|p| p.label.clone())
@@ -476,7 +496,7 @@ fn ProfileEditor(
                     autofocus
                 />
             </Field>
-            <Field label="Nombre de autor (user.name)">
+            <Field label=move || t("settings.profile_author")>
                 <input
                     class="input"
                     prop:value=move || p.with(|p| p.user_name.clone())
@@ -484,8 +504,8 @@ fn ProfileEditor(
                 />
             </Field>
             <Field
-                label="Email (user.email)"
-                error=Signal::derive(move || email_invalid().then(|| "Introduce un email válido".to_string()))
+                label=move || t("settings.profile_email")
+                error=Signal::derive(move || email_invalid().then(|| t("settings.profile_email_invalid")))
             >
                 <input
                     class=move || if email_invalid() { "input invalid" } else { "input" }
@@ -495,10 +515,10 @@ fn ProfileEditor(
             </Field>
             <details>
                 <summary class="muted" style="cursor: pointer">
-                    "Firma de commits (opcional)"
+                    {move || t("settings.profile_signing")}
                 </summary>
                 <div class="col" style="margin-top: 10px">
-                    <Field label="Clave de firma (user.signingkey)">
+                    <Field label=move || t("settings.profile_signing_key")>
                         <input
                             class="input mono"
                             prop:value=move || p.with(|p| p.signing_key.clone().unwrap_or_default())
@@ -511,7 +531,7 @@ fn ProfileEditor(
                             }
                         />
                     </Field>
-                    <Field label="Formato">
+                    <Field label=move || t("settings.profile_format")>
                         <select
                             class="select"
                             on:change=move |e| {
@@ -530,17 +550,17 @@ fn ProfileEditor(
                     <Toggle
                         checked=Signal::derive(move || p.with(|p| p.sign_by_default))
                         on_change=move |v| p.update(|p| p.sign_by_default = v)
-                        label="Firmar todos los commits"
+                        label=move || t("settings.profile_sign_all")
                     />
                 </div>
             </details>
-            <Field label="Color">
+            <Field label=move || t("settings.profile_color")>
                 <div class="row">
                     {(0u8..8)
                         .map(|i| {
                             view! {
                                 <button
-                                    aria-label=format!("Color {}", i + 1)
+                                    aria-label=move || tf("settings.profile_color_aria", &[("n", (i + 1).to_string())])
                                     on:click=move |_| p.update(|p| p.color = i)
                                     style=move || {
                                         format!(
@@ -578,12 +598,12 @@ fn DeleteProfileDialog(
         spawn(async move {
             match call(DeleteProfile { id }).await {
                 Ok(()) => {
-                    store.success("Perfil eliminado", Some(label));
+                    store.success(t("settings.profile_deleted"), Some(label));
                     on_deleted.run(());
                     on_close.run(());
                 }
                 Err(e) => {
-                    store.report(&e, "No se pudo eliminar el perfil");
+                    store.report(&e, &t("settings.profile_delete_failed"));
                     busy.set(false);
                 }
             }
@@ -591,28 +611,28 @@ fn DeleteProfileDialog(
     };
     view! {
         <Dialog
-            title="Eliminar perfil"
+            title=move || t("settings.profile_delete_title")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" disabled=move || busy.get() on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button class="btn danger" disabled=move || busy.get() on:click=move |_| confirm()>
-                        "Eliminar perfil"
+                        {move || t("settings.profile_delete_title")}
                     </button>
                 }
                     .into_any()
             })
         >
             <Callout kind="danger">
-                "Vas a eliminar el perfil «" {label.get_value()} "» (" {email.get_value()} ") y todas sus reglas. Esta acción no se puede deshacer."
+                {move || tf("settings.profile_delete_warning", &[("name", label.get_value()), ("email", email.get_value())])}
             </Callout>
             {is_active
                 .then(|| {
                     view! {
                         <p class="muted" style="margin: 0">
-                            "Es el perfil activo (global): se borra de Arka, pero git conservará la configuración global ya escrita en .gitconfig."
+                            {move || t("settings.profile_delete_active")}
                         </p>
                     }
                 })}
@@ -636,14 +656,14 @@ fn SyncGlobalDialog(
     let user_name = global
         .as_ref()
         .and_then(|g| g.user_name.clone())
-        .unwrap_or_else(|| "Sin nombre".into());
+        .unwrap_or_else(|| t("settings.identity_no_name"));
     let email = global
         .as_ref()
         .and_then(|g| g.email.clone())
-        .unwrap_or_else(|| "Sin email".into());
+        .unwrap_or_else(|| t("settings.identity_no_email"));
     let action = target_label.map_or_else(
-        || "Se creará un perfil nuevo «Global».".to_string(),
-        |label| format!("Se actualizará el perfil «{label}»."),
+        || t("settings.sync_new"),
+        |label| tf("settings.sync_update", &[("name", label)]),
     );
     let sync = move || {
         busy.set(true);
@@ -651,11 +671,11 @@ fn SyncGlobalDialog(
             match call(SyncGlobalIdentity).await {
                 Ok(result) => {
                     let title = if result.created {
-                        "Perfil global importado"
+                        t("settings.sync_done_created")
                     } else if result.updated {
-                        "Perfil global actualizado"
+                        t("settings.sync_done_updated")
                     } else {
-                        "Identidad global sincronizada"
+                        t("settings.sync_done_same")
                     };
                     store.success(
                         title,
@@ -668,7 +688,7 @@ fn SyncGlobalDialog(
                     on_close.run(());
                 }
                 Err(e) => {
-                    store.report(&e, "No se pudo sincronizar la identidad global");
+                    store.report(&e, &t("settings.sync_failed"));
                     busy.set(false);
                 }
             }
@@ -676,19 +696,19 @@ fn SyncGlobalDialog(
     };
     view! {
         <Dialog
-            title="Sincronizar con git global"
+            title=move || t("settings.sync_title")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" disabled=move || busy.get() on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button
                         class="btn primary"
                         disabled=move || busy.get() || !has_global
                         on:click=move |_| sync()
                     >
-                        "Sincronizar"
+                        {move || t("settings.profile_sync")}
                     </button>
                 }
                     .into_any()
@@ -698,26 +718,26 @@ fn SyncGlobalDialog(
                 .then(|| {
                     view! {
                         <Callout kind="warn">
-                            "No hay una identidad global completa: configura user.name y user.email o aplica un perfil como global."
+                            {move || t("settings.sync_missing")}
                         </Callout>
                     }
                 })}
             <div class="summary-list">
                 <div class="row">
-                    <span class="muted grow">"Nombre global"</span>
+                    <span class="muted grow">{move || t("settings.sync_global_name")}</span>
                     <strong>{user_name.clone()}</strong>
                 </div>
                 <div class="row">
-                    <span class="muted grow">"Email global"</span>
+                    <span class="muted grow">{move || t("settings.sync_global_email")}</span>
                     <span>{email.clone()}</span>
                 </div>
                 <div class="row">
-                    <span class="muted grow">"Acción"</span>
+                    <span class="muted grow">{move || t("settings.sync_action")}</span>
                     <span>{action.clone()}</span>
                 </div>
             </div>
             <Callout kind="info">
-                "Ningún perfil se modifica sin esta confirmación. Si ya existe uno con el mismo email o nombre, se actualiza; nunca se duplica."
+                {move || t("settings.sync_note")}
             </Callout>
         </Dialog>
     }
@@ -743,7 +763,7 @@ fn Profiles() -> impl IntoView {
                     rule.try_update(|r| r.pattern.clear());
                     data.reload();
                 }
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
@@ -752,10 +772,8 @@ fn Profiles() -> impl IntoView {
         let Some(repo) = action_repo(store) else {
             store.toast(
                 ToastKind::Info,
-                "Abre un repositorio",
-                Some(
-                    "Aplicar un perfil escribe la identidad local del repositorio abierto.".into(),
-                ),
+                t("app.repo_required_title"),
+                Some(t("settings.profile_apply_repo_hint")),
             );
             return;
         };
@@ -767,11 +785,11 @@ fn Profiles() -> impl IntoView {
             .await
             {
                 Ok(()) => {
-                    store.success("Perfil aplicado al repositorio", None);
+                    store.success(t("settings.profile_applied"), None);
                     store.touch_identity(&repo);
                     data.reload();
                 }
-                Err(e) => store.report(&e, "No se pudo aplicar el perfil"),
+                Err(e) => store.report(&e, &t("settings.profile_apply_failed")),
             }
         });
     });
@@ -780,11 +798,8 @@ fn Profiles() -> impl IntoView {
             match call(SetGlobalProfile { profile_id }).await {
                 Ok(_) => {
                     store.success(
-                        "Perfil global actualizado",
-                        Some(
-                            "git usará esta identidad en los repositorios sin identidad local."
-                                .into(),
-                        ),
+                        t("settings.profile_global_updated"),
+                        Some(t("settings.profile_global_updated_hint")),
                     );
                     store.open_repos.with_untracked(|repos| {
                         for repo in repos {
@@ -793,7 +808,7 @@ fn Profiles() -> impl IntoView {
                     });
                     data.reload();
                 }
-                Err(e) => store.report(&e, "No se pudo escribir la configuración global"),
+                Err(e) => store.report(&e, &t("settings.profile_global_failed")),
             }
         });
     });
@@ -803,7 +818,7 @@ fn Profiles() -> impl IntoView {
             .get_untracked()
             .map(|d| d.profiles)
             .unwrap_or_default();
-        let base = format!("{} (copia)", profile.label);
+        let base = format!("{}{}", profile.label, t("settings.profile_copy_suffix"));
         let mut label = base.clone();
         let mut n = 2;
         while existing
@@ -821,10 +836,10 @@ fn Profiles() -> impl IntoView {
         spawn(async move {
             match call(SaveProfile { profile: copy }).await {
                 Ok(_) => {
-                    store.success("Perfil duplicado", None);
+                    store.success(t("settings.profile_duplicated"), None);
                     data.reload();
                 }
-                Err(e) => store.report(&e, "No se pudo duplicar el perfil"),
+                Err(e) => store.report(&e, &t("settings.profile_duplicate_failed")),
             }
         });
     });
@@ -851,7 +866,7 @@ fn Profiles() -> impl IntoView {
                 let rule_count = d.rules.iter().filter(|r| r.profile_id == p.id).count();
                 let signing = p.signing_key.is_some().then(|| {
                     view! {
-                        <span class="signature-chip" title="Firma los commits con esta clave">
+                        <span class="signature-chip" title=move || t("settings.profile_sign_hint")>
                             <Icon name="key" />
                             {if p.signing_format == Some(SigningFormat::Gpg) { "GPG" } else { "SSH" }}
                         </span>
@@ -863,8 +878,8 @@ fn Profiles() -> impl IntoView {
                     "profile-card"
                 };
                 let apply_title = action_repo(store).map_or_else(
-                    || "Abre un repositorio para aplicar el perfil".to_string(),
-                    |repo| format!("Aplicar el perfil al repositorio {repo}"),
+                    || t("settings.profile_no_repo"),
+                    |repo| tf("settings.profile_apply_title", &[("repo", repo)]),
                 );
                 view! {
                     <div class=card_class>
@@ -880,8 +895,8 @@ fn Profiles() -> impl IntoView {
                                 {is_active
                                     .then(|| {
                                         view! {
-                                            <span class="identity-state global" title="Perfil activo para git global">
-                                                "Activo (global)"
+                                            <span class="identity-state global" title=move || t("settings.profile_active_global_hint")>
+                                                {move || t("settings.profile_active_global")}
                                             </span>
                                         }
                                     })}
@@ -889,7 +904,7 @@ fn Profiles() -> impl IntoView {
                                 {(rule_count > 0)
                                     .then(|| {
                                         view! {
-                                            <span class="profile-rule-count" title="Reglas automáticas asociadas">
+                                            <span class="profile-rule-count" title=move || t("settings.profile_rule_count_hint")>
                                                 <Icon name="filter" />
                                                 {rule_count}
                                             </span>
@@ -904,41 +919,41 @@ fn Profiles() -> impl IntoView {
                             <button
                                 class="btn sm"
                                 title=apply_title
-                                aria-label=format!("Aplicar el perfil {label_apply} al repositorio abierto")
+                                aria-label=move || tf("settings.profile_use_repo_hint", &[("name", label_apply.clone())])
                                 on:click=move |_| apply.run(apply_id.clone())
                             >
                                 <Icon name="target" />
-                                "Al repo"
+                                {move || t("settings.profile_use_repo")}
                             </button>
                             <button
                                 class="btn sm"
-                                title="Escribir esta identidad en git config --global"
-                                aria-label=format!("Usar el perfil {label_global} como global")
+                                title=move || t("settings.profile_use_global_title")
+                                aria-label=move || tf("settings.profile_use_global_hint", &[("name", label_global.clone())])
                                 on:click=move |_| use_global.run(global_id.clone())
                             >
                                 <Icon name="star" />
-                                "Global"
+                                {move || t("settings.profile_use_global")}
                             </button>
                             <button
                                 class="btn ghost sm"
-                                title="Editar perfil"
-                                aria-label=format!("Editar el perfil {label_edit}")
+                                title=move || t("common.edit")
+                                aria-label=move || tf("settings.profile_edit_hint", &[("name", label_edit.clone())])
                                 on:click=move |_| editing.set(Some(edit.clone()))
                             >
                                 <Icon name="pencil" />
                             </button>
                             <button
                                 class="btn ghost sm"
-                                title="Duplicar perfil"
-                                aria-label=format!("Duplicar el perfil {label_duplicate}")
+                                title=move || t("settings.profile_duplicate")
+                                aria-label=move || tf("settings.profile_duplicate_hint", &[("name", label_duplicate.clone())])
                                 on:click=move |_| duplicate.run(duplicating.clone())
                             >
                                 <Icon name="layers" />
                             </button>
                             <button
                                 class="btn ghost sm"
-                                title="Eliminar perfil"
-                                aria-label=format!("Eliminar el perfil {label_remove}")
+                                title=move || t("settings.profile_delete_title")
+                                aria-label=move || tf("settings.profile_delete_hint", &[("name", label_remove.clone())])
                                 on:click=move |_| deleting.set(Some(remove.clone()))
                             >
                                 <Icon name="close" />
@@ -953,8 +968,11 @@ fn Profiles() -> impl IntoView {
                 let name = g
                     .user_name
                     .clone()
-                    .unwrap_or_else(|| "Sin nombre".into());
-                let email = g.email.clone().unwrap_or_else(|| "Sin email".into());
+                    .unwrap_or_else(|| t("settings.identity_no_name"));
+                let email = g
+                    .email
+                    .clone()
+                    .unwrap_or_else(|| t("settings.identity_no_email"));
                 let target = d
                     .global_profile_id
                     .as_ref()
@@ -967,12 +985,12 @@ fn Profiles() -> impl IntoView {
                             <span class="global-identity-icon"><Icon name="computer" /></span>
                             <div class="grow">
                                 <div class="row" style="gap: 6px; flex-wrap: wrap">
-                                    <strong>"Git global (.gitconfig)"</strong>
+                                    <strong>{move || t("settings.profile_global_card")}</strong>
                                     {differs
                                         .then(|| {
                                             view! {
-                                                <span class="identity-state none" title="La identidad global no coincide con el perfil activo">
-                                                    "Cambios sin sincronizar"
+                                                <span class="identity-state none" title=move || t("settings.profile_global_changed")>
+                                                    {move || t("settings.profile_global_differs")}
                                                 </span>
                                             }
                                         })}
@@ -984,25 +1002,25 @@ fn Profiles() -> impl IntoView {
                                     .map(|label| {
                                         view! {
                                             <span class="muted" style="font-size: var(--font-xs)">
-                                                "Sincronizar actualizará «" {label} "»"
+                                                {tf("settings.profile_global_target", &[("name", label)])}
                                             </span>
                                         }
                                     })}
                             </div>
                             <button
                                 class="btn sm"
-                                aria-label="Sincronizar un perfil con la identidad global de git"
+                                aria-label=move || t("settings.profile_sync_hint")
                                 on:click=move |_| sync_open.set(true)
                             >
                                 <Icon name="refresh" />
-                                "Sincronizar"
+                                {move || t("settings.profile_sync")}
                             </button>
                         </div>
                         {differs
                             .then(|| {
                                 view! {
                                     <p class="muted" style="margin: 6px 0 0">
-                                        "La identidad global ha cambiado fuera de Arka. Sincroniza para reflejarla en un perfil; no se sobrescribe nada sin confirmación."
+                                        {move || t("settings.profile_global_changed")}
                                     </p>
                                 }
                             })}
@@ -1012,7 +1030,7 @@ fn Profiles() -> impl IntoView {
             }
             None => view! {
                 <Callout kind="warn">
-                    "No se pudo leer la identidad global de git. Revisa que git esté instalado y que user.name/user.email estén configurados."
+                    {move || t("settings.profile_global_unreadable")}
                 </Callout>
             }
             .into_any(),
@@ -1033,7 +1051,7 @@ fn Profiles() -> impl IntoView {
                         <div class="rule-row">
                             <span class="rule-kind">
                                 <Icon name=if r.kind == RuleKind::Path { "folder" } else { "cloud" } />
-                                {if r.kind == RuleKind::Path { "Carpeta" } else { "Remoto" }}
+                                {if r.kind == RuleKind::Path { t("settings.rules_folder") } else { t("settings.rules_remote") }}
                             </span>
                             <code class="rule-pattern grow ellipsis" title=pattern.clone()>
                                 {pattern.clone()}
@@ -1044,8 +1062,8 @@ fn Profiles() -> impl IntoView {
                             </span>
                             <button
                                 class="btn ghost sm"
-                                title="Eliminar regla"
-                                aria-label=format!("Eliminar la regla {pattern_label}")
+                                title=move || t("settings.rules_delete")
+                                aria-label=move || tf("settings.rules_delete_hint", &[("pattern", pattern_label.clone())])
                                 on:click=move |_| {
                                     let pattern = pattern.clone();
                                     spawn(async move {
@@ -1073,11 +1091,13 @@ fn Profiles() -> impl IntoView {
                 })
                 .collect_view();
             view! {
-                <h3 style="margin-bottom: 0">"Reglas automáticas"</h3>
+                <h3 style="margin-bottom: 0">{move || t("settings.rules")}</h3>
                 <p class="muted" style="margin: 0">
-                    "Al abrir un repo sin identidad local se aplica la regla más específica. Admite "
-                    <code>"~/trabajo/**"</code> " para tu carpeta personal y "
-                    <code>"github.com/mi-empresa/*"</code> " para remotos."
+                    {move || t("settings.rules_help")}
+                    <code>"~/trabajo/**"</code>
+                    {move || t("settings.rules_personal")}
+                    <code>"github.com/mi-empresa/*"</code>
+                    {move || t("settings.rules_help_suffix")}
                 </p>
                 <div class="rule-list">
                     {rules}
@@ -1086,7 +1106,7 @@ fn Profiles() -> impl IntoView {
                         .then(|| {
                             view! {
                                 <div class="muted" style="font-size: 12px; padding: 2px 2px 4px">
-                                    "Todavía no hay reglas. Crea la primera debajo."
+                                    {move || t("settings.rules_empty")}
                                 </div>
                             }
                         })}
@@ -1095,22 +1115,22 @@ fn Profiles() -> impl IntoView {
                     <select
                         class="select"
                         style="width: 130px"
-                        aria-label="Tipo de regla"
+                        aria-label=move || t("settings.rules_kind")
                         on:change=move |e| {
                             let k = if event_target_value(&e) == "remote" { RuleKind::Remote } else { RuleKind::Path };
                             rule.update(|r| r.kind = k);
                         }
                     >
                         <option value="path" prop:selected=move || rule.with(|r| r.kind == RuleKind::Path)>
-                            "Carpeta"
+                            {move || t("settings.rules_folder")}
                         </option>
                         <option value="remote" prop:selected=move || rule.with(|r| r.kind == RuleKind::Remote)>
-                            "Remoto"
+                            {move || t("settings.rules_remote")}
                         </option>
                     </select>
                     <input
                         class="input grow"
-                        aria-label="Patrón de la regla"
+                        aria-label=move || t("settings.rules_pattern")
                         placeholder=move || {
                             if rule.with(|r| r.kind == RuleKind::Path) { "~/trabajo/**" } else { "github.com/mi-empresa/*" }
                         }
@@ -1120,11 +1140,11 @@ fn Profiles() -> impl IntoView {
                     <select
                         class="select"
                         style="width: 170px"
-                        aria-label="Perfil de la regla"
+                        aria-label=move || t("settings.rules_profile")
                         on:change=move |e| rule.update(|r| r.profile_id = event_target_value(&e))
                     >
                         <option value="" prop:selected=move || rule.with(|r| r.profile_id.is_empty())>
-                            "Perfil…"
+                            {move || t("settings.profile_rules_profile_placeholder")}
                         </option>
                         {options}
                     </select>
@@ -1133,7 +1153,7 @@ fn Profiles() -> impl IntoView {
                         disabled=move || rule.with(|r| r.pattern.is_empty() || r.profile_id.is_empty())
                         on:click=move |_| add_rule()
                     >
-                        "Añadir regla"
+                        {move || t("settings.rules_add")}
                     </button>
                 </div>
             }
@@ -1142,18 +1162,18 @@ fn Profiles() -> impl IntoView {
         Some(view! {
             <div class="col" style="gap: 18px">
                 <div class="row">
-                    <h2 class="grow">"Perfiles de identidad"</h2>
+                    <h2 class="grow">{move || t("settings.profiles_title")}</h2>
                     <button class="btn primary" on:click=move |_| editing.set(Some(empty_profile()))>
-                        "+ Nuevo perfil"
+                        {move || format!("+ {}", t("settings.profile_new"))}
                     </button>
                 </div>
                 <p class="muted" style="margin: 0">
-                    "Define quién firma tus commits y cámbialo por repositorio desde la vista de Cambios. El perfil activo se escribe en git global; las reglas se aplican solas al abrir un repo sin identidad local."
+                    {move || t("settings.profiles_intro")}
                 </p>
                 {global_section}
                 {empty
                     .then(|| {
-                        view! { <Callout>"Aún no tienes perfiles. Crea uno para «Trabajo» y otro para «Personal»; las reglas decidirán cuál usar."</Callout> }
+                        view! { <Callout>{move || t("settings.no_profiles")}</Callout> }
                     })}
                 {profiles}
                 {rules_section}
@@ -1215,26 +1235,31 @@ fn Profiles() -> impl IntoView {
 pub fn Settings() -> impl IntoView {
     let section = RwSignal::new(Section::General);
     let items = [
-        (Section::General, ("gear", "General")),
-        (Section::Terminal, ("computer", "Terminal")),
-        (Section::Ai, ("sparkle", "Inteligencia artificial")),
-        (Section::Profiles, ("user", "Perfiles de identidad")),
+        (Section::General, "gear"),
+        (Section::Terminal, "computer"),
+        (Section::Ai, "sparkle"),
+        (Section::Profiles, "user"),
     ];
     view! {
         <div class="settings">
             <nav>
                 {items
                     .into_iter()
-                    .map(|(id, label)| {
+                    .map(|(id, icon)| {
                         view! {
                             <button
                                 class=move || if section.get() == id { "side-item current" } else { "side-item " }
                                 on:click=move |_| section.set(id)
                             >
                                 <span class="icon">
-                                    <Icon name=label.0 />
+                                    <Icon name=icon />
                                 </span>
-                                {label.1}
+                                {move || match id {
+                                    Section::General => t("settings.general"),
+                                    Section::Terminal => t("settings.terminal"),
+                                    Section::Ai => t("settings.ai"),
+                                    Section::Profiles => t("settings.profiles"),
+                                }}
                             </button>
                         }
                     })

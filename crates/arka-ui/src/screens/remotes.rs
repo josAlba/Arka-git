@@ -4,6 +4,7 @@ use arka_contract::{RemoteDto, VcRemotes};
 use leptos::prelude::*;
 
 use crate::components::ui::Callout;
+use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::screens::wizards::force_push::ForcePushWizard;
 use crate::screens::wizards::remote::{RemoteAddWizard, RemoteDeleteWizard, RemoteEditWizard};
@@ -41,7 +42,7 @@ pub fn RemoteManager(
         if list.is_empty() {
             return view! {
                 <div class="side-empty">
-                    "No hay remotos configurados. Añade uno con el botón +."
+                    {move || t("remotes.empty")}
                 </div>
             }
             .into_any();
@@ -51,6 +52,9 @@ pub fn RemoteManager(
                 let r1 = remote.clone();
                 let r2 = remote.clone();
                 let r3 = remote.clone();
+                let name_force = remote.name.clone();
+                let name_edit = remote.name.clone();
+                let name_delete = remote.name.clone();
                 let title = format!(
                     "fetch: {}\npush: {}",
                     remote.fetch_url, remote.push_url
@@ -66,8 +70,8 @@ pub fn RemoteManager(
                         <span class="actions">
                             <button
                                 class="btn ghost sm"
-                                title="Force push con lease…"
-                                aria-label=format!("Force push con lease en el remoto {}", remote.name)
+                                title=move || t("remotes.force_push")
+                                aria-label=move || tf("remotes.force_push_aria", &[("name", name_force.clone())])
                                 on:click=move |_| {
                                     force_remote.set(Some(r1.name.clone()));
                                     force_open.set(true);
@@ -77,16 +81,16 @@ pub fn RemoteManager(
                             </button>
                             <button
                                 class="btn ghost sm"
-                                title="Editar remoto"
-                                aria-label=format!("Editar el remoto {}", remote.name)
+                                title=move || t("remotes.edit")
+                                aria-label=move || tf("remotes.edit_aria", &[("name", name_edit.clone())])
                                 on:click=move |_| edit.set(Some(r2.clone()))
                             >
                                 <Icon name="pencil" />
                             </button>
                             <button
                                 class="btn ghost sm"
-                                title="Borrar remoto"
-                                aria-label=format!("Borrar el remoto {}", remote.name)
+                                title=move || t("remotes.delete")
+                                aria-label=move || tf("remotes.delete_aria", &[("name", name_delete.clone())])
                                 on:click=move |_| delete.set(Some(r3.clone()))
                             >
                                 <Icon name="close" />
@@ -100,7 +104,7 @@ pub fn RemoteManager(
     };
 
     view! {
-        <div class="remote-manager" role="list" aria-label="Remotos configurados">
+        <div class="remote-manager" role="list" aria-label=move || t("remotes.configured_aria")>
             {rows}
             {move || {
                 edit.get().map(|remote| {

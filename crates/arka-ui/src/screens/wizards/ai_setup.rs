@@ -5,6 +5,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Field, Wizard};
+use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::spawn;
@@ -39,7 +40,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 }
                 settings.try_set(Some(s));
             }
-            Err(e) => store.report(&e, "Algo ha fallado"),
+            Err(e) => store.report(&e, &t("common.error")),
         }
     });
 
@@ -88,7 +89,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                     model.try_set(m);
                     step.try_set(2);
                 }
-                Err(e) => store.report(&e, "No se pudo guardar la clave"),
+                Err(e) => store.report(&e, &t("wizard.ai_save_failed")),
             }
             busy.try_set(false);
         });
@@ -112,7 +113,13 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 Err(e) => Err(e),
             };
             test.try_set(Some(match r {
-                Ok(l) => (true, format!("Conexión correcta en {} ms", l.latency_ms)),
+                Ok(l) => (
+                    true,
+                    tf(
+                        "wizard.ai_connection_ok",
+                        &[("ms", l.latency_ms.to_string())],
+                    ),
+                ),
                 Err(e) => (false, e.message),
             }));
             busy.try_set(false);
@@ -146,8 +153,8 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                         <div class="grow">
                             <div class="row">
                                 <strong>{p.label.clone()}</strong>
-                                {p.recommended.then(|| view! { <span class="badge up">"Recomendado"</span> })}
-                                {p.configured.then(|| view! { <span class="badge">" configurado"</span> })}
+                                {p.recommended.then(|| view! { <span class="badge up">{move || t("settings.ai_recommended")}</span> })}
+                                {p.configured.then(|| view! { <span class="badge">" " {move || t("wizard.ai_configured")}</span> })}
                             </div>
                             <div class="muted">{p.description.clone()}</div>
                         </div>
@@ -165,7 +172,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 let url = info.with(|i| i.as_ref().map(|i| i.key_url.clone()).unwrap_or_default());
                 let target = url.clone();
                 view! {
-                    "Consíguela en "
+                    {move || t("wizard.ai_key_help")}
                     <a
                         href="#"
                         on:click=move |e| {
@@ -180,15 +187,15 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                     >
                         {url}
                     </a>
-                    ". Se guarda cifrada en el llavero de tu sistema y nunca se muestra."
+                    {move || t("wizard.ai_key_help_suffix")}
                 }
             });
             view! {
                 <Field
-                    label=format!("Clave API de {}", label())
+                    label=move || tf("wizard.ai_key_label", &[("provider", label())])
                     error=Signal::derive(move || {
                         (!key.get().is_empty() && !key_ok.get())
-                            .then(|| format!("Las claves de {} empiezan por \"{}\"", label(), prefix(kind.get())))
+                            .then(|| tf("wizard.ai_key_prefix", &[("provider", label()), ("prefix", prefix(kind.get()).to_string())]))
                     })
                     help=help
                 >
@@ -199,7 +206,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                         on:input=move |e| key.set(event_target_value(&e))
                         placeholder=move || {
                             if info.with(|i| i.as_ref().is_some_and(|i| i.configured)) {
-                                "•••••••• (ya guardada, déjalo vacío para mantenerla)".to_string()
+                                t("wizard.ai_key_saved_placeholder")
                             } else {
                                 format!("{}…", prefix(kind.get()))
                             }
@@ -208,19 +215,19 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                     />
                 </Field>
                 <Callout kind="info">
-                    "Arka solo envía datos a la IA cuando tú lo pides (por ejemplo, al pulsar «Generar con IA»). Los archivos sensibles como "
+                    {move || t("wizard.ai_privacy")}
                     <code>".env"</code>
-                    " o claves privadas se excluyen siempre."
+                    {move || t("wizard.ai_privacy_suffix")}
                 </Callout>
             }
             .into_any()
         }
         2 => view! {
             <Field
-                label="Modelo"
+                label=move || t("settings.ai_model_label")
                 help=move || {
                     let n = models.with(Vec::len);
-                    if n > 0 { format!("{n} modelos disponibles") } else { "Escribe el identificador del modelo".to_string() }
+                    if n > 0 { tf("wizard.ai_models", &[("n", n.to_string())]) } else { t("wizard.ai_model_placeholder") }
                 }
             >
                 <input class="input mono" prop:value=move || model.get() on:input=move |e| model.set(event_target_value(&e)) />
@@ -228,7 +235,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
             <Show when=move || !models.with(Vec::is_empty)>
                 <input
                     class="input"
-                    placeholder="Buscar modelo… (claude, gpt, gemini, llama)"
+                    placeholder=move || t("wizard.ai_model_search")
                     prop:value=move || search.get()
                     on:input=move |e| search.set(event_target_value(&e))
                 />
@@ -261,7 +268,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 <Show when=move || busy.get()>
                     <div class="row">
                         <span class="spinner"></span>
-                        " Probando conexión con "
+                        {move || t("wizard.ai_testing")}
                         {label}
                         "…"
                     </div>
@@ -292,8 +299,8 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
 
     view! {
         <Wizard
-            title="Conectar un asistente de IA"
-            steps=vec!["Proveedor", "Clave API", "Modelo", "Probar"]
+            title=move || t("wizard.ai_setup_title")
+            steps=vec![ts("wizard.step_provider"), ts("wizard.step_api_key"), ts("wizard.step_model"), ts("wizard.step_test")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
@@ -306,7 +313,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                     run_test();
                 }
                 _ => {
-                    store.success(format!("IA conectada: {}", label()), Some(model.get_untracked()));
+                    store.success(tf("wizard.ai_connected", &[("provider", label())]), Some(model.get_untracked()));
                     on_close.run(());
                 }
             }
@@ -316,7 +323,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 3 => !test.get().is_some_and(|t| t.0),
                 _ => false,
             })
-            next_label=Signal::derive(move || (step.get() == 3).then(|| "Terminar".to_string()))
+            next_label=Signal::derive(move || (step.get() == 3).then(|| t("wizard.finish")))
         >
             {body}
         </Wizard>

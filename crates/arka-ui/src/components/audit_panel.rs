@@ -8,6 +8,7 @@ use arka_contract::{AuditEntryDto, AuditLogEntries, AuditOriginDto, ClearAuditLo
 use leptos::prelude::*;
 
 use crate::format::command_line;
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
@@ -62,7 +63,7 @@ fn AuditRow(entry: AuditEntryDto) -> impl IntoView {
     let title = command.clone();
     let cwd = entry.cwd.clone().unwrap_or_default();
     let summary = if entry.summary.trim().is_empty() {
-        "Sin salida".to_string()
+        t("audit.no_output")
     } else {
         entry.summary.clone()
     };
@@ -84,7 +85,7 @@ fn AuditRow(entry: AuditEntryDto) -> impl IntoView {
                 <span class=origin_class(entry.origin)>{origin_label(entry.origin)}</span>
                 <time class="muted" datetime=at title=at_title>{when}</time>
                 <span class="audit-duration">{duration}</span>
-                <span class=code_class title="Código de salida">{format!("exit {code}")}</span>
+                <span class=code_class title=move || t("audit.exit_code")>{format!("exit {code}")}</span>
                 <span class="grow"></span>
                 {(!cwd.is_empty()).then(|| {
                     view! {
@@ -100,8 +101,8 @@ fn AuditRow(entry: AuditEntryDto) -> impl IntoView {
                 <button
                     type="button"
                     class="btn ghost sm"
-                    aria-label="Copiar comando"
-                    title="Copiar comando"
+                    aria-label=move || t("audit.copy")
+                    title=move || t("audit.copy")
                     on:click=move |_| copy_to_clipboard(&copy)
                 >
                     <Icon name="note" />
@@ -117,10 +118,10 @@ fn AuditRow(entry: AuditEntryDto) -> impl IntoView {
                                     "btn ghost sm"
                                 }
                             }
-                            aria-label="Mostrar u ocultar la salida"
+                            aria-label=move || t("audit.toggle_output")
                             aria-expanded=move || if expanded.get() { "true" } else { "false" }
                             aria-controls=output_id.clone()
-                            title="Ver salida"
+                            title=move || t("audit.view_output")
                             on:click=move |_| expanded.update(|open| *open = !*open)
                         >
                             <Icon name="chevron-down" />
@@ -136,7 +137,7 @@ fn AuditRow(entry: AuditEntryDto) -> impl IntoView {
                     .get()
                     .then(|| {
                         view! {
-                            <pre id=output_id.clone() class="audit-output" aria-label="Salida del comando">
+                            <pre id=output_id.clone() class="audit-output" aria-label=move || t("audit.output_aria")>
                                 {output.clone()}
                             </pre>
                         }
@@ -201,9 +202,9 @@ pub fn AuditPanel(#[prop(into)] repo: String) -> impl IntoView {
             match call(ClearAuditLog).await {
                 Ok(()) => {
                     entries.reload();
-                    store.success("Auditoría vaciada", None);
+                    store.success(t("audit.cleared"), None);
                 }
-                Err(e) => store.report(&e, "No se pudo vaciar la auditoría"),
+                Err(e) => store.report(&e, &t("audit.clear_failed")),
             }
             clearing.try_set(false);
         });
@@ -212,33 +213,33 @@ pub fn AuditPanel(#[prop(into)] repo: String) -> impl IntoView {
     view! {
         <section
             class=move || if open.get() { "audit-panel open" } else { "audit-panel collapsed" }
-            aria-label="Auditoría de comandos"
+            aria-label=move || t("audit.title")
             aria-hidden=move || if open.get() { "false" } else { "true" }
         >
             <header class="audit-head">
                 <button
                     type="button"
                     class="audit-title"
-                    title="Auditoría de comandos"
+                    title=move || t("audit.title")
                     aria-expanded=move || if open.get() { "true" } else { "false" }
                     on:click=move |_| store.toggle_audit_panel(&base.get_value())
                 >
                     <Icon name="list" />
-                    "Auditoría"
+                    {move || t("repo.audit")}
                     <span class="terminal-count">{total}</span>
                 </button>
 
                 <div class="audit-filters">
-                    <div class="audit-seg" role="group" aria-label="Filtrar por origen">
-                        {origin_button(None, "Todo", filter_origin)}
+                    <div class="audit-seg" role="group" aria-label=move || t("audit.filter_origin")>
+                        {origin_button(None, ts("audit.all"), filter_origin)}
                         {origin_button(Some(AuditOriginDto::Git), "git", filter_origin)}
                         {origin_button(Some(AuditOriginDto::Gh), "gh", filter_origin)}
                     </div>
                     <input
                         class="input audit-search"
                         type="search"
-                        placeholder="Filtrar comandos…"
-                        aria-label="Filtrar comandos por texto"
+                        placeholder=move || t("audit.filter_placeholder")
+                        aria-label=move || t("audit.filter_text")
                         prop:value=move || filter_text.get()
                         on:input=move |event| filter_text.set(event_target_value(&event))
                     />
@@ -249,14 +250,14 @@ pub fn AuditPanel(#[prop(into)] repo: String) -> impl IntoView {
                     {move || {
                         let n = shown();
                         let all = total();
-                        if n == all { format!("{all} comandos") } else { format!("{n} de {all}") }
+                        if n == all { tf("audit.count", &[("n", all.to_string())]) } else { tf("audit.count_filtered", &[("n", n.to_string()), ("all", all.to_string())]) }
                     }}
                 </span>
                 <button
                     type="button"
                     class="btn ghost sm"
-                    aria-label="Actualizar auditoría"
-                    title="Actualizar"
+                    aria-label=move || t("audit.refresh")
+                    title=move || t("common.refresh")
                     on:click=move |_| entries.reload()
                 >
                     <Icon name="refresh" />
@@ -264,19 +265,19 @@ pub fn AuditPanel(#[prop(into)] repo: String) -> impl IntoView {
                 <button
                     type="button"
                     class="btn ghost sm"
-                    aria-label="Limpiar registro de auditoría"
-                    title="Limpiar registro"
+                    aria-label=move || t("audit.clear_log")
+                    title=move || t("audit.clear")
                     disabled=move || clearing.get() || total() == 0
                     on:click=move |_| clear()
                 >
                     <Icon name="close" />
-                    "Limpiar"
+                    {move || t("changes.clear")}
                 </button>
                 <button
                     type="button"
                     class="btn ghost sm"
-                    aria-label="Plegar auditoría"
-                    title="Plegar"
+                    aria-label=move || t("audit.collapse")
+                    title=move || t("audit.collapse")
                     on:click=move |_| store.toggle_audit_panel(&base.get_value())
                 >
                     <Icon name="chevron-down" />
@@ -288,14 +289,14 @@ pub fn AuditPanel(#[prop(into)] repo: String) -> impl IntoView {
                     if entries.loading.get() && entries.data.get().is_none() {
                         view! {
                             <div class="audit-empty muted" role="status">
-                                "Cargando auditoría…"
+                                {move || t("audit.loading")}
                             </div>
                         }
                             .into_any()
                     } else if let Some(error) = entries.error.get() {
                         view! {
                             <div class="audit-empty" role="alert">
-                                <strong>"No se pudo leer la auditoría"</strong>
+                                <strong>{move || t("audit.load_failed")}</strong>
                                 <div class="muted">{error.message}</div>
                             </div>
                         }
@@ -303,9 +304,9 @@ pub fn AuditPanel(#[prop(into)] repo: String) -> impl IntoView {
                     } else if total() == 0 {
                         view! {
                             <div class="audit-empty">
-                                <strong>"Aquí verás los comandos git/gh que ejecuta Arka"</strong>
+                                <strong>{move || t("audit.empty_title")}</strong>
                                 <div class="muted">
-                                    "Cada fila muestra el comando, la carpeta, la duración, el código de salida y un resumen de la salida. Se guardan las últimas 500 ejecuciones y los secretos se ocultan automáticamente."
+                                    {move || t("audit.empty_hint")}
                                 </div>
                             </div>
                         }
@@ -313,7 +314,7 @@ pub fn AuditPanel(#[prop(into)] repo: String) -> impl IntoView {
                     } else if shown() == 0 {
                         view! {
                             <div class="audit-empty muted">
-                                "Ningún comando coincide con el filtro."
+                                {move || t("audit.no_match")}
                             </div>
                         }
                             .into_any()

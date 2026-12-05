@@ -78,4 +78,36 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - Con el foco en `input`/`textarea`/`select`/`contenteditable` no se disparan atajos globales, salvo `Ctrl/Cmd+K`.
 
 ## i18n
-- Diccionarios `es` y `en` en `src/renderer/i18n/`; claves por pantalla (`graph.filters.author`).
+- Diccionarios `es` y `en` en `crates/arka-ui/src/i18n.rs`; claves semánticas por pantalla
+  (`graph.filters.author`, `settings.language`, `changes.commit_button`). El español es el
+  idioma por defecto y el *fallback*.
+- `t("clave")` devuelve el texto reactivo del idioma activo; `ts("clave")` es para props
+  `&'static str`; `tf("clave", &[("n", n)])` interpola `{n}` y `tp("uno", "muchos", n)` aplica
+  el plural simple. Las claves se declaran una sola vez y nunca se duplican.
+- El selector «Idioma de la interfaz» de Ajustes → General persiste `Language` con
+  `UpdateSettings` y aplica el cambio al instante (`set_language`), sin recargar. Al arrancar,
+  `App` carga el idioma desde `GetSettings`.
+- No se traducen datos de git (ramas, commits, rutas), nombres de comandos ni formatos
+  técnicos. Los `aria-label`/`title`/placeholders visibles también pasan por el diccionario.
+
+### Cómo añadir un idioma
+1. Añade la variante a `Language` en `crates/arka-contract` (y su opción en Ajustes).
+2. Amplía `Entry` con el campo del nuevo idioma y cada entrada de `DICT`; los tests de
+   completitud exigen que ninguna clave quede vacía.
+3. Añade el código BCP-47 en `i18n::locale` y las opciones del selector.
+4. Actualiza `translate` y ejecuta `cargo test -p arka-ui` (claves usadas, huérfanas,
+   interpolación y plural) y el E2E de Ajustes.
+
+### Cobertura
+Migradas todas las cadenas visibles de la navegación global, Proyectos, Repositorio (barra,
+pestañas y conflictos), Historial/filtros, Cambios (lista, commit y selección de diff),
+Ajustes (General, Terminal, IA y Perfiles), GitHub (cabecera, pestañas, filtros, listas,
+detalle, notificaciones, checkout y wizards de PR/issue/rama), Asistente (panel, contexto,
+comandos y biblioteca de prompts), Salud, worktrees/stashes/tags, todos los wizards, árbol de
+archivos, editor de conflictos, auditoría, terminal, historial/blame, paleta de comandos,
+registro de atajos y formatos de fecha/tiempo relativo.
+
+Quedan sin traducir únicamente datos técnicos o nombres propios: ramas, commits, rutas,
+comandos git/gh, lenguajes («Español»/«English»), nombres de proveedores y formatos como
+`HEAD~1`, `--no-commit` o `PR #42`. El test `no_raw_common_ui_literals_outside_the_dictionary`
+vigila que no vuelvan literales comunes como «Cancelar», «Guardar» o «Cerrar».

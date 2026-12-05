@@ -1,6 +1,8 @@
 use arka_contract::ActivityCellDto;
 use leptos::prelude::*;
 
+use crate::i18n::{t, tf, ts};
+
 use crate::format::{day_parts, format_day, mini_heat_level};
 
 const CELL: usize = 12;
@@ -8,7 +10,14 @@ const GAP: usize = 3;
 const MONTHS: [&str; 12] = [
     "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic",
 ];
-const DAYS: [&str; 7] = ["", "lun", "", "mié", "", "vie", ""];
+fn day_label(index: usize) -> &'static str {
+    match index {
+        1 => ts("heatmap.mon"),
+        3 => ts("heatmap.wed"),
+        5 => ts("heatmap.fri"),
+        _ => "",
+    }
+}
 
 /// Mapa de actividad estilo «cuadraditos» (F-03).
 #[component]
@@ -38,13 +47,12 @@ pub fn Heatmap(
             }
         })
         .collect_view();
-    let days = DAYS
-        .iter()
+    let days = (0..7)
         .enumerate()
-        .map(|(y, d)| {
+        .map(|(y, _)| {
             view! {
                 <text x=0 y=top + y * (CELL + GAP) + 10 font-size=9 fill="var(--fg-2)">
-                    {*d}
+                    {day_label(y)}
                 </text>
             }
         })
@@ -56,10 +64,9 @@ pub fn Heatmap(
         .filter(|(_, _, c)| c.in_range)
         .map(|(x, y, c)| {
             let label = format!(
-                "{} {} el {}",
-                c.count,
-                if c.count == 1 { "commit" } else { "commits" },
-                format_day(&c.date)
+                "{}{}",
+                tf("heatmap.commits", &[("n", c.count.to_string())]),
+                tf("heatmap.on_date", &[("date", format_day(&c.date))])
             );
             let date = c.date.clone();
             let count = c.count;
@@ -84,7 +91,7 @@ pub fn Heatmap(
         })
         .collect_view();
     view! {
-        <svg width=width height=height role="img" aria-label="Mapa de actividad de commits">
+        <svg width=width height=height role="img" aria-label=move || t("heatmap.map_aria")>
             {months}
             {days}
             {cells}
@@ -96,7 +103,7 @@ pub fn Heatmap(
 pub fn HeatLegend() -> impl IntoView {
     view! {
         <div class="row muted" style="font-size: 11px; gap: 4px">
-            "Menos"
+            {move || t("heatmap.less")}
             {(0..5)
                 .map(|l| {
                     view! {
@@ -106,7 +113,7 @@ pub fn HeatLegend() -> impl IntoView {
                     }
                 })
                 .collect_view()}
-            "Más"
+            {move || t("heatmap.more")}
         </div>
     }
 }
@@ -116,13 +123,13 @@ pub fn HeatLegend() -> impl IntoView {
 pub fn MiniHeat(days: Vec<u32>) -> impl IntoView {
     let max = days.iter().copied().max().unwrap_or(0).max(1);
     view! {
-        <div class="mini-heat" aria-label="Actividad de las últimas 12 semanas">
+        <div class="mini-heat" aria-label=move || t("heatmap.mini_aria")>
             {days
                 .into_iter()
                 .map(|c| {
                     view! {
                         <span
-                            title=format!("{c} commits")
+                            title=tf("heatmap.commits", &[("n", c.to_string())])
                             style=format!("background: var(--heat-{})", mini_heat_level(c, max))
                         ></span>
                     }

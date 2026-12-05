@@ -5,6 +5,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Toggle, Wizard};
 use crate::format::{format_savings, format_size};
+use crate::i18n::{t, tf, ts};
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
 use crate::util::{spawn, use_async};
@@ -77,15 +78,15 @@ pub fn OptimizeWizard(
                                 s.total_bytes,
                                 s.saved_percent.unwrap_or(0),
                             );
-                            store.success("Repositorio optimizado", Some(saved));
+                            store.success(t("wizard.optimize_done"), Some(saved));
                             after.try_set(Some(s));
                             status.try_set(Status::Done);
                             on_done.run(());
                         }
                         Err(e) => {
-                            error.try_set(Some(format!(
-                                "La optimización terminó, pero no se pudo medir el resultado: {}",
-                                e.message
+                            error.try_set(Some(tf(
+                                "wizard.optimize_measure_failed",
+                                &[("error", e.message)],
                             )));
                             status.try_set(Status::Done);
                             on_done.run(());
@@ -123,10 +124,10 @@ pub fn OptimizeWizard(
                 if let Some(e) = before.error.get() {
                     return view! {
                         <Callout kind="danger">
-                            "No se pudo leer el tamaño del repositorio: " {e.message}
+                            {move || t("wizard.optimize_read_failed")} {e.message}
                         </Callout>
                         <button class="btn" on:click=move |_| before.reload()>
-                            "Reintentar"
+                            {move || t("wizard.retry")}
                         </button>
                     }
                         .into_any();
@@ -135,7 +136,7 @@ pub fn OptimizeWizard(
                     return view! {
                         <div class="muted row">
                             <span class="spinner"></span>
-                            "Calculando tamaño actual…"
+                            {move || t("wizard.optimize_loading")}
                         </div>
                     }
                         .into_any();
@@ -144,16 +145,16 @@ pub fn OptimizeWizard(
                     <div class="size-summary">
                         <div class="size-total">
                             <span class="size-value">{format_size(size.total_bytes)}</span>
-                            <span class="muted">"tamaño actual del repositorio"</span>
+                            <span class="muted">{move || t("wizard.optimize_current")}</span>
                         </div>
                         <div class="size-grid">
                             <div class="size-stat">
-                                <span class="muted">"Objetos sueltos"</span>
+                                <span class="muted">{move || t("wizard.optimize_loose")}</span>
                                 <strong>{size.loose_objects}</strong>
                                 <span class="muted">{format_size(size.loose_size_bytes)}</span>
                             </div>
                             <div class="size-stat">
-                                <span class="muted">"Empaquetados"</span>
+                                <span class="muted">{move || t("wizard.optimize_packed")}</span>
                                 <strong>{size.packed_objects}</strong>
                                 <span class="muted">
                                     {size.packs} " packs · " {format_size(size.pack_size_bytes)}
@@ -163,7 +164,7 @@ pub fn OptimizeWizard(
                                 .then(|| {
                                     view! {
                                         <div class="size-stat">
-                                            <span class="muted">"Recuperables"</span>
+                                            <span class="muted">{move || t("wizard.optimize_recoverable")}</span>
                                             <strong>{size.prune_packable + size.garbage_objects}</strong>
                                             <span class="muted">{format_size(size.garbage_size_bytes)}</span>
                                         </div>
@@ -172,13 +173,12 @@ pub fn OptimizeWizard(
                         </div>
                     </div>
                     <Callout kind="info">
-                        "git gc consolida los objetos sueltos en packs y elimina los que ya no se usan. "
-                        "No borra commits alcanzables ni toca tus archivos de trabajo."
+                        {move || t("wizard.optimize_explain")}
                     </Callout>
                     <Toggle
                         checked=aggressive
                         on_change=move |v| aggressive.set(v)
-                        label="Modo avanzado (--aggressive): reempaqueta con ventanas mayores; tarda más pero puede ahorrar más"
+                        label=move || t("wizard.optimize_aggressive")
                     />
                     <CommandPreview>{command}</CommandPreview>
                 }
@@ -196,7 +196,7 @@ pub fn OptimizeWizard(
                         view! {
                             <div class="muted row">
                                 <span class="spinner"></span>
-                                "Optimizando el repositorio…"
+                                {move || t("wizard.optimize_running")}
                             </div>
                         }
                     })
@@ -224,16 +224,16 @@ pub fn OptimizeWizard(
                             </div>
                             <ul class="summary-list">
                                 <li>
-                                    "Objetos empaquetados: " <strong>{size.packed_objects}</strong>
+                                    {move || t("wizard.optimize_packed_result")} <strong>{size.packed_objects}</strong>
                                     " en " {size.packs} " packs ("
                                     {format_size(size.pack_size_bytes)} ")"
                                 </li>
                                 <li>
-                                    "Objetos sueltos restantes: " <strong>{size.loose_objects}</strong>
+                                    {move || t("wizard.optimize_loose_result")} <strong>{size.loose_objects}</strong>
                                     " (" {format_size(size.loose_size_bytes)} ")"
                                 </li>
                                 <li>
-                                    "Tamaño final: " <strong>{format_size(size.total_bytes)}</strong>
+                                    {move || t("wizard.optimize_final_size")} <strong>{format_size(size.total_bytes)}</strong>
                                 </li>
                             </ul>
                         }
@@ -241,7 +241,7 @@ pub fn OptimizeWizard(
             }}
             <details open=move || status.get() != Status::Running>
                 <summary class="muted" style="cursor: pointer">
-                    "Registro del proceso"
+                    {move || t("wizard.optimize_log")}
                 </summary>
                 <div class="progress-log">
                     {move || log.get().into_iter().map(|l| view! { <div>{l}</div> }).collect_view()}
@@ -249,12 +249,12 @@ pub fn OptimizeWizard(
             </details>
             <Show when=move || status.get() == Status::Running>
                 <button class="btn danger" on:click=move |_| do_cancel()>
-                    "Cancelar optimización"
+                    {move || t("wizard.optimize_cancel")}
                 </button>
             </Show>
             <Show when=move || status.get() == Status::Error>
                 <button class="btn" on:click=move |_| start()>
-                    "Volver a intentar"
+                    {move || t("wizard.optimize_retry")}
                 </button>
             </Show>
         }
@@ -267,8 +267,8 @@ pub fn OptimizeWizard(
 
     view! {
         <Wizard
-            title="Optimizar repositorio"
-            steps=vec!["Revisar", "Optimizar"]
+            title=move || t("wizard.optimize_title")
+            steps=vec![ts("wizard.step_review"), ts("wizard.step_optimize")]
             step=step
             on_close=move |()| {
                 if status.get_untracked() == Status::Running {
@@ -291,7 +291,7 @@ pub fn OptimizeWizard(
                 if step.get() == 0 {
                     Some("Optimizar".to_string())
                 } else {
-                    Some("Cerrar".to_string())
+                    Some(t("common.close"))
                 }
             })
             busy=Signal::derive(move || status.get() == Status::Running)

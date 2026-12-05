@@ -6,15 +6,16 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Wizard};
+use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{spawn, use_async};
 
 fn strategy_label(s: MergeStrategyDto) -> &'static str {
     match s {
-        MergeStrategyDto::FfOnly => "Solo avance rápido (--ff-only)",
-        MergeStrategyDto::NoFf => "Crear commit de merge (--no-ff)",
-        MergeStrategyDto::Squash => "Aplanar en un commit (--squash)",
+        MergeStrategyDto::FfOnly => ts("wizard.merge_ff_only"),
+        MergeStrategyDto::NoFf => ts("wizard.merge_no_ff"),
+        MergeStrategyDto::Squash => ts("wizard.merge_squash"),
     }
 }
 
@@ -28,15 +29,9 @@ fn strategy_flag(s: MergeStrategyDto) -> &'static str {
 
 fn strategy_help(s: MergeStrategyDto) -> &'static str {
     match s {
-        MergeStrategyDto::FfOnly => {
-            "Si la rama destino no puede avanzar en línea recta, git rechaza el merge. Historial lineal."
-        }
-        MergeStrategyDto::NoFf => {
-            "Crea siempre un commit de merge, aunque el avance rápido sea posible."
-        }
-        MergeStrategyDto::Squash => {
-            "Junta los commits del origen en un único cambio sin commit; revisa y confirma tú."
-        }
+        MergeStrategyDto::FfOnly => ts("wizard.merge_ff_help"),
+        MergeStrategyDto::NoFf => ts("wizard.merge_no_ff_help"),
+        MergeStrategyDto::Squash => ts("wizard.merge_squash_help"),
     }
 }
 
@@ -50,16 +45,18 @@ fn branch_options(branches: Option<BranchesDto>, include_remote: bool) -> Vec<(S
         .map(|x| (x.short_name.clone(), x.short_name))
         .collect();
     if include_remote {
-        out.extend(
-            b.remote
-                .into_iter()
-                .map(|x| (x.short_name.clone(), format!("{} (remoto)", x.short_name))),
-        );
-        out.extend(
-            b.tags
-                .into_iter()
-                .map(|x| (x.name.clone(), format!("{} (tag)", x.name))),
-        );
+        out.extend(b.remote.into_iter().map(|x| {
+            (
+                x.short_name.clone(),
+                format!("{}{}", x.short_name, t("wizard.remote_suffix")),
+            )
+        }));
+        out.extend(b.tags.into_iter().map(|x| {
+            (
+                x.name.clone(),
+                format!("{}{}", x.name, t("wizard.tag_suffix")),
+            )
+        }));
     }
     out
 }
@@ -155,7 +152,7 @@ pub fn MergeWizard(
                     if out.in_progress {
                         store.toast(
                             ToastKind::Error,
-                            format!("Merge de {s} con conflictos"),
+                            tf("wizard.merge_conflicts", &[("source", s.clone())]),
                             Some(out.message),
                         );
                     } else {
@@ -165,7 +162,7 @@ pub fn MergeWizard(
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo hacer el merge"),
+                Err(e) => store.report(&e, &crate::i18n::t("wizard.merge_failed")),
             }
             busy.try_set(false);
         });
@@ -202,14 +199,14 @@ pub fn MergeWizard(
             view! {
                 <div class="integration-pick">
                     <label class="field">
-                        <span>"Rama de origen"</span>
+                        <span>{move || t("wizard.merge_source")}</span>
                         <select
                             class="input"
-                            aria-label="Rama de origen"
+                            aria-label=move || t("wizard.merge_source")
                             on:change=move |e| source.set(event_target_value(&e))
                         >
                             <option value="" prop:selected=move || source.get().is_empty()>
-                                "Elige una rama…"
+                                {move || t("wizard.choose_branch")}
                             </option>
                             {move || {
                                 branch_options(branches_signal.get(), true)
@@ -228,14 +225,14 @@ pub fn MergeWizard(
                     </label>
                     <div class="integration-arrow" aria-hidden="true">"→"</div>
                     <label class="field">
-                        <span>"Rama de destino"</span>
+                        <span>{move || t("wizard.merge_target")}</span>
                         <select
                             class="input"
-                            aria-label="Rama de destino"
+                            aria-label=move || t("wizard.merge_target")
                             on:change=move |e| target.set(event_target_value(&e))
                         >
                             <option value="" prop:selected=move || target.get().is_empty()>
-                                "Elige una rama…"
+                                {move || t("wizard.choose_branch")}
                             </option>
                             {move || {
                                 branch_options(branches_signal.get(), false)
@@ -255,17 +252,17 @@ pub fn MergeWizard(
                 </div>
                 {(same()).then(|| view! {
                     <Callout kind="warn">
-                        "El origen y el destino deben ser ramas distintas."
+                        {move || t("wizard.merge_same")}
                     </Callout>
                 })}
                 <Callout kind="info">
-                    "Si el destino no es la rama actual, Arka comprueba que no tengas cambios sin commit antes de cambiar."
+                    {move || t("wizard.merge_switch_hint")}
                 </Callout>
             }
             .into_any()
         } else if step.get() == 1 {
             view! {
-                <div class="choice-list" role="radiogroup" aria-label="Estrategia de merge">
+                <div class="choice-list" role="radiogroup" aria-label=move || t("wizard.merge_strategy")>
                     {[MergeStrategyDto::FfOnly, MergeStrategyDto::NoFf, MergeStrategyDto::Squash]
                         .into_iter()
                         .map(|s| {
@@ -303,7 +300,7 @@ pub fn MergeWizard(
                 {move || {
                     if loading.get() {
                         return view! {
-                            <div class="row muted"><span class="spinner"></span>"Calculando la previsualización…"</div>
+                            <div class="row muted"><span class="spinner"></span>{move || t("wizard.merge_preview_loading")}</div>
                         }
                             .into_any();
                     }
@@ -314,7 +311,7 @@ pub fn MergeWizard(
                     if p.already_up_to_date {
                         return view! {
                             <Callout kind="info">
-                                "El destino ya contiene todos los commits del origen: no hay nada que integrar."
+                                {move || t("wizard.merge_up_to_date")}
                             </Callout>
                         }
                             .into_any();
@@ -322,7 +319,7 @@ pub fn MergeWizard(
                     let commits = if p.commits.is_empty() {
                         view! {
                             <p class="muted">
-                                "No hay commits nuevos que integrar: el destino ya contiene el origen."
+                                {move || t("wizard.merge_no_new")}
                             </p>
                         }
                             .into_any()
@@ -331,7 +328,7 @@ pub fn MergeWizard(
                         view! {
                             <div class="preview-block">
                                 <div class="preview-title">
-                                    "Commits que entran " <span class="badge">{total}</span>
+                                    {move || t("wizard.merge_commits")} <span class="badge">{total}</span>
                                 </div>
                                 <ul class="commit-list">
                                     {p.commits
@@ -357,14 +354,14 @@ pub fn MergeWizard(
                     } else {
                         view! {
                             <Callout kind="warn">
-                                <strong>"Conflictos previstos en " {p.conflicted_files.len()} " archivo(s)"</strong>
+                                <strong>{tf("wizard.merge_conflicts_expected", &[("n", p.conflicted_files.len().to_string())])}</strong>
                                 <ul class="conflict-list">
                                     {p.conflicted_files
                                         .iter()
                                         .map(|f| view! { <li class="mono">{f.clone()}</li> })
                                         .collect_view()}
                                 </ul>
-                                "Puedes continuar: el merge quedará en curso para resolverlos."
+                                {move || t("wizard.merge_continue_hint")}
                             </Callout>
                         }
                         .into_any()
@@ -372,7 +369,7 @@ pub fn MergeWizard(
                     let ff = if p.fast_forward {
                         view! {
                             <Callout kind="info">
-                                "Avance rápido posible: el destino puede avanzar sin commit de merge."
+                                {move || t("wizard.merge_ff_possible")}
                             </Callout>
                         }
                             .into_any()
@@ -388,8 +385,8 @@ pub fn MergeWizard(
 
     view! {
         <Wizard
-            title="Integrar ramas (merge)"
-            steps=vec!["Ramas", "Estrategia", "Previsualizar"]
+            title=move || t("wizard.merge_title")
+            steps=vec![ts("wizard.step_branches"), ts("wizard.step_strategy"), ts("wizard.step_preview")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
@@ -411,9 +408,9 @@ pub fn MergeWizard(
             next_label=Signal::derive(move || {
                 Some(
                     match step.get() {
-                        0 => "Siguiente →".to_string(),
-                        1 => "Previsualizar".to_string(),
-                        _ => "Hacer merge".to_string(),
+                        0 => t("common.next"),
+                        1 => t("wizard.step_preview"),
+                        _ => t("wizard.merge_do"),
                     },
                 )
             })

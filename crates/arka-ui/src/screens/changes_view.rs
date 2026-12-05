@@ -17,6 +17,7 @@ use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix}
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
 use crate::format::{IdentityWarning, identity_warning};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::{Active, RepoView, Store};
@@ -113,18 +114,18 @@ fn confidence_css(c: ConflictConfidenceDto) -> &'static str {
 
 #[component]
 fn FileList(
-    title: &'static str,
+    #[prop(into)] title: Signal<String>,
     #[prop(into)] files: Signal<Vec<FileChangeDto>>,
     staged: bool,
     sel: RwSignal<Sel>,
     #[prop(into)] on_action: Callback<Vec<String>>,
-    action_label: &'static str,
+    #[prop(into)] action_label: Signal<String>,
     #[prop(optional, into)] on_discard: Option<Callback<Vec<String>>>,
 ) -> impl IntoView {
     let all = move || files.with(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     view! {
         <div class="list-header">
-            <span>{title} " " <span class="badge">{move || files.with(Vec::len)}</span></span>
+            <span>{move || title.get()} " " <span class="badge">{move || files.with(Vec::len)}</span></span>
             <Show when=move || !files.with(Vec::is_empty)>
                 <span class="row" style="gap: 4px">
                     {on_discard
@@ -138,8 +139,7 @@ fn FileList(
                             }
                         })}
                     <button class="btn sm" on:click=move |_| on_action.run(all())>
-                        {action_label}
-                        " todo"
+                        {move || action_label.get()}
                     </button>
                 </span>
             </Show>
@@ -147,7 +147,7 @@ fn FileList(
         <div class="list">
             <Show when=move || files.with(Vec::is_empty)>
                 <div class="muted" style="padding: 10px; font-size: 12px">
-                    {if staged { "Nada preparado. Pulsa + en un archivo." } else { "No hay cambios sin preparar." }}
+                    {if staged { t("changes.nothing_staged") } else { t("changes.no_unstaged") }}
                 </div>
             </Show>
             <For
@@ -248,11 +248,11 @@ fn IdentityChip(repo: String) -> impl IntoView {
             .await
             {
                 Ok(()) => {
-                    store.success("Perfil aplicado a este repositorio", None);
+                    store.success(t("changes.profile_applied_repo"), None);
                     store.touch_identity(&repo);
                     load();
                 }
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
@@ -280,9 +280,9 @@ fn IdentityChip(repo: String) -> impl IntoView {
                             p.signing_key.as_ref().map(|_| p.signing_format)
                         });
                         let (state_class, state_label) = match scope {
-                            IdentityScope::Local => ("local", "Este repo"),
-                            IdentityScope::Global => ("global", "Global"),
-                            IdentityScope::None => ("none", "Sin identidad"),
+                            IdentityScope::Local => ("local", t("changes.identity_local")),
+                            IdentityScope::Global => ("global", t("changes.identity_global")),
+                            IdentityScope::None => ("none", t("changes.identity_none")),
                         };
                         view! {
                             <Avatar
@@ -298,8 +298,8 @@ fn IdentityChip(repo: String) -> impl IntoView {
                                     {is_active
                                         .then(|| {
                                             view! {
-                                                <span class="identity-state global" title="Perfil activo para git global">
-                                                    "Activo (global)"
+                                                <span class="identity-state global" title=move || t("settings.profile_active_global_hint")>
+                                                    {move || t("settings.profile_active_global")}
                                                 </span>
                                             }
                                         })}
@@ -307,7 +307,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                                         .map(|f| {
                                             let format = if f == Some(SigningFormat::Gpg) { "GPG" } else { "SSH" };
                                             view! {
-                                                <span class="signature-chip" title="Firma los commits con esta clave">
+                                                <span class="signature-chip" title=move || t("settings.profile_sign_hint")>
                                                     <Icon name="key" /> {format}
                                                 </span>
                                             }
@@ -323,10 +323,10 @@ fn IdentityChip(repo: String) -> impl IntoView {
                             <span class="identity-avatar-empty"><Icon name="user" /></span>
                             <div class="identity-chip-main">
                                 <div class="identity-chip-line">
-                                    <strong>"Sin identidad configurada"</strong>
+                                    <strong>{move || t("changes.identity_no_title")}</strong>
                                 </div>
                                 <span class="muted">
-                                    "Elige un perfil para firmar los commits de este repositorio."
+                                    {move || t("changes.identity_no_hint")}
                                 </span>
                             </div>
                         }
@@ -336,15 +336,15 @@ fn IdentityChip(repo: String) -> impl IntoView {
                 <select
                     class="select identity-select"
                     on:change=move |e| apply(event_target_value(&e))
-                    aria-label="Perfil de identidad"
-                    title="Cambiar el perfil de este repositorio"
+                    aria-label=move || t("changes.identity_profile_aria")
+                    title=move || t("changes.identity_profile_hint")
                 >
                     <option
                         value=""
                         disabled
                         prop:selected=move || current.with(|c| c.as_ref().and_then(|c| c.profile_id.as_ref()).is_none())
                     >
-                        "Elegir perfil…"
+                        {move || t("changes.identity_choose")}
                     </option>
                     {move || {
                         let cur = current.with(|c| c.as_ref().and_then(|c| c.profile_id.clone()));
@@ -364,7 +364,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                             })
                             .collect_view()
                     }}
-                    <option value="__manage">"Gestionar perfiles…"</option>
+                    <option value="__manage">{move || t("changes.identity_manage")}</option>
                 </select>
             </div>
             {move || {
@@ -381,14 +381,15 @@ fn IdentityChip(repo: String) -> impl IntoView {
                         let action = match suggested {
                             Some(s) => {
                                 let id = s.id.clone();
-                                let label = s.label.clone();
+                                let label_aria = s.label.clone();
+                                let label_use = s.label.clone();
                                 view! {
                                     <button
                                         class="btn sm"
                                         on:click=move |_| apply(id.clone())
-                                        aria-label=format!("Aplicar el perfil {label}")
+                                        aria-label=move || tf("changes.identity_apply_aria", &[("name", label_aria.clone())])
                                     >
-                                        "Usar «" {label.clone()} "»"
+                                        {move || tf("changes.identity_use", &[("name", label_use.clone())])}
                                     </button>
                                 }
                                     .into_any()
@@ -399,7 +400,7 @@ fn IdentityChip(repo: String) -> impl IntoView {
                                         class="btn sm"
                                         on:click=move |_| store.set_active(Active::Settings)
                                     >
-                                        "Configurar perfil"
+                                        {move || t("changes.identity_configure")}
                                     </button>
                                 }
                                     .into_any()
@@ -409,9 +410,9 @@ fn IdentityChip(repo: String) -> impl IntoView {
                             <div class="callout warn identity-warning" role="status">
                                 <span class="identity-warning-icon"><Icon name="warn" /></span>
                                 <div class="grow">
-                                    <strong>"Aún no hay identidad configurada"</strong>
+                                    <strong>{move || t("changes.identity_no_warning")}</strong>
                                     <div class="muted">
-                                        "Git usará la identidad global si existe. Aplica un perfil para no commitear con el email equivocado."
+                                        {move || t("changes.identity_no_warning_hint")}
                                     </div>
                                 </div>
                                 {action}
@@ -424,21 +425,22 @@ fn IdentityChip(repo: String) -> impl IntoView {
                         let email = c.email.clone().unwrap_or_default();
                         let id = s.id.clone();
                         let label = s.label.clone();
+                        let label_use = label.clone();
                         Some(view! {
                             <div class="callout warn identity-warning" role="status">
                                 <span class="identity-warning-icon"><Icon name="warn" /></span>
                                 <div class="grow">
-                                    <strong>{format!("Vas a commitear como {email}")}</strong>
+                                    <strong>{tf("changes.identity_will_commit", &[("email", email.clone())])}</strong>
                                     <div class="muted">
-                                        {format!("La regla sugiere «{label}» para este repositorio.")}
+                                        {tf("changes.identity_rule_suggests", &[("name", label.clone())])}
                                     </div>
                                 </div>
                                 <button
                                     class="btn sm"
                                     on:click=move |_| apply(id.clone())
-                                    aria-label=format!("Aplicar el perfil {label}")
+                                    aria-label=move || tf("changes.identity_apply_aria", &[("name", label.clone())])
                                 >
-                                    "Usar «" {label.clone()} "»"
+                                    {move || tf("changes.identity_use", &[("name", label_use.clone())])}
                                 </button>
                             </div>
                         }
@@ -628,7 +630,7 @@ pub fn ChangesView(
             };
             match r {
                 Ok(()) => on_changed.run(()),
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
@@ -642,7 +644,7 @@ pub fn ChangesView(
                     resolve_all_results.try_set(Some(results));
                 }
                 Err(e) if e.code == "ai.not-configured" => store.set_ai_wizard(true),
-                Err(e) => store.report(&e, "La IA no pudo resolver los conflictos"),
+                Err(e) => store.report(&e, &t("changes.resolve_ai_failed")),
             }
             resolve_all_running.try_set(false);
         });
@@ -681,15 +683,15 @@ pub fn ChangesView(
         diff_busy.set(true);
         spawn(async move {
             let (title, detail) = match mode {
-                DiffApplyModeDto::Stage => ("Cambios preparados", "Líneas añadidas al índice"),
-                DiffApplyModeDto::Unstage => (
-                    "Cambios quitados de staged",
-                    "El árbol de trabajo no se ha modificado",
-                ),
-                DiffApplyModeDto::Discard => (
-                    "Cambios descartados",
-                    "Se han revertido las líneas seleccionadas",
-                ),
+                DiffApplyModeDto::Stage => {
+                    (t("changes.stash_applied"), t("changes.stash_applied_hint"))
+                }
+                DiffApplyModeDto::Unstage => {
+                    (t("changes.unstaged_done"), t("changes.worktree_unchanged"))
+                }
+                DiffApplyModeDto::Discard => {
+                    (t("changes.discard_done"), t("changes.reverted_selection"))
+                }
             };
             match call(ApplyDiffSelection {
                 repo,
@@ -701,11 +703,11 @@ pub fn ChangesView(
             .await
             {
                 Ok(()) => {
-                    store.success(title, Some(detail.to_string()));
+                    store.success(title, Some(detail));
                     selection.try_set(HashSet::new());
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo aplicar la selección"),
+                Err(e) => store.report(&e, &t("changes.apply_selection_failed")),
             }
             diff_busy.try_set(false);
         });
@@ -748,14 +750,14 @@ pub fn ChangesView(
             {
                 Ok(()) => {
                     store.success(
-                        "Cambios descartados",
-                        Some("Se han revertido las líneas seleccionadas".into()),
+                        t("changes.discard_done"),
+                        Some(t("changes.reverted_selection")),
                     );
                     pending_discard.try_set(None);
                     selection.try_set(HashSet::new());
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, "No se pudieron descartar los cambios"),
+                Err(e) => store.report(&e, &t("changes.discard_failed")),
             }
             diff_busy.try_set(false);
         });
@@ -784,7 +786,7 @@ pub fn ChangesView(
                 }
                 Err(e) if e.code == "ai.not-configured" => store.set_ai_wizard(true),
                 Err(e) if e.code == "ai.cancelled" => {}
-                Err(e) => store.report(&e, "La IA no pudo generar el mensaje"),
+                Err(e) => store.report(&e, &t("changes.ai_generating_title")),
             }
         });
     };
@@ -813,9 +815,9 @@ pub fn ChangesView(
                     let short: String = r.hash.chars().take(7).collect();
                     store.success(
                         if was_amend {
-                            "Commit corregido"
+                            t("changes.commit_amended")
                         } else {
-                            "Commit creado"
+                            t("changes.commit_created")
                         },
                         Some(format!("{short} · {s}")),
                     );
@@ -825,7 +827,7 @@ pub fn ChangesView(
                     sel.try_set(None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo hacer commit"),
+                Err(e) => store.report(&e, &t("changes.commit_failed")),
             }
             busy.try_set(false);
         });
@@ -841,12 +843,12 @@ pub fn ChangesView(
             .await
             {
                 Ok(()) => {
-                    store.success("Cambios descartados", None);
+                    store.success(t("changes.discard_done"), None);
                     discard.try_set(None);
                     sel.try_set(None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, "No se pudieron descartar"),
+                Err(e) => store.report(&e, &t("changes.discard_failed")),
             }
         });
     };
@@ -875,7 +877,7 @@ pub fn ChangesView(
     let close_file_panel = Callback::new(move |()| file_panel.set(FilePanel::Diff));
 
     view! {
-        <Show when=has_status fallback=|| view! { <Empty title="Cargando cambios…" /> }>
+        <Show when=has_status fallback=|| view! { <Empty title=move || t("changes.loading") /> }>
             <div class="changes">
                 <div class="lists">
                     {move || {
@@ -884,23 +886,23 @@ pub fn ChangesView(
                                 view! {
                                     <div class="conflict-ai-bar">
                                         <div class="grow">
-                                            <strong>{format!("{} archivo(s) en conflicto", conflicts())}</strong>
+                                            <strong>{move || tf("changes.conflict_bar", &[("n", conflicts().to_string())])}</strong>
                                             <div class="muted">
-                                                "Puedes resolverlos a mano o pedir propuestas a la IA."
+                                                {move || t("changes.conflicts_hint")}
                                             </div>
                                         </div>
                                         <button
                                             class="btn ai sm"
                                             on:click=move |_| resolve_all()
                                             disabled=move || resolve_all_running.get()
-                                            aria-label="Resolver todos los conflictos con IA"
-                                            title="Propone una resolución por archivo; nada se aplica ni se marca como resuelto"
+                                            aria-label=move || t("changes.resolve_all_ai")
+                                            title=move || t("changes.resolve_all_ai_hint")
                                         >
                                             <Show when=move || resolve_all_running.get()>
                                                 <span class="spinner"></span>
                                             </Show>
                                             <span class="icon"><Icon name="sparkle" /></span>
-                                            " Resolver todo con IA"
+                                            {move || format!(" {}", t("changes.resolve_all_ai_button"))}
                                         </button>
                                     </div>
                                 }
@@ -908,30 +910,30 @@ pub fn ChangesView(
                     }}
                     <Show when=move || { conflicts() > 0 }>
                         <FileList
-                            title="En conflicto"
+                            title=move || t("changes.conflict")
                             files=conflicted
                             staged=false
                             sel=sel
                             on_action=open_conflict
-                            action_label="Abrir"
+                            action_label=move || t("changes.open_all")
                         />
                     </Show>
                     <FileList
-                        title="Sin preparar"
+                        title=move || t("changes.unstaged")
                         files=unstaged
                         staged=false
                         sel=sel
                         on_action=move |p| act(true, p)
-                        action_label="Preparar"
+                        action_label=move || t("changes.stage_all")
                         on_discard=move |p| discard.set(Some(p))
                     />
                     <FileList
-                        title="Preparados (staged)"
+                        title=move || t("changes.staged")
                         files=staged
                         staged=true
                         sel=sel
                         on_action=move |p| act(false, p)
-                        action_label="Quitar"
+                        action_label=move || t("changes.unstage_all")
                     />
                     <div class="commit-box">
                         <IdentityChip repo=path.get_value() />
@@ -939,10 +941,10 @@ pub fn ChangesView(
                             <input
                                 node_ref=summary_ref
                                 class="input"
-                                placeholder=move || if ai_running.get() { "La IA está escribiendo…" } else { "Resumen (obligatorio)" }
+                                placeholder=move || if ai_running.get() { t("changes.ai_writing") } else { t("changes.summary") }
                                 prop:value=move || summary.get()
                                 on:input=move |e| summary.set(event_target_value(&e))
-                                aria-label="Resumen del commit"
+                                aria-label=move || t("changes.summary_placeholder")
                                 on:keydown=move |e| {
                                     if e.key() == "Enter" && (e.meta_key() || e.ctrl_key()) && can_commit() {
                                         commit();
@@ -951,18 +953,18 @@ pub fn ChangesView(
                             />
                             <span
                                 class=move || if summary.with(|s| s.chars().count() > 72) { "counter over" } else { "counter " }
-                                title="Recomendado: 72 caracteres como máximo"
+                                title=move || t("changes.summary_hint")
                             >
                                 {move || format!("{}/72", summary.with(|s| s.chars().count()))}
                             </span>
                         </div>
                         <textarea
                             class="textarea"
-                            placeholder="Descripción (opcional): qué cambia y por qué"
+                            placeholder=move || t("changes.body_placeholder")
                             prop:value=move || if ai_running.get() { ai_raw.get() } else { body.get() }
                             on:input=move |e| body.set(event_target_value(&e))
                             rows="4"
-                            aria-label="Descripción del commit"
+                            aria-label=move || t("changes.body_label")
                             prop:readOnly=move || ai_running.get()
                             on:keydown=move |e| {
                                 if e.key() == "Enter" && (e.meta_key() || e.ctrl_key()) && can_commit() {
@@ -984,7 +986,7 @@ pub fn ChangesView(
                                             }
                                         >
                                             <span class="spinner"></span>
-                                            " Detener"
+                                            {move || format!(" {}", t("common.stop"))}
                                         </button>
                                     }
                                         .into_any()
@@ -996,22 +998,22 @@ pub fn ChangesView(
                                             on:click=move |_| generate()
                                             disabled=none
                                             title=if none {
-                                                "Prepara algún archivo primero"
+                                                t("changes.stage_first")
                                             } else {
-                                                "Generar título y descripción a partir de los cambios preparados"
+                                                t("changes.generate_ai_hint")
                                             }
                                         >
                                             <span class="icon">
                                                 <Icon name="sparkle" />
                                             </span>
-                                            " Generar con IA"
+                                            {move || format!(" {}", t("changes.generate_ai"))}
                                         </button>
                                     }
                                         .into_any()
                                 }
                             }}
-                            <span title="Corregir el último commit (git commit --amend)">
-                                <Toggle checked=amend on_change=move |v| amend.set(v) label="Corregir último" />
+                            <span title=move || t("changes.amend_hint")>
+                                <Toggle checked=amend on_change=move |v| amend.set(v) label=move || t("changes.amend") />
                             </span>
                             <div class="grow"></div>
                             <button
@@ -1025,7 +1027,7 @@ pub fn ChangesView(
                                 </Show>
                                 {move || {
                                     let n = staged_len();
-                                    if n > 0 { format!(" Commit ({n})") } else { " Commit".to_string() }
+                                    if n > 0 { format!(" {}", tf("changes.commit_count", &[("n", n.to_string())])) } else { format!(" {}", t("changes.commit")) }
                                 }}
                             </button>
                         </div>
@@ -1033,13 +1035,13 @@ pub fn ChangesView(
                             (!can_commit() && !busy.get())
                                 .then(|| {
                                     let hint = if conflicts() > 0 {
-                                        "Resuelve los conflictos primero"
+                                        t("changes.resolve_first")
                                     } else if staged_len() == 0 && !amend.get() {
-                                        "Prepara al menos un archivo"
+                                        t("changes.stage_at_least_one")
                                     } else if summary.with(|s| s.trim().is_empty()) {
-                                        "Escribe un resumen"
+                                        t("changes.write_summary")
                                     } else {
-                                        ""
+                                        String::new()
                                     };
                                     view! {
                                         <span class="muted" style="font-size: 12px">
@@ -1064,12 +1066,12 @@ pub fn ChangesView(
                                                 } else {
                                                     "btn ghost sm"
                                                 }
-                                                aria-label="Ver el historial de este archivo"
+                                                aria-label=move || t("changes.file_history")
                                                 aria-pressed=move || file_panel.get() == FilePanel::History
-                                                title="Commits que tocaron este archivo (git log --follow)"
+                                                title=move || t("changes.file_history_hint")
                                                 on:click=move |_| file_panel.set(FilePanel::History)
                                             >
-                                                "Historial"
+                                                {move || t("repo.history")}
                                             </button>
                                             <button
                                                 class=move || if file_panel.get() == FilePanel::Blame {
@@ -1077,9 +1079,9 @@ pub fn ChangesView(
                                                 } else {
                                                     "btn ghost sm"
                                                 }
-                                                aria-label="Ver el blame de este archivo"
+                                                aria-label=move || t("changes.blame")
                                                 aria-pressed=move || file_panel.get() == FilePanel::Blame
-                                                title="Autor y fecha de cada línea (git blame)"
+                                                title=move || t("changes.blame_hint")
                                                 on:click=move |_| file_panel.set(FilePanel::Blame)
                                             >
                                                 "Blame"
@@ -1095,11 +1097,11 @@ pub fn ChangesView(
                                                                     "+{} −{} · {}",
                                                                     d.added,
                                                                     d.removed,
-                                                                    if staged { "preparado" } else { "sin preparar" },
+                                                                    if staged { t("changes.diff_prepared") } else { t("changes.diff_unprepared") },
                                                                 )
                                                             })
                                                             .unwrap_or_else(|| {
-                                                                if staged { "preparado".into() } else { "sin preparar".into() }
+                                                                if staged { t("changes.diff_prepared") } else { t("changes.diff_unprepared") }
                                                             })
                                                     })
                                             }}
@@ -1112,14 +1114,15 @@ pub fn ChangesView(
                         (file_panel.get() == FilePanel::Diff && !conflict_selected())
                             .then(|| {
                                 view! {
-                                    <div class="diff-actions" role="toolbar" aria-label="Acciones del diff">
+                                    <div class="diff-actions" role="toolbar" aria-label=move || t("changes.diff_actions")>
                         <span class="muted selection-count" aria-live="polite">
                             {move || {
                                 let n = selected_count();
                                 if n == 0 {
-                                    "Ninguna línea seleccionada".to_string()
+                                    t("changes.no_selection")
                                 } else {
-                                    format!("{n} {}", if n == 1 { "línea seleccionada" } else { "líneas seleccionadas" })
+                                    let state = if n == 1 { t("changes.selected_one") } else { t("changes.selected_many") };
+                                    format!("{n} {state}")
                                 }
                             }}
                         </span>
@@ -1127,19 +1130,19 @@ pub fn ChangesView(
                             class="btn ghost sm"
                             on:click=move |_| select_all()
                             disabled=move || file_diff.with(Option::is_none)
-                            aria-label="Seleccionar todas las líneas cambiadas"
-                            title="Seleccionar todas las líneas cambiadas"
+                            aria-label=move || t("changes.select_all_hint")
+                            title=move || t("changes.select_all_hint")
                         >
-                            "Seleccionar todo"
+                            {move || t("changes.select_all")}
                         </button>
                         <button
                             class="btn ghost sm"
                             on:click=move |_| clear_selection()
                             disabled=move || selected_count() == 0
-                            aria-label="Limpiar la selección"
-                            title="Limpiar la selección"
+                            aria-label=move || t("changes.clear_selection")
+                            title=move || t("changes.clear_selection")
                         >
-                            "Limpiar"
+                            {move || t("changes.clear")}
                         </button>
                         <div class="grow"></div>
                         {move || {
@@ -1149,14 +1152,14 @@ pub fn ChangesView(
                                         class="btn sm"
                                         disabled=move || selected_count() == 0 || diff_busy.get()
                                         on:click=move |_| apply_selection(DiffApplyModeDto::Unstage)
-                                        aria-label="Quitar de staged las líneas seleccionadas"
-                                        title="Quitar de staged las líneas seleccionadas"
+                                        aria-label=move || t("changes.unstage_selection")
+                                        title=move || t("changes.unstage_selection")
                                     >
                                         <Show when=move || diff_busy.get()>
                                             <span class="spinner"></span>
                                         </Show>
                                         <span class="icon"><Icon name="arrow-down" /></span>
-                                        " Quitar selección"
+                                        {move || format!(" {}", t("changes.unstage_selection_button"))}
                                     </button>
                                 }
                                     .into_any()
@@ -1166,24 +1169,24 @@ pub fn ChangesView(
                                         class="btn danger sm"
                                         disabled=move || selected_count() == 0 || diff_busy.get()
                                         on:click=move |_| request_discard()
-                                        aria-label="Descartar las líneas seleccionadas del árbol de trabajo"
-                                        title="Descartar las líneas seleccionadas del árbol de trabajo"
+                                        aria-label=move || t("changes.discard_selection")
+                                        title=move || t("changes.discard_selection")
                                     >
                                         <span class="icon"><Icon name="swap" /></span>
-                                        " Descartar selección"
+                                        {move || format!(" {}", t("changes.discard_selection_button"))}
                                     </button>
                                     <button
                                         class="btn primary sm"
                                         disabled=move || selected_count() == 0 || diff_busy.get()
                                         on:click=move |_| apply_selection(DiffApplyModeDto::Stage)
-                                        aria-label="Preparar las líneas seleccionadas"
-                                        title="Preparar las líneas seleccionadas"
+                                        aria-label=move || t("changes.stage_selection")
+                                        title=move || t("changes.stage_selection")
                                     >
                                         <Show when=move || diff_busy.get()>
                                             <span class="spinner"></span>
                                         </Show>
                                         <span class="icon"><Icon name="check" /></span>
-                                        " Preparar selección"
+                                        {move || format!(" {}", t("changes.stage_selection_button"))}
                                     </button>
                                 }
                                     .into_any()
@@ -1221,21 +1224,21 @@ pub fn ChangesView(
                                 return view! {
                                     <div class="callout danger diff-error" role="alert">
                                         <div class="grow">
-                                            <strong>"No se pudo cargar el conflicto"</strong>
+                                            <strong>{move || t("changes.load_conflict_failed")}</strong>
                                             <div class="muted">{error}</div>
                                         </div>
                                         <button
                                             class="btn sm"
                                             on:click=move |_| reload_conflict.update(|n| *n += 1)
                                         >
-                                            "Recargar"
+                                            {move || t("changes.reload")}
                                         </button>
                                     </div>
                                 }
                                     .into_any();
                             }
                             if conflict_file.with(Option::is_none) {
-                                return view! { <Empty title="Cargando conflicto…" /> }.into_any();
+                                return view! { <Empty title=move || t("changes.loading_conflict") /> }.into_any();
                             }
                             return view! {
                                 <ConflictEditor
@@ -1264,21 +1267,21 @@ pub fn ChangesView(
                             view! {
                                 <div class="callout danger diff-error" role="alert">
                                     <div class="grow">
-                                        <strong>"No se pudo cargar el diff"</strong>
+                                        <strong>{move || t("changes.load_diff_failed")}</strong>
                                         <div class="muted">{error}</div>
                                     </div>
                                     <button
                                         class="btn sm"
                                         on:click=move |_| reload_diff.update(|n| *n += 1)
-                                        aria-label="Volver a cargar el diff"
+                                        aria-label=move || t("changes.reload_diff")
                                     >
-                                        "Recargar"
+                                        {move || t("changes.reload")}
                                     </button>
                                 </div>
                             }
                                 .into_any()
                         } else if sel.with(Option::is_some) && file_diff.with(Option::is_none) {
-                            view! { <Empty title="Cargando diff…" /> }.into_any()
+                            view! { <Empty title=move || t("changes.loading_diff") /> }.into_any()
                         } else {
                             view! {
                                 <SelectableDiff
@@ -1336,7 +1339,7 @@ pub fn ChangesView(
                                                                 resolve_all_results.set(None);
                                                             }
                                                         >
-                                                            "Revisar propuesta"
+                                                            {move || t("changes.ai_review")}
                                                         </button>
                                                     }
                                                 })}
@@ -1346,20 +1349,24 @@ pub fn ChangesView(
                                 .collect_view();
                             view! {
                                 <Dialog
-                                    title="Resolver todo con IA"
+                                    title=move || t("changes.resolve_all_ai_button")
                                     on_close=move |()| resolve_all_results.set(None)
                                     footer=Box::new(move || {
                                         view! {
                                             <button class="btn ghost" on:click=move |_| resolve_all_results.set(None)>
-                                                "Cerrar"
+                                                {move || t("common.close")}
                                             </button>
                                         }
                                             .into_any()
                                     })
                                 >
                                     <Callout kind="info">
-                                        {format!(
-                                            "{pending} de {total} archivo(s) tienen propuesta pendiente. Nada se aplica ni se marca como resuelto hasta que revises cada archivo.",
+                                        {tf(
+                                            "changes.ai_pending",
+                                            &[
+                                                ("pending", pending.to_string()),
+                                                ("total", total.to_string()),
+                                            ],
                                         )}
                                     </Callout>
                                     <ul class="summary-list conflict-review-list">
@@ -1387,27 +1394,27 @@ pub fn ChangesView(
                                 .collect_view();
                             view! {
                                 <Dialog
-                                    title="¿Descartar las líneas seleccionadas?"
+                                    title=move || t("changes.discard_selection_title")
                                     on_close=move |()| pending_discard.set(None)
                                     footer=Box::new(move || {
                                         view! {
                                             <button class="btn ghost" on:click=move |_| pending_discard.set(None)>
-                                                "Cancelar"
+                                                {move || t("common.cancel")}
                                             </button>
                                             <button class="btn danger solid" on:click=move |_| confirm_discard_lines()>
-                                                {format!("Descartar {n} {}", if n == 1 { "línea" } else { "líneas" })}
+                                                {tp("changes.discard_lines_one", "changes.discard_lines_many", n)}
                                             </button>
                                         }
                                             .into_any()
                                     })
                                 >
                                     <div class="callout danger">
-                                        "Estas líneas del árbol de trabajo se perderán y no se pueden recuperar. Lo que ya está preparado no se toca."
+                                        {move || t("changes.discard_selection_warning")}
                                     </div>
                                     <div
                                         class="diff discard-preview"
                                         role="region"
-                                        aria-label="Previsualización del diff que se perderá"
+                                        aria-label=move || t("changes.discard_preview")
                                     >
                                         {rows}
                                     </div>
@@ -1422,25 +1429,25 @@ pub fn ChangesView(
                         .map(|paths| {
                             let n = paths.len();
                             let shown = paths.iter().take(12).map(|p| view! { <li>{p.clone()}</li> }).collect_view();
-                            let more = (n > 12).then(|| view! { <li>{format!("… y {} más", n - 12)}</li> });
+                            let more = (n > 12).then(|| view! { <li>{tf("changes.more", &[("n", (n - 12).to_string())])}</li> });
                             view! {
                                 <Dialog
-                                    title="¿Descartar cambios?"
+                                    title=move || t("changes.discard_title")
                                     on_close=move |()| discard.set(None)
                                     footer=Box::new(move || {
                                         view! {
                                             <button class="btn ghost" on:click=move |_| discard.set(None)>
-                                                "Cancelar"
+                                                {move || t("common.cancel")}
                                             </button>
                                             <button class="btn danger solid" on:click=move |_| confirm_discard_paths()>
-                                                {format!("Descartar {n} {}", if n == 1 { "archivo" } else { "archivos" })}
+                                                {tp("changes.discard_files_one", "changes.discard_files_many", n)}
                                             </button>
                                         }
                                             .into_any()
                                     })
                                 >
                                     <div class="callout danger">
-                                        " Los cambios sin commit de estos archivos se perderán y no se pueden recuperar."
+                                        {move || t("changes.discard_warning")}
                                     </div>
                                     <ul class="summary-list mono" style="font-size: 12px">
                                         {shown}

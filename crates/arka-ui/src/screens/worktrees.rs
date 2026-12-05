@@ -10,6 +10,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{Store, TerminalRequest};
@@ -47,7 +48,7 @@ fn WorktreeColorPicker(
                     open.try_set(false);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo cambiar el color del worktree"),
+                Err(e) => store.report(&e, &t("worktrees.color_failed")),
             }
             busy.try_set(false);
         });
@@ -58,10 +59,10 @@ fn WorktreeColorPicker(
             <button
                 class="btn ghost sm worktree-color-btn"
                 type="button"
-                aria-label="Cambiar color del worktree"
+                aria-label=move || t("worktrees.change_color")
                 aria-haspopup="listbox"
                 aria-expanded=move || if open.get() { "true" } else { "false" }
-                title="Color del worktree"
+                title=move || t("worktrees.color")
                 disabled=move || busy.get()
                 on:click=move |e| {
                     e.stop_propagation();
@@ -82,7 +83,7 @@ fn WorktreeColorPicker(
                                 class="color-backdrop"
                                 on:click=move |_| open.set(false)
                             ></div>
-                            <div class="color-pop" role="listbox" aria-label="Color del worktree">
+                            <div class="color-pop" role="listbox" aria-label=move || t("worktrees.color")>
                                 {(0u8..8)
                                     .map(|i| {
                                         let selected = move || current.get() == i;
@@ -153,7 +154,7 @@ pub fn WorktreeBar(
             ensuring.set_value(false);
             match result {
                 Ok(()) => on_changed.run(()),
-                Err(e) => store.report(&e, "No se pudo guardar el color de los worktrees"),
+                Err(e) => store.report(&e, &t("worktrees.colors_failed")),
             }
         });
     });
@@ -213,7 +214,7 @@ pub fn WorktreeBar(
                 let is_offline = w.is_offline;
                 let color = w.color;
                 let color_dto = w.clone();
-                let dirty_title = format!("{dirty} cambios sin commit");
+                let dirty_title = tf("worktrees.dirty_count", &[("n", dirty.to_string())]);
                 let select = path.clone();
                 let keyboard_select = path.clone();
                 let lock_target_dto = w.clone();
@@ -224,7 +225,7 @@ pub fn WorktreeBar(
                 let terminal_path = path.clone();
                 let terminal_select = path.clone();
                 let terminal_branch = branch.clone();
-                let terminal_title = format!("Abrir terminal en {branch}");
+                let terminal_title = tf("worktrees.open_terminal", &[("branch", branch.clone())]);
                 let selected = Signal::derive(move || {
                     active
                         .get()
@@ -260,7 +261,7 @@ pub fn WorktreeBar(
                                     view! {
                                         <span
                                             class="worktab-offline"
-                                            title="La carpeta no existe: la unidad puede estar desconectada. El worktree no se borra."
+                                            title=move || t("worktrees.missing")
                                         >
                                             "🔌 unidad desconectada"
                                         </span>
@@ -305,8 +306,8 @@ pub fn WorktreeBar(
                                     <span class="actions always">
                                         <button
                                             class="btn ghost sm"
-                                            title="Reintentar: recargar los worktrees"
-                                            aria-label="Reintentar y recargar el worktree"
+                                            title=move || t("worktrees.retry")
+                                            aria-label=move || t("worktrees.retry")
                                             on:click=move |e| {
                                                 e.stop_propagation();
                                                 list.reload();
@@ -317,8 +318,8 @@ pub fn WorktreeBar(
                                         </button>
                                         <button
                                             class="btn ghost sm"
-                                            title="Limpiar worktrees huérfanos (git worktree prune)"
-                                            aria-label="Limpiar worktrees huérfanos"
+                                            title=move || t("worktrees.prune_hint")
+                                            aria-label=move || t("worktrees.prune")
                                             on:click=move |e| {
                                                 e.stop_propagation();
                                                 prune_open.set(true);
@@ -335,7 +336,7 @@ pub fn WorktreeBar(
                                     <span class="actions">
                                         <button
                                             class="btn ghost sm"
-                                            title=if locked { "Desbloquear worktree" } else { "Bloquear worktree" }
+                                            title=move || if locked { t("worktrees.unlock_title") } else { t("worktrees.lock_title") }
                                             aria-label=if locked { "Desbloquear worktree" } else { "Bloquear worktree" }
                                             on:click=move |e| {
                                                 e.stop_propagation();
@@ -346,8 +347,8 @@ pub fn WorktreeBar(
                                         </button>
                                         <button
                                             class="btn ghost sm"
-                                            title="Eliminar worktree"
-                                            aria-label="Eliminar worktree"
+                                            title=move || t("worktrees.delete")
+                                            aria-label=move || t("worktrees.delete")
                                             on:click=move |e| {
                                                 e.stop_propagation();
                                                 delete_target.set(Some(delete_target_dto.clone()));
@@ -365,30 +366,31 @@ pub fn WorktreeBar(
     };
 
     let empty = move || {
-        (!list.loading.get() && list.data.with(|d| d.as_ref().is_some_and(Vec::is_empty)))
-            .then(|| view! { <span class="muted worktabs-empty">"Sin worktrees"</span> })
+        (!list.loading.get() && list.data.with(|d| d.as_ref().is_some_and(Vec::is_empty))).then(
+            || view! { <span class="muted worktabs-empty">{move || t("worktrees.none")}</span> },
+        )
     };
 
     view! {
         <div class="worktabs">
-            <div class="worktabs-list" role="group" aria-label="Worktrees">
+            <div class="worktabs-list" role="group" aria-label=move || t("worktrees.group")>
                 {tabs}
             </div>
             {empty()}
             <span class="grow"></span>
             <button
                 class="btn ghost sm worktabs-action"
-                title="Crear un worktree"
+                title=move || t("worktrees.create")
                 on:click=move |_| create_open.set(true)
             >
                 "+ Worktree"
             </button>
             <button
                 class="btn ghost sm worktabs-action"
-                title="Limpiar worktrees huérfanos"
+                title=move || t("worktrees.prune")
                 on:click=move |_| prune_open.set(true)
             >
-                "Limpiar huérfanos"
+                {move || t("worktrees.clean_orphans")}
             </button>
         </div>
         {move || {
@@ -597,7 +599,7 @@ fn CreateWorktreeWizard(
     let pick_base = move |_| {
         spawn(async move {
             if let Ok(Some(parent)) = call(PickDirectory {
-                title: Some("Carpeta base para los worktrees".into()),
+                title: Some(t("worktrees.base_folder")),
             })
             .await
             {
@@ -641,20 +643,20 @@ fn CreateWorktreeWizard(
                 })
                 .await
             {
-                store.report(&e, "No se pudo recordar la carpeta base del repositorio");
+                store.report(&e, &t("worktrees.remember_failed"));
                 busy.try_set(false);
                 return;
             }
             match call(msg).await {
                 Ok(()) => {
                     store.success(
-                        format!("Worktree {branch_name} creado"),
+                        tf("worktrees.created", &[("name", branch_name.clone())]),
                         Some(created.clone()),
                     );
                     on_done.run(created);
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear el worktree"),
+                Err(e) => store.report(&e, &t("worktrees.create_failed")),
             }
             busy.try_set(false);
         });
@@ -663,7 +665,7 @@ fn CreateWorktreeWizard(
     let step0 = move || {
         view! {
             <div class="col">
-                <div class="row" role="radiogroup" aria-label="Tipo de rama">
+                <div class="row" role="radiogroup" aria-label=move || t("worktrees.branch_type")>
                     <label class="toggle">
                         <input
                             type="radio"
@@ -671,7 +673,7 @@ fn CreateWorktreeWizard(
                             prop:checked=move || !create_new.get()
                             on:change=move |_| create_new.set(false)
                         />
-                        "Rama existente"
+                        {move || t("worktrees.existing_branch")}
                     </label>
                     <label class="toggle">
                         <input
@@ -680,16 +682,16 @@ fn CreateWorktreeWizard(
                             prop:checked=move || create_new.get()
                             on:change=move |_| create_new.set(true)
                         />
-                        "Rama nueva"
+                        {move || t("worktrees.new_branch_exists")}
                     </label>
                 </div>
                 {move || {
                     if create_new.get() {
                         view! {
                             <Field
-                                label="Nombre de la rama nueva"
+                                label=move || t("worktrees.branch_new_name")
                                 error=branch_error
-                                help=|| "Ejemplos: feature/login, fix/123-bug"
+                                help=move || t("worktrees.branch_name_help")
                             >
                                 <input
                                     class=move || if branch_error.get().is_some() { "input invalid" } else { "input" }
@@ -699,7 +701,7 @@ fn CreateWorktreeWizard(
                                     autofocus
                                 />
                             </Field>
-                            <Field label="Desde" help=|| "La rama nueva parte de este punto">
+                            <Field label=move || t("worktrees.from") help=move || t("worktrees.from_help")>
                                 <select
                                     class="input"
                                     prop:value=move || from.get()
@@ -713,16 +715,16 @@ fn CreateWorktreeWizard(
                     } else {
                         view! {
                             <Field
-                                label="Rama existente"
+                                label=move || t("worktrees.existing_branch")
                                 error=branch_error
-                                help=|| "Se extrae en una carpeta nueva; no se mueve la actual"
+                                help=move || t("worktrees.existing_help")
                             >
                                 <select
                                     class="input"
                                     prop:value=move || branch.get()
                                     on:change=move |e| branch.set(event_target_value(&e))
                                 >
-                                    <option value="">"Elige una rama…"</option>
+                                    <option value="">{move || t("worktrees.choose_branch")}</option>
                                     {move || local_branches(branches.data.get(), branch.get())}
                                 </select>
                             </Field>
@@ -737,7 +739,7 @@ fn CreateWorktreeWizard(
                             view! {
                                 <Callout kind="warn">
                                     <div>
-                                        "Esta rama ya está abierta en " <span class="mono">{target.clone()}</span>
+                                        {move || t("worktrees.branch_in_use")} <span class="mono">{target.clone()}</span>
                                     </div>
                                     <button
                                         class="btn sm"
@@ -746,7 +748,7 @@ fn CreateWorktreeWizard(
                                             on_close.run(());
                                         }
                                     >
-                                        "Ir a ese worktree"
+                                        {move || t("worktrees.go_to")}
                                     </button>
                                 </Callout>
                             }
@@ -770,30 +772,30 @@ fn CreateWorktreeWizard(
         view! {
             <div class="col">
                 <Field
-                    label="Carpeta base de los worktrees"
-                    help=|| "La carpeta del worktree será <base>/<repo>.worktrees/<rama>"
+                    label=move || t("worktrees.base_folder")
+                    help=move || t("worktrees.base_folder_help")
                 >
                     <div class="row">
                         <input
                             class="input mono"
-                            aria-label="Carpeta base de los worktrees"
+                            aria-label=move || t("worktrees.base_folder")
                             prop:value=move || base_dir.get()
                             on:input=move |e| set_base(event_target_value(&e))
                             placeholder="/Volumes/Externo"
                         />
                         <button class="btn" on:click=pick_base>
-                            "Elegir carpeta…"
+                            {move || t("worktrees.choose_folder")}
                         </button>
                     </div>
                 </Field>
                 <Toggle
                     checked=remember_base
                     on_change=move |v| remember_base.set(v)
-                    label="Usar esta carpeta solo para este repositorio"
+                    label=move || t("worktrees.remember_base")
                 />
                 <div class="col" style="gap: 6px">
-                    <span class="muted">"Unidades disponibles y espacio libre"</span>
-                    <div class="volume-list" role="group" aria-label="Unidades disponibles">
+                    <span class="muted">{move || t("worktrees.volumes_free")}</span>
+                    <div class="volume-list" role="group" aria-label=move || t("worktrees.volumes")>
                         {move || {
                             volumes
                                 .data
@@ -807,7 +809,7 @@ fn CreateWorktreeWizard(
                                     let click_mount = mount.clone();
                                     let label_mount = mount.clone();
                                     let name = volume.name.clone();
-                                    let title = format!("Usar {name} como carpeta base");
+                                    let title = tf("worktrees.use_volume", &[("name", name.clone())]);
                                     let low = volume.is_low_space;
                                     view! {
                                         <button
@@ -829,7 +831,7 @@ fn CreateWorktreeWizard(
                                                 <span class="muted mono">{label_mount}</span>
                                             </span>
                                             <span class=move || if low { "badge low" } else { "badge" }>
-                                                {format_bytes(volume.available_bytes)} " libres"
+                                                {format_bytes(volume.available_bytes)} " " {move || t("worktrees.free")}
                                             </span>
                                         </button>
                                     }
@@ -839,7 +841,7 @@ fn CreateWorktreeWizard(
                     </div>
                     {move || {
                         (volumes.loading.get() && volumes.data.with(Option::is_none))
-                            .then(|| view! { <span class="muted">"Buscando unidades…"</span> })
+                            .then(|| view! { <span class="muted">{move || t("worktrees.searching_volumes")}</span> })
                     }}
                     {move || {
                         volumes
@@ -848,7 +850,7 @@ fn CreateWorktreeWizard(
                             .then(|| {
                                 view! {
                                     <span class="muted">
-                                        "No se han detectado unidades; escribe la carpeta base a mano."
+                                        {move || t("worktrees.no_volumes")}
                                     </span>
                                 }
                             })
@@ -861,17 +863,17 @@ fn CreateWorktreeWizard(
                         .map(|volume| {
                             view! {
                                 <Callout kind="warn">
-                                    "Quedan " <strong>{format_bytes(volume.available_bytes)}</strong>
-                                    " libres en " <strong>{volume.name}</strong>
-                                    " (menos de 5 GB). Puedes crear el worktree igualmente, pero elige otra unidad si vas a compilar."
+                                    {move || t("worktrees.low_space_prefix")} <strong>{format_bytes(volume.available_bytes)}</strong>
+                                    {move || t("worktrees.low_space_mid")} <strong>{volume.name}</strong>
+                                    {move || t("worktrees.low_space_suffix")}
                                 </Callout>
                             }
                         })
                 }}
                 <Field
-                    label="Carpeta del worktree"
+                    label=move || t("worktrees.path_label")
                     error=path_error
-                    help=|| "Debe no existir o estar vacía"
+                    help=move || t("worktrees.path_help")
                 >
                     <input
                         class="input mono"
@@ -880,7 +882,7 @@ fn CreateWorktreeWizard(
                             path_touched.set(true);
                             path.set(event_target_value(&e));
                         }
-                        placeholder="/ruta/al/worktree"
+                        placeholder=move || t("worktrees.path_placeholder")
                     />
                 </Field>
                 <div class="row">
@@ -894,11 +896,11 @@ fn CreateWorktreeWizard(
                             }
                         }
                     >
-                        "Usar carpeta sugerida"
+                        {move || t("worktrees.use_suggested")}
                     </button>
                 </div>
                 <Callout kind="info">
-                    "Sugerida: " <span class="mono">{move || suggested.get()}</span>
+                    {move || t("worktrees.suggested")} <span class="mono">{move || suggested.get()}</span>
                 </Callout>
                 <CommandPreview>
                     {move || {
@@ -918,24 +920,24 @@ fn CreateWorktreeWizard(
         view! {
             <ul class="summary-list">
                 <li>
-                    {move || if create_new.get() { "Rama nueva " } else { "Rama existente " }}
+                    {move || if create_new.get() { t("worktrees.summary_new") } else { t("worktrees.summary_existing") }}
                     <strong class="mono">{move || branch.get()}</strong>
                     {move || {
                         create_new
                             .get()
-                            .then(|| format!(" desde {}", from.get()))
+                            .then(|| tf("worktrees.summary_from", &[("from", from.get())]))
                     }}
                 </li>
-                <li>"Carpeta: " <span class="mono">{move || path.get()}</span></li>
+                <li>{move || t("worktrees.summary_folder")} <span class="mono">{move || path.get()}</span></li>
                 <li>
-                    "Carpeta base: " <span class="mono">{move || base_dir.get()}</span>
+                    {move || t("worktrees.summary_base")} <span class="mono">{move || base_dir.get()}</span>
                     {move || {
                         remember_base
                             .get()
-                            .then_some(" (recordada solo para este repositorio)")
+                            .then_some(t("worktrees.summary_remembered"))
                     }}
                 </li>
-                <li>"Se abrirá una sub-pestaña para este worktree."</li>
+                <li>{move || t("worktrees.summary_new_tab")}</li>
             </ul>
             <CommandPreview>
                 {move || {
@@ -958,8 +960,8 @@ fn CreateWorktreeWizard(
 
     view! {
         <Wizard
-            title="Crear worktree"
-            steps=vec!["Rama", "Carpeta", "Resumen"]
+            title=move || t("worktrees.create_title")
+            steps=vec![ts("worktrees.step_branch"), ts("worktrees.step_folder"), ts("worktrees.step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
@@ -976,7 +978,7 @@ fn CreateWorktreeWizard(
                 _ => !branch_ok() || !path_ok(),
             })
             next_label=Signal::derive(move || {
-                (step.get() == 2).then(|| "Crear worktree".to_string())
+                (step.get() == 2).then(|| t("worktrees.create_button"))
             })
             busy=busy
         >
@@ -991,7 +993,7 @@ fn local_branches(branches: Option<BranchesDto>, selected: String) -> impl IntoV
         .map(|b| {
             let name = b.short_name.clone();
             let label = if b.is_current {
-                format!("{} (actual)", b.short_name)
+                format!("{}{}", b.short_name, t("worktrees.current_suffix"))
             } else {
                 b.short_name
             };
@@ -1082,11 +1084,11 @@ fn DeleteWorktreeWizard(
             terminal::close_worktree(&repo, &removed).await;
             match call(msg).await {
                 Ok(()) => {
-                    store.success("Worktree eliminado", Some(removed.clone()));
+                    store.success(t("worktrees.deleted"), Some(removed.clone()));
                     on_done.run(removed);
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo eliminar el worktree"),
+                Err(e) => store.report(&e, &t("worktrees.delete_failed")),
             }
             busy.try_set(false);
         });
@@ -1095,9 +1097,9 @@ fn DeleteWorktreeWizard(
     let step0 = Callback::new(move |()| {
         view! {
             <ul class="summary-list">
-                <li>"Carpeta: " <span class="mono">{path_sv.get_value()}</span></li>
+                <li>{move || t("worktrees.summary_folder")} <span class="mono">{path_sv.get_value()}</span></li>
                 <li>
-                    "Rama: "
+                    {move || t("worktrees.step_branch")} ":"
                     <strong class="mono">
                         {move || branch().unwrap_or_else(|| "HEAD desacoplado".into())}
                     </strong>
@@ -1109,8 +1111,8 @@ fn DeleteWorktreeWizard(
                         let n = live_terminals();
                         view! {
                             <Callout kind="warn">
-                                "Este worktree tiene " <strong>{n}</strong>
-                                " terminal(es) abierta(s). Se cerrarán antes de eliminarlo."
+                                {move || t("worktrees.delete_terminal_prefix")} <strong>{n}</strong>
+                                {move || t("worktrees.delete_terminal_suffix")}
                             </Callout>
                         }
                     })
@@ -1135,21 +1137,21 @@ fn DeleteWorktreeWizard(
                     view! {
                         <Callout kind="warn">
                             <div>
-                                "Se perderán " <strong>{files.len()}</strong>
-                                " cambios sin commit si fuerzas el borrado."
+                                {move || t("worktrees.delete_dirty_prefix")} <strong>{files.len()}</strong>
+                                {move || t("worktrees.delete_dirty_suffix")}
                             </div>
                             <ul class="summary-list">
                                 {shown
                                     .into_iter()
                                     .map(|f| view! { <li class="mono">{f.path}</li> })
                                     .collect_view()}
-                                {(hidden > 0).then(|| view! { <li>"y " {hidden} " más…"</li> })}
+                                {(hidden > 0).then(|| view! { <li>{tf("worktrees.delete_more", &[("n", hidden.to_string())])}</li> })}
                             </ul>
                         </Callout>
                         <Toggle
                             checked=force
                             on_change=move |v| force.set(v)
-                            label="Forzar el borrado (se perderán esos cambios)"
+                            label=move || t("worktrees.delete_force")
                         />
                     }
                 })}
@@ -1158,7 +1160,7 @@ fn DeleteWorktreeWizard(
                     .then(|| {
                         view! {
                             <Callout kind="warn">
-                                "Marca «forzar» para poder eliminar un worktree con cambios."
+                                {move || t("worktrees.delete_force_hint")}
                             </Callout>
                         }
                     })
@@ -1170,10 +1172,7 @@ fn DeleteWorktreeWizard(
                             <Toggle
                                 checked=delete_branch
                                 on_change=move |v| delete_branch.set(v)
-                                label=format!(
-                                    "Borrar también la rama {} (está mergeada)",
-                                    branch().unwrap_or_default(),
-                                )
+                                label=tf("worktrees.delete_branch", &[("branch", branch().unwrap_or_default())])
                             />
                         }
                     })
@@ -1206,8 +1205,8 @@ fn DeleteWorktreeWizard(
                     let n = live_terminals();
                     view! {
                         <Callout kind="warn">
-                            "Se cerrarán " <strong>{n}</strong>
-                            " terminal(es) de este worktree antes de eliminarlo."
+                            {move || t("worktrees.delete_terminals_prefix")} <strong>{n}</strong>
+                            {move || t("worktrees.delete_terminals_suffix")}
                         </Callout>
                     }
                 })}
@@ -1215,14 +1214,14 @@ fn DeleteWorktreeWizard(
                 .then(|| {
                     view! {
                         <Callout kind="danger">
-                            "El borrado forzado descarta los cambios sin commit de este worktree."
+                            {move || t("worktrees.delete_force_warning")}
                         </Callout>
                     }
                 })}
             {(force_required() && force.get())
                 .then(|| {
                     view! {
-                        <Field label=format!("Escribe \"{}\" para confirmar", confirm_name())>
+                        <Field label=move || tf("worktrees.delete_confirm", &[("name", confirm_name())])>
                             <input
                                 class="input mono"
                                 prop:value=move || typed.get()
@@ -1263,7 +1262,7 @@ fn DeleteWorktreeWizard(
 
     view! {
         <Wizard
-            title=format!("Eliminar worktree {}", target.with_value(worktree_title))
+            title=move || tf("worktrees.delete_title_full", &[("name", target.with_value(worktree_title))])
             steps=vec!["Revisar", "Confirmar"]
             step=step
             on_close=on_close
@@ -1273,7 +1272,7 @@ fn DeleteWorktreeWizard(
             }
             next_danger=Signal::derive(move || step.get() == 1)
             next_label=Signal::derive(move || {
-                (step.get() == 1).then(|| "Eliminar worktree".to_string())
+                (step.get() == 1).then(|| t("worktrees.delete"))
             })
             next_disabled=Signal::derive(move || {
                 if step.get() == 0 {
@@ -1326,16 +1325,16 @@ fn LockWorktreeDialog(
                 Ok(()) => {
                     store.success(
                         if locked {
-                            "Worktree desbloqueado"
+                            t("worktrees.unlocked")
                         } else {
-                            "Worktree bloqueado"
+                            t("worktrees.blocked")
                         },
                         Some(path),
                     );
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo cambiar el bloqueo"),
+                Err(e) => store.report(&e, &t("worktrees.lock_failed")),
             }
             busy.try_set(false);
         });
@@ -1359,25 +1358,25 @@ fn LockWorktreeDialog(
         if locked {
             view! {
                 <Callout kind="info">
-                    "Este worktree está bloqueado"
+                    {move || t("worktrees.locked")}
                     {target
                         .with_value(|w| w.lock_reason.clone())
                         .map(|r| format!(": {r}"))}
-                    ". Un worktree bloqueado no se elimina por accidente."
+                    {move || t("worktrees.locked_suffix")}
                 </Callout>
             }
             .into_any()
         } else {
             view! {
                 <Field
-                    label="Motivo (opcional)"
-                    help=|| "Se guarda junto al bloqueo para recordar por qué está protegido"
+                    label=move || t("worktrees.lock_reason")
+                    help=move || t("worktrees.lock_reason_help")
                 >
                     <input
                         class="input"
                         prop:value=move || reason.get()
                         on:input=move |e| reason.set(event_target_value(&e))
-                        placeholder="p. ej. en pruebas manuales"
+                        placeholder=move || t("worktrees.lock_reason_placeholder")
                         autofocus
                     />
                 </Field>
@@ -1388,12 +1387,12 @@ fn LockWorktreeDialog(
 
     view! {
         <Dialog
-            title=if locked { "Desbloquear worktree" } else { "Bloquear worktree" }
+            title=move || if locked { t("worktrees.unlock_title") } else { t("worktrees.lock_title") }
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <div class="grow"></div>
                     <button
@@ -1401,7 +1400,7 @@ fn LockWorktreeDialog(
                         on:click=move |_| run()
                         disabled=move || busy.get()
                     >
-                        {if locked { "Desbloquear" } else { "Bloquear" }}
+                        {move || if locked { t("worktrees.unlock") } else { t("worktrees.block") }}
                     </button>
                 }
                     .into_any()
@@ -1437,11 +1436,11 @@ fn PruneWorktreesDialog(
             .await
             {
                 Ok(()) => {
-                    store.success("Worktrees huérfanos limpiados", None);
+                    store.success(t("worktrees.pruned"), None);
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudieron limpiar los worktrees"),
+                Err(e) => store.report(&e, &t("worktrees.prune_failed")),
             }
             busy.try_set(false);
         });
@@ -1449,12 +1448,12 @@ fn PruneWorktreesDialog(
 
     view! {
         <Dialog
-            title="Limpiar worktrees huérfanos"
+            title=move || t("worktrees.prune")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <div class="grow"></div>
                     <button
@@ -1470,19 +1469,19 @@ fn PruneWorktreesDialog(
         >
             {move || {
                 if preview.loading.get() {
-                    view! { <Callout kind="info">"Buscando worktrees huérfanos…"</Callout> }
+                    view! { <Callout kind="info">{move || t("worktrees.prune_searching")}</Callout> }
                         .into_any()
                 } else if let Some(e) = preview.error.get() {
                     view! { <Callout kind="danger">{e.message}</Callout> }.into_any()
                 } else if count() == 0 {
                     view! {
-                        <Callout kind="info">"No hay worktrees huérfanos que limpiar."</Callout>
+                        <Callout kind="info">{move || t("worktrees.prune_none")}</Callout>
                     }
                         .into_any()
                 } else {
                     view! {
                         <p class="muted">
-                            "Se eliminará la referencia de estos worktrees cuya carpeta ya no existe:"
+                            {move || t("worktrees.prune_reference")}
                         </p>
                         <ul class="summary-list">
                             {preview

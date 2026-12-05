@@ -12,6 +12,7 @@ use leptos::tachys::html::attribute::custom::custom_attribute;
 
 use crate::components::ui::{CommandPreview, Dialog};
 use crate::file_tree::{ChangeStatus, FileTree, TreeFile, TreeRow, wip_groups};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
@@ -64,13 +65,13 @@ pub fn FilesToolbar(
     let collapse_all =
         move |_| collapsed.set(tree.with(|tree| tree.dir_keys().into_iter().collect()));
     view! {
-        <div class="files-toolbar" role="toolbar" aria-label="Herramientas del árbol de archivos">
+        <div class="files-toolbar" role="toolbar" aria-label=move || t("changed_files.tools_aria")>
             <span class="icon files-toolbar-icon" aria-hidden="true"><Icon name="search" /></span>
             <input
                 class="input files-filter"
                 type="search"
-                placeholder="Filtrar archivos…"
-                aria-label="Filtrar archivos por ruta"
+                placeholder=move || t("changed_files.filter_placeholder")
+                aria-label=move || t("changed_files.filter_aria")
                 prop:value=move || filter.get()
                 on:input=move |event| filter.set(event_target_value(&event))
             />
@@ -78,8 +79,8 @@ pub fn FilesToolbar(
             <button
                 class="btn ghost sm"
                 type="button"
-                title="Expandir todas las carpetas"
-                aria-label="Expandir todas las carpetas"
+                title=move || t("changed_files.expand_all")
+                aria-label=move || t("changed_files.expand_all")
                 on:click=expand_all
             >
                 <span class="icon" aria-hidden="true"><Icon name="chevron-down" /></span>
@@ -87,8 +88,8 @@ pub fn FilesToolbar(
             <button
                 class="btn ghost sm"
                 type="button"
-                title="Contraer todas las carpetas"
-                aria-label="Contraer todas las carpetas"
+                title=move || t("changed_files.collapse_all")
+                aria-label=move || t("changed_files.collapse_all")
                 on:click=collapse_all
             >
                 <span class="icon" aria-hidden="true"><Icon name="chevron-right" /></span>
@@ -135,12 +136,12 @@ pub fn FilesPanel(
             key.map(|key| format!("{row_prefix}-{}", sanitize_id(&key)))
         })
     };
-    let default_empty = empty_label.unwrap_or_else(|| "Sin archivos".to_string());
+    let default_empty = empty_label.unwrap_or_else(|| t("changed_files.no_files"));
     let empty_text = Callback::new(move |()| {
         if filter.get().trim().is_empty() {
             default_empty.clone()
         } else {
-            "Ningún archivo coincide con el filtro".to_string()
+            t("changed_files.no_match")
         }
     });
     let on_key = move |event: web_sys::KeyboardEvent| {
@@ -224,13 +225,13 @@ pub fn FilesPanel(
             class="file-tree"
             role="tree"
             tabindex="0"
-            aria-label="Archivos cambiados"
+            aria-label=move || t("changed_files.tree_aria")
             aria-describedby=help_id.clone()
             aria-activedescendant=move || active_id.get().unwrap_or_default()
             on:keydown=on_key
         >
             <p id=help_id.clone() class="sr-only">
-                "Árbol de archivos. Usa las flechas para moverte, izquierda y derecha para plegar o desplegar carpetas, Enter para abrir el diff y Espacio para preparar o quitar el archivo."
+                {move || t("changed_files.tree_help")}
             </p>
             <Show when=move || rows.with(Vec::is_empty)>
                 <p class="file-tree-empty muted">{move || empty_text.run(())}</p>
@@ -323,7 +324,7 @@ fn row_view(
                 <span class="file-tree-folder" aria-hidden="true"><Icon name="folder" /></span>
                 <span class="file-tree-name ellipsis" title=display_path>{name}</span>
                 <span class="grow"></span>
-                <span class="muted file-tree-count" title="Archivos en la carpeta">{files}</span>
+                <span class="muted file-tree-count" title=move || t("changed_files.folder_count")>{files}</span>
                 <Show when=move || { additions > 0 }>
                     <span class="file-tree-added">"+" {additions}</span>
                 </Show>
@@ -365,9 +366,9 @@ fn row_view(
         "plus"
     };
     let toggle_label = if staged == Some(true) {
-        "Quitar de staged"
+        t("changed_files.unstage_file")
     } else {
-        "Preparar archivo"
+        t("changed_files.stage_file")
     };
     view! {
         <div
@@ -402,13 +403,13 @@ fn row_view(
                 {status.code()}
             </span>
             <span class="file-tree-name mono ellipsis" title=title.clone()>{label}</span>
-            <span class="sr-only">{format!("{}: {}", status.label(), row.path)}</span>
+            <span class="sr-only">{tf("changed_files.file_status", &[("status", status.label().to_string()), ("path", row.path.clone())])}</span>
             <span class="grow"></span>
             <Show when=move || { additions > 0 }>
-                <span class="file-tree-added" title="Líneas añadidas">"+" {additions}</span>
+                <span class="file-tree-added" title=move || t("changed_files.added_lines")>"+" {additions}</span>
             </Show>
             <Show when=move || { deletions > 0 }>
-                <span class="file-tree-removed" title="Líneas eliminadas">"−" {deletions}</span>
+                <span class="file-tree-removed" title=move || t("changed_files.removed_lines")>"−" {deletions}</span>
             </Show>
             {on_toggle
                 .map(|toggle| {
@@ -418,7 +419,7 @@ fn row_view(
                             class="btn ghost sm file-tree-action"
                             type="button"
                             title=toggle_label
-                            aria-label=format!("{}: {}", toggle_label, path)
+                            aria-label=tf("changed_files.file_status", &[("status", t("changed_files.stage_file")), ("path", path.clone())])
                             on:click=move |event| {
                                 event.stop_propagation();
                                 toggle.run(path.clone());
@@ -436,8 +437,8 @@ fn row_view(
                         <button
                             class="btn ghost sm file-tree-action danger"
                             type="button"
-                            title="Descartar cambios"
-                            aria-label=format!("Descartar cambios: {}", path)
+                            title=move || t("changed_files.discard")
+                            aria-label=tf("changed_files.discard_aria", &[("path", path.clone())])
                             on:click=move |event| {
                                 event.stop_propagation();
                                 discard.run(path.clone());
@@ -468,7 +469,7 @@ pub fn CommitFilesPanel(
         Callback::new(move |(path, x, y): (String, f64, f64)| menu.set(Some((path, x, y))));
     let empty = move || files.with(Vec::is_empty) && !loading.get();
     view! {
-        <section class="commit-files" aria-label="Archivos del commit">
+        <section class="commit-files" aria-label=move || t("changed_files.commit_files_aria")>
             <Show when=move || !loading.get() && !empty()>
                 <FilesToolbar files=files filter=filter collapsed=collapsed />
                 <FilesPanel
@@ -479,17 +480,17 @@ pub fn CommitFilesPanel(
                     on_open=open
                     on_context=on_context
                     id="commit-files"
-                    empty_label="Este commit no cambia archivos"
+                    empty_label=t("changed_files.commit_empty")
                 />
             </Show>
             <Show when=move || empty()>
                 <p class="files-empty muted" role="status">
                     <span class="icon" aria-hidden="true"><Icon name="file" /></span>
-                    " Este commit no cambia archivos"
+                    " " {move || t("changed_files.commit_empty")}
                 </p>
             </Show>
             <Show when=move || loading.get()>
-                <div class="file-skeleton-list" role="status" aria-label="Cargando archivos del commit">
+                <div class="file-skeleton-list" role="status" aria-label=move || t("changed_files.commit_loading")>
                     <div class="file-skeleton"></div>
                     <div class="file-skeleton"></div>
                     <div class="file-skeleton short"></div>
@@ -506,7 +507,7 @@ pub fn CommitFilesPanel(
                                 class="ctx-menu"
                                 style=format!("left: {x}px; top: {y}px")
                                 role="menu"
-                                aria-label=format!("Acciones para {path}")
+                                aria-label=move || tf("changed_files.actions_aria", &[("path", path.clone())])
                             >
                                 <button
                                     class="ctx-item"
@@ -516,18 +517,18 @@ pub fn CommitFilesPanel(
                                         menu.set(None);
                                     }
                                 >
-                                    "Ver diff"
+                                    {move || t("changed_files.view_diff")}
                                 </button>
                                 <button
                                     class="ctx-item"
                                     role="menuitem"
                                     on:click=move |_| {
                                         copy_to_clipboard(&copy);
-                                        store.toast(crate::store::ToastKind::Info, "Ruta copiada", None);
+                                        store.toast(crate::store::ToastKind::Info, t("changed_files.path_copied"), None);
                                         menu.set(None);
                                     }
                                 >
-                                    "Copiar ruta"
+                                    {move || t("changed_files.copy_path")}
                                 </button>
                             </div>
                         }
@@ -575,10 +576,10 @@ pub fn WipPanel(
         spawn(async move {
             match call(Stage { repo, paths }).await {
                 Ok(()) => {
-                    store.success("Archivos preparados", None);
+                    store.success(t("changed_files.staged_ok"), None);
                     on_changed.run(());
                 }
-                Err(error) => store.report(&error, "No se pudieron preparar"),
+                Err(error) => store.report(&error, &t("changed_files.stage_failed")),
             }
             busy.try_set(false);
         });
@@ -592,10 +593,10 @@ pub fn WipPanel(
         spawn(async move {
             match call(Unstage { repo, paths }).await {
                 Ok(()) => {
-                    store.success("Archivos quitados de staged", None);
+                    store.success(t("changed_files.unstaged_ok"), None);
                     on_changed.run(());
                 }
-                Err(error) => store.report(&error, "No se pudieron quitar de staged"),
+                Err(error) => store.report(&error, &t("changed_files.unstage_failed")),
             }
             busy.try_set(false);
         });
@@ -618,11 +619,11 @@ pub fn WipPanel(
         spawn(async move {
             match call(Discard { repo, paths }).await {
                 Ok(()) => {
-                    store.success("Cambios descartados", None);
+                    store.success(t("changes.discard_done"), None);
                     selected.try_set(None);
                     on_changed.run(());
                 }
-                Err(error) => store.report(&error, "No se pudieron descartar"),
+                Err(error) => store.report(&error, &t("changed_files.discard_failed")),
             }
             busy.try_set(false);
         });
@@ -641,7 +642,7 @@ pub fn WipPanel(
             status
                 .as_ref()
                 .and_then(|status| status.branch.clone())
-                .unwrap_or_else(|| "HEAD desacoplado".to_string())
+                .unwrap_or_else(|| t("changed_files.detached"))
         })
     };
     let open_changes = Callback::new(move |(file, staged): (String, bool)| {
@@ -652,16 +653,20 @@ pub fn WipPanel(
     let menu_discard = Callback::new(move |paths: Vec<String>| request_discard.run(paths));
     let copy_path = Callback::new(move |file: String| {
         copy_to_clipboard(&file);
-        store.toast(crate::store::ToastKind::Info, "Ruta copiada", None);
+        store.toast(
+            crate::store::ToastKind::Info,
+            t("changed_files.path_copied"),
+            None,
+        );
     });
 
     view! {
-        <aside class="detail wip-panel" aria-label="Cambios pendientes">
+        <aside class="detail wip-panel" aria-label=move || t("changed_files.pending_aria")>
             <section class="wip-head">
                 <div class="row">
                     <span class="wip-head-icon" aria-hidden="true"><Icon name="pencil" /></span>
                     <div class="col" style="gap: 2px">
-                        <strong>"Cambios pendientes"</strong>
+                        <strong>{move || t("changed_files.pending_title")}</strong>
                         <span class="muted" style="font-size: 12px">
                             <Icon name="branch" /> " " {branch}
                         </span>
@@ -689,7 +694,7 @@ pub fn WipPanel(
                     collapsed=collapsed
                 />
                 <Show when=move || !groups.with(|groups| groups.is_empty())>
-                    <div class="wip-bulk" role="group" aria-label="Acciones sobre todos los archivos">
+                    <div class="wip-bulk" role="group" aria-label=move || t("changed_files.bulk_aria")>
                         <button
                             class="btn ghost sm"
                             type="button"
@@ -706,7 +711,7 @@ pub fn WipPanel(
                                 stage.run(paths);
                             }
                         >
-                            "Preparar todo"
+                            {move || t("changed_files.prepare_all")}
                         </button>
                         <button
                             class="btn ghost sm"
@@ -719,7 +724,7 @@ pub fn WipPanel(
                                 unstage.run(paths);
                             }
                         >
-                            "Quitar todo"
+                            {move || t("changed_files.unstage_all")}
                         </button>
                     </div>
                 </Show>
@@ -727,11 +732,11 @@ pub fn WipPanel(
             <Show when=move || groups.with(|groups| groups.is_empty())>
                 <p class="files-empty muted" role="status">
                     <span class="icon" aria-hidden="true"><Icon name="check" /></span>
-                    " No hay cambios pendientes"
+                    " " {move || t("changed_files.no_pending")}
                 </p>
             </Show>
             <WipSection
-                title="En conflicto"
+                title=ts("changed_files.conflict_section")
                 files=conflicted
                 filter=Signal::derive(move || filter.get())
                 collapsed=collapsed
@@ -746,7 +751,7 @@ pub fn WipPanel(
                 on_discard=request_discard
             />
             <WipSection
-                title="Sin preparar"
+                title=ts("changed_files.unstaged_section")
                 files=unstaged
                 filter=Signal::derive(move || filter.get())
                 collapsed=collapsed
@@ -761,7 +766,7 @@ pub fn WipPanel(
                 on_discard=request_discard
             />
             <WipSection
-                title="No rastreados"
+                title=ts("changed_files.untracked_section")
                 files=untracked
                 filter=Signal::derive(move || filter.get())
                 collapsed=collapsed
@@ -776,7 +781,7 @@ pub fn WipPanel(
                 on_discard=request_discard
             />
             <WipSection
-                title="Preparados"
+                title=ts("changed_files.staged_section")
                 files=staged
                 filter=Signal::derive(move || filter.get())
                 collapsed=collapsed
@@ -805,7 +810,7 @@ pub fn WipPanel(
                                 class="ctx-menu"
                                 style=format!("left: {x}px; top: {y}px")
                                 role="menu"
-                                aria-label=format!("Acciones para {file}")
+                                aria-label=tf("changed_files.actions_aria", &[("path", file.clone())])
                             >
                                 {(!staged && !conflicted)
                                     .then(|| {
@@ -818,7 +823,7 @@ pub fn WipPanel(
                                                     menu.set(None);
                                                 }
                                             >
-                                                "Preparar"
+                                                {move || t("changed_files.stage_action")}
                                             </button>
                                         }
                                     })}
@@ -833,7 +838,7 @@ pub fn WipPanel(
                                                     menu.set(None);
                                                 }
                                             >
-                                                "Quitar de staged"
+                                                {move || t("changed_files.unstage_action")}
                                             </button>
                                         }
                                     })}
@@ -848,7 +853,7 @@ pub fn WipPanel(
                                                     menu.set(None);
                                                 }
                                             >
-                                                "Descartar cambios…"
+                                                {move || t("changed_files.discard_ellipsis")}
                                             </button>
                                         }
                                     })}
@@ -861,7 +866,7 @@ pub fn WipPanel(
                                         menu.set(None);
                                     }
                                 >
-                                    "Abrir en Cambios"
+                                    {move || t("changed_files.open_in_changes")}
                                 </button>
                                 <button
                                     class="ctx-item"
@@ -871,9 +876,9 @@ pub fn WipPanel(
                                         menu.set(None);
                                     }
                                 >
-                                    "Copiar ruta"
+                                    {move || t("changed_files.copy_path")}
                                 </button>
-                                <span class="sr-only">{format!("Archivo {}", menu_file)}</span>
+                                <span class="sr-only">{tf("changed_files.actions_aria", &[("path", menu_file.clone())])}</span>
                             </div>
                         }
                     })
@@ -889,31 +894,28 @@ pub fn WipPanel(
                             .map(|file| view! { <li>{file.clone()}</li> })
                             .collect_view();
                         let more = (count > 12)
-                            .then(|| view! { <li>{format!("… y {} más", count - 12)}</li> });
+                            .then(|| view! { <li>{tf("changed_files.more", &[("n", (count - 12).to_string())])}</li> });
                         view! {
                             <Dialog
-                                title="¿Descartar cambios?"
+                                title=move || t("changed_files.discard_title")
                                 on_close=move |()| pending_discard.set(None)
                                 footer=Box::new(move || {
                                     view! {
                                         <button class="btn ghost" on:click=move |_| pending_discard.set(None)>
-                                            "Cancelar"
+                                            {move || t("common.cancel")}
                                         </button>
                                         <button
                                             class="btn danger solid"
                                             on:click=move |_| confirm_discard.run(())
                                         >
-                                            {format!(
-                                                "Descartar {count} {}",
-                                                if count == 1 { "archivo" } else { "archivos" },
-                                            )}
+                                            {tf("changed_files.discard_count", &[("n", count.to_string())])}
                                         </button>
                                     }
                                         .into_any()
                                 })
                             >
                                 <div class="callout danger">
-                                    "Los cambios sin commit de estos archivos se perderán y no se pueden recuperar."
+                                    {move || t("changed_files.discard_warning")}
                                 </div>
                                 <ul class="summary-list mono" style="font-size: 12px">
                                     {shown}
@@ -974,7 +976,7 @@ fn WipSection(
             "conflicted"
         } else if staged {
             "staged"
-        } else if title == "No rastreados" {
+        } else if title == ts("changed_files.untracked_section") {
             "untracked"
         } else {
             title
@@ -1010,14 +1012,14 @@ fn WipSection(
                             type="button"
                             on:click=move |_| on_discard.run(all_paths())
                         >
-                            "Descartar"
+                            {move || t("changed_files.discard")}
                         </button>
                         <button
                             class="btn ghost sm"
                             type="button"
                             on:click=move |_| on_stage.run(all_paths())
                         >
-                            "Preparar"
+                            {move || t("changed_files.stage_action")}
                         </button>
                     </Show>
                     <Show when=move || staged>
@@ -1026,7 +1028,7 @@ fn WipSection(
                             type="button"
                             on:click=move |_| on_unstage.run(all_paths())
                         >
-                            "Quitar"
+                            {move || t("common.remove")}
                         </button>
                     </Show>
                 </div>
@@ -1043,7 +1045,7 @@ fn WipSection(
                                 on_open=open_file
                                 on_context=context
                                 id=id.clone()
-                                empty_label="Sin archivos en este grupo"
+                                empty_label=t("changed_files.section_empty")
                             />
                         }
                             .into_any()
@@ -1058,7 +1060,7 @@ fn WipSection(
                                 on_context=context
                                 on_toggle=toggle
                                 id=id.clone()
-                                empty_label="Sin archivos en este grupo"
+                                empty_label=t("changed_files.section_empty")
                             />
                         }
                             .into_any()
@@ -1074,7 +1076,7 @@ fn WipSection(
                                 on_toggle=toggle
                                 on_discard=discard
                                 id=id.clone()
-                                empty_label="Sin archivos en este grupo"
+                                empty_label=t("changed_files.section_empty")
                             />
                         }
                             .into_any()

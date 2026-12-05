@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use super::wizards::optimize::OptimizeWizard;
 use crate::components::ui::{Callout, CommandPreview, Dialog};
 use crate::format::format_size;
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
@@ -54,44 +55,40 @@ impl Action {
 fn confirmation(action: &Action) -> (String, String, String, bool, String) {
     match action {
         Action::PruneRemote(remote) => (
-            format!("Podar ramas remotas de {remote}"),
-            format!(
-                "Se eliminarán las referencias locales de {remote} que ya no existen en el servidor. \
-                 Tus ramas locales y tus commits no se tocan."
-            ),
+            tf("health.prune_remote_title", &[("remote", remote.clone())]),
+            tf("health.prune_remote_hint", &[("remote", remote.clone())]),
             format!("git remote prune {remote}"),
             false,
-            "Podar referencias".into(),
+            t("health.prune_remote_button"),
         ),
         Action::PruneWorktrees => (
-            "Limpiar worktrees huérfanos".into(),
-            "Se borrarán los registros internos de worktrees cuya carpeta ya no existe. \
-             No se elimina ninguna carpeta con contenido."
-                .into(),
+            t("health.prune_worktrees_title"),
+            t("health.prune_worktrees_hint"),
             "git worktree prune -v".into(),
             false,
             "Limpiar".into(),
         ),
         Action::StartMaintenance => (
-            "Programar mantenimiento automático".into(),
-            "Git registrará este repositorio y creará una tarea en el planificador del sistema \
-             (cron, launchd o el Programador de tareas). Se ejecutarán tareas como gc, commit-graph \
-             y prefetch en segundo plano. No modifica tus commits ni tus archivos."
-                .into(),
+            t("health.start_maintenance_title"),
+            t("health.start_maintenance_hint"),
             "git maintenance start".into(),
             false,
-            "Programar".into(),
+            t("health.schedule"),
         ),
         Action::StopMaintenance => (
-            "Detener mantenimiento automático".into(),
-            "Se eliminará la tarea programada y el repositorio dejará de recibir mantenimiento \
-             automático. No se borra ningún dato."
-                .into(),
+            t("health.stop_maintenance_title"),
+            t("health.stop_maintenance_hint"),
             "git maintenance stop".into(),
             true,
-            "Detener".into(),
+            t("common.stop"),
         ),
-        _ => (String::new(), String::new(), String::new(), false, String::new()),
+        _ => (
+            String::new(),
+            String::new(),
+            String::new(),
+            false,
+            String::new(),
+        ),
     }
 }
 
@@ -128,12 +125,12 @@ fn stream_action<M, F>(
     spawn(async move {
         match fut.await {
             Ok(output) => {
-                store.success(success, None);
+                store.success(t(success), None);
                 on_ok(output);
             }
             Err(e) => {
                 error.try_set(Some(e.message.clone()));
-                store.report(&e, failure);
+                store.report(&e, &t(failure));
             }
         }
         busy.try_set(None);
@@ -205,9 +202,9 @@ fn fsck_view(report: FsckReportDto) -> impl IntoView {
             aria-live="polite"
         >
             {if report.ok {
-                "Integridad correcta".to_string()
+                t("health.integrity_ok_title")
             } else {
-                format!("{problems} problema(s) de integridad")
+                tf("health.integrity_problems", &[("n", problems.to_string())])
             }}
         </div>
         {report
@@ -215,14 +212,14 @@ fn fsck_view(report: FsckReportDto) -> impl IntoView {
             .then(|| {
                 view! {
                     <p class="muted health-hint">
-                        "No se han encontrado objetos rotos ni referencias inválidas."
+                        {move || t("health.integrity_ok_hint")}
                     </p>
                 }
             })}
-        <FindingList title="Objetos rotos" items=report.broken />
-        <MessageList title="Errores" items=report.errors />
-        <FindingList title="Objetos dangling (recuperables)" items=report.dangling />
-        <MessageList title="Avisos" items=report.warnings />
+        <FindingList title=ts("health.broken_objects") items=report.broken />
+        <MessageList title=ts("health.errors") items=report.errors />
+        <FindingList title=ts("health.dangling") items=report.dangling />
+        <MessageList title=ts("health.warnings") items=report.warnings />
     }
 }
 
@@ -272,8 +269,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Referencias remotas actualizadas",
-                "No se pudieron actualizar los remotos",
+                "health.remotes_updated",
+                "health.remotes_update_failed",
                 move |()| after_change(),
             ),
             Action::PruneRemote(remote) => stream_action(
@@ -287,8 +284,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Ramas remotas podadas",
-                "No se pudieron podar las ramas remotas",
+                "health.pruned",
+                "health.prune_failed",
                 move |()| after_change(),
             ),
             Action::PruneWorktrees => stream_action(
@@ -301,8 +298,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Worktrees huérfanos limpiados",
-                "No se pudieron limpiar los worktrees",
+                "health.worktrees_cleaned",
+                "health.worktrees_clean_failed",
                 move |()| after_change(),
             ),
             Action::RunMaintenance => stream_action(
@@ -315,8 +312,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Mantenimiento completado",
-                "No se pudo ejecutar el mantenimiento",
+                "health.maintenance_run_done",
+                "health.maintenance_run_failed",
                 move |()| {
                     health.reload();
                     on_changed.run(());
@@ -332,8 +329,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Mantenimiento automático programado",
-                "No se pudo programar el mantenimiento",
+                "health.maintenance_scheduled_done",
+                "health.maintenance_schedule_failed",
                 move |()| reload(),
             ),
             Action::StopMaintenance => stream_action(
@@ -346,8 +343,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Mantenimiento automático detenido",
-                "No se pudo detener el mantenimiento",
+                "health.maintenance_stopped",
+                "health.maintenance_stop_failed",
                 move |()| reload(),
             ),
             Action::Fsck => stream_action(
@@ -360,8 +357,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 error,
                 cancel,
                 store,
-                "Verificación completada",
-                "No se pudo verificar la integridad",
+                "health.integrity_done",
+                "health.integrity_failed",
                 move |report| {
                     fsck.try_set(Some(report));
                 },
@@ -404,9 +401,9 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
         if let Some(e) = health.error.get() {
             return view! {
                 <Callout kind="danger">
-                    "No se pudo leer la salud del repositorio: " {e.message}
+                    {move || t("health.load_failed")} {e.message}
                     <button class="btn sm" on:click=move |_| reload()>
-                        "Reintentar"
+                        {move || t("health.retry")}
                     </button>
                 </Callout>
             }
@@ -416,7 +413,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
             return view! {
                 <div class="muted row">
                     <span class="spinner"></span>
-                    "Analizando el almacén de objetos…"
+                    {move || t("health.loading")}
                 </div>
             }
             .into_any();
@@ -425,11 +422,11 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
         view! {
             <div class="health-big">{format_size(size.total_bytes)}</div>
             <div class="health-stat">
-                <span class="muted">"Objetos sueltos"</span>
+                <span class="muted">{move || t("health.loose_objects")}</span>
                 <span><strong>{size.loose_objects}</strong> " · " {format_size(size.loose_size_bytes)}</span>
             </div>
             <div class="health-stat">
-                <span class="muted">"Empaquetados"</span>
+                <span class="muted">{move || t("health.packed_objects")}</span>
                 <span>
                     <strong>{size.packed_objects}</strong>
                     " · " {size.packs} " packs · " {format_size(size.pack_size_bytes)}
@@ -439,9 +436,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 .then(|| {
                     view! {
                         <Callout kind="warn">
-                            "Hay " <strong>{size.prune_packable + size.garbage_objects}</strong>
-                            " objeto(s) recuperables (" {format_size(size.garbage_size_bytes)} ")."
-                            " Optimizar los consolidará."
+                            {move || tf("health.optimize_hint", &[("n", (size.prune_packable + size.garbage_objects).to_string())])}
                         </Callout>
                     }
                 })}
@@ -450,9 +445,9 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                     class="btn sm"
                     disabled=move || running.get()
                     on:click=move |_| optimize_open.set(true)
-                    title="Abrir el wizard de optimización (git gc)"
+                    title=move || t("health.optimize_hint_aria")
                 >
-                    <Icon name="sparkle" /> "Optimizar…"
+                    <Icon name="sparkle" /> {move || t("health.optimize")}
                 </button>
             </div>
         }
@@ -464,7 +459,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
             return view! {
                 <div class="muted row">
                     <span class="spinner"></span>
-                    "Revisando las referencias remotas…"
+                    {move || t("health.remotes_checking")}
                 </div>
             }
             .into_any();
@@ -473,12 +468,12 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
         let has_stale = !h.stale_remote_branches.is_empty();
         view! {
             <div class="health-stat">
-                <span class="muted">"Ramas remotas obsoletas"</span>
+                <span class="muted">{move || t("health.remotes_stale")}</span>
                 <span>
                     <strong>{h.stale_remote_branches.len()}</strong>
                     " · "
                     {if remotes.is_empty() {
-                        "sin remotos".to_string()
+                        t("health.no_remotes")
                     } else {
                         remotes.join(", ")
                     }}
@@ -488,7 +483,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 .then(|| {
                     view! {
                         <p class="health-empty">
-                            "No hay referencias remotas obsoletas. Todo está sincronizado."
+                            {move || t("health.remotes_none")}
                         </p>
                     }
                 })}
@@ -498,13 +493,13 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                     .into_iter()
                     .map(|(remote, branches)| {
                         let r = remote.clone();
-                        let title = format!("Podar las ramas remotas obsoletas de {r}");
+                        let title = tf("health.prune_hint", &[("remote", r.clone())]);
                         view! {
                             <div class="health-row">
                                 <div class="grow">
                                     <strong class="mono">{remote.clone()}</strong>
                                     <span class="muted">
-                                        " · " {branches.len()} " rama(s) que ya no existen"
+                                        " · " {tf("health.stale_branches", &[("n", branches.len().to_string())])}
                                     </span>
                                     <ul class="health-list">
                                         {branches
@@ -526,7 +521,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                                             view! { <Icon name="cloud" /> }.into_any()
                                         }
                                     }}
-                                    "Podar"
+                                    {move || t("health.prune")}
                                 </button>
                             </div>
                         }
@@ -538,7 +533,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                     class="btn sm"
                     disabled=move || running.get() || remotes.is_empty()
                     on:click=move |_| start(Action::FetchPrune)
-                    title="Ejecutar git fetch --all --prune"
+                    title=move || t("health.fetch_prune_hint")
                 >
                     {move || {
                         if busy.get() == Some("fetch") {
@@ -547,7 +542,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                             view! { <Icon name="refresh" /> }.into_any()
                         }
                     }}
-                    "Actualizar remotos (fetch --prune)"
+                    {move || t("health.fetch_prune")}
                 </button>
             </div>
         }
@@ -559,7 +554,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
             return view! {
                 <div class="muted row">
                     <span class="spinner"></span>
-                    "Buscando worktrees huérfanos…"
+                    {move || t("health.worktrees_checking")}
                 </div>
             }
             .into_any();
@@ -567,13 +562,13 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
         let items = h.orphan_worktrees.clone();
         view! {
             <div class="health-stat">
-                <span class="muted">"Worktrees huérfanos"</span>
+                <span class="muted">{move || t("health.worktrees_orphans")}</span>
                 <span><strong>{items.len()}</strong></span>
             </div>
             {if items.is_empty() {
                 view! {
                     <p class="health-empty">
-                        "No hay worktrees huérfanos. Todos los registros apuntan a una carpeta válida."
+                        {move || t("health.worktrees_none")}
                     </p>
                 }
                     .into_any()
@@ -608,21 +603,21 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                                     view! { <Icon name="close" /> }.into_any()
                                 }
                             }}
-                            "Limpiar huérfanos"
+                            {move || t("health.clean_orphans")}
                         </button>
                     </div>
                 }
                     .into_any()
             }}
         }
-            .into_any()
+        .into_any()
     };
 
     let maintenance_card = move || {
         if let Some(e) = maintenance.error.get() {
             return view! {
                 <Callout kind="danger">
-                    "No se pudo consultar el mantenimiento: " {e.message}
+                    {move || t("health.maintenance_query_failed")} {e.message}
                 </Callout>
             }
             .into_any();
@@ -631,7 +626,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
             return view! {
                 <div class="muted row">
                     <span class="spinner"></span>
-                    "Consultando git maintenance…"
+                    {move || t("health.maintenance_checking")}
                 </div>
             }
             .into_any();
@@ -644,10 +639,10 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
             <div class="health-head">
                 <div>
                     <h2>
-                        <Icon name="health" /> "Salud del repositorio"
+                        <Icon name="health" /> {move || t("health.title")}
                     </h2>
                     <p class="muted">
-                        "Revisa el almacén de objetos, las referencias remotas, los worktrees y la integridad."
+                        {move || t("health.subtitle")}
                     </p>
                 </div>
                 <div class="health-actions">
@@ -656,55 +651,54 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                             .then(|| {
                                 view! {
                                     <span class="health-pill warn">
-                                        {issue_count()} " recomendación(es)"
+                                        {move || format!("{}{}", issue_count(), t("health.recommendations"))}
                                     </span>
                                 }
                             })
                     }}
                     {move || {
                         (health.data.with(Option::is_some) && issue_count() == 0)
-                            .then(|| view! { <span class="health-pill ok">"Todo en orden"</span> })
+                            .then(|| view! { <span class="health-pill ok">{move || t("health.all_ok")}</span> })
                     }}
                     <button
                         class="btn sm"
                         disabled=move || running.get()
                         on:click=move |_| reload()
-                        aria-label="Volver a analizar la salud del repositorio"
+                        aria-label=move || t("health.refresh")
                     >
-                        <Icon name="refresh" /> "Actualizar"
+                        <Icon name="refresh" /> {move || t("common.refresh")}
                     </button>
                 </div>
             </div>
 
             <div class="health-grid">
-                <section class="health-card" aria-label="Almacén de objetos">
-                    <h3><Icon name="layers" /> "Almacén de objetos"</h3>
+                <section class="health-card" aria-label=move || t("health.object_store")>
+                    <h3><Icon name="layers" /> {move || t("health.object_store")}</h3>
                     {object_card}
                 </section>
-                <section class="health-card" aria-label="Ramas remotas obsoletas">
-                    <h3><Icon name="cloud" /> "Ramas remotas"</h3>
+                <section class="health-card" aria-label=move || t("health.remotes_stale")>
+                    <h3><Icon name="cloud" /> {move || t("health.remotes")}</h3>
                     {remotes_card}
                 </section>
-                <section class="health-card" aria-label="Worktrees huérfanos">
-                    <h3><Icon name="branch" /> "Worktrees"</h3>
+                <section class="health-card" aria-label=move || t("health.worktrees_orphans")>
+                    <h3><Icon name="branch" /> {move || t("health.worktrees")}</h3>
                     {worktrees_card}
                 </section>
-                <section class="health-card" aria-label="Mantenimiento programado">
-                    <h3><Icon name="gear" /> "Mantenimiento programado"</h3>
+                <section class="health-card" aria-label=move || t("health.maintenance")>
+                    <h3><Icon name="gear" /> {move || t("health.maintenance")}</h3>
                     {maintenance_card}
                 </section>
-                <section class="health-card health-card-wide" aria-label="Integridad del repositorio">
-                    <h3><Icon name="health" /> "Integridad (git fsck)"</h3>
+                <section class="health-card health-card-wide" aria-label=move || t("health.integrity")>
+                    <h3><Icon name="health" /> {move || t("health.integrity_title")}</h3>
                     <p class="muted health-hint">
-                        "Comprueba que todos los objetos y referencias del repositorio se pueden leer. \
-                         No modifica nada: solo lee."
+                        {move || t("health.integrity_hint")}
                     </p>
                     <div class="health-actions">
                         <button
                             class="btn sm"
                             disabled=move || running.get()
                             on:click=move |_| start(Action::Fsck)
-                            aria-label="Verificar la integridad del repositorio con git fsck"
+                            aria-label=move || t("health.integrity_check_hint")
                         >
                             {move || {
                                 if busy.get() == Some("fsck") {
@@ -713,7 +707,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                                     view! { <Icon name="health" /> }.into_any()
                                 }
                             }}
-                            "Verificar integridad"
+                            {move || t("health.integrity_check")}
                         </button>
                     </div>
                     {move || {
@@ -722,7 +716,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                                 view! {
                                     <div class="muted row" role="status" aria-live="polite">
                                         <span class="spinner"></span>
-                                        "Verificando objetos…"
+                                        {move || t("health.verifying")}
                                     </div>
                                 }
                             })
@@ -748,14 +742,14 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                             handle.cancel();
                         }
                     }
-                    aria-label="Cancelar la operación de mantenimiento en curso"
+                    aria-label=move || t("health.cancel_op_hint")
                 >
-                    "Cancelar operación"
+                    {move || t("health.cancel_op")}
                 </button>
             </Show>
             <Show when=move || !log.get().is_empty()>
                 <details class="health-log" open=move || running.get()>
-                    <summary class="muted" style="cursor: pointer">"Registro del proceso"</summary>
+                    <summary class="muted" style="cursor: pointer">{move || t("health.log")}</summary>
                     <div class="progress-log">
                         {move || {
                             log.get()
@@ -784,7 +778,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                                             disabled=move || running.get()
                                             on:click=move |_| pending.set(None)
                                         >
-                                            "Cancelar"
+                                            {move || t("common.cancel")}
                                         </button>
                                         <div class="grow"></div>
                                         <button
@@ -834,9 +828,9 @@ fn maintenance_status_view(
     if !status.supported {
         return view! {
             <Callout kind="warn">
-                "Tu versión de git no incluye "
+                {move || t("health.maintenance_unavailable")}
                 <code>"git maintenance"</code>
-                " (necesitas git 2.30 o superior). Actualiza git para programar el mantenimiento."
+                {move || t("health.maintenance_unavailable_suffix")}
             </Callout>
         }
         .into_any();
@@ -844,25 +838,24 @@ fn maintenance_status_view(
     view! {
         <div class=if status.enabled { "health-pill ok" } else { "health-pill warn" }>
             {if status.enabled {
-                "Programado en este sistema".to_string()
+                t("health.scheduled")
             } else {
-                "Sin programar".to_string()
+                t("health.unscheduled")
             }}
         </div>
         <p class="muted health-hint">
-            "El mantenimiento automático ejecuta gc, commit-graph, prefetch y otras tareas en segundo plano. \
-             No modifica commits ni archivos de trabajo."
+            {move || t("health.maintenance_hint")}
         </p>
         {if status.tasks.is_empty() {
             view! {
                 <p class="health-empty">
-                    "No hay tareas con frecuencia propia; se usarán las de git."
+                    {move || t("health.maintenance_none")}
                 </p>
             }
                 .into_any()
         } else {
             view! {
-                <ul class="health-list" aria-label="Tareas de mantenimiento programadas">
+                <ul class="health-list" aria-label=move || t("health.maintenance_tasks")>
                     {status
                         .tasks
                         .into_iter()
@@ -884,7 +877,7 @@ fn maintenance_status_view(
                 class="btn sm"
                 disabled=move || running.get()
                 on:click=move |_| start.run(Action::RunMaintenance)
-                title="Ejecutar git maintenance run una vez"
+                title=move || t("health.maintenance_run_hint")
             >
                 {move || {
                     if busy.get() == Some("run") {
@@ -893,7 +886,7 @@ fn maintenance_status_view(
                         view! { <Icon name="refresh" /> }.into_any()
                     }
                 }}
-                "Ejecutar ahora"
+                {move || t("health.maintenance_run")}
             </button>
             {if status.enabled {
                 view! {
@@ -902,7 +895,7 @@ fn maintenance_status_view(
                         disabled=move || running.get()
                         on:click=move |_| start.run(Action::StopMaintenance)
                     >
-                        "Detener programación"
+                        {move || t("health.maintenance_stop")}
                     </button>
                 }
                     .into_any()
@@ -913,7 +906,7 @@ fn maintenance_status_view(
                         disabled=move || running.get()
                         on:click=move |_| start.run(Action::StartMaintenance)
                     >
-                        "Programar"
+                        {move || t("health.schedule")}
                     </button>
                 }
                     .into_any()
