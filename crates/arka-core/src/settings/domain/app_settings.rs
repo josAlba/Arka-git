@@ -61,6 +61,10 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
         }
         next.auto_refresh_minutes = minutes;
     }
+    // #90: opt-in; sin este campo en el patch se conserva el consentimiento guardado.
+    if let Some(enabled) = patch.gravatar_enabled {
+        next.gravatar_enabled = enabled;
+    }
     Ok(next)
 }
 
@@ -207,6 +211,46 @@ mod tests {
         .unwrap_err();
         assert_eq!(e.code, "settings.invalid-git");
         assert_eq!(e.message, "Indica la ruta de git");
+    }
+
+    #[test]
+    fn f_90_los_avatares_de_gravatar_son_opt_in_y_se_mezclan() {
+        assert!(
+            !AppSettingsDto::default().gravatar_enabled,
+            "sin consentimiento no se pide ninguna imagen a gravatar.com"
+        );
+        let enabled = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                gravatar_enabled: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(enabled.gravatar_enabled);
+
+        let absent = apply_patch(
+            &enabled,
+            SettingsPatch {
+                theme: Some(Theme::Light),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            absent.gravatar_enabled,
+            "un patch sin el campo conserva el ajuste guardado"
+        );
+
+        let disabled = apply_patch(
+            &absent,
+            SettingsPatch {
+                gravatar_enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!disabled.gravatar_enabled);
     }
 
     #[test]

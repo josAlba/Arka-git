@@ -104,6 +104,10 @@ pub struct AppSettingsDto {
     /// `0` desactiva el refresco. Por defecto, cada 10 minutos.
     #[serde(default = "default_auto_refresh_minutes")]
     pub auto_refresh_minutes: u32,
+    /// #90: avatares de Gravatar (opt-in). Si está activo, la UI envía el hash MD5 del email
+    /// a `gravatar.com`; nunca el email en claro. Por defecto, `false`.
+    #[serde(default)]
+    pub gravatar_enabled: bool,
 }
 
 /// F-19.5: valor por defecto del refresco automático (10 min).
@@ -134,6 +138,7 @@ impl Default for AppSettingsDto {
             terminal_shell: None,
             terminal_app: None,
             auto_refresh_minutes: DEFAULT_AUTO_REFRESH_MINUTES,
+            gravatar_enabled: false,
         }
     }
 }
@@ -192,6 +197,9 @@ pub struct SettingsPatch {
     /// F-19.5: `Some(0)` desactiva el refresco; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_refresh_minutes: Option<u32>,
+    /// #90: activa o desactiva los avatares de Gravatar; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gravatar_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -3388,9 +3396,10 @@ mod tests {
         .unwrap();
         assert_eq!(old.terminal_shell, None);
         assert_eq!(old.terminal_app, None);
+        assert!(!old.gravatar_enabled, "Gravatar es opt-in por defecto");
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":false}"#
         );
 
         let patch: SettingsPatch =
@@ -3417,6 +3426,18 @@ mod tests {
         let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
         assert_eq!(absent.terminal_shell, None);
         assert_eq!(absent.worktrees_base_dir, None);
+        assert_eq!(absent.gravatar_enabled, None);
+        // #90: el ajuste de Gravatar viaja en camelCase y es opt-in.
+        let gravatar: SettingsPatch = serde_json::from_str(r#"{"gravatarEnabled":true}"#).unwrap();
+        assert_eq!(gravatar.gravatar_enabled, Some(true));
+        assert_eq!(
+            serde_json::to_string(&SettingsPatch {
+                gravatar_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap(),
+            r#"{"gravatarEnabled":true}"#
+        );
         let configured = AppSettingsDto {
             terminal_shell: Some("/bin/fish".into()),
             terminal_app: Some("iTerm".into()),
