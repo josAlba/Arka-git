@@ -7,6 +7,7 @@ use std::time::Instant;
 use arka_contract::*;
 use arka_core::assistant::application::{self as assistant, AiProviderRegistry};
 use arka_core::assistant::domain::{AiSettingsState, ChatHistoryState, PromptLibrary};
+use arka_core::audit::application as audit;
 use arka_core::github::application as github;
 use arka_core::github::application::GitHubGateway;
 use arka_core::identity::application as identity;
@@ -19,11 +20,12 @@ use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::{
-    AnthropicProvider, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches, GitConflict,
-    GitHistoryReader, GitIdentityConfig, GitIntegration, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
-    GitRunner, GitStashes, GitTags, GitWorkingTree, GitWorktrees, JsonDocumentStore,
-    KeyringSecretStore, OpenAiCompatibleProvider, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
+    GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitRemotes,
+    GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
+    GitRepositoryScanner, GitRunner, GitStashes, GitTags, GitWorkingTree, GitWorktrees,
+    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
+    SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -41,8 +43,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         data("settings.json"),
         AppSettingsDto::default(),
     ));
-    let git = GitRunner::new();
-    let gh = GhCli::new().with_git(git.clone());
+    // F-15: un único registro en memoria para todo lo que ejecutan git y gh.
+    let audit_log = Arc::new(AuditLog::default());
+    let git = GitRunner::new().with_audit(audit_log.hook());
+    let gh = GhCli::new()
+        .with_git(git.clone())
+        .with_audit(audit_log.hook());
     let gateway: Arc<dyn GitHubGateway> = Arc::new(gh.clone());
     if let Some(saved) = std::fs::read_to_string(data("settings.json"))
         .ok()
@@ -138,6 +144,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             SystemVolumesProbe,
         )))
+        // Auditoría de comandos (F-15)
+        .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_log.clone()))
+        .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_log))
         // Ajustes
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(settings_store.clone()))
         .register::<UpdateSettings, _>(UpdateSettingsAndPaths {

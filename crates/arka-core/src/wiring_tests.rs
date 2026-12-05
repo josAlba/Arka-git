@@ -10,6 +10,8 @@ use crate::assistant::application::fakes::{
 };
 use crate::assistant::application::{self as assistant, AiProviderRegistry};
 use crate::assistant::domain::{AiSettingsState, ChatHistoryState, PromptLibrary};
+use crate::audit::application as audit;
+use crate::audit::application::fakes::FakeAuditTrail;
 use crate::github::application as github;
 use crate::github::application::fakes::FakeGitHub;
 use crate::identity::application as identity;
@@ -63,11 +65,14 @@ fn bus() -> Bus {
     let source = Arc::new(FakeSource::default());
     let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
     let github = Arc::new(FakeGitHub::ready());
+    let audit_trail = Arc::new(FakeAuditTrail::default());
 
     Bus::new()
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             FakeVolumes::default(),
         )))
+        .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_trail.clone()))
+        .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_trail))
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
         .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings.clone()))
         .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
@@ -341,7 +346,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 133 - app_only.len());
+    assert_eq!(registered.len(), 135 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

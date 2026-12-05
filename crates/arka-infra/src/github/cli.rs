@@ -2,8 +2,9 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use arka_core::audit::domain::AuditOrigin;
 use arka_core::github::application::GitHubGateway;
 use arka_core::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
@@ -14,7 +15,7 @@ use async_trait::async_trait;
 
 use super::parser;
 use crate::env::parse_gh_version;
-use crate::git::GitRunner;
+use crate::git::{CommandAudit, CommandRecord, GitRunner};
 use crate::git_args;
 use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
 
@@ -47,6 +48,7 @@ pub struct GhCli {
     timeout: Duration,
     /// Solo se usa como reserva de `gh issue develop` y para exigir árbol limpio.
     git: GitRunner,
+    audit: Option<CommandAudit>,
 }
 
 impl Default for GhCli {
@@ -62,6 +64,7 @@ impl GhCli {
             path: Arc::new(RwLock::new("gh".into())),
             timeout: DEFAULT_TIMEOUT,
             git: GitRunner::new(),
+            audit: None,
         }
     }
 
@@ -71,12 +74,19 @@ impl GhCli {
             path,
             timeout: DEFAULT_TIMEOUT,
             git: GitRunner::new(),
+            audit: None,
         }
     }
 
     /// Comparte el mismo `GitRunner` (ruta de git y auditoría) que el resto de la app.
     pub fn with_git(mut self, git: GitRunner) -> Self {
         self.git = git;
+        self
+    }
+
+    /// F-15: registra cada ejecución de `gh` en el mismo registro que git.
+    pub fn with_audit(mut self, audit: CommandAudit) -> Self {
+        self.audit = Some(audit);
         self
     }
 
@@ -107,7 +117,8 @@ impl GhCli {
         input: Option<String>,
         timeout: Duration,
     ) -> ProcessOutput {
-        process::run(
+        let started = Instant::now();
+        let out = process::run(
             &self.gh_path(),
             &args,
             RunOptions {
@@ -118,7 +129,20 @@ impl GhCli {
                 ..Default::default()
             },
         )
-        .await
+        .await;
+        if let Some(audit) = &self.audit {
+            audit(&CommandRecord {
+                origin: AuditOrigin::Gh,
+                command: "gh".into(),
+                args,
+                cwd: cwd.map(str::to_string),
+                code: out.code,
+                duration: started.elapsed(),
+                stdout: out.stdout.clone(),
+                stderr: out.stderr.clone(),
+            });
+        }
+        out
     }
 
     async fn exec(
@@ -1290,6 +1314,27 @@ esac"#,
             let repo = dir.path().to_string_lossy().into_owned();
             let e = gh.list_pull_requests(&repo).await.unwrap_err();
             assert_eq!(e.code, "gh.invalid-output");
+        }
+
+        #[tokio::test]
+        async fn f_15_gh_audita_sus_comandos_con_origen_y_salida() {
+            use arka_core::audit::application::ports::AuditTrail;
+
+            let dir = tempfile::tempdir().unwrap();
+            let (path, _) = script(dir.path(), r#"echo "gh version 2.60.1""#);
+            let log = Arc::new(crate::audit::AuditLog::new(10));
+            let gh = GhCli::with_shared_path(path).with_audit(log.hook());
+            let repo = dir.path().to_string_lossy().into_owned();
+            gh.exec(Some(&repo), args(&["--version"]), None, None)
+                .await
+                .unwrap();
+
+            let entries = log.list(&Default::default());
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].origin, AuditOrigin::Gh);
+            assert_eq!(entries[0].args, ["--version"]);
+            assert_eq!(entries[0].cwd.as_deref(), Some(repo.as_str()));
+            assert!(entries[0].summary.contains("gh version"), "{entries:?}");
         }
     }
 }
