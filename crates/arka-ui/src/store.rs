@@ -1,12 +1,18 @@
 //! Estado global de la interfaz (equivalente al store zustand del renderer original).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use arka_contract::{ErrorDto, HistoryFilterDto};
+use arka_contract::{ErrorDto, HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot};
 use leptos::prelude::*;
 
+use crate::ipc::call;
+use crate::util::spawn;
+
 const TABS_KEY: &str = "arka.tabs";
+
+/// F-19.7: como máximo se consultan 4 snapshots a la vez (4 procesos git como mucho).
+pub const MAX_SNAPSHOT_REQUESTS: u8 = 4;
 
 /// Pestaña activa.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,13 +139,39 @@ pub struct RepoState {
     pub worktree_color: RwSignal<Option<u8>>,
 }
 
+/// F-19.7: último snapshot de una tarjeta + estado de la consulta.
+///
+/// Las señales viven en el `Store` (no en el componente) para conservar el último estado al
+/// desplazarse o volver a Proyectos, evitando parpadeos.
+#[derive(Clone)]
+struct SnapshotCell {
+    value: ArcRwSignal<Option<ProjectSnapshotDto>>,
+    loading: ArcRwSignal<bool>,
+    loaded_tick: ArcRwSignal<u32>,
+}
+
+impl SnapshotCell {
+    fn new() -> Self {
+        Self {
+            value: ArcRwSignal::new(None),
+            loading: ArcRwSignal::new(false),
+            loaded_tick: ArcRwSignal::new(0),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Store {
     pub open_repos: RwSignal<Vec<String>>,
     pub active: RwSignal<Active>,
     pub toasts: RwSignal<Vec<Toast>>,
     pub ai_wizard_open: RwSignal<bool>,
+    /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
+    project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
+    snapshots: StoredValue<HashMap<String, SnapshotCell>>,
+    snapshot_queue: StoredValue<VecDeque<String>>,
+    snapshot_running: StoredValue<u8>,
     toast_seq: StoredValue<u64>,
     terminal_seq: StoredValue<u64>,
 }
@@ -176,7 +208,11 @@ impl Store {
             active: RwSignal::new(Active::Projects),
             toasts: RwSignal::new(Vec::new()),
             ai_wizard_open: RwSignal::new(false),
+            project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
+            snapshots: StoredValue::new(HashMap::new()),
+            snapshot_queue: StoredValue::new(VecDeque::new()),
+            snapshot_running: StoredValue::new(0),
             toast_seq: StoredValue::new(0),
             terminal_seq: StoredValue::new(0),
         }
@@ -280,6 +316,100 @@ impl Store {
 
     pub fn touch_identity(&self, path: &str) {
         self.arc(path).identity_tick.update(|n| *n += 1);
+    }
+
+    // ───────── Proyectos: snapshots perezosos y limitados (F-19.7) ─────────
+
+    /// Señal reactiva del último snapshot conocido de una ruta (cacheado entre visitas).
+    pub fn snapshot_value(&self, path: &str) -> RwSignal<Option<ProjectSnapshotDto>> {
+        RwSignal::from(self.snapshot_cell(path).value)
+    }
+
+    pub fn snapshot_loading(&self, path: &str) -> RwSignal<bool> {
+        RwSignal::from(self.snapshot_cell(path).loading)
+    }
+
+    /// Último snapshot sin forzar la consulta; se actualiza solo cuando llega la respuesta.
+    pub fn cached_snapshot(&self, path: &str) -> Option<ProjectSnapshotDto> {
+        self.snapshot_cell(path).value.get()
+    }
+
+    /// Señal que cambia con el refresco manual o automático de F-19.5.
+    pub fn project_tick(&self) -> RwSignal<u32> {
+        self.project_tick
+    }
+
+    /// Pide a las tarjetas visibles que vuelvan a leer su estado (sin borrar la caché).
+    pub fn refresh_project_snapshots(&self) {
+        self.project_tick.try_update(|t| *t += 1);
+    }
+
+    /// Encola el snapshot de una tarjeta si aún no está cargado para el tick actual.
+    pub fn ensure_snapshot(&self, path: &str) {
+        self.request_snapshot(path, false);
+    }
+
+    /// Consulta (o encola) el snapshot respetando el límite global de 4 procesos git.
+    pub fn request_snapshot(&self, path: &str, force: bool) {
+        let cell = self.snapshot_cell(path);
+        if cell.loading.get_untracked() {
+            return;
+        }
+        if self
+            .snapshot_queue
+            .with_value(|q| q.iter().any(|p| p == path))
+        {
+            return;
+        }
+        let tick = self.project_tick.get_untracked();
+        if !force
+            && cell.value.get_untracked().is_some()
+            && cell.loaded_tick.get_untracked() >= tick
+        {
+            return;
+        }
+        self.snapshot_queue
+            .update_value(|q| q.push_back(path.to_string()));
+        self.pump_snapshots();
+    }
+
+    fn snapshot_cell(&self, path: &str) -> SnapshotCell {
+        if let Some(cell) = self.snapshots.with_value(|m| m.get(path).cloned()) {
+            return cell;
+        }
+        let cell = SnapshotCell::new();
+        self.snapshots.update_value(|m| {
+            m.insert(path.to_string(), cell.clone());
+        });
+        cell
+    }
+
+    /// Arranca hasta `MAX_SNAPSHOT_REQUESTS` consultas; cada una arranca la siguiente al terminar.
+    fn pump_snapshots(&self) {
+        while self.snapshot_running.with_value(|n| *n) < MAX_SNAPSHOT_REQUESTS {
+            let Some(path) = self.snapshot_queue.with_value(|q| q.front().cloned()) else {
+                break;
+            };
+            self.snapshot_queue.update_value(|q| {
+                q.pop_front();
+            });
+            let cell = self.snapshot_cell(&path);
+            let tick = self.project_tick.get_untracked();
+            cell.loading.set(true);
+            self.snapshot_running.update_value(|n| *n += 1);
+            let store = *self;
+            spawn(async move {
+                if let Ok(snapshot) = call(WorkspaceSnapshot { path }).await {
+                    cell.value.try_set(Some(snapshot));
+                    cell.loaded_tick.try_set(tick);
+                }
+                cell.loading.try_set(false);
+                store
+                    .snapshot_running
+                    .update_value(|n| *n = n.saturating_sub(1));
+                store.pump_snapshots();
+            });
+        }
     }
 
     // ───────── Terminales (F-18) ─────────

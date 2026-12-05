@@ -103,6 +103,33 @@ fn General() -> impl IntoView {
                     </select>
                 </Field>
                 <Field
+                    label="Refresco automático de Proyectos"
+                    help=|| "Actualiza en segundo plano el estado de las tarjetas visibles. No ejecuta fetch de red."
+                >
+                    <select
+                        class="select"
+                        aria-label="Refresco automático de Proyectos"
+                        on:change=move |e| {
+                            let minutes = event_target_value(&e).parse::<u32>().unwrap_or(10);
+                            update(SettingsPatch {
+                                auto_refresh_minutes: Some(minutes),
+                                ..Default::default()
+                            });
+                        }
+                    >
+                        {[0u32, 1, 5, 10, 15, 30, 60]
+                            .into_iter()
+                            .map(|m| {
+                                view! {
+                                    <option value=m.to_string() selected=d.auto_refresh_minutes == m>
+                                        {if m == 0 { "Desactivado".to_string() } else { format!("Cada {m} min") }}
+                                    </option>
+                                }
+                            })
+                            .collect_view()}
+                    </select>
+                </Field>
+                <Field
                     label="Carpeta base de los worktrees"
                     help=|| "Se usa para todos los repositorios salvo que uno tenga su propia carpeta. Por defecto, junto al repositorio."
                 >

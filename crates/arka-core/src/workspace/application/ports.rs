@@ -1,9 +1,20 @@
 //! Puertos de `workspace`.
 
-use arka_contract::{InspectDto, LicenseKind, ProjectSnapshotDto};
+use arka_contract::{InspectDto, LicenseKind, ProjectSnapshotDto, ScanFolderResultDto};
 use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx};
+
+/// F-19.2: id opaco para grupos persistidos (lo genera la infraestructura).
+pub trait GroupIdGenerator: Send + Sync {
+    fn next_id(&self) -> String;
+}
+
+/// F-19.6: recorre una carpeta buscando repositorios git (sin seguir enlaces simbólicos).
+#[async_trait]
+pub trait RepositoryScanner: Send + Sync {
+    async fn scan(&self, root: &str, depth: u8) -> AppResult<ScanFolderResultDto>;
+}
 
 #[async_trait]
 pub trait RepositoryInspector: Send + Sync {

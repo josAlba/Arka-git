@@ -15,12 +15,13 @@ use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
 use arka_core::system::application as system;
 use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
-use arka_core::workspace::domain::RecentRepository;
+use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::{
     AnthropicProvider, EnvironmentProbe, GitBranches, GitHistoryReader, GitIdentityConfig,
     GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
-    GitRepositoryMaintenance, GitRunner, GitWorkingTree, GitWorktrees, JsonDocumentStore,
-    KeyringSecretStore, OpenAiCompatibleProvider, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitWorkingTree, GitWorktrees,
+    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
+    SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -64,6 +65,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         data("recents.json"),
         Vec::new(),
     ));
+    // F-19.2: grupos de proyectos en su propio documento JSON.
+    let groups = Arc::new(JsonDocumentStore::<ProjectGroups>::new(
+        data("workspace-groups.json"),
+        ProjectGroups::empty(),
+    ));
+    let scanner = Arc::new(GitRepositoryScanner::new());
     // F-16.6: color estable por ruta de worktree; sobrevive a reinicios.
     let worktree_colors = Arc::new(JsonDocumentStore::new(
         data("worktree-colors.json"),
@@ -118,6 +125,19 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
         .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
         .register::<ValidateCloneUrl, _>(ws::ValidateCloneUrlHandler)
+        .register::<WorkspaceGroups, _>(ws::GroupsQueryHandler::new(groups.clone()))
+        .register::<SaveProjectGroup, _>(ws::SaveProjectGroupHandler::new(
+            groups.clone(),
+            Arc::new(UuidIdGenerator),
+        ))
+        .register::<DeleteProjectGroup, _>(ws::DeleteProjectGroupHandler::new(groups.clone()))
+        .register::<AssignProjectGroup, _>(ws::AssignProjectGroupHandler::new(groups))
+        .register::<ScanWorkspaceFolder, _>(ws::ScanFolderQueryHandler::new(scanner))
+        .register::<AddWorkspaceRepositories, _>(ws::AddRepositoriesHandler::new(
+            inspector.clone(),
+            recents.clone(),
+            clock.clone(),
+        ))
         .register::<OpenRepository, _>(ws::OpenRepositoryHandler::new(
             inspector,
             recents.clone(),

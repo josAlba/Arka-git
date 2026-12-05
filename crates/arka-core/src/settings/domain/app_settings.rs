@@ -2,7 +2,7 @@
 //!
 //! Tema, idioma y modo de pull son enums del contrato: los valores desconocidos se rechazan al deserializar.
 
-use arka_contract::{AppSettingsDto, SettingsPatch};
+use arka_contract::{AppSettingsDto, MAX_AUTO_REFRESH_MINUTES, SettingsPatch};
 
 use crate::shared::{AppResult, fail};
 
@@ -39,6 +39,18 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(app) = patch.terminal_app {
         // F-18.4: vaciar el campo vuelve a la detección automática de terminal.
         next.terminal_app = normalize_optional(app);
+    }
+    if let Some(minutes) = patch.auto_refresh_minutes {
+        // F-19.5: 0 desactiva el refresco; se acota para no dejar intervalos absurdos.
+        if minutes > MAX_AUTO_REFRESH_MINUTES {
+            return fail(
+                "settings.invalid-refresh",
+                format!(
+                    "El refresco automático debe estar entre 0 y {MAX_AUTO_REFRESH_MINUTES} minutos"
+                ),
+            );
+        }
+        next.auto_refresh_minutes = minutes;
     }
     Ok(next)
 }
@@ -155,5 +167,45 @@ mod tests {
         .unwrap_err();
         assert_eq!(e.code, "settings.invalid-git");
         assert_eq!(e.message, "Indica la ruta de git");
+    }
+
+    #[test]
+    fn f_19_5_el_refresco_automatico_se_puede_ajustar_y_desactivar() {
+        let next = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                auto_refresh_minutes: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.auto_refresh_minutes, 0, "0 significa «desactivado»");
+        let custom = apply_patch(
+            &next,
+            SettingsPatch {
+                auto_refresh_minutes: Some(30),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(custom.auto_refresh_minutes, 30);
+        let max = apply_patch(
+            &custom,
+            SettingsPatch {
+                auto_refresh_minutes: Some(MAX_AUTO_REFRESH_MINUTES),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(max.auto_refresh_minutes, MAX_AUTO_REFRESH_MINUTES);
+        let e = apply_patch(
+            &max,
+            SettingsPatch {
+                auto_refresh_minutes: Some(MAX_AUTO_REFRESH_MINUTES + 1),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "settings.invalid-refresh");
     }
 }

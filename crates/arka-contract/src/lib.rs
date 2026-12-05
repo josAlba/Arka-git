@@ -97,6 +97,19 @@ pub struct AppSettingsDto {
     /// F-18.4: terminal del sistema con la que abrir un worktree; `None` = detección automática.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_app: Option<String>,
+    /// F-19.5: refresco automático del estado de las tarjetas de Proyectos, en minutos.
+    /// `0` desactiva el refresco. Por defecto, cada 10 minutos.
+    #[serde(default = "default_auto_refresh_minutes")]
+    pub auto_refresh_minutes: u32,
+}
+
+/// F-19.5: valor por defecto del refresco automático (10 min).
+pub const DEFAULT_AUTO_REFRESH_MINUTES: u32 = 10;
+/// F-19.5: máximo aceptado para el refresco automático (24 h; `0` = desactivado).
+pub const MAX_AUTO_REFRESH_MINUTES: u32 = 1440;
+
+fn default_auto_refresh_minutes() -> u32 {
+    DEFAULT_AUTO_REFRESH_MINUTES
 }
 
 impl Default for AppSettingsDto {
@@ -109,6 +122,7 @@ impl Default for AppSettingsDto {
             worktrees_base_dir: None,
             terminal_shell: None,
             terminal_app: None,
+            auto_refresh_minutes: DEFAULT_AUTO_REFRESH_MINUTES,
         }
     }
 }
@@ -157,6 +171,9 @@ pub struct SettingsPatch {
         deserialize_with = "double_option"
     )]
     pub terminal_app: Option<Option<String>>,
+    /// F-19.5: `Some(0)` desactiva el refresco; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_refresh_minutes: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -347,6 +364,114 @@ pub struct RemoveRecent {
     pub path: String,
 }
 message!(RemoveRecent, "workspace.remove", Command, ());
+
+// ── F-19.2: grupos de proyectos ──
+
+/// Grupo editable de la pantalla de Proyectos («Trabajo», «Personal», «OSS»…).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGroupDto {
+    pub id: String,
+    pub name: String,
+}
+
+/// Asignación de un repositorio (por ruta) a un grupo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectAssignmentDto {
+    pub path: String,
+    pub group_id: String,
+}
+
+/// Grupos y asignaciones persistidos en `workspace-groups.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGroupsDto {
+    pub groups: Vec<ProjectGroupDto>,
+    /// Un repositorio pertenece a 0..1 grupo: claves únicas por ruta.
+    pub assignments: Vec<ProjectAssignmentDto>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkspaceGroups;
+message!(WorkspaceGroups, "workspace.groups", Query, ProjectGroupsDto);
+
+/// Crea (sin `id`) o renombra (con `id`) un grupo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveProjectGroup {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+}
+message!(
+    SaveProjectGroup,
+    "workspace.saveGroup",
+    Command,
+    ProjectGroupDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteProjectGroup {
+    pub id: String,
+}
+message!(DeleteProjectGroup, "workspace.deleteGroup", Command, ());
+
+/// Asigna (`group_id = Some`) o quita de su grupo (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignProjectGroup {
+    pub path: String,
+    #[serde(default)]
+    pub group_id: Option<String>,
+}
+message!(AssignProjectGroup, "workspace.assignGroup", Command, ());
+
+// ── F-19.6: escanear carpeta en busca de repositorios ──
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScannedRepositoryDto {
+    pub path: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanFolderResultDto {
+    pub root: String,
+    /// Profundidad efectiva usada en el recorrido (1–6).
+    pub depth: u8,
+    /// Ordenados por ruta; nunca incluye `.git`, carpetas ocultas ni enlaces simbólicos.
+    pub repositories: Vec<ScannedRepositoryDto>,
+    /// Se alcanzó el límite de seguridad y puede haber más repositorios.
+    pub truncated: bool,
+}
+
+/// F-19.6: repositorios git encontrados bajo `path` hasta `depth` niveles.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScanWorkspaceFolder {
+    pub path: String,
+    pub depth: u8,
+}
+message!(
+    ScanWorkspaceFolder,
+    "workspace.scanFolder",
+    Query,
+    ScanFolderResultDto
+);
+
+/// F-19.6: registra en recientes los repositorios seleccionados del escaneo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddWorkspaceRepositories {
+    pub paths: Vec<String>,
+}
+message!(
+    AddWorkspaceRepositories,
+    "workspace.addRepositories",
+    Command,
+    ()
+);
 
 // ───────────────────────────── Version control (F-02, F-04, F-05, F-08) ─────────────────────────────
 
@@ -1496,6 +1621,12 @@ mod tests {
             CloneRepository::TYPE,
             ToggleFavorite::TYPE,
             RemoveRecent::TYPE,
+            WorkspaceGroups::TYPE,
+            SaveProjectGroup::TYPE,
+            DeleteProjectGroup::TYPE,
+            AssignProjectGroup::TYPE,
+            ScanWorkspaceFolder::TYPE,
+            AddWorkspaceRepositories::TYPE,
             VcHistory::TYPE,
             VcCommitDetail::TYPE,
             VcCommitFileDiff::TYPE,
@@ -1662,7 +1793,7 @@ mod tests {
         assert_eq!(old.terminal_app, None);
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge","worktreesBaseDir":null}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10}"#
         );
 
         let patch: SettingsPatch =
@@ -1739,5 +1870,67 @@ mod tests {
         );
         let c: Checkout = serde_json::from_str(r#"{"repo":"/r","ref":"main"}"#).unwrap();
         assert_eq!(c.reference, "main");
+    }
+
+    #[test]
+    fn f_19_2_los_grupos_y_asignaciones_serializan_en_camel_case() {
+        let groups = ProjectGroupsDto {
+            groups: vec![ProjectGroupDto {
+                id: "g1".into(),
+                name: "Trabajo".into(),
+            }],
+            assignments: vec![ProjectAssignmentDto {
+                path: "/repos/app".into(),
+                group_id: "g1".into(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&groups).unwrap(),
+            r#"{"groups":[{"id":"g1","name":"Trabajo"}],"assignments":[{"path":"/repos/app","groupId":"g1"}]}"#
+        );
+        let save: SaveProjectGroup = serde_json::from_str(r#"{"name":"OSS"}"#).unwrap();
+        assert_eq!(save.id, None);
+        let save: SaveProjectGroup =
+            serde_json::from_str(r#"{"id":"g1","name":"Trabajo"}"#).unwrap();
+        assert_eq!(save.id.as_deref(), Some("g1"));
+        let unassign: AssignProjectGroup =
+            serde_json::from_str(r#"{"path":"/repos/app","groupId":null}"#).unwrap();
+        assert_eq!(unassign.group_id, None);
+    }
+
+    #[test]
+    fn f_19_5_el_refresco_automatico_es_opcional_y_compatible() {
+        let old: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.auto_refresh_minutes, DEFAULT_AUTO_REFRESH_MINUTES);
+        let patch: SettingsPatch = serde_json::from_str(r#"{"autoRefreshMinutes":0}"#).unwrap();
+        assert_eq!(patch.auto_refresh_minutes, Some(0));
+        let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.auto_refresh_minutes, None);
+    }
+
+    #[test]
+    fn f_19_6_el_resultado_del_escaneo_usa_camel_case() {
+        let result = ScanFolderResultDto {
+            root: "/repos".into(),
+            depth: 3,
+            repositories: vec![ScannedRepositoryDto {
+                path: "/repos/app".into(),
+                name: "app".into(),
+            }],
+            truncated: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&result).unwrap(),
+            r#"{"root":"/repos","depth":3,"repositories":[{"path":"/repos/app","name":"app"}],"truncated":false}"#
+        );
+        let scan: ScanWorkspaceFolder =
+            serde_json::from_str(r#"{"path":"/repos","depth":2}"#).unwrap();
+        assert_eq!((scan.path.as_str(), scan.depth), ("/repos", 2));
+        let add: AddWorkspaceRepositories =
+            serde_json::from_str(r#"{"paths":["/repos/a","/repos/b"]}"#).unwrap();
+        assert_eq!(add.paths.len(), 2);
     }
 }
