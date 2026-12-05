@@ -2,6 +2,7 @@ use leptos::prelude::*;
 
 use super::ui::Empty;
 use crate::diff::{DiffKind, parse_unified_diff};
+use crate::i18n::t;
 
 /// Visor de diff con numeración vieja/nueva. `diff = None` ⇒ nada seleccionado.
 #[component]
@@ -12,14 +13,13 @@ pub fn DiffView(
     let lines = Memo::new(move |_| diff.with(|d| parse_unified_diff(d.as_deref().unwrap_or(""))));
     move || {
         if loading.get() {
-            return view! { <Empty title="Cargando diff…" /> }.into_any();
+            return view! { <Empty title=move || t("diff_view.loading") /> }.into_any();
         }
         if diff.with(|d| d.as_deref().is_none_or(str::is_empty)) {
-            return view! { <Empty title="Selecciona un archivo para ver sus cambios" /> }
-                .into_any();
+            return view! { <Empty title=move || t("diff_view.select_file") /> }.into_any();
         }
         if !lines.with(|l| l.iter().any(|l| l.kind != DiffKind::Meta)) {
-            return view! { <Empty title="Sin cambios de texto (binario o modo)" /> }.into_any();
+            return view! { <Empty title=move || t("diff_view.no_text") /> }.into_any();
         }
         let rows = lines
             .get()
@@ -35,7 +35,7 @@ pub fn DiffView(
             })
             .collect_view();
         view! {
-            <div class="diff" role="table" aria-label="Diferencias">
+            <div class="diff" role="table" aria-label=move || t("diff_view.differences")>
                 {rows}
             </div>
         }

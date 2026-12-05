@@ -1,12 +1,18 @@
 //! Estado global de la interfaz (equivalente al store zustand del renderer original).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use arka_contract::{ErrorDto, HistoryFilterDto};
+use arka_contract::{ErrorDto, HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot};
 use leptos::prelude::*;
 
+use crate::ipc::call;
+use crate::util::spawn;
+
 const TABS_KEY: &str = "arka.tabs";
+
+/// F-19.7: como máximo se consultan 4 snapshots a la vez (4 procesos git como mucho).
+pub const MAX_SNAPSHOT_REQUESTS: u8 = 4;
 
 /// Pestaña activa.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +28,38 @@ pub enum RepoView {
     Graph,
     Changes,
     Activity,
+    GitHub,
+    /// F-17: salud, fsck y mantenimiento del repositorio.
+    Health,
+}
+
+/// F-53: órdenes que la paleta envía a la pantalla del repositorio.
+///
+/// La paleta no reimplementa fetch/pull/push ni los wizards: solo publica la intención y
+/// `RepoScreen` la ejecuta con el mismo código que sus botones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepoCommand {
+    Fetch,
+    Pull,
+    Push,
+    NewBranch,
+    Stash,
+    StashPop,
+    Optimize,
+}
+
+/// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitDraft {
+    pub summary: String,
+    pub body: String,
+}
+
+/// F-12.9: título y cuerpo propuestos para una PR.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrDraft {
+    pub title: String,
+    pub body: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,8 +92,38 @@ pub struct Toast {
 struct RepoArc {
     view: ArcRwSignal<RepoView>,
     filter: ArcRwSignal<HistoryFilterDto>,
+    /// #84: panel de filtros del Historial visible (por repositorio, solo durante la sesión).
+    filter_open: ArcRwSignal<bool>,
     selected: ArcRwSignal<Option<String>>,
     tick: ArcRwSignal<u32>,
+    /// Worktree activo de la pestaña (`None` = el principal del repositorio).
+    worktree: ArcRwSignal<Option<String>>,
+    /// Color estable del worktree activo (F-16.6); `None` mientras carga.
+    worktree_color: ArcRwSignal<Option<u8>>,
+    /// F-20.3: aviso para que la vista de commit recargue su identidad tras auto-aplicar una regla.
+    identity_tick: ArcRwSignal<u32>,
+    /// F-18: pestañas de terminal del repositorio (sobreviven al cambio de vista).
+    terminals: ArcRwSignal<Vec<TerminalTab>>,
+    terminal_panel_open: ArcRwSignal<bool>,
+    /// F-15: panel de auditoría de comandos visible (independiente de la terminal).
+    audit_panel_open: ArcRwSignal<bool>,
+    /// F-18.3: al cambiar de worktree se filtra por él salvo que el usuario muestre todas.
+    terminal_show_all: ArcRwSignal<bool>,
+    /// F-18.2: petición de apertura lanzada desde una sub-pestaña de worktree.
+    terminal_request: ArcRwSignal<Option<TerminalRequest>>,
+    /// F-12.7: panel del asistente abierto (Ctrl/Cmd+I).
+    assistant_open: ArcRwSignal<bool>,
+    /// F-12.9: propuestas pendientes de aplicar desde el chat.
+    commit_draft: ArcRwSignal<Option<CommitDraft>>,
+    pr_draft: ArcRwSignal<Option<PrDraft>>,
+    /// F-53: orden enviada desde la paleta y consumida por `RepoScreen`.
+    command: ArcRwSignal<Option<RepoCommand>>,
+    /// F-53: peticiones que abren diálogos propiedad de componentes concretos.
+    create_tag_tick: ArcRwSignal<u32>,
+    create_worktree_tick: ArcRwSignal<u32>,
+    commit_focus_tick: ArcRwSignal<u32>,
+    /// #94: archivo (ruta, preparado) que el panel WIP pide mostrar en Cambios.
+    changes_focus: ArcRwSignal<Option<(String, bool)>>,
 }
 
 impl RepoArc {
@@ -63,10 +131,60 @@ impl RepoArc {
         Self {
             view: ArcRwSignal::new(RepoView::Graph),
             filter: ArcRwSignal::new(HistoryFilterDto::default()),
+            filter_open: ArcRwSignal::new(false),
             selected: ArcRwSignal::new(None),
             tick: ArcRwSignal::new(0),
+            worktree: ArcRwSignal::new(None),
+            worktree_color: ArcRwSignal::new(None),
+            identity_tick: ArcRwSignal::new(0),
+            terminals: ArcRwSignal::new(Vec::new()),
+            terminal_panel_open: ArcRwSignal::new(false),
+            audit_panel_open: ArcRwSignal::new(false),
+            terminal_show_all: ArcRwSignal::new(false),
+            terminal_request: ArcRwSignal::new(None),
+            assistant_open: ArcRwSignal::new(false),
+            commit_draft: ArcRwSignal::new(None),
+            pr_draft: ArcRwSignal::new(None),
+            command: ArcRwSignal::new(None),
+            create_tag_tick: ArcRwSignal::new(0),
+            create_worktree_tick: ArcRwSignal::new(0),
+            commit_focus_tick: ArcRwSignal::new(0),
+            changes_focus: ArcRwSignal::new(None),
         }
     }
+}
+
+/// F-18.1: pestaña de terminal ligada a un worktree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalTab {
+    /// Id local de la pestaña y de xterm (los eventos llegan antes que el id del backend).
+    pub id: String,
+    /// Id de la sesión PTY en Rust; `None` mientras se abre.
+    pub session_id: Option<String>,
+    /// Ruta del worktree (también el `cwd`).
+    pub worktree: String,
+    /// Rama visible en la pestaña.
+    pub branch: String,
+    /// Nombre del shell (`zsh`, `powershell.exe`…).
+    pub shell: String,
+    /// Índice de color F-16.6.
+    pub color: u8,
+    pub alive: bool,
+    pub exit_code: Option<u32>,
+}
+
+impl TerminalTab {
+    pub fn title(&self) -> String {
+        crate::format::terminal_title(&self.branch, &self.shell)
+    }
+}
+
+/// F-18.2: petición de abrir una terminal en un worktree concreto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalRequest {
+    pub worktree: String,
+    pub branch: String,
+    pub color: u8,
 }
 
 /// Señales de un repositorio para usar dentro de un componente.
@@ -74,8 +192,33 @@ impl RepoArc {
 pub struct RepoState {
     pub view: RwSignal<RepoView>,
     pub filter: RwSignal<HistoryFilterDto>,
+    /// #84: el panel de filtros del Historial está desplegado.
+    pub filter_open: RwSignal<bool>,
     pub selected: RwSignal<Option<String>>,
     pub tick: RwSignal<u32>,
+    pub worktree: RwSignal<Option<String>>,
+    pub worktree_color: RwSignal<Option<u8>>,
+}
+
+/// F-19.7: último snapshot de una tarjeta + estado de la consulta.
+///
+/// Las señales viven en el `Store` (no en el componente) para conservar el último estado al
+/// desplazarse o volver a Proyectos, evitando parpadeos.
+#[derive(Clone)]
+struct SnapshotCell {
+    value: ArcRwSignal<Option<ProjectSnapshotDto>>,
+    loading: ArcRwSignal<bool>,
+    loaded_tick: ArcRwSignal<u32>,
+}
+
+impl SnapshotCell {
+    fn new() -> Self {
+        Self {
+            value: ArcRwSignal::new(None),
+            loading: ArcRwSignal::new(false),
+            loaded_tick: ArcRwSignal::new(0),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -84,8 +227,19 @@ pub struct Store {
     pub active: RwSignal<Active>,
     pub toasts: RwSignal<Vec<Toast>>,
     pub ai_wizard_open: RwSignal<bool>,
+    /// F-53: paleta de comandos (`Ctrl/Cmd+K`) y ayuda de atajos.
+    pub palette_open: RwSignal<bool>,
+    pub shortcuts_open: RwSignal<bool>,
+    /// #90: avatares de Gravatar (opt-in). Se carga al arrancar y se actualiza desde Ajustes.
+    pub gravatar_enabled: RwSignal<bool>,
+    /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
+    project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
+    snapshots: StoredValue<HashMap<String, SnapshotCell>>,
+    snapshot_queue: StoredValue<VecDeque<String>>,
+    snapshot_running: StoredValue<u8>,
     toast_seq: StoredValue<u64>,
+    terminal_seq: StoredValue<u64>,
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -120,14 +274,27 @@ impl Store {
             active: RwSignal::new(Active::Projects),
             toasts: RwSignal::new(Vec::new()),
             ai_wizard_open: RwSignal::new(false),
+            palette_open: RwSignal::new(false),
+            shortcuts_open: RwSignal::new(false),
+            gravatar_enabled: RwSignal::new(false),
+            project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
+            snapshots: StoredValue::new(HashMap::new()),
+            snapshot_queue: StoredValue::new(VecDeque::new()),
+            snapshot_running: StoredValue::new(0),
             toast_seq: StoredValue::new(0),
+            terminal_seq: StoredValue::new(0),
         }
     }
 
     /// Store del contexto (lo provee `App`).
     pub fn get() -> Self {
         expect_context::<Store>()
+    }
+
+    /// #90: refleja el ajuste de Gravatar en los avatares sin esperar a recargar Ajustes.
+    pub fn set_gravatar_enabled(&self, enabled: bool) {
+        self.gravatar_enabled.set(enabled);
     }
 
     fn arc(&self, path: &str) -> RepoArc {
@@ -147,9 +314,17 @@ impl Store {
         RepoState {
             view: RwSignal::from(r.view),
             filter: RwSignal::from(r.filter),
+            filter_open: RwSignal::from(r.filter_open),
             selected: RwSignal::from(r.selected),
             tick: RwSignal::from(r.tick),
+            worktree: RwSignal::from(r.worktree),
+            worktree_color: RwSignal::from(r.worktree_color),
         }
+    }
+
+    /// Color del worktree activo de una pestaña, para la barra de estado (F-16.6).
+    pub fn worktree_color(&self, path: &str) -> RwSignal<Option<u8>> {
+        RwSignal::from(self.arc(path).worktree_color)
     }
 
     pub fn open_repo(&self, path: &str) {
@@ -199,6 +374,190 @@ impl Store {
         self.arc(path).tick.update(|t| *t += 1);
     }
 
+    /// Cambia el worktree activo de la pestaña del repositorio (F-16.1).
+    pub fn set_worktree(&self, path: &str, worktree: Option<String>) {
+        self.arc(path).worktree.set(worktree);
+    }
+
+    /// Publica el color del worktree activo para la vista y la barra de estado (F-16.6).
+    pub fn set_worktree_color(&self, path: &str, color: Option<u8>) {
+        self.arc(path).worktree_color.set(color);
+    }
+
+    /// F-20.3: señal que cambia cuando se aplica una identidad y las vistas deben recargarla.
+    pub fn identity_tick(&self, path: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(path).identity_tick)
+    }
+
+    pub fn touch_identity(&self, path: &str) {
+        self.arc(path).identity_tick.update(|n| *n += 1);
+    }
+
+    // ───────── Proyectos: snapshots perezosos y limitados (F-19.7) ─────────
+
+    /// Señal reactiva del último snapshot conocido de una ruta (cacheado entre visitas).
+    pub fn snapshot_value(&self, path: &str) -> RwSignal<Option<ProjectSnapshotDto>> {
+        RwSignal::from(self.snapshot_cell(path).value)
+    }
+
+    pub fn snapshot_loading(&self, path: &str) -> RwSignal<bool> {
+        RwSignal::from(self.snapshot_cell(path).loading)
+    }
+
+    /// Último snapshot sin forzar la consulta; se actualiza solo cuando llega la respuesta.
+    pub fn cached_snapshot(&self, path: &str) -> Option<ProjectSnapshotDto> {
+        self.snapshot_cell(path).value.get()
+    }
+
+    /// Señal que cambia con el refresco manual o automático de F-19.5.
+    pub fn project_tick(&self) -> RwSignal<u32> {
+        self.project_tick
+    }
+
+    /// Pide a las tarjetas visibles que vuelvan a leer su estado (sin borrar la caché).
+    pub fn refresh_project_snapshots(&self) {
+        self.project_tick.try_update(|t| *t += 1);
+    }
+
+    /// Encola el snapshot de una tarjeta si aún no está cargado para el tick actual.
+    pub fn ensure_snapshot(&self, path: &str) {
+        self.request_snapshot(path, false);
+    }
+
+    /// Consulta (o encola) el snapshot respetando el límite global de 4 procesos git.
+    pub fn request_snapshot(&self, path: &str, force: bool) {
+        let cell = self.snapshot_cell(path);
+        if cell.loading.get_untracked() {
+            return;
+        }
+        if self
+            .snapshot_queue
+            .with_value(|q| q.iter().any(|p| p == path))
+        {
+            return;
+        }
+        let tick = self.project_tick.get_untracked();
+        if !force
+            && cell.value.get_untracked().is_some()
+            && cell.loaded_tick.get_untracked() >= tick
+        {
+            return;
+        }
+        self.snapshot_queue
+            .update_value(|q| q.push_back(path.to_string()));
+        self.pump_snapshots();
+    }
+
+    fn snapshot_cell(&self, path: &str) -> SnapshotCell {
+        if let Some(cell) = self.snapshots.with_value(|m| m.get(path).cloned()) {
+            return cell;
+        }
+        let cell = SnapshotCell::new();
+        self.snapshots.update_value(|m| {
+            m.insert(path.to_string(), cell.clone());
+        });
+        cell
+    }
+
+    /// Arranca hasta `MAX_SNAPSHOT_REQUESTS` consultas; cada una arranca la siguiente al terminar.
+    fn pump_snapshots(&self) {
+        while self.snapshot_running.with_value(|n| *n) < MAX_SNAPSHOT_REQUESTS {
+            let Some(path) = self.snapshot_queue.with_value(|q| q.front().cloned()) else {
+                break;
+            };
+            self.snapshot_queue.update_value(|q| {
+                q.pop_front();
+            });
+            let cell = self.snapshot_cell(&path);
+            let tick = self.project_tick.get_untracked();
+            cell.loading.set(true);
+            self.snapshot_running.update_value(|n| *n += 1);
+            let store = *self;
+            spawn(async move {
+                if let Ok(snapshot) = call(WorkspaceSnapshot { path }).await {
+                    cell.value.try_set(Some(snapshot));
+                    cell.loaded_tick.try_set(tick);
+                }
+                cell.loading.try_set(false);
+                store
+                    .snapshot_running
+                    .update_value(|n| *n = n.saturating_sub(1));
+                store.pump_snapshots();
+            });
+        }
+    }
+
+    // ───────── Terminales (F-18) ─────────
+
+    pub fn terminals(&self, repo: &str) -> RwSignal<Vec<TerminalTab>> {
+        RwSignal::from(self.arc(repo).terminals)
+    }
+
+    pub fn terminal_panel_open(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).terminal_panel_open)
+    }
+
+    pub fn terminal_show_all(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).terminal_show_all)
+    }
+
+    // ───────── Auditoría de comandos (F-15) ─────────
+
+    pub fn audit_panel_open(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).audit_panel_open)
+    }
+
+    pub fn toggle_audit_panel(&self, repo: &str) {
+        self.arc(repo)
+            .audit_panel_open
+            .update(|open| *open = !*open);
+    }
+
+    pub fn terminal_request(&self, repo: &str) -> RwSignal<Option<TerminalRequest>> {
+        RwSignal::from(self.arc(repo).terminal_request)
+    }
+
+    /// Id local único de pestaña (xterm y eventos).
+    pub fn next_terminal_id(&self) -> String {
+        let n = self.terminal_seq.with_value(|n| n + 1);
+        self.terminal_seq.set_value(n);
+        format!("term-{}-{n}", js_sys::Date::now() as u64)
+    }
+
+    /// F-18.2: solicita abrir una terminal en la ruta indicada y despliega el panel.
+    pub fn request_terminal(&self, repo: &str, request: TerminalRequest) {
+        let arc = self.arc(repo);
+        arc.terminal_request.set(Some(request));
+        arc.terminal_panel_open.set(true);
+    }
+
+    pub fn toggle_terminal_panel(&self, repo: &str) {
+        let arc = self.arc(repo);
+        let open = arc.terminal_panel_open.get_untracked();
+        arc.terminal_panel_open.set(!open);
+        if !open {
+            arc.terminal_show_all.set(false);
+        }
+    }
+
+    pub fn add_terminal(&self, repo: &str, tab: TerminalTab) {
+        self.arc(repo).terminals.update(|list| list.push(tab));
+    }
+
+    pub fn update_terminal(&self, repo: &str, id: &str, update: impl FnOnce(&mut TerminalTab)) {
+        self.arc(repo).terminals.update(|list| {
+            if let Some(tab) = list.iter_mut().find(|t| t.id == id) {
+                update(tab);
+            }
+        });
+    }
+
+    pub fn remove_terminal(&self, repo: &str, id: &str) {
+        self.arc(repo)
+            .terminals
+            .update(|list| list.retain(|t| t.id != id));
+    }
+
     pub fn toast(&self, kind: ToastKind, title: impl Into<String>, message: Option<String>) {
         let id = self.toast_seq.with_value(|n| n + 1);
         self.toast_seq.set_value(id);
@@ -230,5 +589,83 @@ impl Store {
 
     pub fn set_ai_wizard(&self, open: bool) {
         self.ai_wizard_open.set(open);
+    }
+
+    // ───────── Asistente (F-12.7, F-12.9) ─────────
+
+    pub fn assistant_open(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).assistant_open)
+    }
+
+    pub fn toggle_assistant(&self, repo: &str) {
+        self.arc(repo).assistant_open.update(|o| *o = !*o);
+    }
+
+    pub fn set_assistant_open(&self, repo: &str, open: bool) {
+        self.arc(repo).assistant_open.set(open);
+    }
+
+    pub fn commit_draft(&self, repo: &str) -> RwSignal<Option<CommitDraft>> {
+        RwSignal::from(self.arc(repo).commit_draft)
+    }
+
+    pub fn set_commit_draft(&self, repo: &str, draft: CommitDraft) {
+        self.arc(repo).commit_draft.set(Some(draft));
+    }
+
+    pub fn pr_draft(&self, repo: &str) -> RwSignal<Option<PrDraft>> {
+        RwSignal::from(self.arc(repo).pr_draft)
+    }
+
+    pub fn set_pr_draft(&self, repo: &str, draft: PrDraft) {
+        self.arc(repo).pr_draft.set(Some(draft));
+    }
+
+    // ───────── Paleta de comandos y atajos (F-53) ─────────
+
+    /// Orden pendiente para la pantalla del repositorio (fetch, pull, rama…).
+    pub fn repo_command(&self, repo: &str) -> RwSignal<Option<RepoCommand>> {
+        RwSignal::from(self.arc(repo).command)
+    }
+
+    pub fn send_repo_command(&self, repo: &str, command: RepoCommand) {
+        self.arc(repo).command.set(Some(command));
+    }
+
+    /// Abre el diálogo «Nuevo tag» de la barra lateral.
+    pub fn create_tag_tick(&self, repo: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(repo).create_tag_tick)
+    }
+
+    pub fn request_create_tag(&self, repo: &str) {
+        self.arc(repo).create_tag_tick.update(|n| *n += 1);
+    }
+
+    /// Abre el wizard «Crear worktree».
+    pub fn create_worktree_tick(&self, repo: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(repo).create_worktree_tick)
+    }
+
+    pub fn request_create_worktree(&self, repo: &str) {
+        self.arc(repo).create_worktree_tick.update(|n| *n += 1);
+    }
+
+    /// Enfoca el formulario de commit de la vista Cambios.
+    pub fn commit_focus_tick(&self, repo: &str) -> RwSignal<u32> {
+        RwSignal::from(self.arc(repo).commit_focus_tick)
+    }
+
+    pub fn request_commit_focus(&self, repo: &str) {
+        self.arc(repo).commit_focus_tick.update(|n| *n += 1);
+    }
+
+    /// #94: archivo pendiente de abrir en la vista Cambios.
+    pub fn changes_focus(&self, repo: &str) -> RwSignal<Option<(String, bool)>> {
+        RwSignal::from(self.arc(repo).changes_focus)
+    }
+
+    /// #94: pide a Cambios que seleccione un archivo concreto (y su estado staged).
+    pub fn request_changes_focus(&self, repo: &str, path: String, staged: bool) {
+        self.arc(repo).changes_focus.set(Some((path, staged)));
     }
 }

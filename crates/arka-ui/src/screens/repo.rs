@@ -1,18 +1,36 @@
 use arka_contract::{
-    BranchDto, BranchesDto, Checkout, CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull,
-    Push, ShowInFolder, Stash, StashPop, StatusDto, ValidateBranchName, VcBranches, VcStatus,
+    AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
+    CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull, Push, RepoOperation, ShowInFolder,
+    SkipOperation, StashDto, StatusDto, TagInfoDto, ValidateBranchName, VcBranches, VcRepoSize,
+    VcStashes, VcStatus, VcTags,
 };
 use leptos::ev;
 use leptos::prelude::*;
 
 use super::activity_view::ActivityView;
+use super::assistant::{AssistantPanel, ChatWizard};
 use super::changes_view::ChangesView;
+use super::github::GitHubView;
 use super::graph_view::GraphView;
+use super::health::RepoHealthView;
+use super::remotes::RemoteManager;
+use super::stash_tags::{
+    StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
+};
+use super::wizards::force_push::ForcePushWizard;
+use super::wizards::merge::MergeWizard;
+use super::wizards::optimize::OptimizeWizard;
+use super::wizards::rebase::RebaseWizard;
+use super::wizards::reset::ResetWizard;
+use crate::components::audit_panel::AuditPanel;
+use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::format::basename;
+use crate::format::{basename, format_size, worktree_color};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
-use crate::store::{RepoView, Store};
+use crate::screens::worktrees::WorktreeBar;
+use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{spawn, use_async};
 
 #[component]
@@ -53,11 +71,11 @@ fn NewBranchDialog(
         spawn(async move {
             match call(msg).await {
                 Ok(()) => {
-                    store.success(format!("Rama {n} creada"), None);
+                    store.success(tf("repo.branch_created", &[("name", n)]), None);
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear la rama"),
+                Err(e) => store.report(&e, &t("repo.branch_create_failed")),
             }
             busy.try_set(false);
         });
@@ -65,21 +83,21 @@ fn NewBranchDialog(
     let can_create = move || !name.get().is_empty() && error.get().is_none() && !busy.get();
     view! {
         <Dialog
-            title="Nueva rama"
+            title=move || t("repo.new_branch")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button class="btn primary" disabled=move || !can_create() on:click=move |_| create()>
-                        "Crear rama"
+                        {move || t("repo.create_branch")}
                     </button>
                 }
                     .into_any()
             })
         >
-            <Field label="Nombre" error=error help=|| "Ejemplos: feature/login, fix/123-bug">
+            <Field label=move || t("repo.branch_name") error=error help=move || t("repo.branch_name_help")>
                 <input
                     class=move || if error.get().is_some() { "input invalid" } else { "input" }
                     prop:value=move || name.get()
@@ -92,8 +110,8 @@ fn NewBranchDialog(
                     }
                 />
             </Field>
-            <div class="muted">"Desde: " <strong class="mono">{from.get_value()}</strong></div>
-            <Toggle checked=checkout on_change=move |v| checkout.set(v) label="Cambiar a la rama nueva" />
+            <div class="muted">{move || t("repo.from_prefix")} <strong class="mono">{from.get_value()}</strong></div>
+            <Toggle checked=checkout on_change=move |v| checkout.set(v) label=move || t("repo.checkout_new") />
             <CommandPreview>
                 {move || {
                     let n = name.get();
@@ -132,11 +150,11 @@ fn DeleteBranchWizard(
         spawn(async move {
             match call(msg).await {
                 Ok(()) => {
-                    store.success(format!("Rama {name} borrada"), None);
+                    store.success(tf("repo.branch_deleted", &[("name", name)]), None);
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo borrar la rama"),
+                Err(e) => store.report(&e, &t("repo.branch_delete_failed")),
             }
             busy.try_set(false);
         });
@@ -148,35 +166,37 @@ fn DeleteBranchWizard(
             view! {
                 <ul class="summary-list">
                     <li>
-                        "Rama local " <strong>{b.short_name.clone()}</strong> " (commit "
+                        {move || t("repo.branch_local")} <strong>{b.short_name.clone()}</strong> " (commit "
                         <span class="mono">{b.head.chars().take(7).collect::<String>()}</span> ")"
                     </li>
                     <li>
                         {match &b.upstream {
-                            Some(u) => format!("Sigue a {u} — la rama remota NO se borra"),
-                            None => "No está publicada en ningún remoto".to_string(),
+                            Some(u) => tf("repo.branch_upstream", &[("upstream", u.clone())]),
+                            None => t("repo.branch_no_remote"),
                         }}
                     </li>
                     {(b.ahead > 0)
-                        .then(|| view! { <li style="color: var(--warn)">"Tiene " {b.ahead} " commits sin subir"</li> })}
+                        .then(|| view! { <li style="color: var(--warn)">{tf("repo.branch_ahead", &[("n", b.ahead.to_string())])}</li> })}
                 </ul>
                 <Toggle
                     checked=force
                     on_change=move |v| force.set(v)
-                    label="Forzar aunque no esté mergeada (se pueden perder commits)"
+                    label=move || t("repo.branch_force")
                 />
             }
             .into_any()
         } else {
             let name = b.short_name.clone();
+            let confirm_name = name.clone();
             view! {
                 {move || {
+                    let confirm_name = confirm_name.clone();
                     if force.get() {
                         view! {
                             <Callout kind="danger">
-                                "El borrado forzado puede hacer que pierdas commits que solo existen en esta rama."
+                                {move || t("repo.branch_force_warning")}
                             </Callout>
-                            <Field label=format!("Escribe \"{name}\" para confirmar")>
+                            <Field label=move || tf("repo.branch_confirm_type", &[("name", confirm_name.clone())])>
                                 <input
                                     class="input mono"
                                     prop:value=move || typed.get()
@@ -189,7 +209,7 @@ fn DeleteBranchWizard(
                     } else {
                         view! {
                             <Callout kind="warn">
-                                "Si la rama no está mergeada, git rechazará el borrado y no se perderá nada."
+                                {move || t("repo.branch_delete_safe")}
                             </Callout>
                         }
                             .into_any()
@@ -204,14 +224,14 @@ fn DeleteBranchWizard(
     };
     view! {
         <Wizard
-            title=format!("Borrar la rama {short}")
-            steps=vec!["Revisar", "Confirmar"]
+            title=move || tf("repo.branch_delete_title", &[("name", short.clone())])
+            steps=vec![ts("common.review"), ts("common.confirm")]
             step=step
             on_close=on_close
             on_back=move |()| step.set(0)
             on_next=move |()| if step.get_untracked() == 0 { step.set(1) } else { run() }
             next_danger=Signal::derive(move || step.get() == 1)
-            next_label=Signal::derive(move || (step.get() == 1).then(|| "Borrar rama".to_string()))
+            next_label=Signal::derive(move || (step.get() == 1).then(|| t("repo.branch_delete")))
             next_disabled=Signal::derive(move || step.get() == 1 && force.get() && typed.get() != short_sv.get_value())
             busy=busy
         >
@@ -223,8 +243,11 @@ fn DeleteBranchWizard(
 #[component]
 fn Sidebar(
     repo: String,
+    #[prop(into)] active: Signal<Option<String>>,
     #[prop(into)] branches: Signal<Option<BranchesDto>>,
     #[prop(into)] status: Signal<Option<StatusDto>>,
+    stashes: crate::util::Async<Vec<StashDto>>,
+    tags: crate::util::Async<Vec<TagInfoDto>>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
@@ -232,27 +255,29 @@ fn Sidebar(
     let del = RwSignal::new(None::<BranchDto>);
     let open_local = RwSignal::new(true);
     let open_remote = RwSignal::new(true);
-    let open_tags = RwSignal::new(true);
-    let repo = StoredValue::new(repo);
+    let add_remote = RwSignal::new(false);
+    let base = StoredValue::new(repo);
+    let current = move || active.get().unwrap_or_else(|| base.get_value());
 
     let checkout = move |reference: String| {
+        let repo = current();
         spawn(async move {
             match call(Checkout {
-                repo: repo.get_value(),
+                repo,
                 reference: reference.clone(),
             })
             .await
             {
                 Ok(()) => {
-                    store.success(format!("Ahora estás en {reference}"), None);
+                    store.success(tf("repo.switched", &[("ref", reference.clone())]), None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, &format!("No se pudo cambiar a {reference}")),
+                Err(e) => store.report(&e, &tf("repo.switch_failed", &[("ref", reference)])),
             }
         });
     };
     let show_only = move |name: String| {
-        let path = repo.get_value();
+        let path = current();
         store.set_filter(
             &path,
             HistoryFilterDto {
@@ -277,7 +302,7 @@ fn Sidebar(
                             checkout(s1.clone());
                         }
                     }
-                    title="Doble clic para cambiar a esta rama"
+                    title=move || t("repo.checkout_hint")
                 >
                     <span>
                         {if current {
@@ -287,22 +312,22 @@ fn Sidebar(
                         }}
                     </span>
                     <span class="grow ellipsis">{short.clone()}</span>
-                    <span title=if b.counterpart { "También en el remoto" } else { "Solo local" }>
+                    <span title=move || if b.counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") }>
                         {b.counterpart.then(|| view! { <Icon name="cloud" /> })}
                     </span>
                     {(b.ahead > 0).then(|| view! { <span class="badge up">"↑" {b.ahead}</span> })}
                     {(b.behind > 0).then(|| view! { <span class="badge down">"↓" {b.behind}</span> })}
                     <span class="actions">
-                        <button class="btn ghost sm" title="Ver solo esta rama" on:click=move |_| show_only(s2.clone())>
+                        <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |_| show_only(s2.clone())>
                             <Icon name="target" />
                         </button>
-                        <button class="btn ghost sm" title="Nueva rama desde aquí" on:click=move |_| new_from.set(Some(s3.clone()))>
+                        <button class="btn ghost sm" title=move || t("repo.branch_from_here") on:click=move |_| new_from.set(Some(s3.clone()))>
                             "+"
                         </button>
                         {(!current)
                             .then(|| {
                                 view! {
-                                    <button class="btn ghost sm" title="Borrar rama" on:click=move |_| del.set(Some(bd.clone()))>
+                                    <button class="btn ghost sm" title=move || t("repo.branch_delete") on:click=move |_| del.set(Some(bd.clone()))>
                                         <Icon name="close" />
                                     </button>
                                 }
@@ -336,13 +361,13 @@ fn Sidebar(
                             <div
                                 class="side-item"
                                 on:dblclick=move |_| checkout(s1.clone())
-                                title="Doble clic para crear una rama local que la siga"
+                                title=move || t("repo.branch_tracks_remote")
                             >
                                 <span><Icon name="branch" /></span>
                                 <span class="grow ellipsis">{label}</span>
-                                {b.counterpart.then(|| view! { <span title="Tienes una rama local que la sigue"><Icon name="computer" /></span> })}
+                                {b.counterpart.then(|| view! { <span title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
                                 <span class="actions">
-                                    <button class="btn ghost sm" title="Ver solo esta rama" on:click=move |_| show_only(s2.clone())>
+                                    <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |_| show_only(s2.clone())>
                                         <Icon name="target" />
                                     </button>
                                 </span>
@@ -362,25 +387,31 @@ fn Sidebar(
             .collect_view()
     };
 
-    let tags = move || {
-        let tags = branches.get().map(|b| b.tags).unwrap_or_default();
-        let items = tags
-            .into_iter()
-            .map(|t| {
-                let n = t.name.clone();
-                view! {
-                    <div class="side-item" on:click=move |_| show_only(n.clone())>
-                        <span><Icon name="menu" /></span>
-                        <span class="grow ellipsis">{t.name.clone()}</span>
-                    </div>
-                }
-            })
-            .collect_view();
-        view! { {items} }
-    };
+    let branch_names = Signal::derive(move || {
+        branches.get().map(|b| {
+            b.local
+                .into_iter()
+                .map(|x| x.short_name)
+                .collect::<Vec<String>>()
+        })
+    });
+    let has_remote = Signal::derive(move || branches.get().is_some_and(|b| !b.remotes.is_empty()));
+    // #92: sin cambios el stash no guardaría nada; el botón de crear queda deshabilitado.
+    let has_changes = Signal::derive(move || {
+        status.get().is_some_and(|s| {
+            !s.staged.is_empty() || !s.unstaged.is_empty() || !s.conflicted.is_empty()
+        })
+    });
+    let show_tag = Callback::new(show_only);
 
     view! {
-        <aside class="sidebar" aria-label="Ramas">
+        <aside class="sidebar" aria-label=move || t("repo.sidebar_title")>
+            <StashesSection
+                repo=current()
+                stashes=stashes
+                has_changes=has_changes
+                on_changed=on_changed
+            />
             <div class="side-section">
                 <button
                     class="side-section-toggle"
@@ -394,14 +425,14 @@ fn Sidebar(
                         }}
                     </span>
                     <span class="icon"><Icon name="computer" /></span>
-                    <span class="grow sec-label">"Local"</span>
+                    <span class="grow sec-label">{move || t("repo.local")}</span>
                     <span class="sec-count">
                         {move || branches.get().map(|b| b.local.len()).unwrap_or(0)}
                     </span>
                 </button>
                 <button
                     class="btn ghost sm sec-action"
-                    title="Nueva rama"
+                    title=move || t("repo.new_branch")
                     on:click=move |_| {
                         new_from.set(Some(status.with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone())).unwrap_or_else(|| "HEAD".into())))
                     }
@@ -426,45 +457,46 @@ fn Sidebar(
                         }}
                     </span>
                     <span class="icon"><Icon name="cloud" /></span>
-                    <span class="grow sec-label">"Remote"</span>
+                    <span class="grow sec-label">{move || t("repo.remote")}</span>
                     <span class="sec-count">
                         {move || branches.get().map(|b| b.remote.len()).unwrap_or(0)}
                     </span>
                 </button>
+                <button
+                    class="btn ghost sm sec-action"
+                    aria-label=move || t("repo.remote_add")
+                    title=move || t("repo.remote_add_hint")
+                    on:click=move |_| add_remote.set(true)
+                >
+                    <Icon name="plus" />
+                </button>
             </div>
             <Show when=move || open_remote.get() fallback=|| ()>
+                <RemoteManager
+                    repo=current()
+                    remotes=Signal::derive(move || branches.get().map(|b| b.remotes))
+                    add_open=add_remote
+                    on_changed=on_changed
+                />
                 {remotes}
             </Show>
 
-            <div class="side-section">
-                <button
-                    class="side-section-toggle"
-                    on:click=move |_| open_tags.update(|o| *o = !*o)
-                >
-                    <span class="icon chevron">
-                        {move || if open_tags.get() {
-                            view! { <Icon name="chevron-down" /> }.into_any()
-                        } else {
-                            view! { <Icon name="chevron-right" /> }.into_any()
-                        }}
-                    </span>
-                    <span class="icon"><Icon name="menu" /></span>
-                    <span class="grow sec-label">"Tags"</span>
-                    <span class="sec-count">
-                        {move || branches.get().map(|b| b.tags.len()).unwrap_or(0)}
-                    </span>
-                </button>
-            </div>
-            <Show when=move || open_tags.get() fallback=|| ()>
-                {tags}
-            </Show>
+            <TagsSection
+                repo=current()
+                request_repo=base.get_value()
+                tags=tags
+                branches=branch_names
+                has_remote=has_remote
+                on_show=show_tag
+                on_changed=on_changed
+            />
             {move || {
                 new_from
                     .get()
                     .map(|from| {
                         view! {
                             <NewBranchDialog
-                                repo=repo.get_value()
+                                repo=current()
                                 from=from
                                 on_close=move |()| new_from.set(None)
                                 on_done=on_changed
@@ -476,7 +508,7 @@ fn Sidebar(
                 del.get()
                     .map(|b| {
                         view! {
-                            <DeleteBranchWizard repo=repo.get_value() branch=b on_close=move |()| del.set(None) on_done=on_changed />
+                            <DeleteBranchWizard repo=current() branch=b on_close=move |()| del.set(None) on_done=on_changed />
                         }
                     })
             }}
@@ -514,9 +546,9 @@ enum PullKind {
 impl PullKind {
     fn label(self) -> &'static str {
         match self {
-            PullKind::FfIfPossible => "Pull (fast-forward si es posible)",
-            PullKind::FfOnly => "Pull (solo fast-forward)",
-            PullKind::Rebase => "Pull (rebase)",
+            PullKind::FfIfPossible => ts("repo.pull_ff"),
+            PullKind::FfOnly => ts("repo.pull_ff_only"),
+            PullKind::Rebase => ts("repo.pull_rebase"),
         }
     }
     fn args(self) -> (bool, bool) {
@@ -528,28 +560,193 @@ impl PullKind {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IntegrationOp {
+    Merge,
+    Rebase,
+    Reset,
+}
+
+/// F-06/F-07.1: banner con la operación detectada, archivos en conflicto y acciones mínimas.
+#[component]
+fn OperationBanner(
+    repo: String,
+    #[prop(into)] status: Signal<Option<StatusDto>>,
+    #[prop(into)] on_done: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo);
+    let busy = RwSignal::new(false);
+
+    let run = Callback::new(move |action: u8| {
+        busy.set(true);
+        let repo = path.get_value();
+        spawn(async move {
+            let result = match action {
+                0 => call(ContinueOperation { repo: repo.clone() })
+                    .await
+                    .map(|o| o.message),
+                1 => call(AbortOperation { repo: repo.clone() })
+                    .await
+                    .map(|o| o.message),
+                _ => call(SkipOperation { repo: repo.clone() })
+                    .await
+                    .map(|o| o.message),
+            };
+            match result {
+                Ok(message) => store.success(t("repo.operation_updated"), Some(message)),
+                Err(e) => store.report(&e, &t("repo.operation_failed")),
+            }
+            busy.try_set(false);
+            on_done.run(());
+        });
+    });
+
+    move || {
+        let s = status.get()?;
+        let op = s.operation?;
+        let name = operation_name(op);
+        let conflicts = s.conflicted.clone();
+        let count = conflicts.len();
+        let can_skip = op == RepoOperation::Rebase;
+        Some(view! {
+            <div class="operation-banner" role="status" aria-live="polite">
+                <div class="operation-banner-head">
+                    <span class="operation-badge">{name}</span>
+                    <strong class="grow">
+                        {if count > 0 {
+                            tf("repo.operation_conflicts", &[("name", name.to_string()), ("n", count.to_string())])
+                        } else {
+                            tf("repo.operation_in_progress", &[("name", name.to_string())])
+                        }}
+                    </strong>
+                    {(!conflicts.is_empty()).then(|| view! {
+                        <button
+                            class="btn sm"
+                            on:click=move |_| store.set_view(&path.get_value(), RepoView::Changes)
+                            title=move || t("repo.conflicts_open_hint")
+                        >
+                            {move || t("repo.conflicts_open")}
+                        </button>
+                    })}
+                    <button
+                        class="btn primary sm"
+                        disabled=move || busy.get()
+                        on:click=move |_| run.run(0)
+                        title=move || t("repo.conflicts_continue_hint")
+                    >
+                        {move || t("repo.conflicts_continue")}
+                    </button>
+                    <button
+                        class="btn danger sm"
+                        disabled=move || busy.get()
+                        on:click=move |_| run.run(1)
+                        title=move || t("repo.conflicts_abort_hint")
+                    >
+                        {move || t("repo.conflicts_abort")}
+                    </button>
+                    {can_skip.then(|| view! {
+                        <button
+                            class="btn sm"
+                            disabled=move || busy.get()
+                            on:click=move |_| run.run(2)
+                            title=move || t("repo.conflicts_skip_hint")
+                        >
+                            {move || t("repo.conflicts_skip")}
+                        </button>
+                    })}
+                </div>
+                {(!conflicts.is_empty()).then(|| view! {
+                    <ul class="conflict-list" aria-label=move || t("repo.conflicts_title")>
+                        {conflicts
+                            .iter()
+                            .map(|f| view! { <li class="mono">{f.path.clone()}</li> })
+                            .collect_view()}
+                    </ul>
+                })}
+                <div class="muted operation-hint">
+                    {if count > 0 {
+                        t("repo.conflicts_hint")
+                    } else {
+                        t("repo.conflicts_done")
+                    }}
+                </div>
+            </div>
+        })
+    }
+}
+
 #[component]
 pub fn RepoScreen(repo: String) -> impl IntoView {
     let store = Store::get();
+    // F-20.3: al abrir un repo sin identidad local se aplica la regla más específica (una vez por montaje).
+    {
+        let path = repo.clone();
+        spawn(async move {
+            if let Ok(Some(applied)) = call(AutoApplyIdentity { repo: path.clone() }).await {
+                store.success(
+                    tf("repo.identity_applied", &[("name", applied.label)]),
+                    Some(tf("repo.identity_signs", &[("email", applied.email)])),
+                );
+                store.touch_identity(&path);
+            }
+        });
+    }
     let state = store.repo(&repo);
     let busy = RwSignal::new(None::<RemoteOp>);
     let pull_kind = RwSignal::new(PullKind::FfIfPossible);
     let pull_menu = RwSignal::new(false);
     let branch_from = RwSignal::new(None::<String>);
+    let stash_open = RwSignal::new(false);
+    let pop_open = RwSignal::new(false);
+    let base = StoredValue::new(repo.clone());
+    let optimize_open = RwSignal::new(false);
+    let force_push_open = RwSignal::new(false);
+    let force_push_remote = RwSignal::new(None::<String>);
+    let integrate_menu = RwSignal::new(false);
+    let integration_op = RwSignal::new(None::<IntegrationOp>);
+    let integration_target = RwSignal::new(None::<String>);
+    let assistant_open = store.assistant_open(&repo);
+    let audit_open = store.audit_panel_open(&repo);
     let path = StoredValue::new(repo.clone());
-    let reload = Callback::new(move |()| store.refresh(&path.get_value()));
+    let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
+    let active_signal = Signal::derive(move || state.worktree.get());
+    let reload = Callback::new(move |()| {
+        store.refresh(&base.get_value());
+        if let Some(worktree) = state.worktree.get_untracked() {
+            store.refresh(&worktree);
+        }
+    });
     let status = use_async(move || {
         state.tick.track();
-        call(VcStatus {
-            repo: path.get_value(),
-        })
+        call(VcStatus { repo: current() })
     });
     let branches = use_async(move || {
         state.tick.track();
-        call(VcBranches {
+        call(VcBranches { repo: current() })
+    });
+    let stashes = use_async(move || {
+        state.tick.track();
+        call(VcStashes { repo: current() })
+    });
+    let tags = use_async(move || {
+        state.tick.track();
+        call(VcTags { repo: current() })
+    });
+    let size = use_async(move || {
+        state.tick.track();
+        call(VcRepoSize {
             repo: path.get_value(),
+            baseline_bytes: None,
         })
     });
+    let size_label = move || {
+        size.data.with(|s| {
+            s.as_ref()
+                .map(|s| format_size(s.total_bytes))
+                .unwrap_or_else(|| "…".into())
+        })
+    };
     // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
     let initializing = RwSignal::new(true);
     Effect::new(move |_| {
@@ -561,9 +758,11 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let handle = window_event_listener(ev::focus, move |_| reload.run(()));
     on_cleanup(move || handle.remove());
 
+    // F-53: `Ctrl/Cmd+I` lo resuelve el listener global de `App` con el registro de atajos.
+
     let remote_op = move |op: RemoteOp| {
         busy.set(Some(op));
-        let repo = path.get_value();
+        let repo = current();
         let fut: std::pin::Pin<
             Box<dyn std::future::Future<Output = Result<(), arka_contract::ErrorDto>>>,
         > = match op {
@@ -606,43 +805,73 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         spawn(async move {
             match fut.await {
                 Ok(()) => store.success(format!("{} completado", op.label()), None),
-                Err(e) => store.report(&e, &format!("{} ha fallado", op.label())),
+                Err(e) => {
+                    store.report(&e, &format!("{} ha fallado", op.label()));
+                    // F-08: si el push normal se rechaza por no ser avance rápido,
+                    // ofrecemos el wizard de force push con lease.
+                    if matches!(
+                        e.code.as_str(),
+                        "git.push-rejected" | "git.not-fast-forward"
+                    ) && matches!(op, RemoteOp::Push | RemoteOp::Publish)
+                    {
+                        force_push_remote.set(None);
+                        force_push_open.set(true);
+                    }
+                }
             }
             busy.try_set(None);
             reload.run(());
         });
     };
 
-    let stash = move || {
-        let repo = path.get_value();
-        spawn(async move {
-            match call(Stash {
-                repo,
-                message: None,
-                include_untracked: true,
-            })
-            .await
-            {
-                Ok(()) => {
-                    store.success("Cambios guardados en el stash", None);
-                    reload.run(());
-                }
-                Err(e) => store.report(&e, "No se pudo guardar el stash"),
+    // F-53: la paleta publica una intención y aquí se ejecuta con el mismo código que los botones.
+    let palette_command = store.repo_command(&repo);
+    Effect::new(move |_| {
+        let Some(command) = palette_command.get() else {
+            return;
+        };
+        palette_command.set(None);
+        match command {
+            RepoCommand::Fetch => remote_op(RemoteOp::Fetch),
+            RepoCommand::Pull => remote_op(RemoteOp::Pull),
+            RepoCommand::Push => remote_op(RemoteOp::Push),
+            RepoCommand::NewBranch => {
+                let from = status
+                    .data
+                    .with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone()))
+                    .unwrap_or_else(|| "HEAD".into());
+                branch_from.set(Some(from));
             }
-        });
-    };
-    let stash_pop = move || {
-        let repo = path.get_value();
-        spawn(async move {
-            match call(StashPop { repo }).await {
-                Ok(()) => {
-                    store.success("Stash recuperado", None);
-                    reload.run(());
+            RepoCommand::Stash => {
+                // #92: sin cambios reales no se abre un diálogo que acabaría en falso éxito.
+                let dirty = status.data.with_untracked(|s| {
+                    s.as_ref().is_some_and(|s| {
+                        !s.staged.is_empty() || !s.unstaged.is_empty() || !s.conflicted.is_empty()
+                    })
+                });
+                if dirty {
+                    stash_open.set(true);
+                } else {
+                    store.toast(
+                        ToastKind::Info,
+                        t("repo.stash_empty"),
+                        Some(t("repo.stash_no_changes_hint")),
+                    );
                 }
-                Err(e) => store.report(&e, "No se pudo recuperar el stash"),
             }
-        });
-    };
+            RepoCommand::StashPop => {
+                let empty = stashes
+                    .data
+                    .with_untracked(|s| s.as_ref().is_none_or(|v| v.is_empty()));
+                if empty {
+                    store.toast(ToastKind::Info, t("repo.stash_pop_empty"), None);
+                } else {
+                    pop_open.set(true);
+                }
+            }
+            RepoCommand::Optimize => optimize_open.set(true),
+        }
+    });
 
     let has_remote = move || {
         branches
@@ -656,6 +885,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 s.staged.len() + s.unstaged.len() + s.conflicted.len()
             })
         })
+    };
+    // #92: el botón de stash solo tiene sentido con cambios, y Pop con stashes.
+    let has_changes = move || changes() > 0;
+    let no_stashes = move || {
+        stashes
+            .data
+            .with(|s| s.as_ref().is_none_or(|v| v.is_empty()))
     };
     let spinner_or = move |ops: &'static [RemoteOp], icon: &'static str| {
         move || {
@@ -682,7 +918,24 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let branches_signal = Signal::derive(move || branches.data.get());
 
     view! {
-        <div class="repo">
+        <div
+            class=move || {
+                if assistant_open.get() {
+                    "repo assistant-open"
+                } else {
+                    "repo"
+                }
+            }
+            style=move || {
+                state
+                    .worktree_color
+                    .get()
+                    .map(|color| {
+                        format!("box-shadow: inset 0 3px 0 {}", worktree_color(color))
+                    })
+                    .unwrap_or_default()
+            }
+        >
             {move || {
                 (initializing.get() && status.loading.get())
                     .then(|| {
@@ -690,7 +943,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             <div class="loading-overlay" role="status" aria-live="polite">
                                 <div class="loading-card">
                                     <img class="loading-logo" src="/logo.png" alt="" />
-                                    <div class="loading-title">"Abriendo repositorio…"</div>
+                                    <div class="loading-title">{move || t("repo.opening")}</div>
                                     <div class="loading-bar"><span></span></div>
                                 </div>
                             </div>
@@ -699,13 +952,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }}
             <div class="toolbar">
                 <strong style="margin-right: 8px">{basename(&repo).to_string()}</strong>
-                <span class="badge" title="Rama actual">
+                <span class="badge" title=move || t("repo.branch_current")>
                     <Icon name="branch" /> " "
                     {move || {
                         status
                             .data
                             .with(|s| match s {
-                                Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { "HEAD desacoplado".into() } else { "…".into() }),
+                                Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { t("repo.branch_detached") } else { "…".into() }),
                                 None => "…".into(),
                             })
                     }}
@@ -718,7 +971,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             Some(match &s.upstream {
                                 Some(u) => view! { <span class="muted" style="font-size: 12px"><Icon name="swap" /> " " {u.clone()}</span> }.into_any(),
                                 None if s.branch.is_some() => {
-                                    view! { <span class="badge" title="La rama no está publicada"><Icon name="computer" /> " solo local"</span> }.into_any()
+                                    view! { <span class="badge" title=move || t("repo.branch_unpublished")><Icon name="computer" /> " " {move || t("projects.card_local_only")}</span> }.into_any()
                                 }
                                 None => ().into_any(),
                             })
@@ -729,20 +982,20 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     class="tool"
                     disabled=move || busy.get().is_some() || !has_remote()
                     on:click=move |_| remote_op(RemoteOp::Fetch)
-                    title="Descargar novedades del remoto sin tocar tus ramas"
+                    title=move || t("repo.fetch_hint")
                 >
                     <span class="ico">{spinner_or(&[RemoteOp::Fetch], "refresh")}</span>
-                    "Fetch"
+                    {move || t("repo.fetch")}
                 </button>
                 <div class="tool-wrap">
                     <button
                         class="tool"
                         disabled=move || busy.get().is_some() || !st(|s| s.upstream.is_some())
                         on:click=move |_| remote_op(RemoteOp::Pull)
-                        title=move || format!("Pull · {}", pull_kind.get().label())
+                        title=move || tf("repo.pull_title", &[("kind", pull_kind.get().label().to_string())])
                     >
                         <span class="ico">{spinner_or(&[RemoteOp::Pull], "arrow-down")}</span>
-                        "Pull"
+                        {move || t("repo.pull")}
                         {move || {
                             let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.behind));
                             (n > 0).then(|| view! { <span class="badge down">{n}</span> })
@@ -750,8 +1003,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     </button>
                     <button
                         class="tool-caret"
-                        aria-label="Tipo de pull"
-                        title="Elegir tipo de pull"
+                        aria-label=move || t("repo.pull_kind")
+                        title=move || t("repo.pull_kind_hint")
                         on:click=move |_| pull_menu.update(|o| *o = !*o)
                     >
                         <span class="icon"><Icon name="chevron-down" /></span>
@@ -763,7 +1016,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                 view! {
                                     <div class="tool-menu" role="menu">
                                         <div class="tool-menu-head">
-                                            "Elige la operación de pull por defecto"
+                                            {move || t("repo.pull_kind_hint")}
                                         </div>
                                         {[PullKind::FfIfPossible, PullKind::FfOnly, PullKind::Rebase]
                                             .into_iter()
@@ -800,10 +1053,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     class="tool"
                     disabled=move || busy.get().is_some() || !has_remote() || !st(|s| s.branch.is_some())
                     on:click=move |_| remote_op(if st(|s| s.upstream.is_some()) { RemoteOp::Push } else { RemoteOp::Publish })
-                    title=move || if st(|s| s.upstream.is_some()) { "Subir tus commits" } else { "Publicar la rama en el remoto" }
+                    title=move || if st(|s| s.upstream.is_some()) { t("repo.push_hint") } else { t("repo.publish_hint") }
                 >
                     <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "arrow-up")}</span>
-                    {move || if st(|s| s.upstream.is_some()) { "Push" } else { "Publicar" }}
+                    {move || if st(|s| s.upstream.is_some()) { t("repo.push") } else { t("repo.publish") }}
                     {move || {
                         let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.ahead));
                         (n > 0).then(|| view! { <span class="badge up">{n}</span> })
@@ -812,7 +1065,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <span class="sep"></span>
                 <button
                     class="tool"
-                    title="Crear una rama nueva desde la actual"
+                    title=move || t("repo.new_branch_hint")
                     on:click=move |_| {
                         let b = status
                             .data
@@ -826,85 +1079,231 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 </button>
                 <button
                     class="tool"
-                    title="Guardar los cambios sin commit en el stash"
-                    on:click=move |_| stash()
+                    disabled=move || busy.get().is_some() || !has_changes()
+                    title=move || if has_changes() {
+                        t("repo.stash_hint")
+                    } else {
+                        t("repo.stash_empty")
+                    }
+                    on:click=move |_| stash_open.set(true)
                 >
                     <span class="ico"><Icon name="stash" /></span>
-                    "Stash"
+                    {move || t("repo.stash")}
                 </button>
                 <button
                     class="tool"
-                    title="Recuperar y eliminar el último stash"
-                    on:click=move |_| stash_pop()
+                    disabled=move || busy.get().is_some() || no_stashes()
+                    title=move || if no_stashes() {
+                        t("repo.stash_pop_empty")
+                    } else {
+                        t("repo.stash_pop_hint")
+                    }
+                    on:click=move |_| pop_open.set(true)
                 >
                     <span class="ico"><Icon name="pop" /></span>
                     "Pop"
+                </button>
+                <div class="tool-wrap">
+                    <button
+                        class="tool"
+                        disabled=move || busy.get().is_some()
+                        on:click=move |_| integrate_menu.update(|o| *o = !*o)
+                        title=move || t("repo.integrate_hint")
+                    >
+                        <span class="ico"><Icon name="swap" /></span>
+                        {move || t("repo.integrate")}
+                    </button>
+                    <button
+                        class="tool-caret"
+                        aria-label=move || t("repo.integrate_actions")
+                        title=move || t("repo.integrate_hint")
+                        on:click=move |_| integrate_menu.update(|o| *o = !*o)
+                    >
+                        <span class="icon"><Icon name="chevron-down" /></span>
+                    </button>
+                    {move || {
+                        integrate_menu
+                            .get()
+                            .then(|| {
+                                view! {
+                                    <div class="tool-menu" role="menu">
+                                        <div class="tool-menu-head">{move || t("repo.integration")}</div>
+                                        <button
+                                            class="tool-menu-item"
+                                            role="menuitem"
+                                            on:click=move |_| {
+                                                integration_op.set(Some(IntegrationOp::Merge));
+                                                integrate_menu.set(false);
+                                            }
+                                        >
+                                            <span class="check"><Icon name="swap" /></span>
+                                            {move || t("repo.merge")}
+                                        </button>
+                                        <button
+                                            class="tool-menu-item"
+                                            role="menuitem"
+                                            on:click=move |_| {
+                                                integration_op.set(Some(IntegrationOp::Rebase));
+                                                integrate_menu.set(false);
+                                            }
+                                        >
+                                            <span class="check"><Icon name="list" /></span>
+                                            {move || t("repo.rebase")}
+                                        </button>
+                                        <button
+                                            class="tool-menu-item"
+                                            role="menuitem"
+                                            on:click=move |_| {
+                                                integration_target.set(None);
+                                                integration_op.set(Some(IntegrationOp::Reset));
+                                                integrate_menu.set(false);
+                                            }
+                                        >
+                                            <span class="check"><Icon name="refresh" /></span>
+                                            {move || t("repo.reset")}
+                                        </button>
+                                    </div>
+                                }
+                            })
+                    }}
+                </div>
+                <button
+                    class="tool"
+                    disabled=move || busy.get().is_some() || optimize_open.get()
+                    on:click=move |_| optimize_open.set(true)
+                    title=move || tf("repo.optimize_hint", &[("size", size_label())])
+                >
+                    <span class="ico"><Icon name="sparkle" /></span>
+                    {move || t("repo.optimize")}
+                    {move || {
+                        size.data
+                            .with(|s| {
+                                s.as_ref()
+                                    .map(|s| view! { <span class="tool-meta">{format_size(s.total_bytes)}</span> })
+                            })
+                    }}
+                </button>
+                <button
+                    class=move || if assistant_open.get() { "tool active" } else { "tool" }
+                    on:click=move |_| store.toggle_assistant(&base.get_value())
+                    title=move || t("repo.assistant_hint")
+                    aria-pressed=move || if assistant_open.get() { "true" } else { "false" }
+                >
+                    <span class="ico"><Icon name="sparkle" /></span>
+                    {move || t("repo.assistant")}
+                </button>
+                <button
+                    class=move || if audit_open.get() { "tool active" } else { "tool" }
+                    on:click=move |_| store.toggle_audit_panel(&base.get_value())
+                    title=move || t("repo.audit_hint")
+                    aria-pressed=move || if audit_open.get() { "true" } else { "false" }
+                >
+                    <span class="ico"><Icon name="list" /></span>
+                    {move || t("repo.audit")}
                 </button>
                 <span class="sep"></span>
                 <button
                     class="tool"
                     on:click=move |_| {
-                        let p = path.get_value();
+                        let p = current();
                         spawn(async move {
                             let _ = call(ShowInFolder { path: p }).await;
                         });
                     }
-                    title="Abrir en el explorador de archivos"
+                    title=move || t("repo.folder_hint")
                 >
                     <span class="ico"><Icon name="folder" /></span>
-                    "Carpeta"
+                    {move || t("repo.folder")}
                 </button>
             </div>
-            <Sidebar repo=repo.clone() branches=branches_signal status=status_signal on_changed=reload />
+            <WorktreeBar
+                repo=repo.clone()
+                active=active_signal
+                on_select=move |path| store.set_worktree(&base.get_value(), Some(path))
+                on_changed=reload
+            />
+            <Sidebar
+                repo=repo.clone()
+                active=active_signal
+                branches=branches_signal
+                status=status_signal
+                stashes=stashes
+                tags=tags
+                on_changed=reload
+            />
             <div class="main">
-                {move || {
-                    status
-                        .data
-                        .with(|s| {
-                            let s = s.as_ref()?;
-                            let op = s.operation?;
-                            let name = serde_json_name(op);
-                            let conflicts = s.conflicted.len();
-                            Some(view! {
-                                <div style="padding: 8px">
-                                    <Callout kind="warn">
-                                        "Hay un " <strong>{name}</strong> " en curso"
-                                        {(conflicts > 0).then(|| format!(" con {conflicts} archivos en conflicto"))}
-                                        ". La resolución visual de conflictos llega en la oleada 3."
-                                    </Callout>
-                                </div>
-                            })
-                        })
-                }}
+                <OperationBanner repo=current() status=status_signal on_done=reload />
                 <div class="viewtabs" role="tablist">
-                    {view_tab(RepoView::Graph, "branch", Signal::derive(|| "Historial".to_string()))}
+                    {view_tab(RepoView::Graph, "branch", Signal::derive(|| t("repo.history")))}
                     {view_tab(
                         RepoView::Changes,
                         "file",
                         Signal::derive(move || {
                             let n = changes();
-                            if n > 0 { format!("Cambios ({n})") } else { "Cambios".to_string() }
+                            if n > 0 { tf("repo.changes_count", &[("n", n.to_string())]) } else { t("repo.changes") }
                         }),
                     )}
-                    {view_tab(RepoView::Activity, "chart", Signal::derive(|| "Actividad".to_string()))}
+                    {view_tab(RepoView::Activity, "chart", Signal::derive(|| t("repo.activity")))}
+                    {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
+                    {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
-                        RepoView::Graph => view! { <GraphView repo=path.get_value() /> }.into_any(),
-                        RepoView::Changes => {
-                            view! { <ChangesView repo=path.get_value() status=status_signal on_changed=reload /> }.into_any()
+                        RepoView::Graph => {
+                            view! {
+                                <GraphView
+                                    repo=current()
+                                    status=status_signal
+                                    on_changed=reload
+                                />
+                            }
+                                .into_any()
                         }
-                        RepoView::Activity => view! { <ActivityView repo=path.get_value() /> }.into_any(),
+                        RepoView::Changes => {
+                            view! {
+                                <ChangesView
+                                    repo=current()
+                                    request_repo=base.get_value()
+                                    status=status_signal
+                                    on_changed=reload
+                                />
+                            }
+                                .into_any()
+                        }
+                        RepoView::Activity => view! { <ActivityView repo=current() /> }.into_any(),
+                        RepoView::GitHub => {
+                            view! { <GitHubView repo=current() on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Health => {
+                            view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()
+                        }
                     }}
                 </div>
             </div>
+            <AssistantPanel
+                repo=current()
+                open=Signal::derive(move || assistant_open.get())
+                on_close=move |()| store.set_assistant_open(&base.get_value(), false)
+                on_changed=reload
+                on_wizard=Callback::new(move |wizard| {
+                    let (op, target) = match wizard {
+                        ChatWizard::Merge => (IntegrationOp::Merge, None),
+                        ChatWizard::Rebase => (IntegrationOp::Rebase, None),
+                        ChatWizard::Reset(target) => (IntegrationOp::Reset, target),
+                    };
+                    integration_target.set(target);
+                    integration_op.set(Some(op));
+                })
+            />
+            <TerminalPanel repo=repo.clone() active_worktree=active_signal />
+            <AuditPanel repo=repo.clone() />
             {move || {
                 branch_from
                     .get()
                     .map(|from| {
                         view! {
                             <NewBranchDialog
-                                repo=path.get_value()
+                                repo=current()
                                 from=from
                                 on_close=move |()| branch_from.set(None)
                                 on_done=reload
@@ -912,15 +1311,124 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                     })
             }}
+            {move || {
+                stash_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <StashCreateDialog
+                                repo=current()
+                                on_close=move |()| stash_open.set(false)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                pop_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <StashConfirmWizard
+                                repo=current()
+                                label=t("repo.last_stash")
+                                kind=StashConfirmKind::Pop
+                                on_close=move |()| pop_open.set(false)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                optimize_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <OptimizeWizard
+                                repo=path.get_value()
+                                on_close=move |()| optimize_open.set(false)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            <Show when=move || force_push_open.get()>
+                {move || match force_push_remote.get() {
+                    Some(remote) => view! {
+                        <ForcePushWizard
+                            repo=current()
+                            remote=remote
+                            on_close=move |()| force_push_open.set(false)
+                            on_done=reload
+                        />
+                    }
+                        .into_any(),
+                    None => view! {
+                        <ForcePushWizard
+                            repo=current()
+                            on_close=move |()| force_push_open.set(false)
+                            on_done=reload
+                        />
+                    }
+                        .into_any(),
+                }}
+            </Show>
+            {move || {
+                integration_op
+                    .get()
+                    .map(|op| match op {
+                        IntegrationOp::Merge => view! {
+                            <MergeWizard
+                                repo=current()
+                                on_close=move |()| integration_op.set(None)
+                                on_done=reload
+                            />
+                        }
+                            .into_any(),
+                        IntegrationOp::Rebase => view! {
+                            <RebaseWizard
+                                repo=current()
+                                on_close=move |()| integration_op.set(None)
+                                on_done=reload
+                            />
+                        }
+                            .into_any(),
+                        IntegrationOp::Reset => {
+                            let close = Callback::new(move |()| {
+                                integration_op.set(None);
+                                integration_target.set(None);
+                            });
+                            match integration_target.get() {
+                                Some(target) => view! {
+                                    <ResetWizard
+                                        repo=current()
+                                        target=target
+                                        on_close=close
+                                        on_done=reload
+                                    />
+                                }
+                                    .into_any(),
+                                None => view! {
+                                    <ResetWizard
+                                        repo=current()
+                                        on_close=close
+                                        on_done=reload
+                                    />
+                                }
+                                    .into_any(),
+                            }
+                        }
+                    })
+            }}
         </div>
     }
 }
 
-fn serde_json_name(op: arka_contract::RepoOperation) -> &'static str {
+fn operation_name(op: RepoOperation) -> &'static str {
     match op {
-        arka_contract::RepoOperation::Merge => "merge",
-        arka_contract::RepoOperation::Rebase => "rebase",
-        arka_contract::RepoOperation::CherryPick => "cherry-pick",
-        arka_contract::RepoOperation::Revert => "revert",
+        RepoOperation::Merge => "merge",
+        RepoOperation::Rebase => "rebase",
+        RepoOperation::CherryPick => "cherry-pick",
+        RepoOperation::Revert => "revert",
     }
 }

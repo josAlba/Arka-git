@@ -1,152 +1,226 @@
 <div align="center">
 
-<img src="docs/images/logo.png" width="96" alt="Logo de Arka Git" />
+<img src="docs/images/logo.png" width="92" alt="Arka Git" />
 
 # Arka Git
 
-**Un cliente git de escritorio muy visual, guiado paso a paso y con IA.**
-Ve tu historial como un mapa, haz commit sin miedo y deja que la IA escriba el mensaje por ti.
+**Cliente git de escritorio visual, guiado y con IA.**
+Grafo de commits, worktrees, terminales, GitHub y asistente IA en una sola app. Escrito en Rust.
 
 [![CI](https://github.com/josAlba/Arka-git/actions/workflows/ci.yml/badge.svg)](https://github.com/josAlba/Arka-git/actions/workflows/ci.yml)
+[![E2E + axe](https://github.com/josAlba/Arka-git/actions/workflows/e2e.yml/badge.svg)](https://github.com/josAlba/Arka-git/actions/workflows/e2e.yml)
 [![Release](https://img.shields.io/github/v/release/josAlba/Arka-git?include_prereleases)](https://github.com/josAlba/Arka-git/releases)
-[![Licencia: GPL v3](https://img.shields.io/badge/licencia-GPL--3.0-blue.svg)](LICENSE)
-![Plataformas](https://img.shields.io/badge/plataformas-Windows%20·%20macOS%20·%20Linux-informational)
+[![GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+![Windows · macOS · Linux](https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-informational)
 
-[Descargar](#-descargar) · [Funcionalidades](#-funcionalidades) · [Roadmap](#-roadmap) · [Arquitectura](#-arquitectura) · [Contribuir](#-contribuir) · [English](#-english)
+[Descargar](https://github.com/josAlba/Arka-git/releases) ·
+[Capturas](#capturas) ·
+[Funcionalidades](#funcionalidades) ·
+[Arquitectura](#arquitectura) ·
+[Desarrollo](#desarrollo) ·
+[English](#english)
 
-<img src="docs/images/historial.png" alt="Grafo de commits de Arka Git con ramas locales y remotas" width="900" />
+<img src="docs/images/historial.png" alt="Historial de Arka Git con grafo, worktrees y panel de archivos" width="100%" />
 
 </div>
 
----
+## Qué es Arka Git
 
-## ✨ Por qué Arka
+Arka Git es un cliente git de escritorio pensado para **ver antes de actuar**. Cada operación delicada
+se explica con un asistente, un resumen de efectos y el comando git equivalente. La IA propone; tú
+decides. Y todo ocurre en una interfaz nativa, rápida y bilingüe (español/inglés).
 
-- **Todo se ve.** Grafo de commits con carriles de color, lo que está en tu equipo (💻) y lo que está subido (☁️), commits sin subir y commits que aún no has bajado.
-- **Todo va paso a paso.** Crear, clonar o borrar se hace con asistentes de pocos pasos, con resumen final y el **comando git equivalente** para que aprendas mientras trabajas.
-- **Nada destructivo sin avisar.** Descartar cambios o borrar ramas siempre pide confirmación y explica qué se perderá.
-- **IA abierta.** Conecta **OpenRouter** (cientos de modelos con una sola clave), **Claude** u **OpenAI**. La IA redacta el título y la descripción del commit; tú decides.
-- **Tus identidades, bajo control.** Perfiles de nombre/email/firma por repositorio para no volver a commitear con el email equivocado.
+- **Historial que se entiende**: carriles de color, ramas locales/remotas, commits sin subir, worktrees y tags.
+- **Git completo, sin memorizar comandos**: staging por hunk/línea, merge, rebase interactivo, cherry-pick,
+  revert, reset, stash, tags, force push con lease y conflictos en tres paneles.
+- **Worktrees y terminales**: varias ramas abiertas a la vez, cada una con su color y sus terminales.
+- **GitHub dentro de la app**: PRs con checks, crear/checkout, issues, notificaciones y repositorios vía `gh`.
+- **IA integrada**: OpenRouter, Claude y OpenAI para mensajes de commit, explicar cambios, generar PRs,
+  chat con contexto del repo y proponer resoluciones de conflicto (siempre revisables).
+- **Identidad a prueba de errores**: perfiles, reglas por carpeta/remoto, perfil global y aviso antes de commitear.
+- **Mantenimiento y diagnóstico**: optimizar el repo, salud, `fsck`, poda y auditoría de comandos.
+- **Accesible y verificada**: WCAG 2.1 AA, navegación por teclado, paleta `Ctrl/Cmd+K` y E2E con Playwright + axe.
 
-## 📸 Capturas
+## Capturas
 
-| Cambios y commit con IA | Mapa de actividad |
+| Proyectos | Cambios y commit |
 |---|---|
-| <img src="docs/images/cambios.png" alt="Staging y formulario de commit" /> | <img src="docs/images/actividad.png" alt="Mapa de actividad" /> |
+| <img src="docs/images/proyectos.png" alt="Vista de proyectos con grupos, filtros y tarjetas" /> | <img src="docs/images/cambios.png" alt="Cambios, diff y formulario de commit con identidad activa" /> |
 
-## 📦 Descargar
-
-Descarga el instalador para tu sistema desde **[Releases](https://github.com/josAlba/Arka-git/releases)**:
-
-| Sistema | Archivo |
+| GitHub: PRs y checks | Asistente IA |
 |---|---|
-| **Windows** 10/11 | `Arka-Git-x.y.z-win-setup-x64.exe` (o `…-arm64.exe`) |
-| **macOS** 11+ (Apple Silicon e Intel) | `Arka-Git-x.y.z-mac-arm64.dmg` / `…-mac-x64.dmg` |
-| **Linux** (x86_64, arm64) | `.AppImage`, `.deb` o `.rpm` |
+| <img src="docs/images/github.png" alt="PRs, checks, revisores y detalle en Arka Git" /> | <img src="docs/images/asistente.png" alt="Panel del asistente IA con contexto del repositorio" /> |
 
-**Requisito:** tener [git](https://git-scm.com/downloads) 2.30 o superior. [GitHub CLI](https://cli.github.com/) (`gh`) es opcional y se usará para PRs e issues.
-
-> ⚠️ Mientras no haya certificados de firma, macOS y Windows pueden avisar de «desarrollador no identificado».
-> En macOS: la primera vez, **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**
-> (o en Terminal: `xattr -cr "/Applications/Arka Git.app"`). En Windows: **Más información → Ejecutar de todas formas**.
-
-## 🚀 Funcionalidades
-
-Estado según el [roadmap por oleadas](docs/sdd/10-roadmap.md). ✅ disponible · 🚧 en desarrollo · 🗓 planificado
-
-| | Funcionalidad |
+| Salud del repositorio | Paleta de comandos |
 |---|---|
-| ✅ | **Proyectos**: tarjetas con rama, cambios, ↑↓ respecto al remoto, último commit y mini mapa de actividad; favoritos |
-| ✅ | **Abrir, crear (init) y clonar** con asistentes paso a paso y progreso en vivo |
-| ✅ | **Grafo de commits** virtualizado, con carriles de color, etiquetas de ramas y tags |
-| ✅ | **Filtros**: mensaje, autor/email, rama, rango de fechas, ruta de archivo, con/sin merges |
-| ✅ | **Local vs. remoto**: 💻 local · ☁️ remoto · commits *sin subir* y *en remoto sin bajar* |
-| ✅ | **Mapa de actividad** estilo «cuadraditos», rachas, autores más activos; clic en un día → filtra el historial |
-| ✅ | **Cambios**: preparar/quitar por archivo, descartar con confirmación, diff con números de línea |
-| ✅ | **Commit** con contador de 72 caracteres, *amend* y **✨ título + descripción generados por IA** (en streaming) |
-| ✅ | **Ramas**: crear, cambiar, borrar (asistente), ver locales y remotas con ahead/behind |
-| ✅ | **Fetch / Pull / Push / Publicar rama** |
-| ✅ | **IA**: OpenRouter, Claude (Anthropic) y OpenAI; claves cifradas en el llavero del sistema |
-| ✅ | **Perfiles de identidad** por repositorio, con reglas por carpeta/remoto y aviso si no coincide |
-| 🗓 | **Worktrees como pestañas de color**, en el disco que elijas (p. ej. uno externo) |
-| 🗓 | **Terminales integradas** por worktree |
-| 🗓 | **Optimizar repo** (gc/repack) mostrando el espacio ahorrado |
-| 🗓 | Merge, rebase interactivo visual, cherry-pick, revert, reset, stash y tags con asistentes |
-| 🗓 | **Conflictos** en 3 paneles y **resolución asistida por IA** (siempre revisable) |
-| 🗓 | **GitHub vía `gh`**: PRs abiertas con checks, crear PR (con IA), issues, crear repos |
-| 🗓 | **Chat con la IA** con contexto del repo y biblioteca de prompts |
+| <img src="docs/images/salud.png" alt="Panel de salud: almacén, ramas remotas, worktrees y mantenimiento" /> | <img src="docs/images/paleta.png" alt="Paleta de comandos con búsqueda difusa y atajos" /> |
 
-## 🗺 Roadmap
+Más: [actividad](docs/images/actividad.png) · [historial con cambios pendientes](docs/images/historial-wip.png) ·
+[ajustes](docs/images/ajustes.png).
 
-| Oleada | Versión | Contenido |
-|---|---|---|
-| 0 · Fundaciones | 0.0.x | SDD, arquitectura, CI y releases ✅ |
-| 1 · **MVP** | **0.1.0** | Abrir, ver, commitear y subir ✅ |
-| 2 · Worktrees y terminales | 0.2.0 | Worktrees, terminales, optimizar, grupos de proyectos |
-| 3 · Git completo | 0.3.0 | Merge/rebase/cherry-pick/reset, conflictos con IA, stash, tags |
-| 4 · GitHub e IA+ | 0.4.0 | PRs e issues con `gh`, chat con IA |
-| 5 · Pulido | 0.5.0 | Blame, auditoría, i18n, accesibilidad, E2E |
-| 6 · 1.0 | 1.0.0 | Firma, auto-update, rendimiento |
+## Funcionalidades
 
-Detalle en [`docs/sdd/10-roadmap.md`](docs/sdd/10-roadmap.md) y en los *milestones* del repositorio.
+### Proyectos e historial
 
-## 🤖 Configurar la IA
+| | |
+|---|---|
+| **Proyectos** | Tarjetas con rama, cambios, ahead/behind, último commit y mini-mapa de actividad; grupos, favoritos, búsqueda, filtros y acciones rápidas. |
+| **Escaneo** | Encuentra repos git en una carpeta con profundidad configurable y añádelos en bloque. |
+| **Grafo** | Virtualizado, con carriles, chips de ramas/tags, worktrees, commits sin subir y commits solo remotos. |
+| **Filtros** | Mensaje, autor/email, rama, fechas, ruta, merges y hash; panel plegable con resumen de filtros activos. |
+| **Actividad** | Heatmap de 12 semanas, rachas, día más activo y autores; clic en un día filtra el historial. |
+| **Blame e historial de archivo** | `git blame` agrupado por commit y `git log --follow` con renombrados. |
+| **Panel de archivos** | Árbol por commit (vs padre 1/2) y fila WIP con staging/discard por archivo. |
 
-1. **Ajustes → Inteligencia artificial → ✨ Conectar proveedor.**
-2. Elige **OpenRouter** (recomendado), Anthropic u OpenAI.
-3. Pega tu clave API (se guarda cifrada con el llavero del sistema: Keychain, DPAPI o libsecret).
-4. Elige el modelo y pulsa **Probar**.
+### Cambios, commits y ramas
 
-Arka solo envía datos al proveedor cuando tú lo pides. Los archivos sensibles (`.env`, claves privadas) y los *lockfiles* se excluyen siempre del contexto.
+| | |
+|---|---|
+| **Staging** | Por archivo, hunk o línea; unstage y discard con confirmación y detección de cambios concurrentes. |
+| **Commit** | Contador de 72 caracteres, amend y **título/descripción generados con IA** en streaming. |
+| **Ramas** | Crear, cambiar, renombrar y borrar con wizard; locales y remotas con ahead/behind. |
+| **Integración** | Merge (`ff-only`, `no-ff`, `squash`), rebase interactivo visual, cherry-pick, revert y reset con diagramas. |
+| **Conflictos** | Editor de tres paneles (nuestro/base/suyo/resultado), navegación por bloques y resolución con IA revisable. |
+| **Stash y tags** | Stash completo (crear, listar, diff, apply, pop, drop) y tags ligeros/anotados con push y borrado remoto. |
+| **Remotos** | Añadir, editar, borrar y force push con `--force-with-lease` solo tras confirmación explícita. |
 
-## 🏛 Arquitectura
+### Worktrees y terminales
 
-Arka está escrito **íntegramente en Rust** — [Tauri 2](https://tauri.app) + [Leptos](https://leptos.dev) (WebAssembly) — y se desarrolla con **Spec-Driven Development**: la especificación en [`docs/sdd`](docs/sdd/README.md) manda.
+| | |
+|---|---|
+| **Worktrees** | Sub-pestañas por rama, color estable editable, lock/unlock, prune y validaciones de rama/carpeta. |
+| **Ubicación** | Carpeta base global o por repo, unidades con espacio libre, aviso de poco espacio y detección de unidad desconectada. |
+| **Terminales** | Panel inferior (`Ctrl/Cmd+J`) con PTY real, pestañas por worktree, shell configurable y “abrir en terminal del sistema”. |
 
-- **DDD** — contextos delimitados: `workspace`, `version-control`, `insights`, `identity`, `assistant`, `settings` (y `forge`, `terminal` en camino).
-- **CQRS** — la interfaz solo envía mensajes tipados (`arka-contract`) por IPC; un handler por caso de uso.
-- **Hexagonal / SOLID** — cada capa es un crate: el dominio (`arka-core`) no hace E/S; git, `gh`, la IA y el disco son adaptadores (`arka-infra`) detrás de traits.
-- **TDD** — dominio y aplicación probados con *fakes*; adaptadores git probados contra repositorios reales; *contract tests* para cada proveedor de IA; tests de arquitectura que impiden romper las capas.
+### GitHub, IA y mantenimiento
 
-```
-UI (Leptos/WASM) ──IPC tipado──▶ Tauri: Bus CQRS ──▶ Handlers ──▶ Puertos ──▶ git · gh · OpenRouter/Claude/OpenAI · disco
-```
+| | |
+|---|---|
+| **GitHub vía `gh`** | Estado/auth, PRs con checks y revisores, crear PR, checkout, issues (detalle, crear y rama desde issue), notificaciones y “Mis repos”. |
+| **Repositorios** | Crear un repo en GitHub vacío o publicando una carpeta local; clonar desde la lista. |
+| **IA** | OpenRouter, Claude y OpenAI; claves en el llavero del sistema. Commit, explicar, PR, chat con adjuntos, prompts guardados e historial. |
+| **Chat** | Contexto por chips (staged, unstaged, commit, rama, archivo, PR, conflictos), preview de tokens y acciones seguras (wizard, nunca ejecución directa). |
+| **Salud** | Tamaño/objetos, ramas obsoletas, worktrees huérfanos, poda, `git maintenance` y `git fsck` interpretado. |
+| **Optimizar** | `git gc --prune=now` con tamaño antes/después y ahorro; modo `--aggressive` opcional. |
+| **Auditoría** | Comandos git/gh con args, duración, salida y redacción de secretos. |
 
-Más en [Arquitectura](docs/sdd/03-arquitectura.md), [Modelo de dominio](docs/sdd/04-modelo-de-dominio.md) y los [ADRs](docs/adr).
+### Experiencia
 
-## 🛠 Desarrollo
+- **Paleta de comandos** `Ctrl/Cmd+K`, atajos centralizados y ayuda de teclado.
+- **Bilingüe** español/inglés, cambio instantáneo desde Ajustes.
+- **Accesibilidad** WCAG 2.1 AA: foco visible, semántica ARIA, modales con foco atrapado y `prefers-reduced-motion`.
+- **Tema** oscuro/claro/sistema y sistema de diseño propio inspirado en GitKraken.
+- **Rendimiento** paginación incremental del grafo probada con 50 000 commits.
+
+## Descargar
+
+Descarga el instalador desde **[Releases](https://github.com/josAlba/Arka-git/releases/latest)**.
+
+| Sistema | Instalador |
+|---|---|
+| **Windows 10/11** | `Arka-Git-x.y.z-win-setup-x64.exe` o `…-arm64.exe` |
+| **macOS 11+** | `Arka-Git-x.y.z-mac-arm64.dmg` (Apple Silicon) o `…-mac-x64.dmg` (Intel) |
+| **Linux** | `.AppImage`, `.deb` o `.rpm` para x86_64 y arm64 |
+
+**Requisitos:** git 2.30 o superior. `gh` es opcional y solo se usa para las funciones de GitHub.
+
+> **Firma pendiente.** Mientras no haya certificados de firma/notarización, macOS y Windows pueden avisar
+> de desarrollador no identificado. En macOS: **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**
+> (o `xattr -cr "/Applications/Arka Git.app"`). En Windows: **Más información → Ejecutar de todas formas**.
+> El auto-update firmado también está pendiente (ver roadmap).
+
+## Primeros pasos
+
+1. Abre Arka Git y elige **Abrir**, **Clonar** o **Crear**.
+2. Revisa el grafo y usa la barra de worktrees si quieres trabajar en otra rama en paralelo.
+3. En **Cambios**, prepara archivos, hunks o líneas; escribe el mensaje o pulsa **Generar con IA**.
+4. Conecta `gh` desde **Ajustes → GitHub** para PRs, issues, checks y notificaciones.
+5. Configura tu identidad en **Ajustes → Perfiles** y crea reglas por carpeta o remoto.
+
+## Arquitectura
+
+Arka Git está escrito **íntegramente en Rust**: [Tauri 2](https://tauri.app) para el escritorio y
+[Leptos](https://leptos.dev) (WebAssembly) para la interfaz. El desarrollo sigue **Spec-Driven Development**:
+la especificación en [`docs/sdd`](docs/sdd/README.md) manda y cada feature tiene ID `F-XX`.
+
+| Crate | Responsabilidad |
+|---|---|
+| `arka-contract` | DTOs y mensajes CQRS tipados. Único crate que usa la UI. |
+| `arka-core` | Dominio y aplicación por contexto (`workspace`, `version_control`, `github`, `assistant`, `identity`, `settings`, `insights`, `audit`, `system`). Sin E/S. |
+| `arka-infra` | Adaptadores: git/gh CLI, IA HTTP, JSON, llavero, PTY, disco. |
+| `arka-ui` | Interfaz Leptos/WASM y sistema de diseño. |
+| `src-tauri` | Composition root, IPC, diálogos y comandos nativos. |
+
+- **DDD + CQRS**: un handler por mensaje, queries sin efectos y commands con resultado mínimo.
+- **Hexagonal/SOLID**: los puertos viven en el núcleo; git, `gh`, IA y disco son adaptadores.
+- **TDD**: fakes en dominio/aplicación, repos git reales en integración, contract tests de IA y tests de arquitectura.
+- **E2E**: Playwright con bridge Tauri simulado y auditoría axe en CI.
+
+## Desarrollo
 
 ```bash
 git clone https://github.com/josAlba/Arka-git.git
 cd Arka-git
 rustup target add wasm32-unknown-unknown
 cargo install --locked trunk tauri-cli@^2
-cargo tauri dev      # app en modo desarrollo
-cargo test           # tests unitarios, de integración (git real) y de arquitectura
+
+cargo tauri dev                  # app en desarrollo
+cargo test --workspace           # unitarios, integración git real y arquitectura
 cargo clippy --workspace --all-targets -- -D warnings
-cargo tauri build    # instalador para tu sistema operativo
+cargo clippy -p arka-ui --target wasm32-unknown-unknown -- -D warnings
+cargo tauri build                # instalador del SO actual
 ```
 
-Requisitos: Rust estable y git. En Linux, además, las dependencias de WebKitGTK de Tauri (`libwebkit2gtk-4.1-dev`…). Las ramas siguen GitFlow ligero: `feature/*` → `develop` → `main` (ambas protegidas).
+E2E (requiere Node 20+):
 
-## 🤝 Contribuir
+```bash
+cd e2e
+npm ci
+npx playwright test
+```
 
-¡Las contribuciones son bienvenidas! Lee [CONTRIBUTING.md](CONTRIBUTING.md): cada cambio parte de una spec (`F-XX`), se implementa con TDD y pasa la CI en Windows, macOS y Linux. Las issues con la etiqueta `good first issue` son un buen punto de partida.
+En Linux hacen falta las dependencias de WebKitGTK de Tauri (`libwebkit2gtk-4.1-dev`, etc.).
+Flujo GitFlow ligero: `feature/*` → `develop` → `main`, con CI obligatoria en Windows, macOS y Linux.
 
-## 📄 Licencia
+## Roadmap
 
-Arka Git es software libre: puedes redistribuirlo y/o modificarlo bajo los términos de la
-[Licencia Pública General de GNU versión 3](LICENSE) (o, a tu elección, cualquier versión posterior) publicada por la
-Free Software Foundation. Cualquier obra derivada que se distribuya debe publicarse también bajo GPL-3.0.
+| Versión | Estado | Contenido |
+|---|---|---|
+| 0.1 | Publicada | MVP: abrir/clonar/init, grafo, cambios, commit, ramas, fetch/pull/push, IA de commit. |
+| 0.2 | Publicada | Migración completa a Rust (Tauri 2 + Leptos) e instaladores. |
+| 0.3 | Publicada | Rediseño visual, identidad, acciones de repo y base de GitHub. |
+| **0.4** | **Actual** | Worktrees, terminales, Git completo, conflictos con IA, GitHub (PRs/issues/notificaciones), chat IA, stash/tags, blame, salud, auditoría, paleta, i18n, accesibilidad y E2E. |
+| 1.0 | Pendiente | Firma y notarización (#55), auto-update firmado (#56) y documentación de usuario. |
+
+Detalle y criterios en [`docs/sdd/10-roadmap.md`](docs/sdd/10-roadmap.md).
+
+## Contribuir
+
+Las contribuciones son bienvenidas. Lee [CONTRIBUTING.md](CONTRIBUTING.md): cada cambio parte de una spec
+(`F-XX`), se implementa con TDD, pasa la CI en los tres sistemas y mantiene la accesibilidad y el modo smoke.
+Las issues con `good first issue` son un buen punto de partida.
+
+## Licencia
+
+Arka Git es software libre bajo la [GNU GPL v3](LICENSE) (o cualquier versión posterior).
+Las obras derivadas que se distribuyan deben publicarse también bajo GPL-3.0.
 
 Copyright © 2026 Arka Git contributors
 
 ---
 
-## 🌍 English
+<a id="english"></a>
 
-**Arka Git** is a free, cross-platform desktop git client focused on making every git action **visual and guided**:
-a colourful commit graph that shows what is local vs. pushed, GitHub-style activity heatmaps, step-by-step wizards
-for anything risky, identity profiles per repository, and an AI assistant (**OpenRouter**, Claude or OpenAI) that writes
-your commit title and description. Built in Rust (Tauri 2 + Leptos) following DDD, CQRS, SOLID and TDD. Licensed under the GNU GPL v3 (or later).
-Download it from [Releases](https://github.com/josAlba/Arka-git/releases); the UI is currently in Spanish (English is on the roadmap).
+## English
+
+**Arka Git** is a free, cross-platform desktop git client built entirely in Rust (Tauri 2 + Leptos/WASM).
+It makes git visual and guided: a colourful commit graph, worktrees as coloured tabs, integrated terminals,
+per-hunk/line staging, visual interactive rebase, three-panel conflict resolution, full `gh` integration
+(PRs with checks, issues, notifications and repositories), and an AI assistant (OpenRouter, Claude or OpenAI)
+for commit messages, explanations, PR drafts, repository-aware chat and conflict proposals — always reviewed by you.
+
+It follows DDD, CQRS, SOLID and TDD, ships Windows/macOS/Linux installers, is bilingual (Spanish/English),
+meets WCAG 2.1 AA, and is tested with real git repositories, contract tests and Playwright E2E + axe.
+
+Download from [Releases](https://github.com/josAlba/Arka-git/releases). Licensed under GPL-3.0-or-later.
+Signing/notarization and signed auto-update are still pending.

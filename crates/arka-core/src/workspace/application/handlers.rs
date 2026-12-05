@@ -3,20 +3,30 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    CloneRepository, InitRepository, InspectDto, OpenRepository, PathDto, ProjectSnapshotDto,
-    RecentRepositoryDto, RemoveRecent, ToggleFavorite, UrlValidationDto, ValidateCloneUrl,
-    WorkspaceInspect, WorkspaceRecents, WorkspaceSnapshot,
+    AddWorkspaceRepositories, AssignProjectGroup, CloneRepository, DeleteProjectGroup,
+    InitRepository, InspectDto, OpenRepository, PathDto, ProjectAssignmentDto, ProjectGroupDto,
+    ProjectGroupsDto, ProjectSnapshotDto, RecentRepositoryDto, RemoveRecent, SaveProjectGroup,
+    ScanFolderResultDto, ScanWorkspaceFolder, ToggleFavorite, UrlValidationDto, ValidateCloneUrl,
+    WorkspaceGroups, WorkspaceInspect, WorkspaceRecents, WorkspaceSnapshot,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
 
-use super::ports::{CloneRequest, InitRequest, RepositoryFactory, RepositoryInspector};
+use super::ports::{
+    CloneRequest, GroupIdGenerator, InitRequest, RepositoryFactory, RepositoryInspector,
+    RepositoryScanner,
+};
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
 use crate::version_control::domain::BranchName;
-use crate::workspace::domain::{CloneUrl, RecentRepositories, RecentRepository};
+use crate::workspace::domain::{
+    CloneUrl, ProjectAssignment, ProjectGroup, ProjectGroups, RecentRepositories, RecentRepository,
+};
 
 /// Persistencia de la lista de recientes.
 pub type RecentsStore = dyn DocumentStore<Vec<RecentRepository>>;
+
+/// Persistencia de grupos y asignaciones (F-19.2).
+pub type GroupsStore = dyn DocumentStore<ProjectGroups>;
 
 impl From<RecentRepository> for RecentRepositoryDto {
     fn from(r: RecentRepository) -> Self {
@@ -25,6 +35,38 @@ impl From<RecentRepository> for RecentRepositoryDto {
             name: r.name,
             last_opened_at: r.last_opened_at,
             favorite: r.favorite,
+        }
+    }
+}
+
+impl From<ProjectGroup> for ProjectGroupDto {
+    fn from(g: ProjectGroup) -> Self {
+        Self {
+            id: g.id,
+            name: g.name,
+        }
+    }
+}
+
+impl From<ProjectAssignment> for ProjectAssignmentDto {
+    fn from(a: ProjectAssignment) -> Self {
+        Self {
+            path: a.path,
+            group_id: a.group_id,
+        }
+    }
+}
+
+impl From<&ProjectGroups> for ProjectGroupsDto {
+    fn from(groups: &ProjectGroups) -> Self {
+        Self {
+            groups: groups.groups().iter().cloned().map(Into::into).collect(),
+            assignments: groups
+                .assignments()
+                .iter()
+                .cloned()
+                .map(Into::into)
+                .collect(),
         }
     }
 }
@@ -343,6 +385,192 @@ impl Handler<RemoveRecent> for RemoveRecentHandler {
     }
 }
 
+// ─────────────── Grupos de proyectos (F-19.2) ───────────────
+
+/// F-19.2: grupos y asignaciones actuales.
+pub struct GroupsQueryHandler {
+    store: Arc<GroupsStore>,
+}
+
+impl GroupsQueryHandler {
+    pub fn new(store: Arc<GroupsStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<WorkspaceGroups> for GroupsQueryHandler {
+    async fn handle(&self, _p: WorkspaceGroups, _ctx: &Ctx) -> AppResult<ProjectGroupsDto> {
+        let stored = self.store.load().await?;
+        let groups =
+            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
+        Ok((&groups).into())
+    }
+}
+
+/// F-19.2: crear (sin id) o renombrar (con id) un grupo.
+pub struct SaveProjectGroupHandler {
+    store: Arc<GroupsStore>,
+    ids: Arc<dyn GroupIdGenerator>,
+}
+
+impl SaveProjectGroupHandler {
+    pub fn new(store: Arc<GroupsStore>, ids: Arc<dyn GroupIdGenerator>) -> Self {
+        Self { store, ids }
+    }
+}
+
+#[async_trait]
+impl Handler<SaveProjectGroup> for SaveProjectGroupHandler {
+    async fn handle(&self, p: SaveProjectGroup, _ctx: &Ctx) -> AppResult<ProjectGroupDto> {
+        let stored = self.store.load().await?;
+        let current =
+            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
+        let (next, id) = match p.id.as_deref().filter(|id| !id.trim().is_empty()) {
+            Some(id) => (current.rename(id, &p.name)?, id.to_string()),
+            None => {
+                let id = self.ids.next_id();
+                (current.add(&id, &p.name)?, id)
+            }
+        };
+        let group = next.find(&id).cloned().ok_or_else(|| {
+            crate::shared::DomainError::new("workspace.unknown-group", "Ese grupo ya no existe")
+        })?;
+        self.store.save(&next).await?;
+        Ok(group.into())
+    }
+}
+
+/// F-19.2: borrar un grupo (los repositorios siguen en recientes).
+pub struct DeleteProjectGroupHandler {
+    store: Arc<GroupsStore>,
+}
+
+impl DeleteProjectGroupHandler {
+    pub fn new(store: Arc<GroupsStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<DeleteProjectGroup> for DeleteProjectGroupHandler {
+    async fn handle(&self, p: DeleteProjectGroup, _ctx: &Ctx) -> AppResult<()> {
+        let stored = self.store.load().await?;
+        let current =
+            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
+        self.store.save(&current.delete(&p.id)).await
+    }
+}
+
+/// F-19.2: mover un repositorio a un grupo o dejarlo sin grupo.
+pub struct AssignProjectGroupHandler {
+    store: Arc<GroupsStore>,
+}
+
+impl AssignProjectGroupHandler {
+    pub fn new(store: Arc<GroupsStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<AssignProjectGroup> for AssignProjectGroupHandler {
+    async fn handle(&self, p: AssignProjectGroup, _ctx: &Ctx) -> AppResult<()> {
+        let stored = self.store.load().await?;
+        let current =
+            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
+        self.store
+            .save(&current.assign(&p.path, p.group_id.as_deref())?)
+            .await
+    }
+}
+
+// ─────────────── Escanear carpeta (F-19.6) ───────────────
+
+/// Profundidad mínima y máxima del wizard «Escanear carpeta».
+pub const MIN_SCAN_DEPTH: u8 = 1;
+pub const MAX_SCAN_DEPTH: u8 = 6;
+
+/// F-19.6: busca repositorios bajo una carpeta.
+pub struct ScanFolderQueryHandler {
+    scanner: Arc<dyn RepositoryScanner>,
+}
+
+impl ScanFolderQueryHandler {
+    pub fn new(scanner: Arc<dyn RepositoryScanner>) -> Self {
+        Self { scanner }
+    }
+}
+
+#[async_trait]
+impl Handler<ScanWorkspaceFolder> for ScanFolderQueryHandler {
+    async fn handle(&self, p: ScanWorkspaceFolder, _ctx: &Ctx) -> AppResult<ScanFolderResultDto> {
+        if p.path.trim().is_empty() {
+            return fail("workspace.invalid-path", "Elige una carpeta para escanear");
+        }
+        if !(MIN_SCAN_DEPTH..=MAX_SCAN_DEPTH).contains(&p.depth) {
+            return fail(
+                "workspace.invalid-depth",
+                format!("La profundidad debe estar entre {MIN_SCAN_DEPTH} y {MAX_SCAN_DEPTH}"),
+            );
+        }
+        self.scanner.scan(p.path.trim(), p.depth).await
+    }
+}
+
+/// F-19.6: alta masiva de los repositorios seleccionados en el escaneo.
+pub struct AddRepositoriesHandler {
+    inspector: Arc<dyn RepositoryInspector>,
+    store: Arc<RecentsStore>,
+    clock: Arc<dyn Clock>,
+}
+
+impl AddRepositoriesHandler {
+    pub fn new(
+        inspector: Arc<dyn RepositoryInspector>,
+        store: Arc<RecentsStore>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            inspector,
+            store,
+            clock,
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<AddWorkspaceRepositories> for AddRepositoriesHandler {
+    async fn handle(&self, p: AddWorkspaceRepositories, _ctx: &Ctx) -> AppResult<()> {
+        let mut paths = Vec::new();
+        for path in p.paths {
+            let path = path.trim();
+            if !path.is_empty() && !paths.iter().any(|p: &String| p == path) {
+                paths.push(path.to_string());
+            }
+        }
+        if paths.is_empty() {
+            return fail(
+                "workspace.empty-selection",
+                "Selecciona al menos un repositorio",
+            );
+        }
+        let at = self
+            .clock
+            .now()
+            .to_rfc3339_opts(SecondsFormat::Millis, true);
+        let mut recents = RecentRepositories::from_snapshot(self.store.load().await?);
+        for path in paths {
+            if let Ok(info) = self.inspector.inspect(&path).await
+                && let Some(root) = info.root.filter(|r| info.is_repository && !r.is_empty())
+            {
+                recents = recents.touch(&root, &base_name(&root), &at);
+            }
+        }
+        self.store.save(&recents.to_snapshot()).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -350,8 +578,10 @@ mod tests {
     use super::*;
     use crate::shared::testing::{capturing_ctx, run, run_with};
     use crate::shared::{DocumentStore, FixedClock, InMemoryDocumentStore};
-    use crate::workspace::application::fakes::{FakeFactory, FakeInspector};
-    use crate::workspace::domain::RecentRepository;
+    use crate::workspace::application::fakes::{
+        FakeFactory, FakeInspector, FakeScanner, SeqGroupIds,
+    };
+    use crate::workspace::domain::{ProjectGroups, RecentRepository};
     use futures::executor::block_on;
 
     fn clock() -> Arc<FixedClock> {
@@ -648,5 +878,160 @@ mod tests {
         )
         .unwrap();
         assert!(block_on(s.load()).unwrap().is_empty());
+    }
+
+    fn groups_store() -> Arc<InMemoryDocumentStore<ProjectGroups>> {
+        Arc::new(InMemoryDocumentStore::new(ProjectGroups::empty()))
+    }
+
+    #[test]
+    fn f_19_2_crear_renombrar_borrar_y_asignar_grupos() {
+        let s = groups_store();
+        let save = SaveProjectGroupHandler::new(s.clone(), Arc::new(SeqGroupIds::default()));
+        let created = run(
+            &save,
+            SaveProjectGroup {
+                id: None,
+                name: " Trabajo ".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            created,
+            ProjectGroupDto {
+                id: "g1".into(),
+                name: "Trabajo".into()
+            }
+        );
+        let renamed = run(
+            &save,
+            SaveProjectGroup {
+                id: Some("g1".into()),
+                name: "Cliente X".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(renamed.name, "Cliente X");
+        assert_eq!(
+            run(
+                &save,
+                SaveProjectGroup {
+                    id: Some("g1".into()),
+                    name: "  ".into()
+                }
+            )
+            .unwrap_err()
+            .code,
+            "workspace.invalid-group"
+        );
+
+        run(
+            &AssignProjectGroupHandler::new(s.clone()),
+            AssignProjectGroup {
+                path: "/r/app".into(),
+                group_id: Some("g1".into()),
+            },
+        )
+        .unwrap();
+        let dto = run(&GroupsQueryHandler::new(s.clone()), WorkspaceGroups).unwrap();
+        assert_eq!(dto.assignments.len(), 1);
+        assert_eq!(dto.assignments[0].group_id, "g1");
+
+        run(
+            &DeleteProjectGroupHandler::new(s.clone()),
+            DeleteProjectGroup { id: "g1".into() },
+        )
+        .unwrap();
+        let dto = run(&GroupsQueryHandler::new(s.clone()), WorkspaceGroups).unwrap();
+        assert!(dto.groups.is_empty() && dto.assignments.is_empty());
+        assert!(block_on(s.load()).unwrap().assignments().is_empty());
+    }
+
+    #[test]
+    fn f_19_2_asignar_a_un_grupo_inexistente_falla() {
+        let e = run(
+            &AssignProjectGroupHandler::new(groups_store()),
+            AssignProjectGroup {
+                path: "/r/app".into(),
+                group_id: Some("nope".into()),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "workspace.unknown-group");
+    }
+
+    #[test]
+    fn f_19_6_escanear_valida_carpeta_y_profundidad_y_delega() {
+        let scanner = Arc::new(FakeScanner {
+            results: vec!["/repos/a".into(), "/repos/b".into()],
+            ..Default::default()
+        });
+        let h = ScanFolderQueryHandler::new(scanner.clone());
+        let ok = run(
+            &h,
+            ScanWorkspaceFolder {
+                path: " /repos ".into(),
+                depth: 3,
+            },
+        )
+        .unwrap();
+        assert_eq!(ok.repositories.len(), 2);
+        assert_eq!(ok.depth, 3);
+        assert_eq!(*scanner.calls.lock().unwrap(), [("/repos".to_string(), 3)]);
+        assert_eq!(
+            run(
+                &h,
+                ScanWorkspaceFolder {
+                    path: "/repos".into(),
+                    depth: 0
+                }
+            )
+            .unwrap_err()
+            .code,
+            "workspace.invalid-depth"
+        );
+        assert_eq!(
+            run(
+                &h,
+                ScanWorkspaceFolder {
+                    path: "  ".into(),
+                    depth: 3
+                }
+            )
+            .unwrap_err()
+            .code,
+            "workspace.invalid-path"
+        );
+    }
+
+    #[test]
+    fn f_19_6_alta_masiva_registra_solo_repositorios_y_sin_duplicados() {
+        let mut inspector = FakeInspector::default();
+        inspector.repos.insert("/r/a".into());
+        inspector.repos.insert("/r/b".into());
+        let s = store();
+        let h = AddRepositoriesHandler::new(Arc::new(inspector), s.clone(), clock());
+        run(
+            &h,
+            AddWorkspaceRepositories {
+                paths: vec![
+                    "/r/a".into(),
+                    " /r/a ".into(),
+                    "/r/b".into(),
+                    "/r/no-es-repo".into(),
+                ],
+            },
+        )
+        .unwrap();
+        let recents = block_on(s.load()).unwrap();
+        assert_eq!(recents.len(), 2);
+        assert!(recents.iter().any(|r| r.path == "/r/a"));
+        assert!(recents.iter().any(|r| r.path == "/r/b"));
+        assert_eq!(
+            run(&h, AddWorkspaceRepositories { paths: vec![] })
+                .unwrap_err()
+                .code,
+            "workspace.empty-selection"
+        );
     }
 }

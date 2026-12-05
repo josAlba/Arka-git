@@ -5,7 +5,7 @@ default-members = ["crates/arka-contract", "crates/arka-core", "crates/arka-infr
 
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -25,6 +25,10 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "str
 keyring = "3.6"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
+# F-18: PTY nativo multiplataforma para la terminal integrada (ADR-0007/0008).
+portable-pty = "0.9"
+# F-16.7: unidades y espacio libre multiplataforma (Linux/macOS/Windows); solo el feature `disk`.
+sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

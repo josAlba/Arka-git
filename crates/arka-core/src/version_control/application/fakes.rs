@@ -3,14 +3,24 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use arka_contract::{AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto};
+use arka_contract::{
+    AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, RebaseCommitDto, RemoteDto,
+};
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway, RepoStatus,
-    WorkingTreeGateway,
+    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
+    FileHistoryReader, ForcePushPreview, IntegrationGateway, LogEntry, MergePreviewData,
+    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
+    RepositoryMaintenance, StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
+    WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
+use crate::version_control::domain::{
+    BlameReport, FileHistoryEntry, FsckReport, MaintenanceStatus, MergeStrategy, RebasePlan,
+    RepositorySize, ResetKind, StaleRemoteBranch, StashEntry, TagEntry, Worktree,
+    WorktreePathState,
+};
 
 #[derive(Default)]
 pub struct FakeHistory {
@@ -21,6 +31,11 @@ pub struct FakeHistory {
     pub log_error: Option<DomainError>,
     pub last_filter: Mutex<Option<HistoryFilterDto>>,
     pub last_limit: Mutex<Option<u32>>,
+    pub last_skip: Mutex<Option<u32>>,
+    /// Páginas pedidas al puerto como `(skip, limit)`.
+    pub log_calls: Mutex<Vec<(u32, u32)>>,
+    /// Rangos pedidos a `rev_list`.
+    pub range_calls: Mutex<Vec<String>>,
     pub last_dates_query: Mutex<Option<(Option<String>, String)>>,
 }
 
@@ -48,7 +63,26 @@ impl CommitHistoryReader for FakeHistory {
         }
         Ok(self.entries.iter().take(limit as usize).cloned().collect())
     }
+    async fn log_page(
+        &self,
+        _repo: &str,
+        filter: &HistoryFilterDto,
+        skip: u32,
+        limit: u32,
+    ) -> AppResult<Vec<LogEntry>> {
+        *self.last_filter.lock().unwrap() = Some(filter.clone());
+        *self.last_skip.lock().unwrap() = Some(skip);
+        *self.last_limit.lock().unwrap() = Some(limit);
+        self.log_calls.lock().unwrap().push((skip, limit));
+        if let Some(e) = &self.log_error {
+            return Err(e.clone());
+        }
+        let start = (skip as usize).min(self.entries.len());
+        let end = start.saturating_add(limit as usize).min(self.entries.len());
+        Ok(self.entries[start..end].to_vec())
+    }
     async fn rev_list(&self, _repo: &str, range: &str) -> AppResult<Vec<String>> {
+        self.range_calls.lock().unwrap().push(range.to_string());
         Ok(self.ranges.get(range).cloned().unwrap_or_default())
     }
     async fn commit_detail(&self, _repo: &str, _hash: &str) -> AppResult<CommitDetailDto> {
@@ -75,9 +109,53 @@ impl CommitHistoryReader for FakeHistory {
     }
 }
 
+/// F-11: historial de archivo y blame en memoria con registro de la última consulta.
+#[derive(Default)]
+pub struct FakeFileHistory {
+    pub entries: Vec<FileHistoryEntry>,
+    pub report: BlameReport,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeFileHistory {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl FileHistoryReader for FakeFileHistory {
+    async fn file_history(
+        &self,
+        _repo: &str,
+        path: &str,
+        limit: u32,
+    ) -> AppResult<Vec<FileHistoryEntry>> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("history:{path}:{limit}"));
+        Ok(self.entries.iter().take(limit as usize).cloned().collect())
+    }
+
+    async fn blame(&self, _repo: &str, path: &str) -> AppResult<BlameReport> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls.lock().unwrap().push(format!("blame:{path}"));
+        Ok(self.report.clone())
+    }
+}
+
 pub struct FakeWorkingTree {
     pub current: Mutex<RepoStatus>,
     pub staged: String,
+    /// Diff por `(ruta, staged)` que devuelve la query y lee el comando de selección.
+    pub diffs: Mutex<HashMap<(String, bool), String>>,
     pub commits: Mutex<Vec<(String, bool)>>,
     pub calls: Mutex<Vec<String>>,
 }
@@ -98,6 +176,7 @@ impl FakeWorkingTree {
                 ..Default::default()
             }),
             staged: String::new(),
+            diffs: Mutex::default(),
             commits: Mutex::default(),
             calls: Mutex::default(),
         }
@@ -119,8 +198,14 @@ impl WorkingTreeGateway for FakeWorkingTree {
     async fn status(&self, _repo: &str) -> AppResult<RepoStatus> {
         Ok(self.current.lock().unwrap().clone())
     }
-    async fn diff(&self, _repo: &str, _path: &str, _staged: bool) -> AppResult<String> {
-        Ok(String::new())
+    async fn diff(&self, _repo: &str, path: &str, staged: bool) -> AppResult<String> {
+        Ok(self
+            .diffs
+            .lock()
+            .unwrap()
+            .get(&(path.to_string(), staged))
+            .cloned()
+            .unwrap_or_default())
     }
     async fn staged_diff(&self, _repo: &str) -> AppResult<String> {
         Ok(self.staged.clone())
@@ -160,6 +245,148 @@ impl WorkingTreeGateway for FakeWorkingTree {
     }
     async fn stash_pop(&self, _repo: &str) -> AppResult<()> {
         self.calls.lock().unwrap().push("stashPop".into());
+        Ok(())
+    }
+}
+
+/// F-09: pila de stashes en memoria con conflictos simulables.
+#[derive(Default)]
+pub struct FakeStashes {
+    pub entries: Mutex<Vec<StashEntry>>,
+    pub diff: String,
+    pub conflicted: Mutex<Vec<String>>,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeStashes {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn outcome(&self, action: &str, index: u32) -> AppResult<OperationOutcome> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls.lock().unwrap().push(format!("{action}:{index}"));
+        let conflicted = self.conflicted.lock().unwrap().clone();
+        Ok(OperationOutcome {
+            operation: None,
+            in_progress: !conflicted.is_empty(),
+            conflicted_files: conflicted,
+            message: format!("{action} {index}"),
+        })
+    }
+}
+
+#[async_trait]
+impl StashGateway for FakeStashes {
+    async fn list(&self, _repo: &str) -> AppResult<Vec<StashEntry>> {
+        self.calls.lock().unwrap().push("list".into());
+        Ok(self.entries.lock().unwrap().clone())
+    }
+    async fn diff(&self, _repo: &str, index: u32) -> AppResult<String> {
+        self.calls.lock().unwrap().push(format!("diff:{index}"));
+        Ok(self.diff.clone())
+    }
+    async fn apply(&self, _repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        self.outcome("apply", index)
+    }
+    async fn pop(&self, _repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        self.outcome("pop", index)
+    }
+    async fn discard(&self, _repo: &str, index: u32) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("drop:{index}"));
+        Ok(())
+    }
+}
+
+/// F-10: tags en memoria.
+#[derive(Default)]
+pub struct FakeTags {
+    pub entries: Mutex<Vec<TagEntry>>,
+    pub push_results: Mutex<Vec<TagPushResult>>,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeTags {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl TagGateway for FakeTags {
+    async fn list(&self, _repo: &str) -> AppResult<Vec<TagEntry>> {
+        self.calls.lock().unwrap().push("list".into());
+        Ok(self.entries.lock().unwrap().clone())
+    }
+    async fn create(
+        &self,
+        _repo: &str,
+        name: &str,
+        target: &str,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("create:{name}:{target}:{}", message.unwrap_or("")));
+        Ok(())
+    }
+    async fn delete(&self, _repo: &str, name: &str, remote: bool) -> AppResult<()> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("delete:{name}:{remote}"));
+        Ok(())
+    }
+    async fn push(
+        &self,
+        _repo: &str,
+        names: &[String],
+        _progress: Option<Progress>,
+    ) -> AppResult<Vec<TagPushResult>> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("push:{}", names.join(",")));
+        Ok(self.push_results.lock().unwrap().clone())
+    }
+}
+
+/// Registra los patches aplicados y permite simular errores de `git apply`.
+#[derive(Default)]
+pub struct FakePatch {
+    pub calls: Mutex<Vec<(String, PatchApplication, String)>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakePatch {
+    pub fn calls(&self) -> Vec<(String, PatchApplication, String)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl PatchGateway for FakePatch {
+    async fn apply(&self, repo: &str, patch: &str, application: PatchApplication) -> AppResult<()> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push((repo.to_string(), application, patch.to_string()));
         Ok(())
     }
 }
@@ -204,10 +431,116 @@ impl BranchGateway for FakeBranches {
     }
 }
 
-/// Registra las llamadas y reenvía una línea de progreso para comprobar el streaming.
 #[derive(Default)]
+pub struct FakeWorktrees {
+    pub items: Vec<Worktree>,
+    /// Estado de las rutas que no son worktrees (validación de la carpeta destino).
+    pub path_state: WorktreePathState,
+    /// Rutas de worktrees cuya carpeta no existe (F-16.7: unidad desconectada).
+    pub offline_paths: Vec<String>,
+    pub merged_branches: Vec<String>,
+    pub list_error: Option<DomainError>,
+    pub add_error: Option<DomainError>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeWorktrees {
+    pub fn new(items: Vec<Worktree>) -> Self {
+        Self {
+            items,
+            path_state: WorktreePathState::Missing,
+            ..Default::default()
+        }
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl WorktreeGateway for FakeWorktrees {
+    async fn list(&self, _repo: &str) -> AppResult<Vec<Worktree>> {
+        if let Some(e) = &self.list_error {
+            return Err(e.clone());
+        }
+        Ok(self.items.clone())
+    }
+    async fn add(
+        &self,
+        _repo: &str,
+        path: &str,
+        reference: &str,
+        new_branch: Option<&str>,
+    ) -> AppResult<()> {
+        if let Some(e) = &self.add_error {
+            return Err(e.clone());
+        }
+        self.calls.lock().unwrap().push(format!(
+            "add:{path}:{reference}:{}",
+            new_branch.unwrap_or("")
+        ));
+        Ok(())
+    }
+    async fn remove(&self, _repo: &str, path: &str, force: bool) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("remove:{path}:{force}"));
+        Ok(())
+    }
+    async fn lock(&self, _repo: &str, path: &str, reason: Option<&str>) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("lock:{path}:{}", reason.unwrap_or("")));
+        Ok(())
+    }
+    async fn unlock(&self, _repo: &str, path: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("unlock:{path}"));
+        Ok(())
+    }
+    async fn prune(&self, _repo: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push("prune".into());
+        Ok(())
+    }
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
+        if self.offline_paths.iter().any(|offline| offline == path) {
+            return Ok(WorktreePathState::Missing);
+        }
+        // Las rutas de worktrees ya listados existen salvo que se marquen como desconectadas;
+        // el resto son candidatas a carpeta destino y usan el estado configurado en el test.
+        if self.items.iter().any(|item| item.path == path) {
+            return Ok(WorktreePathState::Occupied);
+        }
+        Ok(self.path_state)
+    }
+    async fn is_branch_merged(&self, _repo: &str, branch: &str) -> AppResult<bool> {
+        Ok(self.merged_branches.iter().any(|b| b == branch))
+    }
+}
+
+/// Registra las llamadas y reenvía una línea de progreso para comprobar el streaming.
 pub struct FakeRemotes {
     pub calls: Mutex<Vec<String>>,
+    pub list: Mutex<Vec<RemoteDto>>,
+    pub preview: Mutex<ForcePushPreview>,
+    pub error: Option<DomainError>,
+}
+
+impl Default for FakeRemotes {
+    fn default() -> Self {
+        Self {
+            calls: Mutex::default(),
+            list: Mutex::default(),
+            preview: Mutex::new(ForcePushPreview {
+                fast_forward: true,
+                remote_ref: "refs/heads/main".into(),
+                ..Default::default()
+            }),
+            error: None,
+        }
+    }
 }
 
 impl FakeRemotes {
@@ -216,7 +549,13 @@ impl FakeRemotes {
             p(format!("progreso {call}"));
         }
         self.calls.lock().unwrap().push(call);
-        Ok(())
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
     }
 }
 
@@ -241,5 +580,404 @@ impl RemoteGateway for FakeRemotes {
         progress: Option<Progress>,
     ) -> AppResult<()> {
         self.record(format!("push:{set_upstream}"), progress)
+    }
+    async fn list(&self, _repo: &str) -> AppResult<Vec<RemoteDto>> {
+        self.record("list".into(), None)?;
+        Ok(self.list.lock().unwrap().clone())
+    }
+    async fn add(
+        &self,
+        _repo: &str,
+        name: &str,
+        url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        self.record(format!("add:{name}:{url}:{}", push_url.unwrap_or("")), None)
+    }
+    async fn rename(&self, _repo: &str, from: &str, to: &str) -> AppResult<()> {
+        self.record(format!("rename:{from}:{to}"), None)
+    }
+    async fn set_url(
+        &self,
+        _repo: &str,
+        name: &str,
+        fetch_url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        self.record(
+            format!("setUrl:{name}:{fetch_url}:{}", push_url.unwrap_or("")),
+            None,
+        )
+    }
+    async fn remove(&self, _repo: &str, name: &str) -> AppResult<()> {
+        self.record(format!("remove:{name}"), None)
+    }
+    async fn force_push_preview(
+        &self,
+        _repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview> {
+        self.record(
+            format!("preview:{}:{}", remote.unwrap_or(""), branch.unwrap_or("")),
+            None,
+        )?;
+        Ok(self.preview.lock().unwrap().clone())
+    }
+    async fn force_push(
+        &self,
+        _repo: &str,
+        remote: &str,
+        branch: &str,
+        expected_remote: Option<&str>,
+        progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.record(
+            format!(
+                "forcePush:{remote}:{branch}:{}",
+                expected_remote.unwrap_or("")
+            ),
+            progress,
+        )
+    }
+}
+
+/// F-17.1–F-17.4: tamaño, salud, fsck y mantenimiento configurables, con registro de llamadas.
+#[derive(Default)]
+pub struct FakeMaintenance {
+    pub size: RepositorySize,
+    pub calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+    pub cancelled: Mutex<Option<bool>>,
+    pub remotes: Vec<String>,
+    pub stale: Vec<StaleRemoteBranch>,
+    pub fsck: FsckReport,
+    pub status: MaintenanceStatus,
+}
+
+impl FakeMaintenance {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn check(&self) -> AppResult<()> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+
+    fn record(&self, call: String, progress: Option<Progress>, cancel: Option<CancelToken>) {
+        if let Some(p) = progress {
+            p(format!("progreso {call}"));
+        }
+        *self.cancelled.lock().unwrap() = Some(cancel.is_some());
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl RepositoryMaintenance for FakeMaintenance {
+    async fn size(&self, _repo: &str) -> AppResult<RepositorySize> {
+        Ok(self.size)
+    }
+
+    async fn optimize(
+        &self,
+        repo: &str,
+        aggressive: bool,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.check()?;
+        if let Some(p) = progress {
+            p(format!("progreso optimize:{aggressive}"));
+        }
+        *self.cancelled.lock().unwrap() = Some(cancel.is_some());
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("optimize:{repo}:{aggressive}"));
+        Ok(())
+    }
+
+    async fn remotes(&self, _repo: &str) -> AppResult<Vec<String>> {
+        self.check()?;
+        Ok(self.remotes.clone())
+    }
+
+    async fn stale_remote_branches(&self, _repo: &str) -> AppResult<Vec<StaleRemoteBranch>> {
+        self.check()?;
+        Ok(self.stale.clone())
+    }
+
+    async fn prune_remote(
+        &self,
+        repo: &str,
+        remote: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.check()?;
+        self.record(format!("pruneRemote:{repo}:{remote}"), progress, cancel);
+        Ok(())
+    }
+
+    async fn fsck(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<FsckReport> {
+        self.check()?;
+        self.record(format!("fsck:{repo}"), progress, cancel);
+        Ok(self.fsck.clone())
+    }
+
+    async fn maintenance_status(&self, _repo: &str) -> AppResult<MaintenanceStatus> {
+        self.check()?;
+        Ok(self.status.clone())
+    }
+
+    async fn maintenance_run(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.check()?;
+        self.record(format!("maintenanceRun:{repo}"), progress, cancel);
+        Ok(())
+    }
+
+    async fn maintenance_start(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        self.check()?;
+        self.record(format!("maintenanceStart:{repo}"), progress, cancel);
+        Ok(())
+    }
+
+    async fn maintenance_stop(&self, repo: &str) -> AppResult<()> {
+        self.check()?;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("maintenanceStop:{repo}"));
+        Ok(())
+    }
+}
+
+/// F-07: archivos en conflicto en memoria y registro de escrituras/`git add`.
+#[derive(Default)]
+pub struct FakeConflicts {
+    pub files: Mutex<HashMap<String, String>>,
+    pub versions: Mutex<HashMap<String, ConflictVersions>>,
+    pub staged: Mutex<Vec<String>>,
+    pub writes: Mutex<Vec<(String, String)>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeConflicts {
+    fn check(&self) -> AppResult<()> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+}
+
+#[async_trait]
+impl ConflictGateway for FakeConflicts {
+    async fn read(&self, _repo: &str, path: &str) -> AppResult<String> {
+        self.check()?;
+        Ok(self
+            .files
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn write(&self, _repo: &str, path: &str, content: &str) -> AppResult<()> {
+        self.check()?;
+        self.files
+            .lock()
+            .unwrap()
+            .insert(path.to_string(), content.to_string());
+        self.writes
+            .lock()
+            .unwrap()
+            .push((path.to_string(), content.to_string()));
+        Ok(())
+    }
+
+    async fn versions(&self, _repo: &str, path: &str) -> AppResult<ConflictVersions> {
+        self.check()?;
+        Ok(self
+            .versions
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn stage(&self, _repo: &str, path: &str) -> AppResult<()> {
+        self.check()?;
+        self.staged.lock().unwrap().push(path.to_string());
+        Ok(())
+    }
+}
+
+/// F-06: doble de prueba de integración de ramas; registra cada operación.
+#[derive(Default)]
+pub struct FakeIntegration {
+    pub preview: MergePreviewData,
+    pub rebase_commits: Vec<RebaseCommitDto>,
+    pub outcome: Mutex<OperationOutcome>,
+    pub merges: Mutex<Vec<String>>,
+    pub rebases: Mutex<Vec<String>>,
+    pub cherry_picks: Mutex<Vec<String>>,
+    pub reverts: Mutex<Vec<String>>,
+    pub resets: Mutex<Vec<String>>,
+    pub operation_calls: Mutex<Vec<String>>,
+    pub error: Option<DomainError>,
+}
+
+impl FakeIntegration {
+    fn result(&self) -> AppResult<OperationOutcome> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.outcome.lock().unwrap().clone()),
+        }
+    }
+}
+#[async_trait]
+impl IntegrationGateway for FakeIntegration {
+    async fn merge_preview(
+        &self,
+        _repo: &str,
+        _source: &str,
+        _target: &str,
+    ) -> AppResult<MergePreviewData> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.preview.clone()),
+        }
+    }
+
+    async fn merge(
+        &self,
+        _repo: &str,
+        source: &str,
+        target: &str,
+        strategy: MergeStrategy,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        self.merges
+            .lock()
+            .unwrap()
+            .push(format!("{source}:{target}:{}", strategy.flag()));
+        self.result()
+    }
+
+    async fn rebase_preview(
+        &self,
+        _repo: &str,
+        _upstream: &str,
+    ) -> AppResult<Vec<RebaseCommitDto>> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.rebase_commits.clone()),
+        }
+    }
+
+    async fn rebase(
+        &self,
+        _repo: &str,
+        upstream: &str,
+        plan: &RebasePlan,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        let steps: Vec<String> = plan
+            .steps()
+            .iter()
+            .map(|s| format!("{}:{}", s.hash, s.action.label().to_lowercase()))
+            .collect();
+        self.rebases
+            .lock()
+            .unwrap()
+            .push(format!("{upstream}:{}", steps.join(",")));
+        self.result()
+    }
+
+    async fn cherry_pick(
+        &self,
+        _repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        self.cherry_picks
+            .lock()
+            .unwrap()
+            .push(format!("{}:{no_commit}", hashes.join(",")));
+        self.result()
+    }
+
+    async fn revert(
+        &self,
+        _repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        message: Option<&str>,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        self.reverts.lock().unwrap().push(format!(
+            "{}:{no_commit}:{}",
+            hashes.join(","),
+            message.unwrap_or("")
+        ));
+        self.result()
+    }
+
+    async fn reset(
+        &self,
+        _repo: &str,
+        target: &str,
+        kind: ResetKind,
+        _progress: Option<Progress>,
+        _cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        self.resets
+            .lock()
+            .unwrap()
+            .push(format!("{target}:{}", kind.label().to_lowercase()));
+        self.result()
+    }
+
+    async fn continue_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
+        self.operation_calls.lock().unwrap().push("continue".into());
+        self.result()
+    }
+
+    async fn abort_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
+        self.operation_calls.lock().unwrap().push("abort".into());
+        self.result()
+    }
+
+    async fn skip_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
+        self.operation_calls.lock().unwrap().push("skip".into());
+        self.result()
     }
 }

@@ -15,7 +15,7 @@ Repositorio (pestaña)
  ├─ Barra de worktrees (sub-pestañas de color)              [F-16]
  ├─ Barra lateral: Ramas locales · Remotas · Tags · Stashes · Worktrees · PRs · Issues
  ├─ Centro (vistas): Grafo [F-02] · Cambios [F-04] · Actividad [F-03] · PRs [F-13] · Issues [F-13] · Salud [F-17]
- ├─ Panel derecho: Detalle de commit / formulario de commit / detalle de PR
+ ├─ Panel derecho: Detalle de commit o WIP / formulario de commit / detalle de PR
  └─ Panel inferior: Terminales por worktree [F-18] · Auditoría de comandos [F-15]
 Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 ```
@@ -23,9 +23,13 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 ## Sistema de diseño
 - **Tema oscuro** por defecto (claro disponible). Tokens CSS (`--bg-0..3`, `--fg-0..2`, `--accent`, `--ok`, `--warn`, `--danger`).
 - **Paleta de carriles/worktrees** (8): `#7aa2f7 #9ece6a #e0af68 #f7768e #bb9af7 #2ac3de #ff9e64 #73daca`.
+  F-16.6 expone el índice en `WorktreeDto.color` (0–7) y el helper `worktree_color(index)`; las terminales de
+  F-18 deben usar el mismo color de su worktree para pestañas, borde e indicadores.
 - **Heatmap** (5 niveles) en verde: `#161b22 #0e4429 #006d32 #26a641 #39d353` (oscuro).
 - Tipografía: la del sistema (`system-ui`: SF Pro, Segoe UI, Ubuntu) para sentirse nativa, monoespaciada para hashes/diffs (`JetBrains Mono`, `ui-monospace`).
 - Espaciado en múltiplos de 4 px; radio 8 px; sombras sutiles; animaciones ≤ 150 ms y respetando `prefers-reduced-motion`.
+- **Avatares (#90)**: iniciales con color estable por defecto. Gravatar es opt-in en Ajustes → General y solo
+  envía el hash MD5 del email (nunca el email en claro); si no hay cuenta o falla la red, se mantienen las iniciales.
 
 ## Componentes base
 `Button` (primary/secondary/danger/ghost) · `Wizard` + `WizardStep` · `Field` (label, ayuda, error inline) ·
@@ -51,6 +55,59 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 ## Accesibilidad
 - Contraste AA; foco visible; todos los controles con `aria-label`; el grafo expone una lista accesible equivalente.
 - Navegación: `↑/↓` filas del grafo, `Enter` detalle, `Space` stage/unstage, `Ctrl/Cmd+Enter` commit.
+- **Panel de archivos (#94)**: la fila WIP de la cabeza del grafo abre el mismo panel derecho que un commit,
+  con el árbol de carpetas (`role="tree"`, `aria-level`, `aria-expanded`) y foco visible. `↑/↓` recorren los
+  archivos, `←/→` pliegan o despliegan carpetas, `Enter` abre el diff y `Space` prepara o quita el archivo.
+  En ancho reducido el panel se pliega con el botón «Panel» y, por debajo de 760 px, se superpone al grafo.
+- Enlace «Saltar al contenido» como primer foco; los diálogos atrapan `Tab`/`Shift+Tab`, enfocan su primer
+  control y devuelven el foco al cerrar. Los errores de formulario se anuncian (`role="alert"`).
+- El grafo es un `listbox` virtualizado con `aria-activedescendant`, `Home`/`End` y texto alternativo para lectores.
+- Las pestañas con botón de cerrar (documentos y worktrees) son botones de navegación con `aria-current`/
+  `aria-pressed` en lugar de `role="tab"`: así no se anidan controles interactivos y se mantiene el foco visible.
+- La auditoría automática vive en `e2e/tests/a11y.spec.ts` (axe, WCAG 2.1 AA, sin exclusiones).
+
+## Paleta de comandos y atajos (F-53)
+- `Ctrl/Cmd+K` abre la paleta; se busca por nombre, sinónimos y sección con ranking difuso.
+- La paleta es un modal de teclado: `↑/↓`, `Enter`, `Esc`, contador y estado vacío. Las acciones reutilizan
+  botones/wizards existentes; nunca duplican lógica de git.
+- Registro central de atajos: `Ctrl/Cmd+K`, `Ctrl/Cmd+/` (ayuda), `Ctrl/Cmd+J` (terminal), `Ctrl/Cmd+I`
+  (asistente), `Ctrl/Cmd+Enter` (commit), `Ctrl/Cmd+1..5` (vistas) y `Ctrl/Cmd+,` (ajustes).
+- **Conflicto documentado**: `Ctrl/Cmd+J` y `Ctrl/Cmd+I` los consumían componentes sueltos; ahora los resuelve
+  un único listener global para que la ayuda y la ejecución no diverjan. `Ctrl/Cmd+Enter` sigue funcionando
+  dentro del formulario de commit y, fuera de un campo de texto, lleva el foco al resumen.
+- Con el foco en `input`/`textarea`/`select`/`contenteditable` no se disparan atajos globales, salvo `Ctrl/Cmd+K`.
 
 ## i18n
-- Diccionarios `es` y `en` en `src/renderer/i18n/`; claves por pantalla (`graph.filters.author`).
+- Diccionarios `es` y `en` en `crates/arka-ui/src/i18n.rs`; claves semánticas por pantalla
+  (`graph.filters.author`, `settings.language`, `changes.commit_button`). El español es el
+  idioma por defecto y el *fallback*.
+- `t("clave")` devuelve el texto reactivo del idioma activo; `ts("clave")` es para props
+  `&'static str`; `tf("clave", &[("n", n)])` interpola `{n}` y `tp("uno", "muchos", n)` aplica
+  el plural simple. Las claves se declaran una sola vez y nunca se duplican.
+- El selector «Idioma de la interfaz» de Ajustes → General persiste `Language` con
+  `UpdateSettings` y aplica el cambio al instante (`set_language`), sin recargar. Al arrancar,
+  `App` carga el idioma desde `GetSettings`.
+- No se traducen datos de git (ramas, commits, rutas), nombres de comandos ni formatos
+  técnicos. Los `aria-label`/`title`/placeholders visibles también pasan por el diccionario.
+
+### Cómo añadir un idioma
+1. Añade la variante a `Language` en `crates/arka-contract` (y su opción en Ajustes).
+2. Amplía `Entry` con el campo del nuevo idioma y cada entrada de `DICT`; los tests de
+   completitud exigen que ninguna clave quede vacía.
+3. Añade el código BCP-47 en `i18n::locale` y las opciones del selector.
+4. Actualiza `translate` y ejecuta `cargo test -p arka-ui` (claves usadas, huérfanas,
+   interpolación y plural) y el E2E de Ajustes.
+
+### Cobertura
+Migradas todas las cadenas visibles de la navegación global, Proyectos, Repositorio (barra,
+pestañas y conflictos), Historial/filtros, Cambios (lista, commit y selección de diff),
+Ajustes (General, Terminal, IA y Perfiles), GitHub (cabecera, pestañas, filtros, listas,
+detalle, notificaciones, checkout y wizards de PR/issue/rama), Asistente (panel, contexto,
+comandos y biblioteca de prompts), Salud, worktrees/stashes/tags, todos los wizards, árbol de
+archivos, editor de conflictos, auditoría, terminal, historial/blame, paleta de comandos,
+registro de atajos y formatos de fecha/tiempo relativo.
+
+Quedan sin traducir únicamente datos técnicos o nombres propios: ramas, commits, rutas,
+comandos git/gh, lenguajes («Español»/«English»), nombres de proveedores y formatos como
+`HEAD~1`, `--no-commit` o `PR #42`. El test `no_raw_common_ui_literals_outside_the_dictionary`
+vigila que no vuelvan literales comunes como «Cancelar», «Guardar» o «Cerrar».

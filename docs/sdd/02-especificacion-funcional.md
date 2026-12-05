@@ -75,7 +75,10 @@ Escenario: URL inválida
 - Grafo con carriles (lanes) coloreados por rama, nodos de commit, merges con curvas.
 - Columnas: grafo · mensaje (con etiquetas de ramas/tags) · autor (avatar por iniciales/Gravatar) · fecha relativa · hash corto.
 - Virtualización: solo se renderizan las filas visibles. Carga paginada (500 commits por página).
-- Fila especial "Cambios sin commit (N)" en la cabeza cuando hay working tree sucio.
+- Fila especial "Cambios sin commit (N)" en la cabeza cuando hay working tree sucio. Es seleccionable,
+  muestra el desglose (sin preparar / preparados / en conflicto), se actualiza al stage/unstage/commitear y
+  abre el panel de cambios pendientes sin salir del historial. Si el repo se limpia, la fila desaparece y
+  se conserva el commit seleccionado.
 
 ### F-02.4 Local vs. remoto (qué está subido)
 - Cada etiqueta de rama en el grafo indica dónde existe: **💻 local**, **☁️ remoto** o **💻☁️ ambos** (fusionadas
@@ -112,11 +115,18 @@ Escenario: Filtrar por email de autor
 ```
 - Al hacer clic en una celda del mapa de actividad (F-03) se aplica el filtro de ese día.
 - Los filtros se reflejan como *chips* eliminables; "Limpiar filtros" los quita todos.
+- La barra se oculta por defecto para dejar más espacio al grafo. El botón «Filtros» la muestra u oculta
+  (`aria-expanded`/`aria-controls`) y recuerda el estado por repositorio durante la sesión.
+- Con la barra cerrada y filtros activos se muestra un resumen compacto con su número y los mismos
+  chips eliminables, para que quitar un criterio no exija abrir el panel.
 
 ### F-02.3 Detalle de commit
-Panel lateral: mensaje completo, autor/committer, fechas, padres (navegables), archivos cambiados con estado (A/M/D/R)
-y +/−, diff por archivo. Acciones contextuales (menú y botones): checkout, crear rama aquí, crear tag aquí,
-cherry-pick, revert, reset a este commit, copiar hash, explicar con IA.
+Panel lateral: mensaje completo, autor/committer, fechas, padres (navegables), archivos cambiados con estado (A/M/D/R/C/T/U)
+y +/−, árbol de carpetas colapsable con filtro por ruta, y diff por archivo. En commits merge se puede elegir
+**vs padre 1 / vs padre 2**: la lista de archivos y el diff se recalculan contra el padre elegido. El panel se
+comparte con la vista Cambios (mismo árbol y estados) y es plegable cuando no hay ancho suficiente. Acciones
+contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
+revert, reset a este commit, copiar hash, explicar con IA.
 
 ---
 
@@ -232,7 +242,8 @@ Escenario: Generar commit sin proveedor configurado
 
 ## F-13 · GitHub (vía `gh`) — P1
 Ver [07](07-integracion-github.md).
-- **F-13.1** Detectar `gh` y estado de autenticación; guía si falta.
+- **F-13.1** Detectar `gh` y estado de autenticación; guía si falta. Centro de notificaciones:
+  hilos sin leer, badge y acciones para abrir o marcar como leídas.
 - **F-13.2** Listar PRs abiertas (estado de checks, revisores, rama) y ver detalle.
 - **F-13.3** Crear PR (wizard): base → head → título/descripción (✨ IA) → draft/reviewers/labels → crear.
 - **F-13.4** Checkout de una PR (`gh pr checkout`).
@@ -370,4 +381,41 @@ Escenario: Regla automática por carpeta
 Escenario: Email inválido
   Cuando creo un perfil con email "ana@"
   Entonces veo "Introduce un email válido" y no se puede guardar
+```
+
+## F-53 · Paleta de comandos y atajos — P1
+**Historia**: Como usuario que trabaja con el teclado quiero abrir cualquier acción desde una paleta con búsqueda,
+sin recordar dónde está cada botón, y consultar los atajos disponibles.
+
+- **F-53.1** **Paleta** con `Ctrl/Cmd+K`: overlay modal con búsqueda difusa por nombre, sinónimos y sección;
+  `↑/↓` para navegar, `Enter` para ejecutar, `Esc` para cerrar, contador de resultados y estado vacío.
+- **F-53.2** **Acciones**: abrir/cerrar pestañas de repositorio; ir a Historial, Cambios, Actividad, GitHub y Salud;
+  mostrar/ocultar Terminal, Auditoría y Asistente; fetch/pull/push; commit (solo con cambios preparados);
+  nueva rama; stash/pop; nuevo tag; nuevo worktree; optimizar; ajustes; tema; la propia paleta y la ayuda de atajos.
+- **F-53.3** **Sin duplicar lógica**: las acciones delegan en el `Store` y en las vistas/wizards existentes. Las
+  operaciones destructivas conservan sus confirmaciones y wizards.
+- **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
+  `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas y `Ctrl/Cmd+,` ajustes. La ayuda se
+  pinta desde el mismo registro que resuelve los eventos.
+- **F-53.5** **Guardia de escritura**: los atajos globales no se disparan con el foco en `input`, `textarea`,
+  `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
+- **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
+  y devuelto al cerrar, etiquetas `aria-label`, foco visible y contraste AA.
+```gherkin
+Escenario: Ejecutar una acción desde la paleta
+  Dado un repositorio abierto con cambios preparados
+  Cuando pulso Ctrl/Cmd+K y escribo "subir"
+  Entonces la paleta muestra "Push al remoto" como primera opción
+  Cuando pulso Enter
+  Entonces se ejecuta el push y la paleta se cierra
+
+Escenario: Los atajos no interrumpen la escritura
+  Dado el foco en el resumen del commit
+  Cuando pulso Ctrl/Cmd+J
+  Entonces no se abre la terminal
+  Pero Ctrl/Cmd+K sigue abriendo la paleta
+
+Escenario: Ayuda de atajos
+  Cuando pulso Ctrl/Cmd+/
+  Entonces veo la lista de atajos agrupada por secciones
 ```

@@ -3,6 +3,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Field, Toggle, Wizard};
 use crate::format::{email_looks_valid, lane_color};
+use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::spawn;
@@ -55,8 +56,8 @@ pub fn ProfileSetupWizard(
             match call(SaveProfile { profile }).await {
                 Ok(_) => {
                     store.success(
-                        "Perfil creado",
-                        Some("Tu identidad está lista para firmar commits".into()),
+                        t("wizard.profile_created"),
+                        Some(t("wizard.profile_created_hint")),
                     );
                     on_saved.run(());
                     on_close.run(());
@@ -73,8 +74,8 @@ pub fn ProfileSetupWizard(
         match step.get() {
         0 => view! {
             <Field
-                label="Nombre del perfil"
-                help=|| "Un nombre para reconocerlo (Trabajo, Personal, Cliente X…)"
+                label=move || t("settings.profile_name")
+                help=move || t("wizard.profile_name_help")
             >
                 <input
                     class="input"
@@ -83,7 +84,7 @@ pub fn ProfileSetupWizard(
                     autofocus
                 />
             </Field>
-            <Field label="Nombre de autor (user.name)">
+            <Field label=move || t("settings.profile_author")>
                 <input
                     class="input"
                     prop:value=move || user_name.get()
@@ -91,11 +92,11 @@ pub fn ProfileSetupWizard(
                 />
             </Field>
             <Field
-                label="Email (user.email)"
+                label=move || t("settings.profile_email")
                 error=Signal::derive(move || {
-                    email_invalid().then(|| "Introduce un email válido".to_string())
+                    email_invalid().then(|| t("settings.profile_email_invalid"))
                 })
-                help=|| "Es lo que quedará en cada commit que hagas con este perfil"
+                help=move || t("wizard.profile_email_help")
             >
                 <input
                     class=move || if email_invalid() { "input invalid" } else { "input" }
@@ -107,8 +108,8 @@ pub fn ProfileSetupWizard(
         .into_any(),
         1 => view! {
             <Field
-                label="Clave de firma (user.signingkey)"
-                help=|| "Opcional. Si la dejas vacía, los commits se firmarán con tu configuración de git."
+                label=move || t("settings.profile_signing_key")
+                help=move || t("wizard.profile_signing_help")
             >
                 <input
                     class="input mono"
@@ -116,7 +117,7 @@ pub fn ProfileSetupWizard(
                     on:input=move |e| signing_key.set(event_target_value(&e))
                 />
             </Field>
-            <Field label="Formato de firma">
+            <Field label=move || t("settings.profile_format")>
                 <select
                     class="select"
                     on:change=move |e| {
@@ -139,27 +140,27 @@ pub fn ProfileSetupWizard(
             <Toggle
                 checked=Signal::derive(move || sign_by_default.get())
                 on_change=move |v| sign_by_default.set(v)
-                label="Firmar todos los commits por defecto"
+                label=move || t("wizard.profile_sign_default")
             />
         }
         .into_any(),
         _ => view! {
             <div class="summary-list">
                 <div class="row">
-                    <span class="muted grow">"Perfil"</span>
+                    <span class="muted grow">{move || t("wizard.profile_summary_profile")}</span>
                     <strong>{move || label.get()}</strong>
                 </div>
                 <div class="row">
-                    <span class="muted grow">"Autor"</span>
+                    <span class="muted grow">{move || t("wizard.profile_summary_author")}</span>
                     <span>{move || format!("{} <{}>", user_name.get(), email.get())}</span>
                 </div>
                 <div class="row">
-                    <span class="muted grow">"Firma"</span>
+                    <span class="muted grow">{move || t("wizard.profile_summary_signing")}</span>
                     <span>
                         {move || {
                             let key = signing_key.get();
                             if key.is_empty() {
-                                "Según tu configuración de git".to_string()
+                                t("wizard.profile_summary_git")
                             } else {
                                 format!(
                                     "{} ({})",
@@ -170,13 +171,13 @@ pub fn ProfileSetupWizard(
                         }}
                     </span>
                 </div>
-                <Field label="Color del perfil">
+                <Field label=move || t("wizard.profile_color")>
                     <div class="row">
                         {(0u8..8)
                             .map(|i| {
                                 view! {
                                     <button
-                                        aria-label=format!("Color {}", i + 1)
+                                        aria-label=move || tf("settings.profile_color_aria", &[("n", (i + 1).to_string())])
                                         on:click=move |_| color.set(i)
                                         style=move || {
                                             format!(
@@ -192,7 +193,7 @@ pub fn ProfileSetupWizard(
                     </div>
                 </Field>
                 <Callout kind="info">
-                    "Podrás aplicar este perfil a un repo concreto (local) o usarlo como global desde Ajustes → Perfiles de identidad."
+                    {move || t("wizard.profile_note")}
                 </Callout>
             </div>
         }
@@ -202,8 +203,8 @@ pub fn ProfileSetupWizard(
 
     view! {
         <Wizard
-            title="Configura tu identidad"
-            steps=vec!["Identidad", "Firma", "Resumen"]
+            title=move || t("wizard.profile_title")
+            steps=vec![ts("wizard.step_identity"), ts("wizard.step_signing"), ts("wizard.step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
@@ -214,7 +215,7 @@ pub fn ProfileSetupWizard(
                 _ => save(),
             }
             next_disabled=Signal::derive(move || busy.get() || (step.get() == 0 && !can_step0()))
-            next_label=Signal::derive(move || (step.get() == 2).then(|| "Crear perfil".to_string()))
+            next_label=Signal::derive(move || (step.get() == 2).then(|| t("wizard.profile_create")))
         >
             {move || error.get().map(|e| view! { <Callout kind="danger">{e}</Callout> })}
             {body}

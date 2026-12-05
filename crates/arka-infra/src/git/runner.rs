@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
+use arka_core::audit::domain::AuditOrigin;
 use arka_core::shared::{AppResult, Ctx, DomainError, Progress};
 
 use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
@@ -17,11 +18,15 @@ macro_rules! git_args {
 /// Registro de auditoría de cada comando (F-15).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandRecord {
+    pub origin: AuditOrigin,
     pub command: String,
     pub args: Vec<String>,
     pub cwd: Option<String>,
     pub code: i32,
     pub duration: Duration,
+    /// Salida cruda; el registro de auditoría la sanea y redacta antes de guardarla.
+    pub stdout: String,
+    pub stderr: String,
 }
 
 pub type CommandAudit = Arc<dyn Fn(&CommandRecord) + Send + Sync>;
@@ -138,11 +143,14 @@ impl GitRunner {
         .await;
         if let Some(audit) = &self.audit {
             audit(&CommandRecord {
+                origin: AuditOrigin::Git,
                 command: "git".into(),
                 args: args.to_vec(),
                 cwd: cwd.map(str::to_string),
                 code: out.code,
                 duration: started.elapsed(),
+                stdout: out.stdout.clone(),
+                stderr: out.stderr.clone(),
             });
         }
         out
@@ -230,6 +238,19 @@ pub fn map_git_error(stderr: &str, code: i32) -> DomainError {
             "git.auth-failed",
             "Error de autenticación con el remoto. Revisa tus credenciales o claves SSH.",
         ))
+    } else if has(&[
+        "not possible to fast-forward",
+        "not possible to fast forward",
+    ]) {
+        Some((
+            "git.not-fast-forward",
+            "La rama destino no puede avanzar en línea recta. Usa un merge normal o rebase.",
+        ))
+    } else if has(&["stale info", "but expected"]) {
+        Some((
+            "git.lease-failed",
+            "El remoto cambió desde la previsualización y el lease ha abortado el push. Actualiza la vista y vuelve a intentarlo.",
+        ))
     } else if seq("[rejected]", "(fetch first)")
         || has(&["non-fast-forward", "updates were rejected"])
     {
@@ -301,6 +322,10 @@ mod tests {
                 "git.push-rejected",
             ),
             (
+                " ! [rejected]        main -> main (stale info)\nerror: failed to push",
+                "git.lease-failed",
+            ),
+            (
                 "fatal: The current branch x has no upstream branch.",
                 "git.no-upstream",
             ),
@@ -319,6 +344,10 @@ mod tests {
             (
                 "error: Your local changes to the following files would be overwritten by checkout",
                 "git.local-changes",
+            ),
+            (
+                "fatal: Not possible to fast-forward, aborting.",
+                "git.not-fast-forward",
             ),
             (
                 "CONFLICT (content): Merge conflict in a.txt",
@@ -389,7 +418,32 @@ mod tests {
         );
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0].origin, AuditOrigin::Git);
         assert_eq!(seen[0].args, vec!["rev-parse", "--git-dir"]);
         assert_eq!(seen[0].code, 128);
+        assert!(
+            seen[0].stderr.contains("not a git repository"),
+            "{}",
+            seen[0].stderr
+        );
+    }
+
+    #[tokio::test]
+    async fn f_15_el_git_runner_se_integra_con_el_registro_de_auditoria() {
+        let log = Arc::new(crate::audit::AuditLog::new(10));
+        let git = GitRunner::new().with_audit(log.hook());
+        git.exec(".", &git_args!["--version"]).await.unwrap();
+        let entries = arka_core::audit::application::ports::AuditTrail::list(
+            log.as_ref(),
+            &Default::default(),
+        );
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].origin, AuditOrigin::Git);
+        assert_eq!(entries[0].args, ["--version"]);
+        assert!(
+            entries[0].summary.starts_with("git version"),
+            "{:?}",
+            entries[0]
+        );
     }
 }

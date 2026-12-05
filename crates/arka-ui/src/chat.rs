@@ -1,0 +1,346 @@
+//! Lógica pura del chat (F-12.7/F-12.9): bloques de Markdown, comandos git y propuestas.
+//!
+//! Se prueba en nativo (`cargo test -p arka-ui`); la vista solo pinta el resultado.
+
+/// Trozo de una respuesta del asistente.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatSegment {
+    Text(String),
+    Code { lang: String, body: String },
+}
+
+/// Separa texto y bloques de código (```). Un bloque sin cerrar se conserva hasta el final.
+pub fn parse_markdown(text: &str) -> Vec<ChatSegment> {
+    let mut segments = Vec::new();
+    let mut text_buf = String::new();
+    let mut code_buf = String::new();
+    let mut lang = String::new();
+    let mut in_code = false;
+
+    let push_text = |segments: &mut Vec<ChatSegment>, buf: &mut String| {
+        if !buf.trim().is_empty() {
+            segments.push(ChatSegment::Text(buf.trim().to_string()));
+        }
+        buf.clear();
+    };
+
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("```") {
+            if in_code {
+                segments.push(ChatSegment::Code {
+                    lang: lang.clone(),
+                    body: code_buf.trim_end().to_string(),
+                });
+                code_buf.clear();
+                lang.clear();
+                in_code = false;
+            } else {
+                push_text(&mut segments, &mut text_buf);
+                lang = rest
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                in_code = true;
+            }
+            continue;
+        }
+        if in_code {
+            code_buf.push_str(line);
+            code_buf.push('\n');
+        } else {
+            text_buf.push_str(line);
+            text_buf.push('\n');
+        }
+    }
+    if in_code {
+        segments.push(ChatSegment::Code {
+            lang,
+            body: code_buf.trim_end().to_string(),
+        });
+    } else {
+        push_text(&mut segments, &mut text_buf);
+    }
+    segments
+}
+
+/// Operación segura a la que se puede asociar un comando propuesto por la IA.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandKind {
+    Fetch,
+    Pull { rebase: bool },
+    Push { set_upstream: bool },
+    Checkout { reference: String },
+    Merge,
+    Rebase,
+    Reset { target: Option<String> },
+    Stash { include_untracked: bool },
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatCommand {
+    pub raw: String,
+    pub kind: CommandKind,
+}
+
+impl ChatCommand {
+    /// Los comandos que tienen un wizard propio se abren en él; nunca se ejecutan a ciegas.
+    pub fn has_wizard(&self) -> bool {
+        matches!(
+            self.kind,
+            CommandKind::Merge | CommandKind::Rebase | CommandKind::Reset { .. }
+        )
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self.kind {
+            CommandKind::Fetch => "Fetch",
+            CommandKind::Pull { .. } => "Pull",
+            CommandKind::Push { .. } => "Push",
+            CommandKind::Checkout { .. } => "Cambiar de rama",
+            CommandKind::Merge => "Merge",
+            CommandKind::Rebase => "Rebase",
+            CommandKind::Reset { .. } => "Reset",
+            CommandKind::Stash { .. } => "Stash",
+            CommandKind::Other => "Revisar",
+        }
+    }
+}
+
+/// Extrae las líneas `git …` de un bloque de comandos.
+pub fn commands_in_block(body: &str) -> Vec<ChatCommand> {
+    body.lines()
+        .map(str::trim)
+        .map(|l| l.strip_prefix("$ ").unwrap_or(l))
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|l| l == &"git" || l.starts_with("git "))
+        .map(|raw| ChatCommand {
+            raw: raw.to_string(),
+            kind: classify(raw),
+        })
+        .collect()
+}
+
+fn has_flag(flags: &[&str], names: &[&str]) -> bool {
+    flags.iter().any(|f| names.contains(f))
+}
+
+/// Clasificación conservadora: solo se ofrece un wizard cuando no hay ambigüedad.
+pub fn classify(raw: &str) -> CommandKind {
+    let tokens: Vec<&str> = raw.split_whitespace().collect();
+    if tokens.first() != Some(&"git") || tokens.len() < 2 || tokens[1].starts_with('-') {
+        return CommandKind::Other;
+    }
+    let sub = tokens[1];
+    let rest = &tokens[2..];
+    let flags: Vec<&str> = rest
+        .iter()
+        .copied()
+        .filter(|t| t.starts_with('-'))
+        .collect();
+    let args: Vec<&str> = rest
+        .iter()
+        .copied()
+        .filter(|t| !t.starts_with('-'))
+        .collect();
+    match sub {
+        // Solo se ejecuta si el comando es exactamente el que entiende el handler.
+        "fetch" if rest.is_empty() => CommandKind::Fetch,
+        "pull" if args.is_empty() && flags.iter().all(|f| matches!(*f, "--rebase" | "-r")) => {
+            CommandKind::Pull {
+                rebase: has_flag(&flags, &["--rebase", "-r"]),
+            }
+        }
+        "push"
+            if args.is_empty() && flags.iter().all(|f| matches!(*f, "-u" | "--set-upstream")) =>
+        {
+            CommandKind::Push {
+                set_upstream: has_flag(&flags, &["-u", "--set-upstream"]),
+            }
+        }
+        "checkout" | "switch" if flags.is_empty() && args.len() == 1 => CommandKind::Checkout {
+            reference: args[0].to_string(),
+        },
+        "merge" if flags.is_empty() && args.len() == 1 => CommandKind::Merge,
+        "rebase"
+            if args.len() <= 1 && flags.iter().all(|f| matches!(*f, "-i" | "--interactive")) =>
+        {
+            CommandKind::Rebase
+        }
+        "reset" => CommandKind::Reset {
+            target: args.first().map(|s| (*s).to_string()),
+        },
+        "stash"
+            if (args.is_empty() || (args.len() == 1 && matches!(args[0], "push" | "save")))
+                && flags
+                    .iter()
+                    .all(|f| matches!(*f, "-u" | "--include-untracked")) =>
+        {
+            CommandKind::Stash {
+                include_untracked: has_flag(&flags, &["-u", "--include-untracked"]),
+            }
+        }
+        _ => CommandKind::Other,
+    }
+}
+
+/// Mensaje de commit propuesto: primera línea = resumen, resto = cuerpo.
+pub fn commit_proposal(body: &str) -> (String, String) {
+    let mut lines = body
+        .lines()
+        .skip_while(|l| l.trim().is_empty())
+        .map(|l| l.trim_end());
+    let title = lines
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_matches(|c| matches!(c, '"' | '\'' | '`'))
+        .trim()
+        .to_string();
+    let rest = lines.collect::<Vec<_>>().join("\n");
+    (title, rest.trim().to_string())
+}
+
+/// Título y cuerpo propuestos para una PR.
+pub fn pull_request_proposal(body: &str) -> (String, String) {
+    let mut lines = body
+        .lines()
+        .skip_while(|l| l.trim().is_empty())
+        .map(|l| l.trim_end());
+    let mut title = lines.next().unwrap_or_default().trim().to_string();
+    for prefix in ["title:", "título:", "titulo:"] {
+        if title.to_lowercase().starts_with(prefix) {
+            title = title[prefix.len()..].trim().to_string();
+        }
+    }
+    title = title
+        .trim_matches(|c| matches!(c, '"' | '\'' | '`'))
+        .trim()
+        .to_string();
+    let rest = lines.collect::<Vec<_>>().join("\n");
+    (title, rest.trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn separa_texto_y_bloques_de_codigo() {
+        let text = "Mira:\n\n```bash\ngit fetch\n```\n\nY el mensaje:\n\n```commit\nfeat: algo\n\n- detalle\n```\n";
+        let segments = parse_markdown(text);
+        assert_eq!(segments.len(), 4);
+        assert_eq!(segments[0], ChatSegment::Text("Mira:".into()));
+        assert_eq!(
+            segments[1],
+            ChatSegment::Code {
+                lang: "bash".into(),
+                body: "git fetch".into()
+            }
+        );
+        assert_eq!(segments[2], ChatSegment::Text("Y el mensaje:".into()));
+        assert_eq!(
+            segments[3],
+            ChatSegment::Code {
+                lang: "commit".into(),
+                body: "feat: algo\n\n- detalle".into()
+            }
+        );
+    }
+
+    #[test]
+    fn conserva_un_bloque_sin_cerrar_y_el_lenguaje_en_minusculas() {
+        let segments = parse_markdown("```BASH\ngit pull\n");
+        assert_eq!(
+            segments,
+            vec![ChatSegment::Code {
+                lang: "bash".into(),
+                body: "git pull".into()
+            }]
+        );
+        assert!(parse_markdown("   ").is_empty());
+    }
+
+    #[test]
+    fn extrae_solo_comandos_git_y_suaviza_el_prompt() {
+        let commands = commands_in_block(
+            "$ git fetch\n# ignora esto\necho hola\ngit switch feature/x\n  git log\n",
+        );
+        assert_eq!(commands.len(), 3);
+        assert_eq!(commands[0].raw, "git fetch");
+        assert_eq!(commands[0].kind, CommandKind::Fetch);
+        assert_eq!(
+            commands[1].kind,
+            CommandKind::Checkout {
+                reference: "feature/x".into()
+            }
+        );
+        assert_eq!(commands[2].kind, CommandKind::Other);
+        assert!(commands.iter().all(|c| !c.has_wizard()));
+    }
+
+    #[test]
+    fn clasifica_de_forma_conservadora_las_operaciones_seguras() {
+        assert_eq!(
+            classify("git pull --rebase"),
+            CommandKind::Pull { rebase: true }
+        );
+        assert_eq!(
+            classify("git push -u"),
+            CommandKind::Push { set_upstream: true }
+        );
+        assert_eq!(classify("git merge feature/x"), CommandKind::Merge);
+        assert!(
+            ChatCommand {
+                raw: "git merge feature/x".into(),
+                kind: classify("git merge feature/x")
+            }
+            .has_wizard()
+        );
+        assert_eq!(classify("git rebase -i HEAD~3"), CommandKind::Rebase);
+        assert_eq!(
+            classify("git reset --hard HEAD~1"),
+            CommandKind::Reset {
+                target: Some("HEAD~1".into())
+            }
+        );
+        assert_eq!(
+            classify("git stash push -u"),
+            CommandKind::Stash {
+                include_untracked: true
+            }
+        );
+        for bad in [
+            "git checkout -b nueva",
+            "git checkout -- archivo",
+            "git merge --no-ff feature/x",
+            "git switch -c nueva",
+            "git stash pop",
+            "git fetch --all",
+            "git pull origin main",
+            "git push --force",
+            "git stash push -m hola",
+            "gh pr create",
+            "git",
+            "git -C /r fetch",
+            "git rebase --abort",
+        ] {
+            assert_eq!(classify(bad), CommandKind::Other, "{bad}");
+        }
+    }
+
+    #[test]
+    fn detecta_mensajes_de_commit_y_pr() {
+        assert_eq!(
+            commit_proposal("\n\"feat(ui): añade panel\"\n\n- Detalle\n"),
+            ("feat(ui): añade panel".into(), "- Detalle".into())
+        );
+        assert_eq!(
+            pull_request_proposal("Título: Añade login\n\nCuerpo de la PR\n"),
+            ("Añade login".into(), "Cuerpo de la PR".into())
+        );
+        assert_eq!(commit_proposal("   "), (String::new(), String::new()));
+    }
+}

@@ -1,0 +1,1337 @@
+//! Panel «Asistente» (F-12.7): chat en streaming, contexto, prompts, historial y
+//! acciones seguras sobre las respuestas (F-12.9).
+
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+use arka_contract::{
+    Chat, ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto,
+    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatMessageDto,
+    ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout, DeleteChatPrompt, ErrorDto,
+    Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, Stash, VcBranches,
+};
+use leptos::html::Div;
+use leptos::prelude::*;
+
+use crate::chat::{
+    ChatCommand, ChatSegment, CommandKind, commands_in_block, commit_proposal, parse_markdown,
+    pull_request_proposal,
+};
+use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
+use crate::format::basename;
+use crate::i18n::{t, tf};
+use crate::icons::Icon;
+use crate::ipc::{Cancel, call, stream};
+use crate::store::{CommitDraft, PrDraft, Store, ToastKind};
+use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
+
+/// Wizard existente que se abre desde una propuesta del asistente.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatWizard {
+    Merge,
+    Rebase,
+    Reset(Option<String>),
+}
+
+/// Acción elegida en el contenido de una respuesta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MessageAction {
+    Command(String),
+    Commit(String, String),
+    Pr(String, String),
+}
+
+fn attachment_label(a: &ChatAttachmentDto) -> String {
+    match a.kind {
+        ChatAttachmentKind::Staged => t("assistant.staged_attachment"),
+        ChatAttachmentKind::Unstaged => t("assistant.unstaged_attachment"),
+        ChatAttachmentKind::Commit => tf(
+            "assistant.commit_attachment",
+            &[("r", a.reference.as_deref().unwrap_or("HEAD").to_string())],
+        ),
+        ChatAttachmentKind::Branch => tf(
+            "assistant.branch_attachment",
+            &[("r", a.reference.as_deref().unwrap_or("…").to_string())],
+        ),
+        ChatAttachmentKind::File => tf(
+            "assistant.file_attachment",
+            &[("r", a.reference.as_deref().unwrap_or("…").to_string())],
+        ),
+        ChatAttachmentKind::PullRequest => match a.reference.as_deref() {
+            Some(n) if !n.trim().is_empty() => format!("PR #{n}"),
+            _ => t("assistant.current_pr_attachment"),
+        },
+        ChatAttachmentKind::Conflicts => t("assistant.conflicts_attachment"),
+    }
+}
+
+fn same_attachment(a: &ChatAttachmentDto, b: &ChatAttachmentDto) -> bool {
+    a.kind == b.kind && a.reference == b.reference
+}
+
+#[component]
+fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>) -> impl IntoView {
+    let store = Store::get();
+    parse_markdown(&text)
+        .into_iter()
+        .map(|segment| match segment {
+            ChatSegment::Text(t) => view! { <div class="assistant-text">{t}</div> }.into_any(),
+            ChatSegment::Code { lang, body } => {
+                let copy = body.clone();
+                let copy_click = move |_| {
+                    copy_to_clipboard(&copy);
+                    store.toast(ToastKind::Info, t("assistant.copied"), None);
+                };
+                let action = match lang.as_str() {
+                    "commit" | "commitmsg" => {
+                        let (title, rest) = commit_proposal(&body);
+                        let can = !title.is_empty();
+                        let act = on_action;
+                        Some(view! {
+                            <button
+                                class="btn ai sm"
+                                disabled=!can
+                                title=move || t("assistant.commit_message_hint")
+                                on:click=move |_| act.run(MessageAction::Commit(title.clone(), rest.clone()))
+                            >
+                                {move || t("assistant.use_commit_message")}
+                            </button>
+                        })
+                        .map(|v| v.into_any())
+                    }
+                    "pr" | "pull-request" | "pullrequest" => {
+                        let (title, rest) = pull_request_proposal(&body);
+                        let can = !title.is_empty();
+                        let act = on_action;
+                        Some(view! {
+                            <button
+                                class="btn ai sm"
+                                disabled=!can
+                                title=move || t("assistant.pr_message_hint")
+                                on:click=move |_| act.run(MessageAction::Pr(title.clone(), rest.clone()))
+                            >
+                                {move || t("assistant.use_commit_message")}
+                            </button>
+                        })
+                        .map(|v| v.into_any())
+                    }
+                    "bash" | "sh" | "shell" | "zsh" | "console" => {
+                        let content = body.clone();
+                        let act = on_action;
+                        Some(view! {
+                            <button
+                                class="btn sm"
+                                title=move || t("assistant.command_review_hint")
+                                on:click=move |_| act.run(MessageAction::Command(content.clone()))
+                            >
+                                <Icon name="sparkle" /> " " {move || t("assistant.run_wizard_button")}
+                            </button>
+                        })
+                        .map(|v| v.into_any())
+                    }
+                    _ => None,
+                };
+                view! {
+                    <div class="assistant-code">
+                        <div class="assistant-code-head">
+                            <span class="assistant-lang">{if lang.is_empty() {
+                                t("assistant.code")
+                            } else {
+                                lang.clone()
+                            }}</span>
+                            <div class="assistant-code-actions">
+                                {action}
+                                <button class="btn ghost sm" on:click=copy_click>
+                                    {move || t("assistant.copy")}
+                                </button>
+                            </div>
+                        </div>
+                        <pre><code>{body}</code></pre>
+                    </div>
+                }
+                .into_any()
+            }
+        })
+        .collect_view()
+}
+
+#[component]
+fn Bubble(
+    role: ChatRole,
+    content: String,
+    #[prop(optional)] streaming: bool,
+    #[prop(into)] on_action: Callback<MessageAction>,
+) -> impl IntoView {
+    let user = role == ChatRole::User;
+    view! {
+        <div class=if user { "assistant-msg user" } else { "assistant-msg" }>
+            <Avatar name=if user { t("assistant.you") } else { t("assistant.arka") } size=24 />
+            <div class="assistant-bubble">
+                <div class="assistant-author">{if user { t("assistant.you") } else { t("assistant.arka") }}</div>
+                <MessageContent text=content on_action=on_action />
+                {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
+            </div>
+        </div>
+    }
+}
+
+// ───────────────────────── Diálogo de comandos (F-12.9) ─────────────────────────
+
+#[component]
+fn CommandDialog(
+    repo: String,
+    block: String,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_changed: Callback<()>,
+    #[prop(into)] on_wizard: Callback<ChatWizard>,
+) -> impl IntoView {
+    let store = Store::get();
+    let commands = commands_in_block(&block);
+    let chosen = RwSignal::new(None::<ChatCommand>);
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let block_sv = StoredValue::new(block.clone());
+
+    let execute = {
+        let repo = repo.clone();
+        Callback::new(move |()| {
+            let Some(cmd) = chosen.get_untracked() else {
+                return;
+            };
+            let repo = repo.clone();
+            busy.set(true);
+            error.set(None);
+            let kind = cmd.kind.clone();
+            spawn(async move {
+                let fut: Pin<Box<dyn Future<Output = Result<(), ErrorDto>>>> = match kind {
+                    CommandKind::Fetch => Box::pin(stream(Fetch { repo }, |_| {}).0),
+                    CommandKind::Pull { rebase } => Box::pin(
+                        stream(
+                            Pull {
+                                repo,
+                                rebase,
+                                ff_only: false,
+                            },
+                            |_| {},
+                        )
+                        .0,
+                    ),
+                    CommandKind::Push { set_upstream } => {
+                        Box::pin(stream(Push { repo, set_upstream }, |_| {}).0)
+                    }
+                    CommandKind::Checkout { reference } => {
+                        Box::pin(async move { call(Checkout { repo, reference }).await })
+                    }
+                    CommandKind::Stash { include_untracked } => Box::pin(async move {
+                        call(Stash {
+                            repo,
+                            message: None,
+                            include_untracked,
+                        })
+                        .await
+                    }),
+                    _ => Box::pin(async { Ok(()) }),
+                };
+                match fut.await {
+                    Ok(()) => {
+                        store.success(t("assistant.command_done"), None);
+                        on_changed.run(());
+                        on_close.run(());
+                    }
+                    Err(e) => error.set(Some(e.message)),
+                }
+                busy.try_set(false);
+            });
+        })
+    };
+
+    let run_wizard = Callback::new(move |cmd: ChatCommand| {
+        let target = match &cmd.kind {
+            CommandKind::Reset { target } => target.clone(),
+            _ => None,
+        };
+        let wizard = match &cmd.kind {
+            CommandKind::Merge => ChatWizard::Merge,
+            CommandKind::Rebase => ChatWizard::Rebase,
+            _ => ChatWizard::Reset(target),
+        };
+        on_wizard.run(wizard);
+        on_close.run(());
+    });
+
+    let has_commands = !commands.is_empty();
+    let rows = commands
+        .into_iter()
+        .map(|cmd| {
+            let label = cmd.label().to_string();
+            let raw = cmd.raw.clone();
+            let for_wizard = cmd.clone();
+            let for_confirm = cmd.clone();
+            let has_wizard = cmd.has_wizard();
+            view! {
+                <div class="assistant-cmd-row">
+                    <div class="grow">
+                        <span class="badge">{label}</span>
+                        <code class="mono">{raw}</code>
+                    </div>
+                    {if has_wizard {
+                        view! {
+                            <button class="btn sm" on:click=move |_| run_wizard.run(for_wizard.clone())>
+                                {move || t("assistant.open_wizard")}
+                            </button>
+                        }
+                            .into_any()
+                    } else {
+                        view! {
+                            <button class="btn sm" on:click=move |_| chosen.set(Some(for_confirm.clone()))>
+                                {move || t("assistant.review")}
+                            </button>
+                        }
+                            .into_any()
+                    }}
+                </div>
+            }
+        })
+        .collect_view();
+
+    let confirm = move || {
+        chosen.get().map(|cmd| {
+            let raw = cmd.raw.clone();
+            let other = matches!(cmd.kind, CommandKind::Other | CommandKind::Merge | CommandKind::Rebase | CommandKind::Reset { .. });
+            let copy = raw.clone();
+            view! {
+                <div class="assistant-cmd-confirm">
+                    <CommandPreview>{raw.clone()}</CommandPreview>
+                    {if other {
+                        view! {
+                            <Callout kind="warn">
+                                {move || t("assistant.no_safe_command")}
+                            </Callout>
+                        }
+                            .into_any()
+                    } else {
+                        view! {
+                            <Callout kind="info">
+                                {move || t("assistant.confirm_before_run")}
+                            </Callout>
+                        }
+                            .into_any()
+                    }}
+                    {move || {
+                        error
+                            .get()
+                            .map(|e| view! { <div class="error">{e}</div> })
+                    }}
+                    <div class="row">
+                        <button class="btn ghost" on:click=move |_| {
+                            copy_to_clipboard(&copy);
+                            store.toast(ToastKind::Info, t("assistant.copied"), None);
+                        }>{move || t("assistant.copy")}</button>
+                        <div class="grow"></div>
+                        {(!other).then(|| view! {
+                            <button class="btn primary" disabled=move || busy.get() on:click=move |_| execute.run(())>
+                                <Show when=move || busy.get()>
+                                    <span class="spinner"></span>
+                                </Show>
+                                {move || t("assistant.run")}
+                            </button>
+                        })}
+                    </div>
+                </div>
+            }
+        })
+    };
+
+    view! {
+        <Dialog
+            title=move || t("assistant.run_wizard_button")
+            on_close=on_close
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" on:click=move |_| on_close.run(())>
+                        {move || t("common.cancel")}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            <Callout kind="info">
+                {move || t("assistant.never_auto")}
+            </Callout>
+            <div class="assistant-cmd-list">{rows}</div>
+            {(!has_commands).then(|| {
+                view! {
+                    <div class="assistant-code">
+                        <pre><code>{block_sv.get_value()}</code></pre>
+                    </div>
+                    <Callout kind="warn">
+                        {move || t("assistant.no_commands")}
+                    </Callout>
+                }
+            })}
+            {move || confirm()}
+        </Dialog>
+    }
+}
+
+// ───────────────────────── Biblioteca de prompts (F-12.8) ─────────────────────────
+
+#[component]
+fn PromptsDialog(
+    repo: String,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_insert: Callback<String>,
+) -> impl IntoView {
+    let store = Store::get();
+    let prompts = use_async(|| call(ChatPrompts));
+    let form_open = RwSignal::new(false);
+    let editing_id = RwSignal::new(None::<String>);
+    let name = RwSignal::new(String::new());
+    let body = RwSignal::new(String::new());
+    let error = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    let pending_delete = RwSignal::new(None::<String>);
+
+    let start_new = Callback::new(move |()| {
+        editing_id.set(None);
+        name.set(String::new());
+        body.set(String::new());
+        error.set(None);
+        form_open.set(true);
+    });
+    let start_edit = Callback::new(move |p: ChatPromptDto| {
+        editing_id.set(Some(p.id));
+        name.set(p.name);
+        body.set(p.body);
+        error.set(None);
+        form_open.set(true);
+    });
+    let save = move || {
+        busy.set(true);
+        let msg = SaveChatPrompt {
+            id: editing_id.get_untracked(),
+            name: name.get_untracked(),
+            body: body.get_untracked(),
+        };
+        spawn(async move {
+            match call(msg).await {
+                Ok(saved) => {
+                    store.success(tf("assistant.prompt_saved", &[("name", saved.name)]), None);
+                    form_open.try_set(false);
+                    prompts.reload();
+                }
+                Err(e) => {
+                    error.try_set(Some(e.message));
+                }
+            }
+            busy.try_set(false);
+        });
+    };
+    let remove = Callback::new(move |id: String| {
+        spawn(async move {
+            match call(DeleteChatPrompt { id }).await {
+                Ok(()) => {
+                    pending_delete.try_set(None);
+                    prompts.reload();
+                }
+                Err(e) => store.report(&e, &t("assistant.prompt_delete_failed")),
+            }
+        });
+    });
+    let insert = Callback::new(move |p: ChatPromptDto| {
+        busy.set(true);
+        let repo = repo.clone();
+        spawn(async move {
+            match call(RenderChatPrompt { repo, body: p.body }).await {
+                Ok(text) => {
+                    on_insert.run(text);
+                    on_close.run(());
+                }
+                Err(e) => store.report(&e, &t("assistant.prompt_prepare_failed")),
+            }
+            busy.try_set(false);
+        });
+    });
+
+    let list = move || {
+        let Some(data) = prompts.data.get() else {
+            return view! { <div class="muted">{move || t("assistant.prompts_loading")}</div> }
+                .into_any();
+        };
+        if data.prompts.is_empty() {
+            return view! {
+                <Empty title=move || t("assistant.prompts_empty") icon="note">
+                    <p class="muted">{move || t("assistant.prompts_empty_hint")}</p>
+                </Empty>
+            }
+            .into_any();
+        }
+        data.prompts
+            .into_iter()
+            .map(|p| {
+                let builtin = p.builtin;
+                let vars = ["diff", "branch", "commits"]
+                    .into_iter()
+                    .filter(|v| p.body.contains(&format!("{{{{{v}}}}}"))
+                        || p.body.contains(&format!("{{{{ {v} }}}}")))
+                    .collect::<Vec<_>>();
+                let preview = p.body.lines().next().unwrap_or_default().to_string();
+                let use_p = p.clone();
+                let edit_p = p.clone();
+                let del_id = p.id.clone();
+                let delete_name = p.name.clone();
+                let pending_id = del_id.clone();
+                let is_pending = move || pending_delete.get().as_deref() == Some(pending_id.as_str());
+                view! {
+                    <div class="assistant-prompt-row">
+                        <div class="grow">
+                            <div class="row">
+                                <strong>{p.name.clone()}</strong>
+                                {(builtin).then(|| view! { <span class="badge">{move || t("assistant.prompt_builtin")}</span> })}
+                                {vars
+                                    .into_iter()
+                                    .map(|v| view! { <span class="assistant-var">{format!("{{{{{v}}}}}")}</span> })
+                                    .collect_view()}
+                            </div>
+                            <div class="muted ellipsis">{preview}</div>
+                        </div>
+                        <button
+                            class="btn ai sm"
+                            disabled=move || busy.get()
+                            on:click=move |_| insert.run(use_p.clone())
+                        >
+                            {move || t("assistant.prompt_use")}
+                        </button>
+                        <button
+                            class="btn ghost sm"
+                            aria-label=move || tf("assistant.prompt_edit_aria", &[("name", p.name.clone())])
+                            on:click=move |_| start_edit.run(edit_p.clone())
+                        >
+                            <Icon name="pencil" />
+                        </button>
+                        {move || {
+                            let delete_name = delete_name.clone();
+                            if is_pending() {
+                                let id = del_id.clone();
+                                view! {
+                                    <button class="btn danger sm" on:click=move |_| remove.run(id.clone())>
+                                        {move || t("common.remove")}
+                                    </button>
+                                    <button class="btn ghost sm" on:click=move |_| pending_delete.set(None)>
+                                        {move || t("assistant.delete_no")}
+                                    </button>
+                                }
+                                    .into_any()
+                            } else {
+                                let id = p.id.clone();
+                                view! {
+                                    <button
+                                        class="btn ghost sm"
+                                        aria-label=move || tf("assistant.prompt_delete_aria", &[("name", delete_name.clone())])
+                                        on:click=move |_| pending_delete.set(Some(id.clone()))
+                                    >
+                                        <Icon name="close" />
+                                    </button>
+                                }
+                                    .into_any()
+                            }
+                        }}
+                    </div>
+                }
+            })
+            .collect_view()
+            .into_any()
+    };
+
+    view! {
+        <Dialog
+            title=move || t("assistant.prompt_library")
+            on_close=on_close
+            width=760
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" on:click=move |_| on_close.run(())>
+                        {move || t("common.close")}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            <div class="assistant-prompt-head">
+                <p class="muted">
+                    {move || t("assistant.prompt_variables")}
+                    <span class="assistant-var">"{{diff}}"</span> {move || t("assistant.prompt_variables_diff")}
+                    <span class="assistant-var">"{{branch}}"</span> {move || t("assistant.prompt_variables_branch")}
+                    <span class="assistant-var">"{{commits}}"</span> {move || t("assistant.prompt_variables_commits")}
+                </p>
+                <button class="btn primary sm" on:click=move |_| start_new.run(())>
+                    <Icon name="plus" /> " " {move || t("assistant.prompt_new")}
+                </button>
+            </div>
+            <Show when=move || form_open.get() fallback=|| ()>
+                <div class="assistant-prompt-form">
+                    <label class="field">
+                        <span>{move || t("assistant.prompt_name")}</span>
+                        <input
+                            class="input"
+                            aria-label=move || t("assistant.prompt_name_aria")
+                            prop:value=move || name.get()
+                            on:input=move |e| name.set(event_target_value(&e))
+                            placeholder=move || t("assistant.prompt_name_placeholder")
+                        />
+                    </label>
+                    <label class="field">
+                        <span>{move || t("assistant.prompt_label")}</span>
+                        <textarea
+                            class="textarea"
+                            aria-label=move || t("assistant.prompt_text_aria")
+                            prop:value=move || body.get()
+                            on:input=move |e| body.set(event_target_value(&e))
+                            placeholder=move || t("assistant.prompt_placeholder")
+                        ></textarea>
+                    </label>
+                    {move || error.get().map(|e| view! { <div class="error">{e}</div> })}
+                    <div class="row">
+                        <button class="btn ghost" on:click=move |_| form_open.set(false)>
+                            {move || t("common.cancel")}
+                        </button>
+                        <div class="grow"></div>
+                        <button class="btn primary" disabled=move || busy.get() on:click=move |_| save()>
+                            <Show when=move || busy.get()>
+                                <span class="spinner"></span>
+                            </Show>
+                            {move || t("common.save")}
+                        </button>
+                    </div>
+                </div>
+            </Show>
+            {move || prompts.error.get().map(|e| view! { <Callout kind="danger">{e.message}</Callout> })}
+            <div class="assistant-prompt-list">{list}</div>
+        </Dialog>
+    }
+}
+
+// ───────────────────────── Panel principal ─────────────────────────
+
+#[component]
+pub fn AssistantPanel(
+    repo: String,
+    #[prop(into)] open: Signal<bool>,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_changed: Callback<()>,
+    #[prop(into)] on_wizard: Callback<ChatWizard>,
+) -> impl IntoView {
+    let store = Store::get();
+    let repo_sv = StoredValue::new(repo.clone());
+    let repo_label = basename(&repo).to_string();
+    let messages = RwSignal::new(Vec::<ChatMessageDto>::new());
+    let streaming = RwSignal::new(None::<String>);
+    let error = RwSignal::new(None::<String>);
+    let draft = RwSignal::new(String::new());
+    let attachments = RwSignal::new(Vec::<ChatAttachmentDto>::new());
+    let preview = RwSignal::new(None::<ChatPreviewDto>);
+    let preview_seq = StoredValue::new(0u64);
+    let running = RwSignal::new(false);
+    let conversation_id = RwSignal::new(None::<String>);
+    let conversation_title = RwSignal::new(None::<String>);
+    let history = RwSignal::new(Vec::<ChatConversationSummaryDto>::new());
+    let history_open = RwSignal::new(false);
+    let prompts_open = RwSignal::new(false);
+    let attach_open = RwSignal::new(false);
+    let ai_ready = RwSignal::new(None::<bool>);
+    let cancel = StoredValue::new(None::<Cancel>);
+    let scroller = NodeRef::<Div>::new();
+    let commit_ref = RwSignal::new("HEAD".to_string());
+    let file_ref = RwSignal::new(String::new());
+    let pr_ref = RwSignal::new(String::new());
+    let branch_base = RwSignal::new("main".to_string());
+    let branch_head = RwSignal::new(String::new());
+    let command_block = RwSignal::new(None::<String>);
+
+    let branches = use_async(move || {
+        call(VcBranches {
+            repo: repo_sv.get_value(),
+        })
+    });
+    Effect::new(move |_| {
+        let Some(data) = branches.data.get() else {
+            return;
+        };
+        if branch_head.with_untracked(String::is_empty)
+            && let Some(current) = data.local.iter().find(|b| b.is_current)
+        {
+            branch_head.set(current.short_name.clone());
+        }
+        if branch_base.with_untracked(|b| b.is_empty() || b == "main")
+            && !data.local.iter().any(|b| b.short_name == "main")
+        {
+            let preferred = ["develop", "master"]
+                .into_iter()
+                .find(|n| data.local.iter().any(|b| b.short_name == *n))
+                .map(str::to_string)
+                .or_else(|| {
+                    data.local
+                        .iter()
+                        .find(|b| b.short_name != branch_head.get_untracked())
+                        .map(|b| b.short_name.clone())
+                });
+            if let Some(name) = preferred {
+                branch_base.set(name);
+            }
+        }
+    });
+
+    // F-12.7: al abrir, comprobar si la IA está lista y refrescar el historial del repo.
+    Effect::new(move |_| {
+        if !open.get() {
+            return;
+        }
+        let repo = repo_sv.get_value();
+        spawn(async move {
+            if let Ok(settings) = call(arka_contract::AiSettings).await {
+                let ready = settings
+                    .active_provider
+                    .and_then(|kind| settings.providers.into_iter().find(|p| p.kind == kind))
+                    .is_some_and(|p| p.configured);
+                ai_ready.try_set(Some(ready));
+            }
+            if let Ok(list) = call(ChatHistoryList { repo }).await {
+                history.try_set(list);
+            }
+        });
+    });
+
+    let refresh_history = Callback::new(move |()| {
+        let repo = repo_sv.get_value();
+        spawn(async move {
+            if let Ok(list) = call(ChatHistoryList { repo }).await {
+                history.try_set(list);
+            }
+        });
+    });
+
+    // F-12.10: se guarda localmente tras cada respuesta; nunca contiene claves.
+    let persist = Callback::new(
+        move |(msgs, atts): (Vec<ChatMessageDto>, Vec<ChatAttachmentDto>)| {
+            let repo = repo_sv.get_value();
+            let id = conversation_id.get_untracked();
+            let title = conversation_title.get_untracked();
+            spawn(async move {
+                match call(ChatHistorySave {
+                    repo,
+                    id,
+                    title,
+                    messages: msgs,
+                    attachments: atts,
+                })
+                .await
+                {
+                    Ok(saved) => {
+                        conversation_id.try_set(Some(saved.id));
+                        conversation_title.try_set(Some(saved.title));
+                        refresh_history.run(());
+                    }
+                    Err(e) => store.report(&e, &t("assistant.save_failed")),
+                }
+            });
+        },
+    );
+
+    // Vista previa con retardo: evita resolver el diff en cada tecla.
+    Effect::new(move |_| {
+        let text = draft.get();
+        let atts = attachments.get();
+        let _ = open.get();
+        let id = preview_seq.with_value(|n| n + 1);
+        preview_seq.set_value(id);
+        if text.trim().is_empty() {
+            preview.set(None);
+            return;
+        }
+        let repo = repo_sv.get_value();
+        set_timeout(
+            move || {
+                if preview_seq.with_value(|n| *n) != id {
+                    return;
+                }
+                spawn(async move {
+                    if let Ok(p) = call(ChatContextPreview {
+                        repo: Some(repo),
+                        text,
+                        attachments: atts,
+                    })
+                    .await
+                    {
+                        preview.try_set(Some(p));
+                    }
+                });
+            },
+            Duration::from_millis(450),
+        );
+    });
+
+    // Mantiene el hilo al final mientras llega el streaming.
+    Effect::new(move |_| {
+        let _ = messages.get();
+        let _ = streaming.get();
+        if let Some(el) = scroller.get() {
+            el.set_scroll_top(el.scroll_height());
+        }
+    });
+
+    let send = move || {
+        if running.get_untracked() {
+            return;
+        }
+        let content = draft.get_untracked().trim().to_string();
+        if content.is_empty() {
+            return;
+        }
+        let mut next = messages.get_untracked();
+        next.push(ChatMessageDto {
+            role: ChatRole::User,
+            content,
+        });
+        let atts = attachments.get_untracked();
+        messages.set(next.clone());
+        draft.set(String::new());
+        preview.set(None);
+        error.set(None);
+        running.set(true);
+        streaming.set(Some(String::new()));
+        let repo = repo_sv.get_value();
+        let (fut, c) = stream(
+            Chat {
+                repo: Some(repo),
+                messages: next.clone(),
+                attachments: atts.clone(),
+            },
+            move |chunk| {
+                streaming.try_update(|s| {
+                    if let Some(text) = s {
+                        text.push_str(&chunk);
+                    }
+                });
+            },
+        );
+        cancel.set_value(Some(c));
+        spawn(async move {
+            let result = fut.await;
+            running.try_set(false);
+            cancel.set_value(None);
+            match result {
+                Ok(reply) => {
+                    let partial = streaming.get_untracked().unwrap_or_default();
+                    streaming.set(None);
+                    let reply = if reply.trim().is_empty() {
+                        partial
+                    } else {
+                        reply
+                    };
+                    let mut all = next.clone();
+                    all.push(ChatMessageDto {
+                        role: ChatRole::Assistant,
+                        content: reply,
+                    });
+                    messages.set(all.clone());
+                    persist.run((all, atts));
+                }
+                Err(e) => {
+                    streaming.set(None);
+                    if e.code == "ai.not-configured" {
+                        store.set_ai_wizard(true);
+                    }
+                    if e.code == "ai.cancelled" {
+                        store.toast(ToastKind::Info, t("assistant.response_cancelled"), None);
+                    } else {
+                        error.set(Some(e.message));
+                    }
+                }
+            }
+        });
+    };
+
+    let cancel_run = move || {
+        cancel.with_value(|c| {
+            if let Some(c) = c {
+                c.cancel();
+            }
+        });
+    };
+
+    let reset = move || {
+        cancel_run();
+        messages.set(Vec::new());
+        attachments.set(Vec::new());
+        draft.set(String::new());
+        streaming.set(None);
+        error.set(None);
+        conversation_id.set(None);
+        conversation_title.set(None);
+        preview.set(None);
+        history_open.set(false);
+    };
+
+    let load_conversation = Callback::new(move |id: String| {
+        cancel_run();
+        running.set(false);
+        let repo = repo_sv.get_value();
+        spawn(async move {
+            match call(ChatHistoryGet { repo, id }).await {
+                Ok(Some(c)) => {
+                    messages.set(c.messages);
+                    attachments.set(c.attachments);
+                    conversation_id.set(Some(c.id));
+                    conversation_title.set(Some(c.title));
+                    streaming.set(None);
+                    error.set(None);
+                    history_open.set(false);
+                }
+                Ok(None) => {
+                    store.toast(ToastKind::Error, t("assistant.conversation_missing"), None)
+                }
+                Err(e) => store.report(&e, &t("assistant.conversation_load_failed")),
+            }
+        });
+    });
+
+    let delete_conversation = Callback::new(move |id: String| {
+        let repo = repo_sv.get_value();
+        let current = conversation_id.get_untracked();
+        if current.as_deref() == Some(id.as_str()) {
+            cancel_run();
+            running.set(false);
+        }
+        spawn(async move {
+            match call(ChatHistoryDelete {
+                repo,
+                id: id.clone(),
+            })
+            .await
+            {
+                Ok(()) => {
+                    if current.as_deref() == Some(id.as_str()) {
+                        messages.try_set(Vec::new());
+                        attachments.try_set(Vec::new());
+                        conversation_id.try_set(None);
+                        conversation_title.try_set(None);
+                    }
+                    refresh_history.run(());
+                }
+                Err(e) => store.report(&e, &t("assistant.conversation_delete_failed")),
+            }
+        });
+    });
+
+    let add_attachment = Callback::new(move |a: ChatAttachmentDto| {
+        attachments.update(|list| {
+            if !list.iter().any(|x| same_attachment(x, &a)) {
+                list.push(a);
+            }
+        });
+        attach_open.set(false);
+    });
+
+    let on_action = Callback::new(move |action: MessageAction| match action {
+        MessageAction::Command(block) => command_block.set(Some(block)),
+        MessageAction::Commit(summary, body) => {
+            store.set_commit_draft(&repo_sv.get_value(), CommitDraft { summary, body });
+            store.set_view(&repo_sv.get_value(), crate::store::RepoView::Changes);
+            store.toast(
+                ToastKind::Success,
+                t("assistant.commit_prepared"),
+                Some(t("assistant.commit_prepared_hint")),
+            );
+        }
+        MessageAction::Pr(title, body) => {
+            store.set_pr_draft(&repo_sv.get_value(), PrDraft { title, body });
+            store.set_view(&repo_sv.get_value(), crate::store::RepoView::GitHub);
+            store.toast(
+                ToastKind::Success,
+                t("assistant.pr_prepared"),
+                Some(t("assistant.pr_prepared_hint")),
+            );
+        }
+    });
+
+    let can_send = move || !draft.with(|t| t.trim().is_empty()) && !running.get();
+    let branch_names = move || {
+        let mut names = Vec::new();
+        branches.data.with(|b| {
+            let Some(b) = b else { return };
+            for branch in &b.local {
+                names.push(branch.short_name.clone());
+            }
+            for branch in &b.remote {
+                names.push(branch.short_name.clone());
+            }
+        });
+        names.sort();
+        names.dedup();
+        names
+    };
+
+    let chips = move || {
+        attachments.with(|list| {
+            list.iter()
+                .map(|a| {
+                    let label = attachment_label(a);
+                    let remove = a.clone();
+                    view! {
+                        <span class="chip">
+                            {label}
+                            <button
+                                aria-label=move || t("assistant.remove_context")
+                                title=move || t("assistant.remove_context_hint")
+                                on:click=move |_| {
+                                    attachments
+                                        .update(|list| list.retain(|x| !same_attachment(x, &remove)));
+                                }
+                            >
+                                <Icon name="close" />
+                            </button>
+                        </span>
+                    }
+                })
+                .collect_view()
+        })
+    };
+
+    let preview_line = move || {
+        preview.get().map(|p| {
+            let details = p
+                .attachments
+                .iter()
+                .map(|a| format!("{}: {} car.", a.label, a.characters))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            view! {
+                <div class="assistant-preview" role="status" aria-live="polite">
+                    <span class="mono">{tf("assistant.tokens", &[("n", p.estimated_tokens.to_string())])}</span>
+                    <span>{tf("assistant.characters", &[("n", p.characters.to_string())])}</span>
+                    {(!details.is_empty()).then(|| view! { <span class="muted ellipsis">{details}</span> })}
+                </div>
+            }
+        })
+    };
+
+    let history_items = move || {
+        let list = history.get();
+        if list.is_empty() {
+            return view! {
+                <div class="assistant-history-empty">{move || t("assistant.no_conversations")}</div>
+            }
+            .into_any();
+        }
+        list.into_iter()
+            .map(|c| {
+                let load_id = c.id.clone();
+                let delete_id = c.id.clone();
+                view! {
+                    <div class="assistant-history-item">
+                        <button class="assistant-history-load" on:click=move |_| load_conversation.run(load_id.clone())>
+                            <span class="grow ellipsis">{c.title.clone()}</span>
+                            <span class="muted">{format_date(&c.updated_at)}</span>
+                            <span class="badge">{c.message_count}</span>
+                        </button>
+                        <button
+                            class="btn ghost sm"
+                            aria-label=move || tf("assistant.delete_conversation_aria", &[("name", c.title.clone())])
+                            title=move || t("assistant.delete_conversation_hint")
+                            on:click=move |_| delete_conversation.run(delete_id.clone())
+                        >
+                            <Icon name="close" />
+                        </button>
+                    </div>
+                }
+            })
+            .collect_view()
+            .into_any()
+    };
+
+    view! {
+        <aside
+            class=move || if open.get() { "assistant-panel open" } else { "assistant-panel closed" }
+            aria-label=move || t("assistant.title")
+        >
+            <header class="assistant-head">
+                <span class="assistant-mark"><Icon name="sparkle" /></span>
+                <div class="grow">
+                    <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
+                    <div class="assistant-head-sub ellipsis">{repo_label.clone()}</div>
+                </div>
+                <button
+                    class="icon-btn"
+                    aria-label=move || t("assistant.history_aria")
+                    title=move || t("assistant.history_aria")
+                    on:click=move |_| history_open.update(|o| *o = !*o)
+                >
+                    <Icon name="list" />
+                </button>
+                <button
+                    class="icon-btn"
+                    aria-label=move || t("assistant.prompt_library")
+                    title=move || t("assistant.prompt_library")
+                    on:click=move |_| prompts_open.set(true)
+                >
+                    <Icon name="note" />
+                </button>
+                <button class="icon-btn" aria-label=move || t("assistant.close") title=move || t("assistant.close_hint") on:click=move |_| on_close.run(())>
+                    <Icon name="close" />
+                </button>
+            </header>
+
+            <Show when=move || history_open.get() fallback=|| ()>
+                <div class="assistant-history" role="menu" aria-label=move || t("assistant.saved")>
+                    <div class="assistant-history-head">
+                        <strong>{move || t("assistant.history")}</strong>
+                        <button class="btn ghost sm" on:click=move |_| reset()>
+                            <Icon name="plus" /> " " {move || t("assistant.new")}
+                        </button>
+                    </div>
+                    <div class="assistant-history-list">{history_items}</div>
+                </div>
+            </Show>
+
+            <div class="assistant-thread" node_ref=scroller aria-live="polite">
+                <Show when=move || messages.with(Vec::is_empty) && streaming.get().is_none() fallback=|| ()>
+                    <Empty
+                        title=move || t("assistant.ask")
+                        icon="sparkle"
+                    >
+                        <p class="muted">
+                            {move || t("assistant.ask_hint")}
+                        </p>
+                        {move || {
+                            (ai_ready.get() == Some(false))
+                                .then(|| {
+                                    view! {
+                                        <button class="btn primary" on:click=move |_| store.set_ai_wizard(true)>
+                                            <Icon name="sparkle" /> " " {move || t("assistant.configure_ai")}
+                                        </button>
+                                    }
+                                })
+                        }}
+                    </Empty>
+                </Show>
+                {move || {
+                    messages
+                        .get()
+                        .into_iter()
+                        .map(|m| {
+                            view! {
+                                <Bubble role=m.role content=m.content on_action=on_action />
+                            }
+                        })
+                        .collect_view()
+                }}
+                {move || {
+                    streaming
+                        .get()
+                        .map(|text| {
+                            view! {
+                                <Bubble role=ChatRole::Assistant content=text streaming=true on_action=on_action />
+                            }
+                        })
+                }}
+                {move || {
+                    error
+                        .get()
+                        .map(|e| view! { <Callout kind="danger">{e}</Callout> })
+                }}
+            </div>
+
+            <div class="assistant-composer">
+                <div class="assistant-chips">{chips}</div>
+                <Show when=move || attach_open.get() fallback=|| ()>
+                    <div class="assistant-attach" role="dialog" aria-label=move || t("assistant.attach_context")>
+                        <div class="assistant-attach-row">
+                            <button class="btn sm" on:click=move |_| {
+                                add_attachment.run(ChatAttachmentDto {
+                                    kind: ChatAttachmentKind::Staged,
+                                    reference: None,
+                                })
+                            }>{move || t("assistant.staged")}</button>
+                            <button class="btn sm" on:click=move |_| {
+                                add_attachment.run(ChatAttachmentDto {
+                                    kind: ChatAttachmentKind::Unstaged,
+                                    reference: None,
+                                })
+                            }>{move || t("changes.unstaged")}</button>
+                            <button class="btn sm" on:click=move |_| {
+                                add_attachment.run(ChatAttachmentDto {
+                                    kind: ChatAttachmentKind::Conflicts,
+                                    reference: None,
+                                })
+                            }>{move || t("assistant.conflicts")}</button>
+                            <button class="btn sm" on:click=move |_| {
+                                add_attachment.run(ChatAttachmentDto {
+                                    kind: ChatAttachmentKind::PullRequest,
+                                    reference: None,
+                                })
+                            }>{move || t("assistant.current_pr")}</button>
+                        </div>
+                        <div class="assistant-attach-form">
+                            <label>{move || t("assistant.commit_label")}</label>
+                            <input
+                                class="input mono"
+                                aria-label=move || t("assistant.commit_to_attach")
+                                placeholder=move || t("assistant.commit_placeholder")
+                                prop:value=move || commit_ref.get()
+                                on:input=move |e| commit_ref.set(event_target_value(&e))
+                            />
+                            <button class="btn sm" on:click=move |_| {
+                                let reference = commit_ref.get_untracked().trim().to_string();
+                                add_attachment.run(ChatAttachmentDto {
+                                    kind: ChatAttachmentKind::Commit,
+                                    reference: Some(if reference.is_empty() { "HEAD".into() } else { reference }),
+                                })
+                            }>{move || t("common.add")}</button>
+                        </div>
+                        <div class="assistant-attach-form">
+                            <label>{move || t("assistant.file_label")}</label>
+                            <input
+                                class="input mono"
+                                aria-label=move || t("assistant.file_to_attach")
+                                placeholder="src/main.rs"
+                                prop:value=move || file_ref.get()
+                                on:input=move |e| file_ref.set(event_target_value(&e))
+                            />
+                            <button
+                                class="btn sm"
+                                disabled=move || file_ref.with(|f| f.trim().is_empty())
+                                on:click=move |_| {
+                                    add_attachment.run(ChatAttachmentDto {
+                                        kind: ChatAttachmentKind::File,
+                                        reference: Some(file_ref.get_untracked().trim().to_string()),
+                                    })
+                                }
+                            >{move || t("common.add")}</button>
+                        </div>
+                        <div class="assistant-attach-form">
+                            <label>{move || t("assistant.branch_label")}</label>
+                            <select
+                                class="select"
+                                aria-label=move || t("assistant.branch_base")
+                                prop:value=move || branch_base.get()
+                                on:change=move |e| branch_base.set(event_target_value(&e))
+                            >
+                                {move || branch_names().into_iter().map(|n| view! { <option value=n.clone()>{n.clone()}</option> }).collect_view()}
+                            </select>
+                            <span class="muted">{move || t("assistant.vs")}</span>
+                            <select
+                                class="select"
+                                aria-label=move || t("assistant.branch_compare")
+                                prop:value=move || branch_head.get()
+                                on:change=move |e| branch_head.set(event_target_value(&e))
+                            >
+                                {move || branch_names().into_iter().map(|n| view! { <option value=n.clone()>{n.clone()}</option> }).collect_view()}
+                            </select>
+                            <button
+                                class="btn sm"
+                                disabled=move || branch_head.with(|h| h.trim().is_empty()) || branch_base.with(|b| b.trim().is_empty())
+                                on:click=move |_| {
+                                    add_attachment.run(ChatAttachmentDto {
+                                        kind: ChatAttachmentKind::Branch,
+                                        reference: Some(format!(
+                                            "{}...{}",
+                                            branch_base.get_untracked(),
+                                            branch_head.get_untracked()
+                                        )),
+                                    })
+                                }
+                            >{move || t("common.add")}</button>
+                        </div>
+                        <div class="assistant-attach-form">
+                            <label>"PR"</label>
+                            <input
+                                class="input mono"
+                                aria-label=move || t("assistant.pr_number")
+                                placeholder=move || t("assistant.pr_number_placeholder")
+                                prop:value=move || pr_ref.get()
+                                on:input=move |e| pr_ref.set(event_target_value(&e))
+                            />
+                            <button class="btn sm" on:click=move |_| {
+                                let reference = pr_ref.get_untracked().trim().to_string();
+                                add_attachment.run(ChatAttachmentDto {
+                                    kind: ChatAttachmentKind::PullRequest,
+                                    reference: (!reference.is_empty()).then_some(reference),
+                                })
+                            }>{move || t("common.add")}</button>
+                        </div>
+                    </div>
+                </Show>
+                {preview_line}
+                <textarea
+                    class="textarea assistant-input"
+                    aria-label=move || t("assistant.message_label")
+                    placeholder=move || t("assistant.message_placeholder")
+                    prop:value=move || draft.get()
+                    on:input=move |e| draft.set(event_target_value(&e))
+                    on:keydown=move |e| {
+                        if e.key() == "Enter" && (e.ctrl_key() || e.meta_key()) && can_send() {
+                            e.prevent_default();
+                            send();
+                        }
+                    }
+                ></textarea>
+                <div class="assistant-actions">
+                    <button
+                        class=move || if attach_open.get() { "btn ghost sm active" } else { "btn ghost sm" }
+                        aria-label=move || t("assistant.attach_context")
+                        title=move || t("assistant.attach_context_hint")
+                        on:click=move |_| attach_open.update(|o| *o = !*o)
+                    >
+                        <Icon name="plus" /> " " {move || t("assistant.context")}
+                    </button>
+                    <span class="grow"></span>
+                    <Show when=move || running.get() fallback=|| ()>
+                        <button class="btn ghost sm" on:click=move |_| cancel_run()>
+                            {move || t("common.stop")}
+                        </button>
+                    </Show>
+                    <button class="btn ai sm" disabled=move || !can_send() on:click=move |_| send()>
+                        <Icon name="sparkle" /> " " {move || t("assistant.send")}
+                    </button>
+                </div>
+            </div>
+
+            {move || {
+                command_block
+                    .get()
+                    .map(|block| {
+                        view! {
+                            <CommandDialog
+                                repo=repo_sv.get_value()
+                                block=block
+                                on_close=move |()| command_block.set(None)
+                                on_changed=on_changed
+                                on_wizard=on_wizard
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                prompts_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <PromptsDialog
+                                repo=repo_sv.get_value()
+                                on_close=move |()| prompts_open.set(false)
+                                on_insert=move |text: String| {
+                                    draft.update(|d| {
+                                        if !d.trim().is_empty() {
+                                            d.push_str("\n\n");
+                                        }
+                                        d.push_str(&text);
+                                    });
+                                }
+                            />
+                        }
+                    })
+            }}
+        </aside>
+    }
+}

@@ -2,22 +2,28 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use arka_contract::{
     AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, MergesFilter, RemoteDto,
     RepoOperation,
 };
-use arka_core::assistant::application::ports::RepoTextSource;
+use arka_core::assistant::application::ports::{CommitContext, RepoTextSource};
 use arka_core::shared::{AppResult, DomainError, Progress};
 use arka_core::version_control::application::ports::{
-    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway, RepoStatus,
-    WorkingTreeGateway,
+    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, FileHistoryReader,
+    ForcePushPreview, LogEntry, LostCommit, OperationOutcome, PatchApplication, PatchGateway,
+    RemoteGateway, RepoStatus, StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
+};
+use arka_core::version_control::domain::{
+    BlameReport, FileHistoryEntry, StashEntry, TagEntry, parse_blame_porcelain, parse_file_history,
+    parse_remote_verbose, parse_stash_list, parse_tag_list,
 };
 use async_trait::async_trait;
 
 use super::parsers::{
-    BRANCH_FORMAT, DETAIL_FORMAT, LOG_FORMAT, parse_commit_files, parse_log, parse_refs,
-    parse_status_v2,
+    BRANCH_FORMAT, DETAIL_FORMAT, LOG_FORMAT, STASH_LIST_FORMAT, TAG_LIST_FORMAT,
+    parse_commit_files, parse_log, parse_refs, parse_status_v2,
 };
 use super::runner::{GitOptions, GitRunner, check};
 use crate::git_args;
@@ -107,47 +113,66 @@ fn is_empty_repo_error(stderr: &str) -> bool {
     .any(|n| s.contains(n))
 }
 
+/// Argumentos de `git log`; `--skip` evita reparsear el prefijo ya cacheado (F-02.1).
+fn log_args(f: &HistoryFilterDto, skip: u32, limit: u32) -> AppResult<Vec<String>> {
+    let mut args = git_args![
+        "log",
+        "--topo-order",
+        format!("--format={LOG_FORMAT}"),
+        format!("--max-count={limit}"),
+        "--decorate=short",
+        "--decorate-refs-exclude=refs/stash",
+    ];
+    if skip > 0 {
+        args.push(format!("--skip={skip}"));
+    }
+    if let Some(t) = f.text.as_deref().filter(|t| !t.is_empty()) {
+        args.extend(git_args![format!("--grep={t}"), "--regexp-ignore-case"]);
+    }
+    if let Some(a) = f.author.as_deref().filter(|a| !a.is_empty()) {
+        args.extend(git_args![format!("--author={a}"), "--regexp-ignore-case"]);
+    }
+    if let Some(s) = f.since.as_deref().filter(|s| !s.is_empty()) {
+        args.push(format!("--since={s}T00:00:00"));
+    }
+    if let Some(u) = f.until.as_deref().filter(|u| !u.is_empty()) {
+        args.push(format!("--until={u}T23:59:59"));
+    }
+    match f.merges {
+        MergesFilter::Only => args.push("--merges".into()),
+        MergesFilter::Exclude => args.push("--no-merges".into()),
+        MergesFilter::All => {}
+    }
+    if let Some(h) = f.hash.as_deref().filter(|h| !h.is_empty()) {
+        args.extend(git_args![safe_ref(h)?, "-n", "1"]);
+    } else if !f.branches.is_empty() {
+        for b in &f.branches {
+            args.push(safe_ref(b)?.to_string());
+        }
+    } else {
+        args.extend(git_args!["--branches", "--remotes", "--tags", "HEAD"]);
+    }
+    args.push("--".into());
+    if let Some(p) = f.path.as_deref().filter(|p| !p.is_empty()) {
+        args.push(p.to_string());
+    }
+    Ok(args)
+}
+
 #[async_trait]
 impl CommitHistoryReader for GitHistoryReader {
     async fn log(&self, repo: &str, f: &HistoryFilterDto, limit: u32) -> AppResult<Vec<LogEntry>> {
-        let mut args = git_args![
-            "log",
-            "--topo-order",
-            format!("--format={LOG_FORMAT}"),
-            format!("--max-count={limit}"),
-            "--decorate=short",
-            "--decorate-refs-exclude=refs/stash",
-        ];
-        if let Some(t) = f.text.as_deref().filter(|t| !t.is_empty()) {
-            args.extend(git_args![format!("--grep={t}"), "--regexp-ignore-case"]);
-        }
-        if let Some(a) = f.author.as_deref().filter(|a| !a.is_empty()) {
-            args.extend(git_args![format!("--author={a}"), "--regexp-ignore-case"]);
-        }
-        if let Some(s) = f.since.as_deref().filter(|s| !s.is_empty()) {
-            args.push(format!("--since={s}T00:00:00"));
-        }
-        if let Some(u) = f.until.as_deref().filter(|u| !u.is_empty()) {
-            args.push(format!("--until={u}T23:59:59"));
-        }
-        match f.merges {
-            MergesFilter::Only => args.push("--merges".into()),
-            MergesFilter::Exclude => args.push("--no-merges".into()),
-            MergesFilter::All => {}
-        }
-        if let Some(h) = f.hash.as_deref().filter(|h| !h.is_empty()) {
-            args.extend(git_args![safe_ref(h)?, "-n", "1"]);
-        } else if !f.branches.is_empty() {
-            for b in &f.branches {
-                args.push(safe_ref(b)?.to_string());
-            }
-        } else {
-            args.extend(git_args!["--branches", "--remotes", "--tags", "HEAD"]);
-        }
-        args.push("--".into());
-        if let Some(p) = f.path.as_deref().filter(|p| !p.is_empty()) {
-            args.push(p.to_string());
-        }
+        self.log_page(repo, f, 0, limit).await
+    }
+
+    async fn log_page(
+        &self,
+        repo: &str,
+        f: &HistoryFilterDto,
+        skip: u32,
+        limit: u32,
+    ) -> AppResult<Vec<LogEntry>> {
+        let args = log_args(f, skip, limit)?;
         let out = self
             .git
             .run_raw(Some(repo), &args, &GitOptions::default())
@@ -173,6 +198,15 @@ impl CommitHistoryReader for GitHistoryReader {
     }
 
     async fn commit_detail(&self, repo: &str, hash: &str) -> AppResult<CommitDetailDto> {
+        self.commit_detail_at(repo, hash, None).await
+    }
+
+    async fn commit_detail_at(
+        &self,
+        repo: &str,
+        hash: &str,
+        parent: Option<&str>,
+    ) -> AppResult<CommitDetailDto> {
         let h = safe_ref(hash)?;
         let meta = self
             .git
@@ -183,22 +217,31 @@ impl CommitHistoryReader for GitHistoryReader {
             .await?;
         let p: Vec<&str> = meta.split('\x1f').collect();
         let f = |i: usize| p.get(i).copied().unwrap_or_default().to_string();
-        // en merges, cambios respecto al primer padre (lo que la rama integró)
-        let base = git_args![
-            "diff-tree",
-            "--no-commit-id",
-            "-r",
-            "-M",
-            "--root",
-            "-z",
-            "--diff-merges=first-parent"
-        ];
-        let with = |flag: &str| {
-            let mut a = base.clone();
-            a.extend(git_args![flag, h]);
-            a
+        let (ns_args, num_args) = if let Some(parent) = parent {
+            // #94: merge contra el padre elegido por el usuario.
+            let base = safe_ref(parent)?;
+            (
+                git_args!["diff", "--name-status", "-z", "-M", base, h, "--"],
+                git_args!["diff", "--numstat", "-z", "-M", base, h, "--"],
+            )
+        } else {
+            // en merges, cambios respecto al primer padre (lo que la rama integró)
+            let base = git_args![
+                "diff-tree",
+                "--no-commit-id",
+                "-r",
+                "-M",
+                "--root",
+                "-z",
+                "--diff-merges=first-parent"
+            ];
+            let with = |flag: &str| {
+                let mut a = base.clone();
+                a.extend(git_args![flag, h]);
+                a
+            };
+            (with("--name-status"), with("--numstat"))
         };
-        let (ns_args, num_args) = (with("--name-status"), with("--numstat"));
         let (ns, num) = tokio::join!(
             self.git.exec(repo, &ns_args),
             self.git.exec(repo, &num_args)
@@ -222,7 +265,24 @@ impl CommitHistoryReader for GitHistoryReader {
     }
 
     async fn commit_file_diff(&self, repo: &str, hash: &str, path: &str) -> AppResult<String> {
+        self.commit_file_diff_at(repo, hash, path, None).await
+    }
+
+    async fn commit_file_diff_at(
+        &self,
+        repo: &str,
+        hash: &str,
+        path: &str,
+        parent: Option<&str>,
+    ) -> AppResult<String> {
         let h = safe_ref(hash)?;
+        if let Some(parent) = parent {
+            let base = safe_ref(parent)?;
+            return self
+                .git
+                .exec(repo, &git_args!["diff", "-M", base, h, "--", path])
+                .await;
+        }
         self.git
             .exec(
                 repo,
@@ -305,6 +365,68 @@ impl CommitHistoryReader for GitHistoryReader {
     }
 }
 
+/// F-11: formato de una página de `git log --follow` para [`parse_file_history`].
+const FILE_HISTORY_FORMAT: &str = "%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s";
+
+#[async_trait]
+impl FileHistoryReader for GitHistoryReader {
+    async fn file_history(
+        &self,
+        repo: &str,
+        path: &str,
+        limit: u32,
+    ) -> AppResult<Vec<FileHistoryEntry>> {
+        let args = git_args![
+            "log",
+            "--follow",
+            format!("--format={FILE_HISTORY_FORMAT}"),
+            format!("--max-count={limit}"),
+            "--name-status",
+            "--",
+            path
+        ];
+        let out = self
+            .git
+            .run_raw(Some(repo), &args, &GitOptions::default())
+            .await;
+        if out.code != 0 && out.interrupted.is_none() && is_empty_repo_error(&out.stderr) {
+            return Ok(Vec::new());
+        }
+        Ok(parse_file_history(&check(out, &[0])?))
+    }
+
+    async fn blame(&self, repo: &str, path: &str) -> AppResult<BlameReport> {
+        // `--line-porcelain` repite los metadatos en cada línea; el parser los agrupa.
+        let out = self
+            .git
+            .run_raw(
+                Some(repo),
+                &git_args!["blame", "--line-porcelain", "--", path],
+                &GitOptions::default(),
+            )
+            .await;
+        if out.code != 0 && out.interrupted.is_none() {
+            let stderr = out.stderr.to_lowercase();
+            if stderr.contains("binary") {
+                return Ok(BlameReport {
+                    binary: true,
+                    ..Default::default()
+                });
+            }
+            if stderr.contains("no such path")
+                || stderr.contains("no such file")
+                || stderr.contains("is untracked")
+            {
+                return Err(DomainError::new(
+                    "blame.untracked",
+                    "El archivo no está versionado. Blame solo funciona con archivos que ya tienen commits.",
+                ));
+            }
+        }
+        Ok(parse_blame_porcelain(&check(out, &[0])?))
+    }
+}
+
 // ───────────────────────────── Árbol de trabajo ─────────────────────────────
 
 #[derive(Clone)]
@@ -319,27 +441,57 @@ impl GitWorkingTree {
 
     /// Operación en curso según los ficheros de control del directorio `.git`.
     async fn operation(&self, repo: &str) -> Option<RepoOperation> {
-        let git_dir = self
-            .git
-            .try_exec(repo, &git_args!["rev-parse", "--absolute-git-dir"])
-            .await?;
-        let git_dir = PathBuf::from(git_dir.trim());
-        let exists = |name: &str| {
-            let p = git_dir.join(name);
-            async move { tokio::fs::try_exists(p).await.unwrap_or(false) }
-        };
-        if exists("rebase-merge").await || exists("rebase-apply").await {
-            Some(RepoOperation::Rebase)
-        } else if exists("MERGE_HEAD").await {
-            Some(RepoOperation::Merge)
-        } else if exists("CHERRY_PICK_HEAD").await {
-            Some(RepoOperation::CherryPick)
-        } else if exists("REVERT_HEAD").await {
-            Some(RepoOperation::Revert)
-        } else {
-            None
+        let git_dir = absolute_git_dir(&self.git, repo).await?;
+        // Un rebase interactivo de Arka usa una secuencia de cherry-picks; el estado propio
+        // manda para que el banner lo muestre como rebase y no como cherry-pick (F-06/F-07.1).
+        if tokio::fs::try_exists(git_dir.join(super::integration::REBASE_STATE_FILE))
+            .await
+            .unwrap_or(false)
+        {
+            return Some(RepoOperation::Rebase);
         }
+        detect_operation_in(&git_dir).await
     }
+}
+
+/// Directorio `.git` absoluto del repositorio, si existe.
+pub(crate) async fn absolute_git_dir(git: &GitRunner, repo: &str) -> Option<PathBuf> {
+    let out = git
+        .try_exec(repo, &git_args!["rev-parse", "--absolute-git-dir"])
+        .await?;
+    let p = PathBuf::from(out.trim());
+    (!p.as_os_str().is_empty()).then_some(p)
+}
+
+/// Operación en curso a partir de los marcadores de git dentro de `.git`.
+pub(crate) async fn detect_operation_in(git_dir: &Path) -> Option<RepoOperation> {
+    let exists = |name: &str| {
+        let p = git_dir.join(name);
+        async move { tokio::fs::try_exists(p).await.unwrap_or(false) }
+    };
+    if exists("rebase-merge").await || exists("rebase-apply").await {
+        Some(RepoOperation::Rebase)
+    } else if exists("MERGE_HEAD").await {
+        Some(RepoOperation::Merge)
+    } else if exists("CHERRY_PICK_HEAD").await {
+        Some(RepoOperation::CherryPick)
+    } else if exists("REVERT_HEAD").await {
+        Some(RepoOperation::Revert)
+    } else {
+        None
+    }
+}
+
+/// Operación en curso del repositorio (marcadores de git + estado de rebase de Arka).
+pub(crate) async fn detect_operation(git: &GitRunner, repo: &str) -> Option<RepoOperation> {
+    let git_dir = absolute_git_dir(git, repo).await?;
+    if tokio::fs::try_exists(git_dir.join(super::integration::REBASE_STATE_FILE))
+        .await
+        .unwrap_or(false)
+    {
+        return Some(RepoOperation::Rebase);
+    }
+    detect_operation_in(&git_dir).await
 }
 
 #[async_trait]
@@ -371,6 +523,15 @@ impl WorkingTreeGateway for GitWorkingTree {
         args.extend(git_args!["--", path]);
         let out = self.git.exec(repo, &args).await?;
         if !out.is_empty() || staged {
+            return Ok(out);
+        }
+        // Un archivo seguido sin cambios no es un archivo nuevo: `git diff` devuelve vacío.
+        if self
+            .git
+            .try_exec(repo, &git_args!["ls-files", "--error-unmatch", "--", path])
+            .await
+            .is_some()
+        {
             return Ok(out);
         }
         // archivo nuevo sin seguimiento: diff contra /dev/null (git sale con 1 cuando hay diferencias)
@@ -490,6 +651,303 @@ impl WorkingTreeGateway for GitWorkingTree {
     }
 }
 
+/// F-04.2/F-04.3: aplica el patch parcial construido por el dominio.
+///
+/// - Stage/Unstage usan `--cached` y solo tocan el índice.
+/// - Discard aplica sobre el árbol de trabajo y no toca el índice.
+#[async_trait]
+impl PatchGateway for GitWorkingTree {
+    async fn apply(&self, repo: &str, patch: &str, application: PatchApplication) -> AppResult<()> {
+        let mut args = git_args!["apply", "--whitespace=nowarn"];
+        if matches!(
+            application,
+            PatchApplication::Stage | PatchApplication::Unstage
+        ) {
+            args.push("--cached".into());
+        }
+        let opts = GitOptions {
+            input: Some(patch.to_string()),
+            ..Default::default()
+        };
+        self.git.exec_with(Some(repo), &args, &opts).await.map(drop)
+    }
+}
+
+// ───────────────────────────── Stashes (F-09) ─────────────────────────────
+
+#[derive(Clone)]
+pub struct GitStashes {
+    git: GitRunner,
+}
+
+impl GitStashes {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+
+    fn reference(index: u32) -> String {
+        format!("stash@{{{index}}}")
+    }
+
+    /// Archivos con conflictos tras aplicar un stash (status porcelain v2).
+    async fn conflicts(&self, repo: &str) -> AppResult<Vec<String>> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args!["status", "--porcelain=v2", "-z", "--untracked-files=no"],
+            )
+            .await?;
+        Ok(parse_status_v2(&out)
+            .files
+            .into_iter()
+            .filter(|f| {
+                matches!(
+                    (f.index, f.worktree),
+                    (
+                        arka_contract::FileState::Conflicted,
+                        arka_contract::FileState::Conflicted
+                    )
+                )
+            })
+            .map(|f| f.path)
+            .collect())
+    }
+
+    /// Ejecuta `stash apply`/`pop`: código 1 con conflictos no es un fallo fatal.
+    async fn apply_or_pop(
+        &self,
+        repo: &str,
+        verb: &str,
+        index: u32,
+    ) -> AppResult<OperationOutcome> {
+        let reference = Self::reference(index);
+        let args = git_args!["stash", verb, reference];
+        let opts = GitOptions {
+            ok_codes: Some(vec![0, 1]),
+            ..Default::default()
+        };
+        let out = self.git.run_raw(Some(repo), &args, &opts).await;
+        check(out.clone(), &[0, 1])?;
+        let conflicts = self.conflicts(repo).await?;
+        if out.code != 0 && conflicts.is_empty() {
+            return Err(super::runner::map_git_error(&out.stderr, out.code));
+        }
+        let message = if conflicts.is_empty() {
+            "Cambios aplicados desde el stash".to_string()
+        } else {
+            format!(
+                "Stash aplicado con {} archivo(s) en conflicto: resuélvelos antes de continuar",
+                conflicts.len()
+            )
+        };
+        Ok(OperationOutcome {
+            operation: None,
+            in_progress: !conflicts.is_empty(),
+            conflicted_files: conflicts,
+            message,
+        })
+    }
+}
+
+#[async_trait]
+impl StashGateway for GitStashes {
+    async fn list(&self, repo: &str) -> AppResult<Vec<StashEntry>> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args!["stash", "list", format!("--format={STASH_LIST_FORMAT}")],
+            )
+            .await?;
+        Ok(parse_stash_list(&out))
+    }
+
+    async fn diff(&self, repo: &str, index: u32) -> AppResult<String> {
+        self.git
+            .exec(
+                repo,
+                &git_args![
+                    "stash",
+                    "show",
+                    "--patch",
+                    "--no-color",
+                    "--include-untracked",
+                    Self::reference(index)
+                ],
+            )
+            .await
+    }
+
+    async fn apply(&self, repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        self.apply_or_pop(repo, "apply", index).await
+    }
+
+    async fn pop(&self, repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        self.apply_or_pop(repo, "pop", index).await
+    }
+
+    async fn discard(&self, repo: &str, index: u32) -> AppResult<()> {
+        self.git
+            .exec(repo, &git_args!["stash", "drop", Self::reference(index)])
+            .await
+            .map(drop)
+    }
+}
+
+// ───────────────────────────── Tags (F-10) ─────────────────────────────
+
+#[derive(Clone)]
+pub struct GitTags {
+    git: GitRunner,
+}
+
+impl GitTags {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+
+    /// Remoto preferido (`origin`) o el primero configurado.
+    async fn remote(&self, repo: &str) -> AppResult<String> {
+        let out = self
+            .git
+            .try_exec(repo, &git_args!["remote"])
+            .await
+            .unwrap_or_default();
+        let remotes: Vec<&str> = lines(&out).collect();
+        remotes
+            .iter()
+            .find(|r| **r == "origin")
+            .or_else(|| remotes.first())
+            .map(|r| (*r).to_string())
+            .ok_or_else(|| {
+                DomainError::new(
+                    "git.no-remote",
+                    "No hay remoto configurado. Añade uno para publicar tags.",
+                )
+            })
+    }
+
+    /// Tags que existen en el remoto preferido, consultados sin modificar nada.
+    /// Con un límite corto: si el remoto no responde, los tags quedan como «solo local».
+    async fn published_names(&self, repo: &str) -> Vec<String> {
+        let Ok(remote) = self.remote(repo).await else {
+            return Vec::new();
+        };
+        let opts = GitOptions {
+            timeout: Some(Duration::from_secs(4)),
+            ..Default::default()
+        };
+        let out = self
+            .git
+            .run_raw(Some(repo), &git_args!["ls-remote", "--tags", remote], &opts)
+            .await;
+        if out.code != 0 {
+            return Vec::new();
+        }
+        out.stdout
+            .lines()
+            .filter_map(|l| l.split_once("refs/tags/"))
+            .map(|(_, name)| name.trim_end_matches("^{}").to_string())
+            .collect()
+    }
+}
+
+#[async_trait]
+impl TagGateway for GitTags {
+    async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "for-each-ref",
+                    format!("--format={TAG_LIST_FORMAT}"),
+                    "refs/tags"
+                ],
+            )
+            .await?;
+        let published = self.published_names(repo).await;
+        let mut tags = parse_tag_list(&out);
+        for tag in &mut tags {
+            tag.published = published.iter().any(|n| n == &tag.name);
+        }
+        Ok(tags)
+    }
+
+    async fn create(
+        &self,
+        repo: &str,
+        name: &str,
+        target: &str,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        let target = safe_ref(target)?;
+        let mut args = git_args!["tag"];
+        if let Some(m) = message.filter(|m| !m.trim().is_empty()) {
+            args.extend(git_args!["-a", name, "-m", m, target]);
+        } else {
+            args.extend(git_args![name, target]);
+        }
+        self.git.exec(repo, &args).await.map(drop)
+    }
+
+    async fn delete(&self, repo: &str, name: &str, remote: bool) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        if remote {
+            let remote = self.remote(repo).await?;
+            self.git
+                .exec(
+                    repo,
+                    &git_args!["push", "--progress", remote, format!(":refs/tags/{name}")],
+                )
+                .await?;
+        }
+        self.git
+            .exec(repo, &git_args!["tag", "-d", name])
+            .await
+            .map(drop)
+    }
+
+    async fn push(
+        &self,
+        repo: &str,
+        names: &[String],
+        progress: Option<Progress>,
+    ) -> AppResult<Vec<TagPushResult>> {
+        let remote = self.remote(repo).await?;
+        let mut results = Vec::with_capacity(names.len());
+        for name in names {
+            let name = safe_ref(name)?;
+            let out = self
+                .git
+                .run_raw(
+                    Some(repo),
+                    &git_args![
+                        "push",
+                        "--progress",
+                        remote.clone(),
+                        format!("refs/tags/{name}")
+                    ],
+                    &GitOptions::with_progress(progress.clone()),
+                )
+                .await;
+            let message = out
+                .stderr
+                .lines()
+                .rfind(|l| !l.trim().is_empty())
+                .map(str::to_string);
+            results.push(TagPushResult {
+                name: name.to_string(),
+                ok: out.code == 0,
+                message,
+            });
+        }
+        Ok(results)
+    }
+}
+
 // ───────────────────────────── Ramas ─────────────────────────────
 
 #[derive(Clone)]
@@ -503,20 +961,16 @@ impl GitBranches {
     }
 }
 
-/// `git remote -v` → pares (nombre, url) sin duplicados, en orden.
+/// `git remote -v` → remotos con URL de fetch y push, sin duplicados y en orden.
 pub(crate) fn parse_remotes(out: &str) -> Vec<RemoteDto> {
-    let mut remotes: Vec<RemoteDto> = Vec::new();
-    for l in lines(out) {
-        let mut it = l.split_whitespace();
-        let name = it.next().unwrap_or_default().to_string();
-        let url = it.next().unwrap_or_default().to_string();
-        match remotes.iter_mut().find(|r| r.name == name) {
-            // como el Map del original: la última línea (push) gana
-            Some(r) => r.url = url,
-            None => remotes.push(RemoteDto { name, url }),
-        }
-    }
-    remotes
+    parse_remote_verbose(out)
+        .into_iter()
+        .map(|r| RemoteDto {
+            name: r.name,
+            fetch_url: r.fetch_url,
+            push_url: r.push_url,
+        })
+        .collect()
 }
 
 #[async_trait]
@@ -615,10 +1069,302 @@ impl GitRemotes {
     pub fn new(git: GitRunner) -> Self {
         Self { git }
     }
+
+    async fn current_branch(&self, repo: &str) -> AppResult<String> {
+        let branch = self
+            .git
+            .exec(repo, &git_args!["branch", "--show-current"])
+            .await?;
+        let branch = branch.trim();
+        if branch.is_empty() {
+            return Err(DomainError::new(
+                "git.detached-head",
+                "HEAD está desacoplado; cambia a una rama antes de publicar.",
+            ));
+        }
+        Ok(branch.to_string())
+    }
+
+    async fn remote_names(&self, repo: &str) -> AppResult<Vec<String>> {
+        let out = self.git.exec(repo, &git_args!["remote"]).await?;
+        Ok(lines(&out).map(str::to_string).collect())
+    }
+
+    /// Remoto explícito, el configurado como upstream o `origin` (o el primero).
+    async fn resolve_remote(
+        &self,
+        repo: &str,
+        branch: &str,
+        explicit: Option<&str>,
+    ) -> AppResult<String> {
+        if let Some(r) = explicit {
+            return Ok(safe_ref(r)?.to_string());
+        }
+        let upstream = self
+            .git
+            .try_exec(
+                repo,
+                &git_args!["config", "--get", format!("branch.{branch}.remote")],
+            )
+            .await
+            .unwrap_or_default();
+        let upstream = upstream.trim();
+        if !upstream.is_empty() && upstream != "." {
+            return Ok(upstream.to_string());
+        }
+        let names = self.remote_names(repo).await?;
+        if names.iter().any(|r| r == "origin") {
+            return Ok("origin".to_string());
+        }
+        names.into_iter().next().ok_or_else(|| {
+            DomainError::new(
+                "git.no-remote",
+                "No hay remoto configurado. Añade uno desde la barra lateral.",
+            )
+        })
+    }
+
+    async fn remote_branch_hash(
+        &self,
+        repo: &str,
+        remote: &str,
+        branch: &str,
+    ) -> AppResult<Option<String>> {
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "ls-remote",
+                    "--heads",
+                    remote,
+                    format!("refs/heads/{branch}")
+                ],
+            )
+            .await?;
+        Ok(out
+            .lines()
+            .find_map(|l| l.split_whitespace().next().map(str::to_string))
+            .filter(|h| !h.is_empty()))
+    }
+
+    async fn lost_commits(
+        &self,
+        repo: &str,
+        local_hash: &str,
+        remote: &str,
+        branch: &str,
+        remote_hash: &str,
+    ) -> Vec<LostCommit> {
+        // `ls-remote` puede devolver un commit que aún no está en el clon; en ese caso
+        // usamos la referencia de seguimiento (puede estar algo desactualizada).
+        let tracking = format!("refs/remotes/{remote}/{branch}");
+        let has_remote_object = self
+            .git
+            .try_exec(
+                repo,
+                &git_args!["cat-file", "-e", format!("{remote_hash}^{{commit}}")],
+            )
+            .await
+            .is_some();
+        let range_end = if has_remote_object {
+            remote_hash
+        } else if self
+            .git
+            .try_exec(repo, &git_args!["show-ref", "--verify", &tracking])
+            .await
+            .is_some()
+        {
+            tracking.as_str()
+        } else {
+            return Vec::new();
+        };
+        let out = self
+            .git
+            .try_exec(
+                repo,
+                &git_args![
+                    "log",
+                    "--max-count=50",
+                    "--format=%H%x1f%h%x1f%s%x1f%an%x1f%aI",
+                    format!("{local_hash}..{range_end}")
+                ],
+            )
+            .await
+            .unwrap_or_default();
+        out.lines()
+            .filter_map(|line| {
+                let fields: Vec<&str> = line.split('\u{1f}').collect();
+                (fields.len() >= 5).then(|| LostCommit {
+                    hash: fields[0].to_string(),
+                    short_hash: fields[1].to_string(),
+                    summary: fields[2].to_string(),
+                    author_name: fields[3].to_string(),
+                    date: fields[4].to_string(),
+                })
+            })
+            .collect()
+    }
+}
+
+fn force_push_args(remote: &str, branch: &str, expected: Option<&str>) -> Vec<String> {
+    let lease = match expected.filter(|h| !h.is_empty()) {
+        Some(hash) => format!("--force-with-lease=refs/heads/{branch}:{hash}"),
+        None => format!("--force-with-lease=refs/heads/{branch}"),
+    };
+    git_args!["push", "--progress", lease, remote, branch]
 }
 
 #[async_trait]
 impl RemoteGateway for GitRemotes {
+    async fn list(&self, repo: &str) -> AppResult<Vec<RemoteDto>> {
+        let out = self.git.exec(repo, &git_args!["remote", "-v"]).await?;
+        Ok(parse_remotes(&out))
+    }
+
+    async fn add(
+        &self,
+        repo: &str,
+        name: &str,
+        url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        self.git
+            .exec(repo, &git_args!["remote", "add", name, url])
+            .await?;
+        if let Some(push) = push_url.filter(|p| *p != url) {
+            self.git
+                .exec(repo, &git_args!["remote", "set-url", "--push", name, push])
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()> {
+        let from = safe_ref(from)?;
+        let to = safe_ref(to)?;
+        self.git
+            .exec(repo, &git_args!["remote", "rename", from, to])
+            .await
+            .map(drop)
+    }
+
+    async fn set_url(
+        &self,
+        repo: &str,
+        name: &str,
+        fetch_url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        self.git
+            .exec(repo, &git_args!["remote", "set-url", name, fetch_url])
+            .await?;
+        self.git
+            .exec(
+                repo,
+                &git_args![
+                    "remote",
+                    "set-url",
+                    "--push",
+                    name,
+                    push_url.unwrap_or(fetch_url)
+                ],
+            )
+            .await
+            .map(drop)
+    }
+
+    async fn remove(&self, repo: &str, name: &str) -> AppResult<()> {
+        let name = safe_ref(name)?;
+        self.git
+            .exec(repo, &git_args!["remote", "remove", name])
+            .await
+            .map(drop)
+    }
+
+    async fn force_push_preview(
+        &self,
+        repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview> {
+        if let Some(r) = remote {
+            safe_ref(r)?;
+        }
+        if let Some(b) = branch {
+            safe_ref(b)?;
+        }
+        let branch = match branch {
+            Some(b) => b.to_string(),
+            None => self.current_branch(repo).await?,
+        };
+        let remote = self.resolve_remote(repo, &branch, remote).await?;
+        let local_hash = self
+            .git
+            .exec(repo, &git_args!["rev-parse", "HEAD"])
+            .await?
+            .trim()
+            .to_string();
+        let remote_hash = self.remote_branch_hash(repo, &remote, &branch).await?;
+        let fast_forward = match remote_hash.as_deref() {
+            None => true,
+            Some(hash) => {
+                let out = self
+                    .git
+                    .run_raw(
+                        Some(repo),
+                        &git_args!["merge-base", "--is-ancestor", hash, &local_hash],
+                        &GitOptions::default(),
+                    )
+                    .await;
+                out.code == 0
+            }
+        };
+        let lost_commits = match remote_hash.as_deref() {
+            Some(hash) if !fast_forward => {
+                self.lost_commits(repo, &local_hash, &remote, &branch, hash)
+                    .await
+            }
+            _ => Vec::new(),
+        };
+        Ok(ForcePushPreview {
+            remote: remote.clone(),
+            branch: branch.clone(),
+            remote_ref: format!("refs/heads/{branch}"),
+            local_hash,
+            remote_hash,
+            fast_forward,
+            lost_commits,
+        })
+    }
+
+    async fn force_push(
+        &self,
+        repo: &str,
+        remote: &str,
+        branch: &str,
+        expected_remote: Option<&str>,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        let remote = safe_ref(remote)?;
+        let branch = safe_ref(branch)?;
+        let args = force_push_args(remote, branch, expected_remote);
+        self.git
+            .exec_with(
+                Some(repo),
+                &args,
+                &GitOptions {
+                    progress,
+                    cancel,
+                    ..Default::default()
+                },
+            )
+            .await
+            .map(drop)
+    }
     async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()> {
         let args = git_args!["fetch", "--all", "--prune", "--progress"];
         self.git
@@ -727,6 +1473,67 @@ impl RepoTextSource for GitRepoTextSource {
             .await
     }
 
+    async fn commit_context(&self, repo: &str, hash: &str) -> AppResult<CommitContext> {
+        let h = safe_ref(hash)?;
+        let meta = self
+            .git
+            .exec(
+                repo,
+                &git_args!["show", "-s", "--format=%an%x1f%ad%x1f%s%x1f%b", h, "--"],
+            )
+            .await?;
+        let mut parts = meta.split('\x1f');
+        let author = parts.next().unwrap_or_default().trim().to_string();
+        let date = parts.next().unwrap_or_default().trim().to_string();
+        let summary = parts.next().unwrap_or_default().trim().to_string();
+        let body = parts.next().unwrap_or_default().trim().to_string();
+        let files = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "diff-tree",
+                    "--no-commit-id",
+                    "-r",
+                    "-M",
+                    "--root",
+                    "--diff-merges=first-parent",
+                    "--name-status",
+                    h,
+                    "--"
+                ],
+            )
+            .await?;
+        Ok(CommitContext {
+            summary,
+            body,
+            author,
+            date,
+            files: files
+                .lines()
+                .map(|l| l.trim().replace('\t', " "))
+                .filter(|l| !l.is_empty())
+                .collect(),
+        })
+    }
+
+    async fn commits_between(&self, repo: &str, base: &str, head: &str) -> AppResult<Vec<String>> {
+        let range = format!("{}..{}", safe_ref(base)?, safe_ref(head)?);
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args!["log", "--no-merges", "--format=%h %s", &range, "--"],
+            )
+            .await?;
+        Ok(out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
         let full = resolve_inside(repo, path).ok_or_else(|| outside(path))?;
         let bytes = tokio::fs::read(&full).await.map_err(|_| {
@@ -736,6 +1543,49 @@ impl RepoTextSource for GitRepoTextSource {
             .chars()
             .take(MAX_FILE_CHARS)
             .collect())
+    }
+
+    async fn branch_diff(&self, repo: &str, base: &str, head: &str) -> AppResult<String> {
+        let range = format!("{}...{}", safe_ref(base)?, safe_ref(head)?);
+        self.git.exec(repo, &git_args!["diff", "-M", range]).await
+    }
+
+    async fn current_branch(&self, repo: &str) -> AppResult<String> {
+        Ok(self
+            .git
+            .exec(repo, &git_args!["rev-parse", "--abbrev-ref", "HEAD"])
+            .await?
+            .trim()
+            .to_string())
+    }
+
+    async fn recent_commits(&self, repo: &str) -> AppResult<String> {
+        Ok(self
+            .git
+            .exec(repo, &git_args!["log", "-n", "30", "--pretty=format:%h %s"])
+            .await?
+            .trim()
+            .to_string())
+    }
+
+    async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>> {
+        let out = self
+            .git
+            .exec(repo, &git_args!["diff", "--name-only", "--diff-filter=U"])
+            .await?;
+        Ok(out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    async fn pull_request_text(&self, _repo: &str, _number: Option<u32>) -> AppResult<String> {
+        Err(DomainError::new(
+            "gh.unavailable",
+            "GitHub no está conectado en este adaptador",
+        ))
     }
 }
 
@@ -768,21 +1618,62 @@ mod tests {
     }
 
     #[test]
-    fn remotos_sin_duplicados() {
-        let out = "origin\thttps://x/a.git (fetch)\norigin\thttps://x/a.git (push)\nup\tgit@y:b.git (fetch)\n";
+    fn remotos_sin_duplicados_y_con_urls_de_fetch_y_push() {
+        let out = "origin\thttps://x/a.git (fetch)\norigin\tgit@x:a.git (push)\nup\tgit@y:b.git (fetch)\n";
         assert_eq!(
             parse_remotes(out),
             vec![
                 RemoteDto {
                     name: "origin".into(),
-                    url: "https://x/a.git".into()
+                    fetch_url: "https://x/a.git".into(),
+                    push_url: "git@x:a.git".into(),
                 },
                 RemoteDto {
                     name: "up".into(),
-                    url: "git@y:b.git".into()
+                    fetch_url: "git@y:b.git".into(),
+                    push_url: "git@y:b.git".into(),
                 },
             ]
         );
+    }
+
+    #[test]
+    fn force_push_siempre_usa_lease_y_el_hash_esperado() {
+        let args = force_push_args("origin", "main", Some("abc1234"));
+        assert!(args.contains(&"--force-with-lease=refs/heads/main:abc1234".to_string()));
+        assert!(!args.iter().any(|a| a == "--force" || a == "-f"));
+        assert_eq!(
+            &args[args.len() - 2..],
+            ["origin".to_string(), "main".to_string()]
+        );
+        let args = force_push_args("origin", "main", None);
+        assert!(args.contains(&"--force-with-lease=refs/heads/main".to_string()));
+        assert!(!args.iter().any(|a| a == "--force" || a == "-f"));
+    }
+
+    #[test]
+    fn log_pagina_usa_skip_solo_cuando_hace_falta() {
+        let f = HistoryFilterDto::default();
+        let first = log_args(&f, 0, 401).unwrap();
+        assert!(first.contains(&"--max-count=401".into()));
+        assert!(!first.iter().any(|a| a.starts_with("--skip=")));
+        let next = log_args(&f, 401, 400).unwrap();
+        assert!(next.contains(&"--skip=401".into()));
+        assert!(next.contains(&"--max-count=400".into()));
+        // El orden se mantiene: `--skip` va antes de las revisiones.
+        let skip = next.iter().position(|a| a == "--skip=401").unwrap();
+        let rev = next.iter().position(|a| a == "HEAD").unwrap();
+        assert!(skip < rev);
+        assert_eq!(next.last().map(String::as_str), Some("--"));
+    }
+
+    #[test]
+    fn log_args_sigue_validando_las_refs() {
+        let bad = HistoryFilterDto {
+            branches: vec!["--all".into()],
+            ..Default::default()
+        };
+        assert_eq!(log_args(&bad, 0, 10).unwrap_err().code, "vc.invalid-ref");
     }
 
     #[test]

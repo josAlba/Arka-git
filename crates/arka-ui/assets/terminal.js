@@ -1,0 +1,217 @@
+/*
+ * Puente entre Arka (Rust/WASM) y xterm.js (F-18).
+ *
+ * - Monta un terminal por contenedor con FitAddon y ResizeObserver.
+ * - La entrada del usuario (onData) y los cambios de tamaño se emiten como CustomEvent en el
+ *   propio contenedor: `arka-term-data` y `arka-term-resize` (burbujean hasta el panel de Rust).
+ *   No hay closures globales ni callbacks de Rust dentro de JS.
+ * - Lee los colores del tema de las CSS vars para que la terminal siga a `data-theme`.
+ * - Guarda en búfer los datos que lleguen antes de que el contenedor esté montado.
+ *
+ * Compatible con la CSP de Tauri (script-src 'self'): este fichero se carga desde `dist/` y no usa
+ * `eval` ni `new Function`.
+ */
+(function () {
+  'use strict';
+
+  var api = window.arkaTerm || (window.arkaTerm = {});
+  var terms = new Map();
+  var buffers = new Map();
+
+  function css(name, fallback) {
+    try {
+      var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return value || fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function theme() {
+    var bg = css('--bg-0', '#0b0e14');
+    var fg = css('--fg-0', '#e6edf3');
+    var accent = css('--accent', '#7aa2f7');
+    var accent2 = css('--accent-2', '#bb9af7');
+    var ok = css('--ok', '#3fb950');
+    var warn = css('--warn', '#e0af68');
+    var danger = css('--danger', '#f7768e');
+    var cyan = css('--lane-5', '#2ac3de');
+    var fg2 = css('--fg-2', '#7c8ba3');
+    return {
+      background: bg,
+      foreground: fg,
+      cursor: accent,
+      cursorAccent: bg,
+      selectionBackground: css('--bg-3', '#1e2532'),
+      black: css('--bg-1', '#10141c'),
+      red: danger,
+      green: ok,
+      yellow: warn,
+      blue: accent,
+      magenta: accent2,
+      cyan: cyan,
+      white: fg,
+      brightBlack: fg2,
+      brightRed: danger,
+      brightGreen: ok,
+      brightYellow: warn,
+      brightBlue: accent,
+      brightMagenta: accent2,
+      brightCyan: cyan,
+      brightWhite: fg
+    };
+  }
+
+  function fitAddon() {
+    var addon = window.FitAddon;
+    if (!addon) return null;
+    return addon.FitAddon || addon;
+  }
+
+  function emitResize(id, el, term) {
+    el.dispatchEvent(
+      new CustomEvent('arka-term-resize', {
+        bubbles: true,
+        detail: { id: id, cols: term.cols, rows: term.rows }
+      })
+    );
+  }
+
+  api.create = function (id, el) {
+    if (!el) return false;
+    if (terms.has(id) && terms.get(id).el === el) return true;
+    if (terms.has(id)) api.dispose(id);
+
+    var TerminalCtor = window.Terminal;
+    if (!TerminalCtor) {
+      el.textContent = 'xterm.js no está disponible';
+      return false;
+    }
+
+    var term = new TerminalCtor({
+      theme: theme(),
+      fontFamily: css('--mono', "'JetBrains Mono', ui-monospace, monospace"),
+      fontSize: 12,
+      lineHeight: 1.15,
+      cursorBlink: true,
+      scrollback: 5000,
+      allowProposedApi: true,
+      convertEol: false
+    });
+    var FitCtor = fitAddon();
+    var fit = FitCtor ? new FitCtor() : null;
+    if (fit) term.loadAddon(fit);
+
+    term.open(el);
+
+    function resizeNow() {
+      if (!el.isConnected) return;
+      var rect = el.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) return;
+      if (fit) {
+        try {
+          fit.fit();
+        } catch (_) {
+          /* contenedor oculto o sin medidas */
+        }
+      }
+      emitResize(id, el, term);
+    }
+
+    var scheduled = false;
+    function schedule() {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(function () {
+        scheduled = false;
+        resizeNow();
+      });
+    }
+
+    term.onData(function (data) {
+      el.dispatchEvent(
+        new CustomEvent('arka-term-data', {
+          bubbles: true,
+          detail: { id: id, data: data }
+        })
+      );
+    });
+
+    var observer = null;
+    if (typeof ResizeObserver === 'function') {
+      observer = new ResizeObserver(schedule);
+      observer.observe(el);
+    }
+
+    el._arkaTerm = term;
+    el._arkaFit = resizeNow;
+    terms.set(id, { term: term, fit: fit, el: el, observer: observer });
+
+    var pending = buffers.get(id) || [];
+    buffers.delete(id);
+    for (var i = 0; i < pending.length; i++) term.write(pending[i]);
+
+    setTimeout(function () {
+      resizeNow();
+      term.focus();
+    }, 0);
+    return true;
+  };
+
+  api.write = function (id, data) {
+    var entry = terms.get(id);
+    if (entry) {
+      entry.term.write(data);
+      return;
+    }
+    var pending = buffers.get(id) || [];
+    if (pending.length < 400) pending.push(data);
+    buffers.set(id, pending);
+  };
+
+  api.fit = function (id) {
+    var entry = terms.get(id);
+    if (!entry) return;
+    if (typeof entry.el._arkaFit === 'function') {
+      entry.el._arkaFit();
+    } else {
+      emitResize(id, entry.el, entry.term);
+    }
+  };
+
+  api.focus = function (id) {
+    var entry = terms.get(id);
+    if (entry) entry.term.focus();
+  };
+
+  api.dispose = function (id) {
+    var entry = terms.get(id);
+    if (entry) {
+      if (entry.observer) entry.observer.disconnect();
+      try {
+        entry.term.dispose();
+      } catch (_) {
+        /* ya estaba destruido */
+      }
+      terms.delete(id);
+      delete entry.el._arkaTerm;
+      delete entry.el._arkaFit;
+    }
+    buffers.delete(id);
+  };
+
+  api.refreshTheme = function () {
+    var t = theme();
+    terms.forEach(function (entry) {
+      try {
+        entry.term.options.theme = t;
+      } catch (_) {
+        /* versión de xterm sin options mutables */
+      }
+    });
+  };
+
+  api.isReady = function (id) {
+    return terms.has(id);
+  };
+})();

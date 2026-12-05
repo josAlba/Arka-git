@@ -5,46 +5,94 @@ use std::sync::Arc;
 use arka_contract::*;
 use futures::executor::block_on;
 
-use crate::assistant::application::fakes::{FakeAi, FakeSource, MemorySecrets};
+use crate::assistant::application::fakes::{
+    FakeAi, FakeConflicts as FakeAiConflicts, FakeSource, MemorySecrets, SeqChatIds,
+};
 use crate::assistant::application::{self as assistant, AiProviderRegistry};
-use crate::assistant::domain::AiSettingsState;
+use crate::assistant::domain::{AiSettingsState, ChatHistoryState, PromptLibrary};
+use crate::audit::application as audit;
+use crate::audit::application::fakes::FakeAuditTrail;
+use crate::github::application as github;
+use crate::github::application::fakes::FakeGitHub;
 use crate::identity::application as identity;
 use crate::identity::application::fakes::{FakeGitIdentity, SeqIds};
 use crate::identity::domain::ProfilesSnapshot;
 use crate::insights::application as insights;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
+use crate::system::application as system;
+use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeHistory, FakeRemotes, FakeWorkingTree,
+    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIntegration, FakeMaintenance,
+    FakePatch, FakeRemotes, FakeStashes, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
+use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
-use crate::workspace::application::fakes::{FakeFactory, FakeInspector};
+use crate::workspace::application::fakes::{FakeFactory, FakeInspector, FakeScanner, SeqGroupIds};
+use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
     let history = Arc::new(FakeHistory::new());
+    let file_history = Arc::new(FakeFileHistory::default());
     let wt = Arc::new(FakeWorkingTree::new());
     let branches = Arc::new(FakeBranches::default());
+    let stashes = Arc::new(FakeStashes::default());
+    let tags = Arc::new(FakeTags::default());
+    let worktrees = Arc::new(FakeWorktrees::default());
+    let worktree_colors = Arc::new(InMemoryDocumentStore::new(WorktreeColors::default()));
+    let worktree_locations = Arc::new(InMemoryDocumentStore::new(WorktreeLocations::default()));
     let remotes = Arc::new(FakeRemotes::default());
+    let maintenance = Arc::new(FakeMaintenance::default());
+    let patches = Arc::new(FakePatch::default());
+    let integration = Arc::new(FakeIntegration::default());
+    let conflicts = Arc::new(FakeConflicts::default());
+    let ai_conflicts = Arc::new(FakeAiConflicts::default());
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
     let recents = Arc::new(InMemoryDocumentStore::new(Vec::new()));
+    let groups = Arc::new(InMemoryDocumentStore::new(ProjectGroups::empty()));
+    let scanner = Arc::new(FakeScanner::default());
     let profiles = Arc::new(InMemoryDocumentStore::new(ProfilesSnapshot::default()));
+    let identity_ids: Arc<SeqIds> = Arc::new(SeqIds::default());
     let git_identity = Arc::new(FakeGitIdentity::new());
     let ai_store = Arc::new(InMemoryDocumentStore::new(AiSettingsState::default()));
+    let prompts_store = Arc::new(InMemoryDocumentStore::new(PromptLibrary::default()));
+    let chat_history = Arc::new(InMemoryDocumentStore::new(ChatHistoryState::default()));
+    let chat_ids = Arc::new(SeqChatIds::default());
     let secrets = Arc::new(MemorySecrets::default());
     let registry = Arc::new(AiProviderRegistry::new(vec![Arc::new(FakeAi::default())]));
     let source = Arc::new(FakeSource::default());
     let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
+    let github = Arc::new(FakeGitHub::ready());
+    let audit_trail = Arc::new(FakeAuditTrail::default());
 
     Bus::new()
+        .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
+            FakeVolumes::default(),
+        )))
+        .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_trail.clone()))
+        .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_trail))
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
-        .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings))
+        .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings.clone()))
         .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
         .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
         .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
         .register::<ValidateCloneUrl, _>(ws::ValidateCloneUrlHandler)
+        .register::<WorkspaceGroups, _>(ws::GroupsQueryHandler::new(groups.clone()))
+        .register::<SaveProjectGroup, _>(ws::SaveProjectGroupHandler::new(
+            groups.clone(),
+            Arc::new(SeqGroupIds::default()),
+        ))
+        .register::<DeleteProjectGroup, _>(ws::DeleteProjectGroupHandler::new(groups.clone()))
+        .register::<AssignProjectGroup, _>(ws::AssignProjectGroupHandler::new(groups.clone()))
+        .register::<ScanWorkspaceFolder, _>(ws::ScanFolderQueryHandler::new(scanner))
+        .register::<AddWorkspaceRepositories, _>(ws::AddRepositoriesHandler::new(
+            inspector.clone(),
+            recents.clone(),
+            clock.clone(),
+        ))
         .register::<OpenRepository, _>(ws::OpenRepositoryHandler::new(
             inspector,
             recents.clone(),
@@ -62,11 +110,31 @@ fn bus() -> Bus {
         ))
         .register::<ToggleFavorite, _>(ws::ToggleFavoriteHandler::new(recents.clone()))
         .register::<RemoveRecent, _>(ws::RemoveRecentHandler::new(recents))
-        .register::<VcHistory, _>(vc::HistoryQueryHandler::new(history.clone()))
+        .register::<VcHistory, _>(
+            vc::HistoryQueryHandler::new(history.clone())
+                .with_worktrees(worktrees.clone(), worktree_colors.clone()),
+        )
         .register::<VcCommitDetail, _>(vc::CommitDetailQueryHandler::new(history.clone()))
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
+        .register::<VcFileHistory, _>(vc::FileHistoryQueryHandler::new(file_history.clone()))
+        .register::<VcBlame, _>(vc::BlameQueryHandler::new(file_history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(wt.clone()))
         .register::<VcDiff, _>(vc::DiffQueryHandler::new(wt.clone()))
+        .register::<VcFileDiff, _>(vc::FileDiffQueryHandler::new(wt.clone()))
+        .register::<ApplyDiffSelection, _>(vc::ApplyDiffSelectionHandler::new(wt.clone(), patches))
+        .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
+        .register::<VcRepoHealth, _>(vc::RepoHealthQueryHandler::new(
+            maintenance.clone(),
+            worktrees.clone(),
+        ))
+        .register::<VcFsck, _>(vc::FsckQueryHandler::new(maintenance.clone()))
+        .register::<VcMaintenanceStatus, _>(vc::MaintenanceStatusQueryHandler::new(
+            maintenance.clone(),
+        ))
+        .register::<PruneRemote, _>(vc::PruneRemoteHandler::new(maintenance.clone()))
+        .register::<RunMaintenance, _>(vc::RunMaintenanceHandler::new(maintenance.clone()))
+        .register::<StartMaintenance, _>(vc::StartMaintenanceHandler::new(maintenance.clone()))
+        .register::<StopMaintenance, _>(vc::StopMaintenanceHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
         .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
@@ -74,27 +142,136 @@ fn bus() -> Bus {
         .register::<Stage, _>(vc::StageHandler::new(wt.clone()))
         .register::<Unstage, _>(vc::UnstageHandler::new(wt.clone()))
         .register::<Discard, _>(vc::DiscardHandler::new(wt.clone()))
-        .register::<Commit, _>(vc::CommitHandler::new(wt))
+        .register::<Commit, _>(vc::CommitHandler::new(wt.clone()))
+        .register::<Stash, _>(vc::StashHandler::new(wt.clone()))
+        .register::<StashPop, _>(vc::StashPopHandler::new(stashes.clone()))
+        .register::<VcStashes, _>(vc::StashesQueryHandler::new(stashes.clone()))
+        .register::<VcStashDiff, _>(vc::StashDiffQueryHandler::new(stashes.clone()))
+        .register::<StashApply, _>(vc::StashApplyHandler::new(stashes.clone()))
+        .register::<StashDrop, _>(vc::StashDropHandler::new(stashes.clone()))
+        .register::<VcTags, _>(vc::TagsQueryHandler::new(tags.clone()))
+        .register::<CreateTag, _>(vc::CreateTagHandler::new(tags.clone()))
+        .register::<DeleteTag, _>(vc::DeleteTagHandler::new(tags.clone()))
+        .register::<PushTags, _>(vc::PushTagsHandler::new(tags.clone()))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
-        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches))
+        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches.clone()))
+        .register::<VcWorktrees, _>(vc::WorktreesQueryHandler::new(
+            worktrees.clone(),
+            wt.clone(),
+            worktree_colors.clone(),
+        ))
+        .register::<VcWorktreeLocation, _>(vc::WorktreeLocationQueryHandler::new(
+            app_settings.clone(),
+            worktree_locations.clone(),
+        ))
+        .register::<VcWorktreeSuggestedPath, _>(vc::SuggestedPathQueryHandler::new(
+            app_settings.clone(),
+            worktree_locations.clone(),
+        ))
+        .register::<VcValidateWorktreeCreate, _>(vc::ValidateWorktreeCreateHandler::new(
+            worktrees.clone(),
+            app_settings,
+            worktree_locations.clone(),
+        ))
+        .register::<VcWorktreeDeletePreview, _>(vc::WorktreeDeletePreviewHandler::new(
+            worktrees.clone(),
+            wt.clone(),
+        ))
+        .register::<VcWorktreePrunePreview, _>(vc::WorktreePrunePreviewHandler::new(
+            worktrees.clone(),
+        ))
+        .register::<CreateWorktree, _>(vc::CreateWorktreeHandler::new(worktrees.clone()))
+        .register::<RemoveWorktree, _>(vc::RemoveWorktreeHandler::new(
+            worktrees.clone(),
+            Arc::new(FakeWorkingTree::new()),
+            branches.clone(),
+        ))
+        .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
+        .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
+        .register::<SetWorktreeColor, _>(vc::SetWorktreeColorHandler::new(
+            worktrees.clone(),
+            worktree_colors.clone(),
+        ))
+        .register::<EnsureWorktreeColors, _>(vc::EnsureWorktreeColorsHandler::new(
+            worktrees.clone(),
+            worktree_colors,
+        ))
+        .register::<SetWorktreeRepoBase, _>(vc::SetWorktreeRepoBaseHandler::new(worktree_locations))
+        .register::<PruneWorktrees, _>(vc::PruneWorktreesHandler::new(worktrees))
+        .register::<VcRemotes, _>(vc::RemotesQueryHandler::new(remotes.clone()))
+        .register::<ValidateRemote, _>(vc::ValidateRemoteHandler)
+        .register::<VcForcePushPreview, _>(vc::ForcePushPreviewHandler::new(remotes.clone()))
         .register::<Fetch, _>(vc::FetchHandler::new(remotes.clone()))
         .register::<Pull, _>(vc::PullHandler::new(remotes.clone()))
-        .register::<Push, _>(vc::PushHandler::new(remotes))
-        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(history, clock))
-        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(profiles.clone()))
+        .register::<Push, _>(vc::PushHandler::new(remotes.clone()))
+        .register::<ForcePush, _>(vc::ForcePushHandler::new(remotes.clone()))
+        .register::<AddRemote, _>(vc::AddRemoteHandler::new(remotes.clone()))
+        .register::<RenameRemote, _>(vc::RenameRemoteHandler::new(remotes.clone()))
+        .register::<SetRemoteUrl, _>(vc::SetRemoteUrlHandler::new(remotes.clone()))
+        .register::<RemoveRemote, _>(vc::RemoveRemoteHandler::new(remotes))
+        .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
+        .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
+        .register::<Merge, _>(vc::MergeHandler::new(
+            integration.clone(),
+            wt.clone(),
+            branches.clone(),
+        ))
+        .register::<VcRebasePreview, _>(vc::RebasePreviewHandler::new(integration.clone()))
+        .register::<VcValidateRebasePlan, _>(vc::ValidateRebasePlanHandler)
+        .register::<Rebase, _>(vc::RebaseHandler::new(integration.clone(), wt.clone()))
+        .register::<CherryPick, _>(vc::CherryPickHandler::new(integration.clone(), wt.clone()))
+        .register::<Revert, _>(vc::RevertHandler::new(integration.clone(), wt.clone()))
+        .register::<Reset, _>(vc::ResetHandler::new(integration.clone(), wt.clone()))
+        .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
+        .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
+        .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
+        .register::<VcConflictFile, _>(vc::ConflictFileQueryHandler::new(conflicts.clone()))
+        .register::<SaveConflictResolution, _>(vc::SaveConflictResolutionHandler::new(
+            conflicts.clone(),
+        ))
+        .register::<MarkConflictResolved, _>(vc::MarkConflictResolvedHandler::new(conflicts))
+        .register::<InsightsActivity, _>(insights::ActivityQueryHandler::new(
+            history,
+            clock.clone(),
+        ))
+        .register::<ListProfiles, _>(identity::ListProfilesHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
         .register::<CurrentIdentity, _>(identity::CurrentIdentityHandler::new(
             profiles.clone(),
             git_identity.clone(),
         ))
         .register::<SaveProfile, _>(identity::SaveProfileHandler::new(
             profiles.clone(),
-            Arc::new(SeqIds::default()),
+            identity_ids.clone(),
         ))
         .register::<DeleteProfile, _>(identity::DeleteProfileHandler::new(profiles.clone()))
         .register::<SaveRule, _>(identity::SaveRuleHandler::new(profiles.clone()))
         .register::<DeleteRule, _>(identity::DeleteRuleHandler::new(profiles.clone()))
-        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(profiles, git_identity))
+        .register::<ApplyProfile, _>(identity::ApplyProfileHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
+        .register::<AutoApplyIdentity, _>(identity::AutoApplyIdentityHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
+        .register::<ImportGlobalIdentity, _>(identity::ImportGlobalIdentityHandler::new(
+            profiles.clone(),
+            identity_ids.clone(),
+            git_identity.clone(),
+        ))
+        .register::<SetGlobalProfile, _>(identity::SetGlobalProfileHandler::new(
+            profiles.clone(),
+            git_identity.clone(),
+        ))
+        .register::<SyncGlobalIdentity, _>(identity::SyncGlobalIdentityHandler::new(
+            profiles,
+            identity_ids,
+            git_identity,
+        ))
         .register::<AiSettings, _>(assistant::AiSettingsQueryHandler::new(
             ai_store.clone(),
             secrets.clone(),
@@ -109,12 +286,54 @@ fn bus() -> Bus {
             registry.clone(),
             source.clone(),
         ))
+        .register::<ExplainCommit, _>(assistant::ExplainCommitHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            source.clone(),
+        ))
+        .register::<GeneratePullRequest, _>(assistant::GeneratePullRequestHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            source.clone(),
+        ))
         .register::<Chat, _>(assistant::ChatHandler::new(
             ai_store.clone(),
             secrets.clone(),
             registry.clone(),
-            source,
+            source.clone(),
         ))
+        .register::<SuggestConflictResolution, _>(assistant::SuggestConflictResolutionHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            ai_conflicts.clone(),
+        ))
+        .register::<ResolveAllConflicts, _>(assistant::ResolveAllConflictsHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            ai_conflicts,
+        ))
+        .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
+            source.clone(),
+        ))
+        .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(source.clone()))
+        .register::<ChatPrompts, _>(assistant::ChatPromptsQueryHandler::new(
+            prompts_store.clone(),
+        ))
+        .register::<SaveChatPrompt, _>(assistant::SaveChatPromptHandler::new(
+            prompts_store.clone(),
+            chat_ids.clone(),
+        ))
+        .register::<DeleteChatPrompt, _>(assistant::DeleteChatPromptHandler::new(prompts_store))
+        .register::<ChatHistoryList, _>(assistant::ChatHistoryListHandler::new(
+            chat_history.clone(),
+        ))
+        .register::<ChatHistoryGet, _>(assistant::ChatHistoryGetHandler::new(chat_history.clone()))
+        .register::<ChatHistorySave, _>(assistant::SaveChatHistoryHandler::new(
+            chat_history.clone(),
+            chat_ids,
+            clock.clone(),
+        ))
+        .register::<ChatHistoryDelete, _>(assistant::DeleteChatHistoryHandler::new(chat_history))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
             ai_store.clone(),
             secrets.clone(),
@@ -128,6 +347,27 @@ fn bus() -> Bus {
             registry,
             Arc::new(|| 0),
         ))
+        .register::<GhStatus, _>(github::StatusQueryHandler::new(github.clone()))
+        .register::<GhPullRequests, _>(github::PullRequestsQueryHandler::new(github.clone()))
+        .register::<GhPullRequest, _>(github::PullRequestQueryHandler::new(github.clone()))
+        .register::<GhCreatePullRequest, _>(github::CreatePullRequestHandler::new(github.clone()))
+        .register::<GhCheckoutPullRequest, _>(github::CheckoutPullRequestHandler::new(
+            github.clone(),
+        ))
+        .register::<GhIssues, _>(github::IssuesQueryHandler::new(github.clone()))
+        .register::<GhIssue, _>(github::IssueQueryHandler::new(github.clone()))
+        .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(github.clone()))
+        .register::<GhCreateIssueBranch, _>(github::CreateIssueBranchHandler::new(github.clone()))
+        .register::<GhRepositories, _>(github::RepositoriesQueryHandler::new(github.clone()))
+        .register::<GhOwners, _>(github::OwnersQueryHandler::new(github.clone()))
+        .register::<GhCreateRepository, _>(github::CreateRepositoryHandler::new(github.clone()))
+        .register::<GhNotifications, _>(github::NotificationsQueryHandler::new(github.clone()))
+        .register::<GhMarkNotificationRead, _>(github::MarkNotificationReadHandler::new(
+            github.clone(),
+        ))
+        .register::<GhMarkAllNotificationsRead, _>(github::MarkAllNotificationsReadHandler::new(
+            github,
+        ))
 }
 
 #[test]
@@ -140,7 +380,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 49 - app_only.len());
+    assert_eq!(registered.len(), 149 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

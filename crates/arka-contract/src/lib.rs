@@ -89,8 +89,41 @@ pub struct AppSettingsDto {
     pub theme: Theme,
     pub language: Language,
     pub git_path: String,
+    /// F-13.1: binario de `gh` (por defecto, `gh` del `PATH`).
+    #[serde(default = "default_gh_path")]
+    pub gh_path: String,
     pub pull_mode: PullMode,
     pub worktrees_base_dir: Option<String>,
+    /// F-18.5: shell de la terminal integrada; `None` = `$SHELL` / PowerShell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_shell: Option<String>,
+    /// F-18.4: terminal del sistema con la que abrir un worktree; `None` = detección automática.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_app: Option<String>,
+    /// F-19.5: refresco automático del estado de las tarjetas de Proyectos, en minutos.
+    /// `0` desactiva el refresco. Por defecto, cada 10 minutos.
+    #[serde(default = "default_auto_refresh_minutes")]
+    pub auto_refresh_minutes: u32,
+    /// #90: avatares de Gravatar (opt-in). Si está activo, la UI envía el hash MD5 del email
+    /// a `gravatar.com`; nunca el email en claro. Por defecto, `false`.
+    #[serde(default)]
+    pub gravatar_enabled: bool,
+}
+
+/// F-19.5: valor por defecto del refresco automático (10 min).
+pub const DEFAULT_AUTO_REFRESH_MINUTES: u32 = 10;
+/// F-19.5: máximo aceptado para el refresco automático (24 h; `0` = desactivado).
+pub const MAX_AUTO_REFRESH_MINUTES: u32 = 1440;
+
+fn default_auto_refresh_minutes() -> u32 {
+    DEFAULT_AUTO_REFRESH_MINUTES
+}
+
+/// F-13.1: `gh` del `PATH` mientras el usuario no indique otra ruta en Ajustes.
+pub const DEFAULT_GH_PATH: &str = "gh";
+
+fn default_gh_path() -> String {
+    DEFAULT_GH_PATH.into()
 }
 
 impl Default for AppSettingsDto {
@@ -99,10 +132,28 @@ impl Default for AppSettingsDto {
             theme: Theme::Dark,
             language: Language::Es,
             git_path: "git".into(),
+            gh_path: DEFAULT_GH_PATH.into(),
             pull_mode: PullMode::Merge,
             worktrees_base_dir: None,
+            terminal_shell: None,
+            terminal_app: None,
+            auto_refresh_minutes: DEFAULT_AUTO_REFRESH_MINUTES,
+            gravatar_enabled: false,
         }
     }
+}
+
+/// Deserializa un `Option<Option<T>>` distinguiendo «campo ausente» de `null`.
+///
+/// Sin esto, serde convierte `null` en `None` también en el `Option` exterior y un patch no puede
+/// pedir «vuelve al valor por defecto» (`Some(None)`), que es justo lo que envían los botones de
+/// Ajustes al vaciar un campo.
+fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,10 +165,41 @@ pub struct SettingsPatch {
     pub language: Option<Language>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_path: Option<String>,
+    /// F-13.1: ruta del binario `gh`; vacío vuelve a `gh` del `PATH`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub gh_path: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_mode: Option<PullMode>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
     pub worktrees_base_dir: Option<Option<String>>,
+    /// F-18.5: `Some(None)` o vacío vuelve al shell por defecto.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub terminal_shell: Option<Option<String>>,
+    /// F-18.4: `Some(None)` o vacío vuelve a la detección automática.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub terminal_app: Option<Option<String>>,
+    /// F-19.5: `Some(0)` desactiva el refresco; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_refresh_minutes: Option<u32>,
+    /// #90: activa o desactiva los avatares de Gravatar; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gravatar_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -128,6 +210,75 @@ message!(
     Query,
     EnvironmentDto
 );
+
+/// Unidad o punto de montaje con espacio disponible (F-16.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeDto {
+    /// Nombre legible de la unidad (p. ej. «Macintosh HD», «C:» o el dispositivo).
+    pub name: String,
+    /// Punto de montaje normalizado por el sistema.
+    pub mount_point: String,
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+    /// `available_bytes` por debajo del umbral de poco espacio (5 GB).
+    pub is_low_space: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SystemVolumes;
+message!(SystemVolumes, "system.volumes", Query, Vec<VolumeDto>);
+
+// ───────────────────────────── Auditoría de comandos (F-15) ─────────────────────────────
+
+/// Origen de una ejecución auditada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuditOriginDto {
+    Git,
+    Gh,
+}
+
+/// Una ejecución de `git`/`gh` tal como la muestra el panel de auditoría.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditEntryDto {
+    pub id: u64,
+    /// Fecha y hora RFC 3339 con milisegundos.
+    pub at: String,
+    pub origin: AuditOriginDto,
+    /// Binario ejecutado (`git` o `gh`).
+    pub command: String,
+    /// Argumentos exactos, después de quitar secretos.
+    pub args: Vec<String>,
+    pub cwd: Option<String>,
+    pub duration_ms: u64,
+    pub code: i32,
+    /// Primera línea útil de la salida (corta).
+    pub summary: String,
+    /// Salida resumida y redactada.
+    pub output: String,
+    pub output_truncated: bool,
+}
+
+/// `audit.entries`: consulta el registro de comandos ejecutados (más reciente primero).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditLogEntries {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<AuditOriginDto>,
+    /// Ruta base del repositorio; también incluye comandos ejecutados en sus worktrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+message!(AuditLogEntries, "audit.entries", Query, Vec<AuditEntryDto>);
+
+/// `audit.clear`: vacía el registro en memoria.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ClearAuditLog;
+message!(ClearAuditLog, "audit.clear", Command, ());
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GetSettings;
@@ -291,6 +442,114 @@ pub struct RemoveRecent {
 }
 message!(RemoveRecent, "workspace.remove", Command, ());
 
+// ── F-19.2: grupos de proyectos ──
+
+/// Grupo editable de la pantalla de Proyectos («Trabajo», «Personal», «OSS»…).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGroupDto {
+    pub id: String,
+    pub name: String,
+}
+
+/// Asignación de un repositorio (por ruta) a un grupo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectAssignmentDto {
+    pub path: String,
+    pub group_id: String,
+}
+
+/// Grupos y asignaciones persistidos en `workspace-groups.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGroupsDto {
+    pub groups: Vec<ProjectGroupDto>,
+    /// Un repositorio pertenece a 0..1 grupo: claves únicas por ruta.
+    pub assignments: Vec<ProjectAssignmentDto>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkspaceGroups;
+message!(WorkspaceGroups, "workspace.groups", Query, ProjectGroupsDto);
+
+/// Crea (sin `id`) o renombra (con `id`) un grupo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveProjectGroup {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+}
+message!(
+    SaveProjectGroup,
+    "workspace.saveGroup",
+    Command,
+    ProjectGroupDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteProjectGroup {
+    pub id: String,
+}
+message!(DeleteProjectGroup, "workspace.deleteGroup", Command, ());
+
+/// Asigna (`group_id = Some`) o quita de su grupo (`None`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignProjectGroup {
+    pub path: String,
+    #[serde(default)]
+    pub group_id: Option<String>,
+}
+message!(AssignProjectGroup, "workspace.assignGroup", Command, ());
+
+// ── F-19.6: escanear carpeta en busca de repositorios ──
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScannedRepositoryDto {
+    pub path: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanFolderResultDto {
+    pub root: String,
+    /// Profundidad efectiva usada en el recorrido (1–6).
+    pub depth: u8,
+    /// Ordenados por ruta; nunca incluye `.git`, carpetas ocultas ni enlaces simbólicos.
+    pub repositories: Vec<ScannedRepositoryDto>,
+    /// Se alcanzó el límite de seguridad y puede haber más repositorios.
+    pub truncated: bool,
+}
+
+/// F-19.6: repositorios git encontrados bajo `path` hasta `depth` niveles.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScanWorkspaceFolder {
+    pub path: String,
+    pub depth: u8,
+}
+message!(
+    ScanWorkspaceFolder,
+    "workspace.scanFolder",
+    Query,
+    ScanFolderResultDto
+);
+
+/// F-19.6: registra en recientes los repositorios seleccionados del escaneo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddWorkspaceRepositories {
+    pub paths: Vec<String>,
+}
+message!(
+    AddWorkspaceRepositories,
+    "workspace.addRepositories",
+    Command,
+    ()
+);
+
 // ───────────────────────────── Version control (F-02, F-04, F-05, F-08) ─────────────────────────────
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -401,6 +660,9 @@ pub struct GraphRowDto {
     pub color: u32,
     pub edges: Vec<GraphEdgeDto>,
     pub width: u32,
+    /// Worktrees cuyo HEAD es este commit, con su color estable (F-16.6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worktrees: Vec<WorktreeChipDto>,
     /// Commit local aún no subido al upstream.
     pub unpushed: bool,
     /// Commit del remoto aún no integrado en local.
@@ -492,6 +754,108 @@ pub struct StatusDto {
     pub can_commit: bool,
 }
 
+/// Tamaño del repositorio según `git count-objects -v` (F-17.1).
+///
+/// Los tamaños viajan en bytes (git los da en KiB) para que la UI no tenga que
+/// conocer la unidad ni repetir la conversión.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSizeDto {
+    pub loose_objects: u64,
+    pub packed_objects: u64,
+    pub packs: u32,
+    pub loose_size_bytes: u64,
+    pub pack_size_bytes: u64,
+    pub prune_packable: u64,
+    pub garbage_objects: u64,
+    pub garbage_size_bytes: u64,
+    pub total_bytes: u64,
+    /// Ahorro frente a `VcRepoSize::baseline_bytes` (solo si se pidió).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_percent: Option<u32>,
+}
+
+/// Rama remota que ya no existe en el remoto pero sigue en `refs/remotes` (F-17.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleRemoteBranchDto {
+    pub remote: String,
+    /// Referencia local completa (`origin/feature/vieja`).
+    pub full_name: String,
+    /// Nombre corto de la rama (`feature/vieja`).
+    pub branch: String,
+}
+
+/// Panel «Salud del repo» (F-17.2): almacén, ramas obsoletas y worktrees huérfanos.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoHealthDto {
+    pub size: RepoSizeDto,
+    #[serde(default)]
+    pub remotes: Vec<String>,
+    #[serde(default)]
+    pub stale_remote_branches: Vec<StaleRemoteBranchDto>,
+    #[serde(default)]
+    pub orphan_worktrees: Vec<PrunableWorktreeDto>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FsckFindingKindDto {
+    Dangling,
+    Broken,
+}
+
+/// Objeto señalado por `git fsck` (F-17.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsckFindingDto {
+    pub kind: FsckFindingKindDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_type: Option<String>,
+    pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Resultado legible de `git fsck` (F-17.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsckReportDto {
+    /// `false` solo cuando hay objetos rotos o errores; un dangling no invalida el repo.
+    pub ok: bool,
+    #[serde(default)]
+    pub dangling: Vec<FsckFindingDto>,
+    #[serde(default)]
+    pub broken: Vec<FsckFindingDto>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+/// Tarea de `git maintenance` con su frecuencia declarada (F-17.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceTaskDto {
+    pub name: String,
+    pub schedule: String,
+}
+
+/// Estado del mantenimiento programado del repositorio (F-17.4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceStatusDto {
+    /// La versión de git instalada soporta `git maintenance` (>= 2.30).
+    pub supported: bool,
+    /// El repositorio está registrado en el planificador del sistema.
+    pub enabled: bool,
+    #[serde(default)]
+    pub tasks: Vec<MaintenanceTaskDto>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BranchKind {
@@ -522,10 +886,40 @@ pub struct TagDto {
     pub head: String,
 }
 
+/// F-10: tag con metadatos para el listado de la barra lateral.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagInfoDto {
+    pub name: String,
+    /// Commit al que apunta (ya «pelado» si el tag es anotado).
+    pub head: String,
+    pub annotated: bool,
+    /// ISO 8601.
+    pub date: String,
+    /// Mensaje del tag anotado; `None` en los ligeros.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// El tag existe en al menos un remoto configurado.
+    pub published: bool,
+}
+
+/// F-10: resultado del push de un tag concreto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagPushResultDto {
+    pub name: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// F-08: remoto configurado con su URL de fetch y de push.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RemoteDto {
     pub name: String,
-    pub url: String,
+    pub fetch_url: String,
+    pub push_url: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -556,6 +950,9 @@ message!(VcHistory, "vc.history", Query, GraphPageDto);
 pub struct VcCommitDetail {
     pub repo: String,
     pub hash: String,
+    /// #94: padre contra el que calcular el diff en merges; `None` = primer padre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 message!(VcCommitDetail, "vc.commit", Query, CommitDetailDto);
 
@@ -564,8 +961,90 @@ pub struct VcCommitFileDiff {
     pub repo: String,
     pub hash: String,
     pub path: String,
+    /// #94: padre contra el que calcular el diff en merges; `None` = primer padre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 message!(VcCommitFileDiff, "vc.commitFileDiff", Query, String);
+
+/// F-11: commit que tocó un archivo concreto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistoryEntryDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    pub author_email: String,
+    /// ISO 8601.
+    pub date: String,
+    /// `A`, `M`, `D`, `R`, `C`, `T`…
+    pub status: String,
+    /// Ruta anterior cuando el commit renombró o copió el archivo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_path: Option<String>,
+}
+
+/// F-11: página del historial de un archivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistoryPageDto {
+    pub rows: Vec<FileHistoryEntryDto>,
+    pub has_more: bool,
+}
+
+/// F-11: una línea de blame con su número en el archivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameLineDto {
+    pub line_no: u32,
+    pub text: String,
+}
+
+/// F-11: líneas consecutivas atribuidas al mismo commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameGroupDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub date: String,
+    pub summary: String,
+    /// Líneas del archivo que aún no tienen commit.
+    pub uncommitted: bool,
+    pub lines: Vec<BlameLineDto>,
+}
+
+/// F-11: blame completo de un archivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameDto {
+    pub path: String,
+    /// git no puede atribuir líneas de un archivo binario.
+    pub binary: bool,
+    pub total_lines: u32,
+    pub groups: Vec<BlameGroupDto>,
+}
+
+/// F-11: historial de un archivo (`git log --follow`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcFileHistory {
+    pub repo: String,
+    pub path: String,
+    #[serde(default)]
+    pub skip: u32,
+    pub limit: u32,
+}
+message!(VcFileHistory, "vc.fileHistory", Query, FileHistoryPageDto);
+
+/// F-11: blame de un archivo (`git blame --line-porcelain`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcBlame {
+    pub repo: String,
+    pub path: String,
+}
+message!(VcBlame, "vc.blame", Query, BlameDto);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcStatus {
@@ -580,6 +1059,104 @@ pub struct VcDiff {
     pub staged: bool,
 }
 message!(VcDiff, "vc.diff", Query, String);
+
+/// Tipo de línea de un diff unificado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffLineKindDto {
+    Context,
+    Add,
+    Remove,
+}
+
+/// Línea de un hunk. `index` es la posición dentro del hunk y se usa en la selección.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffLineDto {
+    pub index: u32,
+    pub kind: DiffLineKindDto,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_no: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_no: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_newline: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunkDto {
+    pub index: u32,
+    pub old_start: u32,
+    pub old_count: u32,
+    pub new_start: u32,
+    pub new_count: u32,
+    /// Texto tras el `@@` de cierre (incluye el espacio inicial).
+    pub section: String,
+    pub lines: Vec<DiffLineDto>,
+}
+
+/// Diff estructurado de un archivo del árbol de trabajo (F-04.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiffDto {
+    pub path: String,
+    /// Huella del diff original: el comando la reenvía para detectar cambios concurrentes.
+    pub fingerprint: String,
+    pub binary: bool,
+    pub added: u32,
+    pub removed: u32,
+    pub hunks: Vec<DiffHunkDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcFileDiff {
+    pub repo: String,
+    pub path: String,
+    pub staged: bool,
+}
+message!(VcFileDiff, "vc.fileDiff", Query, FileDiffDto);
+
+/// Operación de una selección parcial sobre el índice o el árbol de trabajo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffApplyModeDto {
+    Stage,
+    Unstage,
+    Discard,
+}
+
+/// Hunk seleccionado. `lines` son índices dentro de `DiffHunkDto.lines`; vacío = todo el hunk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HunkSelectionDto {
+    pub hunk: u32,
+    #[serde(default)]
+    pub lines: Vec<u32>,
+}
+
+/// Aplica una selección de hunks/líneas (F-04.2 stage/unstage, F-04.3 discard).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplyDiffSelection {
+    pub repo: String,
+    pub path: String,
+    /// `FileDiffDto.fingerprint` devuelto por la query.
+    pub fingerprint: String,
+    pub mode: DiffApplyModeDto,
+    pub hunks: Vec<HunkSelectionDto>,
+}
+message!(ApplyDiffSelection, "vc.applyDiffSelection", Command, ());
+
+/// F-17.1: tamaño actual del repositorio (`git count-objects -v`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRepoSize {
+    pub repo: String,
+    /// Total previo en bytes: si se indica, el DTO incluye el ahorro logrado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_bytes: Option<u64>,
+}
+message!(VcRepoSize, "vc.repoSize", Query, RepoSizeDto);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcBranches {
@@ -703,6 +1280,135 @@ pub struct Push {
 }
 message!(Push, "vc.push", Command, ());
 
+// ───────────────────────────── Remotos y force push (F-08) ─────────────────────────────
+
+/// F-08: remotos configurados con sus URLs de fetch/push.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcRemotes {
+    pub repo: String,
+}
+message!(VcRemotes, "vc.remotes", Query, Vec<RemoteDto>);
+
+/// F-08: validación en vivo del nombre y la URL de un remoto.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteValidationDto {
+    pub valid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ValidateRemote {
+    pub name: String,
+    pub url: String,
+}
+message!(
+    ValidateRemote,
+    "vc.validateRemote",
+    Query,
+    RemoteValidationDto
+);
+
+/// F-08: commit del remoto que se perdería con un force push.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LostCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    /// ISO 8601.
+    pub date: String,
+}
+
+/// F-08: estado previo al force push con lease.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForcePushPreviewDto {
+    pub remote: String,
+    pub branch: String,
+    /// Referencia completa en el remoto, p. ej. `refs/heads/main`.
+    pub remote_ref: String,
+    pub local_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_hash: Option<String>,
+    /// `false` cuando el push normal se rechazaría por no ser avance rápido.
+    pub fast_forward: bool,
+    /// Commits del remoto que no están en local y se perderían.
+    #[serde(default)]
+    pub lost_commits: Vec<LostCommitDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcForcePushPreview {
+    pub repo: String,
+    #[serde(default)]
+    pub remote: Option<String>,
+    #[serde(default)]
+    pub branch: Option<String>,
+}
+message!(
+    VcForcePushPreview,
+    "vc.forcePushPreview",
+    Query,
+    ForcePushPreviewDto
+);
+
+/// F-08: fuerza el push solo con `--force-with-lease` y el hash remoto esperado.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForcePush {
+    pub repo: String,
+    pub remote: String,
+    pub branch: String,
+    /// Hash que debe seguir teniendo la rama remota; si cambió, git aborta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_remote: Option<String>,
+}
+message!(ForcePush, "vc.forcePush", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddRemote {
+    pub repo: String,
+    pub name: String,
+    pub url: String,
+    /// URL de push distinta de la de fetch; si falta, se usa `url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_url: Option<String>,
+}
+message!(AddRemote, "vc.remote.add", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenameRemote {
+    pub repo: String,
+    pub from: String,
+    pub to: String,
+}
+message!(RenameRemote, "vc.remote.rename", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetRemoteUrl {
+    pub repo: String,
+    pub name: String,
+    pub fetch_url: String,
+    /// URL de push; si falta, se iguala a la de fetch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_url: Option<String>,
+}
+message!(SetRemoteUrl, "vc.remote.setUrl", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveRemote {
+    pub repo: String,
+    pub name: String,
+}
+message!(RemoveRemote, "vc.remote.remove", Command, ());
+
 /// Guarda los cambios sin commit en el stash.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -715,12 +1421,747 @@ pub struct Stash {
 }
 message!(Stash, "vc.stash", Command, ());
 
-/// Recupera (y elimina) el último stash.
+/// F-09: entrada de `git stash list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashDto {
+    /// Posición en la pila (`stash@{index}`).
+    pub index: u32,
+    pub commit: String,
+    /// Mensaje guardado, sin el prefijo `WIP on …`.
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// ISO 8601.
+    pub date: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StashPop {
+pub struct VcStashes {
     pub repo: String,
 }
-message!(StashPop, "vc.stashPop", Command, ());
+message!(VcStashes, "vc.stashes", Query, Vec<StashDto>);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcStashDiff {
+    pub repo: String,
+    pub index: u32,
+}
+message!(VcStashDiff, "vc.stashDiff", Query, String);
+
+/// Recupera (y elimina) un stash; si no se indica índice, el último.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashPop {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<u32>,
+}
+message!(StashPop, "vc.stashPop", Command, OperationOutcomeDto);
+
+/// F-09: aplica un stash sin borrarlo de la pila.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StashApply {
+    pub repo: String,
+    pub index: u32,
+}
+message!(StashApply, "vc.stashApply", Command, OperationOutcomeDto);
+
+/// F-09: borra un stash de la pila sin aplicarlo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StashDrop {
+    pub repo: String,
+    pub index: u32,
+}
+message!(StashDrop, "vc.stashDrop", Command, ());
+
+// ───────────────────────────── Tags (F-10) ─────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcTags {
+    pub repo: String,
+}
+message!(VcTags, "vc.tags", Query, Vec<TagInfoDto>);
+
+/// Crea un tag ligero (`message: None`) o anotado sobre `target`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateTag {
+    pub repo: String,
+    pub name: String,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+message!(CreateTag, "vc.createTag", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteTag {
+    pub repo: String,
+    pub name: String,
+    /// `true` para borrar también en el remoto (`git push origin :refs/tags/<tag>`).
+    #[serde(default)]
+    pub remote: bool,
+}
+message!(DeleteTag, "vc.deleteTag", Command, ());
+
+/// Publica uno o varios tags; `names` vacío se interpreta como «todos».
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushTags {
+    pub repo: String,
+    #[serde(default)]
+    pub names: Vec<String>,
+}
+message!(PushTags, "vc.pushTags", Command, Vec<TagPushResultDto>);
+
+// ───────────────────────────── Worktrees (F-16) ─────────────────────────────
+
+/// Un worktree tal y como lo devuelve `git worktree list --porcelain`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeDto {
+    pub path: String,
+    pub head: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub is_main: bool,
+    pub is_locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_reason: Option<String>,
+    pub is_prunable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prunable_reason: Option<String>,
+    pub is_detached: bool,
+    /// Archivos con cambios sin commit en ese worktree (indicador ● de F-16.1).
+    pub dirty_count: u32,
+    /// La carpeta no existe (p. ej. unidad desmontada, F-16.7): no se borra, se ofrece «Limpiar».
+    #[serde(default)]
+    pub is_offline: bool,
+    /// Índice `0..8` de la paleta estable de worktrees (F-16.6).
+    pub color: u8,
+    /// `false` si el color se ha resuelto como default y aún no está guardado.
+    pub color_persisted: bool,
+}
+
+/// Chip de color de un worktree en el grafo (el commit HEAD de cada worktree, F-16.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeChipDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub is_main: bool,
+    /// Índice `0..8` de la paleta estable de worktrees.
+    pub color: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorktreePathStateDto {
+    Missing,
+    Empty,
+    Occupied,
+}
+
+/// Validación en vivo del wizard de creación (F-16.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeCreateValidationDto {
+    pub valid: bool,
+    pub branch_valid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_error: Option<String>,
+    pub path_valid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_error: Option<String>,
+    /// Ruta del worktree que ya tiene extraída la rama, para «Ir a ese worktree».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_in_use_path: Option<String>,
+    pub suggested_path: String,
+}
+
+/// Datos que el wizard de borrado muestra antes de confirmar (F-16.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeDeletePreviewDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub dirty_files: Vec<FileChangeDto>,
+    /// La rama está mergeada en el HEAD del worktree principal.
+    pub branch_merged: bool,
+    pub is_locked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrunableWorktreeDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktrees {
+    pub repo: String,
+}
+message!(VcWorktrees, "vc.worktrees", Query, Vec<WorktreeDto>);
+
+/// Carpeta base efectiva de los worktrees de un repositorio (F-16.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeLocationDto {
+    /// Base configurada en Ajustes para todos los repositorios.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global_base: Option<String>,
+    /// Override guardado solo para este repositorio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_base: Option<String>,
+    /// Base que se usa para sugerir la carpeta.
+    pub effective_base: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktreeLocation {
+    pub repo: String,
+}
+message!(
+    VcWorktreeLocation,
+    "vc.worktree.location",
+    Query,
+    WorktreeLocationDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktreeSuggestedPath {
+    pub repo: String,
+    pub branch: String,
+    /// F-16.7: base elegida en el wizard; si falta, se resuelve la efectiva.
+    #[serde(default)]
+    pub base: Option<String>,
+}
+message!(
+    VcWorktreeSuggestedPath,
+    "vc.worktree.suggestPath",
+    Query,
+    String
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcValidateWorktreeCreate {
+    pub repo: String,
+    pub branch: String,
+    #[serde(default)]
+    pub from: Option<String>,
+    pub path: String,
+    pub create_branch: bool,
+    /// F-16.7: base elegida en el wizard; si falta, se resuelve la efectiva.
+    #[serde(default)]
+    pub base: Option<String>,
+}
+message!(
+    VcValidateWorktreeCreate,
+    "vc.worktree.validateCreate",
+    Query,
+    WorktreeCreateValidationDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktreeDeletePreview {
+    pub repo: String,
+    pub path: String,
+}
+message!(
+    VcWorktreeDeletePreview,
+    "vc.worktree.deletePreview",
+    Query,
+    WorktreeDeletePreviewDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcWorktreePrunePreview {
+    pub repo: String,
+}
+message!(
+    VcWorktreePrunePreview,
+    "vc.worktree.prunePreview",
+    Query,
+    Vec<PrunableWorktreeDto>
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateWorktree {
+    pub repo: String,
+    pub branch: String,
+    #[serde(default)]
+    pub from: Option<String>,
+    pub path: String,
+    pub create_branch: bool,
+}
+message!(CreateWorktree, "vc.worktree.create", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveWorktree {
+    pub repo: String,
+    pub path: String,
+    pub force: bool,
+    pub delete_branch: bool,
+}
+message!(RemoveWorktree, "vc.worktree.remove", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LockWorktree {
+    pub repo: String,
+    pub path: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+message!(LockWorktree, "vc.worktree.lock", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnlockWorktree {
+    pub repo: String,
+    pub path: String,
+}
+message!(UnlockWorktree, "vc.worktree.unlock", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PruneWorktrees {
+    pub repo: String,
+}
+message!(PruneWorktrees, "vc.worktree.prune", Command, ());
+
+/// F-16.7: guarda (o quita) la carpeta base solo para un repositorio.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetWorktreeRepoBase {
+    pub repo: String,
+    /// `None` o vacío elimina el override y vuelve a la base global.
+    #[serde(default)]
+    pub base_dir: Option<String>,
+}
+message!(SetWorktreeRepoBase, "vc.worktree.setRepoBase", Command, ());
+
+/// F-16.6: el usuario elige un color de la paleta para un worktree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetWorktreeColor {
+    pub repo: String,
+    pub path: String,
+    /// Índice de la paleta; el dominio lo normaliza de forma segura.
+    pub color: u8,
+}
+message!(SetWorktreeColor, "vc.worktree.setColor", Command, ());
+
+/// F-16.6: persiste el primer color libre de los worktrees que aún no tienen uno.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnsureWorktreeColors {
+    pub repo: String,
+}
+message!(
+    EnsureWorktreeColors,
+    "vc.worktree.ensureColors",
+    Command,
+    ()
+);
+
+/// F-17.1: `git gc --prune=now` con progreso en streaming.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OptimizeRepository {
+    pub repo: String,
+    /// `--aggressive`: reempaqueta con ventanas mayores (más lento, más compacto).
+    #[serde(default)]
+    pub aggressive: bool,
+}
+message!(OptimizeRepository, "vc.optimizeRepository", Command, ());
+
+/// F-17.2: panel «Salud del repo» (tamaño, remotos obsoletos y worktrees huérfanos).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRepoHealth {
+    pub repo: String,
+}
+message!(VcRepoHealth, "vc.repoHealth", Query, RepoHealthDto);
+
+/// F-17.3: verificación de integridad con progreso en streaming.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcFsck {
+    pub repo: String,
+}
+message!(VcFsck, "vc.fsck", Query, FsckReportDto);
+
+/// F-17.4: estado del mantenimiento programado (`git maintenance`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcMaintenanceStatus {
+    pub repo: String,
+}
+message!(
+    VcMaintenanceStatus,
+    "vc.maintenanceStatus",
+    Query,
+    MaintenanceStatusDto
+);
+
+/// F-17.2: `git remote prune <remoto>` tras confirmar las ramas que se borrarán.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PruneRemote {
+    pub repo: String,
+    pub remote: String,
+}
+message!(PruneRemote, "vc.pruneRemote", Command, ());
+
+/// F-17.2: ejecuta las tareas de `git maintenance run` una vez.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunMaintenance {
+    pub repo: String,
+}
+message!(RunMaintenance, "vc.maintenanceRun", Command, ());
+
+/// F-17.4: `git maintenance start` (registra el repo y programa tareas).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartMaintenance {
+    pub repo: String,
+}
+message!(StartMaintenance, "vc.maintenanceStart", Command, ());
+
+/// F-17.4: `git maintenance stop` (desregistra y detiene la programación).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StopMaintenance {
+    pub repo: String,
+}
+message!(StopMaintenance, "vc.maintenanceStop", Command, ());
+
+// ───────────────────────────── Integración de ramas (F-06) ─────────────────────────────
+
+/// Estrategia de merge que el usuario elige en el wizard (F-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MergeStrategyDto {
+    FfOnly,
+    NoFf,
+    Squash,
+}
+
+/// Tipo de reset: qué se conserva (F-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResetKindDto {
+    Soft,
+    Mixed,
+    Hard,
+}
+
+/// Acción de un commit en el rebase interactivo visual (F-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RebaseActionDto {
+    Pick,
+    Reword,
+    Squash,
+    Fixup,
+    Drop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+}
+
+/// Previsualización de un merge: commits que entran y conflictos previstos (F-06).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreviewDto {
+    pub source: String,
+    pub target: String,
+    pub commits: Vec<MergeCommitDto>,
+    pub conflicted_files: Vec<String>,
+    /// El destino es ancestro del origen: `--ff-only` funcionaría.
+    pub fast_forward: bool,
+    /// El origen ya está contenido en el destino.
+    pub already_up_to_date: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebaseCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    pub author_email: String,
+    /// ISO 8601
+    pub date: String,
+    /// Mensaje completo, prefijado para el campo de reword.
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebasePlanStepDto {
+    pub hash: String,
+    pub action: RebaseActionDto,
+    /// Nuevo mensaje para `reword`; si falta, se conserva el original.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Commits `upstream..HEAD` que se pueden reordenar y reescribir (F-06).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebasePreviewDto {
+    pub upstream: String,
+    pub commits: Vec<RebaseCommitDto>,
+}
+
+/// Estado de una operación que puede quedar en curso por conflictos (F-06/F-07).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationOutcomeDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<RepoOperation>,
+    pub in_progress: bool,
+    pub conflicted_files: Vec<String>,
+    /// Mensaje legible para el toast (p. ej. «Merge completado» o «Conflicto en 2 archivos»).
+    pub message: String,
+}
+
+// ───────────────────────────── Conflictos (F-07) ─────────────────────────────
+
+/// Tipo de segmento del archivo con conflictos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictSegmentKindDto {
+    Text,
+    Conflict,
+}
+
+/// Segmento del archivo: texto de contexto o una referencia a un bloque.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSegmentDto {
+    pub kind: ConflictSegmentKindDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<u32>,
+}
+
+/// Un bloque en conflicto listo para el editor de tres paneles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictBlockDto {
+    pub index: u32,
+    pub start_line: u32,
+    pub end_line: u32,
+    pub ours: String,
+    pub theirs: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    pub ours_label: String,
+    pub theirs_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_label: Option<String>,
+    /// Texto original del bloque con sus marcadores.
+    pub raw: String,
+}
+
+/// Archivo con conflictos parseado desde el árbol de trabajo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictFileDto {
+    pub path: String,
+    pub diff3: bool,
+    /// Quedan marcadores `<<<<<<<`/`=======`/`>>>>>>>` (o `|||||||` en diff3).
+    pub has_markers: bool,
+    /// Huella del contenido leído; evita guardar sobre un archivo que cambió.
+    pub fingerprint: String,
+    pub blocks: Vec<ConflictBlockDto>,
+    pub segments: Vec<ConflictSegmentDto>,
+}
+
+/// Elección de resolución de un bloque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConflictChoiceKindDto {
+    Ours,
+    Theirs,
+    BothOursFirst,
+    BothTheirsFirst,
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictChoiceDto {
+    pub kind: ConflictChoiceKindDto,
+    /// Obligatorio solo para `custom`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictBlockResolutionDto {
+    pub block: u32,
+    pub choice: ConflictChoiceDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcConflictFile {
+    pub repo: String,
+    pub path: String,
+}
+message!(VcConflictFile, "vc.conflictFile", Query, ConflictFileDto);
+
+/// Guarda bloques resueltos o un contenido completo propuesto (F-07.2/F-07.3).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveConflictResolution {
+    pub repo: String,
+    pub path: String,
+    pub fingerprint: String,
+    /// Resoluciones por bloque; los bloques ausentes conservan sus marcadores.
+    #[serde(default)]
+    pub resolutions: Vec<ConflictBlockResolutionDto>,
+    /// Contenido completo ya resuelto (p. ej. propuesta de IA para el archivo entero).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_content: Option<String>,
+}
+message!(SaveConflictResolution, "vc.conflict.save", Command, ());
+
+/// `git add` solo si ya no quedan marcadores (F-07.5).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarkConflictResolved {
+    pub repo: String,
+    pub path: String,
+}
+message!(
+    MarkConflictResolved,
+    "vc.conflict.markResolved",
+    Command,
+    ()
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcMergePreview {
+    pub repo: String,
+    pub source: String,
+    pub target: String,
+}
+message!(VcMergePreview, "vc.mergePreview", Query, MergePreviewDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Merge {
+    pub repo: String,
+    pub source: String,
+    pub target: String,
+    pub strategy: MergeStrategyDto,
+}
+message!(Merge, "vc.merge", Command, OperationOutcomeDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcRebasePreview {
+    pub repo: String,
+    pub upstream: String,
+}
+message!(VcRebasePreview, "vc.rebasePreview", Query, RebasePreviewDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Rebase {
+    pub repo: String,
+    pub upstream: String,
+    pub plan: Vec<RebasePlanStepDto>,
+}
+message!(Rebase, "vc.rebase", Command, OperationOutcomeDto);
+
+/// Validación del plan de rebase con las mismas reglas de dominio que la ejecución (F-06).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcValidateRebasePlan {
+    pub plan: Vec<RebasePlanStepDto>,
+}
+message!(
+    VcValidateRebasePlan,
+    "vc.validateRebasePlan",
+    Query,
+    ValidationDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CherryPick {
+    pub repo: String,
+    pub hashes: Vec<String>,
+    /// Aplica los cambios sin crear commit.
+    #[serde(default)]
+    pub no_commit: bool,
+}
+message!(CherryPick, "vc.cherryPick", Command, OperationOutcomeDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Revert {
+    pub repo: String,
+    pub hashes: Vec<String>,
+    #[serde(default)]
+    pub no_commit: bool,
+    /// Mensaje personalizado (solo si se crea el commit en un único paso).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+message!(Revert, "vc.revert", Command, OperationOutcomeDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reset {
+    pub repo: String,
+    pub target: String,
+    pub kind: ResetKindDto,
+}
+message!(Reset, "vc.reset", Command, OperationOutcomeDto);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContinueOperation {
+    pub repo: String,
+}
+message!(
+    ContinueOperation,
+    "vc.operation.continue",
+    Command,
+    OperationOutcomeDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AbortOperation {
+    pub repo: String,
+}
+message!(
+    AbortOperation,
+    "vc.operation.abort",
+    Command,
+    OperationOutcomeDto
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkipOperation {
+    pub repo: String,
+}
+message!(
+    SkipOperation,
+    "vc.operation.skip",
+    Command,
+    OperationOutcomeDto
+);
 
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
@@ -807,10 +2248,39 @@ pub struct ProfileRuleDto {
     pub pattern: String,
 }
 
+/// F-20.1: identidad global leída de `.gitconfig` (sin secretos de la clave, solo su id).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalIdentityDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_format: Option<SigningFormat>,
+    #[serde(default)]
+    pub sign_by_default: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProfilesDto {
     pub profiles: Vec<IdentityProfileDto>,
     pub rules: Vec<ProfileRuleDto>,
+    /// F-20.1: perfil que Arka considera activo para la identidad global.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_profile_id: Option<String>,
+    /// Identidad actual de git global; `None` si no se pudo leer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global: Option<GlobalIdentityDto>,
+    /// Perfil con el mismo email que la identidad global (destino de una sincronización).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global_profile_id: Option<String>,
+    /// `true` cuando la identidad global no coincide exactamente con el perfil activo.
+    #[serde(default)]
+    pub global_differs: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -884,6 +2354,76 @@ pub struct ApplyProfile {
 }
 message!(ApplyProfile, "identity.apply", Command, ());
 
+/// F-20.3: perfil aplicado automáticamente a un repositorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedRuleDto {
+    pub profile_id: String,
+    pub label: String,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutoApplyIdentity {
+    pub repo: String,
+}
+message!(
+    AutoApplyIdentity,
+    "identity.autoApply",
+    Command,
+    Option<AppliedRuleDto>
+);
+
+/// F-20.6: importa `user.name`/`user.email` globales como primer perfil.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ImportGlobalIdentity;
+message!(
+    ImportGlobalIdentity,
+    "identity.importGlobal",
+    Command,
+    Option<IdentityProfileDto>
+);
+
+/// F-20.1: perfil activo global tras escribir `.gitconfig`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveProfileDto {
+    #[serde(default)]
+    pub active_profile_id: Option<String>,
+}
+
+/// F-20.1: escribe la identidad del perfil en `git config --global` y lo marca como activo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetGlobalProfile {
+    pub profile_id: String,
+}
+message!(
+    SetGlobalProfile,
+    "identity.setGlobal",
+    Command,
+    ActiveProfileDto
+);
+
+/// F-20.3: resultado de importar/actualizar un perfil desde la identidad global.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncGlobalResultDto {
+    pub profile: IdentityProfileDto,
+    pub created: bool,
+    pub updated: bool,
+    pub active_profile_id: String,
+}
+
+/// F-20.3: crea o actualiza (sin duplicar) un perfil con la identidad global actual.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SyncGlobalIdentity;
+message!(
+    SyncGlobalIdentity,
+    "identity.syncGlobal",
+    Command,
+    SyncGlobalResultDto
+);
+
 // ───────────────────────────── Assistant (F-12) ─────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -940,6 +2480,81 @@ pub struct CommitSuggestionDto {
     pub body: String,
 }
 
+/// F-12.4: título y descripción propuestos para una pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestSuggestionDto {
+    pub title: String,
+    pub body: String,
+}
+
+/// Nivel de confianza heurístico de una propuesta de resolución (F-07.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictConfidenceDto {
+    High,
+    Medium,
+    Low,
+}
+
+/// Propuesta de la IA para un bloque o para un archivo completo (F-07.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSuggestionDto {
+    pub path: String,
+    /// `None` = archivo completo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<u32>,
+    /// Código o archivo propuesto; nunca se aplica solo.
+    pub proposal: String,
+    pub explanation: String,
+    pub confidence: ConflictConfidenceDto,
+    /// Siempre `true`: el usuario debe revisar y aceptar (F-07.3/F-07.4).
+    pub pending_review: bool,
+}
+
+/// Resultado de «Resolver todo con IA» para un archivo (F-07.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictFileSuggestionDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<ConflictSuggestionDto>,
+    /// Nivel de confianza del resumen (también viaja dentro de `suggestion`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<ConflictConfidenceDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Query de una propuesta de resolución; `block = None` pide el archivo completo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestConflictResolution {
+    pub repo: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<u32>,
+}
+message!(
+    SuggestConflictResolution,
+    "assistant.suggestConflictResolution",
+    Query,
+    ConflictSuggestionDto
+);
+
+/// Recorre todos los archivos en conflicto y devuelve propuestas pendientes de revisión (F-07.4).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolveAllConflicts {
+    pub repo: String,
+}
+message!(
+    ResolveAllConflicts,
+    "assistant.resolveAllConflicts",
+    Query,
+    Vec<ConflictFileSuggestionDto>
+);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChatRole {
@@ -954,12 +2569,17 @@ pub struct ChatMessageDto {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 pub enum ChatAttachmentKind {
     Staged,
     Unstaged,
     Commit,
+    /// `ref` = `"base...head"` (la rama que se compara con la base).
+    Branch,
     File,
+    /// `ref` = número de PR; sin `ref`, la PR abierta de la rama actual.
+    PullRequest,
+    Conflicts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -968,6 +2588,165 @@ pub struct ChatAttachmentDto {
     #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
 }
+
+/// F-12.7: contexto que se enviará con el próximo mensaje (caracteres y tokens estimados).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatAttachmentPreviewDto {
+    pub kind: ChatAttachmentKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    pub label: String,
+    pub characters: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPreviewDto {
+    pub characters: u64,
+    /// Aproximación estable (caracteres / 4) para avisar antes de enviar.
+    pub estimated_tokens: u64,
+    pub attachments: Vec<ChatAttachmentPreviewDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatContextPreview {
+    #[serde(default)]
+    pub repo: Option<String>,
+    pub text: String,
+    #[serde(default)]
+    pub attachments: Vec<ChatAttachmentDto>,
+}
+message!(
+    ChatContextPreview,
+    "assistant.chatPreview",
+    Query,
+    ChatPreviewDto
+);
+
+/// F-12.8: resuelve las variables de una plantilla con el contexto actual del repositorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderChatPrompt {
+    pub repo: String,
+    pub body: String,
+}
+message!(RenderChatPrompt, "assistant.renderPrompt", Query, String);
+
+/// F-12.8: prompt guardado por el usuario (los de serie también se pueden editar).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPromptDto {
+    pub id: String,
+    pub name: String,
+    pub body: String,
+    pub builtin: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatPromptsDto {
+    pub prompts: Vec<ChatPromptDto>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPrompts;
+message!(ChatPrompts, "assistant.prompts", Query, ChatPromptsDto);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveChatPrompt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub name: String,
+    pub body: String,
+}
+message!(
+    SaveChatPrompt,
+    "assistant.savePrompt",
+    Command,
+    ChatPromptDto
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteChatPrompt {
+    pub id: String,
+}
+message!(DeleteChatPrompt, "assistant.deletePrompt", Command, ());
+
+/// F-12.10: resumen de una conversación guardada en `chat-history.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatConversationSummaryDto {
+    pub id: String,
+    pub repo: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub message_count: u32,
+    pub attachment_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatConversationDto {
+    pub id: String,
+    pub repo: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub messages: Vec<ChatMessageDto>,
+    pub attachments: Vec<ChatAttachmentDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatHistoryList {
+    pub repo: String,
+}
+message!(
+    ChatHistoryList,
+    "assistant.history",
+    Query,
+    Vec<ChatConversationSummaryDto>
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatHistoryGet {
+    pub repo: String,
+    pub id: String,
+}
+message!(
+    ChatHistoryGet,
+    "assistant.historyGet",
+    Query,
+    Option<ChatConversationDto>
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatHistorySave {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Si falta, se deriva del primer mensaje del usuario.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub messages: Vec<ChatMessageDto>,
+    #[serde(default)]
+    pub attachments: Vec<ChatAttachmentDto>,
+}
+message!(
+    ChatHistorySave,
+    "assistant.historySave",
+    Command,
+    ChatConversationDto
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatHistoryDelete {
+    pub repo: String,
+    pub id: String,
+}
+message!(ChatHistoryDelete, "assistant.historyDelete", Command, ());
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -995,6 +2774,28 @@ message!(
     "assistant.generateCommitMessage",
     Query,
     CommitSuggestionDto
+);
+
+/// F-12.3: explicación en lenguaje llano de un commit, en streaming.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExplainCommit {
+    pub repo: String,
+    pub hash: String,
+}
+message!(ExplainCommit, "assistant.explainCommit", Query, String);
+
+/// F-12.4: título y descripción de una PR a partir de `base..head`, en streaming.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeneratePullRequest {
+    pub repo: String,
+    pub base: String,
+    pub head: String,
+}
+message!(
+    GeneratePullRequest,
+    "assistant.generatePullRequest",
+    Query,
+    PullRequestSuggestionDto
 );
 
 /// Streaming: emite el texto del modelo a medida que llega.
@@ -1044,7 +2845,383 @@ message!(
     LatencyDto
 );
 
+// ───────────────────────────── GitHub (F-13) ─────────────────────────────
+
+/// F-13.1: instalación y sesión de `gh`, más el usuario visible en la interfaz.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhStatusDto {
+    pub installed: bool,
+    pub authenticated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// Guía legible cuando falta la instalación o la sesión.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Resumen de checks de una PR para pintar un único indicador en la lista.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestChecksDto {
+    /// `success`, `failure`, `pending`, `neutral` o `none`.
+    pub state: String,
+    pub total: u32,
+    pub passed: u32,
+    pub failed: u32,
+    pub pending: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDto {
+    pub number: u32,
+    pub title: String,
+    pub author: String,
+    pub head_ref: String,
+    pub base_ref: String,
+    pub is_draft: bool,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_decision: Option<String>,
+    pub updated_at: String,
+    pub checks: PullRequestChecksDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestCheckDto {
+    pub name: String,
+    /// `success`, `failure`, `pending`, `neutral` o `skipped`.
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestCommitDto {
+    pub oid: String,
+    pub message: String,
+    pub author: String,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDetailDto {
+    pub pull_request: PullRequestDto,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<PullRequestCheckDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<PullRequestCommitDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mergeable: Option<String>,
+    #[serde(default)]
+    pub additions: u32,
+    #[serde(default)]
+    pub deletions: u32,
+    #[serde(default)]
+    pub changed_files: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDto {
+    pub number: u32,
+    pub title: String,
+    pub author: String,
+    pub url: String,
+    pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assignees: Vec<String>,
+}
+
+/// F-13.5: detalle de una issue. `body` es Markdown en crudo y la UI lo pinta como texto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDetailDto {
+    pub issue: IssueDto,
+    #[serde(default)]
+    pub body: String,
+}
+
+/// Resultado de crear una PR o una issue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreatedDto {
+    pub number: u32,
+    #[serde(default)]
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhStatus;
+message!(GhStatus, "gh.status", Query, GhStatusDto);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhPullRequests {
+    pub repo: String,
+}
+message!(
+    GhPullRequests,
+    "gh.pullRequests",
+    Query,
+    Vec<PullRequestDto>
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhPullRequest {
+    pub repo: String,
+    pub number: u32,
+}
+message!(GhPullRequest, "gh.pullRequest", Query, PullRequestDetailDto);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreatePullRequest {
+    pub repo: String,
+    pub base: String,
+    pub head: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+}
+message!(
+    GhCreatePullRequest,
+    "gh.createPullRequest",
+    Command,
+    GhCreatedDto
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCheckoutPullRequest {
+    pub repo: String,
+    pub number: u32,
+}
+message!(GhCheckoutPullRequest, "gh.checkoutPullRequest", Command, ());
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhIssues {
+    pub repo: String,
+}
+message!(GhIssues, "gh.issues", Query, Vec<IssueDto>);
+
+/// F-13.5: detalle de una issue con su cuerpo Markdown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhIssue {
+    pub repo: String,
+    pub number: u32,
+}
+message!(GhIssue, "gh.issue", Query, IssueDetailDto);
+
+/// F-13.5: crea una rama local desde una issue y hace checkout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreateIssueBranch {
+    pub repo: String,
+    pub number: u32,
+    pub branch: String,
+    pub base: String,
+}
+message!(GhCreateIssueBranch, "gh.createIssueBranch", Command, ());
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreateIssue {
+    pub repo: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assignees: Vec<String>,
+}
+message!(GhCreateIssue, "gh.createIssue", Command, GhCreatedDto);
+
+/// F-13.6: repositorio que ya existe en GitHub y se puede clonar (F-01.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteRepositoryDto {
+    pub name: String,
+    pub name_with_owner: String,
+    pub owner: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// URL web del repositorio.
+    pub url: String,
+    /// URL lista para `git clone`.
+    pub clone_url: String,
+    pub is_private: bool,
+    pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhRepositories {
+    /// Vacío = repositorios del usuario autenticado; con valor, de esa organización.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+message!(
+    GhRepositories,
+    "gh.repositories",
+    Query,
+    Vec<RemoteRepositoryDto>
+);
+
+/// F-13.6: usuario autenticado y organizaciones donde puede crear repositorios.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhOwners;
+message!(GhOwners, "gh.owners", Query, Vec<String>);
+
+/// F-13.6: crea un repositorio remoto vacío o publica una carpeta local.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreateRepository {
+    /// Vacío = usuario autenticado; puede ser una organización.
+    #[serde(default)]
+    pub owner: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub private: bool,
+    /// Solo al crear un repositorio vacío (`gh repo create --add-readme`).
+    #[serde(default)]
+    pub with_readme: bool,
+    /// Carpeta local ya inicializada con git que se publica y recibe push.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
+    #[serde(default)]
+    pub push: bool,
+}
+message!(
+    GhCreateRepository,
+    "gh.createRepository",
+    Command,
+    GhRepositoryCreatedDto
+);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhRepositoryCreatedDto {
+    pub full_name: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub pushed: bool,
+}
+
+/// F-13.1: hilo del centro de notificaciones de GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhNotificationDto {
+    /// Identificador del hilo (`notifications/threads/<id>`).
+    pub id: String,
+    /// Motivo: `review_requested`, `mention`, `assign`, `ci_activity`…
+    pub reason: String,
+    pub title: String,
+    /// Tipo del sujeto: `PullRequest`, `Issue`, `Release`, `Discussion`…
+    pub item_type: String,
+    /// URL web `https://github.com/...` para abrir el hilo.
+    pub url: String,
+    pub repository: String,
+    pub unread: bool,
+    pub updated_at: String,
+}
+
+/// F-13.1: lista de notificaciones. Por defecto solo las no leídas.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhNotifications {
+    #[serde(default)]
+    pub all: bool,
+}
+message!(
+    GhNotifications,
+    "gh.notifications",
+    Query,
+    Vec<GhNotificationDto>
+);
+
+/// F-13.1: marca un hilo como leído.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhMarkNotificationRead {
+    pub id: String,
+}
+message!(
+    GhMarkNotificationRead,
+    "gh.markNotificationRead",
+    Command,
+    ()
+);
+
+/// F-13.1: marca todos los hilos como leídos.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhMarkAllNotificationsRead;
+message!(
+    GhMarkAllNotificationsRead,
+    "gh.markAllNotificationsRead",
+    Command,
+    ()
+);
+
 // ───────────────────────────── Shell (solo entrega; los resuelve la app) ─────────────────────────────
+
+/// F-18.1/F-18.2: resultado de abrir una pestaña de terminal integrada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalOpenedDto {
+    pub id: String,
+    pub title: String,
+}
+
+/// F-18.1: evento enviado por el hilo que espera al shell cuando la sesión termina.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalExitDto {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<u32>,
+}
+
+/// F-18.4: abre la terminal del sistema en la carpeta de un worktree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenSystemTerminal {
+    pub cwd: String,
+}
+message!(OpenSystemTerminal, "shell.openTerminal", Command, ());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PickDirectory {
@@ -1073,6 +3250,9 @@ mod tests {
     fn los_tipos_de_mensaje_son_unicos() {
         let types = [
             SystemEnvironment::TYPE,
+            SystemVolumes::TYPE,
+            AuditLogEntries::TYPE,
+            ClearAuditLog::TYPE,
             GetSettings::TYPE,
             UpdateSettings::TYPE,
             WorkspaceRecents::TYPE,
@@ -1084,11 +3264,22 @@ mod tests {
             CloneRepository::TYPE,
             ToggleFavorite::TYPE,
             RemoveRecent::TYPE,
+            WorkspaceGroups::TYPE,
+            SaveProjectGroup::TYPE,
+            DeleteProjectGroup::TYPE,
+            AssignProjectGroup::TYPE,
+            ScanWorkspaceFolder::TYPE,
+            AddWorkspaceRepositories::TYPE,
             VcHistory::TYPE,
             VcCommitDetail::TYPE,
             VcCommitFileDiff::TYPE,
+            VcFileHistory::TYPE,
+            VcBlame::TYPE,
             VcStatus::TYPE,
             VcDiff::TYPE,
+            VcFileDiff::TYPE,
+            ApplyDiffSelection::TYPE,
+            VcRepoSize::TYPE,
             VcBranches::TYPE,
             VcAuthors::TYPE,
             ValidateBranchName::TYPE,
@@ -1103,8 +3294,60 @@ mod tests {
             Fetch::TYPE,
             Pull::TYPE,
             Push::TYPE,
+            VcRemotes::TYPE,
+            ValidateRemote::TYPE,
+            VcForcePushPreview::TYPE,
+            ForcePush::TYPE,
+            AddRemote::TYPE,
+            RenameRemote::TYPE,
+            SetRemoteUrl::TYPE,
+            RemoveRemote::TYPE,
             Stash::TYPE,
             StashPop::TYPE,
+            VcStashes::TYPE,
+            VcStashDiff::TYPE,
+            StashApply::TYPE,
+            StashDrop::TYPE,
+            VcTags::TYPE,
+            CreateTag::TYPE,
+            DeleteTag::TYPE,
+            PushTags::TYPE,
+            VcWorktrees::TYPE,
+            VcWorktreeLocation::TYPE,
+            VcWorktreeSuggestedPath::TYPE,
+            VcValidateWorktreeCreate::TYPE,
+            VcWorktreeDeletePreview::TYPE,
+            VcWorktreePrunePreview::TYPE,
+            CreateWorktree::TYPE,
+            RemoveWorktree::TYPE,
+            LockWorktree::TYPE,
+            UnlockWorktree::TYPE,
+            PruneWorktrees::TYPE,
+            SetWorktreeRepoBase::TYPE,
+            SetWorktreeColor::TYPE,
+            EnsureWorktreeColors::TYPE,
+            OptimizeRepository::TYPE,
+            VcRepoHealth::TYPE,
+            VcFsck::TYPE,
+            VcMaintenanceStatus::TYPE,
+            PruneRemote::TYPE,
+            RunMaintenance::TYPE,
+            StartMaintenance::TYPE,
+            StopMaintenance::TYPE,
+            VcMergePreview::TYPE,
+            Merge::TYPE,
+            VcRebasePreview::TYPE,
+            Rebase::TYPE,
+            VcValidateRebasePlan::TYPE,
+            CherryPick::TYPE,
+            Revert::TYPE,
+            Reset::TYPE,
+            ContinueOperation::TYPE,
+            AbortOperation::TYPE,
+            SkipOperation::TYPE,
+            VcConflictFile::TYPE,
+            SaveConflictResolution::TYPE,
+            MarkConflictResolved::TYPE,
             InsightsActivity::TYPE,
             ListProfiles::TYPE,
             CurrentIdentity::TYPE,
@@ -1113,16 +3356,49 @@ mod tests {
             SaveRule::TYPE,
             DeleteRule::TYPE,
             ApplyProfile::TYPE,
+            AutoApplyIdentity::TYPE,
+            ImportGlobalIdentity::TYPE,
+            SetGlobalProfile::TYPE,
+            SyncGlobalIdentity::TYPE,
             AiSettings::TYPE,
             ListModels::TYPE,
             GenerateCommitMessage::TYPE,
+            ExplainCommit::TYPE,
+            GeneratePullRequest::TYPE,
             Chat::TYPE,
+            SuggestConflictResolution::TYPE,
+            ResolveAllConflicts::TYPE,
+            ChatContextPreview::TYPE,
+            RenderChatPrompt::TYPE,
+            ChatPrompts::TYPE,
+            SaveChatPrompt::TYPE,
+            DeleteChatPrompt::TYPE,
+            ChatHistoryList::TYPE,
+            ChatHistoryGet::TYPE,
+            ChatHistorySave::TYPE,
+            ChatHistoryDelete::TYPE,
             ConfigureProvider::TYPE,
             UpdateAiPreferences::TYPE,
             TestConnection::TYPE,
+            GhStatus::TYPE,
+            GhPullRequests::TYPE,
+            GhPullRequest::TYPE,
+            GhCreatePullRequest::TYPE,
+            GhCheckoutPullRequest::TYPE,
+            GhIssues::TYPE,
+            GhIssue::TYPE,
+            GhCreateIssue::TYPE,
+            GhCreateIssueBranch::TYPE,
+            GhRepositories::TYPE,
+            GhOwners::TYPE,
+            GhCreateRepository::TYPE,
+            GhNotifications::TYPE,
+            GhMarkNotificationRead::TYPE,
+            GhMarkAllNotificationsRead::TYPE,
             PickDirectory::TYPE,
             OpenExternal::TYPE,
             ShowInFolder::TYPE,
+            OpenSystemTerminal::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
@@ -1131,10 +3407,275 @@ mod tests {
     }
 
     #[test]
+    fn f_15_la_auditoria_serializa_en_camel_case() {
+        let entry = AuditEntryDto {
+            id: 7,
+            at: "2026-12-05T10:00:00.000Z".into(),
+            origin: AuditOriginDto::Gh,
+            command: "gh".into(),
+            args: vec!["pr".into(), "list".into()],
+            cwd: Some("/repos/arka".into()),
+            duration_ms: 120,
+            code: 0,
+            summary: "42 feat: login".into(),
+            output: "42 feat: login".into(),
+            output_truncated: false,
+        };
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!(json["durationMs"], 120);
+        assert_eq!(json["outputTruncated"], false);
+        assert_eq!(json["origin"], "gh");
+        assert_eq!(
+            serde_json::to_string(&AuditLogEntries::default()).unwrap(),
+            "{}"
+        );
+    }
+
+    #[test]
     fn el_filtro_vacio_se_serializa_compacto() {
         assert_eq!(
             serde_json::to_string(&HistoryFilterDto::default()).unwrap(),
             r#"{"merges":"all"}"#
+        );
+    }
+
+    #[test]
+    fn f_02_3_las_queries_de_commit_aceptan_un_padre_opcional() {
+        let sin_padre: VcCommitDetail =
+            serde_json::from_str(r#"{"repo":"/r","hash":"abc"}"#).unwrap();
+        assert_eq!(sin_padre.parent, None);
+        let con_padre: VcCommitDetail =
+            serde_json::from_str(r#"{"repo":"/r","hash":"abc","parent":"def"}"#).unwrap();
+        assert_eq!(con_padre.parent.as_deref(), Some("def"));
+        let diff: VcCommitFileDiff =
+            serde_json::from_str(r#"{"repo":"/r","hash":"abc","path":"a.rs"}"#).unwrap();
+        assert_eq!(diff.parent, None);
+        assert_eq!(
+            serde_json::to_string(&diff).unwrap(),
+            r#"{"repo":"/r","hash":"abc","path":"a.rs"}"#
+        );
+    }
+
+    #[test]
+    fn los_worktrees_serializan_en_camel_case() {
+        let wt = WorktreeDto {
+            path: "/r/wt".into(),
+            head: "abc".into(),
+            branch: Some("feature/x".into()),
+            is_main: false,
+            is_locked: true,
+            lock_reason: Some("en uso".into()),
+            is_prunable: false,
+            prunable_reason: None,
+            is_detached: false,
+            dirty_count: 2,
+            is_offline: true,
+            color: 3,
+            color_persisted: true,
+        };
+        let json = serde_json::to_string(&wt).unwrap();
+        assert!(json.contains(r#""isMain":false"#), "{json}");
+        assert!(json.contains(r#""lockReason":"en uso""#), "{json}");
+        assert!(json.contains(r#""dirtyCount":2"#), "{json}");
+        assert!(json.contains(r#""isOffline":true"#), "{json}");
+        assert!(json.contains(r#""color":3"#), "{json}");
+        assert!(json.contains(r#""colorPersisted":true"#), "{json}");
+        let volume = VolumeDto {
+            name: "Externo".into(),
+            mount_point: "/Volumes/Externo".into(),
+            total_bytes: 2_000_000_000_000,
+            available_bytes: 4_000_000_000,
+            is_low_space: true,
+        };
+        let volume_json = serde_json::to_string(&volume).unwrap();
+        assert!(volume_json.contains(r#""mountPoint":"/Volumes/Externo""#));
+        assert!(volume_json.contains(r#""availableBytes":4000000000"#));
+        let location: WorktreeLocationDto =
+            serde_json::from_str(r#"{"repoBase":"/Volumes/X","effectiveBase":"/Volumes/X"}"#)
+                .unwrap();
+        assert_eq!(location.global_base, None);
+        assert_eq!(location.repo_base.as_deref(), Some("/Volumes/X"));
+        let set: SetWorktreeRepoBase =
+            serde_json::from_str(r#"{"repo":"/r","baseDir":"/Volumes/X"}"#).unwrap();
+        assert_eq!(set.base_dir.as_deref(), Some("/Volumes/X"));
+        let v: VcValidateWorktreeCreate =
+            serde_json::from_str(r#"{"repo":"/r","branch":"x","path":"/p","createBranch":true}"#)
+                .unwrap();
+        assert!(v.create_branch && v.from.is_none());
+        assert_eq!(
+            serde_json::to_string(&WorktreePathStateDto::Occupied).unwrap(),
+            r#""occupied""#
+        );
+        let set: SetWorktreeColor =
+            serde_json::from_str(r#"{"repo":"/r","path":"/r/wt","color":9}"#).unwrap();
+        assert_eq!(set.color, 9);
+        let ensure: EnsureWorktreeColors = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(ensure.repo, "/r");
+    }
+
+    #[test]
+    fn f_18_los_terminales_serializan_en_camel_case_y_los_ajustes_son_compatibles() {
+        let opened = TerminalOpenedDto {
+            id: "t1".into(),
+            title: "feature/login · zsh".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&opened).unwrap(),
+            r#"{"id":"t1","title":"feature/login · zsh"}"#
+        );
+        let exit = TerminalExitDto {
+            id: "t1".into(),
+            code: Some(7),
+        };
+        assert_eq!(
+            serde_json::to_string(&exit).unwrap(),
+            r#"{"id":"t1","code":7}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&TerminalExitDto {
+                id: "t1".into(),
+                code: None
+            })
+            .unwrap(),
+            r#"{"id":"t1"}"#
+        );
+
+        // Los ajustes antiguos (sin campos de terminal) siguen cargando.
+        let old: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.terminal_shell, None);
+        assert_eq!(old.terminal_app, None);
+        assert!(!old.gravatar_enabled, "Gravatar es opt-in por defecto");
+        assert_eq!(
+            serde_json::to_string(&AppSettingsDto::default()).unwrap(),
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":false}"#
+        );
+
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"terminalShell":"/bin/fish","terminalApp":"iTerm"}"#).unwrap();
+        assert_eq!(patch.terminal_shell, Some(Some("/bin/fish".into())));
+        assert_eq!(patch.terminal_app, Some(Some("iTerm".into())));
+        let clear = SettingsPatch {
+            terminal_shell: Some(None),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&clear).unwrap(),
+            r#"{"terminalShell":null}"#,
+            "el patch debe poder volver al valor por defecto"
+        );
+        // `null` debe llegar como «vaciar» (Some(None)), no confundirse con un campo ausente.
+        let clear: SettingsPatch = serde_json::from_str(r#"{"terminalShell":null}"#).unwrap();
+        assert_eq!(clear.terminal_shell, Some(None));
+        assert_eq!(clear.terminal_app, None);
+        let clear: SettingsPatch = serde_json::from_str(r#"{"terminalApp":null}"#).unwrap();
+        assert_eq!(clear.terminal_app, Some(None));
+        let clear: SettingsPatch = serde_json::from_str(r#"{"worktreesBaseDir":null}"#).unwrap();
+        assert_eq!(clear.worktrees_base_dir, Some(None));
+        let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.terminal_shell, None);
+        assert_eq!(absent.worktrees_base_dir, None);
+        assert_eq!(absent.gravatar_enabled, None);
+        // #90: el ajuste de Gravatar viaja en camelCase y es opt-in.
+        let gravatar: SettingsPatch = serde_json::from_str(r#"{"gravatarEnabled":true}"#).unwrap();
+        assert_eq!(gravatar.gravatar_enabled, Some(true));
+        assert_eq!(
+            serde_json::to_string(&SettingsPatch {
+                gravatar_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap(),
+            r#"{"gravatarEnabled":true}"#
+        );
+        let configured = AppSettingsDto {
+            terminal_shell: Some("/bin/fish".into()),
+            terminal_app: Some("iTerm".into()),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&configured).unwrap();
+        assert!(json.contains(r#""terminalShell":"/bin/fish""#), "{json}");
+        assert!(json.contains(r#""terminalApp":"iTerm""#), "{json}");
+        let cmd: OpenSystemTerminal = serde_json::from_str(r#"{"cwd":"/r/wt"}"#).unwrap();
+        assert_eq!(cmd.cwd, "/r/wt");
+    }
+
+    #[test]
+    fn el_tamano_del_repo_usa_camel_case_y_omite_el_ahorro_sin_baseline() {
+        let size = RepoSizeDto {
+            loose_objects: 3,
+            packed_objects: 40,
+            packs: 2,
+            loose_size_bytes: 4096,
+            pack_size_bytes: 8192,
+            prune_packable: 1,
+            garbage_objects: 0,
+            garbage_size_bytes: 0,
+            total_bytes: 12288,
+            saved_bytes: None,
+            saved_percent: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&size).unwrap(),
+            r#"{"looseObjects":3,"packedObjects":40,"packs":2,"looseSizeBytes":4096,"packSizeBytes":8192,"prunePackable":1,"garbageObjects":0,"garbageSizeBytes":0,"totalBytes":12288}"#
+        );
+        let q: VcRepoSize = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(q.baseline_bytes, None);
+        let q: VcRepoSize = serde_json::from_str(r#"{"repo":"/r","baselineBytes":12288}"#).unwrap();
+        assert_eq!(q.baseline_bytes, Some(12288));
+    }
+
+    #[test]
+    fn f_17_2_f_17_4_salud_fsck_y_mantenimiento_serializan_en_camel_case() {
+        let health = RepoHealthDto {
+            size: RepoSizeDto::default(),
+            remotes: vec!["origin".into()],
+            stale_remote_branches: vec![StaleRemoteBranchDto {
+                remote: "origin".into(),
+                full_name: "origin/vieja".into(),
+                branch: "vieja".into(),
+            }],
+            orphan_worktrees: vec![PrunableWorktreeDto {
+                path: "/repo-viejo".into(),
+                reason: Some("gitdir no existe".into()),
+            }],
+        };
+        let json = serde_json::to_string(&health).unwrap();
+        assert!(json.contains(r#""staleRemoteBranches""#), "{json}");
+        assert!(json.contains(r#""orphanWorktrees""#), "{json}");
+        assert!(json.contains(r#""fullName":"origin/vieja""#), "{json}");
+
+        let report: FsckReportDto = serde_json::from_str(
+            r#"{"ok":false,"dangling":[],"broken":[{"kind":"broken","objectType":"blob","hash":"abc","message":"missing blob abc"}],"warnings":[],"errors":["fatal: corrupto"]}"#,
+        )
+        .unwrap();
+        assert!(!report.ok);
+        assert_eq!(report.broken[0].kind, FsckFindingKindDto::Broken);
+        assert_eq!(report.broken[0].object_type.as_deref(), Some("blob"));
+
+        let status = MaintenanceStatusDto {
+            supported: true,
+            enabled: true,
+            tasks: vec![MaintenanceTaskDto {
+                name: "gc".into(),
+                schedule: "hourly".into(),
+            }],
+        };
+        assert!(
+            serde_json::to_string(&status)
+                .unwrap()
+                .contains(r#""tasks""#)
+        );
+
+        let prune: PruneRemote =
+            serde_json::from_str(r#"{"repo":"/r","remote":"origin"}"#).unwrap();
+        assert_eq!(prune.remote, "origin");
+        let fsck: VcFsck = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(fsck.repo, "/r");
+        assert_eq!(
+            serde_json::to_string(&RunMaintenance { repo: "/r".into() }).unwrap(),
+            r#"{"repo":"/r"}"#
         );
     }
 
@@ -1151,5 +3692,249 @@ mod tests {
         );
         let c: Checkout = serde_json::from_str(r#"{"repo":"/r","ref":"main"}"#).unwrap();
         assert_eq!(c.reference, "main");
+    }
+
+    #[test]
+    fn f_19_2_los_grupos_y_asignaciones_serializan_en_camel_case() {
+        let groups = ProjectGroupsDto {
+            groups: vec![ProjectGroupDto {
+                id: "g1".into(),
+                name: "Trabajo".into(),
+            }],
+            assignments: vec![ProjectAssignmentDto {
+                path: "/repos/app".into(),
+                group_id: "g1".into(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&groups).unwrap(),
+            r#"{"groups":[{"id":"g1","name":"Trabajo"}],"assignments":[{"path":"/repos/app","groupId":"g1"}]}"#
+        );
+        let save: SaveProjectGroup = serde_json::from_str(r#"{"name":"OSS"}"#).unwrap();
+        assert_eq!(save.id, None);
+        let save: SaveProjectGroup =
+            serde_json::from_str(r#"{"id":"g1","name":"Trabajo"}"#).unwrap();
+        assert_eq!(save.id.as_deref(), Some("g1"));
+        let unassign: AssignProjectGroup =
+            serde_json::from_str(r#"{"path":"/repos/app","groupId":null}"#).unwrap();
+        assert_eq!(unassign.group_id, None);
+    }
+
+    #[test]
+    fn f_19_5_el_refresco_automatico_es_opcional_y_compatible() {
+        let old: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.auto_refresh_minutes, DEFAULT_AUTO_REFRESH_MINUTES);
+        let patch: SettingsPatch = serde_json::from_str(r#"{"autoRefreshMinutes":0}"#).unwrap();
+        assert_eq!(patch.auto_refresh_minutes, Some(0));
+        let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.auto_refresh_minutes, None);
+    }
+
+    #[test]
+    fn f_19_6_el_resultado_del_escaneo_usa_camel_case() {
+        let result = ScanFolderResultDto {
+            root: "/repos".into(),
+            depth: 3,
+            repositories: vec![ScannedRepositoryDto {
+                path: "/repos/app".into(),
+                name: "app".into(),
+            }],
+            truncated: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&result).unwrap(),
+            r#"{"root":"/repos","depth":3,"repositories":[{"path":"/repos/app","name":"app"}],"truncated":false}"#
+        );
+        let scan: ScanWorkspaceFolder =
+            serde_json::from_str(r#"{"path":"/repos","depth":2}"#).unwrap();
+        assert_eq!((scan.path.as_str(), scan.depth), ("/repos", 2));
+        let add: AddWorkspaceRepositories =
+            serde_json::from_str(r#"{"paths":["/repos/a","/repos/b"]}"#).unwrap();
+        assert_eq!(add.paths.len(), 2);
+    }
+
+    #[test]
+    fn f_13_los_dtos_de_github_usan_camel_case_y_toleran_campos_ausentes() {
+        let status = GhStatusDto {
+            installed: true,
+            authenticated: true,
+            version: Some("2.60.1".into()),
+            user: Some("monalisa".into()),
+            host: Some("github.com".into()),
+            detail: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&status).unwrap(),
+            r#"{"installed":true,"authenticated":true,"version":"2.60.1","user":"monalisa","host":"github.com"}"#
+        );
+
+        let pr = PullRequestDto {
+            number: 42,
+            title: "Arregla el login".into(),
+            author: "monalisa".into(),
+            head_ref: "feature/login".into(),
+            base_ref: "main".into(),
+            is_draft: false,
+            url: "https://github.com/o/r/pull/42".into(),
+            labels: vec!["bug".into()],
+            reviewers: vec!["hubot".into()],
+            review_decision: Some("APPROVED".into()),
+            updated_at: "2026-12-05T10:00:00Z".into(),
+            checks: PullRequestChecksDto {
+                state: "success".into(),
+                total: 2,
+                passed: 2,
+                failed: 0,
+                pending: 0,
+            },
+        };
+        let json = serde_json::to_string(&pr).unwrap();
+        assert!(json.contains(r#""headRef":"feature/login""#), "{json}");
+        assert!(json.contains(r#""isDraft":false"#), "{json}");
+        assert!(json.contains(r#""state":"success""#), "{json}");
+
+        let created: GhCreatedDto = serde_json::from_str(r#"{"number":7}"#).unwrap();
+        assert_eq!(created.number, 7);
+        assert_eq!(created.url, "");
+        let checkout: GhCheckoutPullRequest =
+            serde_json::from_str(r#"{"repo":"/r","number":42}"#).unwrap();
+        assert_eq!(checkout.number, 42);
+        let create: GhCreatePullRequest =
+            serde_json::from_str(r#"{"repo":"/r","base":"main","head":"f","title":"t"}"#).unwrap();
+        assert!(!create.draft && create.body.is_empty());
+        let detail = IssueDetailDto {
+            issue: IssueDto {
+                number: 7,
+                title: "Bug".into(),
+                author: "hubot".into(),
+                url: "https://github.com/o/r/issues/7".into(),
+                updated_at: "2026-12-04T10:00:00Z".into(),
+                labels: vec!["bug".into()],
+                assignees: vec!["monalisa".into()],
+            },
+            body: "Cuerpo".into(),
+        };
+        let json = serde_json::to_string(&detail).unwrap();
+        assert!(json.contains(r#""body":"Cuerpo""#), "{json}");
+        assert!(json.contains(r#""updatedAt":"#), "{json}");
+        let branch: GhCreateIssueBranch = serde_json::from_str(
+            r#"{"repo":"/r","number":7,"branch":"feature/7-x","base":"develop"}"#,
+        )
+        .unwrap();
+        assert_eq!((branch.number, branch.branch.as_str()), (7, "feature/7-x"));
+
+        let repositories: GhRepositories =
+            serde_json::from_str(r#"{"owner":"Arka-Labs","limit":50}"#).unwrap();
+        assert_eq!(repositories.owner.as_deref(), Some("Arka-Labs"));
+        assert_eq!(repositories.limit, Some(50));
+        let remote = RemoteRepositoryDto {
+            name: "arka-git".into(),
+            name_with_owner: "josAlba/arka-git".into(),
+            owner: "josAlba".into(),
+            description: Some("Cliente git".into()),
+            url: "https://github.com/josAlba/arka-git".into(),
+            clone_url: "git@github.com:josAlba/arka-git.git".into(),
+            is_private: true,
+            updated_at: "2026-12-05T10:00:00Z".into(),
+            language: Some("Rust".into()),
+        };
+        let json = serde_json::to_string(&remote).unwrap();
+        assert!(
+            json.contains(r#""nameWithOwner":"josAlba/arka-git""#),
+            "{json}"
+        );
+        assert!(
+            json.contains(r#""cloneUrl":"git@github.com:josAlba/arka-git.git""#),
+            "{json}"
+        );
+        let create: GhCreateRepository = serde_json::from_str(
+            r#"{"name":"demo","private":true,"localPath":"/tmp/demo","push":true}"#,
+        )
+        .unwrap();
+        assert!(create.private && create.push);
+        assert_eq!(create.local_path.as_deref(), Some("/tmp/demo"));
+        assert!(create.owner.is_empty() && !create.with_readme);
+        let owners: Vec<String> = serde_json::from_str(r#"["monalisa","Arka-Labs"]"#).unwrap();
+        assert_eq!(owners.len(), 2);
+
+        let notification = GhNotificationDto {
+            id: "1".into(),
+            reason: "review_requested".into(),
+            title: "Arregla el login".into(),
+            item_type: "PullRequest".into(),
+            url: "https://github.com/o/r/pull/42".into(),
+            repository: "o/r".into(),
+            unread: true,
+            updated_at: "2026-12-05T10:00:00Z".into(),
+        };
+        let json = serde_json::to_string(&notification).unwrap();
+        assert!(json.contains(r#""itemType":"PullRequest""#), "{json}");
+        assert!(json.contains(r#""updatedAt":"#), "{json}");
+        let all: GhNotifications = serde_json::from_str("{}").unwrap();
+        assert!(!all.all);
+        let read: GhMarkNotificationRead = serde_json::from_str(r#"{"id":"1"}"#).unwrap();
+        assert_eq!(read.id, "1");
+        assert_eq!(
+            serde_json::to_string(&GhMarkAllNotificationsRead).unwrap(),
+            "null"
+        );
+
+        // Los ajustes antiguos sin `ghPath` siguen cargando con `gh` del PATH.
+        let old: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.gh_path, DEFAULT_GH_PATH);
+        let clear: SettingsPatch = serde_json::from_str(r#"{"ghPath":null}"#).unwrap();
+        assert_eq!(clear.gh_path, Some(None));
+    }
+
+    #[test]
+    fn f_12_7_los_adjuntos_del_chat_serializan_sus_variantes() {
+        let branch = ChatAttachmentDto {
+            kind: ChatAttachmentKind::Branch,
+            reference: Some("main...feature/x".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&branch).unwrap(),
+            r#"{"kind":"branch","ref":"main...feature/x"}"#
+        );
+        let pr = ChatAttachmentDto {
+            kind: ChatAttachmentKind::PullRequest,
+            reference: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&pr).unwrap(),
+            r#"{"kind":"pullRequest"}"#
+        );
+        let preview = ChatPreviewDto {
+            characters: 4000,
+            estimated_tokens: 1000,
+            attachments: vec![ChatAttachmentPreviewDto {
+                kind: ChatAttachmentKind::Conflicts,
+                reference: None,
+                label: "Conflictos abiertos".into(),
+                characters: 120,
+            }],
+        };
+        let json = serde_json::to_string(&preview).unwrap();
+        assert!(json.contains(r#""estimatedTokens":1000"#), "{json}");
+        assert!(json.contains(r#""kind":"conflicts""#), "{json}");
+    }
+
+    #[test]
+    fn f_12_8_y_f_12_10_los_mensajes_de_prompts_e_historial_toleran_campos_ausentes() {
+        let save: ChatHistorySave =
+            serde_json::from_str(r#"{"repo":"/r","messages":[{"role":"user","content":"hola"}]}"#)
+                .unwrap();
+        assert!(save.id.is_none() && save.title.is_none() && save.attachments.is_empty());
+        let prompt: SaveChatPrompt =
+            serde_json::from_str(r#"{"name":"Tests","body":"{{diff}}"}"#).unwrap();
+        assert!(prompt.id.is_none());
+        let list: ChatHistoryList = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(list.repo, "/r");
     }
 }

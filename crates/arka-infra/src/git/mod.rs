@@ -1,15 +1,26 @@
 //! Adaptadores sobre la CLI de git (ADR-0002): ejecutor, parsers y puertos de cada contexto.
 
+pub mod conflict;
 pub mod identity;
+pub mod integration;
+pub mod maintenance;
 pub mod parsers;
 pub mod runner;
+pub mod scanner;
 pub mod templates;
 pub mod version_control;
 pub mod workspace;
+pub mod worktrees;
 
+pub use conflict::GitConflict;
 pub use identity::GitIdentityConfig;
+pub use integration::GitIntegration;
+pub use maintenance::GitRepositoryMaintenance;
 pub use runner::{CommandAudit, CommandRecord, GitOptions, GitRunner, map_git_error};
+pub use scanner::GitRepositoryScanner;
 pub use version_control::{
-    GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitWorkingTree, safe_ref,
+    GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitStashes, GitTags,
+    GitWorkingTree, safe_ref,
 };
 pub use workspace::{GitRepositoryFactory, GitRepositoryInspector};
+pub use worktrees::GitWorktrees;

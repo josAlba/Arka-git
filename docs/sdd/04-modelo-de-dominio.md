@@ -43,8 +43,12 @@
 - Operaciones: `touch(path, name, at)`, `toggleFavorite(path)`, `remove(path)`, `list()`.
 
 ### `ProjectGroups` (agregado)
-- Grupos con `id`, `name` (único, no vacío), `order`; asignación `repositoryPath → groupId` (0..1).
-- Borrar un grupo deja sus repos sin grupo.
+- Grupos con `id` y `name` (no vacío, máx. 40 caracteres, único sin distinguir mayúsculas); asignación
+  `repositoryPath → groupId` (0..1, sin duplicados).
+- Borrar un grupo deja sus repos sin grupo. Se persiste en `workspace-groups.json`
+  (`DocumentStore<ProjectGroups>`), independiente de `recents.json`.
+- Operaciones: `add(id, name)`, `rename(id, name)`, `delete(id)`, `assign(path, Option<groupId>)`,
+  `groupOf(path)`, `fromSnapshot(...)` (sanea grupos huérfanos y rutas repetidas).
 
 ### `ProjectSnapshot` (read model)
 - `{ path, name, branch, worktreeCount, dirtyCount, ahead, behind, lastCommit, recentActivity[84], openPullRequests? }`.
@@ -100,7 +104,8 @@ Algoritmo (carriles activos):
 
 ### `IdentityProfiles` (agregado)
 - Perfiles con etiqueta única + `rules[]: { profileId, kind: 'path'|'remote', pattern }`.
-- `resolveFor({ path, remotes[] })` → perfil de la regla más específica (remote > path; patrón más largo gana).
+- Persistencia `ProfilesSnapshot { profiles[], rules[], importedGlobal }`; `importedGlobal` evita reimportar la identidad global si luego se borran los perfiles.
+- `resolveFor({ path, remotes[], home? })` → perfil de la regla más específica (remote > path; patrón más largo gana). Las reglas de ruta admiten `~`, que se expande con `home` fuera del núcleo.
 - Borrar un perfil elimina sus reglas.
 
 ## insights

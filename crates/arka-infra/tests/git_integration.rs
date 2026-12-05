@@ -13,7 +13,11 @@ use arka_core::assistant::application::ports::RepoTextSource;
 use arka_core::identity::application::ports::{GitIdentity, IdentityConfigGateway};
 use arka_core::shared::Ctx;
 use arka_core::version_control::application::ports::{
-    BranchGateway, CommitHistoryReader, RemoteGateway, WorkingTreeGateway,
+    BranchGateway, CommitHistoryReader, PatchApplication, PatchGateway, RemoteGateway,
+    RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway,
+};
+use arka_core::version_control::domain::{
+    HunkSelection, PatchDirection, WorktreePathState, build_selection_patch, parse_file_diff,
 };
 use arka_core::workspace::application::ports::{
     CloneRequest, InitRequest, RepositoryFactory, RepositoryInspector,
@@ -21,7 +25,8 @@ use arka_core::workspace::application::ports::{
 use arka_infra::git_args;
 use arka_infra::{
     GitBranches, GitHistoryReader, GitIdentityConfig, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRunner, GitWorkingTree,
+    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRunner,
+    GitWorkingTree, GitWorktrees,
 };
 use tempfile::TempDir;
 
@@ -447,6 +452,141 @@ async fn staging_commit_historial_local_vs_remoto_y_ramas() {
 }
 
 #[tokio::test]
+async fn f_08_gestiona_remotos_add_rename_set_url_y_remove() {
+    let sb = Sandbox::new();
+    let remote = sb.path("remote.git");
+    let repo = sb.path("repo");
+    sb.sh(sb.root(), &["init", "-q", "--bare", "-b", "main", &remote])
+        .await;
+    sb.sh(sb.root(), &["clone", "-q", &remote, &repo]).await;
+    let remotes = GitRemotes::new(sb.git.clone());
+
+    let list = remotes.list(&repo).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].name, "origin");
+    assert_eq!(list[0].fetch_url, remote);
+    assert_eq!(list[0].push_url, remote);
+
+    let second = sb.path("second.git");
+    let second_push = format!("{second}-push");
+    sb.sh(sb.root(), &["init", "-q", "--bare", "-b", "main", &second])
+        .await;
+    remotes
+        .add(&repo, "upstream", &second, Some(&second_push))
+        .await
+        .expect("add");
+    let list = remotes.list(&repo).await.unwrap();
+    let up = list
+        .iter()
+        .find(|r| r.name == "upstream")
+        .expect("upstream");
+    assert_eq!(up.fetch_url, second);
+    assert_eq!(up.push_url, second_push);
+
+    remotes.rename(&repo, "upstream", "mirror").await.unwrap();
+    let list = remotes.list(&repo).await.unwrap();
+    assert!(list.iter().any(|r| r.name == "mirror"));
+    assert!(!list.iter().any(|r| r.name == "upstream"));
+
+    let second_fetch = format!("{second}-fetch");
+    remotes
+        .set_url(&repo, "mirror", &second_fetch, None)
+        .await
+        .unwrap();
+    let list = remotes.list(&repo).await.unwrap();
+    let mirror = list.iter().find(|r| r.name == "mirror").unwrap();
+    assert_eq!(mirror.fetch_url, second_fetch);
+    assert_eq!(mirror.push_url, second_fetch);
+
+    remotes.remove(&repo, "mirror").await.unwrap();
+    let list = remotes.list(&repo).await.unwrap();
+    assert_eq!(
+        list.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["origin"]
+    );
+}
+
+#[tokio::test]
+async fn f_08_previsualiza_y_fuerza_push_con_lease() {
+    let sb = Sandbox::new();
+    let remote = sb.path("remote.git");
+    let repo = sb.path("repo");
+    let other = sb.path("other");
+    sb.sh(sb.root(), &["init", "-q", "--bare", "-b", "main", &remote])
+        .await;
+    sb.sh(sb.root(), &["clone", "-q", &remote, &repo]).await;
+    sb.sh(&repo, &["config", "user.name", "Test"]).await;
+    sb.sh(&repo, &["config", "user.email", "t@x.com"]).await;
+
+    sb.commit_file(&repo, "a.txt", "local\n", "feat: base")
+        .await;
+    let remotes = GitRemotes::new(sb.git.clone());
+    remotes.push(&repo, true, None).await.expect("push inicial");
+
+    sb.sh(sb.root(), &["clone", "-q", &remote, &other]).await;
+    sb.sh(&other, &["config", "user.name", "Test"]).await;
+    sb.sh(&other, &["config", "user.email", "t@x.com"]).await;
+    sb.commit_file(&other, "b.txt", "remoto\n", "feat: desde otro clon")
+        .await;
+    sb.sh(&other, &["push", "-q"]).await;
+
+    // actualizar la referencia de seguimiento permite enseñar qué se perdería
+    remotes.fetch(&repo, None).await.unwrap();
+    sb.commit_file(&repo, "a.txt", "local 2\n", "fix: local diverge")
+        .await;
+    assert_eq!(
+        remotes.push(&repo, false, None).await.unwrap_err().code,
+        "git.push-rejected"
+    );
+
+    let preview = remotes
+        .force_push_preview(&repo, Some("origin"), Some("main"))
+        .await
+        .expect("preview");
+    assert_eq!(preview.remote, "origin");
+    assert_eq!(preview.branch, "main");
+    assert_eq!(preview.remote_ref, "refs/heads/main");
+    assert!(!preview.fast_forward);
+    assert_eq!(
+        preview.remote_hash.as_deref(),
+        Some(sb.sh(&other, &["rev-parse", "HEAD"]).await.trim())
+    );
+    assert_eq!(
+        preview
+            .lost_commits
+            .iter()
+            .map(|c| c.summary.as_str())
+            .collect::<Vec<_>>(),
+        ["feat: desde otro clon"]
+    );
+
+    // un lease con un hash que ya no coincide aborta sin tocar el remoto
+    let lease_error = remotes
+        .force_push(&repo, "origin", "main", Some(&"0".repeat(40)), None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(lease_error.code, "git.lease-failed");
+
+    let progress = Arc::new(Mutex::new(Vec::<String>::new()));
+    let p = progress.clone();
+    remotes
+        .force_push(
+            &repo,
+            "origin",
+            "main",
+            preview.remote_hash.as_deref(),
+            Some(Arc::new(move |l| p.lock().unwrap().push(l))),
+            None,
+        )
+        .await
+        .expect("force push con lease");
+    assert!(!progress.lock().unwrap().is_empty(), "git emite progreso");
+    let local = sb.sh(&repo, &["rev-parse", "HEAD"]).await;
+    let remote_head = sb.sh(&remote, &["rev-parse", "refs/heads/main"]).await;
+    assert_eq!(remote_head.trim(), local.trim());
+}
+
+#[tokio::test]
 async fn sin_upstream_y_fuera_de_un_repositorio() {
     let sb = Sandbox::new();
     sb.init(sb.root()).await;
@@ -468,6 +608,40 @@ async fn sin_upstream_y_fuera_de_un_repositorio() {
         .await
         .unwrap_err();
     assert_eq!(e.code, "git.not-a-repository");
+}
+
+#[tokio::test]
+async fn paginacion_con_skip_devuelve_el_mismo_orden_y_contenido() {
+    let sb = Sandbox::new();
+    let repo = sb.path("paginado");
+    std::fs::create_dir_all(&repo).expect("dir");
+    sb.init(&repo).await;
+    for i in 0..40 {
+        sb.commit_file(&repo, "a.txt", &format!("{i}\n"), &format!("c{i}"))
+            .await;
+    }
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let all = reader
+        .log(&repo, &HistoryFilterDto::default(), 100)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 40);
+    let hashes = |entries: &[arka_core::version_control::application::ports::LogEntry]| {
+        entries.iter().map(|e| e.hash.clone()).collect::<Vec<_>>()
+    };
+    for (skip, limit) in [(0, 7), (7, 7), (14, 7), (35, 10), (39, 5), (40, 5)] {
+        let page = reader
+            .log_page(&repo, &HistoryFilterDto::default(), skip, limit)
+            .await
+            .unwrap();
+        let start = (skip as usize).min(all.len());
+        let end = start.saturating_add(limit as usize).min(all.len());
+        assert_eq!(
+            hashes(&page),
+            hashes(&all[start..end]),
+            "skip={skip} limit={limit}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -527,6 +701,276 @@ async fn descartar_cambios_y_unstage() {
 
     let e = wt.discard(dir, &["../fuera".into()]).await.unwrap_err();
     assert_eq!(e.code, "vc.path-outside-repo");
+}
+
+/// Construye y aplica un patch parcial contra el adaptador real de git.
+async fn apply_partial(
+    wt: &GitWorkingTree,
+    repo: &str,
+    raw: &str,
+    hunks: &[HunkSelection],
+    direction: PatchDirection,
+    application: PatchApplication,
+) {
+    let patch = build_selection_patch(&parse_file_diff(raw), hunks, direction).expect("patch");
+    wt.apply(repo, &patch, application)
+        .await
+        .unwrap_or_else(|e| panic!("git apply: {e}\n{patch}"));
+}
+
+#[tokio::test]
+async fn f_04_2_stage_de_una_linea_solo_toca_lo_marcado() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "a\nb\nc\nd\n", "init").await;
+    write(dir, "f.txt", "A\nb\nc\nD\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    let raw = wt.diff(dir, "f.txt", false).await.expect("diff");
+    let file = parse_file_diff(&raw);
+    // Primer cambio: -a +A. El segundo (-d +D) queda sin marcar.
+    let selected: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "a" || l.text == "A")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: selected,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+
+    let staged = wt.diff(dir, "f.txt", true).await.unwrap();
+    assert!(staged.contains("+A"), "{staged}");
+    assert!(!staged.contains("+D"), "{staged}");
+    // El árbol de trabajo no se toca al preparar.
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "A\nb\nc\nD\n"
+    );
+}
+
+#[tokio::test]
+async fn f_04_2_stage_de_un_hunk_y_respeto_al_no_newline() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9", "init")
+        .await;
+    write(dir, "f.txt", "1\nDOS\n3\n4\n5\n6\n7\n8\nNUEVE");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    let raw = wt.diff(dir, "f.txt", false).await.expect("diff");
+    let file = parse_file_diff(&raw);
+    let second: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "9" || l.text == "NUEVE")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: second,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+
+    let staged = wt.diff(dir, "f.txt", true).await.unwrap();
+    assert!(staged.contains("+NUEVE"), "{staged}");
+    assert!(!staged.contains("+DOS"), "{staged}");
+    assert!(!staged.contains("+DOS"), "no se prepara el primer hunk");
+    // El marcador de fin de archivo se conserva en el patch aplicado.
+    assert!(staged.contains("\\ No newline at end of file"), "{staged}");
+}
+
+#[tokio::test]
+async fn f_04_2_unstage_de_una_linea_revierte_solo_lo_marcado() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "a\nb\nc\n", "init").await;
+    write(dir, "f.txt", "A\nb\nC\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+    wt.stage(dir, &["f.txt".into()]).await.unwrap();
+
+    let raw = wt.diff(dir, "f.txt", true).await.expect("staged diff");
+    let file = parse_file_diff(&raw);
+    let first: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "a" || l.text == "A")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: first,
+        }],
+        PatchDirection::Reverse,
+        PatchApplication::Unstage,
+    )
+    .await;
+
+    let staged = wt.diff(dir, "f.txt", true).await.unwrap();
+    assert!(!staged.contains("+A"), "{staged}");
+    assert!(staged.contains("+C"), "{staged}");
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "A\nb\nC\n"
+    );
+}
+
+#[tokio::test]
+async fn f_04_3_discard_por_linea_no_toca_lo_preparado() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "a\nb\nc\nd\n", "init").await;
+    write(dir, "f.txt", "A\nb\nc\nD\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    // Prepara el primer cambio con el mismo mecanismo que la UI.
+    let raw = wt.diff(dir, "f.txt", false).await.unwrap();
+    let file = parse_file_diff(&raw);
+    let first: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "a" || l.text == "A")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: first,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+
+    // Descarta el segundo cambio del árbol de trabajo.
+    let raw = wt.diff(dir, "f.txt", false).await.unwrap();
+    let file = parse_file_diff(&raw);
+    let rest: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "d" || l.text == "D")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: rest,
+        }],
+        PatchDirection::Reverse,
+        PatchApplication::Discard,
+    )
+    .await;
+
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "A\nb\nc\nd\n"
+    );
+    let staged = wt.diff(dir, "f.txt", true).await.unwrap();
+    assert!(staged.contains("+A"), "{staged}");
+    assert_eq!(wt.diff(dir, "f.txt", false).await.unwrap(), "");
+}
+
+#[tokio::test]
+async fn f_04_2_archivo_nuevo_y_borrado_por_linea() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "viejo.txt", "uno\ndos\ntres\n", "init")
+        .await;
+    write(dir, "nuevo.txt", "n1\nn2\nn3\n");
+    std::fs::remove_file(sb.dir.join("viejo.txt")).unwrap();
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    let raw = wt.diff(dir, "nuevo.txt", false).await.unwrap();
+    let file = parse_file_diff(&raw);
+    let middle: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "n2")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: middle,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+    let staged = wt.diff(dir, "nuevo.txt", true).await.unwrap();
+    assert!(staged.contains("+n2"), "{staged}");
+    assert!(!staged.contains("+n1"), "{staged}");
+    assert!(
+        wt.diff(dir, "nuevo.txt", false)
+            .await
+            .unwrap()
+            .contains("+n1")
+    );
+
+    let raw = wt.diff(dir, "viejo.txt", false).await.unwrap();
+    let file = parse_file_diff(&raw);
+    let second: Vec<usize> = file.hunks[0]
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.text == "dos")
+        .map(|(i, _)| i)
+        .collect();
+    apply_partial(
+        &wt,
+        dir,
+        &raw,
+        &[HunkSelection {
+            hunk: 0,
+            lines: second,
+        }],
+        PatchDirection::Forward,
+        PatchApplication::Stage,
+    )
+    .await;
+    let staged = wt.diff(dir, "viejo.txt", true).await.unwrap();
+    assert!(staged.contains("-dos"), "{staged}");
+    assert!(!staged.contains("-uno"), "{staged}");
 }
 
 #[tokio::test]
@@ -663,6 +1107,59 @@ async fn detalle_de_un_merge_respecto_al_primer_padre() {
 }
 
 #[tokio::test]
+async fn f_02_3_el_detalle_de_un_merge_puede_elegir_el_segundo_padre() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "a.txt", "base\n", "base").await;
+    sb.sh(dir, &["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file(dir, "login.ts", "x\ny\n", "login").await;
+    sb.sh(dir, &["switch", "-q", "main"]).await;
+    sb.commit_file(dir, "readme.md", "docs\n", "docs").await;
+    sb.sh(dir, &["merge", "-q", "--no-ff", "feature", "-m", "merge"])
+        .await;
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let first = reader.commit_detail(dir, "HEAD").await.unwrap();
+    assert_eq!(first.parents.len(), 2);
+    assert_eq!(
+        first
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["login.ts"],
+        "por defecto se compara con el primer padre"
+    );
+
+    let second = reader
+        .commit_detail_at(dir, "HEAD", Some(&first.parents[1]))
+        .await
+        .unwrap();
+    assert_eq!(
+        second
+            .files
+            .iter()
+            .map(|f| (f.status.as_str(), f.path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("A", "readme.md")],
+        "contra el segundo padre aparece lo que aportó la rama principal"
+    );
+    let diff = reader
+        .commit_file_diff_at(dir, "HEAD", "readme.md", Some(&first.parents[1]))
+        .await
+        .unwrap();
+    assert!(diff.contains("+docs"), "{diff}");
+    assert_eq!(
+        reader
+            .commit_detail_at(dir, "HEAD", Some("-p"))
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+}
+
+#[tokio::test]
 async fn detecta_merge_en_curso_y_conflictos() {
     let sb = Sandbox::new();
     let dir = sb.root();
@@ -717,7 +1214,10 @@ async fn aplicar_perfil_escribe_la_identidad_local() {
         read.local,
         GitIdentity {
             user_name: Some("Ana".into()),
-            email: Some("ana@empresa.com".into())
+            email: Some("ana@empresa.com".into()),
+            signing_key: Some("ABC123".into()),
+            signing_format: Some(arka_contract::SigningFormat::Ssh),
+            sign_by_default: true,
         }
     );
     assert_eq!(
@@ -759,6 +1259,74 @@ async fn aplicar_perfil_escribe_la_identidad_local() {
     assert_eq!(
         id.remote_urls(dir).await.unwrap(),
         vec!["git@github.com:empresa/app.git"]
+    );
+}
+
+#[tokio::test]
+async fn f_20_1_aplicar_como_global_escribe_la_configuracion_sandbox() {
+    let sb = Sandbox::new();
+    let id = GitIdentityConfig::new(sb.git.clone());
+    let mut profile = IdentityProfileDto {
+        id: "1".into(),
+        label: "Trabajo".into(),
+        user_name: "Ana Global".into(),
+        email: "ana@global.test".into(),
+        signing_key: Some("GPG-KEY".into()),
+        signing_format: Some(arka_contract::SigningFormat::Gpg),
+        sign_by_default: true,
+        color: 3,
+    };
+    id.write_global(&profile).await.expect("write global");
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "user.name"])
+            .await
+            .trim(),
+        "Ana Global"
+    );
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "user.email"])
+            .await
+            .trim(),
+        "ana@global.test"
+    );
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "gpg.format"])
+            .await
+            .trim(),
+        "openpgp"
+    );
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "commit.gpgsign"])
+            .await
+            .trim(),
+        "true"
+    );
+    let read = id.read_global().await.unwrap();
+    assert_eq!(
+        read,
+        GitIdentity {
+            user_name: Some("Ana Global".into()),
+            email: Some("ana@global.test".into()),
+            signing_key: Some("GPG-KEY".into()),
+            signing_format: Some(arka_contract::SigningFormat::Gpg),
+            sign_by_default: true,
+        }
+    );
+
+    // Quitar la firma limpia la clave global y desactiva la firma por defecto.
+    profile.signing_key = None;
+    profile.sign_by_default = false;
+    id.write_global(&profile).await.expect("write sin firma");
+    assert_eq!(
+        sb.sh(sb.root(), &["config", "--global", "commit.gpgsign"])
+            .await
+            .trim(),
+        "false"
+    );
+    assert_eq!(
+        id.read_global().await.unwrap().signing_key,
+        None,
+        "user.signingkey se elimina de la config global sandbox"
     );
 }
 
@@ -909,6 +1477,217 @@ async fn texto_del_repositorio_para_la_ia() {
 }
 
 #[tokio::test]
+async fn f_12_7_contexto_del_repositorio_para_chat_ramas_commits_y_conflictos() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "a.txt", "base\n", "init").await;
+    sb.sh(dir, &["branch", "feature/x"]).await;
+    sb.sh(dir, &["switch", "-q", "feature/x"]).await;
+    sb.commit_file(dir, "a.txt", "base\nfeature\n", "feat: rama")
+        .await;
+    sb.sh(dir, &["switch", "-q", "main"]).await;
+    sb.commit_file(dir, "a.txt", "base\nmain\n", "fix: main")
+        .await;
+
+    let text = GitRepoTextSource::new(sb.git.clone());
+    assert_eq!(text.current_branch(dir).await.unwrap(), "main");
+    let commits = text.recent_commits(dir).await.unwrap();
+    assert!(
+        commits.contains("fix: main") && commits.contains("init"),
+        "{commits}"
+    );
+    sb.sh(dir, &["switch", "-q", "feature/x"]).await;
+    assert!(
+        text.recent_commits(dir)
+            .await
+            .unwrap()
+            .contains("feat: rama")
+    );
+    sb.sh(dir, &["switch", "-q", "main"]).await;
+    let diff = text.branch_diff(dir, "main", "feature/x").await.unwrap();
+    assert!(diff.contains("+feature"), "{diff}");
+    assert_eq!(
+        text.branch_diff(dir, "--salida", "feature/x")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+    assert!(text.conflicted_files(dir).await.unwrap().is_empty());
+
+    // F-12.4: solo los commits de feature/x respecto a main, con hash corto.
+    let range = text
+        .commits_between(dir, "main", "feature/x")
+        .await
+        .unwrap();
+    assert!(range.iter().any(|c| c.contains("feat: rama")), "{range:?}");
+    assert!(!range.iter().any(|c| c.contains("fix: main")), "{range:?}");
+    assert_eq!(
+        text.commits_between(dir, "--x", "feature/x")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+
+    // F-12.3: mensaje, autor, fecha y archivos del commit.
+    let meta = text.commit_context(dir, "feature/x").await.unwrap();
+    assert_eq!(meta.summary, "feat: rama");
+    assert!(!meta.author.is_empty() && !meta.date.is_empty());
+    assert!(
+        meta.files.iter().any(|f| f.contains("a.txt")),
+        "{:?}",
+        meta.files
+    );
+    assert_eq!(
+        text.commit_context(dir, "--output=x")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+
+    // Un merge que choca deja el archivo sin resolver: el chat lo adjunta con sus marcadores.
+    let _ = sb.git.exec(dir, &git_args!["merge", "feature/x"]).await;
+    assert_eq!(
+        text.conflicted_files(dir).await.unwrap(),
+        vec!["a.txt".to_string()]
+    );
+    let content = text.file_content(dir, "a.txt").await.unwrap();
+    assert!(
+        content.contains("<<<<<<<") && content.contains(">>>>>>>"),
+        "{content}"
+    );
+}
+
+#[tokio::test]
+async fn worktrees_listar_crear_bloquear_borrar_y_limpiar_huerfanos() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    sb.sh(dir, &["branch", "feature/x"]).await;
+
+    let wt = GitWorktrees::new(sb.git.clone());
+    let list = wt.list(dir).await.expect("list");
+    assert_eq!(list.len(), 1);
+    assert!(list[0].is_main);
+    assert_eq!(list[0].branch.as_deref(), Some("main"));
+
+    let missing = sb.path("app.worktrees/feature-x");
+    assert_eq!(
+        wt.path_state(&missing).await.unwrap(),
+        WorktreePathState::Missing
+    );
+    let empty = sb.path("vacia");
+    std::fs::create_dir(&empty).unwrap();
+    assert_eq!(
+        wt.path_state(&empty).await.unwrap(),
+        WorktreePathState::Empty
+    );
+    write(&empty, "a.txt", "x\n");
+    assert_eq!(
+        wt.path_state(&empty).await.unwrap(),
+        WorktreePathState::Occupied
+    );
+    assert_eq!(
+        wt.add(dir, &empty, "main", None).await.unwrap_err().code,
+        "git.already-exists"
+    );
+
+    wt.add(dir, &missing, "feature/x", None)
+        .await
+        .expect("add rama existente");
+    let list = wt.list(dir).await.unwrap();
+    assert_eq!(list.len(), 2);
+    // git puede devolver la ruta con `/` aunque el sandbox use `\`; Path las equipara.
+    assert_eq!(
+        std::path::Path::new(&list[1].path),
+        std::path::Path::new(&missing)
+    );
+    assert_eq!(list[1].branch.as_deref(), Some("feature/x"));
+    assert!(!list[1].is_main && !list[1].is_detached);
+
+    // rama nueva desde main
+    let nueva = sb.path("app.worktrees/feature-nueva");
+    wt.add(dir, &nueva, "main", Some("feature/nueva"))
+        .await
+        .expect("add rama nueva");
+    let list = wt.list(dir).await.unwrap();
+    assert!(
+        list.iter()
+            .any(|w| w.branch.as_deref() == Some("feature/nueva"))
+    );
+
+    // lock/unlock con motivo
+    wt.lock(dir, &missing, Some("en pruebas"))
+        .await
+        .expect("lock");
+    let locked = wt
+        .list(dir)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|w| std::path::Path::new(&w.path) == std::path::Path::new(&missing))
+        .unwrap();
+    assert!(locked.is_locked);
+    assert_eq!(locked.lock_reason.as_deref(), Some("en pruebas"));
+    wt.unlock(dir, &missing).await.expect("unlock");
+    assert!(
+        !wt.list(dir)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|w| std::path::Path::new(&w.path) == std::path::Path::new(&missing))
+            .unwrap()
+            .is_locked
+    );
+
+    // dirty: sin force git lo rechaza; con force se elimina
+    write(&missing, "sucio.txt", "x\n");
+    assert_eq!(
+        wt.remove(dir, &missing, false).await.unwrap_err().code,
+        "git.failed"
+    );
+    wt.remove(dir, &missing, true).await.expect("remove force");
+
+    // ramas mergeadas (la rama nueva no tiene commits propios)
+    assert!(wt.is_branch_merged(dir, "feature/nueva").await.unwrap());
+    wt.remove(dir, &nueva, false).await.expect("remove limpio");
+    let branched = sb.path("app.worktrees/otra");
+    wt.add(dir, &branched, "feature/nueva", None)
+        .await
+        .expect("add otra");
+    write(&branched, "c.txt", "c\n");
+    sb.sh(&branched, &["add", "--", "c.txt"]).await;
+    sb.sh(&branched, &["commit", "-q", "-m", "avance"]).await;
+    assert!(!wt.is_branch_merged(dir, "feature/nueva").await.unwrap());
+
+    // huérfano: desaparece la carpeta del worktree y prune lo limpia
+    std::fs::remove_dir_all(&branched).unwrap();
+    let huerfano = wt
+        .list(dir)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|w| std::path::Path::new(&w.path) == std::path::Path::new(&branched))
+        .unwrap();
+    assert!(huerfano.is_prunable, "{huerfano:?}");
+    wt.prune(dir).await.expect("prune");
+    let after = wt.list(dir).await.unwrap();
+    assert!(
+        after
+            .iter()
+            .all(|w| std::path::Path::new(&w.path) != std::path::Path::new(&branched))
+    );
+    assert_eq!(
+        std::path::Path::new(&after[0].path),
+        std::path::Path::new(&dir)
+    );
+}
+
+#[tokio::test]
 async fn autores_y_fechas_de_commit() {
     let sb = Sandbox::new();
     let dir = sb.root();
@@ -954,4 +1733,247 @@ async fn autores_y_fechas_de_commit() {
         dates[0].date,
         chrono::Local::now().format("%Y-%m-%d").to_string()
     );
+}
+
+#[tokio::test]
+async fn f_17_1_size_coherente_y_gc_reduce_objetos_sueltos() {
+    let sb = Sandbox::new();
+    let repo = sb.path("optimizar");
+    std::fs::create_dir(&repo).expect("repo dir");
+    sb.init(&repo).await;
+
+    let maintenance = GitRepositoryMaintenance::new(sb.git.clone());
+    let empty = maintenance.size(&repo).await.expect("size vacío");
+    assert_eq!(empty.total_bytes(), 0);
+    assert_eq!(empty.loose_objects, 0);
+    assert_eq!(empty.packs, 0);
+
+    for i in 0..20 {
+        sb.commit_file(
+            &repo,
+            &format!("f{i}.txt"),
+            &format!("contenido {i}\n"),
+            &format!("c{i}"),
+        )
+        .await;
+    }
+
+    let before = maintenance.size(&repo).await.expect("size antes");
+    assert!(
+        before.loose_objects > 0,
+        "git deja objetos sueltos tras commitear"
+    );
+    assert!(before.total_bytes() > 0);
+
+    let progress = Arc::new(Mutex::new(Vec::<String>::new()));
+    let p = progress.clone();
+    maintenance
+        .optimize(
+            &repo,
+            false,
+            Some(Arc::new(move |line| p.lock().unwrap().push(line))),
+            None,
+        )
+        .await
+        .expect("gc");
+    assert!(
+        !progress.lock().unwrap().is_empty(),
+        "el comando reporta progreso"
+    );
+
+    let after = maintenance.size(&repo).await.expect("size después");
+    assert_eq!(after.loose_objects, 0, "gc empaqueta todos los sueltos");
+    assert!(after.in_pack > 0);
+    assert!(
+        after.total_bytes() <= before.total_bytes(),
+        "gc no debe hacer crecer el repositorio"
+    );
+
+    maintenance
+        .optimize(&repo, true, None, None)
+        .await
+        .expect("gc --aggressive");
+    let aggressive = maintenance.size(&repo).await.expect("size agresivo");
+    assert!(aggressive.total_bytes() <= after.total_bytes());
+
+    let e = maintenance.size(sb.root()).await.unwrap_err();
+    assert_eq!(e.code, "git.not-a-repository");
+}
+
+#[tokio::test]
+async fn f_17_2_salud_detecta_ramas_remotas_obsoletas_y_worktrees_huerfanos() {
+    let sb = Sandbox::new();
+    let bare = sb.path("remoto.git");
+    std::fs::create_dir(&bare).expect("bare");
+    sb.sh(&bare, &["init", "-q", "--bare", "-b", "main"]).await;
+
+    let repo = sb.path("salud");
+    std::fs::create_dir(&repo).expect("repo");
+    sb.init(&repo).await;
+    sb.sh(&repo, &["remote", "add", "origin", &bare]).await;
+    sb.commit_file(&repo, "a.txt", "1\n", "inicial").await;
+    sb.sh(&repo, &["push", "-q", "origin", "main"]).await;
+
+    // Rama que existió en el remoto y se borró fuera de este clon.
+    sb.sh(&repo, &["checkout", "-q", "-b", "vieja"]).await;
+    sb.commit_file(&repo, "b.txt", "2\n", "rama vieja").await;
+    sb.sh(&repo, &["push", "-q", "-u", "origin", "vieja"]).await;
+    sb.sh(&repo, &["checkout", "-q", "main"]).await;
+    sb.sh(&bare, &["branch", "-D", "vieja"]).await;
+
+    // Worktree huérfano: se crea y se borra su carpeta.
+    let huerfano = sb.path("wt-huerfano");
+    sb.sh(
+        &repo,
+        &["worktree", "add", "-q", "-b", "temporal", &huerfano, "main"],
+    )
+    .await;
+    std::fs::remove_dir_all(&huerfano).expect("borrar carpeta del worktree");
+
+    let maintenance = GitRepositoryMaintenance::new(sb.git.clone());
+    assert_eq!(maintenance.remotes(&repo).await.unwrap(), ["origin"]);
+    let stale = maintenance
+        .stale_remote_branches(&repo)
+        .await
+        .expect("dry-run");
+    assert_eq!(stale.len(), 1, "{stale:?}");
+    assert_eq!(stale[0].remote, "origin");
+    assert_eq!(stale[0].branch, "vieja");
+    assert_eq!(stale[0].full_name, "origin/vieja");
+
+    let worktrees = GitWorktrees::new(sb.git.clone());
+    let list = worktrees.list(&repo).await.expect("list worktrees");
+    assert!(
+        list.iter()
+            .any(|w| w.is_prunable
+                && std::path::Path::new(&w.path) == std::path::Path::new(&huerfano)),
+        "{list:?}"
+    );
+
+    // `--dry-run` no toca las referencias; prune sí las elimina.
+    let refs = sb
+        .sh(
+            &repo,
+            &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+        )
+        .await;
+    assert!(refs.contains("refs/remotes/origin/vieja"), "{refs}");
+    maintenance
+        .prune_remote(&repo, "origin", None, None)
+        .await
+        .expect("prune remoto");
+    assert!(
+        maintenance
+            .stale_remote_branches(&repo)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let refs = sb
+        .sh(
+            &repo,
+            &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+        )
+        .await;
+    assert!(!refs.contains("refs/remotes/origin/vieja"), "{refs}");
+
+    worktrees.prune(&repo).await.expect("prune worktrees");
+    assert!(
+        worktrees
+            .list(&repo)
+            .await
+            .unwrap()
+            .iter()
+            .all(|w| !w.is_prunable)
+    );
+}
+
+#[tokio::test]
+async fn f_17_3_fsck_limpio_dangling_y_objeto_corrupto() {
+    let sb = Sandbox::new();
+    let repo = sb.root();
+    sb.init(repo).await;
+    sb.commit_file(repo, "a.txt", "1\n", "inicial").await;
+
+    let maintenance = GitRepositoryMaintenance::new(sb.git.clone());
+    let clean = maintenance
+        .fsck(repo, None, None)
+        .await
+        .expect("fsck limpio");
+    assert!(clean.ok(), "{clean:?}");
+    assert!(clean.dangling.is_empty());
+    assert!(clean.broken.is_empty());
+
+    // Blob escrito pero no referenciado: fsck lo marca como dangling sin invalidar el repo.
+    write(repo, "suelto.txt", "contenido suelto\n");
+    let hash = sb
+        .sh(repo, &["hash-object", "-w", "suelto.txt"])
+        .await
+        .trim()
+        .to_string();
+    let with_dangling = maintenance
+        .fsck(repo, None, None)
+        .await
+        .expect("fsck dangling");
+    assert!(with_dangling.ok(), "{with_dangling:?}");
+    assert!(
+        with_dangling.dangling.iter().any(|f| f.hash == hash),
+        "{with_dangling:?}"
+    );
+
+    // Corromper el objeto suelto: fsck debe informar del problema, no devolver un error opaco.
+    let object = std::path::Path::new(repo)
+        .join(".git")
+        .join("objects")
+        .join(&hash[..2])
+        .join(&hash[2..]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&object, std::fs::Permissions::from_mode(0o644))
+            .expect("hacer escribible el objeto");
+    }
+    #[cfg(not(unix))]
+    {
+        let mut permissions = std::fs::metadata(&object)
+            .expect("metadata del objeto")
+            .permissions();
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&object, permissions).expect("hacer escribible el objeto");
+    }
+    std::fs::write(&object, b"basura").expect("corromper objeto");
+    let broken = maintenance.fsck(repo, None, None).await.expect("fsck roto");
+    assert!(!broken.ok(), "{broken:?}");
+    assert!(
+        !broken.errors.is_empty() || !broken.broken.is_empty(),
+        "{broken:?}"
+    );
+}
+
+#[tokio::test]
+async fn f_17_4_estado_y_ejecucion_del_mantenimiento() {
+    let sb = Sandbox::new();
+    let repo = sb.root();
+    sb.init(repo).await;
+    sb.commit_file(repo, "a.txt", "1\n", "inicial").await;
+
+    let maintenance = GitRepositoryMaintenance::new(sb.git.clone());
+    let status = maintenance
+        .maintenance_status(repo)
+        .await
+        .expect("maintenance status");
+    assert!(status.supported, "git moderno soporta maintenance");
+    assert!(!status.enabled, "el sandbox no registra el repo");
+    assert!(status.tasks.is_empty(), "{status:?}");
+
+    let progress = Arc::new(Mutex::new(Vec::<String>::new()));
+    let p = progress.clone();
+    maintenance
+        .maintenance_run(
+            repo,
+            Some(Arc::new(move |line| p.lock().unwrap().push(line))),
+            None,
+        )
+        .await
+        .expect("maintenance run");
 }

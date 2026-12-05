@@ -4,20 +4,38 @@ use std::sync::Arc;
 
 use arka_contract::{
     AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
-    ChatAttachmentDto, ChatAttachmentKind, ChatRole, CommitSuggestionDto, ConfigureProvider,
-    GenerateCommitMessage, LatencyDto, ListModels, TestConnection, UpdateAiPreferences,
+    ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
+    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
+    ChatHistoryList, ChatHistorySave, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatPromptsDto,
+    ChatRole, CommitSuggestionDto, ConfigureProvider, ConflictConfidenceDto,
+    ConflictFileSuggestionDto, ConflictSuggestionDto, DeleteChatPrompt, ExplainCommit,
+    GenerateCommitMessage, GeneratePullRequest, LatencyDto, ListModels, PullRequestSuggestionDto,
+    RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
+    TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
+use chrono::SecondsFormat;
 
-use super::ports::{AiCompletionPort, CompletionRequest, RepoTextSource, SecretStore, secret_key};
-use crate::assistant::domain::{
-    AiProviderConfig, AiSettingsState, Attachment, Prompt, PromptBuilder, PromptMessage,
-    parse_commit_suggestion, provider_info, providers,
+use super::ports::{
+    AiCompletionPort, ChatIdGenerator, CommitContext, CompletionRequest, ConflictContext,
+    ConflictContextSource, RepoTextSource, SecretStore, secret_key,
 };
-use crate::shared::{AppResult, Ctx, DocumentStore, Handler, fail};
+use crate::assistant::domain::{
+    AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt, ConflictPrompt,
+    Prompt, PromptBuilder, PromptLibrary, PromptMessage, SavedConversation, SavedPrompt,
+    attachment_block, estimate_tokens, is_builtin, normalize_title, parse_commit_suggestion,
+    parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
+    validate_prompt,
+};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
+use crate::version_control::application::handlers::safe_diff_path;
 
 /// Preferencias del asistente (sin claves).
 pub type AiSettingsStore = dyn DocumentStore<AiSettingsState>;
+/// Biblioteca de prompts (JSON local).
+pub type ChatPromptStore = dyn DocumentStore<PromptLibrary>;
+/// Historial de conversaciones (JSON local, sin claves).
+pub type ChatHistoryStore = dyn DocumentStore<ChatHistoryState>;
 
 /// Reloj monotónico en milisegundos (inyectado para medir latencias de forma determinista en tests).
 pub type MonotonicMs = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -83,21 +101,27 @@ async fn active_provider(
 
 /// Dependencias comunes de los casos de uso que llaman al modelo activo.
 #[derive(Clone)]
-struct Completion {
+pub struct Completion {
     store: Arc<AiSettingsStore>,
     secrets: Arc<dyn SecretStore>,
     registry: Arc<AiProviderRegistry>,
 }
 
 impl Completion {
-    async fn run(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
-        let active = active_provider(
-            self.store.as_ref(),
-            self.secrets.as_ref(),
-            &self.registry,
-            None,
-        )
-        .await?;
+    pub fn new(
+        store: Arc<AiSettingsStore>,
+        secrets: Arc<dyn SecretStore>,
+        registry: Arc<AiProviderRegistry>,
+    ) -> Self {
+        Self {
+            store,
+            secrets,
+            registry,
+        }
+    }
+
+    pub async fn run(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
+        let active = self.active().await?;
         let req = CompletionRequest {
             model: active.model,
             system: prompt.system,
@@ -105,6 +129,21 @@ impl Completion {
             max_tokens: prompt.max_tokens,
         };
         active.port.complete(req, &active.key, ctx).await
+    }
+
+    async fn active(&self) -> AppResult<ActiveProvider> {
+        active_provider(
+            self.store.as_ref(),
+            self.secrets.as_ref(),
+            &self.registry,
+            None,
+        )
+        .await
+    }
+
+    /// Comprueba proveedor + clave sin llamar al modelo (para no leer archivos si no hay IA).
+    pub async fn ensure_configured(&self) -> AppResult<()> {
+        self.active().await.map(drop)
     }
 }
 
@@ -239,13 +278,13 @@ impl Handler<GenerateCommitMessage> for GenerateCommitMessageHandler {
     }
 }
 
-/// F-12.7: chat sobre el repo con contexto adjunto, en streaming.
-pub struct ChatHandler {
+/// F-12.3: explica un commit en lenguaje llano, en streaming y sin modificar nada.
+pub struct ExplainCommitHandler {
     completion: Completion,
     source: Arc<dyn RepoTextSource>,
 }
 
-impl ChatHandler {
+impl ExplainCommitHandler {
     pub fn new(
         store: Arc<AiSettingsStore>,
         secrets: Arc<dyn SecretStore>,
@@ -261,6 +300,123 @@ impl ChatHandler {
             source,
         }
     }
+}
+
+#[async_trait]
+impl Handler<ExplainCommit> for ExplainCommitHandler {
+    async fn handle(&self, p: ExplainCommit, ctx: &Ctx) -> AppResult<String> {
+        self.completion.ensure_configured().await?;
+        let info: CommitContext = self.source.commit_context(&p.repo, &p.hash).await?;
+        let diff = self.source.commit_patch(&p.repo, &p.hash).await?;
+        let settings = self.completion.store.load().await?;
+        let prompt = PromptBuilder::explain_commit(
+            CommitPrompt {
+                hash: &p.hash,
+                summary: &info.summary,
+                body: &info.body,
+                author: &info.author,
+                date: &info.date,
+                files: &info.files,
+                diff: &diff,
+            },
+            settings.language,
+        );
+        let text = self.completion.run(prompt, ctx).await?;
+        if text.trim().is_empty() {
+            return fail(
+                "ai.empty-response",
+                "La IA no devolvió una explicación. Prueba de nuevo u otro modelo.",
+            );
+        }
+        Ok(text.trim().to_string())
+    }
+}
+
+/// F-12.4: propone título y descripción de PR desde los commits de `base..head`.
+pub struct GeneratePullRequestHandler {
+    completion: Completion,
+    source: Arc<dyn RepoTextSource>,
+}
+
+impl GeneratePullRequestHandler {
+    pub fn new(
+        store: Arc<AiSettingsStore>,
+        secrets: Arc<dyn SecretStore>,
+        registry: Arc<AiProviderRegistry>,
+        source: Arc<dyn RepoTextSource>,
+    ) -> Self {
+        Self {
+            completion: Completion {
+                store,
+                secrets,
+                registry,
+            },
+            source,
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<GeneratePullRequest> for GeneratePullRequestHandler {
+    async fn handle(
+        &self,
+        p: GeneratePullRequest,
+        ctx: &Ctx,
+    ) -> AppResult<PullRequestSuggestionDto> {
+        self.completion.ensure_configured().await?;
+        let (base, head) = (p.base.trim(), p.head.trim());
+        if base.is_empty() || head.is_empty() {
+            return fail(
+                "ai.branch-required",
+                "Elige la rama base y la rama propuesta",
+            );
+        }
+        if base == head {
+            return fail(
+                "ai.same-branches",
+                "La rama base y la propuesta deben ser distintas",
+            );
+        }
+        let commits = self.source.commits_between(&p.repo, base, head).await?;
+        if commits.is_empty() {
+            return fail(
+                "ai.no-commits",
+                format!("La rama {head} no tiene commits respecto a {base}"),
+            );
+        }
+        let diff = self.source.branch_diff(&p.repo, base, head).await?;
+        let settings = self.completion.store.load().await?;
+        let prompt = PromptBuilder::pull_request(
+            base,
+            head,
+            &commits,
+            &diff,
+            settings.language,
+            settings.conventional_commits,
+            None,
+        );
+        let text = self.completion.run(prompt, ctx).await?;
+        let (title, body) = parse_pull_request(&text);
+        if title.is_empty() {
+            return fail(
+                "ai.empty-response",
+                "La IA no devolvió un título. Prueba de nuevo u otro modelo.",
+            );
+        }
+        Ok(PullRequestSuggestionDto { title, body })
+    }
+}
+
+/// Resuelve los chips de contexto en texto real del repositorio (F-12.7).
+#[derive(Clone)]
+struct ChatContextResolver {
+    source: Arc<dyn RepoTextSource>,
+}
+
+impl ChatContextResolver {
+    fn new(source: Arc<dyn RepoTextSource>) -> Self {
+        Self { source }
+    }
 
     async fn resolve(&self, repo: &str, a: &ChatAttachmentDto) -> AppResult<Attachment> {
         let reference = a.reference.as_deref();
@@ -274,21 +430,103 @@ impl ChatHandler {
                 self.source.unstaged_diff(repo).await?,
             ),
             ChatAttachmentKind::Commit => {
-                let hash = reference.unwrap_or("HEAD");
+                let hash = reference.filter(|r| !r.trim().is_empty()).unwrap_or("HEAD");
                 (
                     format!("Commit {}", hash.chars().take(7).collect::<String>()),
                     self.source.commit_patch(repo, hash).await?,
                 )
             }
+            ChatAttachmentKind::Branch => {
+                let range = reference
+                    .filter(|r| !r.trim().is_empty())
+                    .unwrap_or("HEAD...HEAD");
+                let (base, head) = range
+                    .split_once("...")
+                    .or_else(|| range.split_once(".."))
+                    .unwrap_or((range, "HEAD"));
+                let (base, head) = (base.trim(), head.trim());
+                (
+                    format!("Rama {base}...{head}"),
+                    self.source.branch_diff(repo, base, head).await?,
+                )
+            }
             ChatAttachmentKind::File => {
                 let path = reference.unwrap_or_default();
-                (
-                    format!("Archivo {path}"),
-                    self.source.file_content(repo, path).await?,
-                )
+                let body = self.source.file_content(repo, path).await?;
+                (format!("Archivo {path}"), body)
+            }
+            ChatAttachmentKind::PullRequest => {
+                let number = reference.and_then(|r| r.trim().parse::<u32>().ok());
+                let label = number.map_or_else(
+                    || "Pull request actual".to_string(),
+                    |n| format!("Pull request #{n}"),
+                );
+                // Sin `gh`/sesión el chat sigue funcionando: se explica en el contexto.
+                let content = match self.source.pull_request_text(repo, number).await {
+                    Ok(text) => text,
+                    Err(e) if e.code.starts_with("gh.") => {
+                        format!("No se pudo cargar la pull request: {}", e.message)
+                    }
+                    Err(e) => return Err(e),
+                };
+                (label, content)
+            }
+            ChatAttachmentKind::Conflicts => {
+                let files = self.source.conflicted_files(repo).await?;
+                let content = if files.is_empty() {
+                    "No hay conflictos abiertos.".to_string()
+                } else {
+                    let mut blocks = Vec::new();
+                    for path in files {
+                        let body = self.source.file_content(repo, &path).await?;
+                        blocks.push(format!("### {path}\n\n{body}"));
+                    }
+                    blocks.join("\n\n")
+                };
+                ("Conflictos abiertos".to_string(), content)
             }
         };
         Ok(Attachment { label, content })
+    }
+
+    async fn resolve_all(
+        &self,
+        repo: &str,
+        attachments: &[ChatAttachmentDto],
+    ) -> AppResult<Vec<Attachment>> {
+        let mut resolved = Vec::new();
+        for a in attachments {
+            resolved.push(self.resolve(repo, a).await?);
+        }
+        Ok(resolved)
+    }
+}
+
+fn repo_name(repo: Option<&str>) -> Option<&str> {
+    repo.and_then(|r| r.rsplit(['/', '\\']).next())
+}
+
+/// F-12.7: chat sobre el repo con contexto adjunto, en streaming.
+pub struct ChatHandler {
+    completion: Completion,
+    context: ChatContextResolver,
+}
+
+impl ChatHandler {
+    pub fn new(
+        store: Arc<AiSettingsStore>,
+        secrets: Arc<dyn SecretStore>,
+        registry: Arc<AiProviderRegistry>,
+        source: Arc<dyn RepoTextSource>,
+    ) -> Self {
+        Self {
+            completion: Completion {
+                store,
+                secrets,
+                registry,
+            },
+            context: ChatContextResolver::new(source),
+        }
     }
 }
 
@@ -298,13 +536,10 @@ impl Handler<Chat> for ChatHandler {
         if p.messages.last().is_none_or(|m| m.role != ChatRole::User) {
             return fail("ai.invalid-chat", "Escribe un mensaje");
         }
-        let mut attachments = Vec::new();
-        if let Some(repo) = &p.repo {
-            for a in &p.attachments {
-                attachments.push(self.resolve(repo, a).await?);
-            }
-        }
-        let repo_name = p.repo.as_deref().and_then(|r| r.rsplit(['/', '\\']).next());
+        let attachments = match &p.repo {
+            Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
+            None => Vec::new(),
+        };
         let messages = p
             .messages
             .into_iter()
@@ -314,8 +549,457 @@ impl Handler<Chat> for ChatHandler {
             })
             .collect();
         self.completion
-            .run(PromptBuilder::chat(repo_name, messages, &attachments), ctx)
+            .run(
+                PromptBuilder::chat(repo_name(p.repo.as_deref()), messages, &attachments),
+                ctx,
+            )
             .await
+    }
+}
+
+/// F-07.3/F-07.4: confianza heurística (el modelo no se autoevalúa).
+fn confidence(
+    proposal: &str,
+    context: &ConflictContext,
+    explanation: &str,
+) -> ConflictConfidenceDto {
+    let proposal = proposal.trim();
+    if proposal.is_empty() {
+        return ConflictConfidenceDto::Low;
+    }
+    if proposal == context.ours.trim() || proposal == context.theirs.trim() {
+        return ConflictConfidenceDto::High;
+    }
+    let explanation = explanation.to_lowercase();
+    if ["ambig", "duda", "no se puede", "revisa", "manual"]
+        .iter()
+        .any(|needle| explanation.contains(needle))
+    {
+        return ConflictConfidenceDto::Low;
+    }
+    ConflictConfidenceDto::Medium
+}
+
+fn conflict_prompt(context: &ConflictContext, whole_file: bool) -> Prompt {
+    PromptBuilder::resolve_conflict(ConflictPrompt {
+        path: &context.path,
+        ours: &context.ours,
+        theirs: &context.theirs,
+        base: context.base.as_deref(),
+        ours_label: &context.ours_label,
+        theirs_label: &context.theirs_label,
+        commit_messages: &context.commit_messages,
+        whole_file,
+    })
+}
+
+/// F-07.3: propuesta para un bloque o para el archivo completo, en streaming.
+pub struct SuggestConflictResolutionHandler {
+    completion: Completion,
+    source: Arc<dyn ConflictContextSource>,
+}
+
+impl SuggestConflictResolutionHandler {
+    pub fn new(completion: Completion, source: Arc<dyn ConflictContextSource>) -> Self {
+        Self { completion, source }
+    }
+}
+
+/// F-12.7: vista previa antes de enviar (misma resolución que el chat, sin llamar a la IA).
+pub struct ChatContextPreviewHandler {
+    context: ChatContextResolver,
+}
+
+impl ChatContextPreviewHandler {
+    pub fn new(source: Arc<dyn RepoTextSource>) -> Self {
+        Self {
+            context: ChatContextResolver::new(source),
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<SuggestConflictResolution> for SuggestConflictResolutionHandler {
+    async fn handle(
+        &self,
+        p: SuggestConflictResolution,
+        ctx: &Ctx,
+    ) -> AppResult<ConflictSuggestionDto> {
+        safe_diff_path(&p.path)?;
+        self.completion.ensure_configured().await?;
+        let context = self.source.context(&p.repo, &p.path, p.block).await?;
+        let text = self
+            .completion
+            .run(conflict_prompt(&context, p.block.is_none()), ctx)
+            .await?;
+        let (proposal, explanation) = parse_conflict_suggestion(&text);
+        if proposal.trim().is_empty() {
+            return fail(
+                "ai.empty-response",
+                "La IA no devolvió una propuesta. Prueba de nuevo u otro modelo.",
+            );
+        }
+        Ok(ConflictSuggestionDto {
+            path: p.path,
+            block: p.block,
+            confidence: confidence(&proposal, &context, &explanation),
+            proposal,
+            explanation,
+            // Nunca se aplica sola: la UI exige aceptación explícita.
+            pending_review: true,
+        })
+    }
+}
+
+#[async_trait]
+impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
+    async fn handle(&self, p: ChatContextPreview, _ctx: &Ctx) -> AppResult<ChatPreviewDto> {
+        let resolved = match &p.repo {
+            Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
+            None => Vec::new(),
+        };
+        let previews = p
+            .attachments
+            .iter()
+            .zip(&resolved)
+            .map(|(dto, attachment)| ChatAttachmentPreviewDto {
+                kind: dto.kind,
+                reference: dto.reference.clone(),
+                label: attachment.label.clone(),
+                characters: attachment_block(attachment).chars().count() as u64,
+            })
+            .collect();
+        let prompt = PromptBuilder::chat(
+            repo_name(p.repo.as_deref()),
+            vec![PromptMessage {
+                role: ChatRole::User,
+                content: p.text,
+            }],
+            &resolved,
+        );
+        let chars = prompt.system.chars().count()
+            + prompt
+                .messages
+                .iter()
+                .map(|m| m.content.chars().count())
+                .sum::<usize>();
+        Ok(ChatPreviewDto {
+            characters: chars as u64,
+            estimated_tokens: estimate_tokens(chars),
+            attachments: previews,
+        })
+    }
+}
+
+/// F-07.4: recorre los archivos en conflicto y deja una propuesta pendiente por archivo.
+pub struct ResolveAllConflictsHandler {
+    completion: Completion,
+    source: Arc<dyn ConflictContextSource>,
+}
+
+impl ResolveAllConflictsHandler {
+    pub fn new(completion: Completion, source: Arc<dyn ConflictContextSource>) -> Self {
+        Self { completion, source }
+    }
+
+    async fn file_suggestion(
+        &self,
+        repo: &str,
+        path: &str,
+        ctx: &Ctx,
+    ) -> AppResult<ConflictFileSuggestionDto> {
+        let context = self.source.context(repo, path, None).await?;
+        let text = self
+            .completion
+            .run(conflict_prompt(&context, true), ctx)
+            .await?;
+        let (proposal, explanation) = parse_conflict_suggestion(&text);
+        if proposal.trim().is_empty() {
+            return fail(
+                "ai.empty-response",
+                "La IA no devolvió una propuesta. Prueba de nuevo u otro modelo.",
+            );
+        }
+        let confidence = confidence(&proposal, &context, &explanation);
+        Ok(ConflictFileSuggestionDto {
+            path: path.to_string(),
+            confidence: Some(confidence),
+            suggestion: Some(ConflictSuggestionDto {
+                path: path.to_string(),
+                block: None,
+                proposal,
+                explanation,
+                confidence,
+                pending_review: true,
+            }),
+            error: None,
+        })
+    }
+}
+
+/// F-12.8: sustituye `{{diff}}`, `{{branch}}` y `{{commits}}` con el estado actual.
+pub struct RenderChatPromptHandler {
+    source: Arc<dyn RepoTextSource>,
+}
+
+impl RenderChatPromptHandler {
+    pub fn new(source: Arc<dyn RepoTextSource>) -> Self {
+        Self { source }
+    }
+}
+
+#[async_trait]
+impl Handler<ResolveAllConflicts> for ResolveAllConflictsHandler {
+    async fn handle(
+        &self,
+        p: ResolveAllConflicts,
+        ctx: &Ctx,
+    ) -> AppResult<Vec<ConflictFileSuggestionDto>> {
+        self.completion.ensure_configured().await?;
+        let files = self.source.conflicted_files(&p.repo).await?;
+        let mut out = Vec::with_capacity(files.len());
+        for path in files {
+            match self.file_suggestion(&p.repo, &path, ctx).await {
+                Ok(item) => out.push(item),
+                Err(e) if e.code == "ai.not-configured" => return Err(e),
+                Err(e) => out.push(ConflictFileSuggestionDto {
+                    path,
+                    confidence: Some(ConflictConfidenceDto::Low),
+                    suggestion: None,
+                    error: Some(e.message),
+                }),
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[async_trait]
+impl Handler<RenderChatPrompt> for RenderChatPromptHandler {
+    async fn handle(&self, p: RenderChatPrompt, _ctx: &Ctx) -> AppResult<String> {
+        let branch = self.source.current_branch(&p.repo).await?;
+        let mut diff = self.source.staged_diff(&p.repo).await?;
+        if diff.trim().is_empty() {
+            diff = self.source.unstaged_diff(&p.repo).await?;
+        }
+        let commits = self.source.recent_commits(&p.repo).await?;
+        Ok(render_template(
+            &p.body,
+            &[
+                ("diff", diff.trim()),
+                ("branch", branch.trim()),
+                ("commits", commits.trim()),
+            ],
+        ))
+    }
+}
+
+/// F-12.8: biblioteca de prompts guardados.
+pub struct ChatPromptsQueryHandler {
+    store: Arc<ChatPromptStore>,
+}
+
+impl ChatPromptsQueryHandler {
+    pub fn new(store: Arc<ChatPromptStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatPrompts> for ChatPromptsQueryHandler {
+    async fn handle(&self, _p: ChatPrompts, _ctx: &Ctx) -> AppResult<ChatPromptsDto> {
+        Ok(ChatPromptsDto {
+            prompts: self.store.load().await?.dtos(),
+        })
+    }
+}
+
+pub struct SaveChatPromptHandler {
+    store: Arc<ChatPromptStore>,
+    ids: Arc<dyn ChatIdGenerator>,
+}
+
+impl SaveChatPromptHandler {
+    pub fn new(store: Arc<ChatPromptStore>, ids: Arc<dyn ChatIdGenerator>) -> Self {
+        Self { store, ids }
+    }
+}
+
+#[async_trait]
+impl Handler<SaveChatPrompt> for SaveChatPromptHandler {
+    async fn handle(&self, p: SaveChatPrompt, _ctx: &Ctx) -> AppResult<ChatPromptDto> {
+        if let Err((code, message)) = validate_prompt(&p.name, &p.body) {
+            return fail(code, message);
+        }
+        let mut library = self.store.load().await?;
+        let id = match p.id.filter(|id| !id.trim().is_empty()) {
+            Some(id) => {
+                if library.find(&id).is_none() {
+                    return fail("prompt.not-found", "Ese prompt ya no existe");
+                }
+                id
+            }
+            None => self.ids.next_id(),
+        };
+        let saved = library.upsert(SavedPrompt {
+            id: id.clone(),
+            name: p.name.trim().to_string(),
+            body: p.body,
+        });
+        self.store.save(&library).await?;
+        Ok(ChatPromptDto {
+            id: saved.id,
+            name: saved.name,
+            body: saved.body,
+            builtin: is_builtin(&id),
+        })
+    }
+}
+
+pub struct DeleteChatPromptHandler {
+    store: Arc<ChatPromptStore>,
+}
+
+impl DeleteChatPromptHandler {
+    pub fn new(store: Arc<ChatPromptStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<DeleteChatPrompt> for DeleteChatPromptHandler {
+    async fn handle(&self, p: DeleteChatPrompt, _ctx: &Ctx) -> AppResult<()> {
+        let mut library = self.store.load().await?;
+        if !library.delete(&p.id) {
+            return fail("prompt.not-found", "Ese prompt ya no existe");
+        }
+        self.store.save(&library).await
+    }
+}
+
+/// F-12.10: conversaciones guardadas del repositorio actual.
+pub struct ChatHistoryListHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl ChatHistoryListHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryList> for ChatHistoryListHandler {
+    async fn handle(
+        &self,
+        p: ChatHistoryList,
+        _ctx: &Ctx,
+    ) -> AppResult<Vec<ChatConversationSummaryDto>> {
+        Ok(self.store.load().await?.list(&p.repo))
+    }
+}
+
+pub struct ChatHistoryGetHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl ChatHistoryGetHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryGet> for ChatHistoryGetHandler {
+    async fn handle(
+        &self,
+        p: ChatHistoryGet,
+        _ctx: &Ctx,
+    ) -> AppResult<Option<ChatConversationDto>> {
+        Ok(self
+            .store
+            .load()
+            .await?
+            .find(&p.repo, &p.id)
+            .map(ChatConversationDto::from))
+    }
+}
+
+pub struct SaveChatHistoryHandler {
+    store: Arc<ChatHistoryStore>,
+    ids: Arc<dyn ChatIdGenerator>,
+    clock: Arc<dyn Clock>,
+}
+
+impl SaveChatHistoryHandler {
+    pub fn new(
+        store: Arc<ChatHistoryStore>,
+        ids: Arc<dyn ChatIdGenerator>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self { store, ids, clock }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistorySave> for SaveChatHistoryHandler {
+    async fn handle(&self, p: ChatHistorySave, _ctx: &Ctx) -> AppResult<ChatConversationDto> {
+        if p.repo.trim().is_empty() {
+            return fail(
+                "chat.repo-required",
+                "Abre un repositorio para guardar el chat",
+            );
+        }
+        if p.messages.is_empty() {
+            return fail("chat.empty", "La conversación está vacía");
+        }
+        let mut state = self.store.load().await?;
+        let now = self
+            .clock
+            .now()
+            .to_rfc3339_opts(SecondsFormat::Millis, true);
+        let existing =
+            p.id.as_deref()
+                .and_then(|id| state.find(&p.repo, id).cloned());
+        if p.id.is_some() && existing.is_none() {
+            return fail("chat.not-found", "Esa conversación ya no existe");
+        }
+        let id = existing
+            .as_ref()
+            .map_or_else(|| self.ids.next_id(), |c| c.id.clone());
+        let conversation = SavedConversation {
+            id,
+            repo: p.repo,
+            title: normalize_title(p.title.as_deref(), &p.messages),
+            created_at: existing.map_or_else(|| now.clone(), |c| c.created_at),
+            updated_at: now,
+            messages: p.messages,
+            attachments: p.attachments,
+        };
+        let saved = state.upsert(conversation);
+        self.store.save(&state).await?;
+        Ok(ChatConversationDto::from(&saved))
+    }
+}
+
+pub struct DeleteChatHistoryHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl DeleteChatHistoryHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryDelete> for DeleteChatHistoryHandler {
+    async fn handle(&self, p: ChatHistoryDelete, _ctx: &Ctx) -> AppResult<()> {
+        let mut state = self.store.load().await?;
+        if !state.delete(&p.repo, &p.id) {
+            return fail("chat.not-found", "Esa conversación ya no existe");
+        }
+        self.store.save(&state).await
     }
 }
 
@@ -438,15 +1122,18 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use arka_contract::*;
+    use async_trait::async_trait;
     use futures::executor::block_on;
 
     use super::*;
     use crate::assistant::application::fakes::{
-        FakeAi, FakeSource, MemorySecrets, UnavailableSecrets,
+        FakeAi, FakeConflicts, FakeSource, MemorySecrets, SeqChatIds, UnavailableSecrets,
     };
-    use crate::assistant::domain::AiSettingsState;
+    use crate::assistant::domain::{BUILTIN_REVIEW_DIFF, ChatHistoryState, PromptLibrary};
     use crate::shared::testing::{capturing_ctx, run, run_with};
-    use crate::shared::{AppResult, Ctx, DocumentStore, DomainError, InMemoryDocumentStore};
+    use crate::shared::{
+        AppResult, Ctx, DocumentStore, DomainError, FixedClock, InMemoryDocumentStore,
+    };
 
     const KEY: &str = "sk-or-v1-xxxxxxxxxxxx";
 
@@ -480,6 +1167,10 @@ mod tests {
         ai: Arc<FakeAi>,
         registry: Arc<AiProviderRegistry>,
         source: Arc<FakeSource>,
+        prompts: Arc<InMemoryDocumentStore<PromptLibrary>>,
+        history: Arc<InMemoryDocumentStore<ChatHistoryState>>,
+        ids: Arc<SeqChatIds>,
+        clock: Arc<FixedClock>,
     }
 
     fn setup_with(ai: FakeAi, source: FakeSource) -> Setup {
@@ -490,6 +1181,10 @@ mod tests {
             registry: Arc::new(AiProviderRegistry::new(vec![ai.clone()])),
             ai,
             source: Arc::new(source),
+            prompts: Arc::new(InMemoryDocumentStore::new(PromptLibrary::default())),
+            history: Arc::new(InMemoryDocumentStore::new(ChatHistoryState::default())),
+            ids: Arc::new(SeqChatIds::default()),
+            clock: Arc::new(FixedClock::at("2026-12-05T10:00:00Z")),
         }
     }
 
@@ -522,6 +1217,27 @@ mod tests {
             );
             run_with(&h, GenerateCommitMessage { repo: "/r".into() }, ctx)
         }
+        fn explain(&self, msg: ExplainCommit, ctx: &Ctx) -> AppResult<String> {
+            let h = ExplainCommitHandler::new(
+                self.store.clone(),
+                self.secrets.clone(),
+                self.registry.clone(),
+                self.source.clone(),
+            );
+            run_with(&h, msg, ctx)
+        }
+        fn generate_pull_request(
+            &self,
+            msg: GeneratePullRequest,
+        ) -> AppResult<PullRequestSuggestionDto> {
+            let h = GeneratePullRequestHandler::new(
+                self.store.clone(),
+                self.secrets.clone(),
+                self.registry.clone(),
+                self.source.clone(),
+            );
+            run(&h, msg)
+        }
         fn chat(&self, msg: Chat) -> AppResult<String> {
             run(
                 &ChatHandler::new(
@@ -531,6 +1247,73 @@ mod tests {
                     self.source.clone(),
                 ),
                 msg,
+            )
+        }
+        fn preview(&self, msg: ChatContextPreview) -> AppResult<ChatPreviewDto> {
+            run(&ChatContextPreviewHandler::new(self.source.clone()), msg)
+        }
+        fn render(&self, repo: &str, body: &str) -> AppResult<String> {
+            run(
+                &RenderChatPromptHandler::new(self.source.clone()),
+                RenderChatPrompt {
+                    repo: repo.into(),
+                    body: body.into(),
+                },
+            )
+        }
+        fn prompts(&self) -> ChatPromptsDto {
+            run(
+                &ChatPromptsQueryHandler::new(self.prompts.clone()),
+                ChatPrompts,
+            )
+            .unwrap()
+        }
+        fn save_prompt(&self, msg: SaveChatPrompt) -> AppResult<ChatPromptDto> {
+            run(
+                &SaveChatPromptHandler::new(self.prompts.clone(), self.ids.clone()),
+                msg,
+            )
+        }
+        fn delete_prompt(&self, id: &str) -> AppResult<()> {
+            run(
+                &DeleteChatPromptHandler::new(self.prompts.clone()),
+                DeleteChatPrompt { id: id.into() },
+            )
+        }
+        fn history(&self, repo: &str) -> Vec<ChatConversationSummaryDto> {
+            run(
+                &ChatHistoryListHandler::new(self.history.clone()),
+                ChatHistoryList { repo: repo.into() },
+            )
+            .unwrap()
+        }
+        fn history_get(&self, repo: &str, id: &str) -> Option<ChatConversationDto> {
+            run(
+                &ChatHistoryGetHandler::new(self.history.clone()),
+                ChatHistoryGet {
+                    repo: repo.into(),
+                    id: id.into(),
+                },
+            )
+            .unwrap()
+        }
+        fn save_history(&self, msg: ChatHistorySave) -> AppResult<ChatConversationDto> {
+            run(
+                &SaveChatHistoryHandler::new(
+                    self.history.clone(),
+                    self.ids.clone(),
+                    self.clock.clone(),
+                ),
+                msg,
+            )
+        }
+        fn delete_history(&self, repo: &str, id: &str) -> AppResult<()> {
+            run(
+                &DeleteChatHistoryHandler::new(self.history.clone()),
+                ChatHistoryDelete {
+                    repo: repo.into(),
+                    id: id.into(),
+                },
             )
         }
         fn settings(&self) -> AiSettingsDto {
@@ -752,6 +1535,253 @@ mod tests {
     }
 
     #[test]
+    fn f_12_3_explica_un_commit_en_streaming_con_sus_metadatos_e_idioma() {
+        let s = setup_with(
+            FakeAi::new(Ok("## Resumen\n\nAñade un botón al formulario.".into())),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let (ctx, chunks) = capturing_ctx();
+        let out = s
+            .explain(
+                ExplainCommit {
+                    repo: "/r".into(),
+                    hash: "abc1234".into(),
+                },
+                &ctx,
+            )
+            .unwrap();
+        assert_eq!(out, "## Resumen\n\nAñade un botón al formulario.");
+        assert!(chunks.lock().unwrap().concat().contains("Resumen"));
+        assert_eq!(
+            *s.source.calls.lock().unwrap(),
+            ["commit-meta:/r:abc1234", "commit:/r:abc1234"]
+        );
+        let req = s.ai.requests()[0].0.clone();
+        assert_eq!(req.max_tokens, 1200);
+        assert!(req.system.contains("español") && req.system.contains("never invent"));
+        let content = &req.messages[0].content;
+        assert!(content.contains("Commit: abc1234"));
+        assert!(content.contains("Author: Ana"));
+        assert!(content.contains("feat: uno"));
+        assert!(content.contains("M a.ts"));
+        assert!(content.contains("Diff:\npatch"));
+    }
+
+    #[test]
+    fn f_12_3_respeta_el_idioma_y_no_lee_el_commit_sin_proveedor() {
+        let s = setup();
+        let e = s
+            .explain(
+                ExplainCommit {
+                    repo: "/r".into(),
+                    hash: "abc1234".into(),
+                },
+                &Ctx::default(),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, "ai.not-configured");
+        assert!(s.source.calls.lock().unwrap().is_empty());
+
+        let s = setup();
+        s.configure("m", Some(KEY), true).unwrap();
+        let prefs = UpdateAiPreferences {
+            language: Language::En,
+            conventional_commits: true,
+        };
+        run(&UpdateAiPreferencesHandler::new(s.store.clone()), prefs).unwrap();
+        s.explain(
+            ExplainCommit {
+                repo: "/r".into(),
+                hash: "abc1234".into(),
+            },
+            &Ctx::default(),
+        )
+        .unwrap();
+        let system = s.ai.requests()[0].0.system.clone();
+        assert!(system.contains("English") && !system.contains("español"));
+    }
+
+    #[test]
+    fn f_12_3_propaga_errores_y_respuestas_vacias_al_explicar() {
+        let s = setup_with(
+            FakeAi::new(Err(DomainError::new("ai.invalid-key", "x"))),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        assert_eq!(
+            s.explain(
+                ExplainCommit {
+                    repo: "/r".into(),
+                    hash: "abc1234".into(),
+                },
+                &Ctx::default(),
+            )
+            .unwrap_err()
+            .code,
+            "ai.invalid-key"
+        );
+        let s = setup_with(FakeAi::new(Ok("   ".into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        assert_eq!(
+            s.explain(
+                ExplainCommit {
+                    repo: "/r".into(),
+                    hash: "abc1234".into(),
+                },
+                &Ctx::default(),
+            )
+            .unwrap_err()
+            .code,
+            "ai.empty-response"
+        );
+    }
+
+    #[test]
+    fn f_12_4_genera_la_pr_con_los_commits_del_rango_en_streaming() {
+        let s = setup_with(
+            FakeAi::new(Ok(
+                "feat(ui): mejora el login\n\n## Qué cambia\n- Añade un botón".into(),
+            )),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let (ctx, chunks) = capturing_ctx();
+        let out = run_with(
+            &GeneratePullRequestHandler::new(
+                s.store.clone(),
+                s.secrets.clone(),
+                s.registry.clone(),
+                s.source.clone(),
+            ),
+            GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "feature/x".into(),
+            },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(out.title, "feat(ui): mejora el login");
+        assert_eq!(out.body, "## Qué cambia\n- Añade un botón");
+        assert!(chunks.lock().unwrap().concat().contains("mejora"));
+        assert_eq!(
+            *s.source.calls.lock().unwrap(),
+            ["range:/r:main..feature/x", "branch:/r:main...feature/x"]
+        );
+        let req = s.ai.requests()[0].0.clone();
+        assert_eq!(req.max_tokens, 1800);
+        assert!(
+            req.system.contains("Conventional Commits")
+                && req.system.contains("español")
+                && req.system.contains("never invent")
+        );
+        let content = &req.messages[0].content;
+        assert!(content.contains("Commits in main..feature/x"));
+        assert!(content.contains("- abc1234 feat: uno"));
+        assert!(content.contains("- def5678 fix: dos"));
+        assert!(content.contains("Condensed diff"));
+    }
+
+    #[test]
+    fn f_12_4_respeta_idioma_y_conventional_commits_desactivado() {
+        let s = setup();
+        s.configure("m", Some(KEY), true).unwrap();
+        let prefs = UpdateAiPreferences {
+            language: Language::En,
+            conventional_commits: false,
+        };
+        run(&UpdateAiPreferencesHandler::new(s.store.clone()), prefs).unwrap();
+        s.generate_pull_request(GeneratePullRequest {
+            repo: "/r".into(),
+            base: "main".into(),
+            head: "feature/x".into(),
+        })
+        .unwrap();
+        let system = s.ai.requests()[0].0.system.clone();
+        assert!(system.contains("English"));
+        assert!(!system.contains("Conventional Commits"));
+        assert!(system.contains("concise imperative title"));
+    }
+
+    #[test]
+    fn f_12_4_sin_commits_o_sin_proveedor_da_un_error_claro() {
+        let s = setup_with(
+            FakeAi::default(),
+            FakeSource {
+                range_commits: vec![],
+                ..Default::default()
+            },
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let e = s
+            .generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "feature/x".into(),
+            })
+            .unwrap_err();
+        assert_eq!(e.code, "ai.no-commits");
+        assert_eq!(
+            e.message,
+            "La rama feature/x no tiene commits respecto a main"
+        );
+        assert!(s.ai.requests().is_empty());
+        assert_eq!(
+            *s.source.calls.lock().unwrap(),
+            ["range:/r:main..feature/x"]
+        );
+
+        let s = setup();
+        let e = s
+            .generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "feature/x".into(),
+            })
+            .unwrap_err();
+        assert_eq!(e.code, "ai.not-configured");
+        assert!(s.source.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn f_12_4_valida_ramas_y_respuesta_vacia_sin_llamar_a_la_ia() {
+        let s = setup();
+        s.configure("m", Some(KEY), true).unwrap();
+        let e = s
+            .generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "main".into(),
+            })
+            .unwrap_err();
+        assert_eq!(e.code, "ai.same-branches");
+        assert!(s.source.calls.lock().unwrap().is_empty());
+        assert!(s.ai.requests().is_empty());
+        let e = s
+            .generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: " ".into(),
+                head: "feature/x".into(),
+            })
+            .unwrap_err();
+        assert_eq!(e.code, "ai.branch-required");
+
+        let s = setup_with(FakeAi::new(Ok("   ".into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        assert_eq!(
+            s.generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "feature/x".into(),
+            })
+            .unwrap_err()
+            .code,
+            "ai.empty-response"
+        );
+    }
+
+    #[test]
     fn f_12_7_chat_adjunta_contexto_del_repo() {
         let s = setup();
         s.configure("m", Some(KEY), true).unwrap();
@@ -826,6 +1856,311 @@ mod tests {
         s.chat(msg).unwrap();
         assert!(s.source.calls.lock().unwrap().is_empty());
         assert_eq!(s.ai.requests()[0].0.messages[0].content, "hola");
+    }
+
+    #[test]
+    fn f_12_7_resuelve_rama_conflictos_y_pr_y_la_vista_previa_los_cuenta() {
+        let s = setup();
+        let msg = ChatContextPreview {
+            repo: Some("/r/arka".into()),
+            text: "Explícame los conflictos".into(),
+            attachments: vec![
+                attachment(ChatAttachmentKind::Staged, None),
+                attachment(ChatAttachmentKind::Branch, Some("main...feature/x")),
+                attachment(ChatAttachmentKind::PullRequest, Some("7")),
+                attachment(ChatAttachmentKind::Conflicts, None),
+            ],
+        };
+        let preview = s.preview(msg).unwrap();
+        assert_eq!(preview.attachments.len(), 4);
+        assert_eq!(
+            preview
+                .attachments
+                .iter()
+                .map(|a| a.label.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "Cambios en staged",
+                "Rama main...feature/x",
+                "Pull request #7",
+                "Conflictos abiertos",
+            ]
+        );
+        assert!(preview.characters > 0);
+        assert_eq!(
+            preview.estimated_tokens,
+            crate::assistant::domain::estimate_tokens(preview.characters as usize)
+        );
+        assert!(preview.attachments.iter().all(|a| a.characters > 0));
+        let calls = s.source.calls.lock().unwrap().clone();
+        assert!(calls.contains(&"branch:/r/arka:main...feature/x".to_string()));
+        assert!(calls.contains(&"pr:/r/arka:7".to_string()));
+        assert!(calls.contains(&"conflicts:/r/arka".to_string()));
+        assert!(calls.contains(&"file:/r/arka:a.ts".to_string()));
+    }
+
+    #[test]
+    fn f_12_7_la_pr_no_disponible_no_rompe_el_contexto() {
+        struct NoGh(Arc<FakeSource>);
+        #[async_trait]
+        impl RepoTextSource for NoGh {
+            async fn staged_diff(&self, repo: &str) -> AppResult<String> {
+                self.0.staged_diff(repo).await
+            }
+            async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
+                self.0.unstaged_diff(repo).await
+            }
+            async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
+                self.0.commit_patch(repo, hash).await
+            }
+            async fn commit_context(
+                &self,
+                repo: &str,
+                hash: &str,
+            ) -> AppResult<crate::assistant::application::ports::CommitContext> {
+                self.0.commit_context(repo, hash).await
+            }
+            async fn commits_between(
+                &self,
+                repo: &str,
+                base: &str,
+                head: &str,
+            ) -> AppResult<Vec<String>> {
+                self.0.commits_between(repo, base, head).await
+            }
+            async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
+                self.0.file_content(repo, path).await
+            }
+            async fn branch_diff(&self, repo: &str, base: &str, head: &str) -> AppResult<String> {
+                self.0.branch_diff(repo, base, head).await
+            }
+            async fn current_branch(&self, repo: &str) -> AppResult<String> {
+                self.0.current_branch(repo).await
+            }
+            async fn recent_commits(&self, repo: &str) -> AppResult<String> {
+                self.0.recent_commits(repo).await
+            }
+            async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>> {
+                self.0.conflicted_files(repo).await
+            }
+            async fn pull_request_text(
+                &self,
+                _repo: &str,
+                _number: Option<u32>,
+            ) -> AppResult<String> {
+                Err(DomainError::new(
+                    "gh.not-installed",
+                    "No se encuentra GitHub CLI.",
+                ))
+            }
+        }
+        let source = Arc::new(FakeSource::default());
+        let h = ChatContextPreviewHandler::new(Arc::new(NoGh(source)));
+        let preview = run(
+            &h,
+            ChatContextPreview {
+                repo: Some("/r".into()),
+                text: "hola".into(),
+                attachments: vec![attachment(ChatAttachmentKind::PullRequest, None)],
+            },
+        )
+        .unwrap();
+        assert_eq!(preview.attachments[0].label, "Pull request actual");
+        assert!(preview.attachments[0].characters > 0);
+    }
+
+    #[test]
+    fn f_12_8_resuelve_las_variables_con_el_contexto_actual() {
+        let s = setup();
+        let text = s
+            .render(
+                "/r",
+                "Rama {{branch}}\n{{diff}}\n{{commits}}\n{{desconocida}}",
+            )
+            .unwrap();
+        assert!(text.contains("Rama feature/x"));
+        assert!(text.contains("diff --git a/a.ts"));
+        assert!(text.contains("- feat: uno"));
+        assert!(text.ends_with("{{desconocida}}"));
+        let calls = s.source.calls.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            vec![
+                "current:/r".to_string(),
+                "staged:/r".to_string(),
+                "commits:/r".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn f_12_8_si_no_hay_staged_usa_el_diff_sin_preparar() {
+        let s = setup_with(
+            FakeAi::default(),
+            FakeSource {
+                staged: "  \n".into(),
+                ..Default::default()
+            },
+        );
+        let text = s.render("/r", "{{diff}}").unwrap();
+        assert!(text.contains("b.ts"));
+    }
+
+    #[test]
+    fn f_12_8_la_biblioteca_permite_crear_editar_y_borrar() {
+        let s = setup();
+        assert_eq!(s.prompts().prompts.len(), 3);
+        let created = s
+            .save_prompt(SaveChatPrompt {
+                id: None,
+                name: "  Mi prompt  ".into(),
+                body: "Mira {{diff}}".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            (created.id.as_str(), created.name.as_str()),
+            ("id-1", "Mi prompt")
+        );
+        assert!(!created.builtin);
+        assert_eq!(s.prompts().prompts.len(), 4);
+        let edited = s
+            .save_prompt(SaveChatPrompt {
+                id: Some("id-1".into()),
+                name: "Editado".into(),
+                body: "Nuevo".into(),
+            })
+            .unwrap();
+        assert_eq!(edited.name, "Editado");
+        assert_eq!(s.prompts().prompts.len(), 4);
+        assert_eq!(
+            s.save_prompt(SaveChatPrompt {
+                id: Some("no-existe".into()),
+                name: "x".into(),
+                body: "y".into()
+            })
+            .unwrap_err()
+            .code,
+            "prompt.not-found"
+        );
+        assert_eq!(
+            s.save_prompt(SaveChatPrompt {
+                id: None,
+                name: " ".into(),
+                body: "y".into()
+            })
+            .unwrap_err()
+            .code,
+            "prompt.name-required"
+        );
+        s.delete_prompt("id-1").unwrap();
+        assert_eq!(s.prompts().prompts.len(), 3);
+        assert_eq!(
+            s.delete_prompt("id-1").unwrap_err().code,
+            "prompt.not-found"
+        );
+        s.delete_prompt(BUILTIN_REVIEW_DIFF).unwrap();
+        assert!(
+            !s.prompts()
+                .prompts
+                .iter()
+                .any(|p| p.id == BUILTIN_REVIEW_DIFF)
+        );
+    }
+
+    #[test]
+    fn f_12_10_guarda_lista_carga_y_borra_conversaciones_por_repo() {
+        let s = setup();
+        let saved = s
+            .save_history(ChatHistorySave {
+                repo: "/r/arka".into(),
+                id: None,
+                title: None,
+                messages: vec![user("¿Qué cambia en esta rama?")],
+                attachments: vec![attachment(ChatAttachmentKind::Staged, None)],
+            })
+            .unwrap();
+        assert_eq!(saved.id, "id-1");
+        assert_eq!(saved.title, "¿Qué cambia en esta rama?");
+        assert_eq!(saved.created_at, "2026-12-05T10:00:00.000Z");
+        assert_eq!(saved.updated_at, saved.created_at);
+        let list = s.history("/r/arka");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].message_count, 1);
+        assert_eq!(list[0].attachment_count, 1);
+        assert!(s.history("/otro").is_empty());
+
+        let updated = s
+            .save_history(ChatHistorySave {
+                repo: "/r/arka".into(),
+                id: Some(saved.id.clone()),
+                title: Some("Título propio".into()),
+                messages: vec![
+                    user("¿Qué cambia en esta rama?"),
+                    ChatMessageDto {
+                        role: ChatRole::Assistant,
+                        content: "Cambia el login".into(),
+                    },
+                ],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert_eq!(updated.id, saved.id);
+        assert_eq!(updated.title, "Título propio");
+        assert_eq!(updated.created_at, saved.created_at);
+        assert_eq!(s.history("/r/arka")[0].message_count, 2);
+
+        let loaded = s.history_get("/r/arka", &saved.id).unwrap();
+        assert_eq!(loaded.messages.len(), 2);
+        assert!(s.history_get("/otro", &saved.id).is_none());
+        s.delete_history("/r/arka", &saved.id).unwrap();
+        assert!(s.history_get("/r/arka", &saved.id).is_none());
+        assert_eq!(
+            s.delete_history("/r/arka", &saved.id).unwrap_err().code,
+            "chat.not-found"
+        );
+        let json = serde_json::to_string(&block_on(s.history.load()).unwrap()).unwrap();
+        assert!(!json.contains("apiKey") && !json.contains("sk-"));
+    }
+
+    #[test]
+    fn f_12_10_rechaza_conversaciones_vacias_o_con_id_desconocido() {
+        let s = setup();
+        assert_eq!(
+            s.save_history(ChatHistorySave {
+                repo: "/r".into(),
+                id: None,
+                title: None,
+                messages: vec![],
+                attachments: vec![],
+            })
+            .unwrap_err()
+            .code,
+            "chat.empty"
+        );
+        assert_eq!(
+            s.save_history(ChatHistorySave {
+                repo: " ".into(),
+                id: None,
+                title: None,
+                messages: vec![user("hola")],
+                attachments: vec![],
+            })
+            .unwrap_err()
+            .code,
+            "chat.repo-required"
+        );
+        assert_eq!(
+            s.save_history(ChatHistorySave {
+                repo: "/r".into(),
+                id: Some("id-9".into()),
+                title: None,
+                messages: vec![user("hola")],
+                attachments: vec![],
+            })
+            .unwrap_err()
+            .code,
+            "chat.not-found"
+        );
     }
 
     #[test]
@@ -925,5 +2260,158 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "ai.unknown-provider");
+    }
+
+    fn conflict_source() -> Arc<FakeConflicts> {
+        let source = FakeConflicts::default();
+        source.contexts.lock().unwrap().insert(
+            "a.txt".into(),
+            ConflictContext {
+                path: "a.txt".into(),
+                ours: "nuestro\n".into(),
+                theirs: "suyo\n".into(),
+                base: Some("base\n".into()),
+                ours_label: "main".into(),
+                theirs_label: "feature".into(),
+                commit_messages: vec!["feat: uno".into()],
+            },
+        );
+        Arc::new(source)
+    }
+
+    fn conflict_handler(s: &Setup, source: Arc<FakeConflicts>) -> SuggestConflictResolutionHandler {
+        SuggestConflictResolutionHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            source,
+        )
+    }
+
+    #[test]
+    fn f_07_3_la_propuesta_llega_pendiente_con_diff_y_explicacion() {
+        let s = setup_with(
+            FakeAi::new(Ok(
+                "nuestro\n---EXPLANATION---\nSe conserva el cambio de main.".into(),
+            )),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let source = conflict_source();
+        let (ctx, chunks) = capturing_ctx();
+        let out = run_with(
+            &conflict_handler(&s, source.clone()),
+            SuggestConflictResolution {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                block: Some(0),
+            },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(out.proposal, "nuestro");
+        assert_eq!(out.explanation, "Se conserva el cambio de main.");
+        assert_eq!(out.confidence, ConflictConfidenceDto::High);
+        assert!(out.pending_review, "nunca se aplica sola");
+        assert_eq!(*source.calls.lock().unwrap(), ["/r:a.txt:Some(0)"]);
+        assert!(chunks.lock().unwrap().concat().contains("nuestro"));
+        let req = s.ai.requests()[0].0.clone();
+        assert!(req.system.contains("conflicting block"));
+        let content = &req.messages[0].content;
+        assert!(content.contains("COMMITS INVOLVED:\n- feat: uno"));
+        assert!(content.contains("OURS (main):\nnuestro"));
+        assert!(content.contains("THEIRS (feature):\nsuyo"));
+        assert!(content.contains("BASE:\nbase"));
+    }
+
+    #[test]
+    fn f_07_3_el_archivo_completo_usa_el_prompt_de_archivo() {
+        let s = setup_with(
+            FakeAi::new(Ok(
+                "archivo entero\n---EXPLANATION---\nRevisa manualmente el resto.".into(),
+            )),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let out = run(
+            &conflict_handler(&s, conflict_source()),
+            SuggestConflictResolution {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                block: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(out.confidence, ConflictConfidenceDto::Low);
+        assert_eq!(out.block, None);
+        assert!(s.ai.requests()[0].0.system.contains("whole merged file"));
+    }
+
+    #[test]
+    fn f_07_3_sin_proveedor_o_con_respuesta_vacia_no_hay_propuesta() {
+        let source = conflict_source();
+        let s = setup();
+        let e = run(
+            &conflict_handler(&s, source.clone()),
+            SuggestConflictResolution {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                block: Some(0),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "ai.not-configured");
+        assert!(source.calls.lock().unwrap().is_empty());
+
+        let s = setup_with(FakeAi::new(Ok("   ".into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        let e = run(
+            &conflict_handler(&s, conflict_source()),
+            SuggestConflictResolution {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+                block: Some(0),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "ai.empty-response");
+    }
+
+    #[test]
+    fn f_07_4_resolver_todo_recorre_los_archivos_y_no_marca_nada() {
+        let s = setup_with(
+            FakeAi::new(Ok(
+                "resuelto\n---EXPLANATION---\nSe combinan ambos cambios.".into(),
+            )),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let source = conflict_source();
+        source
+            .conflicted
+            .lock()
+            .unwrap()
+            .extend(["a.txt".into(), "b.txt".into()]);
+        source.contexts.lock().unwrap().insert(
+            "b.txt".into(),
+            ConflictContext {
+                path: "b.txt".into(),
+                ours: "b-ours".into(),
+                theirs: "b-theirs".into(),
+                ..Default::default()
+            },
+        );
+        let handler = ResolveAllConflictsHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            source.clone(),
+        );
+        let out = run(&handler, ResolveAllConflicts { repo: "/r".into() }).unwrap();
+        assert_eq!(out.len(), 2);
+        assert!(
+            out.iter()
+                .all(|f| f.suggestion.as_ref().is_some_and(|s| s.pending_review))
+        );
+        assert_eq!(
+            *source.calls.lock().unwrap(),
+            ["/r:a.txt:None", "/r:b.txt:None"]
+        );
     }
 }

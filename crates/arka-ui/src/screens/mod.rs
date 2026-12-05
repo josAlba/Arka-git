@@ -1,7 +1,14 @@
 pub mod activity_view;
+pub mod assistant;
 pub mod changes_view;
+pub mod github;
+pub mod github_repos;
 pub mod graph_view;
+pub mod health;
 pub mod projects;
+pub mod remotes;
 pub mod repo;
 pub mod settings;
+pub mod stash_tags;
 pub mod wizards;
+pub mod worktrees;

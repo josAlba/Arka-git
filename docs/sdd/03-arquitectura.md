@@ -36,7 +36,7 @@ con un núcleo hexagonal (puertos y adaptadores) y la interfaz en **Leptos** com
 
 | Contexto | Responsabilidad | Agregados / modelos clave |
 |----------|-----------------|---------------------------|
-| `workspace` | Repos conocidos: abrir, init, clonar, recientes, favoritos | `RecentRepositories`, `RepositoryPath`, `CloneUrl`, `InitOptions` |
+| `workspace` | Repos conocidos: abrir, init, clonar, recientes, favoritos, grupos y escaneo de carpetas | `RecentRepositories`, `ProjectGroups`, `RepositoryPath`, `CloneUrl`, `InitOptions` |
 | `version-control` | Todo lo que ocurre dentro de un repo git | `CommitHash`, `BranchName`, `CommitMessage`, `HistoryFilter`, `GraphLayout`, `WorkingTreeStatus` |
 | `insights` | Estadísticas y mapa de actividad | `ActivityCalendar`, `Streaks` |
 | `assistant` | IA multi-proveedor | `AiProviderConfig`, `PromptBuilder`, `CommitSuggestion` |
@@ -85,6 +85,8 @@ UI ◀── JSON tipado (o ErrorDto {code, message}) ── refresco de queries
 | `GitRunner` | infra | `tokio::process`, timeout y cancelación con `Ctx` |
 | `RepositoryInspector` | workspace | `GitRepositoryInspector` |
 | `RepositoryFactory` (init/clone) | workspace | `GitRepositoryFactory` |
+| `RepositoryScanner` (F-19.6) | workspace | `GitRepositoryScanner` (`tokio::fs`, sin symlinks) |
+| `GroupIdGenerator` (F-19.2) | workspace | `UuidIdGenerator` |
 | `DocumentStore<T>` | shared | `JsonDocumentStore` (escritura atómica), `InMemoryDocumentStore` (tests) |
 | `CommitHistoryReader` | version-control | `GitLogReader` (+ `GitLogParser`) |
 | `WorkingTreeGateway` | version-control | `GitWorkingTree` (+ `PorcelainV2Parser`) |

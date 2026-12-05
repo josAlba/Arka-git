@@ -13,6 +13,12 @@ pub const BRANCH_FORMAT: &str =
 /// Formato de `git show -s` para el detalle de un commit.
 pub const DETAIL_FORMAT: &str = "%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%cI%x1f%s%x1f%b";
 
+/// F-09: formato de `git stash list` para `parse_stash_list`.
+pub const STASH_LIST_FORMAT: &str = "%gd%x1f%H%x1f%ci%x1f%gs";
+
+/// F-10: formato de `git for-each-ref refs/tags` para `parse_tag_list`.
+pub const TAG_LIST_FORMAT: &str = "%(refname:short)%1f%(objecttype)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:iso-strict)%1f%(contents:subject)";
+
 const US: char = '\x1f';
 const RS: char = '\x1e';
 

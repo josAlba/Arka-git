@@ -2,8 +2,12 @@
 
 use leptos::ev;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
-use crate::format::{hash_color, initials};
+use crate::a11y;
+use crate::format::{hash_color, initials, lane_color};
+use crate::gravatar::gravatar_url;
+use crate::i18n::t;
 use crate::icons::Icon;
 use crate::store::Store;
 
@@ -16,12 +20,27 @@ pub fn Dialog(
     #[prop(optional)] footer: Option<Children>,
     #[prop(optional)] width: Option<u32>,
 ) -> impl IntoView {
+    let dialog_ref = NodeRef::<leptos::html::Div>::new();
+    let title_id = a11y::unique_id("dialog-title");
+    let previous = a11y::active_element();
     let handle = window_event_listener(ev::keydown, move |e| {
-        if e.key() == "Escape" {
-            on_close.run(());
+        let container = dialog_ref
+            .get_untracked()
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+        a11y::dialog_keydown(&e, container, &|| on_close.run(()));
+    });
+    Effect::new(move |_| {
+        if let Some(el) = dialog_ref
+            .get()
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            a11y::focus_initial(&el);
         }
     });
-    on_cleanup(move || handle.remove());
+    on_cleanup(move || {
+        handle.remove();
+        a11y::restore_focus(previous.clone());
+    });
     let style = width.map(|w| format!("width: min({w}px, 92vw)"));
     view! {
         <div
@@ -32,9 +51,17 @@ pub fn Dialog(
                 }
             }
         >
-            <div class="dialog" role="dialog" aria-modal="true" style=style>
+            <div
+                class="dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby=title_id.clone()
+                tabindex="-1"
+                node_ref=dialog_ref
+                style=style
+            >
                 <header>
-                    <h2>{move || title.get()}</h2>
+                    <h2 id=title_id.clone()>{move || title.get()}</h2>
                     {subtitle.map(|s| s())}
                 </header>
                 <div class="body">{children()}</div>
@@ -67,7 +94,7 @@ pub fn Wizard(
         }
     });
     let steps_view = view! {
-        <div class="steps" aria-label="Progreso">
+        <div class="steps" aria-label=move || t("ui.progress")>
             {steps
                 .into_iter()
                 .enumerate()
@@ -104,7 +131,7 @@ pub fn Wizard(
         (!hide_footer.get()).then(|| {
             view! {
                 <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                    "Cancelar"
+                    {move || t("common.cancel")}
                 </button>
                 <div class="grow"></div>
                 <Show when=move || { step.get() > 0 }>
@@ -117,7 +144,7 @@ pub fn Wizard(
                         }
                         disabled=move || busy.get()
                     >
-                        "← Atrás"
+                        {move || t("common.back")}
                     </button>
                 </Show>
                 <button
@@ -132,7 +159,7 @@ pub fn Wizard(
                         next_label
                             .get()
                             .unwrap_or_else(|| {
-                                if step.get() + 1 == total { "Confirmar".into() } else { "Siguiente →".into() }
+                                if step.get() + 1 == total { t("common.confirm") } else { t("common.next") }
                             })
                     }}
                 </button>
@@ -160,12 +187,27 @@ where
     F: Fn() -> Option<FV> + Send + Sync + 'static,
     FV: IntoView + 'static,
 {
+    let dialog_ref = NodeRef::<leptos::html::Div>::new();
+    let title_id = a11y::unique_id("wizard-title");
+    let previous = a11y::active_element();
     let handle = window_event_listener(ev::keydown, move |e| {
-        if e.key() == "Escape" {
-            on_close.run(());
+        let container = dialog_ref
+            .get_untracked()
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+        a11y::dialog_keydown(&e, container, &|| on_close.run(()));
+    });
+    Effect::new(move |_| {
+        if let Some(el) = dialog_ref
+            .get()
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            a11y::focus_initial(&el);
         }
     });
-    on_cleanup(move || handle.remove());
+    on_cleanup(move || {
+        handle.remove();
+        a11y::restore_focus(previous.clone());
+    });
     view! {
         <div
             class="overlay"
@@ -175,9 +217,16 @@ where
                 }
             }
         >
-            <div class="dialog" role="dialog" aria-modal="true">
+            <div
+                class="dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby=title_id.clone()
+                tabindex="-1"
+                node_ref=dialog_ref
+            >
                 <header>
-                    <h2>{move || title.get()}</h2>
+                    <h2 id=title_id.clone()>{move || title.get()}</h2>
                     {steps}
                 </header>
                 <div class="body">{children()}</div>
@@ -189,7 +238,7 @@ where
 
 #[component]
 pub fn Field(
-    #[prop(into)] label: String,
+    #[prop(into)] label: Signal<String>,
     #[prop(optional, into)] help: Option<ViewFn>,
     #[prop(optional, into)] error: MaybeProp<String>,
     #[prop(optional, into)] ok: MaybeProp<String>,
@@ -198,13 +247,13 @@ pub fn Field(
 ) -> impl IntoView {
     view! {
         <div class="field">
-            <label for=html_for>{label}</label>
+            <label for=html_for>{move || label.get()}</label>
             {children()}
             {move || {
                 if let Some(e) = error.get().filter(|e| !e.is_empty()) {
-                    view! { <span class="error">" " {e}</span> }.into_any()
+                    view! { <span class="error" role="alert">" " {e}</span> }.into_any()
                 } else if let Some(o) = ok.get().filter(|o| !o.is_empty()) {
-                    view! { <span class="ok">" " {o}</span> }.into_any()
+                    view! { <span class="ok" role="status">" " {o}</span> }.into_any()
                 } else if let Some(h) = help.clone() {
                     view! { <span class="help">{h.run()}</span> }.into_any()
                 } else {
@@ -235,6 +284,9 @@ pub fn Avatar(
     #[prop(into)] name: String,
     #[prop(optional, into)] email: Option<String>,
     #[prop(optional)] size: Option<u32>,
+    /// Color explícito del perfil (F-20); si falta, se deriva del email/nombre.
+    #[prop(optional, into)]
+    color: MaybeProp<u8>,
 ) -> impl IntoView {
     let size = size.unwrap_or(20);
     let email = email.filter(|e| !e.is_empty());
@@ -242,14 +294,50 @@ pub fn Avatar(
         Some(e) => format!("{name} <{e}>"),
         None => name.clone(),
     };
-    let bg = hash_color(email.as_deref().unwrap_or(&name));
+    let bg = color
+        .get()
+        .map(|c| lane_color(i64::from(c)))
+        .unwrap_or_else(|| hash_color(email.as_deref().unwrap_or(&name)));
     let style = format!(
         "background: {bg}; width: {size}px; height: {size}px; font-size: {}px",
         f64::from(size) * 0.45
     );
+    // #90: la imagen solo se pide si el usuario activó Gravatar y el email es válido. Las
+    // iniciales siguen debajo: si el servicio responde 404 o falla, se quitan sin parpadeo.
+    let gravatar_enabled = Store::get().gravatar_enabled;
+    let email_for_src = email.clone();
+    let src = Signal::derive(move || {
+        if gravatar_enabled.get() {
+            email_for_src.as_deref().and_then(|e| gravatar_url(e, size))
+        } else {
+            None
+        }
+    });
+    let failed = RwSignal::new(false);
+    Effect::new(move |_| {
+        src.get();
+        failed.set(false);
+    });
     view! {
-        <span class="avatar" title=title style=style>
+        <span class="avatar" title=title style=style aria-hidden="true">
             {initials(&name)}
+            {move || {
+                src.get()
+                    .filter(|_| !failed.get())
+                    .map(|url| {
+                        view! {
+                            <img
+                                class="avatar-img"
+                                src=url
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                referrerpolicy="no-referrer"
+                                on:error=move |_| failed.set(true)
+                            />
+                        }
+                    })
+            }}
         </span>
     }
 }
@@ -282,7 +370,7 @@ pub fn StatusIcon(#[prop(into)] status: String) -> impl IntoView {
 /// consistente con el resto de la UI (nunca un emoji).
 #[component]
 pub fn Empty(
-    #[prop(into)] title: String,
+    #[prop(into)] title: Signal<String>,
     #[prop(optional)] icon: Option<&'static str>,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
@@ -291,7 +379,7 @@ pub fn Empty(
             {icon.map(|name| {
                 view! { <div class="empty-icon"><Icon name=name /></div> }
             })}
-            <strong>{title}</strong>
+            <strong>{move || title.get()}</strong>
             {children.map(|c| c())}
         </div>
     }
@@ -323,12 +411,12 @@ pub fn Toasts() -> impl IntoView {
 pub fn Toggle(
     #[prop(into)] checked: Signal<bool>,
     #[prop(into)] on_change: Callback<bool>,
-    #[prop(into)] label: String,
+    #[prop(into)] label: Signal<String>,
 ) -> impl IntoView {
     view! {
         <label class="toggle">
             <input type="checkbox" prop:checked=move || checked.get() on:change=move |e| on_change.run(event_target_checked(&e)) />
-            {label}
+            {move || label.get()}
         </label>
     }
 }
