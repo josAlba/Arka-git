@@ -7,8 +7,8 @@ use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
 use super::ports::{
-    AiCompletionPort, ChatIdGenerator, CompletionRequest, ConflictContext, ConflictContextSource,
-    RepoTextSource, SecretStore,
+    AiCompletionPort, ChatIdGenerator, CommitContext, CompletionRequest, ConflictContext,
+    ConflictContextSource, RepoTextSource, SecretStore,
 };
 use crate::shared::DomainError;
 use crate::shared::{AppResult, Ctx};
@@ -127,6 +127,8 @@ pub struct FakeSource {
     pub staged: String,
     pub branch: String,
     pub commits: String,
+    pub commit_meta: CommitContext,
+    pub range_commits: Vec<String>,
     pub conflicts: Vec<String>,
     pub pull_request: String,
     pub calls: Mutex<Vec<String>>,
@@ -138,6 +140,14 @@ impl Default for FakeSource {
             staged: "diff --git a/a.ts b/a.ts\n+x".into(),
             branch: "feature/x".into(),
             commits: "- feat: uno\n- fix: dos".into(),
+            commit_meta: CommitContext {
+                summary: "feat: uno".into(),
+                body: "Detalle del commit".into(),
+                author: "Ana".into(),
+                date: "2026-12-05T10:00:00Z".into(),
+                files: vec!["M a.ts".into()],
+            },
+            range_commits: vec!["abc1234 feat: uno".into(), "def5678 fix: dos".into()],
             conflicts: vec!["a.ts".into()],
             pull_request: "PR #7: Arregla el login\n\nDetalle de la PR".into(),
             calls: Mutex::default(),
@@ -162,6 +172,20 @@ impl RepoTextSource for FakeSource {
     }
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
         self.record(format!("commit:{repo}:{hash}"), "patch")
+    }
+    async fn commit_context(&self, repo: &str, hash: &str) -> AppResult<CommitContext> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("commit-meta:{repo}:{hash}"));
+        Ok(self.commit_meta.clone())
+    }
+    async fn commits_between(&self, repo: &str, base: &str, head: &str) -> AppResult<Vec<String>> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("range:{repo}:{base}..{head}"));
+        Ok(self.range_commits.clone())
     }
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
         self.record(format!("file:{repo}:{path}"), "contenido")

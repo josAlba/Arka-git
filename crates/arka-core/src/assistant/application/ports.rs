@@ -32,12 +32,27 @@ pub trait SecretStore: Send + Sync {
     async fn delete(&self, key: &str) -> AppResult<()>;
 }
 
+/// Mensaje y metadatos de un commit (F-12.3). El contexto `assistant` no conoce git.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommitContext {
+    pub summary: String,
+    pub body: String,
+    pub author: String,
+    pub date: String,
+    /// Archivos afectados con su estado (`M src/a.ts`), si están disponibles.
+    pub files: Vec<String>,
+}
+
 /// Texto del repositorio para dar contexto a la IA (lo adapta el composition root desde git).
 #[async_trait]
 pub trait RepoTextSource: Send + Sync {
     async fn staged_diff(&self, repo: &str) -> AppResult<String>;
     async fn unstaged_diff(&self, repo: &str) -> AppResult<String>;
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String>;
+    /// F-12.3: mensaje, autor, fecha y archivos del commit.
+    async fn commit_context(&self, repo: &str, hash: &str) -> AppResult<CommitContext>;
+    /// F-12.4: asuntos de los commits del rango `base..head`.
+    async fn commits_between(&self, repo: &str, base: &str, head: &str) -> AppResult<Vec<String>>;
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String>;
     /// `git diff base...head` para comparar dos ramas.
     async fn branch_diff(&self, repo: &str, base: &str, head: &str) -> AppResult<String>;

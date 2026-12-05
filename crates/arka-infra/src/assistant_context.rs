@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use arka_core::assistant::application::ports::RepoTextSource;
+use arka_core::assistant::application::ports::{CommitContext, RepoTextSource};
 use arka_core::github::application::GitHubGateway;
 use arka_core::github::domain::PullRequestDetail;
 use arka_core::shared::{AppResult, DomainError};
@@ -75,6 +75,12 @@ impl RepoTextSource for ChatRepoTextSource {
     }
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
         self.git.commit_patch(repo, hash).await
+    }
+    async fn commit_context(&self, repo: &str, hash: &str) -> AppResult<CommitContext> {
+        self.git.commit_context(repo, hash).await
+    }
+    async fn commits_between(&self, repo: &str, base: &str, head: &str) -> AppResult<Vec<String>> {
+        self.git.commits_between(repo, base, head).await
     }
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
         self.git.file_content(repo, path).await

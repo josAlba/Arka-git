@@ -10,9 +10,9 @@ pub use ai_provider::{AiProviderConfig, AiProviderInfo, provider_info, providers
 pub use ai_settings::AiSettingsState;
 pub use history::{ChatHistoryState, SavedConversation, normalize_title, title_from_messages};
 pub use prompt_builder::{
-    Attachment, CondensedDiff, ConflictPrompt, Prompt, PromptBuilder, PromptMessage,
+    Attachment, CommitPrompt, CondensedDiff, ConflictPrompt, Prompt, PromptBuilder, PromptMessage,
     attachment_block, condense_diff, estimate_tokens, parse_commit_suggestion,
-    parse_conflict_suggestion,
+    parse_conflict_suggestion, parse_pull_request,
 };
 pub use prompts::{
     BUILTIN_REVIEW_DIFF, BUILTIN_SUMMARY, BUILTIN_WRITE_TESTS, PromptLibrary, SavedPrompt,

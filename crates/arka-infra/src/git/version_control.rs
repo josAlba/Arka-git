@@ -8,7 +8,7 @@ use arka_contract::{
     AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, MergesFilter, RemoteDto,
     RepoOperation,
 };
-use arka_core::assistant::application::ports::RepoTextSource;
+use arka_core::assistant::application::ports::{CommitContext, RepoTextSource};
 use arka_core::shared::{AppResult, DomainError, Progress};
 use arka_core::version_control::application::ports::{
     BranchGateway, CommitDate, CommitHistoryReader, LogEntry, OperationOutcome, PatchApplication,
@@ -1064,6 +1064,67 @@ impl RepoTextSource for GitRepoTextSource {
         self.git
             .exec(repo, &git_args!["show", "-M", "--stat", "--patch", h, "--"])
             .await
+    }
+
+    async fn commit_context(&self, repo: &str, hash: &str) -> AppResult<CommitContext> {
+        let h = safe_ref(hash)?;
+        let meta = self
+            .git
+            .exec(
+                repo,
+                &git_args!["show", "-s", "--format=%an%x1f%ad%x1f%s%x1f%b", h, "--"],
+            )
+            .await?;
+        let mut parts = meta.split('\x1f');
+        let author = parts.next().unwrap_or_default().trim().to_string();
+        let date = parts.next().unwrap_or_default().trim().to_string();
+        let summary = parts.next().unwrap_or_default().trim().to_string();
+        let body = parts.next().unwrap_or_default().trim().to_string();
+        let files = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "diff-tree",
+                    "--no-commit-id",
+                    "-r",
+                    "-M",
+                    "--root",
+                    "--diff-merges=first-parent",
+                    "--name-status",
+                    h,
+                    "--"
+                ],
+            )
+            .await?;
+        Ok(CommitContext {
+            summary,
+            body,
+            author,
+            date,
+            files: files
+                .lines()
+                .map(|l| l.trim().replace('\t', " "))
+                .filter(|l| !l.is_empty())
+                .collect(),
+        })
+    }
+
+    async fn commits_between(&self, repo: &str, base: &str, head: &str) -> AppResult<Vec<String>> {
+        let range = format!("{}..{}", safe_ref(base)?, safe_ref(head)?);
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args!["log", "--no-merges", "--format=%h %s", &range, "--"],
+            )
+            .await?;
+        Ok(out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
     }
 
     async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {

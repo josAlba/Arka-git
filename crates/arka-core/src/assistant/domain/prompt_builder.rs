@@ -4,6 +4,12 @@ use arka_contract::{ChatRole, Language};
 
 /// Presupuesto por defecto del diff para generar el mensaje de commit.
 pub const COMMIT_DIFF_MAX_CHARS: usize = 24_000;
+/// Presupuesto del diff al explicar un commit (F-12.3).
+pub const EXPLAIN_DIFF_MAX_CHARS: usize = 20_000;
+/// Presupuesto del diff al proponer una pull request (F-12.4).
+pub const PULL_REQUEST_DIFF_MAX_CHARS: usize = 24_000;
+/// Presupuesto de la lista de commits al proponer una pull request (F-12.4).
+pub const PULL_REQUEST_COMMITS_MAX_CHARS: usize = 8_000;
 /// Presupuesto de cada adjunto del chat.
 pub const ATTACHMENT_MAX_CHARS: usize = 20_000;
 /// Mínimo por archivo aunque haya muchos.
@@ -183,6 +189,17 @@ fn language_name(language: Language) -> &'static str {
     }
 }
 
+fn omitted_note(files: &[String]) -> String {
+    if files.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\nOmitted files: {} (sensitive, lockfile or binary).",
+            files.join(", ")
+        )
+    }
+}
+
 /// Datos de un conflicto para construir el prompt (F-07.3).
 #[derive(Debug, Clone, Copy)]
 pub struct ConflictPrompt<'a> {
@@ -194,6 +211,18 @@ pub struct ConflictPrompt<'a> {
     pub theirs_label: &'a str,
     pub commit_messages: &'a [String],
     pub whole_file: bool,
+}
+
+/// Datos de un commit para explicarlo en lenguaje llano (F-12.3).
+#[derive(Debug, Clone, Copy)]
+pub struct CommitPrompt<'a> {
+    pub hash: &'a str,
+    pub summary: &'a str,
+    pub body: &'a str,
+    pub author: &'a str,
+    pub date: &'a str,
+    pub files: &'a [String],
+    pub diff: &'a str,
 }
 
 pub struct PromptBuilder;
@@ -221,14 +250,7 @@ impl PromptBuilder {
             "Output ONLY the commit message: no code fences, no quotes, no preamble.".to_string(),
         ]
         .join("\n");
-        let omitted = if condensed.omitted_files.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "\n\nOmitted files: {} (sensitive, lockfile or binary).",
-                condensed.omitted_files.join(", ")
-            )
-        };
+        let omitted = omitted_note(&condensed.omitted_files);
         Prompt {
             system,
             messages: vec![PromptMessage {
@@ -236,6 +258,112 @@ impl PromptBuilder {
                 content: format!("Staged diff:\n\n{}{omitted}", condensed.text),
             }],
             max_tokens: 1024,
+        }
+    }
+
+    /// F-12.3: explicación en lenguaje llano de un commit con su diff y metadatos.
+    pub fn explain_commit(input: CommitPrompt<'_>, language: Language) -> Prompt {
+        let condensed = condense_diff(input.diff, EXPLAIN_DIFF_MAX_CHARS);
+        let system = [
+            "You are a senior software engineer who explains git commits to teammates in plain language.".to_string(),
+            format!("Write the explanation in {}.", language_name(language)),
+            "Base every statement on the commit message, metadata and diff; never invent files, behaviour, tests or intentions that the data does not support. If something is missing or unclear, say so explicitly.".to_string(),
+            "Return Markdown only (no code fences around the whole answer): a short summary, the impact for users or developers, and any risks or follow-ups justified by the diff.".to_string(),
+            "Do not repeat the raw diff and do not tell the user to run commands.".to_string(),
+        ]
+        .join("\n");
+        let message = [input.summary.trim(), input.body.trim()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let files = if input.files.is_empty() {
+            "(not provided)".to_string()
+        } else {
+            input
+                .files
+                .iter()
+                .map(|f| format!("- {}", f.trim()))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let diff = if condensed.text.trim().is_empty() {
+            "(no diff available)".to_string()
+        } else {
+            condensed.text.clone()
+        };
+        let omitted = omitted_note(&condensed.omitted_files);
+        Prompt {
+            system,
+            messages: vec![PromptMessage {
+                role: ChatRole::User,
+                content: format!(
+                    "Commit: {}\nAuthor: {}\nDate: {}\n\nMessage:\n{}\n\nFiles changed:\n{files}{omitted}\n\nDiff:\n{diff}",
+                    input.hash,
+                    input.author,
+                    input.date,
+                    if message.is_empty() {
+                        "(empty message)"
+                    } else {
+                        &message
+                    },
+                ),
+            }],
+            max_tokens: 1200,
+        }
+    }
+
+    /// F-12.4: título (Conventional Commits opcional) y descripción de PR desde `base..head`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pull_request(
+        base: &str,
+        head: &str,
+        commits: &[String],
+        diff: &str,
+        language: Language,
+        conventional: bool,
+        max_chars: Option<usize>,
+    ) -> Prompt {
+        let condensed = condense_diff(diff, max_chars.unwrap_or(PULL_REQUEST_DIFF_MAX_CHARS));
+        let commit_list = if commits.is_empty() {
+            "(no commits)".to_string()
+        } else {
+            let list = commits
+                .iter()
+                .map(|c| format!("- {}", c.trim()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            truncate_file(&list, PULL_REQUEST_COMMITS_MAX_CHARS)
+        };
+        let title_rule = if conventional {
+            "The first line MUST follow Conventional Commits: type(optional scope): description (types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert)."
+        } else {
+            "The first line is a concise imperative title without a trailing period."
+        };
+        let system = [
+            "You are an expert software engineer who writes clear pull request descriptions.".to_string(),
+            format!("Write the title and description in {}.", language_name(language)),
+            title_rule.to_string(),
+            "The first line is the title (at most 72 characters). Then a blank line and a Markdown body with short sections: what changes, why, and how to test, using bullets. Translate the section headings to the output language.".to_string(),
+            "Use only the commit messages and diff provided; never invent files, behaviour, test results or motivations. If the commits do not mention tests, say so explicitly instead of inventing them.".to_string(),
+            "Output ONLY the title and body: no code fences, no quotes, no preamble.".to_string(),
+        ]
+        .join("\n");
+        let diff = if condensed.text.trim().is_empty() {
+            "(no diff available)".to_string()
+        } else {
+            condensed.text.clone()
+        };
+        let omitted = omitted_note(&condensed.omitted_files);
+        Prompt {
+            system,
+            messages: vec![PromptMessage {
+                role: ChatRole::User,
+                content: format!(
+                    "Base branch: {base}\nHead branch: {head}\n\nCommits in {base}..{head}:\n{commit_list}{omitted}\n\nCondensed diff:\n{diff}"
+                ),
+            }],
+            max_tokens: 1800,
         }
     }
 
@@ -333,29 +461,54 @@ fn strip_quotes(s: &str) -> &str {
     s.trim_matches(|c| matches!(c, '"' | '\'' | '`'))
 }
 
-/// Quita prefijos como `Commit message:` o `Mensaje de commit:` (sin distinguir mayúsculas).
+/// Quita prefijos como `Commit message:`, `Mensaje de commit:` o `Title:` (sin distinguir mayúsculas).
 fn strip_label(s: &str) -> &str {
-    for label in ["commit message", "mensaje de commit"] {
-        if s.get(..label.len())
-            .is_some_and(|p| p.eq_ignore_ascii_case(label))
-            && let Some(after) = s[label.len()..].trim_start().strip_prefix(':')
-        {
-            return after.trim_start();
+    let lower = s.to_lowercase();
+    for label in [
+        "commit message",
+        "mensaje de commit",
+        "title",
+        "título",
+        "titulo",
+    ] {
+        if lower.starts_with(label) {
+            let end = s
+                .char_indices()
+                .nth(label.chars().count())
+                .map_or(s.len(), |(i, _)| i);
+            if let Some(after) = s
+                .get(end..)
+                .unwrap_or_default()
+                .trim_start()
+                .strip_prefix(':')
+            {
+                return after.trim_start();
+            }
         }
     }
     s
 }
 
-/// Convierte la salida del modelo en `(resumen, cuerpo)`.
-pub fn parse_commit_suggestion(raw: &str) -> (String, String) {
+/// Convierte la salida del modelo en `(título, cuerpo)`.
+fn parse_title_body(raw: &str) -> (String, String) {
     let text = strip_fences(raw);
     let mut lines = text.trim().split('\n').skip_while(|l| l.trim().is_empty());
-    let summary = strip_quotes(strip_label(lines.next().unwrap_or_default().trim()))
+    let title = strip_quotes(strip_label(lines.next().unwrap_or_default().trim()))
         .trim()
         .to_string();
     let rest = lines.collect::<Vec<_>>().join("\n");
     let body = strip_quotes(rest.trim()).trim().to_string();
-    (summary, body)
+    (title, body)
+}
+
+/// Convierte la salida del modelo en `(resumen, cuerpo)`.
+pub fn parse_commit_suggestion(raw: &str) -> (String, String) {
+    parse_title_body(raw)
+}
+
+/// Convierte la salida del modelo en `(título, descripción)` de una PR (F-12.4).
+pub fn parse_pull_request(raw: &str) -> (String, String) {
+    parse_title_body(raw)
 }
 
 /// Separa una propuesta de conflicto en `(código, explicación)` (F-07.3).
@@ -508,6 +661,154 @@ mod tests {
             pair("chore: z", "")
         );
         assert_eq!(parse_commit_suggestion("   "), pair("", ""));
+    }
+
+    #[test]
+    fn f_12_3_explica_commit_con_metadatos_diff_e_idioma() {
+        let files = ["M src/a.ts".to_string()];
+        let p = PromptBuilder::explain_commit(
+            CommitPrompt {
+                hash: "abc1234",
+                summary: "feat: añade botón",
+                body: "Detalle del cambio",
+                author: "Ana",
+                date: "2026-12-05T10:00:00Z",
+                files: &files,
+                diff: &diff("src/a.ts", 2),
+            },
+            Language::Es,
+        );
+        assert!(p.system.contains("español"));
+        assert!(p.system.contains("never invent"));
+        assert!(p.system.contains("Markdown"));
+        let c = &p.messages[0].content;
+        assert!(c.starts_with("Commit: abc1234\nAuthor: Ana"));
+        assert!(c.contains("feat: añade botón\n\nDetalle del cambio"));
+        assert!(c.contains("- M src/a.ts"));
+        assert!(c.contains("+línea 1"));
+        assert_eq!((p.messages[0].role, p.max_tokens), (ChatRole::User, 1200));
+        let en = PromptBuilder::explain_commit(
+            CommitPrompt {
+                hash: "abc1234",
+                summary: "feat: x",
+                body: "",
+                author: "Ana",
+                date: "hoy",
+                files: &[],
+                diff: "",
+            },
+            Language::En,
+        );
+        assert!(en.system.contains("English"));
+        assert!(
+            en.messages[0]
+                .content
+                .contains("Files changed:\n(not provided)")
+        );
+        assert!(
+            en.messages[0]
+                .content
+                .contains("Diff:\n(no diff available)")
+        );
+        assert!(!en.messages[0].content.contains("Detalle"));
+    }
+
+    #[test]
+    fn f_12_3_marca_los_archivos_omitidos_al_explicar() {
+        let d = format!("{}\n{}", diff(".env", 2), diff("src/a.ts", 1));
+        let p = PromptBuilder::explain_commit(
+            CommitPrompt {
+                hash: "abc1234",
+                summary: "chore: x",
+                body: "",
+                author: "Ana",
+                date: "hoy",
+                files: &[],
+                diff: &d,
+            },
+            Language::Es,
+        );
+        let c = &p.messages[0].content;
+        assert!(!c.contains("a/.env"));
+        assert!(c.contains("Omitted files: .env"));
+        assert!(c.contains("src/a.ts"));
+    }
+
+    #[test]
+    fn f_12_4_pull_request_incluye_rango_commits_y_diff_sin_inventar() {
+        let commits = [
+            "abc1234 feat: uno".to_string(),
+            "def5678 fix: dos".to_string(),
+        ];
+        let p = PromptBuilder::pull_request(
+            "main",
+            "feature/x",
+            &commits,
+            &diff("src/a.ts", 2),
+            Language::Es,
+            true,
+            None,
+        );
+        assert!(p.system.contains("español"));
+        assert!(p.system.contains("Conventional Commits"));
+        assert!(p.system.contains("never invent"));
+        assert!(p.system.contains("tests"));
+        assert!(p.system.contains("title"));
+        let c = &p.messages[0].content;
+        assert!(c.starts_with("Base branch: main\nHead branch: feature/x"));
+        assert!(c.contains("Commits in main..feature/x:\n- abc1234 feat: uno\n- def5678 fix: dos"));
+        assert!(c.contains("Condensed diff:"));
+        assert!(c.contains("+línea 1"));
+        assert_eq!((p.messages[0].role, p.max_tokens), (ChatRole::User, 1800));
+        let en = PromptBuilder::pull_request(
+            "main",
+            "feature/x",
+            &commits,
+            "",
+            Language::En,
+            false,
+            None,
+        );
+        assert!(en.system.contains("English"));
+        assert!(!en.system.contains("Conventional Commits"));
+        assert!(en.system.contains("concise imperative title"));
+        assert!(en.messages[0].content.contains("(no diff available)"));
+    }
+
+    #[test]
+    fn f_12_4_trunca_la_lista_de_commits_sin_silencio() {
+        let commits: Vec<String> = (0..600)
+            .map(|i| format!("{i:07x} feat: cambio número {i} con texto suficiente"))
+            .collect();
+        let p = PromptBuilder::pull_request(
+            "main",
+            "feature/x",
+            &commits,
+            &diff("a.ts", 1),
+            Language::Es,
+            true,
+            None,
+        );
+        let c = &p.messages[0].content;
+        assert!(c.contains("[… "));
+        assert!(c.contains("lines omitted]"));
+        assert!(c.chars().count() < 20_000);
+    }
+
+    #[test]
+    fn f_12_4_parse_limpia_vallas_y_prefijo_de_titulo() {
+        assert_eq!(
+            parse_pull_request("```markdown\nfeat: añade login\n\n## Qué cambia\n- Botón\n```"),
+            pair("feat: añade login", "## Qué cambia\n- Botón")
+        );
+        assert_eq!(
+            parse_pull_request("Title: fix: arregla x"),
+            pair("fix: arregla x", "")
+        );
+        assert_eq!(
+            parse_pull_request("TÍTULO : chore: y\n\nDetalle"),
+            pair("chore: y", "Detalle")
+        );
     }
 
     #[test]
