@@ -19,11 +19,14 @@ enum Status {
 #[component]
 pub fn CloneWizard(
     #[prop(optional)] initial_dir: Option<String>,
+    /// F-13.6: URL precargada desde «Mis repos».
+    #[prop(optional)]
+    initial_url: Option<String>,
     #[prop(into)] on_close: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let step = RwSignal::new(0usize);
-    let url = RwSignal::new(String::new());
+    let url = RwSignal::new(initial_url.unwrap_or_default());
     let url_state = RwSignal::new(UrlValidationDto {
         valid: false,
         error: None,

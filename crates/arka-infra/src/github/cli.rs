@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use arka_core::github::application::GitHubGateway;
 use arka_core::github::domain::{
-    CreatedItem, ForgeStatus, Issue, IssueDetail, IssueDraft, PullRequest, PullRequestDetail,
-    PullRequestDraft,
+    CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
+    IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
 };
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
@@ -22,6 +22,8 @@ use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(25);
 /// `gh --version` y `gh auth status` no deberían tardar.
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Crear un repositorio y publicar una carpeta local puede tardar más que una consulta.
+const CREATE_TIMEOUT: Duration = Duration::from_secs(120);
 
 fn args(values: &[&str]) -> Vec<String> {
     values.iter().map(|v| (*v).to_string()).collect()
@@ -202,6 +204,97 @@ impl GhCli {
                     e
                 }
             })
+    }
+
+    /// Usuario autenticado, para completar `owner/name` cuando el owner va vacío.
+    async fn current_login(&self) -> AppResult<String> {
+        let login = self
+            .exec(
+                None,
+                args(&["api", "user", "--jq", ".login"]),
+                None,
+                Some(LOCAL_TIMEOUT),
+            )
+            .await?;
+        let login = login.trim();
+        if login.is_empty() {
+            return Err(DomainError::new(
+                "gh.invalid-output",
+                "gh no devolvió el usuario autenticado",
+            ));
+        }
+        Ok(login.to_string())
+    }
+
+    async fn full_name(&self, options: &CreateRepositoryOptions) -> AppResult<String> {
+        if options.owner.is_empty() {
+            Ok(format!("{}/{}", self.current_login().await?, options.name))
+        } else {
+            Ok(options.name_with_owner())
+        }
+    }
+
+    /// `gh repo view <owner/repo>` solo necesita la URL y los datos de clonado.
+    async fn repository(&self, name_with_owner: &str) -> AppResult<RemoteRepository> {
+        let out = self
+            .exec(
+                None,
+                args(&[
+                    "repo",
+                    "view",
+                    name_with_owner,
+                    "--json",
+                    "name,nameWithOwner,owner,description,url,sshUrl,isPrivate,updatedAt,primaryLanguage",
+                ]),
+                None,
+                None,
+            )
+            .await?;
+        parser::parse_repository(&out)
+    }
+
+    async fn origin(&self, path: &str) -> Option<String> {
+        self.git
+            .try_exec(path, &git_args!["remote", "get-url", "origin"])
+            .await
+            .map(|url| url.trim().to_string())
+            .filter(|url| !url.is_empty())
+    }
+
+    /// Antes de crear el remoto: es un repo git, tiene commits y no tiene `origin`.
+    async fn ensure_publishable(&self, path: &str) -> AppResult<()> {
+        self.git
+            .exec(path, &git_args!["rev-parse", "--show-toplevel"])
+            .await?;
+        if self
+            .git
+            .exec(path, &git_args!["rev-parse", "--verify", "HEAD"])
+            .await
+            .is_err()
+        {
+            return Err(DomainError::new(
+                "gh.no-commits",
+                "La carpeta no tiene commits. Haz un commit inicial antes de publicarla en GitHub.",
+            ));
+        }
+        if self.origin(path).await.is_some() {
+            return Err(DomainError::new(
+                "gh.remote-exists",
+                "Esa carpeta ya tiene un remoto «origin». Quita el remoto o publica desde ese repositorio.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Publica una carpeta local con el `git` configurado (no con el que encuentre `gh`).
+    async fn attach_and_push(&self, path: &str, url: &str) -> AppResult<()> {
+        self.git
+            .exec(path, &git_args!["remote", "add", "origin", url])
+            .await?;
+        self.git
+            .exec(path, &git_args!["push", "-u", "origin", "HEAD"])
+            .await
+            .map(drop)
     }
 }
 
@@ -540,6 +633,84 @@ impl GitHubGateway for GhCli {
             .exec(Some(repo), command, Some(draft.body.clone()), None)
             .await?;
         Ok(parser::parse_created(&out))
+    }
+
+    async fn list_own_repositories(
+        &self,
+        owner: Option<&str>,
+        limit: u32,
+    ) -> AppResult<Vec<RemoteRepository>> {
+        let limit = limit.clamp(1, 100).to_string();
+        let mut command = args(&["repo", "list"]);
+        if let Some(owner) = owner.map(str::trim).filter(|o| !o.is_empty()) {
+            command.push(owner.to_string());
+        }
+        command.extend(args(&[
+            "--limit",
+            &limit,
+            "--json",
+            "name,nameWithOwner,owner,description,url,sshUrl,isPrivate,updatedAt,primaryLanguage",
+        ]));
+        let out = self.exec(None, command, None, None).await?;
+        parser::parse_repositories(&out)
+    }
+
+    async fn list_owners(&self) -> AppResult<Vec<String>> {
+        let user = self.current_login().await?;
+        // Las organizaciones son best-effort: un token sin `read:org` no debe romper «Mis repos».
+        let orgs = self
+            .exec(
+                None,
+                args(&["api", "user/orgs", "--jq", ".[].login"]),
+                None,
+                None,
+            )
+            .await
+            .unwrap_or_default();
+        let mut owners = vec![user];
+        for owner in parser::parse_owners(&orgs) {
+            if !owners.iter().any(|o| o.eq_ignore_ascii_case(&owner)) {
+                owners.push(owner);
+            }
+        }
+        Ok(owners)
+    }
+
+    async fn create_repository(
+        &self,
+        options: &CreateRepositoryOptions,
+    ) -> AppResult<CreatedRepository> {
+        let local_path = options.local_path.as_deref().filter(|_| options.push);
+        // Se comprueba antes de crear el remoto para no dejar un repo huérfano en GitHub.
+        if let Some(path) = local_path {
+            self.ensure_publishable(path).await?;
+        }
+
+        let mut command = args(&[
+            "repo",
+            "create",
+            &options.name_with_owner(),
+            &format!("--{}", options.visibility.flag()),
+        ]);
+        if !options.description.is_empty() {
+            command.push("--description".into());
+            command.push(options.description.clone());
+        }
+        if local_path.is_none() && options.with_readme {
+            command.push("--add-readme".into());
+        }
+        self.exec(None, command, None, Some(CREATE_TIMEOUT)).await?;
+
+        let full_name = self.full_name(options).await?;
+        let repository = self.repository(&full_name).await?;
+        if let Some(path) = local_path {
+            self.attach_and_push(path, &repository.url).await?;
+        }
+        Ok(CreatedRepository {
+            name_with_owner: repository.name_with_owner,
+            url: repository.url,
+            pushed: local_path.is_some(),
+        })
     }
 }
 
@@ -894,6 +1065,221 @@ esac"#,
                 .unwrap();
             let calls = std::fs::read_to_string(&git_log).unwrap();
             assert!(calls.contains("switch -c feature/7-bug develop"), "{calls}");
+        }
+
+        #[tokio::test]
+        async fn f_13_6_el_stub_lista_repositorios_y_owners() {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("gh.log");
+            let (path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"echo "$@" >> '{}'
+case "$1 $2" in
+  "repo list") cat <<'JSON'
+[{{"name":"arka-git","nameWithOwner":"josAlba/arka-git","owner":{{"login":"josAlba"}},"description":"Cliente git","url":"https://github.com/josAlba/arka-git","sshUrl":"git@github.com:josAlba/arka-git.git","isPrivate":true,"updatedAt":"2026-12-05T10:00:00Z","primaryLanguage":{{"name":"Rust"}}}}]
+JSON
+  ;;
+  "api user") echo "monalisa";;
+  "api user/orgs") echo "Arka-Labs";;
+esac"#,
+                    log.display()
+                ),
+            );
+            let gh = GhCli::with_shared_path(path);
+            let repos = gh.list_own_repositories(None, 50).await.unwrap();
+            assert_eq!(repos[0].name_with_owner, "josAlba/arka-git");
+            assert_eq!(repos[0].language.as_deref(), Some("Rust"));
+            assert_eq!(repos[0].clone_url, "git@github.com:josAlba/arka-git.git");
+
+            let org_repos = gh
+                .list_own_repositories(Some("Arka-Labs"), 10)
+                .await
+                .unwrap();
+            assert_eq!(org_repos.len(), 1);
+            assert_eq!(gh.list_owners().await.unwrap(), ["monalisa", "Arka-Labs"]);
+
+            let calls = std::fs::read_to_string(&log).unwrap();
+            assert!(
+                calls
+                    .lines()
+                    .any(|l| l.starts_with("repo list Arka-Labs --limit 10")),
+                "{calls}"
+            );
+            assert!(
+                calls.lines().any(|l| l == "api user/orgs --jq .[].login"),
+                "{calls}"
+            );
+        }
+
+        #[tokio::test]
+        async fn f_01_3_crea_un_repositorio_vacio_con_readme_y_descripcion() {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("gh.log");
+            let (path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"echo "$@" >> '{}'
+case "$1 $2" in
+  "repo create") echo "✓ Created repository monalisa/demo on GitHub";;
+  "repo view") echo '{{"name":"demo","nameWithOwner":"monalisa/demo","owner":{{"login":"monalisa"}},"url":"https://github.com/monalisa/demo","sshUrl":"git@github.com:monalisa/demo.git","isPrivate":true,"updatedAt":"2026-12-05T10:00:00Z"}}';;
+esac"#,
+                    log.display()
+                ),
+            );
+            let gh = GhCli::with_shared_path(path);
+            let options = CreateRepositoryOptions::validated(
+                "monalisa", "demo", "Demo", true, true, None, false,
+            )
+            .unwrap();
+            let created = gh.create_repository(&options).await.unwrap();
+            assert_eq!(created.name_with_owner, "monalisa/demo");
+            assert_eq!(created.url, "https://github.com/monalisa/demo");
+            assert!(!created.pushed);
+            let calls = std::fs::read_to_string(&log).unwrap();
+            let line = calls
+                .lines()
+                .find(|l| l.starts_with("repo create"))
+                .unwrap();
+            assert_eq!(
+                line,
+                "repo create monalisa/demo --private --description Demo --add-readme"
+            );
+            assert!(
+                calls
+                    .lines()
+                    .any(|l| l.starts_with("repo view monalisa/demo"))
+            );
+        }
+
+        #[tokio::test]
+        async fn f_01_3_publica_una_carpeta_local_con_el_git_configurado() {
+            let dir = tempfile::tempdir().unwrap();
+            let gh_log = dir.path().join("gh.log");
+            let git_log = dir.path().join("git.log");
+            let (gh_path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"echo "$@" >> '{}'
+case "$1 $2" in
+  "repo create") echo "✓ Created repository monalisa/demo on GitHub";;
+  "repo view") echo '{{"name":"demo","nameWithOwner":"monalisa/demo","owner":{{"login":"monalisa"}},"url":"https://github.com/monalisa/demo","sshUrl":"git@github.com:monalisa/demo.git","isPrivate":false,"updatedAt":"2026-12-05T10:00:00Z"}}';;
+esac"#,
+                    gh_log.display()
+                ),
+            );
+            let (git_path, _) = script_named(
+                dir.path(),
+                "git",
+                &format!(
+                    r#"case "$*" in
+  *"remote get-url origin"*) exit 1;;
+  *) echo "$*" >> '{}';;
+esac"#,
+                    git_log.display()
+                ),
+            );
+            let local = dir.path().join("demo");
+            std::fs::create_dir_all(&local).unwrap();
+            let gh = GhCli::with_shared_path(gh_path).with_git(GitRunner::with_git_path(git_path));
+            let options = CreateRepositoryOptions::validated(
+                "monalisa",
+                "demo",
+                "",
+                false,
+                false,
+                Some(local.to_string_lossy().as_ref()),
+                true,
+            )
+            .unwrap();
+            let created = gh.create_repository(&options).await.unwrap();
+            assert!(created.pushed);
+            let gh_calls = std::fs::read_to_string(&gh_log).unwrap();
+            let line = gh_calls
+                .lines()
+                .find(|l| l.starts_with("repo create"))
+                .unwrap();
+            assert_eq!(line, "repo create monalisa/demo --public");
+            let git_calls = std::fs::read_to_string(&git_log).unwrap();
+            assert!(
+                git_calls
+                    .lines()
+                    .any(|l| l.ends_with("remote add origin https://github.com/monalisa/demo")),
+                "{git_calls}"
+            );
+            assert!(
+                git_calls
+                    .lines()
+                    .any(|l| l.ends_with("push -u origin HEAD")),
+                "{git_calls}"
+            );
+        }
+
+        #[tokio::test]
+        async fn f_01_3_un_origin_existente_impide_crear_y_publicar() {
+            let dir = tempfile::tempdir().unwrap();
+            let gh_log = dir.path().join("gh.log");
+            let (gh_path, _) = script(
+                dir.path(),
+                &format!(r#"echo "$@" >> '{}'"#, gh_log.display()),
+            );
+            let (git_path, _) = script_named(
+                dir.path(),
+                "git",
+                r#"case "$*" in *"remote get-url origin"*) echo "git@github.com:o/old.git";; esac"#,
+            );
+            let local = dir.path().join("demo");
+            std::fs::create_dir_all(&local).unwrap();
+            let gh = GhCli::with_shared_path(gh_path).with_git(GitRunner::with_git_path(git_path));
+            let options = CreateRepositoryOptions::validated(
+                "monalisa",
+                "demo",
+                "",
+                false,
+                false,
+                Some(local.to_string_lossy().as_ref()),
+                true,
+            )
+            .unwrap();
+            let e = gh.create_repository(&options).await.unwrap_err();
+            assert_eq!(e.code, "gh.remote-exists");
+            assert!(e.message.contains("origin"));
+            assert!(
+                !gh_log.exists() || std::fs::read_to_string(&gh_log).unwrap().is_empty(),
+                "no se debe llamar a gh si el remoto local ya existe"
+            );
+        }
+
+        #[tokio::test]
+        async fn f_01_3_una_carpeta_sin_commits_no_crea_el_remoto() {
+            let dir = tempfile::tempdir().unwrap();
+            let gh_log = dir.path().join("gh.log");
+            let (gh_path, _) = script(
+                dir.path(),
+                &format!(r#"echo "$@" >> '{}'"#, gh_log.display()),
+            );
+            let (git_path, _) = script_named(
+                dir.path(),
+                "git",
+                r#"case "$*" in *"rev-parse --verify HEAD"*) exit 1;; *) exit 0;; esac"#,
+            );
+            let gh = GhCli::with_shared_path(gh_path).with_git(GitRunner::with_git_path(git_path));
+            let options = CreateRepositoryOptions::validated(
+                "monalisa",
+                "demo",
+                "",
+                false,
+                false,
+                Some(dir.path().to_string_lossy().as_ref()),
+                true,
+            )
+            .unwrap();
+            let e = gh.create_repository(&options).await.unwrap_err();
+            assert_eq!(e.code, "gh.no-commits");
+            assert!(
+                !gh_log.exists() || std::fs::read_to_string(&gh_log).unwrap().is_empty(),
+                "no se debe crear el repositorio remoto sin commits locales"
+            );
         }
 
         #[tokio::test]

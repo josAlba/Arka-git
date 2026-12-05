@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 
 use crate::github::domain::{
-    CreatedItem, ForgeStatus, Issue, IssueDetail, IssueDraft, PullRequest, PullRequestDetail,
-    PullRequestDraft,
+    CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
+    IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
 };
 use crate::shared::AppResult;
 
@@ -38,4 +38,17 @@ pub trait GitHubGateway: Send + Sync {
         branch: &str,
         base: &str,
     ) -> AppResult<()>;
+    /// F-13.6/F-01.4: repositorios del usuario u organización, para «Mis repos».
+    async fn list_own_repositories(
+        &self,
+        owner: Option<&str>,
+        limit: u32,
+    ) -> AppResult<Vec<RemoteRepository>>;
+    /// F-13.6: usuario autenticado y organizaciones donde puede crear repositorios.
+    async fn list_owners(&self) -> AppResult<Vec<String>>;
+    /// F-13.6/F-01.3: `gh repo create` (vacío o publicando una carpeta local con push).
+    async fn create_repository(
+        &self,
+        options: &CreateRepositoryOptions,
+    ) -> AppResult<CreatedRepository>;
 }

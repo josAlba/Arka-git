@@ -15,6 +15,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
+use super::github_repos::GitHubRepos;
 use super::wizards::{clone::CloneWizard, init::InitWizard, optimize::OptimizeWizard};
 use crate::components::heatmap::MiniHeat;
 use crate::components::ui::{Avatar, Callout, Dialog, Empty, Wizard};
@@ -1019,6 +1020,7 @@ pub fn Projects() -> impl IntoView {
     let settings = use_async(|| call(GetSettings));
 
     let wizard = RwSignal::new(None::<WizardKind>);
+    let github = RwSignal::new(false);
     let init_dir = RwSignal::new(None::<String>);
     let search = RwSignal::new(String::new());
     let quick = RwSignal::new(None::<QuickFilter>);
@@ -1304,30 +1306,57 @@ pub fn Projects() -> impl IntoView {
         <div class="projects">
             <header class="projects-head">
                 <div class="projects-title">
-                    <h1>"Proyectos"</h1>
+                    <div class="row projects-title-row">
+                        <h1>"Proyectos"</h1>
+                        <div class="projects-switch" role="tablist" aria-label="Vista de proyectos">
+                            <button
+                                class=move || if github.get() { "projects-switch-btn" } else { "projects-switch-btn active" }
+                                role="tab"
+                                aria-selected=move || (!github.get()).to_string()
+                                on:click=move |_| github.set(false)
+                            >
+                                <span class="icon"><Icon name="layers" /></span>
+                                "Locales"
+                            </button>
+                            <button
+                                class=move || if github.get() { "projects-switch-btn active" } else { "projects-switch-btn" }
+                                role="tab"
+                                aria-selected=move || github.get().to_string()
+                                on:click=move |_| github.set(true)
+                            >
+                                <span class="icon"><Icon name="cloud" /></span>
+                                "Mis repos"
+                            </button>
+                        </div>
+                    </div>
                     <p class="muted">
                         {move || {
-                            format!(
-                                "{} · {} con cambios",
-                                plural(count_all(), "repositorio", "repositorios"),
-                                recents
-                                    .data
-                                    .with(|r| {
-                                        r.as_deref()
-                                            .unwrap_or_default()
-                                            .iter()
-                                            .filter(|repo| {
-                                                store
-                                                    .cached_snapshot(&repo.path)
-                                                    .is_some_and(|s| s.dirty_count > 0)
-                                            })
-                                            .count()
-                                    }),
-                            )
+                            if github.get() {
+                                "Repositorios de tu cuenta y organizaciones · clona con un clic".to_string()
+                            } else {
+                                format!(
+                                    "{} · {} con cambios",
+                                    plural(count_all(), "repositorio", "repositorios"),
+                                    recents
+                                        .data
+                                        .with(|r| {
+                                            r.as_deref()
+                                                .unwrap_or_default()
+                                                .iter()
+                                                .filter(|repo| {
+                                                    store
+                                                        .cached_snapshot(&repo.path)
+                                                        .is_some_and(|s| s.dirty_count > 0)
+                                                })
+                                                .count()
+                                        }),
+                                )
+                            }
                         }}
                     </p>
                 </div>
                 <div class="project-actions">
+                    <Show when=move || !github.get()>
                     <button class="btn" on:click=move |_| open.run(()) title="Abrir una carpeta que ya usa git">
                         <span class="icon"><Icon name="folder" /></span>
                         "Abrir"
@@ -1368,10 +1397,39 @@ pub fn Projects() -> impl IntoView {
                         <span class="icon"><Icon name="refresh" /></span>
                         {move || if fetching.get() { "Actualizando…" } else { "Fetch de todos" }}
                     </button>
+                    </Show>
+                    <Show when=move || github.get()>
+                        <button
+                            class="btn"
+                            on:click=move |_| {
+                                init_dir.set(None);
+                                wizard.set(Some(WizardKind::Init));
+                            }
+                            title="Crear un repositorio local o en GitHub"
+                        >
+                            <span class="icon"><Icon name="sparkle" /></span>
+                            "Crear repositorio"
+                        </button>
+                        <button
+                            class="btn"
+                            on:click=move |_| wizard.set(Some(WizardKind::Clone))
+                            title="Clonar desde cualquier URL"
+                        >
+                            <span class="icon"><Icon name="download" /></span>
+                            "Clonar por URL"
+                        </button>
+                    </Show>
                 </div>
             </header>
 
-            <div class="projects-layout">
+            <Show when=move || github.get()>
+                <GitHubRepos on_changed=reload />
+            </Show>
+
+            <div
+                class=move || if github.get() { "projects-layout hidden" } else { "projects-layout" }
+                aria-hidden=move || github.get().to_string()
+            >
                 <aside class="project-groups" aria-label="Grupos de proyectos">
                     <div class="group-head">
                         <span>"Grupos"</span>

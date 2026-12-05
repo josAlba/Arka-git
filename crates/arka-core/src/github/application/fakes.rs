@@ -6,8 +6,8 @@ use async_trait::async_trait;
 
 use crate::github::application::ports::GitHubGateway;
 use crate::github::domain::{
-    CreatedItem, ForgeStatus, Issue, IssueDetail, IssueDraft, PullRequest, PullRequestDetail,
-    PullRequestDraft,
+    CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
+    IssueDraft, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
 };
 use crate::shared::{AppResult, DomainError, fail};
 
@@ -29,6 +29,12 @@ pub struct FakeGitHub {
     pub issue_calls: Mutex<Vec<(String, IssueDraft)>>,
     pub issue_branch_failure: Option<DomainError>,
     pub issue_branch_calls: Mutex<Vec<(String, u32, String, String)>>,
+    pub repositories: Mutex<Vec<RemoteRepository>>,
+    pub repositories_failure: Option<DomainError>,
+    pub owners: Mutex<Vec<String>>,
+    pub owners_failure: Option<DomainError>,
+    pub create_repository_failure: Option<DomainError>,
+    pub create_repository_calls: Mutex<Vec<CreateRepositoryOptions>>,
 }
 
 impl FakeGitHub {
@@ -140,5 +146,48 @@ impl GitHubGateway for FakeGitHub {
             base.to_string(),
         ));
         Ok(())
+    }
+
+    async fn list_own_repositories(
+        &self,
+        owner: Option<&str>,
+        _limit: u32,
+    ) -> AppResult<Vec<RemoteRepository>> {
+        Self::maybe_fail(&self.repositories_failure)?;
+        let owner = owner.map(str::to_ascii_lowercase);
+        Ok(self
+            .repositories
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                owner
+                    .as_deref()
+                    .is_none_or(|owner| r.owner.eq_ignore_ascii_case(owner))
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn list_owners(&self) -> AppResult<Vec<String>> {
+        Self::maybe_fail(&self.owners_failure)?;
+        Ok(self.owners.lock().unwrap().clone())
+    }
+
+    async fn create_repository(
+        &self,
+        options: &CreateRepositoryOptions,
+    ) -> AppResult<CreatedRepository> {
+        Self::maybe_fail(&self.create_repository_failure)?;
+        self.create_repository_calls
+            .lock()
+            .unwrap()
+            .push(options.clone());
+        let name_with_owner = options.name_with_owner();
+        Ok(CreatedRepository {
+            url: format!("https://github.com/{name_with_owner}"),
+            name_with_owner,
+            pushed: options.push,
+        })
     }
 }

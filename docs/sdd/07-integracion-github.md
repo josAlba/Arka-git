@@ -32,8 +32,10 @@ interface ForgeGateway {
 | Detalle issue | `gh issue view <n> --json number,title,author,labels,assignees,url,updatedAt,body` |
 | Crear issue | `gh issue create --title <t> --body-file - [--label l] [--assignee a]` |
 | Rama desde issue | `gh issue develop <n> --name <rama> --base <base> --checkout`; si `gh` no lo admite, `git switch -c <rama> <base>` |
-| Mis repos | `gh repo list --limit 100 --json name,nameWithOwner,description,url,sshUrl,isPrivate,updatedAt` |
-| Crear repo | `gh repo create <owner/name> --source . --push --public|--private [--description d]` |
+| Mis repos | `gh repo list [owner] --limit 100 --json name,nameWithOwner,owner,description,url,sshUrl,isPrivate,updatedAt,primaryLanguage` |
+| Owners | `gh api user --jq .login` y `gh api user/orgs --jq '.[].login'` (organizaciones best-effort) |
+| Crear repo vacío | `gh repo create <owner/name> --public|--private [--description d] [--add-readme]` |
+| Publicar repo local | `gh repo create <owner/name> --public|--private [--description d]` y después `git remote add origin <url>` + `git push -u origin HEAD` con el `GitRunner` de Ajustes |
 
 Todos con `execFile('gh', args, { cwd })`; el cuerpo por stdin (`--body-file -`) para evitar problemas de escape.
 
@@ -47,3 +49,10 @@ Todos con `execFile('gh', args, { cwd })`; el cuerpo por stdin (`--body-file -`)
 - Crear issue (wizard): ① título y cuerpo → ② labels y asignados → ③ resumen.
 - Rama desde issue (wizard): nombre propuesto `feature/<n>-<slug>` o `fix/…` editable → base → resumen. Exige árbol
   limpio, crea la rama y hace checkout, y muestra el comando equivalente.
+- Mis repos (F-13.6): pestaña de Proyectos con lista de usuario/organización, búsqueda, visibilidad, lenguaje y fecha;
+  «Clonar» abre el wizard F-01.4 precargando la URL y refresca recientes al terminar. Reutiliza la guía de F-13.1 si
+  falta `gh` o la sesión.
+- Crear repositorio (F-01.3): el wizard «Crear» permite modo local o GitHub. En GitHub se elige owner usuario/org,
+  nombre, visibilidad, descripción y, si está vacío, README; también se puede publicar una carpeta local existente con
+  push. `gh repo create` no admite plantillas de `.gitignore` ni de licencia al crear un repositorio vacío: esas
+  opciones viven en el modo local y se publican después.

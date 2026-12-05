@@ -2549,6 +2549,84 @@ pub struct GhCreateIssue {
 }
 message!(GhCreateIssue, "gh.createIssue", Command, GhCreatedDto);
 
+/// F-13.6: repositorio que ya existe en GitHub y se puede clonar (F-01.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteRepositoryDto {
+    pub name: String,
+    pub name_with_owner: String,
+    pub owner: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// URL web del repositorio.
+    pub url: String,
+    /// URL lista para `git clone`.
+    pub clone_url: String,
+    pub is_private: bool,
+    pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhRepositories {
+    /// Vacío = repositorios del usuario autenticado; con valor, de esa organización.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+message!(
+    GhRepositories,
+    "gh.repositories",
+    Query,
+    Vec<RemoteRepositoryDto>
+);
+
+/// F-13.6: usuario autenticado y organizaciones donde puede crear repositorios.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhOwners;
+message!(GhOwners, "gh.owners", Query, Vec<String>);
+
+/// F-13.6: crea un repositorio remoto vacío o publica una carpeta local.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreateRepository {
+    /// Vacío = usuario autenticado; puede ser una organización.
+    #[serde(default)]
+    pub owner: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub private: bool,
+    /// Solo al crear un repositorio vacío (`gh repo create --add-readme`).
+    #[serde(default)]
+    pub with_readme: bool,
+    /// Carpeta local ya inicializada con git que se publica y recibe push.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
+    #[serde(default)]
+    pub push: bool,
+}
+message!(
+    GhCreateRepository,
+    "gh.createRepository",
+    Command,
+    GhRepositoryCreatedDto
+);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhRepositoryCreatedDto {
+    pub full_name: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub pushed: bool,
+}
+
 // ───────────────────────────── Shell (solo entrega; los resuelve la app) ─────────────────────────────
 
 /// F-18.1/F-18.2: resultado de abrir una pestaña de terminal integrada.
@@ -2718,6 +2796,9 @@ mod tests {
             GhIssue::TYPE,
             GhCreateIssue::TYPE,
             GhCreateIssueBranch::TYPE,
+            GhRepositories::TYPE,
+            GhOwners::TYPE,
+            GhCreateRepository::TYPE,
             PickDirectory::TYPE,
             OpenExternal::TYPE,
             ShowInFolder::TYPE,
@@ -3040,6 +3121,40 @@ mod tests {
         )
         .unwrap();
         assert_eq!((branch.number, branch.branch.as_str()), (7, "feature/7-x"));
+
+        let repositories: GhRepositories =
+            serde_json::from_str(r#"{"owner":"Arka-Labs","limit":50}"#).unwrap();
+        assert_eq!(repositories.owner.as_deref(), Some("Arka-Labs"));
+        assert_eq!(repositories.limit, Some(50));
+        let remote = RemoteRepositoryDto {
+            name: "arka-git".into(),
+            name_with_owner: "josAlba/arka-git".into(),
+            owner: "josAlba".into(),
+            description: Some("Cliente git".into()),
+            url: "https://github.com/josAlba/arka-git".into(),
+            clone_url: "git@github.com:josAlba/arka-git.git".into(),
+            is_private: true,
+            updated_at: "2026-12-05T10:00:00Z".into(),
+            language: Some("Rust".into()),
+        };
+        let json = serde_json::to_string(&remote).unwrap();
+        assert!(
+            json.contains(r#""nameWithOwner":"josAlba/arka-git""#),
+            "{json}"
+        );
+        assert!(
+            json.contains(r#""cloneUrl":"git@github.com:josAlba/arka-git.git""#),
+            "{json}"
+        );
+        let create: GhCreateRepository = serde_json::from_str(
+            r#"{"name":"demo","private":true,"localPath":"/tmp/demo","push":true}"#,
+        )
+        .unwrap();
+        assert!(create.private && create.push);
+        assert_eq!(create.local_path.as_deref(), Some("/tmp/demo"));
+        assert!(create.owner.is_empty() && !create.with_readme);
+        let owners: Vec<String> = serde_json::from_str(r#"["monalisa","Arka-Labs"]"#).unwrap();
+        assert_eq!(owners.len(), 2);
         // Los ajustes antiguos sin `ghPath` siguen cargando con `gh` del PATH.
         let old: AppSettingsDto = serde_json::from_str(
             r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
