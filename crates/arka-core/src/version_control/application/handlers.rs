@@ -5,24 +5,28 @@ use std::sync::Arc;
 
 use arka_contract::{
     ApplyDiffSelection, AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto, CreateBranch,
-    DeleteBranch, DiffApplyModeDto, DiffHunkDto, DiffLineDto, DiffLineKindDto, Discard, Fetch,
-    FileDiffDto, GraphPageDto, GraphRowDto, HashDto, OptimizeRepository, Pull, Push, RepoSizeDto,
-    Stage, Stash, StashPop, StatusDto, Unstage, ValidateBranchName, ValidateCommitMessage,
-    ValidationDto, VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcDiff, VcFileDiff,
-    VcHistory, VcRepoSize, VcStatus, WorktreeChipDto,
+    CreateTag, DeleteBranch, DeleteTag, DiffApplyModeDto, DiffHunkDto, DiffLineDto,
+    DiffLineKindDto, Discard, Fetch, FileDiffDto, GraphPageDto, GraphRowDto, HashDto,
+    OperationOutcomeDto, OptimizeRepository, Pull, Push, PushTags, RepoSizeDto, Stage, Stash,
+    StashApply, StashDrop, StashPop, StatusDto, TagInfoDto, TagPushResultDto, Unstage,
+    ValidateBranchName, ValidateCommitMessage, ValidationDto, VcAuthors, VcBranches,
+    VcCommitDetail, VcCommitFileDiff, VcDiff, VcFileDiff, VcHistory, VcRepoSize, VcStashDiff,
+    VcStashes, VcStatus, VcTags, WorktreeChipDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitHistoryReader, PatchApplication, PatchGateway, RemoteGateway,
-    RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway, progress_of,
+    BranchGateway, CommitHistoryReader, OperationOutcome, PatchApplication, PatchGateway,
+    RemoteGateway, RepositoryMaintenance, StashGateway, TagGateway, WorkingTreeGateway,
+    WorktreeGateway, progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
     BranchName, CommitMessage, DiffLineKind, FileDiff, GraphCommitInput, HistoryFilter,
-    HunkSelection, PatchDirection, RepositorySize, WorkingTreeStatus, Worktree, WorktreeColors,
-    build_selection_patch, decorate_refs, diff_fingerprint, layout_graph, parse_file_diff,
+    HunkSelection, PatchDirection, RepositorySize, TagName, WorkingTreeStatus, Worktree,
+    WorktreeColors, build_selection_patch, decorate_refs, diff_fingerprint, layout_graph,
+    parse_file_diff,
 };
 
 /// Rangos de `rev-list` que distinguen lo local sin subir de lo remoto sin integrar (F-02.4).
@@ -685,21 +689,232 @@ impl Handler<Stash> for StashHandler {
     }
 }
 
-/// F-06: recupera el último stash.
+fn outcome(dto: OperationOutcome) -> OperationOutcomeDto {
+    OperationOutcomeDto {
+        operation: dto.operation,
+        in_progress: dto.in_progress,
+        conflicted_files: dto.conflicted_files,
+        message: dto.message,
+    }
+}
+
+/// F-09: lista la pila de stashes.
+pub struct StashesQueryHandler {
+    stashes: Arc<dyn StashGateway>,
+}
+
+impl StashesQueryHandler {
+    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
+        Self { stashes }
+    }
+}
+
+#[async_trait]
+impl Handler<VcStashes> for StashesQueryHandler {
+    async fn handle(&self, p: VcStashes, _ctx: &Ctx) -> AppResult<Vec<arka_contract::StashDto>> {
+        Ok(self
+            .stashes
+            .list(&p.repo)
+            .await?
+            .into_iter()
+            .map(|s| arka_contract::StashDto {
+                index: s.index,
+                commit: s.commit,
+                message: s.message,
+                branch: s.branch,
+                date: s.date,
+            })
+            .collect())
+    }
+}
+
+/// F-09: diff de un stash concreto.
+pub struct StashDiffQueryHandler {
+    stashes: Arc<dyn StashGateway>,
+}
+
+impl StashDiffQueryHandler {
+    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
+        Self { stashes }
+    }
+}
+
+#[async_trait]
+impl Handler<VcStashDiff> for StashDiffQueryHandler {
+    async fn handle(&self, p: VcStashDiff, _ctx: &Ctx) -> AppResult<String> {
+        self.stashes.diff(&p.repo, p.index).await
+    }
+}
+
+/// F-09: aplica un stash sin borrarlo.
+pub struct StashApplyHandler {
+    stashes: Arc<dyn StashGateway>,
+}
+
+impl StashApplyHandler {
+    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
+        Self { stashes }
+    }
+}
+
+#[async_trait]
+impl Handler<StashApply> for StashApplyHandler {
+    async fn handle(&self, p: StashApply, _ctx: &Ctx) -> AppResult<OperationOutcomeDto> {
+        Ok(outcome(self.stashes.apply(&p.repo, p.index).await?))
+    }
+}
+
+/// F-09: recupera (y elimina) un stash; por defecto, el último.
 pub struct StashPopHandler {
-    tree: Arc<dyn WorkingTreeGateway>,
+    stashes: Arc<dyn StashGateway>,
 }
 
 impl StashPopHandler {
-    pub fn new(tree: Arc<dyn WorkingTreeGateway>) -> Self {
-        Self { tree }
+    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
+        Self { stashes }
     }
 }
 
 #[async_trait]
 impl Handler<StashPop> for StashPopHandler {
-    async fn handle(&self, p: StashPop, _ctx: &Ctx) -> AppResult<()> {
-        self.tree.stash_pop(&p.repo).await
+    async fn handle(&self, p: StashPop, _ctx: &Ctx) -> AppResult<OperationOutcomeDto> {
+        let index = p.index.unwrap_or(0);
+        Ok(outcome(self.stashes.pop(&p.repo, index).await?))
+    }
+}
+
+/// F-09: borra un stash sin aplicarlo.
+pub struct StashDropHandler {
+    stashes: Arc<dyn StashGateway>,
+}
+
+impl StashDropHandler {
+    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
+        Self { stashes }
+    }
+}
+
+#[async_trait]
+impl Handler<StashDrop> for StashDropHandler {
+    async fn handle(&self, p: StashDrop, _ctx: &Ctx) -> AppResult<()> {
+        self.stashes.discard(&p.repo, p.index).await
+    }
+}
+
+/// F-10: lista los tags locales con su estado de publicación.
+pub struct TagsQueryHandler {
+    tags: Arc<dyn TagGateway>,
+}
+
+impl TagsQueryHandler {
+    pub fn new(tags: Arc<dyn TagGateway>) -> Self {
+        Self { tags }
+    }
+}
+
+#[async_trait]
+impl Handler<VcTags> for TagsQueryHandler {
+    async fn handle(&self, p: VcTags, _ctx: &Ctx) -> AppResult<Vec<TagInfoDto>> {
+        Ok(self
+            .tags
+            .list(&p.repo)
+            .await?
+            .into_iter()
+            .map(|t| TagInfoDto {
+                name: t.name,
+                head: t.head,
+                annotated: t.annotated,
+                date: t.date,
+                message: t.message,
+                published: t.published,
+            })
+            .collect())
+    }
+}
+
+/// F-10: crea un tag ligero o anotado.
+pub struct CreateTagHandler {
+    tags: Arc<dyn TagGateway>,
+}
+
+impl CreateTagHandler {
+    pub fn new(tags: Arc<dyn TagGateway>) -> Self {
+        Self { tags }
+    }
+}
+
+#[async_trait]
+impl Handler<CreateTag> for CreateTagHandler {
+    async fn handle(&self, p: CreateTag, _ctx: &Ctx) -> AppResult<()> {
+        let name = TagName::new(&p.name)?;
+        let target = safe_ref(&p.target, "Punto de partida no válido")?;
+        let message = p.message.as_deref().filter(|m| !m.trim().is_empty());
+        self.tags
+            .create(&p.repo, name.value(), target, message)
+            .await
+    }
+}
+
+/// F-10: borra un tag local y, opcionalmente, su referencia remota.
+pub struct DeleteTagHandler {
+    tags: Arc<dyn TagGateway>,
+}
+
+impl DeleteTagHandler {
+    pub fn new(tags: Arc<dyn TagGateway>) -> Self {
+        Self { tags }
+    }
+}
+
+#[async_trait]
+impl Handler<DeleteTag> for DeleteTagHandler {
+    async fn handle(&self, p: DeleteTag, _ctx: &Ctx) -> AppResult<()> {
+        let name = TagName::new(&p.name)?;
+        self.tags.delete(&p.repo, name.value(), p.remote).await
+    }
+}
+
+/// F-10: publica uno o todos los tags con progreso y resultado por tag.
+pub struct PushTagsHandler {
+    tags: Arc<dyn TagGateway>,
+}
+
+impl PushTagsHandler {
+    pub fn new(tags: Arc<dyn TagGateway>) -> Self {
+        Self { tags }
+    }
+}
+
+#[async_trait]
+impl Handler<PushTags> for PushTagsHandler {
+    async fn handle(&self, p: PushTags, ctx: &Ctx) -> AppResult<Vec<TagPushResultDto>> {
+        let names = if p.names.is_empty() {
+            self.tags
+                .list(&p.repo)
+                .await?
+                .into_iter()
+                .map(|t| t.name)
+                .collect::<Vec<_>>()
+        } else {
+            p.names
+                .iter()
+                .map(|n| TagName::new(n).map(|t| t.value().to_string()))
+                .collect::<AppResult<Vec<_>>>()?
+        };
+        if names.is_empty() {
+            return fail("tag.none", "No hay tags que publicar");
+        }
+        Ok(self
+            .tags
+            .push(&p.repo, &names, progress_of(ctx))
+            .await?
+            .into_iter()
+            .map(|r| TagPushResultDto {
+                name: r.name,
+                ok: r.ok,
+                message: r.message,
+            })
+            .collect())
     }
 }
 
@@ -756,7 +971,7 @@ impl Handler<Push> for PushHandler {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use arka_contract::*;
 
@@ -767,7 +982,7 @@ mod tests {
     use crate::shared::{Ctx, DocumentStore, DomainError, InMemoryDocumentStore};
     use crate::version_control::application::fakes::*;
     use crate::version_control::application::ports::{LogEntry, RepoStatus};
-    use crate::version_control::domain::{Worktree, WorktreeColors};
+    use crate::version_control::domain::{StashEntry, TagEntry, Worktree, WorktreeColors};
 
     fn entry(hash: &str, parents: &[&str], decoration: &str) -> LogEntry {
         LogEntry {
@@ -1662,23 +1877,245 @@ mod tests {
     #[test]
     fn f_06_stash_y_stash_pop_delegan_en_el_puerto() {
         let tree = Arc::new(FakeWorkingTree::new());
-        let ctx = Ctx::default();
-        run_with(
+        run(
             &StashHandler::new(tree.clone()),
             Stash {
                 repo: "/r".into(),
                 message: Some("wip".into()),
                 include_untracked: true,
             },
-            &ctx,
         )
         .unwrap();
-        run_with(
-            &StashPopHandler::new(tree.clone()),
-            StashPop { repo: "/r".into() },
-            &ctx,
+        assert_eq!(tree.calls(), ["stash:wip:true"]);
+
+        let stashes = Arc::new(FakeStashes::default());
+        run(
+            &StashPopHandler::new(stashes.clone()),
+            StashPop {
+                repo: "/r".into(),
+                index: None,
+            },
         )
         .unwrap();
-        assert_eq!(tree.calls(), ["stash:wip:true", "stashPop"]);
+        assert_eq!(stashes.calls(), ["pop:0"]);
+    }
+
+    // ── F-09 Stash ──
+
+    #[test]
+    fn f_09_lista_stashes_con_indice_mensaje_rama_y_fecha() {
+        let fake = Arc::new(FakeStashes::default());
+        fake.entries.lock().unwrap().push(StashEntry {
+            index: 2,
+            commit: "abc".into(),
+            message: "wip".into(),
+            branch: Some("main".into()),
+            date: "2026-12-01T10:00:00+01:00".into(),
+        });
+        let out = run(
+            &StashesQueryHandler::new(fake),
+            VcStashes { repo: "/r".into() },
+        )
+        .unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].index, 2);
+        assert_eq!(out[0].message, "wip");
+        assert_eq!(out[0].branch.as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn f_09_diff_aplica_pop_y_drop_delegan_en_el_puerto() {
+        let fake = Arc::new(FakeStashes {
+            diff: "diff --git a/x b/x".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            run(
+                &StashDiffQueryHandler::new(fake.clone()),
+                VcStashDiff {
+                    repo: "/r".into(),
+                    index: 1
+                }
+            )
+            .unwrap(),
+            "diff --git a/x b/x"
+        );
+        run(
+            &StashApplyHandler::new(fake.clone()),
+            StashApply {
+                repo: "/r".into(),
+                index: 1,
+            },
+        )
+        .unwrap();
+        run(
+            &StashPopHandler::new(fake.clone()),
+            StashPop {
+                repo: "/r".into(),
+                index: Some(3),
+            },
+        )
+        .unwrap();
+        run(
+            &StashDropHandler::new(fake.clone()),
+            StashDrop {
+                repo: "/r".into(),
+                index: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(fake.calls(), ["diff:1", "apply:1", "pop:3", "drop:2"]);
+    }
+
+    #[test]
+    fn f_09_aplicar_con_conflictos_devuelve_los_archivos() {
+        let fake = Arc::new(FakeStashes {
+            conflicted: Mutex::new(vec!["a.txt".into()]),
+            ..Default::default()
+        });
+        let out = run(
+            &StashApplyHandler::new(fake),
+            StashApply {
+                repo: "/r".into(),
+                index: 0,
+            },
+        )
+        .unwrap();
+        assert!(out.in_progress);
+        assert_eq!(out.conflicted_files, ["a.txt"]);
+    }
+
+    // ── F-10 Tags ──
+
+    fn tag(name: &str, annotated: bool, published: bool) -> TagEntry {
+        TagEntry {
+            name: name.into(),
+            head: "abc123".into(),
+            annotated,
+            date: "2026-12-01T10:00:00+01:00".into(),
+            message: annotated.then(|| "nota".into()),
+            published,
+        }
+    }
+
+    #[test]
+    fn f_10_lista_tags_ligeros_y_anotados() {
+        let fake = Arc::new(FakeTags::default());
+        fake.entries
+            .lock()
+            .unwrap()
+            .extend([tag("v1", false, true), tag("v2", true, false)]);
+        let out = run(&TagsQueryHandler::new(fake), VcTags { repo: "/r".into() }).unwrap();
+        assert_eq!(out.len(), 2);
+        assert!(!out[0].annotated && out[0].published);
+        assert!(out[1].annotated && out[1].message.is_some());
+    }
+
+    #[test]
+    fn f_10_crea_tag_ligero_y_anotado() {
+        let fake = Arc::new(FakeTags::default());
+        for (message, expected) in [
+            (None, "create:v1.0:HEAD:"),
+            (Some("nota".to_string()), "create:v2.0:main:nota"),
+        ] {
+            run(
+                &CreateTagHandler::new(fake.clone()),
+                CreateTag {
+                    repo: "/r".into(),
+                    name: expected.split(':').nth(1).unwrap().into(),
+                    target: expected.split(':').nth(2).unwrap().into(),
+                    message,
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(fake.calls(), ["create:v1.0:HEAD:", "create:v2.0:main:nota"]);
+    }
+
+    #[test]
+    fn f_10_rechaza_nombres_invalidos_y_no_llama_al_puerto() {
+        let fake = Arc::new(FakeTags::default());
+        let e = run(
+            &CreateTagHandler::new(fake.clone()),
+            CreateTag {
+                repo: "/r".into(),
+                name: "-v1".into(),
+                target: "HEAD".into(),
+                message: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "tag.invalid-name");
+        assert!(fake.calls().is_empty());
+    }
+
+    #[test]
+    fn f_10_borra_local_y_remoto() {
+        let fake = Arc::new(FakeTags::default());
+        run(
+            &DeleteTagHandler::new(fake.clone()),
+            DeleteTag {
+                repo: "/r".into(),
+                name: "v1".into(),
+                remote: false,
+            },
+        )
+        .unwrap();
+        run(
+            &DeleteTagHandler::new(fake.clone()),
+            DeleteTag {
+                repo: "/r".into(),
+                name: "v1".into(),
+                remote: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(fake.calls(), ["delete:v1:false", "delete:v1:true"]);
+    }
+
+    #[test]
+    fn f_10_push_de_todos_lista_primero_y_push_de_uno_directo() {
+        let fake = Arc::new(FakeTags::default());
+        fake.entries.lock().unwrap().push(tag("v1", false, false));
+        fake.push_results.lock().unwrap().push(
+            crate::version_control::application::ports::TagPushResult {
+                name: "v1".into(),
+                ok: true,
+                message: None,
+            },
+        );
+        let all = run(
+            &PushTagsHandler::new(fake.clone()),
+            PushTags {
+                repo: "/r".into(),
+                names: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(all[0].name, "v1");
+        let one = run(
+            &PushTagsHandler::new(fake.clone()),
+            PushTags {
+                repo: "/r".into(),
+                names: vec!["v1".into()],
+            },
+        )
+        .unwrap();
+        assert!(one[0].ok);
+        assert_eq!(fake.calls(), ["list", "push:v1", "push:v1"]);
+    }
+
+    #[test]
+    fn f_10_push_sin_tags_es_un_error_claro() {
+        let fake = Arc::new(FakeTags::default());
+        let e = run(
+            &PushTagsHandler::new(fake),
+            PushTags {
+                repo: "/r".into(),
+                names: vec![],
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "tag.none");
     }
 }

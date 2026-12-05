@@ -748,6 +748,33 @@ pub struct TagDto {
     pub head: String,
 }
 
+/// F-10: tag con metadatos para el listado de la barra lateral.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagInfoDto {
+    pub name: String,
+    /// Commit al que apunta (ya «pelado» si el tag es anotado).
+    pub head: String,
+    pub annotated: bool,
+    /// ISO 8601.
+    pub date: String,
+    /// Mensaje del tag anotado; `None` en los ligeros.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// El tag existe en al menos un remoto configurado.
+    pub published: bool,
+}
+
+/// F-10: resultado del push de un tag concreto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagPushResultDto {
+    pub name: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteDto {
     pub name: String,
@@ -1039,12 +1066,97 @@ pub struct Stash {
 }
 message!(Stash, "vc.stash", Command, ());
 
-/// Recupera (y elimina) el último stash.
+/// F-09: entrada de `git stash list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashDto {
+    /// Posición en la pila (`stash@{index}`).
+    pub index: u32,
+    pub commit: String,
+    /// Mensaje guardado, sin el prefijo `WIP on …`.
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// ISO 8601.
+    pub date: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StashPop {
+pub struct VcStashes {
     pub repo: String,
 }
-message!(StashPop, "vc.stashPop", Command, ());
+message!(VcStashes, "vc.stashes", Query, Vec<StashDto>);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcStashDiff {
+    pub repo: String,
+    pub index: u32,
+}
+message!(VcStashDiff, "vc.stashDiff", Query, String);
+
+/// Recupera (y elimina) un stash; si no se indica índice, el último.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StashPop {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<u32>,
+}
+message!(StashPop, "vc.stashPop", Command, OperationOutcomeDto);
+
+/// F-09: aplica un stash sin borrarlo de la pila.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StashApply {
+    pub repo: String,
+    pub index: u32,
+}
+message!(StashApply, "vc.stashApply", Command, OperationOutcomeDto);
+
+/// F-09: borra un stash de la pila sin aplicarlo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StashDrop {
+    pub repo: String,
+    pub index: u32,
+}
+message!(StashDrop, "vc.stashDrop", Command, ());
+
+// ───────────────────────────── Tags (F-10) ─────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcTags {
+    pub repo: String,
+}
+message!(VcTags, "vc.tags", Query, Vec<TagInfoDto>);
+
+/// Crea un tag ligero (`message: None`) o anotado sobre `target`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateTag {
+    pub repo: String,
+    pub name: String,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+message!(CreateTag, "vc.createTag", Command, ());
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteTag {
+    pub repo: String,
+    pub name: String,
+    /// `true` para borrar también en el remoto (`git push origin :refs/tags/<tag>`).
+    #[serde(default)]
+    pub remote: bool,
+}
+message!(DeleteTag, "vc.deleteTag", Command, ());
+
+/// Publica uno o varios tags; `names` vacío se interpreta como «todos».
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushTags {
+    pub repo: String,
+    #[serde(default)]
+    pub names: Vec<String>,
+}
+message!(PushTags, "vc.pushTags", Command, Vec<TagPushResultDto>);
 
 // ───────────────────────────── Worktrees (F-16) ─────────────────────────────
 
@@ -2532,6 +2644,14 @@ mod tests {
             Push::TYPE,
             Stash::TYPE,
             StashPop::TYPE,
+            VcStashes::TYPE,
+            VcStashDiff::TYPE,
+            StashApply::TYPE,
+            StashDrop::TYPE,
+            VcTags::TYPE,
+            CreateTag::TYPE,
+            DeleteTag::TYPE,
+            PushTags::TYPE,
             VcWorktrees::TYPE,
             VcWorktreeLocation::TYPE,
             VcWorktreeSuggestedPath::TYPE,

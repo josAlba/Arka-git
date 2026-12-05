@@ -23,7 +23,7 @@ use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeConflicts, FakeHistory, FakeIntegration, FakeMaintenance, FakePatch,
-    FakeRemotes, FakeWorkingTree, FakeWorktrees,
+    FakeRemotes, FakeStashes, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -35,6 +35,8 @@ fn bus() -> Bus {
     let history = Arc::new(FakeHistory::new());
     let wt = Arc::new(FakeWorkingTree::new());
     let branches = Arc::new(FakeBranches::default());
+    let stashes = Arc::new(FakeStashes::default());
+    let tags = Arc::new(FakeTags::default());
     let worktrees = Arc::new(FakeWorktrees::default());
     let worktree_colors = Arc::new(InMemoryDocumentStore::new(WorktreeColors::default()));
     let worktree_locations = Arc::new(InMemoryDocumentStore::new(WorktreeLocations::default()));
@@ -122,7 +124,15 @@ fn bus() -> Bus {
         .register::<Discard, _>(vc::DiscardHandler::new(wt.clone()))
         .register::<Commit, _>(vc::CommitHandler::new(wt.clone()))
         .register::<Stash, _>(vc::StashHandler::new(wt.clone()))
-        .register::<StashPop, _>(vc::StashPopHandler::new(wt.clone()))
+        .register::<StashPop, _>(vc::StashPopHandler::new(stashes.clone()))
+        .register::<VcStashes, _>(vc::StashesQueryHandler::new(stashes.clone()))
+        .register::<VcStashDiff, _>(vc::StashDiffQueryHandler::new(stashes.clone()))
+        .register::<StashApply, _>(vc::StashApplyHandler::new(stashes.clone()))
+        .register::<StashDrop, _>(vc::StashDropHandler::new(stashes.clone()))
+        .register::<VcTags, _>(vc::TagsQueryHandler::new(tags.clone()))
+        .register::<CreateTag, _>(vc::CreateTagHandler::new(tags.clone()))
+        .register::<DeleteTag, _>(vc::DeleteTagHandler::new(tags.clone()))
+        .register::<PushTags, _>(vc::PushTagsHandler::new(tags.clone()))
         .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
         .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches.clone()))
@@ -308,7 +318,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 112 - app_only.len());
+    assert_eq!(registered.len(), 120 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

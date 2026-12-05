@@ -22,8 +22,8 @@ use arka_infra::{
     AnthropicProvider, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches, GitConflict,
     GitHistoryReader, GitIdentityConfig, GitIntegration, GitRemotes, GitRepoTextSource,
     GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
-    GitRunner, GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore,
-    OpenAiCompatibleProvider, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitRunner, GitStashes, GitTags, GitWorkingTree, GitWorktrees, JsonDocumentStore,
+    KeyringSecretStore, OpenAiCompatibleProvider, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -60,6 +60,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let history = Arc::new(GitHistoryReader::new(git.clone()));
     let working_tree = Arc::new(GitWorkingTree::new(git.clone()));
     let branches = Arc::new(GitBranches::new(git.clone()));
+    let stashes = Arc::new(GitStashes::new(git.clone()));
+    let tags = Arc::new(GitTags::new(git.clone()));
     let worktrees = Arc::new(GitWorktrees::new(git.clone()));
     let remotes = Arc::new(GitRemotes::new(git.clone()));
     let maintenance = Arc::new(GitRepositoryMaintenance::new(git.clone()));
@@ -202,7 +204,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Unstage, _>(vc::UnstageHandler::new(working_tree.clone()))
         .register::<Discard, _>(vc::DiscardHandler::new(working_tree.clone()))
         .register::<Stash, _>(vc::StashHandler::new(working_tree.clone()))
-        .register::<StashPop, _>(vc::StashPopHandler::new(working_tree.clone()))
+        .register::<StashPop, _>(vc::StashPopHandler::new(stashes.clone()))
+        .register::<VcStashes, _>(vc::StashesQueryHandler::new(stashes.clone()))
+        .register::<VcStashDiff, _>(vc::StashDiffQueryHandler::new(stashes.clone()))
+        .register::<StashApply, _>(vc::StashApplyHandler::new(stashes.clone()))
+        .register::<StashDrop, _>(vc::StashDropHandler::new(stashes.clone()))
+        .register::<VcTags, _>(vc::TagsQueryHandler::new(tags.clone()))
+        .register::<CreateTag, _>(vc::CreateTagHandler::new(tags.clone()))
+        .register::<DeleteTag, _>(vc::DeleteTagHandler::new(tags.clone()))
+        .register::<PushTags, _>(vc::PushTagsHandler::new(tags.clone()))
         .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
         .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
         .register::<Merge, _>(vc::MergeHandler::new(

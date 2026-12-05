@@ -6,5 +6,6 @@ pub mod graph_view;
 pub mod projects;
 pub mod repo;
 pub mod settings;
+pub mod stash_tags;
 pub mod wizards;
 pub mod worktrees;

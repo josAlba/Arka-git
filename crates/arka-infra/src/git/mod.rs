@@ -19,7 +19,8 @@ pub use maintenance::GitRepositoryMaintenance;
 pub use runner::{CommandAudit, CommandRecord, GitOptions, GitRunner, map_git_error};
 pub use scanner::GitRepositoryScanner;
 pub use version_control::{
-    GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitWorkingTree, safe_ref,
+    GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitStashes, GitTags,
+    GitWorkingTree, safe_ref,
 };
 pub use workspace::{GitRepositoryFactory, GitRepositoryInspector};
 pub use worktrees::GitWorktrees;
