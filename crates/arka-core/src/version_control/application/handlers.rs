@@ -4,30 +4,33 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use arka_contract::{
-    ApplyDiffSelection, AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto, CreateBranch,
-    CreateTag, DeleteBranch, DeleteTag, DiffApplyModeDto, DiffHunkDto, DiffLineDto,
-    DiffLineKindDto, Discard, Fetch, FileDiffDto, GraphPageDto, GraphRowDto, HashDto,
-    OperationOutcomeDto, OptimizeRepository, Pull, Push, PushTags, RepoSizeDto, Stage, Stash,
-    StashApply, StashDrop, StashPop, StatusDto, TagInfoDto, TagPushResultDto, Unstage,
-    ValidateBranchName, ValidateCommitMessage, ValidationDto, VcAuthors, VcBranches,
-    VcCommitDetail, VcCommitFileDiff, VcDiff, VcFileDiff, VcHistory, VcRepoSize, VcStashDiff,
-    VcStashes, VcStatus, VcTags, WorktreeChipDto,
+    AddRemote, ApplyDiffSelection, AuthorDto, BranchesDto, Checkout, Commit, CommitDetailDto,
+    CreateBranch, CreateTag, DeleteBranch, DeleteTag, DiffApplyModeDto, DiffHunkDto, DiffLineDto,
+    DiffLineKindDto, Discard, Fetch, FileDiffDto, ForcePush, ForcePushPreviewDto, GraphPageDto,
+    GraphRowDto, HashDto, LostCommitDto, OperationOutcomeDto, OptimizeRepository, Pull, Push,
+    PushTags, RemoteDto, RemoteValidationDto, RemoveRemote, RenameRemote, RepoSizeDto,
+    SetRemoteUrl, Stage, Stash, StashApply, StashDrop, StashPop, StatusDto, TagInfoDto,
+    TagPushResultDto, Unstage, ValidateBranchName, ValidateCommitMessage, ValidateRemote,
+    ValidationDto, VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcDiff, VcFileDiff,
+    VcForcePushPreview, VcHistory, VcRemotes, VcRepoSize, VcStashDiff, VcStashes, VcStatus, VcTags,
+    WorktreeChipDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitHistoryReader, OperationOutcome, PatchApplication, PatchGateway,
-    RemoteGateway, RepositoryMaintenance, StashGateway, TagGateway, WorkingTreeGateway,
-    WorktreeGateway, progress_of,
+    BranchGateway, CommitHistoryReader, ForcePushPreview, LostCommit, OperationOutcome,
+    PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenance, StashGateway, TagGateway,
+    WorkingTreeGateway, WorktreeGateway, progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
-    BranchName, CommitMessage, DiffLineKind, FileDiff, GraphCommitInput, HistoryFilter,
-    HunkSelection, PatchDirection, RepositorySize, TagName, WorkingTreeStatus, Worktree,
-    WorktreeColors, build_selection_patch, decorate_refs, diff_fingerprint, layout_graph,
+    BranchName, CommitHash, CommitMessage, DiffLineKind, FileDiff, GraphCommitInput, HistoryFilter,
+    HunkSelection, PatchDirection, RemoteName, RepositorySize, TagName, WorkingTreeStatus,
+    Worktree, WorktreeColors, build_selection_patch, decorate_refs, diff_fingerprint, layout_graph,
     parse_file_diff,
 };
+use crate::workspace::domain::CloneUrl;
 
 /// Rangos de `rev-list` que distinguen lo local sin subir de lo remoto sin integrar (F-02.4).
 pub const UNPUSHED_RANGE: &str = "@{upstream}..HEAD";
@@ -969,6 +972,228 @@ impl Handler<Push> for PushHandler {
     }
 }
 
+/// F-08: lista de remotos configurados.
+pub struct RemotesQueryHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl RemotesQueryHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<VcRemotes> for RemotesQueryHandler {
+    async fn handle(&self, p: VcRemotes, _ctx: &Ctx) -> AppResult<Vec<RemoteDto>> {
+        self.remotes.list(&p.repo).await
+    }
+}
+
+fn validate_remote_name(raw: &str) -> AppResult<RemoteName> {
+    RemoteName::new(raw)
+}
+
+fn validate_remote_url(raw: &str) -> AppResult<()> {
+    CloneUrl::new(raw)
+        .map(drop)
+        .map_err(|e| crate::shared::DomainError::new("remote.invalid-url", e.message))
+}
+
+fn optional_push_url(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|u| !u.is_empty())
+}
+
+/// F-08: validación en vivo del nombre y la URL de un remoto.
+pub struct ValidateRemoteHandler;
+
+#[async_trait]
+impl Handler<ValidateRemote> for ValidateRemoteHandler {
+    async fn handle(&self, p: ValidateRemote, _ctx: &Ctx) -> AppResult<RemoteValidationDto> {
+        let name_error = RemoteName::new(&p.name).err().map(|e| e.message);
+        let url_error = CloneUrl::new(&p.url).err().map(|e| e.message);
+        Ok(RemoteValidationDto {
+            valid: name_error.is_none() && url_error.is_none(),
+            name_error,
+            url_error,
+        })
+    }
+}
+
+/// F-08: añadir un remoto con URL de push opcional.
+pub struct AddRemoteHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl AddRemoteHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<AddRemote> for AddRemoteHandler {
+    async fn handle(&self, p: AddRemote, _ctx: &Ctx) -> AppResult<()> {
+        let name = validate_remote_name(&p.name)?;
+        validate_remote_url(&p.url)?;
+        let push = optional_push_url(p.push_url.as_deref());
+        if let Some(url) = push {
+            validate_remote_url(url)?;
+        }
+        self.remotes
+            .add(&p.repo, name.value(), p.url.trim(), push)
+            .await
+    }
+}
+
+/// F-08: renombrar un remoto (git actualiza las ramas de seguimiento).
+pub struct RenameRemoteHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl RenameRemoteHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<RenameRemote> for RenameRemoteHandler {
+    async fn handle(&self, p: RenameRemote, _ctx: &Ctx) -> AppResult<()> {
+        let from = validate_remote_name(&p.from)?;
+        let to = validate_remote_name(&p.to)?;
+        self.remotes.rename(&p.repo, from.value(), to.value()).await
+    }
+}
+
+/// F-08: cambiar la URL de fetch y, opcionalmente, la de push.
+pub struct SetRemoteUrlHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl SetRemoteUrlHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<SetRemoteUrl> for SetRemoteUrlHandler {
+    async fn handle(&self, p: SetRemoteUrl, _ctx: &Ctx) -> AppResult<()> {
+        let name = validate_remote_name(&p.name)?;
+        validate_remote_url(&p.fetch_url)?;
+        let push = optional_push_url(p.push_url.as_deref());
+        if let Some(url) = push {
+            validate_remote_url(url)?;
+        }
+        self.remotes
+            .set_url(&p.repo, name.value(), p.fetch_url.trim(), push)
+            .await
+    }
+}
+
+/// F-08: borrar un remoto (no borra commits del servidor).
+pub struct RemoveRemoteHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl RemoveRemoteHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<RemoveRemote> for RemoveRemoteHandler {
+    async fn handle(&self, p: RemoveRemote, _ctx: &Ctx) -> AppResult<()> {
+        let name = validate_remote_name(&p.name)?;
+        self.remotes.remove(&p.repo, name.value()).await
+    }
+}
+
+fn lost_commit(c: LostCommit) -> LostCommitDto {
+    LostCommitDto {
+        hash: c.hash,
+        short_hash: c.short_hash,
+        summary: c.summary,
+        author_name: c.author_name,
+        date: c.date,
+    }
+}
+
+fn force_push_preview_dto(p: ForcePushPreview) -> ForcePushPreviewDto {
+    ForcePushPreviewDto {
+        remote: p.remote,
+        branch: p.branch,
+        remote_ref: p.remote_ref,
+        local_hash: p.local_hash,
+        remote_hash: p.remote_hash,
+        fast_forward: p.fast_forward,
+        lost_commits: p.lost_commits.into_iter().map(lost_commit).collect(),
+    }
+}
+
+/// F-08: previsualiza el force push comparando local con la rama remota real.
+pub struct ForcePushPreviewHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl ForcePushPreviewHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<VcForcePushPreview> for ForcePushPreviewHandler {
+    async fn handle(&self, p: VcForcePushPreview, _ctx: &Ctx) -> AppResult<ForcePushPreviewDto> {
+        if let Some(remote) = p.remote.as_deref() {
+            validate_remote_name(remote)?;
+        }
+        if let Some(branch) = p.branch.as_deref() {
+            BranchName::new(branch)?;
+        }
+        self.remotes
+            .force_push_preview(&p.repo, p.remote.as_deref(), p.branch.as_deref())
+            .await
+            .map(force_push_preview_dto)
+    }
+}
+
+/// F-08: force push exclusivamente con `--force-with-lease`.
+pub struct ForcePushHandler {
+    remotes: Arc<dyn RemoteGateway>,
+}
+
+impl ForcePushHandler {
+    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+        Self { remotes }
+    }
+}
+
+#[async_trait]
+impl Handler<ForcePush> for ForcePushHandler {
+    async fn handle(&self, p: ForcePush, ctx: &Ctx) -> AppResult<()> {
+        let remote = validate_remote_name(&p.remote)?;
+        let branch = BranchName::new(&p.branch)?;
+        let expected = p
+            .expected_remote
+            .as_deref()
+            .map(CommitHash::new)
+            .transpose()?;
+        self.remotes
+            .force_push(
+                &p.repo,
+                remote.value(),
+                branch.value(),
+                expected.as_ref().map(CommitHash::value),
+                progress_of(ctx),
+                Some(ctx.cancelled.clone()),
+            )
+            .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -1784,6 +2009,189 @@ mod tests {
             *chunks.lock().unwrap(),
             ["progreso fetch", "progreso pull:true:false"]
         );
+    }
+
+    #[test]
+    fn f_08_lista_y_valida_remotos() {
+        let r = Arc::new(FakeRemotes::default());
+        *r.list.lock().unwrap() = vec![RemoteDto {
+            name: "origin".into(),
+            fetch_url: "https://x/a.git".into(),
+            push_url: "git@x:a.git".into(),
+        }];
+        let list = run(
+            &RemotesQueryHandler::new(r.clone()),
+            VcRemotes { repo: "/r".into() },
+        )
+        .unwrap();
+        assert_eq!(list[0].name, "origin");
+        assert_eq!(list[0].fetch_url, "https://x/a.git");
+        assert_eq!(list[0].push_url, "git@x:a.git");
+
+        let ok = run(
+            &ValidateRemoteHandler,
+            ValidateRemote {
+                name: "upstream".into(),
+                url: "git@github.com:a/b.git".into(),
+            },
+        )
+        .unwrap();
+        assert!(ok.valid);
+        let bad = run(
+            &ValidateRemoteHandler,
+            ValidateRemote {
+                name: "a b".into(),
+                url: "nope".into(),
+            },
+        )
+        .unwrap();
+        assert!(!bad.valid);
+        assert!(bad.name_error.is_some());
+        assert!(bad.url_error.is_some());
+        assert_eq!(r.calls(), ["list"]);
+    }
+
+    #[test]
+    fn f_08_gestion_de_remotos_delega_y_valida_antes_de_git() {
+        let r = Arc::new(FakeRemotes::default());
+        run(
+            &AddRemoteHandler::new(r.clone()),
+            AddRemote {
+                repo: "/r".into(),
+                name: "upstream".into(),
+                url: "git@github.com:a/b.git".into(),
+                push_url: None,
+            },
+        )
+        .unwrap();
+        run(
+            &RenameRemoteHandler::new(r.clone()),
+            RenameRemote {
+                repo: "/r".into(),
+                from: "upstream".into(),
+                to: "origin".into(),
+            },
+        )
+        .unwrap();
+        run(
+            &SetRemoteUrlHandler::new(r.clone()),
+            SetRemoteUrl {
+                repo: "/r".into(),
+                name: "origin".into(),
+                fetch_url: "https://x/a.git".into(),
+                push_url: Some("git@x:a.git".into()),
+            },
+        )
+        .unwrap();
+        run(
+            &RemoveRemoteHandler::new(r.clone()),
+            RemoveRemote {
+                repo: "/r".into(),
+                name: "origin".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            r.calls(),
+            [
+                "add:upstream:git@github.com:a/b.git:",
+                "rename:upstream:origin",
+                "setUrl:origin:https://x/a.git:git@x:a.git",
+                "remove:origin",
+            ]
+        );
+
+        let bad = run(
+            &AddRemoteHandler::new(r.clone()),
+            AddRemote {
+                repo: "/r".into(),
+                name: "-upstream".into(),
+                url: "https://x/a.git".into(),
+                push_url: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(bad.code, "remote.invalid-name");
+        let bad = run(
+            &SetRemoteUrlHandler::new(r.clone()),
+            SetRemoteUrl {
+                repo: "/r".into(),
+                name: "origin".into(),
+                fetch_url: "esto no es una url".into(),
+                push_url: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(bad.code, "remote.invalid-url");
+        assert_eq!(r.calls().len(), 4, "las entradas inválidas no llegan a git");
+    }
+
+    #[test]
+    fn f_08_force_push_previsualiza_y_delega_solo_con_lease() {
+        let r = Arc::new(FakeRemotes::default());
+        *r.preview.lock().unwrap() = ForcePushPreview {
+            remote: "origin".into(),
+            branch: "main".into(),
+            remote_ref: "refs/heads/main".into(),
+            local_hash: "a".repeat(40),
+            remote_hash: Some("b".repeat(40)),
+            fast_forward: false,
+            lost_commits: vec![LostCommit {
+                hash: "b".repeat(40),
+                short_hash: "bbbbbbb".into(),
+                summary: "feat: del remoto".into(),
+                author_name: "Ana".into(),
+                date: "2026-11-01T10:00:00Z".into(),
+            }],
+        };
+        let preview = run(
+            &ForcePushPreviewHandler::new(r.clone()),
+            VcForcePushPreview {
+                repo: "/r".into(),
+                remote: Some("origin".into()),
+                branch: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(preview.remote, "origin");
+        assert!(!preview.fast_forward);
+        assert_eq!(preview.lost_commits[0].summary, "feat: del remoto");
+
+        let (ctx, chunks) = capturing_ctx();
+        run_with(
+            &ForcePushHandler::new(r.clone()),
+            ForcePush {
+                repo: "/r".into(),
+                remote: "origin".into(),
+                branch: "main".into(),
+                expected_remote: Some("b".repeat(40)),
+            },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(
+            r.calls(),
+            vec![
+                "preview:origin:".to_string(),
+                format!("forcePush:origin:main:{}", "b".repeat(40)),
+            ]
+        );
+        assert_eq!(
+            *chunks.lock().unwrap(),
+            [format!("progreso forcePush:origin:main:{}", "b".repeat(40))]
+        );
+
+        let bad = run(
+            &ForcePushHandler::new(r.clone()),
+            ForcePush {
+                repo: "/r".into(),
+                remote: "origin".into(),
+                branch: "main".into(),
+                expected_remote: Some("--force".into()),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(bad.code, "commit.invalid-hash");
     }
 
     // ── F-17.1 Optimizar repositorio ──

@@ -9,6 +9,7 @@ pub mod graph_layout;
 pub mod history_filter;
 pub mod integration;
 pub mod refs;
+pub mod remote;
 pub mod repository_size;
 pub mod stash;
 pub mod tag;
@@ -34,6 +35,7 @@ pub use integration::{
     MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,
 };
 pub use refs::decorate_refs;
+pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_size::{RepositorySize, SizeSavings};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use tag::{TagEntry, TagName, parse_tag_list};

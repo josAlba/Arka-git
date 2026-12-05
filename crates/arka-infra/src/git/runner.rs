@@ -238,6 +238,11 @@ pub fn map_git_error(stderr: &str, code: i32) -> DomainError {
             "git.not-fast-forward",
             "La rama destino no puede avanzar en línea recta. Usa un merge normal o rebase.",
         ))
+    } else if has(&["stale info", "but expected"]) {
+        Some((
+            "git.lease-failed",
+            "El remoto cambió desde la previsualización y el lease ha abortado el push. Actualiza la vista y vuelve a intentarlo.",
+        ))
     } else if seq("[rejected]", "(fetch first)")
         || has(&["non-fast-forward", "updates were rejected"])
     {
@@ -307,6 +312,10 @@ mod tests {
             (
                 " ! [rejected]        main -> main (fetch first)\nerror: failed to push",
                 "git.push-rejected",
+            ),
+            (
+                " ! [rejected]        main -> main (stale info)\nerror: failed to push",
+                "git.lease-failed",
             ),
             (
                 "fatal: The current branch x has no upstream branch.",
