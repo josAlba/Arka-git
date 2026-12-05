@@ -1903,6 +1903,18 @@ select {
   outline: 2px solid var(--fg-0);
   outline-offset: 2px;
 }
+.statusbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.statusbar-logo {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
 .statusbar-worktree {
   display: inline-flex;
   align-items: center;
