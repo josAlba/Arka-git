@@ -80,6 +80,28 @@ pub trait CommitHistoryReader: Send + Sync {
     async fn rev_list(&self, repo: &str, range: &str) -> AppResult<Vec<String>>;
     async fn commit_detail(&self, repo: &str, hash: &str) -> AppResult<CommitDetailDto>;
     async fn commit_file_diff(&self, repo: &str, hash: &str, path: &str) -> AppResult<String>;
+    /// #94: detalle calculado contra un padre concreto (merges). Por defecto reutiliza
+    /// `commit_detail`, de modo que los dobles de prueba no necesitan cambiar.
+    async fn commit_detail_at(
+        &self,
+        repo: &str,
+        hash: &str,
+        parent: Option<&str>,
+    ) -> AppResult<CommitDetailDto> {
+        let _ = parent;
+        self.commit_detail(repo, hash).await
+    }
+    /// #94: diff de un archivo contra un padre concreto (merges).
+    async fn commit_file_diff_at(
+        &self,
+        repo: &str,
+        hash: &str,
+        path: &str,
+        parent: Option<&str>,
+    ) -> AppResult<String> {
+        let _ = parent;
+        self.commit_file_diff(repo, hash, path).await
+    }
     async fn authors(&self, repo: &str) -> AppResult<Vec<AuthorDto>>;
     async fn commit_dates(
         &self,

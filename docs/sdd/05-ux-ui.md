@@ -15,7 +15,7 @@ Repositorio (pestaña)
  ├─ Barra de worktrees (sub-pestañas de color)              [F-16]
  ├─ Barra lateral: Ramas locales · Remotas · Tags · Stashes · Worktrees · PRs · Issues
  ├─ Centro (vistas): Grafo [F-02] · Cambios [F-04] · Actividad [F-03] · PRs [F-13] · Issues [F-13] · Salud [F-17]
- ├─ Panel derecho: Detalle de commit / formulario de commit / detalle de PR
+ ├─ Panel derecho: Detalle de commit o WIP / formulario de commit / detalle de PR
  └─ Panel inferior: Terminales por worktree [F-18] · Auditoría de comandos [F-15]
 Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 ```
@@ -55,6 +55,10 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 ## Accesibilidad
 - Contraste AA; foco visible; todos los controles con `aria-label`; el grafo expone una lista accesible equivalente.
 - Navegación: `↑/↓` filas del grafo, `Enter` detalle, `Space` stage/unstage, `Ctrl/Cmd+Enter` commit.
+- **Panel de archivos (#94)**: la fila WIP de la cabeza del grafo abre el mismo panel derecho que un commit,
+  con el árbol de carpetas (`role="tree"`, `aria-level`, `aria-expanded`) y foco visible. `↑/↓` recorren los
+  archivos, `←/→` pliegan o despliegan carpetas, `Enter` abre el diff y `Space` prepara o quita el archivo.
+  En ancho reducido el panel se pliega con el botón «Panel» y, por debajo de 760 px, se superpone al grafo.
 - Enlace «Saltar al contenido» como primer foco; los diálogos atrapan `Tab`/`Shift+Tab`, enfocan su primer
   control y devuelven el foco al cerrar. Los errores de formulario se anuncian (`role="alert"`).
 - El grafo es un `listbox` virtualizado con `aria-activedescendant`, `Home`/`End` y texto alternativo para lectores.

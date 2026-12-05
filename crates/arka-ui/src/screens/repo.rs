@@ -1252,7 +1252,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
-                        RepoView::Graph => view! { <GraphView repo=current() /> }.into_any(),
+                        RepoView::Graph => {
+                            view! {
+                                <GraphView
+                                    repo=current()
+                                    status=status_signal
+                                    on_changed=reload
+                                />
+                            }
+                                .into_any()
+                        }
                         RepoView::Changes => {
                             view! {
                                 <ChangesView

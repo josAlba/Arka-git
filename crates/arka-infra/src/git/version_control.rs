@@ -198,6 +198,15 @@ impl CommitHistoryReader for GitHistoryReader {
     }
 
     async fn commit_detail(&self, repo: &str, hash: &str) -> AppResult<CommitDetailDto> {
+        self.commit_detail_at(repo, hash, None).await
+    }
+
+    async fn commit_detail_at(
+        &self,
+        repo: &str,
+        hash: &str,
+        parent: Option<&str>,
+    ) -> AppResult<CommitDetailDto> {
         let h = safe_ref(hash)?;
         let meta = self
             .git
@@ -208,22 +217,31 @@ impl CommitHistoryReader for GitHistoryReader {
             .await?;
         let p: Vec<&str> = meta.split('\x1f').collect();
         let f = |i: usize| p.get(i).copied().unwrap_or_default().to_string();
-        // en merges, cambios respecto al primer padre (lo que la rama integró)
-        let base = git_args![
-            "diff-tree",
-            "--no-commit-id",
-            "-r",
-            "-M",
-            "--root",
-            "-z",
-            "--diff-merges=first-parent"
-        ];
-        let with = |flag: &str| {
-            let mut a = base.clone();
-            a.extend(git_args![flag, h]);
-            a
+        let (ns_args, num_args) = if let Some(parent) = parent {
+            // #94: merge contra el padre elegido por el usuario.
+            let base = safe_ref(parent)?;
+            (
+                git_args!["diff", "--name-status", "-z", "-M", base, h, "--"],
+                git_args!["diff", "--numstat", "-z", "-M", base, h, "--"],
+            )
+        } else {
+            // en merges, cambios respecto al primer padre (lo que la rama integró)
+            let base = git_args![
+                "diff-tree",
+                "--no-commit-id",
+                "-r",
+                "-M",
+                "--root",
+                "-z",
+                "--diff-merges=first-parent"
+            ];
+            let with = |flag: &str| {
+                let mut a = base.clone();
+                a.extend(git_args![flag, h]);
+                a
+            };
+            (with("--name-status"), with("--numstat"))
         };
-        let (ns_args, num_args) = (with("--name-status"), with("--numstat"));
         let (ns, num) = tokio::join!(
             self.git.exec(repo, &ns_args),
             self.git.exec(repo, &num_args)
@@ -247,7 +265,24 @@ impl CommitHistoryReader for GitHistoryReader {
     }
 
     async fn commit_file_diff(&self, repo: &str, hash: &str, path: &str) -> AppResult<String> {
+        self.commit_file_diff_at(repo, hash, path, None).await
+    }
+
+    async fn commit_file_diff_at(
+        &self,
+        repo: &str,
+        hash: &str,
+        path: &str,
+        parent: Option<&str>,
+    ) -> AppResult<String> {
         let h = safe_ref(hash)?;
+        if let Some(parent) = parent {
+            let base = safe_ref(parent)?;
+            return self
+                .git
+                .exec(repo, &git_args!["diff", "-M", base, h, "--", path])
+                .await;
+        }
         self.git
             .exec(
                 repo,

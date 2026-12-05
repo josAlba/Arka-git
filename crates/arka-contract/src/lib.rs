@@ -950,6 +950,9 @@ message!(VcHistory, "vc.history", Query, GraphPageDto);
 pub struct VcCommitDetail {
     pub repo: String,
     pub hash: String,
+    /// #94: padre contra el que calcular el diff en merges; `None` = primer padre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 message!(VcCommitDetail, "vc.commit", Query, CommitDetailDto);
 
@@ -958,6 +961,9 @@ pub struct VcCommitFileDiff {
     pub repo: String,
     pub hash: String,
     pub path: String,
+    /// #94: padre contra el que calcular el diff en merges; `None` = primer padre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 message!(VcCommitFileDiff, "vc.commitFileDiff", Query, String);
 
@@ -3302,6 +3308,23 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&HistoryFilterDto::default()).unwrap(),
             r#"{"merges":"all"}"#
+        );
+    }
+
+    #[test]
+    fn f_02_3_las_queries_de_commit_aceptan_un_padre_opcional() {
+        let sin_padre: VcCommitDetail =
+            serde_json::from_str(r#"{"repo":"/r","hash":"abc"}"#).unwrap();
+        assert_eq!(sin_padre.parent, None);
+        let con_padre: VcCommitDetail =
+            serde_json::from_str(r#"{"repo":"/r","hash":"abc","parent":"def"}"#).unwrap();
+        assert_eq!(con_padre.parent.as_deref(), Some("def"));
+        let diff: VcCommitFileDiff =
+            serde_json::from_str(r#"{"repo":"/r","hash":"abc","path":"a.rs"}"#).unwrap();
+        assert_eq!(diff.parent, None);
+        assert_eq!(
+            serde_json::to_string(&diff).unwrap(),
+            r#"{"repo":"/r","hash":"abc","path":"a.rs"}"#
         );
     }
 

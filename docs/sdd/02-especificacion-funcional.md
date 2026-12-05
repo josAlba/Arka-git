@@ -75,7 +75,10 @@ Escenario: URL inválida
 - Grafo con carriles (lanes) coloreados por rama, nodos de commit, merges con curvas.
 - Columnas: grafo · mensaje (con etiquetas de ramas/tags) · autor (avatar por iniciales/Gravatar) · fecha relativa · hash corto.
 - Virtualización: solo se renderizan las filas visibles. Carga paginada (500 commits por página).
-- Fila especial "Cambios sin commit (N)" en la cabeza cuando hay working tree sucio.
+- Fila especial "Cambios sin commit (N)" en la cabeza cuando hay working tree sucio. Es seleccionable,
+  muestra el desglose (sin preparar / preparados / en conflicto), se actualiza al stage/unstage/commitear y
+  abre el panel de cambios pendientes sin salir del historial. Si el repo se limpia, la fila desaparece y
+  se conserva el commit seleccionado.
 
 ### F-02.4 Local vs. remoto (qué está subido)
 - Cada etiqueta de rama en el grafo indica dónde existe: **💻 local**, **☁️ remoto** o **💻☁️ ambos** (fusionadas
@@ -118,9 +121,12 @@ Escenario: Filtrar por email de autor
   chips eliminables, para que quitar un criterio no exija abrir el panel.
 
 ### F-02.3 Detalle de commit
-Panel lateral: mensaje completo, autor/committer, fechas, padres (navegables), archivos cambiados con estado (A/M/D/R)
-y +/−, diff por archivo. Acciones contextuales (menú y botones): checkout, crear rama aquí, crear tag aquí,
-cherry-pick, revert, reset a este commit, copiar hash, explicar con IA.
+Panel lateral: mensaje completo, autor/committer, fechas, padres (navegables), archivos cambiados con estado (A/M/D/R/C/T/U)
+y +/−, árbol de carpetas colapsable con filtro por ruta, y diff por archivo. En commits merge se puede elegir
+**vs padre 1 / vs padre 2**: la lista de archivos y el diff se recalculan contra el padre elegido. El panel se
+comparte con la vista Cambios (mismo árbol y estados) y es plegable cuando no hay ancho suficiente. Acciones
+contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
+revert, reset a este commit, copiar hash, explicar con IA.
 
 ---
 

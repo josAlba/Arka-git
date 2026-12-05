@@ -122,6 +122,8 @@ struct RepoArc {
     create_tag_tick: ArcRwSignal<u32>,
     create_worktree_tick: ArcRwSignal<u32>,
     commit_focus_tick: ArcRwSignal<u32>,
+    /// #94: archivo (ruta, preparado) que el panel WIP pide mostrar en Cambios.
+    changes_focus: ArcRwSignal<Option<(String, bool)>>,
 }
 
 impl RepoArc {
@@ -147,6 +149,7 @@ impl RepoArc {
             create_tag_tick: ArcRwSignal::new(0),
             create_worktree_tick: ArcRwSignal::new(0),
             commit_focus_tick: ArcRwSignal::new(0),
+            changes_focus: ArcRwSignal::new(None),
         }
     }
 }
@@ -654,5 +657,15 @@ impl Store {
 
     pub fn request_commit_focus(&self, repo: &str) {
         self.arc(repo).commit_focus_tick.update(|n| *n += 1);
+    }
+
+    /// #94: archivo pendiente de abrir en la vista Cambios.
+    pub fn changes_focus(&self, repo: &str) -> RwSignal<Option<(String, bool)>> {
+        RwSignal::from(self.arc(repo).changes_focus)
+    }
+
+    /// #94: pide a Cambios que seleccione un archivo concreto (y su estado staged).
+    pub fn request_changes_focus(&self, repo: &str, path: String, staged: bool) {
+        self.arc(repo).changes_focus.set(Some((path, staged)));
     }
 }

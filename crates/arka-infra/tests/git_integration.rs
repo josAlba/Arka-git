@@ -1107,6 +1107,59 @@ async fn detalle_de_un_merge_respecto_al_primer_padre() {
 }
 
 #[tokio::test]
+async fn f_02_3_el_detalle_de_un_merge_puede_elegir_el_segundo_padre() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "a.txt", "base\n", "base").await;
+    sb.sh(dir, &["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file(dir, "login.ts", "x\ny\n", "login").await;
+    sb.sh(dir, &["switch", "-q", "main"]).await;
+    sb.commit_file(dir, "readme.md", "docs\n", "docs").await;
+    sb.sh(dir, &["merge", "-q", "--no-ff", "feature", "-m", "merge"])
+        .await;
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let first = reader.commit_detail(dir, "HEAD").await.unwrap();
+    assert_eq!(first.parents.len(), 2);
+    assert_eq!(
+        first
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["login.ts"],
+        "por defecto se compara con el primer padre"
+    );
+
+    let second = reader
+        .commit_detail_at(dir, "HEAD", Some(&first.parents[1]))
+        .await
+        .unwrap();
+    assert_eq!(
+        second
+            .files
+            .iter()
+            .map(|f| (f.status.as_str(), f.path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("A", "readme.md")],
+        "contra el segundo padre aparece lo que aportó la rama principal"
+    );
+    let diff = reader
+        .commit_file_diff_at(dir, "HEAD", "readme.md", Some(&first.parents[1]))
+        .await
+        .unwrap();
+    assert!(diff.contains("+docs"), "{diff}");
+    assert_eq!(
+        reader
+            .commit_detail_at(dir, "HEAD", Some("-p"))
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+}
+
+#[tokio::test]
 async fn detecta_merge_en_curso_y_conflictos() {
     let sb = Sandbox::new();
     let dir = sb.root();

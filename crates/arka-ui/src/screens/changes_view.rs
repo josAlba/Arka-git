@@ -445,6 +445,14 @@ pub fn ChangesView(
     let store = Store::get();
     let path = StoredValue::new(repo.clone());
     let sel = RwSignal::new(None::<(String, bool)>);
+    // #94: la fila WIP del Historial puede pedir abrir un archivo concreto aquí.
+    let changes_focus = store.changes_focus(&repo);
+    Effect::new(move |_| {
+        if let Some((file, staged)) = changes_focus.get() {
+            changes_focus.set(None);
+            sel.set(Some((file, staged)));
+        }
+    });
     let file_panel = RwSignal::new(FilePanel::Diff);
     let file_diff = RwSignal::new(None::<FileDiffDto>);
     let diff_error = RwSignal::new(None::<String>);
