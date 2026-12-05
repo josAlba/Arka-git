@@ -3,6 +3,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{CommandPreview, Field, Wizard};
 use crate::format::progress_percent;
+use crate::i18n::{t, ts};
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
 use crate::util::spawn;
@@ -229,8 +230,8 @@ pub fn CloneWizard(
 
     view! {
         <Wizard
-            title="Clonar un repositorio"
-            steps=vec!["Origen", "Destino", "Progreso"]
+            title=move || t("wizard.clone_title")
+            steps=vec![ts("wizard.step_origin"), ts("wizard.step_destination"), ts("wizard.step_progress")]
             step=step
             on_close=move |()| {
                 if status.get_untracked() == Status::Running {
@@ -250,8 +251,8 @@ pub fn CloneWizard(
                 _ => status.get() != Status::Error,
             })
             next_label=Signal::derive(move || match step.get() {
-                1 => Some("Clonar".to_string()),
-                2 => Some("Cerrar".to_string()),
+                1 => Some(t("wizard.clone_button")),
+                2 => Some(t("common.close")),
                 _ => None,
             })
             busy=Signal::derive(move || status.get() == Status::Running)

@@ -5,6 +5,7 @@ use leptos::prelude::*;
 
 use super::ui::{Avatar, Empty, StatusIcon};
 use crate::format::hash_color;
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
@@ -27,8 +28,8 @@ fn panel_header(
             </span>
             <button
                 class="btn ghost sm"
-                aria-label=format!("Cerrar {title}")
-                title="Volver al diff"
+                aria-label=move || tf("file_history.close", &[("title", title.to_string())])
+                title=move || t("file_history.back")
                 on:click=move |_| on_close.run(())
             >
                 <span class="icon"><Icon name="close" /></span>
@@ -91,7 +92,7 @@ pub fn FileHistoryPanel(
                     }
                     error.set(Some(e.message.clone()));
                     if notify {
-                        store.report(&e, "No se pudo cargar el historial del archivo");
+                        store.report(&e, &t("file_history.load_failed_toast"));
                     }
                 }
             }
@@ -107,12 +108,12 @@ pub fn FileHistoryPanel(
 
     move || {
         let body = if loading.get() && rows.with(Vec::is_empty) {
-            view! { <Empty title="Cargando historial…" /> }.into_any()
+            view! { <Empty title=move || t("file_history.loading") /> }.into_any()
         } else if let Some(message) = error.get() {
             view! {
                 <div class="callout danger file-panel-error" role="alert">
                     <div>
-                        <strong>"No se pudo cargar el historial"</strong>
+                        <strong>{move || t("file_history.load_failed")}</strong>
                         <div class="muted">{message}</div>
                     </div>
                 </div>
@@ -120,9 +121,9 @@ pub fn FileHistoryPanel(
             .into_any()
         } else if rows.with(Vec::is_empty) {
             view! {
-                <Empty icon="list" title="Este archivo no tiene commits">
+                <Empty icon="list" title=move || t("file_history.no_commits")>
                     <span class="muted">
-                        "Es posible que aún no esté versionado o que solo tenga cambios sin preparar."
+                        {move || t("file_history.no_commits_hint")}
                     </span>
                 </Empty>
             }
@@ -180,7 +181,7 @@ pub fn FileHistoryPanel(
                                         aria-label=format!("Copiar el hash {}", row.short_hash)
                                         on:click=move |_| {
                                             copy_to_clipboard(&hash_for_copy);
-                                            store.toast(ToastKind::Info, "SHA copiado", None);
+                                            store.toast(ToastKind::Info, t("graph.copy_hash"), None);
                                         }
                                     >
                                         "⧉"
@@ -199,7 +200,7 @@ pub fn FileHistoryPanel(
                                 <Show when=move || loading.get()>
                                     <span class="spinner"></span>
                                 </Show>
-                                "Cargar más commits"
+                                {move || t("file_history.load_more")}
                             </button>
                         </div>
                     </Show>
@@ -208,8 +209,8 @@ pub fn FileHistoryPanel(
             .into_any()
         };
         view! {
-            <section class="file-panel" aria-label="Historial del archivo">
-                {panel_header("Historial", "list", file, on_close)}
+            <section class="file-panel" aria-label=move || t("file_history.title")>
+                {panel_header(ts("repo.history"), "list", file, on_close)}
                 {body}
             </section>
         }
@@ -262,12 +263,12 @@ pub fn BlamePanel(
 
     move || {
         let body = if loading.get() && report.with(Option::is_none) {
-            view! { <Empty title="Calculando blame…" /> }.into_any()
+            view! { <Empty title=move || t("file_history.blame_loading") /> }.into_any()
         } else if let Some(message) = error.get() {
             view! {
                 <div class="callout danger file-panel-error" role="alert">
                     <div>
-                        <strong>"No se pudo calcular el blame"</strong>
+                        <strong>{move || t("file_history.blame_failed")}</strong>
                         <div class="muted">{message}</div>
                     </div>
                 </div>
@@ -276,7 +277,7 @@ pub fn BlamePanel(
         } else if let Some(data) = report.get() {
             if data.binary {
                 view! {
-                    <Empty icon="file" title="Archivo binario">
+                    <Empty icon="file" title=move || t("file_history.binary")>
                         <span class="muted">
                             "git no puede atribuir líneas de un archivo binario."
                         </span>
@@ -285,8 +286,8 @@ pub fn BlamePanel(
                 .into_any()
             } else if data.groups.is_empty() {
                 view! {
-                    <Empty icon="file" title="Archivo vacío">
-                        <span class="muted">"No hay líneas que mostrar."</span>
+                    <Empty icon="file" title=move || t("file_history.empty_file")>
+                        <span class="muted">{move || t("file_history.no_lines")}</span>
                     </Empty>
                 }
                 .into_any()
@@ -390,7 +391,7 @@ pub fn BlamePanel(
                                             disabled=group.uncommitted
                                             on:click=move |_| {
                                                 copy_to_clipboard(&copy_hash);
-                                                store.toast(ToastKind::Info, "SHA copiado", None);
+                                                store.toast(ToastKind::Info, t("graph.copy_hash"), None);
                                             }
                                         >
                                             "⧉"
@@ -403,18 +404,18 @@ pub fn BlamePanel(
                     })
                     .collect_view();
                 view! {
-                    <div class="blame" role="list" aria-label="Blame por líneas">
+                    <div class="blame" role="list" aria-label=move || t("file_history.blame_aria")>
                         {groups}
                     </div>
                 }
                 .into_any()
             }
         } else {
-            view! { <Empty title="Sin blame" /> }.into_any()
+            view! { <Empty title=move || t("file_history.no_blame") /> }.into_any()
         };
         view! {
-            <section class="file-panel" aria-label="Blame del archivo">
-                {panel_header("Blame", "user", file, on_close)}
+            <section class="file-panel" aria-label=move || t("file_history.blame_panel")>
+                {panel_header(ts("changes.blame"), "user", file, on_close)}
                 {body}
             </section>
         }

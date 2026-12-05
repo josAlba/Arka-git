@@ -7,6 +7,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
+use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::spawn;
@@ -184,8 +185,8 @@ pub fn RemoteAddWizard(
 
     view! {
         <Wizard
-            title="Añadir remoto"
-            steps=vec!["Datos", "Resumen"]
+            title=move || t("wizard.remote_title")
+            steps=vec![ts("wizard.step_data"), ts("wizard.step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.set(0)
@@ -378,8 +379,8 @@ pub fn RemoteEditWizard(
 
     view! {
         <Wizard
-            title=format!("Editar remoto «{}»", original.get_value().name)
-            steps=vec!["Datos", "Resumen"]
+            title=move || tf("wizard.remote_edit_title", &[("name", original.get_value().name)])
+            steps=vec![ts("wizard.step_data"), ts("wizard.step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.set(0)
@@ -477,8 +478,8 @@ pub fn RemoteDeleteWizard(
 
     view! {
         <Wizard
-            title=format!("Borrar el remoto «{}»", name())
-            steps=vec!["Revisar", "Confirmar"]
+            title=move || tf("wizard.remote_delete_title", &[("name", name())])
+            steps=vec![ts("wizard.step_review"), ts("wizard.step_confirm")]
             step=step
             on_close=on_close
             on_back=move |()| step.set(0)

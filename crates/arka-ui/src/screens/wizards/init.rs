@@ -6,6 +6,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Toggle, Wizard};
 use crate::format::{folder_name_ok, join_target};
+use crate::i18n::{t, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{spawn, use_async};
@@ -649,8 +650,8 @@ pub fn InitWizard(
 
     view! {
         <Wizard
-            title="Crear un repositorio nuevo"
-            steps=vec!["Destino", "Datos", "Opciones", "Resumen"]
+            title=move || t("wizard.init_title")
+            steps=vec![ts("wizard.step_destination"), ts("wizard.step_data"), ts("wizard.step_options"), ts("wizard.step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))

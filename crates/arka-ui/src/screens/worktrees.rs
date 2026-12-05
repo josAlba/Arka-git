@@ -10,6 +10,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
+use crate::i18n::t;
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{Store, TerminalRequest};
@@ -58,10 +59,10 @@ fn WorktreeColorPicker(
             <button
                 class="btn ghost sm worktree-color-btn"
                 type="button"
-                aria-label="Cambiar color del worktree"
+                aria-label=move || t("worktrees.change_color")
                 aria-haspopup="listbox"
                 aria-expanded=move || if open.get() { "true" } else { "false" }
-                title="Color del worktree"
+                title=move || t("worktrees.color")
                 disabled=move || busy.get()
                 on:click=move |e| {
                     e.stop_propagation();
@@ -82,7 +83,7 @@ fn WorktreeColorPicker(
                                 class="color-backdrop"
                                 on:click=move |_| open.set(false)
                             ></div>
-                            <div class="color-pop" role="listbox" aria-label="Color del worktree">
+                            <div class="color-pop" role="listbox" aria-label=move || t("worktrees.color")>
                                 {(0u8..8)
                                     .map(|i| {
                                         let selected = move || current.get() == i;
@@ -260,7 +261,7 @@ pub fn WorktreeBar(
                                     view! {
                                         <span
                                             class="worktab-offline"
-                                            title="La carpeta no existe: la unidad puede estar desconectada. El worktree no se borra."
+                                            title=move || t("worktrees.missing")
                                         >
                                             "🔌 unidad desconectada"
                                         </span>
@@ -305,8 +306,8 @@ pub fn WorktreeBar(
                                     <span class="actions always">
                                         <button
                                             class="btn ghost sm"
-                                            title="Reintentar: recargar los worktrees"
-                                            aria-label="Reintentar y recargar el worktree"
+                                            title=move || t("worktrees.retry")
+                                            aria-label=move || t("worktrees.retry")
                                             on:click=move |e| {
                                                 e.stop_propagation();
                                                 list.reload();
@@ -317,8 +318,8 @@ pub fn WorktreeBar(
                                         </button>
                                         <button
                                             class="btn ghost sm"
-                                            title="Limpiar worktrees huérfanos (git worktree prune)"
-                                            aria-label="Limpiar worktrees huérfanos"
+                                            title=move || t("worktrees.prune_hint")
+                                            aria-label=move || t("worktrees.prune")
                                             on:click=move |e| {
                                                 e.stop_propagation();
                                                 prune_open.set(true);
@@ -346,8 +347,8 @@ pub fn WorktreeBar(
                                         </button>
                                         <button
                                             class="btn ghost sm"
-                                            title="Eliminar worktree"
-                                            aria-label="Eliminar worktree"
+                                            title=move || t("worktrees.delete")
+                                            aria-label=move || t("worktrees.delete")
                                             on:click=move |e| {
                                                 e.stop_propagation();
                                                 delete_target.set(Some(delete_target_dto.clone()));
@@ -371,21 +372,21 @@ pub fn WorktreeBar(
 
     view! {
         <div class="worktabs">
-            <div class="worktabs-list" role="group" aria-label="Worktrees">
+            <div class="worktabs-list" role="group" aria-label=move || t("worktrees.group")>
                 {tabs}
             </div>
             {empty()}
             <span class="grow"></span>
             <button
                 class="btn ghost sm worktabs-action"
-                title="Crear un worktree"
+                title=move || t("worktrees.create")
                 on:click=move |_| create_open.set(true)
             >
                 "+ Worktree"
             </button>
             <button
                 class="btn ghost sm worktabs-action"
-                title="Limpiar worktrees huérfanos"
+                title=move || t("worktrees.prune")
                 on:click=move |_| prune_open.set(true)
             >
                 "Limpiar huérfanos"
@@ -663,7 +664,7 @@ fn CreateWorktreeWizard(
     let step0 = move || {
         view! {
             <div class="col">
-                <div class="row" role="radiogroup" aria-label="Tipo de rama">
+                <div class="row" role="radiogroup" aria-label=move || t("worktrees.branch_type")>
                     <label class="toggle">
                         <input
                             type="radio"
@@ -776,7 +777,7 @@ fn CreateWorktreeWizard(
                     <div class="row">
                         <input
                             class="input mono"
-                            aria-label="Carpeta base de los worktrees"
+                            aria-label=move || t("worktrees.base_folder")
                             prop:value=move || base_dir.get()
                             on:input=move |e| set_base(event_target_value(&e))
                             placeholder="/Volumes/Externo"
@@ -793,7 +794,7 @@ fn CreateWorktreeWizard(
                 />
                 <div class="col" style="gap: 6px">
                     <span class="muted">"Unidades disponibles y espacio libre"</span>
-                    <div class="volume-list" role="group" aria-label="Unidades disponibles">
+                    <div class="volume-list" role="group" aria-label=move || t("worktrees.volumes")>
                         {move || {
                             volumes
                                 .data
@@ -958,7 +959,7 @@ fn CreateWorktreeWizard(
 
     view! {
         <Wizard
-            title="Crear worktree"
+            title=move || t("worktrees.create_title")
             steps=vec!["Rama", "Carpeta", "Resumen"]
             step=step
             on_close=on_close
@@ -1449,7 +1450,7 @@ fn PruneWorktreesDialog(
 
     view! {
         <Dialog
-            title="Limpiar worktrees huérfanos"
+            title=move || t("worktrees.prune")
             on_close=on_close
             footer=Box::new(move || {
                 view! {

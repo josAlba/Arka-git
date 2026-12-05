@@ -5,6 +5,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Field, Wizard};
+use crate::i18n::{t, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::spawn;
@@ -39,7 +40,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 }
                 settings.try_set(Some(s));
             }
-            Err(e) => store.report(&e, "Algo ha fallado"),
+            Err(e) => store.report(&e, &t("common.error")),
         }
     });
 
@@ -292,8 +293,8 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
 
     view! {
         <Wizard
-            title="Conectar un asistente de IA"
-            steps=vec!["Proveedor", "Clave API", "Modelo", "Probar"]
+            title=move || t("wizard.ai_setup_title")
+            steps=vec![ts("wizard.step_provider"), ts("wizard.step_api_key"), ts("wizard.step_model"), ts("wizard.step_test")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
@@ -316,7 +317,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 3 => !test.get().is_some_and(|t| t.0),
                 _ => false,
             })
-            next_label=Signal::derive(move || (step.get() == 3).then(|| "Terminar".to_string()))
+            next_label=Signal::derive(move || (step.get() == 3).then(|| t("wizard.finish")))
         >
             {body}
         </Wizard>

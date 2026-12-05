@@ -12,6 +12,7 @@ use crate::components::ui::{Avatar, Empty};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::page_max_width;
 use crate::history_filters::{active_filter_count, active_filters_label};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::screens::github::MarkdownBody;
@@ -189,18 +190,18 @@ fn FilterBar(
                     aria-label=move || {
                         let n = count.get();
                         if n == 0 {
-                            "Filtros".to_string()
+                            t("graph.filters")
                         } else {
-                            format!("Filtros, {n} activos")
+                            tf("graph.filters_active", &[("n", n.to_string())])
                         }
                     }
                     title=move || {
-                        if open.get() { "Ocultar filtros" } else { "Mostrar filtros" }
+                        if open.get() { t("graph.filters_hide") } else { t("graph.filters_show") }
                     }
                     on:click=move |_| on_toggle.run(())
                 >
                     <span class="icon"><Icon name="filter" /></span>
-                    " Filtros"
+                    {move || format!(" {}", t("graph.filters"))}
                     <Show when=move || { count.get() > 0 }>
                         <span class="filter-count" aria-hidden="true">
                             {move || count.get()}
@@ -211,7 +212,7 @@ fn FilterBar(
                     </span>
                 </button>
                 <Show when=move || { !open.get() && count.get() > 0 }>
-                    <div class="filter-summary" aria-label="Filtros activos">
+                    <div class="filter-summary" aria-label=move || t("graph.filters")>
                         <span class="filter-summary-label">{move || summary.get()}</span>
                         <FilterChips chips=chips on_remove=remove />
                     </div>
@@ -223,14 +224,14 @@ fn FilterBar(
                 aria-hidden=move || (!open.get()).to_string()
             >
                 <div class="filter-panel-inner">
-                    <div class="filterbar" id=panel_id role="region" aria-label="Filtros del historial">
+                    <div class="filterbar" id=panel_id role="region" aria-label=move || t("graph.filters_history")>
                         <span class="muted"><Icon name="menu" /></span>
-                        {input(FilterKey::Text, "Mensaje…", 160, "text")}
+                        {input(FilterKey::Text, ts("graph.filter_message"), 160, "text")}
                         <input
                             class="input"
                             style="width: 190px"
                             list=list_id.clone()
-                            placeholder="Autor o email…"
+                            placeholder=move || t("graph.filter_author")
                             prop:value=move || draft.with(|d| get_text(d, FilterKey::Author))
                             on:input=move |e| draft.update(|d| set_text(d, FilterKey::Author, event_target_value(&e)))
                             on:keydown=move |e| {
@@ -239,7 +240,7 @@ fn FilterBar(
                                 }
                             }
                             on:blur=move |_| apply_draft()
-                            aria-label="Autor o email"
+                            aria-label=move || t("graph.filter_author_label")
                         />
                         <datalist id=list_id>
                             {move || {
@@ -261,10 +262,10 @@ fn FilterBar(
                                 next.branches = if v.is_empty() { Vec::new() } else { vec![v] };
                                 apply(next);
                             }
-                            aria-label="Rama"
+                            aria-label=move || t("common.branch")
                         >
                             <option value="" prop:selected=move || draft.with(|d| d.branches.is_empty())>
-                                "Todas las ramas"
+                                {move || t("graph.filter_branch")}
                             </option>
                             {move || {
                                 let b = branches.data.get().unwrap_or_default();
@@ -284,9 +285,9 @@ fn FilterBar(
                                     .collect_view()
                             }}
                         </select>
-                        {input(FilterKey::Since, "Desde", 130, "date")}
-                        {input(FilterKey::Until, "Hasta", 130, "date")}
-                        {input(FilterKey::Path, "Ruta de archivo…", 150, "text")}
+                        {input(FilterKey::Since, ts("graph.filter_from"), 130, "date")}
+                        {input(FilterKey::Until, ts("graph.filter_to"), 130, "date")}
+                        {input(FilterKey::Path, ts("graph.filter_path"), 150, "text")}
                         <select
                             class="input"
                             style="width: 120px"
@@ -301,7 +302,7 @@ fn FilterBar(
                             }
                             aria-label="Merges"
                         >
-                            {[("all", "Con merges"), ("exclude", "Sin merges"), ("only", "Solo merges")]
+                            {[("all", ts("graph.filter_merges_with")), ("exclude", ts("graph.filter_merges_without")), ("only", ts("graph.filter_merges_only"))]
                                 .into_iter()
                                 .map(|(v, l)| {
                                     view! {
@@ -454,9 +455,9 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
     move || {
         let Some(d) = detail.get() else {
             return view! {
-                <aside class="detail" aria-busy="true" aria-label="Cargando detalle del commit">
+                <aside class="detail" aria-busy="true" aria-label=move || t("graph.detail_loading")>
                     <div class="detail-skeleton" role="status">
-                        <p class="muted">"Cargando detalle del commit…"</p>
+                        <p class="muted">{move || t("graph.detail_loading")}</p>
                         <div class="file-skeleton"></div>
                         <div class="file-skeleton short"></div>
                     </div>
@@ -475,7 +476,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                 view! {
                     <button
                         class="btn ghost sm mono"
-                        title="Ir al commit padre"
+                        title=move || t("graph.parent")
                         on:click=move |_| store.select_commit(&repo.get_value(), Some(target.clone()))
                     >
                         " "
@@ -497,20 +498,20 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         class=if active { "btn primary sm parent-choice" } else { "btn ghost sm parent-choice" }
                         type="button"
                         aria-pressed=active.to_string()
-                        title=format!("Calcular los archivos y el diff contra el padre {}", index + 1)
+                        title=tf("graph.compare_parent", &[("n", (index + 1).to_string())])
                         on:click=move |_| {
                             file.set(None);
                             diff.set(None);
                             parent.set(Some(target.clone()));
                         }
                     >
-                        {format!("vs padre {}", index + 1)}
+                        {tf("graph.vs_parent", &[("n", (index + 1).to_string())])}
                     </button>
                 }
             })
             .collect_view();
         view! {
-            <aside class="detail" aria-label="Detalle del commit">
+            <aside class="detail" aria-label=move || t("graph.detail_title")>
                 <section>
                     <div style="font-size: 15px; font-weight: 600; margin-bottom: 6px">{d.summary.clone()}</div>
                     {(!d.body.is_empty())
@@ -531,7 +532,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         </div>
                     </div>
                     <div class="row" style="margin-top: 10px; flex-wrap: wrap">
-                        <button class="btn sm mono" title="Copiar hash" on:click=move |_| copy_to_clipboard(&full_hash)>
+                        <button class="btn sm mono" title=move || t("graph.copy_hash") on:click=move |_| copy_to_clipboard(&full_hash)>
                             {d.hash.chars().take(10).collect::<String>()}
                             " ⧉"
                         </button>
@@ -539,12 +540,12 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         <span class="grow"></span>
                         <button
                             class="btn ghost sm commit-ai-trigger"
-                            aria-label="Explicar este commit con IA"
-                            title="Explica el commit en lenguaje llano; no modifica nada"
+                            aria-label=move || t("graph.explain_ai")
+                            title=move || t("graph.explain_ai_hint")
                             on:click=move |_| explain.run(())
                         >
                             <span class="icon"><Icon name="sparkle" /></span>
-                            " Explicar con IA"
+                            {move || format!(" {}", t("graph.explain_ai_button"))}
                         </button>
                     </div>
                     {(d.parents.len() > 1)
@@ -553,9 +554,9 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                 <div
                                     class="parent-selector"
                                     role="group"
-                                    aria-label="Comparar el commit con un padre"
+                                    aria-label=move || t("graph.compare_parent_aria")
                                 >
-                                    <span class="muted">"Merge: " </span>
+                                    <span class="muted">{move || t("graph.merge_prefix")}</span>
                                     {parent_choices}
                                 </div>
                             }
@@ -567,18 +568,18 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                             view! {
                             <section
                                 class="commit-ai"
-                                aria-label="Explicación del commit con IA"
+                                aria-label=move || t("graph.explanation")
                                 aria-live="polite"
                             >
                                 <div class="commit-ai-head">
                                     <span class="icon"><Icon name="sparkle" /></span>
-                                    <strong>"Explicación con IA"</strong>
+                                    <strong>{move || t("graph.explanation_title")}</strong>
                                     <span class="grow"></span>
                                     {if explaining.get() {
                                         view! {
                                             <button
                                                 class="btn sm"
-                                                aria-label="Detener la explicación"
+                                                aria-label=move || t("graph.explanation_stop")
                                                 on:click=move |_| {
                                                     if let Some(cancel) = ai_cancel.get_value() {
                                                         cancel.cancel();
@@ -586,7 +587,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                                 }
                                             >
                                                 <span class="spinner"></span>
-                                                " Detener"
+                                                {move || format!(" {}", t("common.stop"))}
                                             </button>
                                         }
                                             .into_any()
@@ -594,11 +595,11 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                         view! {
                                             <button
                                                 class="btn ghost sm"
-                                                aria-label="Regenerar la explicación"
+                                                aria-label=move || t("graph.explanation_regenerate")
                                                 on:click=move |_| explain.run(())
                                             >
                                                 <span class="icon"><Icon name="refresh" /></span>
-                                                " Regenerar"
+                                                {move || format!(" {}", t("common.generate"))}
                                             </button>
                                         }
                                             .into_any()
@@ -610,9 +611,9 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                         view! {
                                             <p class="muted commit-ai-note">
                                                 {if explaining.get() {
-                                                    "Analizando el commit…"
+                                                    t("graph.explanation_analyzing")
                                                 } else {
-                                                    "Sin explicación."
+                                                    t("graph.explanation_none")
                                                 }}
                                             </p>
                                         }
@@ -727,7 +728,7 @@ pub fn GraphView(
                     chips.try_set(page.chips);
                     has_more.try_set(page.has_more);
                 }
-                Err(e) => store.report(&e, "No se pudo cargar el historial"),
+                Err(e) => store.report(&e, &t("graph.load_failed")),
             }
             if replace {
                 loading.try_set(false);
@@ -755,11 +756,11 @@ pub fn GraphView(
                     on_toggle=move |()| state.filter_open.update(|open| *open = !*open)
                 />
                 <div class="row muted" style="padding: 4px 12px; font-size: 11px; gap: 14px">
-                    <span class="row" style="gap: 4px"><Icon name="computer" /> " local"</span>
-                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " remoto"</span>
-                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " sincronizado"</span>
-                    <span style="color: var(--accent)">"◌ sin subir"</span>
-                    <span style="color: var(--warn)">"↓ en remoto, sin bajar"</span>
+                    <span class="row" style="gap: 4px"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
+                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
+                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
+                    <span style="color: var(--accent)">{move || t("graph.legend_unpushed")}</span>
+                    <span style="color: var(--warn)">{move || t("graph.legend_incoming")}</span>
                     <span class="grow"></span>
                     <button
                         class="btn ghost sm panel-toggle"
@@ -768,52 +769,55 @@ pub fn GraphView(
                         aria-controls="repo-detail-panel"
                         aria-label=move || {
                             if panel_open.get() {
-                                "Ocultar el panel de archivos"
+                                t("graph.panel_hide")
                             } else {
-                                "Mostrar el panel de archivos"
+                                t("graph.panel_show")
                             }
                         }
                         title=move || {
                             if panel_open.get() {
-                                "Ocultar el panel de archivos"
+                                t("graph.panel_hide")
                             } else {
-                                "Mostrar el panel de archivos"
+                                t("graph.panel_show")
                             }
                         }
                         on:click=move |_| panel_open.update(|open| *open = !*open)
                     >
                         <span class="icon" aria-hidden="true"><Icon name="layers" /></span>
-                        " Panel"
+                        {move || format!(" {}", t("graph.panel"))}
                     </button>
-                    <span>{move || format!("{} commits{}", rows.with(Vec::len), if has_more.get() { "+" } else { "" })}</span>
+                    <span>{move || {
+                        let more = if has_more.get() { "+" } else { "" };
+                        format!("{}{more}", tf("graph.commits", &[("n", rows.with(Vec::len).to_string())]))
+                    }}</span>
                 </div>
                 <Show when=move || has_wip()>
                     <button
                         class="wip-row"
                         type="button"
                         aria-pressed=move || wip_selected.get().to_string()
-                        title="Ver y preparar los cambios pendientes sin salir del historial"
+                        title=move || t("graph.wip_hint")
                         on:click=move |_| {
                             wip_selected.set(true);
                             panel_open.set(true);
                         }
                     >
                         <span class="wip-node" aria-hidden="true"></span>
-                        <span class="wip-label">"Cambios sin commit"</span>
+                        <span class="wip-label">{move || t("graph.wip")}</span>
                         <span class="badge wip-count">{move || wip_total()}</span>
                         <span class="muted wip-summary">{move || wip_summary()}</span>
                         <span class="grow"></span>
-                        <span class="muted wip-hint">"Ver cambios pendientes"</span>
+                        <span class="muted wip-hint">{move || t("graph.wip_open")}</span>
                     </button>
                 </Show>
                 {move || {
                     if loading.get() {
-                        view! { <Empty title="Cargando historial…" /> }.into_any()
+                        view! { <Empty title=move || t("graph.loading") /> }.into_any()
                     } else if rows.with(Vec::is_empty) {
                         let title = if chips.with(Vec::is_empty) {
-                            "Este repositorio aún no tiene commits"
+                            t("graph.empty_repo")
                         } else {
-                            "Ningún commit coincide con los filtros"
+                            t("graph.empty_filter")
                         };
                         view! { <Empty title=title /> }.into_any()
                     } else {
@@ -822,7 +826,7 @@ pub fn GraphView(
                 }}
                 <Show when=move || !loading.get() && !rows.with(Vec::is_empty)>
                     <p id="graph-help" class="sr-only">
-                        "Lista de commits. Usa las flechas arriba y abajo, Inicio y Fin para moverte; Enter abre el detalle del commit."
+                        {move || t("graph.list_aria")}
                     </p>
                     <CommitGraph
                         rows=rows

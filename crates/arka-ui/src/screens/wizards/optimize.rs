@@ -5,6 +5,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Toggle, Wizard};
 use crate::format::{format_savings, format_size};
+use crate::i18n::{t, ts};
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
 use crate::util::{spawn, use_async};
@@ -267,8 +268,8 @@ pub fn OptimizeWizard(
 
     view! {
         <Wizard
-            title="Optimizar repositorio"
-            steps=vec!["Revisar", "Optimizar"]
+            title=move || t("wizard.optimize_title")
+            steps=vec![ts("wizard.step_review"), ts("wizard.step_optimize")]
             step=step
             on_close=move |()| {
                 if status.get_untracked() == Status::Running {

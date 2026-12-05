@@ -7,6 +7,7 @@ use wasm_bindgen::JsCast;
 use crate::a11y;
 use crate::format::{hash_color, initials, lane_color};
 use crate::gravatar::gravatar_url;
+use crate::i18n::t;
 use crate::icons::Icon;
 use crate::store::Store;
 
@@ -93,7 +94,7 @@ pub fn Wizard(
         }
     });
     let steps_view = view! {
-        <div class="steps" aria-label="Progreso">
+        <div class="steps" aria-label=move || t("ui.progress")>
             {steps
                 .into_iter()
                 .enumerate()
@@ -130,7 +131,7 @@ pub fn Wizard(
         (!hide_footer.get()).then(|| {
             view! {
                 <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
-                    "Cancelar"
+                    {move || t("common.cancel")}
                 </button>
                 <div class="grow"></div>
                 <Show when=move || { step.get() > 0 }>
@@ -143,7 +144,7 @@ pub fn Wizard(
                         }
                         disabled=move || busy.get()
                     >
-                        "← Atrás"
+                        {move || t("common.back")}
                     </button>
                 </Show>
                 <button
@@ -158,7 +159,7 @@ pub fn Wizard(
                         next_label
                             .get()
                             .unwrap_or_else(|| {
-                                if step.get() + 1 == total { "Confirmar".into() } else { "Siguiente →".into() }
+                                if step.get() + 1 == total { t("common.confirm") } else { t("common.next") }
                             })
                     }}
                 </button>
@@ -237,7 +238,7 @@ where
 
 #[component]
 pub fn Field(
-    #[prop(into)] label: String,
+    #[prop(into)] label: Signal<String>,
     #[prop(optional, into)] help: Option<ViewFn>,
     #[prop(optional, into)] error: MaybeProp<String>,
     #[prop(optional, into)] ok: MaybeProp<String>,
@@ -246,7 +247,7 @@ pub fn Field(
 ) -> impl IntoView {
     view! {
         <div class="field">
-            <label for=html_for>{label}</label>
+            <label for=html_for>{move || label.get()}</label>
             {children()}
             {move || {
                 if let Some(e) = error.get().filter(|e| !e.is_empty()) {
@@ -369,7 +370,7 @@ pub fn StatusIcon(#[prop(into)] status: String) -> impl IntoView {
 /// consistente con el resto de la UI (nunca un emoji).
 #[component]
 pub fn Empty(
-    #[prop(into)] title: String,
+    #[prop(into)] title: Signal<String>,
     #[prop(optional)] icon: Option<&'static str>,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
@@ -378,7 +379,7 @@ pub fn Empty(
             {icon.map(|name| {
                 view! { <div class="empty-icon"><Icon name=name /></div> }
             })}
-            <strong>{title}</strong>
+            <strong>{move || title.get()}</strong>
             {children.map(|c| c())}
         </div>
     }
@@ -410,12 +411,12 @@ pub fn Toasts() -> impl IntoView {
 pub fn Toggle(
     #[prop(into)] checked: Signal<bool>,
     #[prop(into)] on_change: Callback<bool>,
-    #[prop(into)] label: String,
+    #[prop(into)] label: Signal<String>,
 ) -> impl IntoView {
     view! {
         <label class="toggle">
             <input type="checkbox" prop:checked=move || checked.get() on:change=move |e| on_change.run(event_target_checked(&e)) />
-            {label}
+            {move || label.get()}
         </label>
     }
 }

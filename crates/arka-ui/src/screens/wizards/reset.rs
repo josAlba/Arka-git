@@ -4,6 +4,7 @@ use arka_contract::{Reset, ResetKindDto, StatusDto, VcStatus};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
+use crate::i18n::{t, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{spawn, use_async};
@@ -223,8 +224,8 @@ pub fn ResetWizard(
 
     view! {
         <Wizard
-            title="Reset"
-            steps=vec!["Destino y tipo", "Confirmar"]
+            title=move || t("wizard.reset_title")
+            steps=vec![ts("wizard.step_target_type"), ts("wizard.step_confirm")]
             step=step
             on_close=on_close
             on_back=move |()| step.set(0)

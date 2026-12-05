@@ -3,6 +3,7 @@
 use leptos::prelude::*;
 
 use crate::components::ui::Dialog;
+use crate::i18n::t;
 use crate::shortcuts::{self, Platform};
 use crate::store::Store;
 
@@ -32,21 +33,22 @@ pub fn ShortcutHelp() -> impl IntoView {
                 .then(|| {
                     view! {
                         <Dialog
-                            title="Atajos de teclado"
+                            title=move || t("shortcuts.title")
                             on_close=on_close
                             width=560
                             footer=Box::new(move || {
                                 view! {
                                     <button class="btn primary" on:click=move |_| on_close.run(())>
-                                        "Cerrar"
+                                        {move || t("common.close")}
                                     </button>
                                 }
                                     .into_any()
                             })
                         >
                             <p class="muted shortcut-note">
-                                "Se desactivan mientras escribes en un campo, salvo "
-                                <kbd>"Ctrl/Cmd+K"</kbd> ", que siempre abre o cierra la paleta."
+                                {move || t("shortcuts.note")}
+                                <kbd>"Ctrl/Cmd+K"</kbd>
+                                {move || t("shortcuts.note_suffix")}
                             </p>
                             <div class="shortcut-groups">
                                 {groups()
@@ -73,7 +75,7 @@ pub fn ShortcutHelp() -> impl IntoView {
                                     .collect_view()}
                             </div>
                             <p class="muted shortcut-note">
-                                "También puedes abrir la paleta y buscar cualquier acción sin recordar el atajo."
+                                {move || t("shortcuts.hint")}
                             </p>
                         </Dialog>
                     }

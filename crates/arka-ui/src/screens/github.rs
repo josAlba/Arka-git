@@ -18,6 +18,7 @@ use crate::components::ui::{
     Avatar, Callout, CommandPreview, Dialog, Empty, Field, Toggle, Wizard,
 };
 use crate::format::{basename, branch_name_problem, issue_branch_name};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::markdown::{Block, Inline, parse_blocks, parse_inline};
@@ -47,9 +48,9 @@ enum PrFilter {
 impl PrFilter {
     fn label(self) -> &'static str {
         match self {
-            PrFilter::All => "Todas",
-            PrFilter::Mine => "Mías",
-            PrFilter::Review => "Para revisar",
+            PrFilter::All => ts("github.all"),
+            PrFilter::Mine => ts("github.mine"),
+            PrFilter::Review => ts("github.review"),
         }
     }
 }
@@ -73,12 +74,12 @@ fn check_icon(state: &str) -> &'static str {
 
 fn check_text(state: &str) -> &'static str {
     match state {
-        "success" => "Checks correctos",
-        "failure" => "Checks fallidos",
-        "pending" => "Checks en curso",
-        "skipped" => "Checks omitidos",
-        "neutral" => "Checks sin veredicto",
-        _ => "Sin checks",
+        "success" => ts("github.checks_ok"),
+        "failure" => ts("github.checks_failed"),
+        "pending" => ts("github.checks_running"),
+        "skipped" => ts("github.checks_skipped"),
+        "neutral" => ts("github.checks_unknown"),
+        _ => ts("github.checks_none"),
     }
 }
 
@@ -96,31 +97,31 @@ fn notification_icon(item_type: &str) -> &'static str {
 
 fn notification_type_label(item_type: &str) -> &'static str {
     match item_type {
-        "PullRequest" => "Pull request",
-        "Issue" => "Issue",
-        "Discussion" => "Discusión",
+        "PullRequest" => ts("github.prs"),
+        "Issue" => ts("github.issues"),
+        "Discussion" => ts("github.discussion"),
         "Release" => "Release",
-        "Commit" => "Commit",
-        "CheckSuite" => "Checks",
-        _ => "Actividad",
+        "Commit" => ts("common.commit"),
+        "CheckSuite" => ts("github.checks"),
+        _ => ts("github.activity"),
     }
 }
 
 fn notification_reason_label(reason: &str) -> &'static str {
     match reason {
-        "review_requested" => "Revisión solicitada",
-        "approval_requested" => "Aprobación solicitada",
-        "mention" | "team_mention" => "Mención",
-        "assign" => "Asignada",
-        "author" => "Tu actividad",
-        "comment" => "Comentario",
+        "review_requested" => ts("github.review_requested"),
+        "approval_requested" => ts("github.approval_requested"),
+        "mention" | "team_mention" => ts("github.mention"),
+        "assign" => ts("github.assigned"),
+        "author" => ts("github.your_activity"),
+        "comment" => ts("github.comment"),
         "ci_activity" => "CI",
-        "state_change" => "Cambio de estado",
-        "security_alert" => "Seguridad",
-        "invitation" => "Invitación",
-        "subscribed" => "Seguimiento",
-        "manual" => "Manual",
-        _ => "Notificación",
+        "state_change" => ts("github.state_change"),
+        "security_alert" => ts("github.security"),
+        "invitation" => ts("github.invitation"),
+        "subscribed" => ts("github.subscribed"),
+        "manual" => ts("github.manual"),
+        _ => ts("github.notification"),
     }
 }
 
@@ -1612,20 +1613,20 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
 
     let pr_subtitle = move || {
         let n = filtered_prs().len();
-        format!("{n} abiertas")
+        tf("github.open_count", &[("n", n.to_string())])
     };
     let issue_subtitle = move || {
         let n = filtered_issues().len();
-        format!("{n} abiertas")
+        tf("github.open_count", &[("n", n.to_string())])
     };
 
     view! {
-        <section class="gh-view" aria-label="GitHub">
+        <section class="gh-view" aria-label=move || t("github.title")>
             <header class="gh-header">
                 <div class="gh-title">
                     <span class="gh-logo"><Icon name="pull-request" /></span>
                     <div>
-                        <h2>"GitHub"</h2>
+                        <h2>{move || t("github.title")}</h2>
                         <span class="muted">{basename(&path.get_value()).to_string()}</span>
                     </div>
                 </div>
@@ -1638,11 +1639,11 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                 <button
                                     class="btn ghost gh-notif-button"
                                     aria-label=if count == 0 {
-                                        "Notificaciones de GitHub".to_string()
+                                        t("github.notifications_aria")
                                     } else {
-                                        format!("Notificaciones de GitHub: {count} sin leer")
+                                        tf("github.notifications_unread_aria", &[("n", count.to_string())])
                                     }
-                                    title="Abrir el centro de notificaciones"
+                                    title=move || t("github.open_notifications_center")
                                     on:click=move |_| {
                                         tab.set(GhTab::Notifications);
                                         notifications.reload();
@@ -1658,9 +1659,9 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                 <button
                     class="btn ghost"
                     on:click=move |_| refresh()
-                    title="Actualizar el estado de GitHub"
+                    title=move || t("github.refresh_hint")
                 >
-                    <Icon name="refresh" /> " Actualizar"
+                    <Icon name="refresh" /> " " {move || t("common.refresh")}
                 </button>
                 {move || {
                     (ready() && tab.get() == GhTab::PullRequests)
@@ -1671,7 +1672,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                     on:click=move |_| pr_wizard.set(true)
                                     disabled=move || branches.data.with(Option::is_none)
                                 >
-                                    <Icon name="plus" /> " Nueva PR"
+                                    <Icon name="plus" /> " " {move || t("github.new_pr")}
                                 </button>
                             }
                         })
@@ -1681,7 +1682,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                         .then(|| {
                             view! {
                                 <button class="btn primary" on:click=move |_| issue_dialog.set(true)>
-                                    <Icon name="plus" /> " Nueva issue"
+                                    <Icon name="plus" /> " " {move || t("github.new_issue")}
                                 </button>
                             }
                         })
@@ -1700,11 +1701,11 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                         view! {
                             <div class="gh-placeholder">
                                 <Empty
-                                    title="GitHub se activa cuando gh esté listo"
+                                    title=move || t("github.activate_when_ready")
                                     icon="cloud"
                                 >
                                     <p class="muted">
-                                        "Arka usa tu sesión de GitHub CLI: no guarda tokens propios."
+                                        {move || t("github.session_note")}
                                     </p>
                                 </Empty>
                             </div>
@@ -1712,14 +1713,14 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                     })
             }}
 
-            <div class="gh-tabs" role="tablist" aria-label="Secciones de GitHub">
+            <div class="gh-tabs" role="tablist" aria-label=move || t("github.sections")>
                 <button
                     role="tab"
                     aria-selected=move || if tab.get() == GhTab::PullRequests { "true" } else { "false" }
                     class=move || if tab.get() == GhTab::PullRequests { "gh-tab active" } else { "gh-tab" }
                     on:click=move |_| tab.set(GhTab::PullRequests)
                 >
-                    <Icon name="pull-request" /> " Pull requests"
+                    <Icon name="pull-request" /> " " {move || t("github.prs")}
                     <span class="gh-tab-count">{pr_subtitle}</span>
                 </button>
                 <button
@@ -1728,7 +1729,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                     class=move || if tab.get() == GhTab::Issues { "gh-tab active" } else { "gh-tab" }
                     on:click=move |_| tab.set(GhTab::Issues)
                 >
-                    <Icon name="list" /> " Issues"
+                    <Icon name="list" /> " " {move || t("github.issues")}
                     <span class="gh-tab-count">{issue_subtitle}</span>
                 </button>
                 <button
@@ -1740,7 +1741,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                         notifications.reload();
                     }
                 >
-                    <Icon name="bell" /> " Notificaciones"
+                    <Icon name="bell" /> " " {move || t("github.notifications")}
                     <Show when=move || { unread_count() > 0 }>
                         <span class="gh-tab-count unread">{unread_count}</span>
                     </Show>
@@ -1750,8 +1751,8 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                     <Icon name="search" />
                     <input
                         class="input"
-                        aria-label="Buscar en GitHub"
-                        placeholder="Buscar por título, autor o número"
+                        aria-label=move || t("github.search")
+                        placeholder=move || t("github.search_placeholder")
                         prop:value=move || search.get()
                         on:input=move |e| search.set(event_target_value(&e))
                     />
@@ -1762,7 +1763,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                 (tab.get() == GhTab::PullRequests && ready())
                     .then(|| {
                         view! {
-                            <div class="gh-filters" role="group" aria-label="Filtrar pull requests">
+                            <div class="gh-filters" role="group" aria-label=move || t("github.filter_prs")>
                                 {[PrFilter::All, PrFilter::Mine, PrFilter::Review]
                                     .into_iter()
                                     .map(|f| {
@@ -1781,7 +1782,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                 {move || {
                                     let user = user();
                                     (!user.is_empty())
-                                        .then(|| view! { <span class="muted">"Sesión: @" {user}</span> })
+                                        .then(|| view! { <span class="muted">{move || t("github.session")} {user}</span> })
                                 }}
                             </div>
                         }
@@ -1792,7 +1793,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                 (tab.get() == GhTab::Issues && ready())
                     .then(|| {
                         view! {
-                            <div class="gh-filters" role="group" aria-label="Filtrar issues">
+                            <div class="gh-filters" role="group" aria-label=move || t("github.filter_issues")>
                                 <button
                                     class=move || {
                                         if issue_filter_active(&IssueFilter::All) { "chip active" } else { "chip" }
@@ -1800,7 +1801,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                     aria-pressed=move || if issue_filter_active(&IssueFilter::All) { "true" } else { "false" }
                                     on:click=move |_| issue_filter.set(IssueFilter::All)
                                 >
-                                    "Todas"
+                                    {move || t("github.all")}
                                 </button>
                                 <button
                                     class=move || {
@@ -1809,7 +1810,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                     aria-pressed=move || if issue_filter_active(&IssueFilter::Mine) { "true" } else { "false" }
                                     on:click=move |_| issue_filter.set(IssueFilter::Mine)
                                 >
-                                    "Asignadas a mí"
+                                    {move || t("github.assigned_to_me")}
                                 </button>
                                 {issue_labels()
                                     .into_iter()
@@ -1835,7 +1836,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                 {move || {
                                     let user = user();
                                     (!user.is_empty())
-                                        .then(|| view! { <span class="muted">"Sesión: @" {user}</span> })
+                                        .then(|| view! { <span class="muted">{move || t("github.session")} {user}</span> })
                                 }}
                             </div>
                         }
@@ -1846,7 +1847,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                 (tab.get() == GhTab::Notifications && ready())
                     .then(|| {
                         view! {
-                            <div class="gh-filters" role="group" aria-label="Filtrar notificaciones">
+                            <div class="gh-filters" role="group" aria-label=move || t("github.filter_notifications")>
                                 <button
                                     class=move || {
                                         if notification_filter_active(&NotificationFilter::All) { "chip active" } else { "chip" }
@@ -1856,7 +1857,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                     }
                                     on:click=move |_| notification_filter.set(NotificationFilter::All)
                                 >
-                                    "Todas"
+                                    {move || t("github.all")}
                                 </button>
                                 <button
                                     class=move || {
@@ -1867,16 +1868,16 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                     }
                                     on:click=move |_| notification_filter.set(NotificationFilter::Unread)
                                 >
-                                    "No leídas"
+                                    {move || t("github.unread")}
                                 </button>
                                 <span class="grow"></span>
                                 <span class="muted gh-notif-summary">
                                     {move || {
                                         let unread = unread_count();
                                         if unread == 0 {
-                                            "Todo al día".to_string()
+                                            t("github.caught_up")
                                         } else {
-                                            format!("{unread} sin leer")
+                                            tf("github.unread_count", &[("n", unread.to_string())])
                                         }
                                     }}
                                 </span>
@@ -1890,7 +1891,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                     <Show when=move || marking_notifications.get()>
                                         <span class="spinner"></span>
                                     </Show>
-                                    <Icon name="check" /> " Marcar todas"
+                                    <Icon name="check" /> " " {move || t("github.mark_all")}
                                 </button>
                             </div>
                         }
@@ -1905,7 +1906,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                     match tab.get() {
                         GhTab::PullRequests => view! {
                             <div class="gh-split">
-                                <div class="gh-list" aria-label="Pull requests abiertas">
+                                <div class="gh-list" aria-label=move || t("github.prs_aria")>
                                     {move || {
                                         if let Some(e) = prs.error.get() {
                                             return view! { <Callout kind="danger">{e.message}</Callout> }
@@ -1922,13 +1923,13 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                         let list = filtered_prs();
                                         if list.is_empty() {
                                             let message = if search.get().is_empty() && filter.get() == PrFilter::All {
-                                                "No hay pull requests abiertas"
+                                                t("github.no_open_prs")
                                             } else {
-                                                "Ninguna PR coincide con el filtro"
+                                                t("github.no_pr_filter")
                                             };
                                             return view! {
                                                 <Empty title=message icon="pull-request">
-                                                    <p class="muted">"Crea una PR cuando tu rama esté publicada."</p>
+                                                    <p class="muted">{move || t("github.create_pr_hint")}</p>
                                                 </Empty>
                                             }
                                                 .into_any();
@@ -1976,7 +1977,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                     <div class="gh-pr-line">
                                                                         <span class="gh-number">"#" {pr.number}</span>
                                                                         <strong class="gh-pr-title ellipsis">{pr.title.clone()}</strong>
-                                                                        {pr.is_draft.then(|| view! { <span class="badge draft">"Borrador"</span> })}
+                                                                        {pr.is_draft.then(|| view! { <span class="badge draft">{move || t("github.draft_badge")}</span> })}
                                                                         {pr.review_decision.clone().map(|d| view! {
                                                                             <span class=format!("badge review {}", d.to_lowercase())>{review_label(&d)}</span>
                                                                         })}
@@ -1992,7 +1993,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                             {pr.author.clone()}
                                                                         </span>
                                                                         <span title=format_date(&pr.updated_at)>
-                                                                            "Actualizada " {relative_time(&pr.updated_at)}
+                                                                            {tf("github.updated", &[("when", relative_time(&pr.updated_at))])}
                                                                         </span>
                                                                         {(!pr.reviewers.is_empty())
                                                                             .then(|| {
@@ -2031,7 +2032,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                 </button>
                                                                 <button
                                                                     class="btn ghost sm"
-                                                                    title="Hacer checkout de esta PR"
+                                                                    title=move || t("github.checkout_pr")
                                                                     on:click=move |e: web_sys::MouseEvent| {
                                                                         e.stop_propagation();
                                                                         rfc(checkout_pr.clone());
@@ -2048,11 +2049,11 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                             .into_any()
                                     }}
                                 </div>
-                                <aside class="gh-detail" aria-label="Detalle de la pull request">
+                                <aside class="gh-detail" aria-label=move || t("github.detail_pr")>
                                     {move || {
                                         if selected.get().is_none() {
                                             return view! {
-                                                <Empty title="Selecciona una PR" icon="pull-request" />
+                                                <Empty title=move || t("github.select_pr") icon="pull-request" />
                                             }
                                                 .into_any();
                                         }
@@ -2086,11 +2087,11 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                         <div class="gh-detail-meta">
                                                             <Avatar name=pr.author.clone() size=18 />
                                                             <span>{pr.author.clone()}</span>
-                                                            <span class="muted">"quiere fusionar"</span>
+                                                            <span class="muted">{move || t("github.wants_merge")}</span>
                                                             <span class="badge">
                                                                 <Icon name="branch" /> " " {pr.head_ref.clone()}
                                                             </span>
-                                                            <span class="muted">"en"</span>
+                                                            <span class="muted">{move || t("github.into")}</span>
                                                             <span class="badge">{pr.base_ref.clone()}</span>
                                                         </div>
                                                         <div class="gh-detail-actions">
@@ -2101,29 +2102,29 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                 class="btn primary"
                                                                 on:click=move |_| rfc(checkout_pr.clone())
                                                             >
-                                                                <Icon name="download" /> " Checkout"
+                                                                <Icon name="download" /> " " {move || t("github.checkout_continue")}
                                                             </button>
                                                             <span class="grow"></span>
                                                             <span class="muted">
-                                                                {format!("+{} −{} · {} archivos", detail.additions, detail.deletions, detail.changed_files)}
+                                                                {tf("github.files_count", &[("added", detail.additions.to_string()), ("removed", detail.deletions.to_string()), ("n", detail.changed_files.to_string())])}
                                                             </span>
                                                         </div>
-                                                        {pr.is_draft.then(|| view! { <span class="badge draft">"Borrador"</span> })}
+                                                        {pr.is_draft.then(|| view! { <span class="badge draft">{move || t("github.draft_badge")}</span> })}
                                                         {detail.mergeable.clone().map(|m| view! {
                                                             <span class=format!("badge merge {}", m.to_lowercase())>{merge_label(&m)}</span>
                                                         })}
                                                         <section class="gh-detail-section">
-                                                            <h3>"Descripción"</h3>
+                                                            <h3>{move || t("common.description")}</h3>
                                                             {if detail.body.trim().is_empty() {
-                                                                view! { <p class="muted">"Sin descripción."</p> }.into_any()
+                                                                view! { <p class="muted">{move || t("github.no_description")}</p> }.into_any()
                                                             } else {
                                                                 view! { <pre class="gh-body-text">{detail.body.clone()}</pre> }.into_any()
                                                             }}
                                                         </section>
                                                         <section class="gh-detail-section">
-                                                            <h3>"Checks"</h3>
+                                                            <h3>{move || t("github.checks")}</h3>
                                                             {if detail.checks.is_empty() {
-                                                                view! { <p class="muted">"Sin checks configurados."</p> }.into_any()
+                                                                view! { <p class="muted">{move || t("github.no_checks")}</p> }.into_any()
                                                             } else {
                                                                 view! {
                                                                     <ul class="gh-check-list">
@@ -2142,7 +2143,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                                                         <span class="grow ellipsis">{name}</span>
                                                                                         <span class=format!("gh-check-tag {}", chip)>{label}</span>
                                                                                         {url.map(|url| view! {
-                                                                                            <button class="btn ghost sm" on:click=move |_| open_url(url.clone()) title="Abrir el check">
+                                                                                            <button class="btn ghost sm" on:click=move |_| open_url(url.clone()) title=move || t("github.open_check")>
                                                                                                 <Icon name="arrow-up" />
                                                                                             </button>
                                                                                         })}
@@ -2156,9 +2157,9 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                             }}
                                                         </section>
                                                         <section class="gh-detail-section">
-                                                            <h3>"Commits"</h3>
+                                                            <h3>{move || t("github.commits")}</h3>
                                                             {if detail.commits.is_empty() {
-                                                                view! { <p class="muted">"Sin commits."</p> }.into_any()
+                                                                view! { <p class="muted">{move || t("github.no_commits")}</p> }.into_any()
                                                             } else {
                                                                 view! {
                                                                     <ul class="gh-commit-list">
@@ -2187,7 +2188,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                     .into_any()
                                             }
                                             None => view! {
-                                                <Empty title="Selecciona una PR" icon="pull-request" />
+                                                <Empty title=move || t("github.select_pr") icon="pull-request" />
                                             }
                                                 .into_any(),
                                         }
@@ -2198,7 +2199,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                             .into_any(),
                         GhTab::Issues => view! {
                             <div class="gh-split">
-                                <div class="gh-list" aria-label="Issues abiertas">
+                                <div class="gh-list" aria-label=move || t("github.issues_aria")>
                                     {move || {
                                         if issues.loading.get() && issues.data.with(Option::is_none) {
                                             return view! {
@@ -2216,13 +2217,13 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                             let filtered = !matches!(issue_filter.get(), IssueFilter::All)
                                                 || !search.get().is_empty();
                                             let message = if filtered {
-                                                "Ninguna issue coincide con el filtro"
+                                                t("github.no_issue_filter")
                                             } else {
-                                                "No hay issues abiertas"
+                                                t("github.no_open_issues")
                                             };
                                             return view! {
                                                 <Empty title=message icon="list">
-                                                    <p class="muted">"Crea una issue para proponer un cambio o reportar un fallo."</p>
+                                                    <p class="muted">{move || t("github.create_issue_hint")}</p>
                                                 </Empty>
                                             }
                                                 .into_any();

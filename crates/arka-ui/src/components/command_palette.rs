@@ -11,6 +11,7 @@ use wasm_bindgen::JsCast;
 
 use crate::commands::{self, CommandContext, CommandId, CommandSpec};
 use crate::format::basename;
+use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::shortcuts::{self, Platform};
@@ -135,8 +136,8 @@ fn require_repo(store: Store, repo: Option<String>) -> Option<String> {
     if repo.is_none() {
         store.toast(
             ToastKind::Info,
-            "Abre un repositorio",
-            Some("Este comando necesita una pestaña de repositorio activa.".into()),
+            t("app.repo_required_title"),
+            Some(t("app.repo_required_body")),
         );
     }
     repo
@@ -439,15 +440,15 @@ pub fn CommandPalette() -> impl IntoView {
                                 class="cmdk"
                                 role="dialog"
                                 aria-modal="true"
-                                aria-label="Paleta de comandos"
+                                aria-label=move || t("palette.title")
                             >
                                 <div class="cmdk-search">
                                     <span class="icon"><Icon name="search" /></span>
                                     <input
                                         node_ref=input_ref
                                         class="cmdk-input"
-                                        placeholder="Busca un comando, una vista o una acción…"
-                                        aria-label="Buscar comandos"
+                                        placeholder=move || t("palette.placeholder")
+                                        aria-label=move || t("palette.search")
                                         role="combobox"
                                         aria-haspopup="listbox"
                                         aria-expanded="true"
@@ -467,12 +468,12 @@ pub fn CommandPalette() -> impl IntoView {
                                         }
                                     />
                                     <span class="cmdk-count" aria-live="polite">
-                                        {move || format!("{} de {}", count.get(), commands.get().len())}
+                                        {move || tf("palette.counter", &[("n", count.get().to_string()), ("total", commands.get().len().to_string())])}
                                     </span>
                                     <button
                                         class="btn ghost sm cmdk-close"
-                                        aria-label="Cerrar la paleta"
-                                        title="Cerrar (Esc)"
+                                        aria-label=move || t("palette.close")
+                                        title=move || t("palette.close_hint")
                                         on:click=move |_| {
                                             restore_focus.set_value(true);
                                             store.palette_open.set(false);
@@ -485,16 +486,16 @@ pub fn CommandPalette() -> impl IntoView {
                                     id="cmdk-list"
                                     class="cmdk-list"
                                     role="listbox"
-                                    aria-label="Comandos disponibles"
+                                    aria-label=move || t("palette.available")
                                 >
                                     {move || {
                                         if count.get() == 0 {
                                             view! {
                                                 <div class="cmdk-empty" role="status">
                                                     <span class="icon"><Icon name="search" /></span>
-                                                    <strong>"Sin resultados"</strong>
+                                                    <strong>{move || t("palette.empty_title")}</strong>
                                                     <span>
-                                                        "Prueba con otro nombre, un sinónimo o una sección."
+                                                        {move || t("palette.empty_hint")}
                                                     </span>
                                                 </div>
                                             }
@@ -560,19 +561,19 @@ pub fn CommandPalette() -> impl IntoView {
                                     <span>
                                         <kbd>"↑"</kbd>
                                         <kbd>"↓"</kbd>
-                                        " navegar"
+                                        " " {move || t("palette.navigate")}
                                     </span>
                                     <span>
                                         <kbd>"Enter"</kbd>
-                                        " ejecutar"
+                                        " " {move || t("palette.run")}
                                     </span>
                                     <span>
                                         <kbd>"Esc"</kbd>
-                                        " cerrar"
+                                        " " {move || t("palette.close_keys")}
                                     </span>
                                     <span class="grow"></span>
                                     <span class="muted">
-                                        {move || format!("{} comando(s)", commands.get().len())}
+                                        {move || tf("palette.count", &[("n", commands.get().len().to_string())])}
                                     </span>
                                 </div>
                             </div>

@@ -10,6 +10,7 @@ pub mod file_tree;
 pub mod format;
 pub mod gravatar;
 pub mod history_filters;
+pub mod i18n;
 pub mod markdown;
 pub mod shortcuts;
 

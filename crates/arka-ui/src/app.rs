@@ -10,6 +10,7 @@ use crate::components::command_palette::CommandPalette;
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
+use crate::i18n::{set_language, t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::screens::projects::Projects;
@@ -24,8 +25,8 @@ use crate::util::{apply_platform, apply_theme, spawn};
 fn repo_required(store: Store) {
     store.toast(
         ToastKind::Info,
-        "Abre un repositorio",
-        Some("Este atajo necesita una pestaña de repositorio activa.".into()),
+        t("app.repo_required_title"),
+        Some(t("app.repo_required_body")),
     );
 }
 
@@ -34,9 +35,10 @@ pub fn App() -> impl IntoView {
     let store = Store::new();
     provide_context(store);
 
-    // #90: los avatares necesitan el ajuste global; se carga una vez al arrancar.
+    // F-14 + #90: idioma de la interfaz y avatares se cargan una vez al arrancar.
     spawn(async move {
         if let Ok(settings) = call(GetSettings).await {
+            set_language(settings.language);
             store.set_gravatar_enabled(settings.gravatar_enabled);
         }
     });
@@ -171,8 +173,8 @@ pub fn App() -> impl IntoView {
         if let Ok(Some(imported)) = call(ImportGlobalIdentity).await {
             store.toast(
                 ToastKind::Info,
-                "Identidad global importada",
-                Some(format!("Perfil «{}» listo para usar", imported.label)),
+                t("app.identity_imported"),
+                Some(tf("app.identity_ready", &[("name", imported.label)])),
             );
         }
         if let Ok(p) = call(ListProfiles).await
@@ -214,9 +216,9 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div class="app">
-            <a class="skip-link" href="#main">"Saltar al contenido principal"</a>
+            <a class="skip-link" href="#main">{move || t("app.skip_link")}</a>
             <div class="titlebar" data-tauri-drag-region>
-                <div class="titlebar-tabs" role="navigation" aria-label="Pestañas">
+                <div class="titlebar-tabs" role="navigation" aria-label=move || t("app.tabs")>
                 <button
                     class=move || if is_active(&Active::Projects) { "tab active" } else { "tab " }
                     on:click=move |_| store.set_active(Active::Projects)
@@ -226,7 +228,7 @@ pub fn App() -> impl IntoView {
                     <span class="icon folder">
                         <Icon name="folder" />
                     </span>
-                    "Proyectos"
+                    {move || t("app.projects")}
                 </button>
                 <For
                     each=move || store.open_repos.get()
@@ -257,7 +259,7 @@ pub fn App() -> impl IntoView {
                                 </button>
                                 <button
                                     class="close"
-                                    aria-label="Cerrar pestaña"
+                                    aria-label=move || t("app.close_tab")
                                     on:click=move |e| {
                                         e.stop_propagation();
                                         store.close_repo(&p2);
@@ -276,8 +278,8 @@ pub fn App() -> impl IntoView {
                         <button
                             class=move || if notif_open.get() { "icon-btn active" } else { "icon-btn " }
                             on:click=move |_| notif_open.update(|o| *o = !*o)
-                            aria-label="Notificaciones"
-                            title="Notificaciones"
+                            aria-label=move || t("app.notifications")
+                            title=move || t("app.notifications")
                         >
                             <span class="icon"><Icon name="bell" /></span>
                             {move || {
@@ -286,27 +288,27 @@ pub fn App() -> impl IntoView {
                             }}
                         </button>
                         <Show when=move || notif_open.get() fallback=|| ()>
-                            <div class="popover" role="dialog" aria-label="Notificaciones">
-                                <div class="popover-head">"Notificaciones"</div>
+                            <div class="popover" role="dialog" aria-label=move || t("app.notifications")>
+                                <div class="popover-head">{move || t("app.notifications")}</div>
                                 {move || {
                                     let list = store.toasts.get();
                                     if list.is_empty() {
-                                        view! { <div class="popover-empty">"Sin notificaciones"</div> }.into_any()
+                                        view! { <div class="popover-empty">{move || t("app.no_notifications")}</div> }.into_any()
                                     } else {
                                         list
                                             .into_iter()
-                                            .map(|t| {
-                                                let id = t.id;
+                                            .map(|toast| {
+                                                let id = toast.id;
                                                 view! {
                                                     <div class="notif-item">
-                                                        <span class=format!("notif-dot {}", t.kind.class())></span>
+                                                        <span class=format!("notif-dot {}", toast.kind.class())></span>
                                                         <div class="grow">
-                                                            <strong>{t.title}</strong>
-                                                            {t.message.clone().map(|m| view! { <div class="muted">{m}</div> })}
+                                                            <strong>{toast.title}</strong>
+                                                            {toast.message.clone().map(|m| view! { <div class="muted">{m}</div> })}
                                                         </div>
                                                         <button
                                                             class="btn ghost sm"
-                                                            aria-label="Descartar notificación"
+                                                            aria-label=move || t("app.dismiss_notification")
                                                             on:click=move |_| store.dismiss(id)
                                                         >
                                                             <Icon name="close" />
@@ -324,8 +326,8 @@ pub fn App() -> impl IntoView {
                     <button
                         class=move || if is_active(&Active::Settings) { "tab active" } else { "tab " }
                         on:click=move |_| store.set_active(Active::Settings)
-                        aria-label="Ajustes"
-                        title="Ajustes"
+                        aria-label=move || t("app.settings")
+                        title=move || t("app.settings")
                     >
                         <span class="icon gear">
                             <Icon name="gear" />
@@ -341,14 +343,14 @@ pub fn App() -> impl IntoView {
                                 store.set_active(Active::Settings);
                             }
                         }
-                        title="Perfil e identidad"
+                        title=move || t("app.profile")
                     >
                         {move || {
                             view! {
                                 <Avatar
                                     name=profile_name
                                         .get()
-                                        .unwrap_or_else(|| "Configurar perfil".to_string())
+                                        .unwrap_or_else(|| t("app.configure_profile"))
                                     email=profile_email.get().unwrap_or_default()
                                     size=24
                                     color=profile_color.get()
@@ -356,7 +358,7 @@ pub fn App() -> impl IntoView {
                             }
                         }}
                         <span class="profile-name">
-                            {move || profile_name.get().unwrap_or_else(|| "Configurar perfil".to_string())}
+                            {move || profile_name.get().unwrap_or_else(|| t("app.configure_profile"))}
                         </span>
                         <span class="icon"><Icon name="chevron-down" /></span>
                     </button>
@@ -380,7 +382,7 @@ pub fn App() -> impl IntoView {
                     {move || {
                         env.with(|e| match e.as_ref().and_then(|e| e.git_version.as_ref()) {
                             Some(v) => format!("git {v}"),
-                            None => "git no encontrado".to_string(),
+                            None => t("app.git_not_found"),
                         })
                     }}
                 </span>
@@ -390,7 +392,7 @@ pub fn App() -> impl IntoView {
                         .get()
                         .map(|color| {
                             view! {
-                                <span class="statusbar-worktree" title="Color del worktree activo">
+                                <span class="statusbar-worktree" title=move || t("app.worktree_color")>
                                     <span
                                         class="worktree-dot"
                                         style=format!("background: {}", worktree_color(color))
@@ -410,10 +412,10 @@ pub fn App() -> impl IntoView {
                             <div class="overlay">
                                 <div class="dialog">
                                     <header>
-                                        <h2>"Arka necesita git"</h2>
+                                        <h2>{move || t("app.git_required_title")}</h2>
                                     </header>
                                     <div class="body">
-                                        <p>"No se ha encontrado el programa " <code>"git"</code> " en tu sistema."</p>
+                                        <p>{move || t("app.git_required_body")} <code>"git"</code> {move || t("app.git_required_body_suffix")}</p>
                                         <button
                                             class="btn primary"
                                             on:click=move |_| {
@@ -422,10 +424,10 @@ pub fn App() -> impl IntoView {
                                                 });
                                             }
                                         >
-                                            "Descargar git"
+                                            {move || t("app.download_git")}
                                         </button>
                                         <button class="btn" on:click=move |_| store.set_active(Active::Settings)>
-                                            "Indicar la ruta en Ajustes"
+                                            {move || t("app.set_git_path")}
                                         </button>
                                     </div>
                                 </div>

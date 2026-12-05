@@ -10,6 +10,7 @@ use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::format::{basename, worktree_color};
+use crate::i18n::t;
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{Store, TerminalRequest, TerminalTab};
@@ -166,7 +167,7 @@ pub fn TerminalPanel(
                 Err(e) => {
                     terminal::dispose(&tab_id);
                     store.remove_terminal(&repo, &tab_id);
-                    store.report(&e, "No se pudo abrir la terminal");
+                    store.report(&e, &t("terminal.open_failed"));
                 }
             }
         });
@@ -214,8 +215,8 @@ pub fn TerminalPanel(
         let cwd = active_path();
         spawn(async move {
             match call(OpenSystemTerminal { cwd }).await {
-                Ok(()) => store.success("Abierto en la terminal del sistema", None),
-                Err(e) => store.report(&e, "No se pudo abrir la terminal del sistema"),
+                Ok(()) => store.success(t("terminal.system_opened"), None),
+                Err(e) => store.report(&e, &t("terminal.system_failed")),
             }
         });
     });
@@ -273,25 +274,25 @@ pub fn TerminalPanel(
                     "terminal-panel collapsed"
                 }
             }
-            aria-label="Terminal"
+            aria-label=move || t("terminal.title")
             aria-hidden=move || if open.get() { "false" } else { "true" }
         >
             <header class="terminal-head">
                 <button
                     class="terminal-title"
-                    title="Terminal (Ctrl/Cmd+J)"
+                    title=move || t("terminal.title_hint")
                     aria-expanded=move || if open.get() { "true" } else { "false" }
                     on:click=move |_| store.toggle_terminal_panel(&base.get_value())
                 >
                     <span class="terminal-prompt">"＞_"</span>
-                    "Terminal"
+                    {move || t("terminal.title")}
                     <span class="terminal-count">{move || {
                         let n = visible.with(Vec::len);
                         let total = total();
                         if total > n { format!("{n}/{total}") } else { format!("{n}") }
                     }}</span>
                 </button>
-                <div class="terminal-tabs" role="tablist" aria-label="Terminales del worktree">
+                <div class="terminal-tabs" role="tablist" aria-label=move || t("terminal.tabs_aria")>
                     {move || {
                         let items = visible.get();
                         items
@@ -332,15 +333,15 @@ pub fn TerminalPanel(
                                         {(!alive)
                                             .then(|| {
                                                 view! {
-                                                    <span class="terminal-exit" title="El shell terminó">
+                                                    <span class="terminal-exit" title=move || t("terminal.exited")>
                                                         "⚠"
                                                     </span>
                                                 }
                                             })}
                                         <button
                                             class="btn ghost sm terminal-close"
-                                            aria-label="Cerrar terminal"
-                                            title="Cerrar terminal"
+                                            aria-label=move || t("terminal.close")
+                                            title=move || t("terminal.close")
                                             on:click=move |event| {
                                                 event.stop_propagation();
                                                 close_tab.run(id_close.clone());
@@ -355,10 +356,10 @@ pub fn TerminalPanel(
                     }}
                 </div>
                 <span class="grow"></span>
-                <span class="terminal-context muted" title="Worktree activo">
+                <span class="terminal-context muted" title=move || t("terminal.active_worktree")>
                     {active_worktree_label}
                 </span>
-                <label class="terminal-showall" title="Ver terminales de todos los worktrees">
+                <label class="terminal-showall" title=move || t("terminal.show_all_hint")>
                     <input
                         type="checkbox"
                         prop:checked=move || show_all.get()
@@ -366,28 +367,28 @@ pub fn TerminalPanel(
                             show_all.set(event_target_checked(&event));
                         }
                     />
-                    "Mostrar todas"
+                    {move || t("terminal.show_all")}
                 </label>
                 <button
                     class="btn ghost sm"
-                    title="Abrir una terminal en este worktree"
-                    aria-label="Abrir terminal en el worktree activo"
+                    title=move || t("terminal.open_here")
+                    aria-label=move || t("terminal.open_here")
                     on:click=move |_| open_active.run(())
                 >
                     <span class="terminal-prompt">"＞_"</span>
                 </button>
                 <button
                     class="btn ghost sm"
-                    title="Abrir en la terminal del sistema"
-                    aria-label="Abrir en la terminal del sistema"
+                    title=move || t("terminal.open_system")
+                    aria-label=move || t("terminal.open_system")
                     on:click=move |_| open_system.run(())
                 >
                     "↗"
                 </button>
                 <button
                     class="btn ghost sm"
-                    title="Plegar terminal (Ctrl/Cmd+J)"
-                    aria-label="Plegar terminal"
+                    title=move || t("terminal.collapse_hint")
+                    aria-label=move || t("terminal.collapse")
                     on:click=move |_| store.toggle_terminal_panel(&base.get_value())
                 >
                     <Icon name="chevron-down" />
@@ -400,7 +401,7 @@ pub fn TerminalPanel(
                         .then(|| {
                             view! {
                                 <div class="terminal-empty muted">
-                                    "No hay terminales abiertas. Pulsa " <code>"＞_"</code>
+                                    {move || t("terminal.none")} <code>"＞_"</code>
                                     " en una sub-pestaña de worktree o el botón + para empezar."
                                 </div>
                             }

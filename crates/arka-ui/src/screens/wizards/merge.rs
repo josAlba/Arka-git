@@ -6,6 +6,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Wizard};
+use crate::i18n::{t, ts};
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -388,8 +389,8 @@ pub fn MergeWizard(
 
     view! {
         <Wizard
-            title="Integrar ramas (merge)"
-            steps=vec!["Ramas", "Estrategia", "Previsualizar"]
+            title=move || t("wizard.merge_title")
+            steps=vec![ts("wizard.step_branches"), ts("wizard.step_strategy"), ts("wizard.step_preview")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))

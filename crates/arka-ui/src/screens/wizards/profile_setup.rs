@@ -3,6 +3,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Field, Toggle, Wizard};
 use crate::format::{email_looks_valid, lane_color};
+use crate::i18n::{t, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::spawn;
@@ -202,8 +203,8 @@ pub fn ProfileSetupWizard(
 
     view! {
         <Wizard
-            title="Configura tu identidad"
-            steps=vec!["Identidad", "Firma", "Resumen"]
+            title=move || t("wizard.profile_title")
+            steps=vec![ts("wizard.step_identity"), ts("wizard.step_signing"), ts("wizard.step_summary")]
             step=step
             on_close=on_close
             on_back=move |()| step.update(|s| *s = s.saturating_sub(1))

@@ -20,6 +20,7 @@ use super::wizards::{clone::CloneWizard, init::InitWizard, optimize::OptimizeWiz
 use crate::components::heatmap::MiniHeat;
 use crate::components::ui::{Avatar, Callout, Dialog, Empty, Wizard};
 use crate::format::{basename, parent_dir};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::store::{Store, ToastKind};
@@ -76,10 +77,6 @@ fn matches_quick(quick: Option<QuickFilter>, snap: Option<&ProjectSnapshotDto>) 
         Some(QuickFilter::Dirty) => snap.is_some_and(|s| s.dirty_count > 0),
         Some(QuickFilter::Behind) => snap.is_some_and(|s| s.behind > 0),
     }
-}
-
-fn plural(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 // ───────────────────────────── Tarjeta de proyecto ─────────────────────────────
@@ -207,9 +204,9 @@ fn ProjectCard(
                 Ok(()) => {
                     store.success(
                         if action == "fetch" {
-                            "Fetch completado"
+                            t("projects.fetch_done")
                         } else {
-                            "Pull completado"
+                            t("projects.pull_done")
                         },
                         Some(basename(&target).to_string()),
                     );
@@ -218,10 +215,10 @@ fn ProjectCard(
                 }
                 Err(e) => store.report(
                     &e,
-                    if action == "fetch" {
-                        "No se pudo hacer fetch"
+                    &if action == "fetch" {
+                        t("projects.fetch_failed")
                     } else {
-                        "No se pudo hacer pull"
+                        t("projects.pull_failed")
                     },
                 ),
             }
@@ -264,7 +261,7 @@ fn ProjectCard(
                 drag_path.set(Some(dragging_path.clone()));
             }
             on:dragend=move |_| drag_path.set(None)
-            aria-label=format!("Proyecto {}", repo.name)
+            aria-label=move || tf("projects.card_aria", &[("name", repo.name.clone())])
         >
             <div class="card-head">
                 <Avatar name=repo.name.clone() size=30 />
@@ -276,8 +273,8 @@ fn ProjectCard(
                 </div>
                 <button
                     class="icon-btn project-action"
-                    aria-label=if favorite { "Quitar de favoritos" } else { "Marcar como favorito" }
-                    title=if favorite { "Quitar de favoritos" } else { "Marcar como favorito" }
+                    aria-label=move || if favorite { t("projects.card_favorite_remove") } else { t("projects.card_favorite_add") }
+                    title=move || if favorite { t("projects.card_favorite_remove") } else { t("projects.card_favorite_add") }
                     on:click=move |e| {
                         e.stop_propagation();
                         let path = path.get_value();
@@ -296,7 +293,7 @@ fn ProjectCard(
             {move || {
                 if missing() {
                     return view! {
-                        <div class="callout warn">"No encontrado en el disco"</div>
+                        <div class="callout warn">{move || t("projects.card_missing")}</div>
                     }
                         .into_any();
                 }
@@ -305,7 +302,7 @@ fn ProjectCard(
                 }
                 let current = snap.get();
                 if current.is_none() && !loading.get() {
-                    return view! { <div class="muted card-status">"Estado no disponible"</div> }
+                    return view! { <div class="muted card-status">{move || t("projects.card_unavailable")}</div> }
                         .into_any();
                 }
                 let branch = current
@@ -316,7 +313,7 @@ fn ProjectCard(
                     .as_ref()
                     .and_then(|s| s.last_commit.as_ref())
                     .map_or_else(
-                        || "Sin commits todavía".to_string(),
+                        || t("projects.card_no_commits"),
                         |c| format!("{} · {}", c.summary, relative_time(&c.date)),
                     );
                 view! {
@@ -330,8 +327,8 @@ fn ProjectCard(
                             .then(|| {
                                 let n = current.as_ref().map_or(0, |s| s.dirty_count);
                                 view! {
-                                    <span class="badge down" title="Cambios sin commit">
-                                        <span class="dot"></span> {n} " cambios"
+                                    <span class="badge down" title=move || t("projects.card_dirty")>
+                                        <span class="dot"></span> {move || tf("projects.card_changes_badge", &[("n", n.to_string())])}
                                     </span>
                                 }
                             })}
@@ -340,26 +337,26 @@ fn ProjectCard(
                             .is_some_and(|s| s.ahead > 0)
                             .then(|| {
                                 let n = current.as_ref().map_or(0, |s| s.ahead);
-                                view! { <span class="badge up" title="Commits sin subir">"↑" {n}</span> }
+                                view! { <span class="badge up" title=move || t("projects.card_ahead")>"↑" {n}</span> }
                             })}
                         {current
                             .as_ref()
                             .is_some_and(|s| s.behind > 0)
                             .then(|| {
                                 let n = current.as_ref().map_or(0, |s| s.behind);
-                                view! { <span class="badge down" title="Commits por bajar">"↓" {n}</span> }
+                                view! { <span class="badge down" title=move || t("projects.card_behind")>"↓" {n}</span> }
                             })}
                         {current
                             .as_ref()
                             .is_some_and(|s| s.upstream.is_none() && s.branch.is_some())
                             .then(|| {
-                                view! { <span class="badge" title="La rama no está publicada">"solo local"</span> }
+                                view! { <span class="badge" title=move || t("repo.branch_unpublished")>{move || t("projects.card_local_only")}</span> }
                             })}
                         {group_badge
                             .clone()
                             .map(|g| {
                                 view! {
-                                    <span class="badge group-badge" title="Grupo del proyecto">
+                                    <span class="badge group-badge" title=move || t("projects.card_group")>
                                         <Icon name="layers" /> " " {g.name}
                                     </span>
                                 }
@@ -373,14 +370,14 @@ fn ProjectCard(
                     .into_any()
             }}
 
-            <div class="card-actions" role="group" aria-label="Acciones rápidas">
+            <div class="card-actions" role="group" aria-label=move || t("projects.card_actions")>
                 <Show when=move || progress.get().is_some() && busy.get().is_some()>
                     <div class="card-progress ellipsis">{move || progress.get().unwrap_or_default()}</div>
                 </Show>
                 <button
                     class="icon-btn project-action"
-                    title="Abrir proyecto"
-                    aria-label="Abrir proyecto"
+                    title=move || t("projects.card_open")
+                    aria-label=move || t("projects.card_open")
                     on:click=move |e| {
                         e.stop_propagation();
                         store.open_repo(&path.get_value());
@@ -426,14 +423,14 @@ fn ProjectCard(
                 </button>
                 <button
                     class="icon-btn project-action"
-                    title="Abrir terminal en el repositorio"
-                    aria-label="Abrir terminal en el repositorio"
+                    title=move || t("projects.card_terminal")
+                    aria-label=move || t("projects.card_terminal")
                     on:click=move |e| {
                         e.stop_propagation();
                         let cwd = path_terminal.clone();
                         spawn(async move {
                             if let Err(e) = call(OpenSystemTerminal { cwd }).await {
-                                store.report(&e, "No se pudo abrir la terminal");
+                                store.report(&e, &t("projects.terminal_failed"));
                             }
                         });
                     }
@@ -442,14 +439,14 @@ fn ProjectCard(
                 </button>
                 <button
                     class="icon-btn project-action"
-                    title="Abrir en el explorador"
-                    aria-label="Abrir en el explorador"
+                    title=move || t("projects.card_explorer")
+                    aria-label=move || t("projects.card_explorer")
                     on:click=move |e| {
                         e.stop_propagation();
                         let path = path_explorer.clone();
                         spawn(async move {
                             if let Err(e) = call(ShowInFolder { path }).await {
-                                store.report(&e, "No se pudo abrir la carpeta");
+                                store.report(&e, &t("projects.folder_failed"));
                             }
                         });
                     }
@@ -458,8 +455,8 @@ fn ProjectCard(
                 </button>
                 <button
                     class="icon-btn project-action"
-                    title="Optimizar repositorio"
-                    aria-label="Optimizar repositorio"
+                    title=move || t("projects.card_optimize")
+                    aria-label=move || t("projects.card_optimize")
                     on:click=move |e| {
                         e.stop_propagation();
                         on_optimize.run(path_optimize.clone());
@@ -469,8 +466,8 @@ fn ProjectCard(
                 </button>
                 <button
                     class="icon-btn project-action"
-                    title="Mover a grupo…"
-                    aria-label="Mover a grupo"
+                    title=move || t("projects.card_move_ellipsis")
+                    aria-label=move || t("projects.card_move")
                     on:click=move |e| {
                         e.stop_propagation();
                         on_move.run((move_path.clone(), move_name.clone(), move_group.clone()));
@@ -480,8 +477,8 @@ fn ProjectCard(
                 </button>
                 <button
                     class="icon-btn project-action danger"
-                    title="Quitar de la lista (no borra nada del disco)"
-                    aria-label="Quitar de la lista"
+                    title=move || t("projects.card_remove_hint")
+                    aria-label=move || t("projects.card_remove")
                     on:click=move |e| {
                         e.stop_propagation();
                         let path = path_remove.clone();
@@ -514,7 +511,7 @@ fn GroupEditor(
     let save = Callback::new(move |()| {
         let value = name.get_untracked().trim().to_string();
         if value.is_empty() {
-            error.set(Some("El nombre del grupo no puede estar vacío".into()));
+            error.set(Some(t("projects.group_name_required")));
             return;
         }
         saving.set(true);
@@ -532,26 +529,23 @@ fn GroupEditor(
             saving.set(false);
         });
     });
-    let title = if is_editing {
-        "Renombrar grupo"
-    } else {
-        "Nuevo grupo"
-    };
     view! {
         <Dialog
-            title=title
+            title=move || {
+                if is_editing { t("projects.group_rename") } else { t("projects.group_new_title") }
+            }
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button
                         class="btn primary"
                         disabled=move || saving.get()
                         on:click=move |_| save.run(())
                     >
-                        {move || if saving.get() { "Guardando…" } else { "Guardar" }}
+                        {move || if saving.get() { t("common.saving") } else { t("common.save") }}
                     </button>
                 }
                     .into_any()
@@ -559,11 +553,11 @@ fn GroupEditor(
         >
             {move || error.get().map(|e| view! { <Callout kind="danger">{e}</Callout> })}
             <label class="field">
-                <span>"Nombre del grupo"</span>
+                <span>{move || t("projects.group_name")}</span>
                 <input
                     class="input"
                     autofocus
-                    placeholder="Trabajo, Personal, OSS…"
+                    placeholder=move || t("projects.group_name_placeholder")
                     prop:value=move || name.get()
                     on:input=move |e| name.set(event_target_value(&e))
                     on:keydown=move |e| {
@@ -574,7 +568,7 @@ fn GroupEditor(
                 />
             </label>
             <p class="muted" style="margin: 0">
-                "Arrastra tarjetas a un grupo o usa «Mover a grupo…» desde la tarjeta. Un repositorio pertenece como máximo a un grupo."
+                {move || t("projects.group_drag_hint")}
             </p>
         </Dialog>
     }
@@ -600,7 +594,11 @@ fn DeleteGroup(
         spawn(async move {
             match call(DeleteProjectGroup { id }).await {
                 Ok(()) => {
-                    store.toast(ToastKind::Info, "Grupo eliminado", Some(toast_name.clone()));
+                    store.toast(
+                        ToastKind::Info,
+                        t("projects.group_deleted"),
+                        Some(toast_name.clone()),
+                    );
                     on_deleted.run(());
                     on_close.run(());
                 }
@@ -611,15 +609,15 @@ fn DeleteGroup(
     });
     view! {
         <Dialog
-            title="Borrar grupo"
+            title=move || t("projects.group_delete_title")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button class="btn danger solid" disabled=move || busy.get() on:click=move |_| remove.run(())>
-                        "Borrar grupo"
+                        {move || t("projects.group_delete")}
                     </button>
                 }
                     .into_any()
@@ -627,10 +625,10 @@ fn DeleteGroup(
         >
             {move || error.get().map(|e| view! { <Callout kind="danger">{e}</Callout> })}
             <p>
-                "¿Borrar el grupo " <strong>{group.name.clone()}</strong> "?"
+                {move || t("projects.group_delete_confirm")} <strong>{group.name.clone()}</strong> "?"
             </p>
             <p class="muted" style="margin: 0">
-                "Los repositorios seguirán en la lista de proyectos y no se borrará nada del disco."
+                {move || t("projects.group_delete_hint")}
             </p>
         </Dialog>
     }
@@ -689,12 +687,12 @@ fn MoveToGroup(
         .collect_view();
     view! {
         <Dialog
-            title=format!("Mover «{name}» a un grupo")
+            title=move || tf("projects.move_title", &[("name", name.clone())])
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                 }
                     .into_any()
@@ -708,7 +706,7 @@ fn MoveToGroup(
                     on:click=move |_| assign(None)
                 >
                     <span class="icon"><Icon name="layers" /></span>
-                    <span class="grow">"Sin grupo"</span>
+                    <span class="grow">{move || t("projects.ungrouped")}</span>
                     {current_none.then(|| view! { <Icon name="check" /> })}
                 </button>
                 {groups_view}
@@ -777,10 +775,13 @@ fn ScanFolderWizard(
             match call(AddWorkspaceRepositories { paths }).await {
                 Ok(()) => {
                     store.success(
-                        "Repositorios añadidos",
-                        Some(format!(
-                            "{} en la lista de proyectos",
-                            plural(count, "repositorio", "repositorios")
+                        t("projects.scan_added_title"),
+                        Some(tf(
+                            "projects.scan_added_body",
+                            &[(
+                                "n",
+                                tp("common.repositories_one", "common.repositories_many", count),
+                            )],
                         )),
                     );
                     on_added.run(count);
@@ -813,13 +814,13 @@ fn ScanFolderWizard(
         0 => {
             let current = folder.get();
             view! {
-                <p class="muted">"Arka buscará repositorios git en las subcarpetas, sin salir de esa carpeta."</p>
+                <p class="muted">{move || t("projects.scan_hint")}</p>
                 <button
                     class="btn primary"
                     on:click=move |_| {
                         spawn(async move {
                             if let Ok(Some(dir)) = call(PickDirectory {
-                                title: Some("Escanear carpeta".into()),
+                                title: Some(t("projects.scan_title")),
                             })
                             .await
                             {
@@ -829,7 +830,7 @@ fn ScanFolderWizard(
                     }
                 >
                     <span class="icon"><Icon name="folder" /></span>
-                    "Elegir carpeta…"
+                    {move || t("projects.scan_pick")}
                 </button>
                 {current
                     .map(|dir| {
@@ -844,14 +845,14 @@ fn ScanFolderWizard(
         }
         1 => {
             view! {
-                <p class="muted">"Profundidad de búsqueda (1 = solo las carpetas de dentro)."</p>
+                <p class="muted">{move || t("projects.scan_depth")}</p>
                 <div class="row">
                     <input
                         type="range"
                         min="1"
                         max="6"
                         step="1"
-                        aria-label="Profundidad de escaneo"
+                        aria-label=move || t("projects.scan_depth_label")
                         prop:value=move || depth.get().to_string()
                         on:input=move |e| {
                             if let Ok(v) = event_target_value(&e).parse::<u8>() {
@@ -859,9 +860,9 @@ fn ScanFolderWizard(
                             }
                         }
                     />
-                    <span class="badge">{move || format!("{} niveles", depth.get())}</span>
+                    <span class="badge">{move || tf("projects.scan_levels", &[("n", depth.get().to_string())])}</span>
                 </div>
-                <div class="muted">"Ignora carpetas ocultas, .git interno y enlaces simbólicos."</div>
+                <div class="muted">{move || t("projects.scan_ignore")}</div>
             }
                 .into_any()
         }
@@ -873,7 +874,7 @@ fn ScanFolderWizard(
                         return view! {
                             <div class="muted row">
                                 <span class="spinner"></span>
-                                "Buscando repositorios…"
+                                {move || t("projects.scan_searching")}
                             </div>
                         }
                             .into_any();
@@ -886,14 +887,15 @@ fn ScanFolderWizard(
                     };
                     if found.repositories.is_empty() {
                         return view! {
-                            <Empty icon="folder" title="No se encontraron repositorios">
-                                <span>"Prueba con otra carpeta o más profundidad."</span>
+                            <Empty icon="folder" title=move || t("projects.scan_none")>
+                                <span>{move || t("projects.scan_none_hint")}</span>
                             </Empty>
                         }
                             .into_any();
                     }
                     let all_selected = !found.repositories.is_empty()
                         && found.repositories.iter().all(|r| selected.get().contains(&r.path));
+                    let found_count = found.repositories.len();
                     let rows = found
                         .repositories
                         .iter()
@@ -925,7 +927,7 @@ fn ScanFolderWizard(
                     view! {
                         <div class="row scan-toolbar">
                             <span class="grow muted">
-                                {format!("{} encontrados", found.repositories.len())}
+                                {tf("projects.scan_found", &[("n", found_count.to_string())])}
                             </span>
                             <button
                                 class="btn ghost sm"
@@ -943,7 +945,7 @@ fn ScanFolderWizard(
                                     }
                                 }
                             >
-                                {if all_selected { "Quitar selección" } else { "Seleccionar todos" }}
+                                {if all_selected { t("projects.scan_clear_selection") } else { t("projects.scan_select_all") }}
                             </button>
                         </div>
                         {found
@@ -951,7 +953,7 @@ fn ScanFolderWizard(
                             .then(|| {
                                 view! {
                                     <Callout kind="warn">
-                                        "Se alcanzó el límite de seguridad; puede haber más repositorios. Reduce la profundidad o elige una subcarpeta."
+                                        {move || t("projects.scan_limit")}
                                     </Callout>
                                 }
                             })}
@@ -967,8 +969,12 @@ fn ScanFolderWizard(
 
     view! {
         <Wizard
-            title="Escanear carpeta"
-            steps=vec!["Carpeta", "Profundidad", "Resultados"]
+            title=move || t("projects.scan_title")
+            steps=vec![
+                ts("projects.scan_step_folder"),
+                ts("projects.scan_step_depth"),
+                ts("projects.scan_step_results"),
+            ]
             step=step
             on_close=on_close
             on_back=Callback::new(move |()| back())
@@ -985,12 +991,19 @@ fn ScanFolderWizard(
             })
             next_label=Signal::derive(move || {
                 if step.get() == 2 {
-                    Some(format!(
-                        "Añadir {}",
-                        plural(selected.get().len(), "seleccionado", "seleccionados")
+                    Some(tf(
+                        "projects.scan_add",
+                        &[(
+                            "n",
+                            tp(
+                                "projects.scan_selected_one",
+                                "projects.scan_selected_many",
+                                selected.get().len(),
+                            ),
+                        )],
                     ))
                 } else {
-                    Some("Siguiente →".into())
+                    Some(t("common.next"))
                 }
             })
             busy=Signal::derive(move || adding.get())
@@ -1050,7 +1063,7 @@ pub fn Projects() -> impl IntoView {
     let open = Callback::new(move |()| {
         spawn(async move {
             let Ok(Some(dir)) = call(PickDirectory {
-                title: Some("Abrir repositorio".into()),
+                title: Some(t("projects.open_pick_title")),
             })
             .await
             else {
@@ -1061,13 +1074,13 @@ pub fn Projects() -> impl IntoView {
                 Err(e) if e.code == "workspace.not-a-repository" => {
                     store.toast(
                         ToastKind::Info,
-                        "Esa carpeta no es un repositorio git",
-                        Some("Te ayudo a inicializarla.".into()),
+                        t("projects.not_repo_title"),
+                        Some(t("projects.not_repo_body")),
                     );
                     init_dir.set(Some(parent_dir(&dir)));
                     wizard.set(Some(WizardKind::Init));
                 }
-                Err(e) => store.report(&e, "No se pudo abrir"),
+                Err(e) => store.report(&e, &t("projects.open_failed")),
             }
         });
     });
@@ -1076,7 +1089,7 @@ pub fn Projects() -> impl IntoView {
         spawn(async move {
             match call(AssignProjectGroup { path, group_id }).await {
                 Ok(()) => groups.reload(),
-                Err(e) => store.report(&e, "No se pudo mover el proyecto"),
+                Err(e) => store.report(&e, &t("projects.move_failed")),
             }
         });
     });
@@ -1093,7 +1106,7 @@ pub fn Projects() -> impl IntoView {
                 .collect()
         });
         if paths.is_empty() {
-            store.toast(ToastKind::Info, "No hay proyectos para actualizar", None);
+            store.toast(ToastKind::Info, t("projects.no_projects"), None);
             return;
         }
         let total = paths.len();
@@ -1133,18 +1146,21 @@ pub fn Projects() -> impl IntoView {
                     let errors = fetch_errors.get_untracked();
                     if errors.is_empty() {
                         store.success(
-                            "Fetch de todos completado",
-                            Some(plural(
+                            t("projects.fetch_all_done"),
+                            Some(tp(
+                                "projects.fetch_repo_one",
+                                "projects.fetch_repo_many",
                                 fetch_ok.get_untracked(),
-                                "repositorio actualizado",
-                                "repositorios actualizados",
                             )),
                         );
                     } else {
                         store.toast(
                             ToastKind::Error,
-                            format!("Fetch terminado con {} error(es)", errors.len()),
-                            Some("Revisa la lista de errores en Proyectos.".into()),
+                            tf(
+                                "projects.fetch_partial_title",
+                                &[("n", errors.len().to_string())],
+                            ),
+                            Some(t("projects.fetch_errors_hint")),
                         );
                     }
                 }
@@ -1307,8 +1323,8 @@ pub fn Projects() -> impl IntoView {
             <header class="projects-head">
                 <div class="projects-title">
                     <div class="row projects-title-row">
-                        <h1>"Proyectos"</h1>
-                        <div class="projects-switch" role="tablist" aria-label="Vista de proyectos">
+                        <h1>{move || t("projects.title")}</h1>
+                        <div class="projects-switch" role="tablist" aria-label=move || t("projects.view_aria")>
                             <button
                                 class=move || if github.get() { "projects-switch-btn" } else { "projects-switch-btn active" }
                                 role="tab"
@@ -1316,7 +1332,7 @@ pub fn Projects() -> impl IntoView {
                                 on:click=move |_| github.set(false)
                             >
                                 <span class="icon"><Icon name="layers" /></span>
-                                "Locales"
+                                {move || t("projects.local")}
                             </button>
                             <button
                                 class=move || if github.get() { "projects-switch-btn active" } else { "projects-switch-btn" }
@@ -1325,31 +1341,44 @@ pub fn Projects() -> impl IntoView {
                                 on:click=move |_| github.set(true)
                             >
                                 <span class="icon"><Icon name="cloud" /></span>
-                                "Mis repos"
+                                {move || t("projects.cloud")}
                             </button>
                         </div>
                     </div>
                     <p class="muted">
                         {move || {
                             if github.get() {
-                                "Repositorios de tu cuenta y organizaciones · clona con un clic".to_string()
+                                t("projects.subtitle_cloud")
                             } else {
-                                format!(
-                                    "{} · {} con cambios",
-                                    plural(count_all(), "repositorio", "repositorios"),
-                                    recents
-                                        .data
-                                        .with(|r| {
-                                            r.as_deref()
-                                                .unwrap_or_default()
-                                                .iter()
-                                                .filter(|repo| {
-                                                    store
-                                                        .cached_snapshot(&repo.path)
-                                                        .is_some_and(|s| s.dirty_count > 0)
-                                                })
-                                                .count()
-                                        }),
+                                tf(
+                                    "projects.subtitle_count",
+                                    &[
+                                        (
+                                            "repos",
+                                            tp(
+                                                "common.repositories_one",
+                                                "common.repositories_many",
+                                                count_all(),
+                                            ),
+                                        ),
+                                        (
+                                            "dirty",
+                                            recents
+                                                .data
+                                                .with(|r| {
+                                                    r.as_deref()
+                                                        .unwrap_or_default()
+                                                        .iter()
+                                                        .filter(|repo| {
+                                                            store
+                                                                .cached_snapshot(&repo.path)
+                                                                .is_some_and(|s| s.dirty_count > 0)
+                                                        })
+                                                        .count()
+                                                        .to_string()
+                                                }),
+                                        ),
+                                    ],
                                 )
                             }
                         }}
@@ -1357,17 +1386,17 @@ pub fn Projects() -> impl IntoView {
                 </div>
                 <div class="project-actions">
                     <Show when=move || !github.get()>
-                    <button class="btn" on:click=move |_| open.run(()) title="Abrir una carpeta que ya usa git">
+                    <button class="btn" on:click=move |_| open.run(()) title=move || t("projects.open_title")>
                         <span class="icon"><Icon name="folder" /></span>
-                        "Abrir"
+                        {move || t("projects.open")}
                     </button>
                     <button
                         class="btn"
                         on:click=move |_| wizard.set(Some(WizardKind::Clone))
-                        title="Clonar desde GitHub, GitLab o cualquier URL"
+                        title=move || t("projects.clone_title")
                     >
                         <span class="icon"><Icon name="download" /></span>
-                        "Clonar"
+                        {move || t("projects.clone")}
                     </button>
                     <button
                         class="btn"
@@ -1375,27 +1404,27 @@ pub fn Projects() -> impl IntoView {
                             init_dir.set(None);
                             wizard.set(Some(WizardKind::Init));
                         }
-                        title="Inicializar un repositorio paso a paso"
+                        title=move || t("projects.create_title")
                     >
                         <span class="icon"><Icon name="sparkle" /></span>
-                        "Crear"
+                        {move || t("projects.create")}
                     </button>
                     <button
                         class="btn"
                         on:click=move |_| scan_open.set(true)
-                        title="Buscar repositorios en una carpeta"
+                        title=move || t("projects.scan_folder_title")
                     >
                         <span class="icon"><Icon name="search" /></span>
-                        "Escanear carpeta…"
+                        {move || t("projects.scan_folder_ellipsis")}
                     </button>
                     <button
                         class="btn primary"
                         disabled=move || fetching.get()
                         on:click=move |_| start_fetch_all.run(())
-                        title="Ejecutar git fetch en todos los proyectos (máximo 4 a la vez)"
+                        title=move || t("projects.fetch_all_title")
                     >
                         <span class="icon"><Icon name="refresh" /></span>
-                        {move || if fetching.get() { "Actualizando…" } else { "Fetch de todos" }}
+                        {move || if fetching.get() { t("projects.updating") } else { t("projects.fetch_all") }}
                     </button>
                     </Show>
                     <Show when=move || github.get()>
@@ -1405,18 +1434,18 @@ pub fn Projects() -> impl IntoView {
                                 init_dir.set(None);
                                 wizard.set(Some(WizardKind::Init));
                             }
-                            title="Crear un repositorio local o en GitHub"
+                            title=move || t("projects.create_repo_title")
                         >
                             <span class="icon"><Icon name="sparkle" /></span>
-                            "Crear repositorio"
+                            {move || t("projects.create_repo")}
                         </button>
                         <button
                             class="btn"
                             on:click=move |_| wizard.set(Some(WizardKind::Clone))
-                            title="Clonar desde cualquier URL"
+                            title=move || t("projects.clone_url_title")
                         >
                             <span class="icon"><Icon name="download" /></span>
-                            "Clonar por URL"
+                            {move || t("projects.clone_url")}
                         </button>
                     </Show>
                 </div>
@@ -1431,20 +1460,20 @@ pub fn Projects() -> impl IntoView {
                 aria-hidden=move || github.get().to_string()
                 inert=move || github.get().then_some("")
             >
-                <aside class="project-groups" aria-label="Grupos de proyectos">
+                <aside class="project-groups" aria-label=move || t("projects.groups_aria")>
                     <div class="group-head">
-                        <span>"Grupos"</span>
+                        <span>{move || t("projects.groups")}</span>
                         <button
                             class="icon-btn"
-                            title="Nuevo grupo"
-                            aria-label="Nuevo grupo"
+                            title=move || t("projects.group_new")
+                            aria-label=move || t("projects.group_new")
                             on:click=move |_| editing_group.set(Some(None))
                         >
                             <Icon name="plus" />
                         </button>
                     </div>
-                    {scope_button(Scope::All, "layers", "Todos", Memo::new(move |_| count_all()))}
-                    {scope_button(Scope::Favorites, "star", "Favoritos", Memo::new(move |_| count_favorites()))}
+                    {scope_button(Scope::All, "layers", ts("projects.quick_all"), Memo::new(move |_| count_all()))}
+                    {scope_button(Scope::Favorites, "star", ts("projects.favorites"), Memo::new(move |_| count_favorites()))}
                     {move || {
                         groups_dto()
                             .groups
@@ -1499,8 +1528,8 @@ pub fn Projects() -> impl IntoView {
                                         <span class="group-actions">
                                             <button
                                                 class="icon-btn"
-                                                title="Renombrar grupo"
-                                                aria-label="Renombrar grupo"
+                                                title=move || t("projects.group_rename")
+                                                aria-label=move || t("projects.group_rename")
                                                 on:click=move |e| {
                                                     e.stop_propagation();
                                                     editing_group.set(Some(Some(edit.clone())));
@@ -1510,8 +1539,8 @@ pub fn Projects() -> impl IntoView {
                                             </button>
                                             <button
                                                 class="icon-btn danger"
-                                                title="Borrar grupo"
-                                                aria-label="Borrar grupo"
+                                                title=move || t("projects.group_delete")
+                                                aria-label=move || t("projects.group_delete")
                                                 on:click=move |e| {
                                                     e.stop_propagation();
                                                     deleting_group.set(Some(delete.clone()));
@@ -1558,12 +1587,12 @@ pub fn Projects() -> impl IntoView {
                             on:click=move |_| scope.set(Scope::Ungrouped)
                         >
                             <span class="icon"><Icon name="swap" /></span>
-                            <span class="grow ellipsis">"Sin grupo"</span>
+                            <span class="grow ellipsis">{move || t("projects.ungrouped")}</span>
                             <span class="group-count">{move || count_ungrouped()}</span>
                         </button>
                     </div>
                     <p class="group-hint">
-                        "Arrastra una tarjeta a un grupo o usa «Mover a grupo…» en sus acciones."
+                        {move || t("projects.group_hint")}
                     </p>
                 </aside>
 
@@ -1573,22 +1602,22 @@ pub fn Projects() -> impl IntoView {
                             <span class="icon"><Icon name="search" /></span>
                             <input
                                 class="input"
-                                aria-label="Buscar proyecto por nombre o ruta"
-                                placeholder="Buscar por nombre o ruta…"
+                                aria-label=move || t("projects.search_label")
+                                placeholder=move || t("projects.search_placeholder_short")
                                 prop:value=move || search.get()
                                 on:input=move |e| search.set(event_target_value(&e))
                             />
                             <Show when=move || !search.get().is_empty()>
                                 <button
                                     class="icon-btn"
-                                    aria-label="Limpiar búsqueda"
+                                    aria-label=move || t("projects.clear_search")
                                     on:click=move |_| search.set(String::new())
                                 >
                                     <Icon name="close" />
                                 </button>
                             </Show>
                         </label>
-                        <div class="filter-chips" role="group" aria-label="Filtros rápidos">
+                        <div class="filter-chips" role="group" aria-label=move || t("projects.quick_filters_aria")>
                             <button
                                 class=move || {
                                     if quick.get().is_none() { "filter-chip active" } else { "filter-chip" }
@@ -1596,7 +1625,7 @@ pub fn Projects() -> impl IntoView {
                                 aria-pressed=move || (quick.get().is_none()).to_string()
                                 on:click=move |_| quick.set(None)
                             >
-                                "Todos"
+                                {move || t("projects.quick_all")}
                             </button>
                             <button
                                 class=move || {
@@ -1618,7 +1647,7 @@ pub fn Projects() -> impl IntoView {
                                 }
                             >
                                 <span class="dot"></span>
-                                "Con cambios"
+                                {move || t("projects.quick_dirty")}
                             </button>
                             <button
                                 class=move || {
@@ -1640,19 +1669,19 @@ pub fn Projects() -> impl IntoView {
                                 }
                             >
                                 <Icon name="arrow-down" />
-                                "Por detrás"
+                                {move || t("projects.behind")}
                             </button>
                             <button
                                 class="filter-chip"
                                 disabled
                                 aria-disabled="true"
-                                title="Disponible con la integración de GitHub"
+                                title=move || t("projects.with_prs_hint")
                             >
-                                "Con PRs abiertas"
+                                {move || t("projects.with_prs")}
                             </button>
                         </div>
                         <span class="result-count muted">
-                            {move || plural(list().len(), "proyecto", "proyectos")}
+                            {move || tp("projects.count_one", "projects.count_many", list().len())}
                         </span>
                         <Show when=move || filters_active()>
                             <button
@@ -1662,7 +1691,7 @@ pub fn Projects() -> impl IntoView {
                                     quick.set(None);
                                 }
                             >
-                                "Limpiar filtros"
+                                {move || t("projects.clear_filters")}
                             </button>
                         </Show>
                     </div>
@@ -1673,16 +1702,23 @@ pub fn Projects() -> impl IntoView {
                                 <span class="grow">
                                     {move || {
                                         if fetching.get() {
-                                            format!(
-                                                "Fetch de todos: {}/{}",
-                                                fetch_done.get(),
-                                                fetch_total.get()
+                                            tf(
+                                                "projects.fetch_progress",
+                                                &[
+                                                    ("done", fetch_done.get().to_string()),
+                                                    ("total", fetch_total.get().to_string()),
+                                                ],
                                             )
                                         } else {
-                                            format!(
-                                                "Fetch terminado: {} correctos, {} con error",
-                                                fetch_ok.get(),
-                                                fetch_errors.get().len()
+                                            tf(
+                                                "projects.fetch_finished",
+                                                &[
+                                                    ("ok", fetch_ok.get().to_string()),
+                                                    (
+                                                        "errors",
+                                                        fetch_errors.get().len().to_string(),
+                                                    ),
+                                                ],
                                             )
                                         }
                                     }}
@@ -1690,16 +1726,22 @@ pub fn Projects() -> impl IntoView {
                                 <span class="muted">
                                     {move || {
                                         if fetching.get() {
-                                            "máx. 4 a la vez".to_string()
+                                            t("projects.fetch_max_four")
                                         } else {
-                                            format!("{}/{} actualizados", fetch_ok.get(), fetch_total.get())
+                                            tf(
+                                                "projects.fetch_updated",
+                                                &[
+                                                    ("ok", fetch_ok.get().to_string()),
+                                                    ("total", fetch_total.get().to_string()),
+                                                ],
+                                            )
                                         }
                                     }}
                                 </span>
                                 <button
                                     class="icon-btn"
-                                    aria-label="Cerrar resumen de fetch"
-                                    title="Cerrar"
+                                    aria-label=move || t("projects.fetch_close")
+                                    title=move || t("common.close")
                                     disabled=move || fetching.get()
                                     on:click=move |_| {
                                         fetch_finished.set(false);
@@ -1719,7 +1761,7 @@ pub fn Projects() -> impl IntoView {
                                         view! {
                                             <details>
                                                 <summary class="muted">
-                                                    {format!("{} errores", errors.len())}
+                                                    {tf("projects.fetch_errors", &[("n", errors.len().to_string())])}
                                                 </summary>
                                                 <ul class="fetch-errors">
                                                     {errors
@@ -1746,7 +1788,7 @@ pub fn Projects() -> impl IntoView {
                                 view! {
                                     <Empty
                                         icon="folder"
-                                        title=if filtered { "Ningún proyecto coincide" } else { "Aún no hay proyectos" }
+                                        title=move || if filtered { t("projects.empty_filtered") } else { t("projects.empty_title") }
                                     >
                                         {if filtered {
                                             view! {
@@ -1758,15 +1800,15 @@ pub fn Projects() -> impl IntoView {
                                                         scope.set(Scope::All);
                                                     }
                                                 >
-                                                    "Quitar filtros"
+                                                    {move || t("projects.clear_filters")}
                                                 </button>
                                             }
                                                 .into_any()
                                         } else if any {
-                                            view! { <span>"Prueba con otro grupo o limpia los filtros."</span> }
+                                            view! { <span>{move || t("projects.try_other_group")}</span> }
                                                 .into_any()
                                         } else {
-                                            view! { <span>"Abre, clona, crea o escanea una carpeta para empezar."</span> }
+                                            view! { <span>{move || t("projects.empty_body")}</span> }
                                                 .into_any()
                                         }}
                                     </Empty>

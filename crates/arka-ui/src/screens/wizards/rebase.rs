@@ -12,6 +12,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Wizard};
+use crate::i18n::{t, ts};
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -472,8 +473,8 @@ pub fn RebaseWizard(
 
     view! {
         <Wizard
-            title="Rebase interactivo"
-            steps=vec!["Base", "Plan"]
+            title=move || t("wizard.rebase_title")
+            steps=vec![ts("wizard.step_base"), ts("wizard.step_plan")]
             step=step
             on_close=on_close
             on_back=move |()| step.set(0)

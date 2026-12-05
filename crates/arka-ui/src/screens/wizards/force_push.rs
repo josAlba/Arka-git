@@ -4,6 +4,7 @@ use arka_contract::{Fetch, ForcePush, ForcePushPreviewDto, VcForcePushPreview};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
+use crate::i18n::{t, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
@@ -102,7 +103,7 @@ pub fn ForcePushWizard(
                     on_close.run(());
                 }
                 Err(e) => {
-                    store.report(&e, "El force push ha fallado");
+                    store.report(&e, &t("wizard.force_push_title"));
                     run_error.set(Some(e.message));
                     if e.code == "git.lease-failed" {
                         preview.reload();
@@ -268,8 +269,8 @@ pub fn ForcePushWizard(
 
     view! {
         <Wizard
-            title="Force push con lease"
-            steps=vec!["Revisar", "Confirmar"]
+            title=move || t("wizard.force_push_title")
+            steps=vec![ts("wizard.step_review"), ts("wizard.step_confirm")]
             step=step
             on_close=close
             on_back=move |()| step.set(0)
@@ -285,7 +286,7 @@ pub fn ForcePushWizard(
             })
             next_danger=Signal::derive(move || step.get() == 1)
             next_label=Signal::derive(move || {
-                Some(if step.get() == 0 { "Entendido, revisar".into() } else { "Force push con lease".into() })
+                Some(if step.get() == 0 { t("wizard.understood") } else { t("wizard.force_push_action") })
             })
             busy=Signal::derive(move || busy.get())
         >

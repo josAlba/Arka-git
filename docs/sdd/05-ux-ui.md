@@ -78,4 +78,35 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - Con el foco en `input`/`textarea`/`select`/`contenteditable` no se disparan atajos globales, salvo `Ctrl/Cmd+K`.
 
 ## i18n
-- Diccionarios `es` y `en` en `src/renderer/i18n/`; claves por pantalla (`graph.filters.author`).
+- Diccionarios `es` y `en` en `crates/arka-ui/src/i18n.rs`; claves semánticas por pantalla
+  (`graph.filters.author`, `settings.language`, `changes.commit_button`). El español es el
+  idioma por defecto y el *fallback*.
+- `t("clave")` devuelve el texto reactivo del idioma activo; `ts("clave")` es para props
+  `&'static str`; `tf("clave", &[("n", n)])` interpola `{n}` y `tp("uno", "muchos", n)` aplica
+  el plural simple. Las claves se declaran una sola vez y nunca se duplican.
+- El selector «Idioma de la interfaz» de Ajustes → General persiste `Language` con
+  `UpdateSettings` y aplica el cambio al instante (`set_language`), sin recargar. Al arrancar,
+  `App` carga el idioma desde `GetSettings`.
+- No se traducen datos de git (ramas, commits, rutas), nombres de comandos ni formatos
+  técnicos. Los `aria-label`/`title`/placeholders visibles también pasan por el diccionario.
+
+### Cómo añadir un idioma
+1. Añade la variante a `Language` en `crates/arka-contract` (y su opción en Ajustes).
+2. Amplía `Entry` con el campo del nuevo idioma y cada entrada de `DICT`; los tests de
+   completitud exigen que ninguna clave quede vacía.
+3. Añade el código BCP-47 en `i18n::locale` y las opciones del selector.
+4. Actualiza `translate` y ejecuta `cargo test -p arka-ui` (claves usadas, huérfanas,
+   interpolación y plural) y el E2E de Ajustes.
+
+### Cobertura
+Migradas las cadenas principales de la navegación global, Proyectos, Repositorio (barra,
+pestañas y conflictos), Historial/filtros, Cambios (lista, commit y selección de diff),
+Ajustes (General, Terminal, IA y Perfiles), GitHub (cabecera, pestañas, filtros, listas y
+detalle), Asistente (panel y contexto), Salud, worktrees/stashes, wizards (título y pasos),
+árbol de archivos, editor de conflictos, auditoría, terminal, historial/blame, paleta y ayuda
+de atajos.
+
+**TODO (cadenas secundarias)**: textos internos de los wizards de creación de PR/issue y de
+worktree, mensajes largos de confirmación de algunos wizards y toasts de error poco frecuentes.
+Siguen en español y no tienen clave todavía; al migrarlos deben añadirse al diccionario y pasar
+el test de completitud.

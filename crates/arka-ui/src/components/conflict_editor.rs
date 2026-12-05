@@ -13,6 +13,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::Callout;
+use crate::i18n::{t, tf, ts};
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
 use crate::util::spawn;
@@ -87,9 +88,9 @@ fn current_content(
 
 fn confidence_label(confidence: ConflictConfidenceDto) -> &'static str {
     match confidence {
-        ConflictConfidenceDto::High => "Confianza alta",
-        ConflictConfidenceDto::Medium => "Confianza media",
-        ConflictConfidenceDto::Low => "Confianza baja: revisa con cuidado",
+        ConflictConfidenceDto::High => ts("conflict.confidence_high"),
+        ConflictConfidenceDto::Medium => ts("conflict.confidence_medium"),
+        ConflictConfidenceDto::Low => ts("conflict.confidence_low"),
     }
 }
 
@@ -483,35 +484,35 @@ pub fn ConflictEditor(
 
     view! {
         <div class="conflict-editor">
-            <div class="conflict-toolbar" role="toolbar" aria-label="Resolución de conflictos">
+            <div class="conflict-toolbar" role="toolbar" aria-label=move || t("conflict.toolbar")>
                 <span class="badge">
-                    {move || format!("{} bloque(s)", block_count())}
+                    {move || tf("conflict.blocks", &[("n", block_count().to_string())])}
                 </span>
                 <button
                     class="btn ghost sm"
                     on:click=move |_| active.set(active_block().saturating_sub(1))
                     disabled=at_first
-                    aria-label="Conflicto anterior"
-                    title="Conflicto anterior"
+                    aria-label=move || t("conflict.previous")
+                    title=move || t("conflict.previous")
                 >
-                    "Anterior"
+                    {move || t("conflict.previous")}
                 </button>
                 <button
                     class="btn ghost sm"
                     on:click=move |_| active.set((active_block() + 1).min(block_count().saturating_sub(1)))
                     disabled=at_last
-                    aria-label="Conflicto siguiente"
-                    title="Conflicto siguiente"
+                    aria-label=move || t("conflict.next")
+                    title=move || t("conflict.next")
                 >
-                    "Siguiente"
+                    {move || t("conflict.next")}
                 </button>
                 <span class="muted" aria-live="polite">
                     {move || {
                         let n = block_count();
                         if n == 0 {
-                            "Sin bloques".to_string()
+                            t("conflict.none")
                         } else {
-                            format!("Bloque {} de {n}", active_block() + 1)
+                            tf("conflict.block_of", &[("n", (active_block() + 1).to_string()), ("total", n.to_string())])
                         }
                     }}
                 </span>
@@ -525,11 +526,11 @@ pub fn ConflictEditor(
                                     class="btn ai"
                                     on:click=move |_| ask_ai(None)
                                     disabled=move || ai_running.get() || saving.get()
-                                    aria-label="Resolver el archivo completo con IA"
-                                    title="Propuesta para todo el archivo (nunca se aplica sola)"
+                                    aria-label=move || t("conflict.resolve_file_ai")
+                                    title=move || t("conflict.resolve_file_ai_hint")
                                 >
                                     <span class="icon"><crate::icons::Icon name="sparkle" /></span>
-                                    " Resolver con IA"
+                                    {move || format!(" {}", t("conflict.resolve_ai"))}
                                 </button>
                             }
                         })
@@ -538,28 +539,28 @@ pub fn ConflictEditor(
                     class="btn primary"
                     on:click=move |_| save_blocks()
                     disabled=move || resolutions.with(HashMap::is_empty) || saving.get()
-                    aria-label="Guardar la resolución de los bloques editados"
-                    title="Escribe solo los bloques resueltos; el resto conserva sus marcadores"
+                    aria-label=move || t("conflict.save_aria")
+                    title=move || t("conflict.save_hint")
                 >
                     <Show when=move || saving.get()>
                         <span class="spinner"></span>
                     </Show>
-                    "Guardar resolución"
+                    {move || t("conflict.save")}
                 </button>
                 <button
                     class="btn"
                     on:click=move |_| mark_resolved()
                     disabled=move || has_markers() || saving.get()
-                    aria-label="Marcar el archivo como resuelto con git add"
+                    aria-label=move || t("conflict.mark_resolved_aria")
                     title=move || {
                         if has_markers() {
-                            "Aún quedan marcadores <<<<<<< / ======= / >>>>>>> (o |||||||). Resuelve todos los bloques antes de marcarlo."
+                            t("conflict.markers_remain")
                         } else {
-                            "Añade el archivo al índice con git add"
+                            t("conflict.add_to_index")
                         }
                     }
                 >
-                    "Marcar como resuelto"
+                    {move || t("conflict.mark_resolved")}
                 </button>
             </div>
 
@@ -568,8 +569,8 @@ pub fn ConflictEditor(
                     .then(|| {
                         view! {
                             <Callout kind="warn">
-                                <strong>"Este archivo todavía tiene marcadores de conflicto."</strong>
-                                " «Marcar como resuelto» seguirá deshabilitado hasta que guardes una resolución sin marcadores."
+                                <strong>{move || t("conflict.still_markers")}</strong>
+                                " " {move || t("conflict.still_markers_hint")}
                             </Callout>
                         }
                     })
@@ -581,7 +582,7 @@ pub fn ConflictEditor(
                         <div class="conflict-ai streaming" aria-live="polite">
                             <div class="row">
                                 <span class="spinner"></span>
-                                <strong>"La IA está escribiendo la propuesta…"</strong>
+                                <strong>{move || t("conflict.ai_writing")}</strong>
                                 <div class="grow"></div>
                                 <button
                                     class="btn ghost sm"
@@ -591,7 +592,7 @@ pub fn ConflictEditor(
                                         }
                                     }
                                 >
-                                    "Detener"
+                                    {move || t("common.stop")}
                                 </button>
                             </div>
                             <pre class="conflict-code">{move || ai_stream.get()}</pre>
@@ -622,18 +623,18 @@ pub fn ConflictEditor(
                     })
                     .collect_view();
                 Some(view! {
-                    <div class="conflict-ai" role="region" aria-label="Propuesta de IA">
+                    <div class="conflict-ai" role="region" aria-label=move || t("conflict.proposal")>
                         <div class="conflict-ai-head">
-                            <strong>"Propuesta de IA"</strong>
+                            <strong>{move || t("conflict.proposal")}</strong>
                             <span class=confidence_class(suggestion.confidence)>
                                 {confidence_label(suggestion.confidence)}
                             </span>
                             <span class="muted">
-                                {suggestion.block.map(|i| format!("bloque {}", i + 1)).unwrap_or_else(|| "archivo completo".into())}
+                                {suggestion.block.map(|i| tf("conflict.block", &[("n", (i + 1).to_string())])).unwrap_or_else(|| t("conflict.whole_file"))}
                             </span>
                             <div class="grow"></div>
                             <button class="btn ghost sm" on:click=move |_| discard()>
-                                "Descartar"
+                                {move || t("conflict.discard")}
                             </button>
                         </div>
                         {(!suggestion.explanation.is_empty()).then(|| view! {
@@ -658,7 +659,7 @@ pub fn ConflictEditor(
                             </span>
                             <div class="grow"></div>
                             <button class="btn ghost" on:click=move |_| discard()>
-                                "Descartar"
+                                {move || t("conflict.discard")}
                             </button>
                             <button class="btn primary" on:click=move |_| accepted() disabled=move || saving.get()>
                                 {if suggestion.block.is_some() {

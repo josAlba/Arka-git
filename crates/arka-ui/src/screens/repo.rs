@@ -26,6 +26,7 @@ use crate::components::audit_panel::AuditPanel;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::format::{basename, format_size, worktree_color};
+use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::screens::worktrees::WorktreeBar;
@@ -70,11 +71,11 @@ fn NewBranchDialog(
         spawn(async move {
             match call(msg).await {
                 Ok(()) => {
-                    store.success(format!("Rama {n} creada"), None);
+                    store.success(tf("repo.branch_created", &[("name", n)]), None);
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo crear la rama"),
+                Err(e) => store.report(&e, &t("repo.branch_create_failed")),
             }
             busy.try_set(false);
         });
@@ -82,21 +83,21 @@ fn NewBranchDialog(
     let can_create = move || !name.get().is_empty() && error.get().is_none() && !busy.get();
     view! {
         <Dialog
-            title="Nueva rama"
+            title=move || t("repo.new_branch")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
                     <button class="btn ghost" on:click=move |_| on_close.run(())>
-                        "Cancelar"
+                        {move || t("common.cancel")}
                     </button>
                     <button class="btn primary" disabled=move || !can_create() on:click=move |_| create()>
-                        "Crear rama"
+                        {move || t("repo.create_branch")}
                     </button>
                 }
                     .into_any()
             })
         >
-            <Field label="Nombre" error=error help=|| "Ejemplos: feature/login, fix/123-bug">
+            <Field label=move || t("repo.branch_name") error=error help=move || t("repo.branch_name_help")>
                 <input
                     class=move || if error.get().is_some() { "input invalid" } else { "input" }
                     prop:value=move || name.get()
@@ -109,8 +110,8 @@ fn NewBranchDialog(
                     }
                 />
             </Field>
-            <div class="muted">"Desde: " <strong class="mono">{from.get_value()}</strong></div>
-            <Toggle checked=checkout on_change=move |v| checkout.set(v) label="Cambiar a la rama nueva" />
+            <div class="muted">{move || t("repo.from_prefix")} <strong class="mono">{from.get_value()}</strong></div>
+            <Toggle checked=checkout on_change=move |v| checkout.set(v) label=move || t("repo.checkout_new") />
             <CommandPreview>
                 {move || {
                     let n = name.get();
@@ -149,11 +150,11 @@ fn DeleteBranchWizard(
         spawn(async move {
             match call(msg).await {
                 Ok(()) => {
-                    store.success(format!("Rama {name} borrada"), None);
+                    store.success(tf("repo.branch_deleted", &[("name", name)]), None);
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo borrar la rama"),
+                Err(e) => store.report(&e, &t("repo.branch_delete_failed")),
             }
             busy.try_set(false);
         });
@@ -165,35 +166,37 @@ fn DeleteBranchWizard(
             view! {
                 <ul class="summary-list">
                     <li>
-                        "Rama local " <strong>{b.short_name.clone()}</strong> " (commit "
+                        {move || t("repo.branch_local")} <strong>{b.short_name.clone()}</strong> " (commit "
                         <span class="mono">{b.head.chars().take(7).collect::<String>()}</span> ")"
                     </li>
                     <li>
                         {match &b.upstream {
-                            Some(u) => format!("Sigue a {u} — la rama remota NO se borra"),
-                            None => "No está publicada en ningún remoto".to_string(),
+                            Some(u) => tf("repo.branch_upstream", &[("upstream", u.clone())]),
+                            None => t("repo.branch_no_remote"),
                         }}
                     </li>
                     {(b.ahead > 0)
-                        .then(|| view! { <li style="color: var(--warn)">"Tiene " {b.ahead} " commits sin subir"</li> })}
+                        .then(|| view! { <li style="color: var(--warn)">{tf("repo.branch_ahead", &[("n", b.ahead.to_string())])}</li> })}
                 </ul>
                 <Toggle
                     checked=force
                     on_change=move |v| force.set(v)
-                    label="Forzar aunque no esté mergeada (se pueden perder commits)"
+                    label=move || t("repo.branch_force")
                 />
             }
             .into_any()
         } else {
             let name = b.short_name.clone();
+            let confirm_name = name.clone();
             view! {
                 {move || {
+                    let confirm_name = confirm_name.clone();
                     if force.get() {
                         view! {
                             <Callout kind="danger">
-                                "El borrado forzado puede hacer que pierdas commits que solo existen en esta rama."
+                                {move || t("repo.branch_force_warning")}
                             </Callout>
-                            <Field label=format!("Escribe \"{name}\" para confirmar")>
+                            <Field label=move || tf("repo.branch_confirm_type", &[("name", confirm_name.clone())])>
                                 <input
                                     class="input mono"
                                     prop:value=move || typed.get()
@@ -206,7 +209,7 @@ fn DeleteBranchWizard(
                     } else {
                         view! {
                             <Callout kind="warn">
-                                "Si la rama no está mergeada, git rechazará el borrado y no se perderá nada."
+                                {move || t("repo.branch_delete_safe")}
                             </Callout>
                         }
                             .into_any()
@@ -221,14 +224,14 @@ fn DeleteBranchWizard(
     };
     view! {
         <Wizard
-            title=format!("Borrar la rama {short}")
-            steps=vec!["Revisar", "Confirmar"]
+            title=move || tf("repo.branch_delete_title", &[("name", short.clone())])
+            steps=vec![ts("common.review"), ts("common.confirm")]
             step=step
             on_close=on_close
             on_back=move |()| step.set(0)
             on_next=move |()| if step.get_untracked() == 0 { step.set(1) } else { run() }
             next_danger=Signal::derive(move || step.get() == 1)
-            next_label=Signal::derive(move || (step.get() == 1).then(|| "Borrar rama".to_string()))
+            next_label=Signal::derive(move || (step.get() == 1).then(|| t("repo.branch_delete")))
             next_disabled=Signal::derive(move || step.get() == 1 && force.get() && typed.get() != short_sv.get_value())
             busy=busy
         >
@@ -266,10 +269,10 @@ fn Sidebar(
             .await
             {
                 Ok(()) => {
-                    store.success(format!("Ahora estás en {reference}"), None);
+                    store.success(tf("repo.switched", &[("ref", reference.clone())]), None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, &format!("No se pudo cambiar a {reference}")),
+                Err(e) => store.report(&e, &tf("repo.switch_failed", &[("ref", reference)])),
             }
         });
     };
@@ -299,7 +302,7 @@ fn Sidebar(
                             checkout(s1.clone());
                         }
                     }
-                    title="Doble clic para cambiar a esta rama"
+                    title=move || t("repo.checkout_hint")
                 >
                     <span>
                         {if current {
@@ -309,22 +312,22 @@ fn Sidebar(
                         }}
                     </span>
                     <span class="grow ellipsis">{short.clone()}</span>
-                    <span title=if b.counterpart { "También en el remoto" } else { "Solo local" }>
+                    <span title=move || if b.counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") }>
                         {b.counterpart.then(|| view! { <Icon name="cloud" /> })}
                     </span>
                     {(b.ahead > 0).then(|| view! { <span class="badge up">"↑" {b.ahead}</span> })}
                     {(b.behind > 0).then(|| view! { <span class="badge down">"↓" {b.behind}</span> })}
                     <span class="actions">
-                        <button class="btn ghost sm" title="Ver solo esta rama" on:click=move |_| show_only(s2.clone())>
+                        <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |_| show_only(s2.clone())>
                             <Icon name="target" />
                         </button>
-                        <button class="btn ghost sm" title="Nueva rama desde aquí" on:click=move |_| new_from.set(Some(s3.clone()))>
+                        <button class="btn ghost sm" title=move || t("repo.branch_from_here") on:click=move |_| new_from.set(Some(s3.clone()))>
                             "+"
                         </button>
                         {(!current)
                             .then(|| {
                                 view! {
-                                    <button class="btn ghost sm" title="Borrar rama" on:click=move |_| del.set(Some(bd.clone()))>
+                                    <button class="btn ghost sm" title=move || t("repo.branch_delete") on:click=move |_| del.set(Some(bd.clone()))>
                                         <Icon name="close" />
                                     </button>
                                 }
@@ -358,13 +361,13 @@ fn Sidebar(
                             <div
                                 class="side-item"
                                 on:dblclick=move |_| checkout(s1.clone())
-                                title="Doble clic para crear una rama local que la siga"
+                                title=move || t("repo.branch_tracks_remote")
                             >
                                 <span><Icon name="branch" /></span>
                                 <span class="grow ellipsis">{label}</span>
-                                {b.counterpart.then(|| view! { <span title="Tienes una rama local que la sigue"><Icon name="computer" /></span> })}
+                                {b.counterpart.then(|| view! { <span title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
                                 <span class="actions">
-                                    <button class="btn ghost sm" title="Ver solo esta rama" on:click=move |_| show_only(s2.clone())>
+                                    <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |_| show_only(s2.clone())>
                                         <Icon name="target" />
                                     </button>
                                 </span>
@@ -402,7 +405,7 @@ fn Sidebar(
     let show_tag = Callback::new(show_only);
 
     view! {
-        <aside class="sidebar" aria-label="Ramas, stashes y tags">
+        <aside class="sidebar" aria-label=move || t("repo.sidebar_title")>
             <StashesSection
                 repo=current()
                 stashes=stashes
@@ -422,14 +425,14 @@ fn Sidebar(
                         }}
                     </span>
                     <span class="icon"><Icon name="computer" /></span>
-                    <span class="grow sec-label">"Local"</span>
+                    <span class="grow sec-label">{move || t("repo.local")}</span>
                     <span class="sec-count">
                         {move || branches.get().map(|b| b.local.len()).unwrap_or(0)}
                     </span>
                 </button>
                 <button
                     class="btn ghost sm sec-action"
-                    title="Nueva rama"
+                    title=move || t("repo.new_branch")
                     on:click=move |_| {
                         new_from.set(Some(status.with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone())).unwrap_or_else(|| "HEAD".into())))
                     }
@@ -454,15 +457,15 @@ fn Sidebar(
                         }}
                     </span>
                     <span class="icon"><Icon name="cloud" /></span>
-                    <span class="grow sec-label">"Remote"</span>
+                    <span class="grow sec-label">{move || t("repo.remote")}</span>
                     <span class="sec-count">
                         {move || branches.get().map(|b| b.remote.len()).unwrap_or(0)}
                     </span>
                 </button>
                 <button
                     class="btn ghost sm sec-action"
-                    aria-label="Añadir remoto"
-                    title="Añadir un remoto"
+                    aria-label=move || t("repo.remote_add")
+                    title=move || t("repo.remote_add_hint")
                     on:click=move |_| add_remote.set(true)
                 >
                     <Icon name="plus" />
@@ -543,9 +546,9 @@ enum PullKind {
 impl PullKind {
     fn label(self) -> &'static str {
         match self {
-            PullKind::FfIfPossible => "Pull (fast-forward si es posible)",
-            PullKind::FfOnly => "Pull (solo fast-forward)",
-            PullKind::Rebase => "Pull (rebase)",
+            PullKind::FfIfPossible => ts("repo.pull_ff"),
+            PullKind::FfOnly => ts("repo.pull_ff_only"),
+            PullKind::Rebase => ts("repo.pull_rebase"),
         }
     }
     fn args(self) -> (bool, bool) {
@@ -591,8 +594,8 @@ fn OperationBanner(
                     .map(|o| o.message),
             };
             match result {
-                Ok(message) => store.success("Operación actualizada", Some(message)),
-                Err(e) => store.report(&e, "No se pudo completar la operación"),
+                Ok(message) => store.success(t("repo.operation_updated"), Some(message)),
+                Err(e) => store.report(&e, &t("repo.operation_failed")),
             }
             busy.try_set(false);
             on_done.run(());
@@ -612,49 +615,49 @@ fn OperationBanner(
                     <span class="operation-badge">{name}</span>
                     <strong class="grow">
                         {if count > 0 {
-                            format!("{name} en curso · {count} archivo(s) en conflicto")
+                            tf("repo.operation_conflicts", &[("name", name.to_string()), ("n", count.to_string())])
                         } else {
-                            format!("{name} en curso")
+                            tf("repo.operation_in_progress", &[("name", name.to_string())])
                         }}
                     </strong>
                     {(!conflicts.is_empty()).then(|| view! {
                         <button
                             class="btn sm"
                             on:click=move |_| store.set_view(&path.get_value(), RepoView::Changes)
-                            title="Abrir la vista de Cambios para resolver los archivos"
+                            title=move || t("repo.conflicts_open_hint")
                         >
-                            "Ver conflictos"
+                            {move || t("repo.conflicts_open")}
                         </button>
                     })}
                     <button
                         class="btn primary sm"
                         disabled=move || busy.get()
                         on:click=move |_| run.run(0)
-                        title="Continuar la operación después de resolver los conflictos"
+                        title=move || t("repo.conflicts_continue_hint")
                     >
-                        "Continuar"
+                        {move || t("repo.conflicts_continue")}
                     </button>
                     <button
                         class="btn danger sm"
                         disabled=move || busy.get()
                         on:click=move |_| run.run(1)
-                        title="Abortar y volver al estado anterior"
+                        title=move || t("repo.conflicts_abort_hint")
                     >
-                        "Abortar"
+                        {move || t("repo.conflicts_abort")}
                     </button>
                     {can_skip.then(|| view! {
                         <button
                             class="btn sm"
                             disabled=move || busy.get()
                             on:click=move |_| run.run(2)
-                            title="Saltar el commit actual del rebase"
+                            title=move || t("repo.conflicts_skip_hint")
                         >
-                            "Saltar"
+                            {move || t("repo.conflicts_skip")}
                         </button>
                     })}
                 </div>
                 {(!conflicts.is_empty()).then(|| view! {
-                    <ul class="conflict-list" aria-label="Archivos en conflicto">
+                    <ul class="conflict-list" aria-label=move || t("repo.conflicts_title")>
                         {conflicts
                             .iter()
                             .map(|f| view! { <li class="mono">{f.path.clone()}</li> })
@@ -663,9 +666,9 @@ fn OperationBanner(
                 })}
                 <div class="muted operation-hint">
                     {if count > 0 {
-                        "Abre «Ver conflictos», elige un archivo y usa el editor de tres paneles. «Marcar como resuelto» solo se activa cuando no quedan marcadores."
+                        t("repo.conflicts_hint")
                     } else {
-                        "No quedan conflictos: revisa el resultado y pulsa Continuar."
+                        t("repo.conflicts_done")
                     }}
                 </div>
             </div>
@@ -682,11 +685,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         spawn(async move {
             if let Ok(Some(applied)) = call(AutoApplyIdentity { repo: path.clone() }).await {
                 store.success(
-                    format!("Perfil «{}» aplicado", applied.label),
-                    Some(format!(
-                        "{} firmará los commits de este repositorio",
-                        applied.email
-                    )),
+                    tf("repo.identity_applied", &[("name", applied.label)]),
+                    Some(tf("repo.identity_signs", &[("email", applied.email)])),
                 );
                 store.touch_identity(&path);
             }
@@ -946,7 +946,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             <div class="loading-overlay" role="status" aria-live="polite">
                                 <div class="loading-card">
                                     <img class="loading-logo" src="/logo.png" alt="" />
-                                    <div class="loading-title">"Abriendo repositorio…"</div>
+                                    <div class="loading-title">{move || t("repo.opening")}</div>
                                     <div class="loading-bar"><span></span></div>
                                 </div>
                             </div>
@@ -955,13 +955,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }}
             <div class="toolbar">
                 <strong style="margin-right: 8px">{basename(&repo).to_string()}</strong>
-                <span class="badge" title="Rama actual">
+                <span class="badge" title=move || t("repo.branch_current")>
                     <Icon name="branch" /> " "
                     {move || {
                         status
                             .data
                             .with(|s| match s {
-                                Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { "HEAD desacoplado".into() } else { "…".into() }),
+                                Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { t("repo.branch_detached") } else { "…".into() }),
                                 None => "…".into(),
                             })
                     }}
@@ -974,7 +974,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             Some(match &s.upstream {
                                 Some(u) => view! { <span class="muted" style="font-size: 12px"><Icon name="swap" /> " " {u.clone()}</span> }.into_any(),
                                 None if s.branch.is_some() => {
-                                    view! { <span class="badge" title="La rama no está publicada"><Icon name="computer" /> " solo local"</span> }.into_any()
+                                    view! { <span class="badge" title=move || t("repo.branch_unpublished")><Icon name="computer" /> " " {move || t("projects.card_local_only")}</span> }.into_any()
                                 }
                                 None => ().into_any(),
                             })
@@ -985,10 +985,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     class="tool"
                     disabled=move || busy.get().is_some() || !has_remote()
                     on:click=move |_| remote_op(RemoteOp::Fetch)
-                    title="Descargar novedades del remoto sin tocar tus ramas"
+                    title=move || t("repo.fetch_hint")
                 >
                     <span class="ico">{spinner_or(&[RemoteOp::Fetch], "refresh")}</span>
-                    "Fetch"
+                    {move || t("repo.fetch")}
                 </button>
                 <div class="tool-wrap">
                     <button
@@ -998,7 +998,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         title=move || format!("Pull · {}", pull_kind.get().label())
                     >
                         <span class="ico">{spinner_or(&[RemoteOp::Pull], "arrow-down")}</span>
-                        "Pull"
+                        {move || t("repo.pull")}
                         {move || {
                             let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.behind));
                             (n > 0).then(|| view! { <span class="badge down">{n}</span> })
@@ -1006,8 +1006,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     </button>
                     <button
                         class="tool-caret"
-                        aria-label="Tipo de pull"
-                        title="Elegir tipo de pull"
+                        aria-label=move || t("repo.pull_kind")
+                        title=move || t("repo.pull_kind_hint")
                         on:click=move |_| pull_menu.update(|o| *o = !*o)
                     >
                         <span class="icon"><Icon name="chevron-down" /></span>
@@ -1019,7 +1019,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                 view! {
                                     <div class="tool-menu" role="menu">
                                         <div class="tool-menu-head">
-                                            "Elige la operación de pull por defecto"
+                                            {move || t("repo.pull_kind_hint")}
                                         </div>
                                         {[PullKind::FfIfPossible, PullKind::FfOnly, PullKind::Rebase]
                                             .into_iter()
@@ -1056,10 +1056,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     class="tool"
                     disabled=move || busy.get().is_some() || !has_remote() || !st(|s| s.branch.is_some())
                     on:click=move |_| remote_op(if st(|s| s.upstream.is_some()) { RemoteOp::Push } else { RemoteOp::Publish })
-                    title=move || if st(|s| s.upstream.is_some()) { "Subir tus commits" } else { "Publicar la rama en el remoto" }
+                    title=move || if st(|s| s.upstream.is_some()) { t("repo.push_hint") } else { t("repo.publish_hint") }
                 >
                     <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "arrow-up")}</span>
-                    {move || if st(|s| s.upstream.is_some()) { "Push" } else { "Publicar" }}
+                    {move || if st(|s| s.upstream.is_some()) { t("repo.push") } else { t("repo.publish") }}
                     {move || {
                         let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.ahead));
                         (n > 0).then(|| view! { <span class="badge up">{n}</span> })
@@ -1068,7 +1068,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <span class="sep"></span>
                 <button
                     class="tool"
-                    title="Crear una rama nueva desde la actual"
+                    title=move || t("repo.new_branch_hint")
                     on:click=move |_| {
                         let b = status
                             .data
@@ -1084,22 +1084,22 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     class="tool"
                     disabled=move || busy.get().is_some() || !has_changes()
                     title=move || if has_changes() {
-                        "Guardar los cambios sin commit en el stash"
+                        t("repo.stash_hint")
                     } else {
-                        "No hay cambios que guardar en el stash"
+                        t("repo.stash_empty")
                     }
                     on:click=move |_| stash_open.set(true)
                 >
                     <span class="ico"><Icon name="stash" /></span>
-                    "Stash"
+                    {move || t("repo.stash")}
                 </button>
                 <button
                     class="tool"
                     disabled=move || busy.get().is_some() || no_stashes()
                     title=move || if no_stashes() {
-                        "No hay stashes que recuperar"
+                        t("repo.stash_pop_empty")
                     } else {
-                        "Recuperar y eliminar el último stash"
+                        t("repo.stash_pop_hint")
                     }
                     on:click=move |_| pop_open.set(true)
                 >
@@ -1111,15 +1111,15 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         class="tool"
                         disabled=move || busy.get().is_some()
                         on:click=move |_| integrate_menu.update(|o| *o = !*o)
-                        title="Merge, rebase interactivo o reset"
+                        title=move || t("repo.integrate_hint")
                     >
                         <span class="ico"><Icon name="swap" /></span>
-                        "Integrar"
+                        {move || t("repo.integrate")}
                     </button>
                     <button
                         class="tool-caret"
-                        aria-label="Acciones de integración"
-                        title="Abrir acciones de integración"
+                        aria-label=move || t("repo.integrate_actions")
+                        title=move || t("repo.integrate_hint")
                         on:click=move |_| integrate_menu.update(|o| *o = !*o)
                     >
                         <span class="icon"><Icon name="chevron-down" /></span>
@@ -1130,7 +1130,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             .then(|| {
                                 view! {
                                     <div class="tool-menu" role="menu">
-                                        <div class="tool-menu-head">"Integración de ramas"</div>
+                                        <div class="tool-menu-head">{move || t("repo.integration")}</div>
                                         <button
                                             class="tool-menu-item"
                                             role="menuitem"
@@ -1140,7 +1140,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                             }
                                         >
                                             <span class="check"><Icon name="swap" /></span>
-                                            "Merge de ramas…"
+                                            {move || t("repo.merge")}
                                         </button>
                                         <button
                                             class="tool-menu-item"
@@ -1151,7 +1151,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                             }
                                         >
                                             <span class="check"><Icon name="list" /></span>
-                                            "Rebase interactivo…"
+                                            {move || t("repo.rebase")}
                                         </button>
                                         <button
                                             class="tool-menu-item"
@@ -1163,7 +1163,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                             }
                                         >
                                             <span class="check"><Icon name="refresh" /></span>
-                                            "Reset…"
+                                            {move || t("repo.reset")}
                                         </button>
                                     </div>
                                 }
@@ -1174,10 +1174,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     class="tool"
                     disabled=move || busy.get().is_some() || optimize_open.get()
                     on:click=move |_| optimize_open.set(true)
-                    title=move || format!("Optimizar repositorio · tamaño actual: {}", size_label())
+                    title=move || tf("repo.optimize_hint", &[("size", size_label())])
                 >
                     <span class="ico"><Icon name="sparkle" /></span>
-                    "Optimizar"
+                    {move || t("repo.optimize")}
                     {move || {
                         size.data
                             .with(|s| {
@@ -1189,20 +1189,20 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <button
                     class=move || if assistant_open.get() { "tool active" } else { "tool" }
                     on:click=move |_| store.toggle_assistant(&base.get_value())
-                    title="Abrir el asistente de IA (Ctrl/Cmd+I)"
+                    title=move || t("repo.assistant_hint")
                     aria-pressed=move || if assistant_open.get() { "true" } else { "false" }
                 >
                     <span class="ico"><Icon name="sparkle" /></span>
-                    "Asistente"
+                    {move || t("repo.assistant")}
                 </button>
                 <button
                     class=move || if audit_open.get() { "tool active" } else { "tool" }
                     on:click=move |_| store.toggle_audit_panel(&base.get_value())
-                    title="Ver los comandos git/gh que ejecuta Arka"
+                    title=move || t("repo.audit_hint")
                     aria-pressed=move || if audit_open.get() { "true" } else { "false" }
                 >
                     <span class="ico"><Icon name="list" /></span>
-                    "Auditoría"
+                    {move || t("repo.audit")}
                 </button>
                 <span class="sep"></span>
                 <button
@@ -1213,10 +1213,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             let _ = call(ShowInFolder { path: p }).await;
                         });
                     }
-                    title="Abrir en el explorador de archivos"
+                    title=move || t("repo.folder_hint")
                 >
                     <span class="ico"><Icon name="folder" /></span>
-                    "Carpeta"
+                    {move || t("repo.folder")}
                 </button>
             </div>
             <WorktreeBar
@@ -1237,18 +1237,18 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             <div class="main">
                 <OperationBanner repo=current() status=status_signal on_done=reload />
                 <div class="viewtabs" role="tablist">
-                    {view_tab(RepoView::Graph, "branch", Signal::derive(|| "Historial".to_string()))}
+                    {view_tab(RepoView::Graph, "branch", Signal::derive(|| t("repo.history")))}
                     {view_tab(
                         RepoView::Changes,
                         "file",
                         Signal::derive(move || {
                             let n = changes();
-                            if n > 0 { format!("Cambios ({n})") } else { "Cambios".to_string() }
+                            if n > 0 { tf("repo.changes_count", &[("n", n.to_string())]) } else { t("repo.changes") }
                         }),
                     )}
-                    {view_tab(RepoView::Activity, "chart", Signal::derive(|| "Actividad".to_string()))}
-                    {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| "GitHub".to_string()))}
-                    {view_tab(RepoView::Health, "health", Signal::derive(|| "Salud".to_string()))}
+                    {view_tab(RepoView::Activity, "chart", Signal::derive(|| t("repo.activity")))}
+                    {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
+                    {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {

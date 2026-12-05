@@ -20,6 +20,7 @@ use crate::chat::{
 };
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
 use crate::format::basename;
+use crate::i18n::t;
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::{CommitDraft, PrDraft, Store, ToastKind};
@@ -1044,41 +1045,41 @@ pub fn AssistantPanel(
     view! {
         <aside
             class=move || if open.get() { "assistant-panel open" } else { "assistant-panel closed" }
-            aria-label="Asistente de IA"
+            aria-label=move || t("assistant.title")
         >
             <header class="assistant-head">
                 <span class="assistant-mark"><Icon name="sparkle" /></span>
                 <div class="grow">
-                    <div class="assistant-head-title">"Asistente"</div>
+                    <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
                     <div class="assistant-head-sub ellipsis">{repo_label.clone()}</div>
                 </div>
                 <button
                     class="icon-btn"
-                    aria-label="Historial de conversaciones"
-                    title="Historial de conversaciones"
+                    aria-label=move || t("assistant.history_aria")
+                    title=move || t("assistant.history_aria")
                     on:click=move |_| history_open.update(|o| *o = !*o)
                 >
                     <Icon name="list" />
                 </button>
                 <button
                     class="icon-btn"
-                    aria-label="Biblioteca de prompts"
-                    title="Biblioteca de prompts"
+                    aria-label=move || t("assistant.prompt_library")
+                    title=move || t("assistant.prompt_library")
                     on:click=move |_| prompts_open.set(true)
                 >
                     <Icon name="note" />
                 </button>
-                <button class="icon-btn" aria-label="Cerrar asistente" title="Cerrar (Ctrl/Cmd+I)" on:click=move |_| on_close.run(())>
+                <button class="icon-btn" aria-label=move || t("assistant.close") title=move || t("assistant.close_hint") on:click=move |_| on_close.run(())>
                     <Icon name="close" />
                 </button>
             </header>
 
             <Show when=move || history_open.get() fallback=|| ()>
-                <div class="assistant-history" role="menu" aria-label="Conversaciones guardadas">
+                <div class="assistant-history" role="menu" aria-label=move || t("assistant.saved")>
                     <div class="assistant-history-head">
-                        <strong>"Historial"</strong>
+                        <strong>{move || t("assistant.history")}</strong>
                         <button class="btn ghost sm" on:click=move |_| reset()>
-                            <Icon name="plus" /> " Nueva"
+                            <Icon name="plus" /> " " {move || t("assistant.new")}
                         </button>
                     </div>
                     <div class="assistant-history-list">{history_items}</div>
@@ -1088,18 +1089,18 @@ pub fn AssistantPanel(
             <div class="assistant-thread" node_ref=scroller aria-live="polite">
                 <Show when=move || messages.with(Vec::is_empty) && streaming.get().is_none() fallback=|| ()>
                     <Empty
-                        title="Pregunta lo que quieras sobre este repositorio"
+                        title=move || t("assistant.ask")
                         icon="sparkle"
                     >
                         <p class="muted">
-                            "Adjunta cambios, una rama, un commit, un archivo, la PR o los conflictos con el botón Contexto."
+                            {move || t("assistant.ask_hint")}
                         </p>
                         {move || {
                             (ai_ready.get() == Some(false))
                                 .then(|| {
                                     view! {
                                         <button class="btn primary" on:click=move |_| store.set_ai_wizard(true)>
-                                            <Icon name="sparkle" /> " Configurar IA"
+                                            <Icon name="sparkle" /> " " {move || t("assistant.configure_ai")}
                                         </button>
                                     }
                                 })
@@ -1136,39 +1137,39 @@ pub fn AssistantPanel(
             <div class="assistant-composer">
                 <div class="assistant-chips">{chips}</div>
                 <Show when=move || attach_open.get() fallback=|| ()>
-                    <div class="assistant-attach" role="dialog" aria-label="Adjuntar contexto">
+                    <div class="assistant-attach" role="dialog" aria-label=move || t("assistant.attach_context")>
                         <div class="assistant-attach-row">
                             <button class="btn sm" on:click=move |_| {
                                 add_attachment.run(ChatAttachmentDto {
                                     kind: ChatAttachmentKind::Staged,
                                     reference: None,
                                 })
-                            }>"Staged"</button>
+                            }>{move || t("assistant.staged")}</button>
                             <button class="btn sm" on:click=move |_| {
                                 add_attachment.run(ChatAttachmentDto {
                                     kind: ChatAttachmentKind::Unstaged,
                                     reference: None,
                                 })
-                            }>"Sin preparar"</button>
+                            }>{move || t("changes.unstaged")}</button>
                             <button class="btn sm" on:click=move |_| {
                                 add_attachment.run(ChatAttachmentDto {
                                     kind: ChatAttachmentKind::Conflicts,
                                     reference: None,
                                 })
-                            }>"Conflictos"</button>
+                            }>{move || t("assistant.conflicts")}</button>
                             <button class="btn sm" on:click=move |_| {
                                 add_attachment.run(ChatAttachmentDto {
                                     kind: ChatAttachmentKind::PullRequest,
                                     reference: None,
                                 })
-                            }>"PR actual"</button>
+                            }>{move || t("assistant.current_pr")}</button>
                         </div>
                         <div class="assistant-attach-form">
-                            <label>"Commit"</label>
+                            <label>{move || t("assistant.commit_label")}</label>
                             <input
                                 class="input mono"
-                                aria-label="Commit a adjuntar"
-                                placeholder="HEAD o hash"
+                                aria-label=move || t("assistant.commit_to_attach")
+                                placeholder=move || t("assistant.commit_placeholder")
                                 prop:value=move || commit_ref.get()
                                 on:input=move |e| commit_ref.set(event_target_value(&e))
                             />
@@ -1178,13 +1179,13 @@ pub fn AssistantPanel(
                                     kind: ChatAttachmentKind::Commit,
                                     reference: Some(if reference.is_empty() { "HEAD".into() } else { reference }),
                                 })
-                            }>"Añadir"</button>
+                            }>{move || t("common.add")}</button>
                         </div>
                         <div class="assistant-attach-form">
-                            <label>"Archivo"</label>
+                            <label>{move || t("assistant.file_label")}</label>
                             <input
                                 class="input mono"
-                                aria-label="Archivo a adjuntar"
+                                aria-label=move || t("assistant.file_to_attach")
                                 placeholder="src/main.rs"
                                 prop:value=move || file_ref.get()
                                 on:input=move |e| file_ref.set(event_target_value(&e))
@@ -1198,22 +1199,22 @@ pub fn AssistantPanel(
                                         reference: Some(file_ref.get_untracked().trim().to_string()),
                                     })
                                 }
-                            >"Añadir"</button>
+                            >{move || t("common.add")}</button>
                         </div>
                         <div class="assistant-attach-form">
-                            <label>"Rama"</label>
+                            <label>{move || t("assistant.branch_label")}</label>
                             <select
                                 class="select"
-                                aria-label="Rama base"
+                                aria-label=move || t("assistant.branch_base")
                                 prop:value=move || branch_base.get()
                                 on:change=move |e| branch_base.set(event_target_value(&e))
                             >
                                 {move || branch_names().into_iter().map(|n| view! { <option value=n.clone()>{n.clone()}</option> }).collect_view()}
                             </select>
-                            <span class="muted">"vs"</span>
+                            <span class="muted">{move || t("assistant.vs")}</span>
                             <select
                                 class="select"
-                                aria-label="Rama a comparar"
+                                aria-label=move || t("assistant.branch_compare")
                                 prop:value=move || branch_head.get()
                                 on:change=move |e| branch_head.set(event_target_value(&e))
                             >
@@ -1232,14 +1233,14 @@ pub fn AssistantPanel(
                                         )),
                                     })
                                 }
-                            >"Añadir"</button>
+                            >{move || t("common.add")}</button>
                         </div>
                         <div class="assistant-attach-form">
                             <label>"PR"</label>
                             <input
                                 class="input mono"
-                                aria-label="Número de pull request"
-                                placeholder="Número (vacío = PR actual)"
+                                aria-label=move || t("assistant.pr_number")
+                                placeholder=move || t("assistant.pr_number_placeholder")
                                 prop:value=move || pr_ref.get()
                                 on:input=move |e| pr_ref.set(event_target_value(&e))
                             />
@@ -1249,15 +1250,15 @@ pub fn AssistantPanel(
                                     kind: ChatAttachmentKind::PullRequest,
                                     reference: (!reference.is_empty()).then_some(reference),
                                 })
-                            }>"Añadir"</button>
+                            }>{move || t("common.add")}</button>
                         </div>
                     </div>
                 </Show>
                 {preview_line}
                 <textarea
                     class="textarea assistant-input"
-                    aria-label="Mensaje para el asistente"
-                    placeholder="Pregunta sobre el repositorio… (Ctrl/Cmd+Enter para enviar)"
+                    aria-label=move || t("assistant.message_label")
+                    placeholder=move || t("assistant.message_placeholder")
                     prop:value=move || draft.get()
                     on:input=move |e| draft.set(event_target_value(&e))
                     on:keydown=move |e| {
@@ -1270,20 +1271,20 @@ pub fn AssistantPanel(
                 <div class="assistant-actions">
                     <button
                         class=move || if attach_open.get() { "btn ghost sm active" } else { "btn ghost sm" }
-                        aria-label="Adjuntar contexto"
-                        title="Adjuntar contexto del repositorio"
+                        aria-label=move || t("assistant.attach_context")
+                        title=move || t("assistant.attach_context_hint")
                         on:click=move |_| attach_open.update(|o| *o = !*o)
                     >
-                        <Icon name="plus" /> " Contexto"
+                        <Icon name="plus" /> " " {move || t("assistant.context")}
                     </button>
                     <span class="grow"></span>
                     <Show when=move || running.get() fallback=|| ()>
                         <button class="btn ghost sm" on:click=move |_| cancel_run()>
-                            "Detener"
+                            {move || t("common.stop")}
                         </button>
                     </Show>
                     <button class="btn ai sm" disabled=move || !can_send() on:click=move |_| send()>
-                        <Icon name="sparkle" /> " Enviar"
+                        <Icon name="sparkle" /> " " {move || t("assistant.send")}
                     </button>
                 </div>
             </div>

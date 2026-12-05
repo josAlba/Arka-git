@@ -4,6 +4,7 @@ use arka_contract::{CherryPick, CommitDetailDto, Revert, VcCommitDetail};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Toggle, Wizard};
+use crate::i18n::ts;
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -255,7 +256,7 @@ pub fn CommitActionWizard(
     view! {
         <Wizard
             title=move || action.get().label().to_string()
-            steps=vec!["Revisar", "Confirmar"]
+            steps=vec![ts("wizard.step_review"), ts("wizard.step_confirm")]
             step=step
             on_close=on_close
             on_back=move |()| step.set(0)

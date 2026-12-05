@@ -7,6 +7,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
+use crate::i18n::{t, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::store::Store;
@@ -47,11 +48,11 @@ pub fn StashCreateDialog(
             .await
             {
                 Ok(()) => {
-                    store.success("Cambios guardados en el stash", Some(msg));
+                    store.success(t("stashes.saved"), Some(msg));
                     on_done.run(());
                     on_close.run(());
                 }
-                Err(e) => store.report(&e, "No se pudo guardar el stash"),
+                Err(e) => store.report(&e, &t("stashes.save_failed")),
             }
             busy.try_set(false);
         });
@@ -59,7 +60,7 @@ pub fn StashCreateDialog(
 
     view! {
         <Dialog
-            title="Guardar en stash"
+            title=move || t("stashes.save_title")
             on_close=on_close
             footer=Box::new(move || {
                 view! {
@@ -68,21 +69,21 @@ pub fn StashCreateDialog(
                     </button>
                     <button class="btn primary" on:click=move |_| create() disabled=move || busy.get()>
                         <Show when=move || busy.get()><span class="spinner"></span></Show>
-                        "Guardar cambios"
+                        {move || t("stashes.save")}
                     </button>
                 }
                     .into_any()
             })
         >
             <Field
-                label="Mensaje (opcional)"
-                help=|| "Te ayuda a reconocerlo en la lista de stashes"
+                label=move || t("stashes.message")
+                help=move || t("stashes.message_help")
             >
                 <input
                     class="input"
                     prop:value=move || message.get()
                     on:input=move |e| message.set(event_target_value(&e))
-                    placeholder="WIP: refactor del login"
+                    placeholder=move || t("stashes.message_placeholder")
                     autofocus
                     on:keydown=move |e| {
                         if e.key() == "Enter" && !busy.get() {
@@ -94,7 +95,7 @@ pub fn StashCreateDialog(
             <Toggle
                 checked=untracked
                 on_change=move |v| untracked.set(v)
-                label="Incluir archivos sin seguimiento (git stash push -u)"
+                label=move || t("stashes.include_untracked")
             />
             <CommandPreview>
                 {move || {
@@ -180,7 +181,7 @@ pub fn StashConfirmWizard(
             };
             match result {
                 Ok(Some(out)) if out.in_progress => store.success(
-                    "Stash aplicado con conflictos",
+                    t("stashes.applied_conflicts"),
                     Some(format!(
                         "{} archivo(s) en conflicto. Resuélvelos antes de continuar.",
                         out.conflicted_files.len()
@@ -236,7 +237,7 @@ pub fn StashConfirmWizard(
     view! {
         <Wizard
             title=kind.title()
-            steps=vec!["Resumen", "Confirmar"]
+            steps=vec![ts("wizard.step_summary"), ts("wizard.step_confirm")]
             step=step
             on_close=on_close
             on_next=Callback::new(move |()| execute())
@@ -311,7 +312,7 @@ pub fn StashDiffDialog(
                 } else if let Some(e) = diff.error.get() {
                     view! { <Callout kind="danger">{e.message}</Callout> }.into_any()
                 } else if diff.data.with(|d| d.as_ref().is_some_and(String::is_empty)) {
-                    view! { <p class="muted">"Este stash no tiene cambios que mostrar."</p> }.into_any()
+                    view! { <p class="muted">{move || t("stashes.no_changes")}</p> }.into_any()
                 } else {
                     view! { <div class="diff raw-diff">{lines}</div> }.into_any()
                 }
@@ -354,14 +355,14 @@ fn StashRow(
             .await
             {
                 Ok(out) if out.in_progress => store.success(
-                    "Stash aplicado con conflictos",
+                    t("stashes.applied_conflicts"),
                     Some(format!(
                         "{} archivo(s) en conflicto. Revísalos en Cambios.",
                         out.conflicted_files.len()
                     )),
                 ),
-                Ok(out) => store.success("Stash aplicado", Some(out.message)),
-                Err(e) => store.report(&e, "No se pudo aplicar el stash"),
+                Ok(out) => store.success(t("stashes.applied"), Some(out.message)),
+                Err(e) => store.report(&e, &t("stashes.operation_failed")),
             }
             on_changed.run(());
         });
@@ -373,7 +374,7 @@ fn StashRow(
             <span class="stash-main">
                 <span class="ellipsis stash-msg">{label.clone()}</span>
                 <span class="stash-meta">
-                    <span class="mono" title="Rama y commit de origen">{branch_meta}</span>
+                    <span class="mono" title=move || t("stashes.origin")>{branch_meta}</span>
                     " · " {date_meta} " · " <span class="mono">{commit}</span>
                 </span>
             </span>
@@ -381,7 +382,7 @@ fn StashRow(
                 <button
                     class="btn ghost sm"
                     aria-label=format!("Ver diff del stash {}", label)
-                    title="Ver diff"
+                    title=move || t("stashes.diff")
                     on:click=move |_| diff_stash.set(Some(stash.get_value()))
                 >
                     <Icon name="eye" />
@@ -389,7 +390,7 @@ fn StashRow(
                 <button
                     class="btn ghost sm"
                     aria-label=format!("Aplicar el stash {}", label)
-                    title="Aplicar sin borrar"
+                    title=move || t("stashes.apply")
                     on:click=move |_| apply()
                 >
                     <Icon name="arrow-down" />
@@ -397,7 +398,7 @@ fn StashRow(
                 <button
                     class="btn ghost sm"
                     aria-label=format!("Aplicar y borrar el stash {}", label)
-                    title="Aplicar y borrar (pop)"
+                    title=move || t("stashes.pop")
                     on:click=move |_| confirm.set(Some(StashConfirmKind::Pop))
                 >
                     <Icon name="pop" />
@@ -405,7 +406,7 @@ fn StashRow(
                 <button
                     class="btn ghost sm"
                     aria-label=format!("Borrar el stash {}", label)
-                    title="Borrar sin aplicar"
+                    title=move || t("stashes.drop")
                     on:click=move |_| confirm.set(Some(StashConfirmKind::Drop))
                 >
                     <Icon name="close" />
@@ -472,17 +473,17 @@ pub fn StashesSection(
                     }}
                 </span>
                 <span class="icon"><Icon name="stash" /></span>
-                <span class="grow sec-label">"Stashes"</span>
+                <span class="grow sec-label">{move || t("stashes.title")}</span>
                 <span class="sec-count">{count}</span>
             </button>
             <button
                 class="btn ghost sm sec-action"
-                aria-label="Crear stash"
+                aria-label=move || t("stashes.create")
                 disabled=move || !has_changes.get()
                 title=move || if has_changes.get() {
-                    "Guardar los cambios sin commit en el stash"
+                    {move || t("repo.stash_hint")}
                 } else {
-                    "No hay cambios que guardar en el stash"
+                    {move || t("repo.stash_empty")}
                 }
                 on:click=move |_| create_open.set(true)
             >
@@ -494,7 +495,7 @@ pub fn StashesSection(
                 if stashes.loading.get() && stashes.data.with(Option::is_none) {
                     view! {
                         <div class="side-empty" role="status">
-                            <span class="spinner"></span> "Cargando stashes…"
+                            <span class="spinner"></span> " " {move || t("stashes.loading")}
                         </div>
                     }
                         .into_any()
@@ -508,7 +509,7 @@ pub fn StashesSection(
                 } else if count() == 0 {
                     view! {
                         <div class="side-empty">
-                            "No hay stashes. Guarda cambios sin commit con el botón +."
+                            {move || t("stashes.empty")}
                         </div>
                     }
                         .into_any()
