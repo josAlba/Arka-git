@@ -34,6 +34,13 @@ pub fn App() -> impl IntoView {
     let store = Store::new();
     provide_context(store);
 
+    // #90: los avatares necesitan el ajuste global; se carga una vez al arrancar.
+    spawn(async move {
+        if let Ok(settings) = call(GetSettings).await {
+            store.set_gravatar_enabled(settings.gravatar_enabled);
+        }
+    });
+
     // F-53: un único listener global resuelve los atajos con el registro central.
     let shortcut_handle =
         window_event_listener(ev::keydown, move |event: web_sys::KeyboardEvent| {

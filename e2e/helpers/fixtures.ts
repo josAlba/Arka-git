@@ -418,6 +418,7 @@ export const settings = {
   terminalShell: null,
   terminalApp: null,
   autoRefreshMinutes: 0,
+  gravatarEnabled: false,
 };
 
 export const profiles = {

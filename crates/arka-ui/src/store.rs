@@ -227,6 +227,8 @@ pub struct Store {
     /// F-53: paleta de comandos (`Ctrl/Cmd+K`) y ayuda de atajos.
     pub palette_open: RwSignal<bool>,
     pub shortcuts_open: RwSignal<bool>,
+    /// #90: avatares de Gravatar (opt-in). Se carga al arrancar y se actualiza desde Ajustes.
+    pub gravatar_enabled: RwSignal<bool>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -271,6 +273,7 @@ impl Store {
             ai_wizard_open: RwSignal::new(false),
             palette_open: RwSignal::new(false),
             shortcuts_open: RwSignal::new(false),
+            gravatar_enabled: RwSignal::new(false),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -284,6 +287,11 @@ impl Store {
     /// Store del contexto (lo provee `App`).
     pub fn get() -> Self {
         expect_context::<Store>()
+    }
+
+    /// #90: refleja el ajuste de Gravatar en los avatares sin esperar a recargar Ajustes.
+    pub fn set_gravatar_enabled(&self, enabled: bool) {
+        self.gravatar_enabled.set(enabled);
     }
 
     fn arc(&self, path: &str) -> RepoArc {
