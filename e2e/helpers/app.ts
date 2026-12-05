@@ -1,0 +1,35 @@
+import { expect, type Page } from '@playwright/test';
+
+import { REPO, fixtures } from './fixtures';
+import { installTauriMock } from './tauri-mock';
+
+export const CARD = '.project-card';
+
+/** Abre la app con el bridge simulado y espera a que Proyectos esté estable. */
+export async function gotoProjects(page: Page): Promise<void> {
+  await installTauriMock(page);
+  await page.goto('/');
+  await expect(page.locator('.projects')).toBeVisible();
+  await expect(page.locator(CARD)).toHaveCount(fixtures.recents.length);
+  // Los snapshots llegan de forma asíncrona: la tarjeta deja de mostrar el esqueleto.
+  await expect(page.locator('.card-skeleton')).toHaveCount(0);
+}
+
+export function projectCard(page: Page, name: string) {
+  return page.locator(CARD, { hasText: name });
+}
+
+/** Abre el repositorio principal con el botón accesible de la tarjeta. */
+export async function openMainRepo(page: Page): Promise<void> {
+  await projectCard(page, 'arka-git')
+    .getByRole('button', { name: 'Abrir proyecto' })
+    .click();
+  await expect(
+    page.locator('.titlebar-tabs .tab-main', { hasText: 'arka-git' }),
+  ).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.graph-row')).not.toHaveCount(0);
+}
+
+export function repoPath(): string {
+  return REPO;
+}

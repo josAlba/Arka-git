@@ -1,0 +1,489 @@
+/**
+ * F-54: fixtures deterministas para el contrato IPC de Arka Git.
+ *
+ * No dependen de git, del disco ni de la red. Los nombres de campo siguen el
+ * `serde(rename_all = "camelCase")` del crate `arka-contract`.
+ */
+
+export const REPO = '/repos/arka-git';
+export const REPO_BACKUP = '/repos/arka-git.bak';
+
+export interface RecentRepo {
+  path: string;
+  name: string;
+  lastOpenedAt: string;
+  favorite: boolean;
+}
+
+const recents: RecentRepo[] = [
+  {
+    path: REPO,
+    name: 'arka-git',
+    lastOpenedAt: '2026-12-04T09:30:00Z',
+    favorite: true,
+  },
+  {
+    path: '/repos/panaderia',
+    name: 'panaderia',
+    lastOpenedAt: '2026-12-02T18:10:00Z',
+    favorite: false,
+  },
+  {
+    path: '/repos/tienda',
+    name: 'tienda-online',
+    lastOpenedAt: '2026-11-28T11:05:00Z',
+    favorite: false,
+  },
+  {
+    path: '/repos/docs',
+    name: 'documentacion',
+    lastOpenedAt: '2026-11-20T08:00:00Z',
+    favorite: false,
+  },
+];
+
+function heat(seed: number): number[] {
+  return Array.from({ length: 84 }, (_, i) => (i * 7 + seed) % 5);
+}
+
+const snapshots: Record<string, unknown> = {
+  [REPO]: {
+    path: REPO,
+    name: 'arka-git',
+    exists: true,
+    branch: 'develop',
+    dirtyCount: 2,
+    ahead: 1,
+    behind: 0,
+    upstream: 'origin/develop',
+    lastCommit: {
+      summary: 'feat(e2e): arnés de accesibilidad y Playwright',
+      date: '2026-12-04T09:30:00Z',
+      author: 'Ana Pruebas',
+    },
+    recentActivity: heat(1),
+  },
+  '/repos/panaderia': {
+    path: '/repos/panaderia',
+    name: 'panaderia',
+    exists: true,
+    branch: 'main',
+    dirtyCount: 0,
+    ahead: 0,
+    behind: 3,
+    upstream: 'origin/main',
+    lastCommit: {
+      summary: 'fix: precio del pan integral',
+      date: '2026-12-02T18:10:00Z',
+      author: 'Luis Masa',
+    },
+    recentActivity: heat(2),
+  },
+  '/repos/tienda': {
+    path: '/repos/tienda',
+    name: 'tienda-online',
+    exists: true,
+    branch: 'feature/caja',
+    dirtyCount: 1,
+    ahead: 2,
+    behind: 0,
+    upstream: null,
+    lastCommit: {
+      summary: 'wip: flujo de caja',
+      date: '2026-11-28T11:05:00Z',
+      author: 'Ana Pruebas',
+    },
+    recentActivity: heat(3),
+  },
+  '/repos/docs': {
+    path: '/repos/docs',
+    name: 'documentacion',
+    exists: true,
+    branch: 'main',
+    dirtyCount: 0,
+    ahead: 0,
+    behind: 0,
+    upstream: 'origin/main',
+    lastCommit: {
+      summary: 'docs: guía de accesibilidad',
+      date: '2026-11-20T08:00:00Z',
+      author: 'Elena Docs',
+    },
+    recentActivity: heat(4),
+  },
+};
+
+const commitSeeds = [
+  {
+    hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
+    summary: 'feat(e2e): arnés de accesibilidad y Playwright',
+    author: 'Ana Pruebas',
+    date: '2026-12-04T09:30:00Z',
+    refs: [
+      { name: 'develop', kind: 'local', location: 'local', isCurrent: true },
+      { name: 'origin/develop', kind: 'remote', location: 'remote', isCurrent: false },
+    ],
+    unpushed: true,
+    remoteOnly: false,
+  },
+  {
+    hash: 'b2c3d4e5f60718293a4b5c6d7e8f901234567890',
+    summary: 'fix(ui): foco atrapado en los diálogos',
+    author: 'Ana Pruebas',
+    date: '2026-12-03T16:45:00Z',
+    refs: [],
+    unpushed: false,
+    remoteOnly: false,
+  },
+  {
+    hash: 'c3d4e5f60718293a4b5c6d7e8f90123456789012',
+    summary: 'docs: criterios WCAG 2.1 AA',
+    author: 'Elena Docs',
+    date: '2026-12-02T12:20:00Z',
+    refs: [],
+    unpushed: false,
+    remoteOnly: false,
+  },
+  {
+    hash: 'd4e5f60718293a4b5c6d7e8f9012345678901234',
+    summary: 'test: escaneo axe de Proyectos',
+    author: 'Luis Masa',
+    date: '2026-12-01T09:10:00Z',
+    refs: [],
+    unpushed: false,
+    remoteOnly: false,
+  },
+  {
+    hash: 'e5f60718293a4b5c6d7e8f901234567890123456',
+    summary: 'refactor: utilidades de foco compartidas',
+    author: 'Ana Pruebas',
+    date: '2026-11-30T18:00:00Z',
+    refs: [],
+    unpushed: false,
+    remoteOnly: true,
+  },
+  {
+    hash: 'f60718293a4b5c6d7e8f90123456789012345678',
+    summary: 'chore: actualizar dependencias de desarrollo',
+    author: 'Luis Masa',
+    date: '2026-11-29T10:30:00Z',
+    refs: [],
+    unpushed: false,
+    remoteOnly: false,
+  },
+  {
+    hash: '0718293a4b5c6d7e8f901234567890123456789a',
+    summary: 'feat: paleta de comandos con navegación por teclado',
+    author: 'Ana Pruebas',
+    date: '2026-11-28T15:15:00Z',
+    refs: [],
+    unpushed: false,
+    remoteOnly: false,
+  },
+  {
+    hash: '18293a4b5c6d7e8f901234567890123456789abc',
+    summary: 'feat: proyectos con tarjetas y búsqueda',
+    author: 'Elena Docs',
+    date: '2026-11-27T08:45:00Z',
+    refs: [],
+    unpushed: false,
+    remoteOnly: false,
+  },
+];
+
+export const historyRows = commitSeeds.map((commit, index) => ({
+  hash: commit.hash,
+  shortHash: commit.hash.slice(0, 7),
+  parents: index === commitSeeds.length - 1 ? [] : [commitSeeds[index + 1].hash],
+  summary: commit.summary,
+  authorName: commit.author,
+  authorEmail: `${commit.author.toLowerCase().replace(/\s+/g, '.')}@e2e.test`,
+  date: commit.date,
+  refs: commit.refs,
+  lane: 0,
+  color: 0,
+  edges:
+    index === commitSeeds.length - 1
+      ? []
+      : [{ from: 0, to: 0, kind: 'straight' }],
+  width: 1,
+  worktrees:
+    index === 0
+      ? [{ path: REPO, branch: 'develop', isMain: true, color: 0 }]
+      : [],
+  unpushed: commit.unpushed,
+  remoteOnly: commit.remoteOnly,
+}));
+
+export function commitDetail(hash: string) {
+  const row = historyRows.find((item) => item.hash === hash) ?? historyRows[0];
+  return {
+    hash: row.hash,
+    parents: row.parents,
+    summary: row.summary,
+    body:
+      'Cuerpo del commit de ejemplo para los tests E2E.\n\n' +
+      'Incluye una línea larga para comprobar el ajuste del panel de detalle.',
+    authorName: row.authorName,
+    authorEmail: row.authorEmail,
+    authorDate: row.date,
+    committerName: row.authorName,
+    committerDate: row.date,
+    files: [
+      {
+        path: 'crates/arka-ui/src/a11y.rs',
+        status: 'A',
+        additions: 96,
+        deletions: 0,
+      },
+      {
+        path: 'e2e/tests/a11y.spec.ts',
+        status: 'M',
+        additions: 42,
+        deletions: 3,
+      },
+    ],
+  };
+}
+
+function activityWeeks() {
+  const start = Date.UTC(2026, 8, 7); // 2026-09-07
+  return Array.from({ length: 12 }, (_, week) =>
+    Array.from({ length: 7 }, (_, day) => {
+      const date = new Date(start + (week * 7 + day) * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const count = (week * 3 + day) % 4;
+      return { date, count, level: Math.min(4, count), inRange: true };
+    }),
+  );
+}
+
+export const activity = {
+  weeks: activityWeeks(),
+  total: 84,
+  max: 3,
+  busiestDay: { date: '2026-11-27', count: 3 },
+  streaks: { current: 4, longest: 11 },
+  topAuthors: [
+    { name: 'Ana Pruebas', email: 'ana.pruebas@e2e.test', commits: 12 },
+    { name: 'Luis Masa', email: 'luis.masa@e2e.test', commits: 5 },
+  ],
+};
+
+export const status = {
+  branch: 'develop',
+  detached: false,
+  head: historyRows[0].hash,
+  upstream: 'origin/develop',
+  ahead: 1,
+  behind: 0,
+  staged: [],
+  unstaged: [
+    {
+      path: 'README.md',
+      index: 'unmodified',
+      worktree: 'modified',
+    },
+  ],
+  conflicted: [],
+  operation: null,
+  canCommit: false,
+};
+
+export const branches = {
+  local: [
+    {
+      name: 'refs/heads/develop',
+      shortName: 'develop',
+      kind: 'local',
+      head: historyRows[0].hash,
+      isCurrent: true,
+      upstream: 'origin/develop',
+      ahead: 1,
+      behind: 0,
+      counterpart: true,
+    },
+    {
+      name: 'refs/heads/main',
+      shortName: 'main',
+      kind: 'local',
+      head: historyRows[2].hash,
+      isCurrent: false,
+      upstream: 'origin/main',
+      ahead: 0,
+      behind: 0,
+      counterpart: true,
+    },
+  ],
+  remote: [
+    {
+      name: 'refs/remotes/origin/develop',
+      shortName: 'develop',
+      kind: 'remote',
+      head: historyRows[1].hash,
+      isCurrent: false,
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      counterpart: true,
+    },
+    {
+      name: 'refs/remotes/origin/main',
+      shortName: 'main',
+      kind: 'remote',
+      head: historyRows[2].hash,
+      isCurrent: false,
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      counterpart: true,
+    },
+  ],
+  tags: [
+    {
+      name: 'v0.5.0',
+      head: historyRows[3].hash,
+      annotated: true,
+      date: '2026-12-01T10:00:00Z',
+      message: 'Oleada de pulido',
+      published: true,
+    },
+  ],
+  remotes: [
+    {
+      name: 'origin',
+      fetchUrl: 'git@github.com:arka/arka-git.git',
+      pushUrl: 'git@github.com:arka/arka-git.git',
+    },
+  ],
+};
+
+export const repoSize = {
+  looseObjects: 128,
+  packedObjects: 4200,
+  packs: 2,
+  looseSizeBytes: 524_288,
+  packSizeBytes: 8_388_608,
+  prunePackable: 0,
+  garbageObjects: 0,
+  garbageSizeBytes: 0,
+  totalBytes: 8_912_896,
+};
+
+export const worktrees = [
+  {
+    path: REPO,
+    head: historyRows[0].hash,
+    branch: 'develop',
+    isMain: true,
+    isLocked: false,
+    isPrunable: false,
+    isDetached: false,
+    dirtyCount: 1,
+    isOffline: false,
+    color: 0,
+    colorPersisted: true,
+  },
+  {
+    path: REPO_BACKUP,
+    head: historyRows[1].hash,
+    branch: 'feature/backup',
+    isMain: false,
+    isLocked: false,
+    isPrunable: false,
+    isDetached: false,
+    dirtyCount: 0,
+    isOffline: false,
+    color: 1,
+    colorPersisted: true,
+  },
+];
+
+export const environment = {
+  gitVersion: '2.47.1',
+  ghVersion: '2.62.0',
+  platform: 'linux',
+  appVersion: '0.5.0',
+  homeDir: '/home/e2e',
+};
+
+export const settings = {
+  theme: 'dark',
+  language: 'es',
+  gitPath: 'git',
+  ghPath: 'gh',
+  pullMode: 'merge',
+  worktreesBaseDir: null,
+  terminalShell: null,
+  terminalApp: null,
+  autoRefreshMinutes: 0,
+};
+
+export const profiles = {
+  profiles: [
+    {
+      id: 'profile-e2e',
+      label: 'E2E',
+      userName: 'Ana Pruebas',
+      email: 'ana.pruebas@e2e.test',
+      signingKey: null,
+      signingFormat: null,
+      signByDefault: false,
+      color: 0,
+    },
+  ],
+  rules: [],
+};
+
+export const groups = {
+  groups: [
+    { id: 'group-work', name: 'Trabajo' },
+    { id: 'group-side', name: 'Proyectos personales' },
+  ],
+  assignments: [
+    { path: REPO, groupId: 'group-work' },
+    { path: '/repos/panaderia', groupId: 'group-side' },
+  ],
+};
+
+export const aiSettings = {
+  activeProvider: null,
+  providers: [],
+  language: 'es',
+  conventionalCommits: true,
+};
+
+export const ghStatus = {
+  installed: true,
+  authenticated: true,
+  version: '2.62.0',
+  user: 'ana-e2e',
+  host: 'github.com',
+  detail: null,
+};
+
+export const fixtures = {
+  recents,
+  snapshots,
+  history: {
+    rows: historyRows,
+    hasMore: false,
+    chips: [],
+  },
+  status,
+  branches,
+  stashes: [],
+  tags: branches.tags,
+  repoSize,
+  worktrees,
+  activity,
+  environment,
+  settings,
+  profiles,
+  groups,
+  aiSettings,
+  ghStatus,
+  chatPrompts: { prompts: [] },
+  chatHistory: [],
+};
