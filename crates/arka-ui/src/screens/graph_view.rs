@@ -690,6 +690,9 @@ pub fn GraphView(repo: String) -> impl IntoView {
                     }
                 }}
                 <Show when=move || !loading.get() && !rows.with(Vec::is_empty)>
+                    <p id="graph-help" class="sr-only">
+                        "Lista de commits. Usa las flechas arriba y abajo, Inicio y Fin para moverte; Enter abre el detalle del commit."
+                    </p>
                     <CommitGraph
                         rows=rows
                         max_width=max_width

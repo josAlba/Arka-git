@@ -12,6 +12,8 @@ pub mod markdown;
 pub mod shortcuts;
 
 #[cfg(target_arch = "wasm32")]
+mod a11y;
+#[cfg(target_arch = "wasm32")]
 mod app;
 #[cfg(target_arch = "wasm32")]
 mod components;

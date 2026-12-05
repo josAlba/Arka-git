@@ -140,7 +140,10 @@ pub fn CommitGraph(
 
     let on_key = move |e: web_sys::KeyboardEvent| {
         let key = e.key();
-        if key != "ArrowDown" && key != "ArrowUp" {
+        if !matches!(
+            key.as_str(),
+            "ArrowDown" | "ArrowUp" | "Home" | "End" | "Enter" | " "
+        ) {
             return;
         }
         e.prevent_default();
@@ -152,11 +155,18 @@ pub fn CommitGraph(
             let idx = sel
                 .as_ref()
                 .and_then(|h| rows.iter().position(|r| &r.hash == h));
-            let target = match (idx, key.as_str()) {
-                (None, "ArrowDown") => 0,
-                (None, _) => 0,
-                (Some(i), "ArrowDown") => (i + 1).min(rows.len() - 1),
-                (Some(i), _) => i.saturating_sub(1),
+            let target = match key.as_str() {
+                "Home" => 0,
+                "End" => rows.len() - 1,
+                "Enter" | " " => idx.unwrap_or(0),
+                "ArrowDown" => match idx {
+                    Some(i) => (i + 1).min(rows.len() - 1),
+                    None => 0,
+                },
+                _ => match idx {
+                    Some(i) => i.saturating_sub(1),
+                    None => 0,
+                },
             };
             Some((target, rows[target].hash.clone()))
         });
@@ -278,8 +288,15 @@ pub fn CommitGraph(
             on:scroll=on_scroll
             tabindex="0"
             on:keydown=on_key
-            role="list"
+            role="listbox"
             aria-label="Historial de commits"
+            aria-describedby="graph-help"
+            aria-activedescendant=move || {
+                selected
+                    .get()
+                    .map(|hash| format!("graph-row-{hash}"))
+                    .unwrap_or_default()
+            }
         >
             <div style=move || format!("height: {}px; position: relative", rows.with(Vec::len) as f64 * ROW)>
                 {svg}
@@ -289,7 +306,9 @@ pub fn CommitGraph(
                     children=move |(idx, r)| {
                         let hash = r.hash.clone();
                         let hash_sel = r.hash.clone();
+                        let hash_aria = r.hash.clone();
                         let hash_ctx = r.hash.clone();
+                        let row_id = format!("graph-row-{}", r.hash);
                         let remote_only = r.remote_only;
                         let color = lane_color(i64::from(r.color));
                         let refs = r.refs.iter().map(|rf| ref_chip(rf, &color)).collect_view();
@@ -320,7 +339,15 @@ pub fn CommitGraph(
                             .collect_view();
                         view! {
                             <div
-                                role="listitem"
+                                id=row_id
+                                role="option"
+                                aria-selected=move || {
+                                    if selected.with(|s| s.as_deref() == Some(hash_aria.as_str())) {
+                                        "true"
+                                    } else {
+                                        "false"
+                                    }
+                                }
                                 class=move || {
                                     let sel = selected.with(|s| s.as_deref() == Some(hash_sel.as_str()));
                                     format!(

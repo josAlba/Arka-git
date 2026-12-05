@@ -203,12 +203,14 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div class="app">
-            <div class="titlebar" role="tablist" aria-label="Pestañas" data-tauri-drag-region>
+            <a class="skip-link" href="#main">"Saltar al contenido principal"</a>
+            <div class="titlebar" data-tauri-drag-region>
+                <div class="titlebar-tabs" role="navigation" aria-label="Pestañas">
                 <button
                     class=move || if is_active(&Active::Projects) { "tab active" } else { "tab " }
                     on:click=move |_| store.set_active(Active::Projects)
-                    role="tab"
-                    aria-selected=move || if is_active(&Active::Projects) { "true" } else { "false" }
+                    aria-current=move || if is_active(&Active::Projects) { "page" } else { "false" }
+                    tabindex=move || if is_active(&Active::Projects) { "0" } else { "-1" }
                 >
                     <span class="icon folder">
                         <Icon name="folder" />
@@ -221,18 +223,27 @@ pub fn App() -> impl IntoView {
                     children=move |p| {
                         let me = Active::Repo(p.clone());
                         let me2 = me.clone();
+                        let me3 = me.clone();
                         let (p1, p2) = (p.clone(), p.clone());
+                        let p3 = p.clone();
                         view! {
-                            <div
-                                class=move || if is_active(&me) { "tab active" } else { "tab " }
-                                role="tab"
-                                aria-selected=move || if is_active(&me2) { "true" } else { "false" }
-                                on:click=move |_| store.set_active(Active::Repo(p1.clone()))
-                                title=p.clone()
-                            >
-                                <span class="ellipsis">
-                                    <Icon name="branch" /> {basename(&p).to_string()}
-                                </span>
+                            <div class=move || if is_active(&me) { "tab active" } else { "tab " } role="presentation" title=p.clone()>
+                                <button
+                                    class="tab-main"
+                                    aria-current=move || if is_active(&me2) { "page" } else { "false" }
+                                    tabindex=move || if is_active(&me3) { "0" } else { "-1" }
+                                    on:click=move |_| store.set_active(Active::Repo(p1.clone()))
+                                    on:keydown=move |e| {
+                                        if e.key() == "Enter" || e.key() == " " {
+                                            e.prevent_default();
+                                            store.set_active(Active::Repo(p3.clone()));
+                                        }
+                                    }
+                                >
+                                    <span class="ellipsis">
+                                        <Icon name="branch" /> {basename(&p).to_string()}
+                                    </span>
+                                </button>
                                 <button
                                     class="close"
                                     aria-label="Cerrar pestaña"
@@ -247,6 +258,7 @@ pub fn App() -> impl IntoView {
                         }
                     }
                 />
+                </div>
                 <div class="grow" data-tauri-drag-region></div>
                 <div class="topbar-actions">
                     <div class="notif-wrap">
@@ -263,7 +275,7 @@ pub fn App() -> impl IntoView {
                             }}
                         </button>
                         <Show when=move || notif_open.get() fallback=|| ()>
-                            <div class="popover">
+                            <div class="popover" role="dialog" aria-label="Notificaciones">
                                 <div class="popover-head">"Notificaciones"</div>
                                 {move || {
                                     let list = store.toasts.get();
@@ -319,7 +331,6 @@ pub fn App() -> impl IntoView {
                             }
                         }
                         title="Perfil e identidad"
-                        aria-label="Perfil"
                     >
                         {move || {
                             view! {
@@ -340,7 +351,7 @@ pub fn App() -> impl IntoView {
                     </button>
                 </div>
             </div>
-            <main style="min-height: 0; overflow: hidden">
+            <main id="main" tabindex="-1" style="min-height: 0; overflow: hidden">
                 {move || match store.active.get() {
                     Active::Projects => view! { <Projects /> }.into_any(),
                     Active::Settings => view! { <Settings /> }.into_any(),

@@ -1,0 +1,17 @@
+{
+  "name": "arka-git-e2e",
+  "private": true,
+  "version": "0.5.0",
+  "type": "module",
+  "description": "E2E y accesibilidad (WCAG 2.1 AA) de Arka Git en Chromium con el bridge Tauri simulado.",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:update": "playwright test --update-snapshots",
+    "install:browsers": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "1.65.2"
+  }
+}

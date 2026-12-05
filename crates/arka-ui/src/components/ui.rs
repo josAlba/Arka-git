@@ -2,7 +2,9 @@
 
 use leptos::ev;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
+use crate::a11y;
 use crate::format::{hash_color, initials, lane_color};
 use crate::icons::Icon;
 use crate::store::Store;
@@ -16,12 +18,27 @@ pub fn Dialog(
     #[prop(optional)] footer: Option<Children>,
     #[prop(optional)] width: Option<u32>,
 ) -> impl IntoView {
+    let dialog_ref = NodeRef::<leptos::html::Div>::new();
+    let title_id = a11y::unique_id("dialog-title");
+    let previous = a11y::active_element();
     let handle = window_event_listener(ev::keydown, move |e| {
-        if e.key() == "Escape" {
-            on_close.run(());
+        let container = dialog_ref
+            .get_untracked()
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+        a11y::dialog_keydown(&e, container, &|| on_close.run(()));
+    });
+    Effect::new(move |_| {
+        if let Some(el) = dialog_ref
+            .get()
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            a11y::focus_initial(&el);
         }
     });
-    on_cleanup(move || handle.remove());
+    on_cleanup(move || {
+        handle.remove();
+        a11y::restore_focus(previous.clone());
+    });
     let style = width.map(|w| format!("width: min({w}px, 92vw)"));
     view! {
         <div
@@ -32,9 +49,17 @@ pub fn Dialog(
                 }
             }
         >
-            <div class="dialog" role="dialog" aria-modal="true" style=style>
+            <div
+                class="dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby=title_id.clone()
+                tabindex="-1"
+                node_ref=dialog_ref
+                style=style
+            >
                 <header>
-                    <h2>{move || title.get()}</h2>
+                    <h2 id=title_id.clone()>{move || title.get()}</h2>
                     {subtitle.map(|s| s())}
                 </header>
                 <div class="body">{children()}</div>
@@ -160,12 +185,27 @@ where
     F: Fn() -> Option<FV> + Send + Sync + 'static,
     FV: IntoView + 'static,
 {
+    let dialog_ref = NodeRef::<leptos::html::Div>::new();
+    let title_id = a11y::unique_id("wizard-title");
+    let previous = a11y::active_element();
     let handle = window_event_listener(ev::keydown, move |e| {
-        if e.key() == "Escape" {
-            on_close.run(());
+        let container = dialog_ref
+            .get_untracked()
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+        a11y::dialog_keydown(&e, container, &|| on_close.run(()));
+    });
+    Effect::new(move |_| {
+        if let Some(el) = dialog_ref
+            .get()
+            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            a11y::focus_initial(&el);
         }
     });
-    on_cleanup(move || handle.remove());
+    on_cleanup(move || {
+        handle.remove();
+        a11y::restore_focus(previous.clone());
+    });
     view! {
         <div
             class="overlay"
@@ -175,9 +215,16 @@ where
                 }
             }
         >
-            <div class="dialog" role="dialog" aria-modal="true">
+            <div
+                class="dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby=title_id.clone()
+                tabindex="-1"
+                node_ref=dialog_ref
+            >
                 <header>
-                    <h2>{move || title.get()}</h2>
+                    <h2 id=title_id.clone()>{move || title.get()}</h2>
                     {steps}
                 </header>
                 <div class="body">{children()}</div>
@@ -202,9 +249,9 @@ pub fn Field(
             {children()}
             {move || {
                 if let Some(e) = error.get().filter(|e| !e.is_empty()) {
-                    view! { <span class="error">" " {e}</span> }.into_any()
+                    view! { <span class="error" role="alert">" " {e}</span> }.into_any()
                 } else if let Some(o) = ok.get().filter(|o| !o.is_empty()) {
-                    view! { <span class="ok">" " {o}</span> }.into_any()
+                    view! { <span class="ok" role="status">" " {o}</span> }.into_any()
                 } else if let Some(h) = help.clone() {
                     view! { <span class="help">{h.run()}</span> }.into_any()
                 } else {

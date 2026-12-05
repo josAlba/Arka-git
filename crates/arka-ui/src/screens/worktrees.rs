@@ -234,23 +234,47 @@ pub fn WorktreeBar(
                 view! {
                     <div
                         class=move || if selected.get() { "worktab active" } else { "worktab" }
-                        role="tab"
-                        aria-selected=move || if selected.get() { "true" } else { "false" }
-                        tabindex="0"
+                        role="presentation"
                         title=tab_title
                         style=format!("--worktree-color: {tab_color};")
                         data-worktree-color=tab_color.clone()
-                        on:click=move |_| on_select.run(select.clone())
-                        on:keydown=move |e| {
-                            if e.key() == "Enter" || e.key() == " " {
-                                e.prevent_default();
-                                on_select.run(keyboard_select.clone());
-                            }
-                        }
                     >
-                        <span class="worktree-dot" style=format!("background: {tab_color}")></span>
-                        <Icon name="branch" />
-                        <span class="ellipsis">{label}</span>
+                        <button
+                            class="worktab-tab"
+                            aria-pressed=move || if selected.get() { "true" } else { "false" }
+                            tabindex="0"
+                            on:click=move |_| on_select.run(select.clone())
+                            on:keydown=move |e| {
+                                if e.key() == "Enter" || e.key() == " " {
+                                    e.prevent_default();
+                                    on_select.run(keyboard_select.clone());
+                                }
+                            }
+                        >
+                            <span class="worktree-dot" style=format!("background: {tab_color}")></span>
+                            <Icon name="branch" />
+                            <span class="ellipsis">{label}</span>
+                            {is_main.then(|| view! { <span class="worktab-main">"principal"</span> })}
+                            {is_offline
+                                .then(|| {
+                                    view! {
+                                        <span
+                                            class="worktab-offline"
+                                            title="La carpeta no existe: la unidad puede estar desconectada. El worktree no se borra."
+                                        >
+                                            "🔌 unidad desconectada"
+                                        </span>
+                                    }
+                                })}
+                            {(!is_offline && dirty > 0)
+                                .then(|| {
+                                    view! {
+                                        <span class="worktab-dirty" title=dirty_title.clone()>
+                                            "●"
+                                        </span>
+                                    }
+                                })}
+                        </button>
                         <button
                             class="btn ghost sm worktab-terminal"
                             title=terminal_title.clone()
@@ -270,26 +294,6 @@ pub fn WorktreeBar(
                         >
                             <span class="terminal-prompt">"＞_"</span>
                         </button>
-                        {is_main.then(|| view! { <span class="worktab-main">"principal"</span> })}
-                        {is_offline
-                            .then(|| {
-                                view! {
-                                    <span
-                                        class="worktab-offline"
-                                        title="La carpeta no existe: la unidad puede estar desconectada. El worktree no se borra."
-                                    >
-                                        "🔌 unidad desconectada"
-                                    </span>
-                                }
-                            })}
-                        {(!is_offline && dirty > 0)
-                            .then(|| {
-                                view! {
-                                    <span class="worktab-dirty" title=dirty_title.clone()>
-                                        "●"
-                                    </span>
-                                }
-                            })}
                         <WorktreeColorPicker
                             repo=base.get_value()
                             worktree=color_dto
@@ -366,11 +370,11 @@ pub fn WorktreeBar(
     };
 
     view! {
-        <div class="worktabs" role="tablist" aria-label="Worktrees">
-            <div class="worktabs-list" role="presentation">
+        <div class="worktabs">
+            <div class="worktabs-list" role="group" aria-label="Worktrees">
                 {tabs}
-                {empty}
             </div>
+            {empty()}
             <span class="grow"></span>
             <button
                 class="btn ghost sm worktabs-action"

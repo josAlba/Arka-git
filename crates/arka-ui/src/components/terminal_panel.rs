@@ -78,7 +78,12 @@ pub fn TerminalPanel(
         let list = visible.get();
         let current = selected.get();
         if !list.iter().any(|t| Some(&t.id) == current.as_ref()) {
-            selected.set(list.first().map(|t| t.id.clone()));
+            let next = list.first().map(|t| t.id.clone());
+            // Sin esta guarda, escribir `None` cuando ya era `None` renotifica la señal y
+            // vuelve a ejecutar el efecto sin fin (bucle reactivo al abrir el repositorio).
+            if selected.get_untracked() != next {
+                selected.set(next);
+            }
         }
     });
 
