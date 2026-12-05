@@ -302,7 +302,10 @@ mod tests {
         assert_eq!(fly_to(a, b, 0.0), a);
         assert_eq!(fly_to(a, b, 1.0), b);
         let mid = fly_to(a, b, 0.5);
-        assert!(close(mid.k, 1.0), "zoom logarítmico: la media de 0.5 y 2 es 1");
+        assert!(
+            close(mid.k, 1.0),
+            "zoom logarítmico: la media de 0.5 y 2 es 1"
+        );
         assert!(close(mid.x, 50.0));
     }
 

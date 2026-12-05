@@ -293,7 +293,9 @@ pub fn build(rows: &[GraphRowDto], style: MapStyle) -> MetroMap {
                     // Una rama remota con la misma rama local en el mismo commit no crea línea nueva.
                     let short = rf.name.split_once('/').map_or(rf.name.as_str(), |x| x.1);
                     let dup = rf.kind == RefKind::Remote
-                        && r.refs.iter().any(|o| o.kind == RefKind::Local && o.name == short);
+                        && r.refs
+                            .iter()
+                            .any(|o| o.kind == RefKind::Local && o.name == short);
                     if !dup {
                         let badge = format!("M{}", lines.len() + 1);
                         badges.push(badge.clone());
@@ -373,7 +375,11 @@ pub fn build(rows: &[GraphRowDto], style: MapStyle) -> MetroMap {
                 }
                 MapStyle::Topological => (vec![a, b], topological_path(a, b)),
             };
-            let color = if e.kind == EdgeKind::Merge { e.to } else { e.from } % 8;
+            let color = if e.kind == EdgeKind::Merge {
+                e.to
+            } else {
+                e.from
+            } % 8;
             tracks.push(Track {
                 row: i,
                 from_lane: e.from,
@@ -442,9 +448,8 @@ pub fn route_of(rows: &[GraphRowDto], idx: &HashMap<String, usize>, start: usize
     desc[start] = true;
     for i in (0..start).rev() {
         let reaches = rows[i].parents.iter().enumerate().any(|(k, p)| {
-            idx.get(p).is_some_and(|&pi| {
-                pi <= start && desc[pi] && (k == 0 || !has_fp_child[pi])
-            })
+            idx.get(p)
+                .is_some_and(|&pi| pi <= start && desc[pi] && (k == 0 || !has_fp_child[pi]))
         });
         if reaches {
             desc[i] = true;
@@ -484,7 +489,10 @@ pub fn ancestors(rows: &[GraphRowDto], idx: &HashMap<String, usize>, start: usiz
 
 /// Primer padre cargado.
 pub fn first_parent(rows: &[GraphRowDto], idx: &HashMap<String, usize>, i: usize) -> Option<usize> {
-    rows.get(i)?.parents.first().and_then(|p| idx.get(p).copied())
+    rows.get(i)?
+        .parents
+        .first()
+        .and_then(|p| idx.get(p).copied())
 }
 
 /// Hijo por primer padre más cercano (encima), prefiriendo el del mismo carril; si no
@@ -511,7 +519,11 @@ pub fn first_child(rows: &[GraphRowDto], idx: &HashMap<String, usize>, i: usize)
 /// Iniciales del autor para la estación sin avatar.
 pub fn initials(name: &str) -> String {
     let words: Vec<&str> = name.split_whitespace().collect();
-    let first = |w: &str| w.chars().next().map(|c| c.to_uppercase().collect::<String>());
+    let first = |w: &str| {
+        w.chars()
+            .next()
+            .map(|c| c.to_uppercase().collect::<String>())
+    };
     match words.as_slice() {
         [] => "?".into(),
         [one] => first(one).unwrap_or_else(|| "?".into()),
@@ -706,10 +718,18 @@ mod tests {
     #[test]
     fn f_02_5_el_modo_topologico_usa_curvas() {
         let map = build(&merge_topology(), MapStyle::Topological);
-        let merge = map.tracks.iter().find(|t| t.kind == EdgeKind::Merge).unwrap();
+        let merge = map
+            .tracks
+            .iter()
+            .find(|t| t.kind == EdgeKind::Merge)
+            .unwrap();
         assert!(merge.d.contains('C'), "{}", merge.d);
         let metro = build(&merge_topology(), MapStyle::Metro);
-        let merge = metro.tracks.iter().find(|t| t.kind == EdgeKind::Merge).unwrap();
+        let merge = metro
+            .tracks
+            .iter()
+            .find(|t| t.kind == EdgeKind::Merge)
+            .unwrap();
         assert!(!merge.d.contains('C'), "{}", merge.d);
     }
 
@@ -732,7 +752,10 @@ mod tests {
         let pts = octilinear(Point::new(0.0, 0.0), Point::new(200.0, 40.0), Bend::Start);
         assert_eq!(pts.first().copied(), Some(Point::new(0.0, 0.0)));
         assert_eq!(pts.last().copied(), Some(Point::new(200.0, 40.0)));
-        assert!(pts.windows(2).any(|w| (w[0].y - w[1].y).abs() < 1e-6 && w[0].x != w[1].x));
+        assert!(
+            pts.windows(2)
+                .any(|w| (w[0].y - w[1].y).abs() < 1e-6 && w[0].x != w[1].x)
+        );
     }
 
     #[test]

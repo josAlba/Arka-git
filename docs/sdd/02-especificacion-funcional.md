@@ -73,10 +73,18 @@ Escenario: URL inválida
 
 ### F-02.1 Visualización
 - Grafo con carriles (lanes) coloreados por rama, nodos de commit, merges con curvas.
-- Columnas: grafo · mensaje (con etiquetas de ramas/tags) · autor (avatar por iniciales/Gravatar) · fecha relativa · hash corto.
+- Columnas: rama/tag · grafo · mensaje · autor (avatar por iniciales/Gravatar) · fecha relativa · hash corto.
+  Desde #173 las etiquetas de ramas, tags y worktrees ocupan su propia columna «Rama / Tag» a la izquierda del
+  grafo (primera etiqueta + `+N`, con la lista completa en el `title`), unida a su nodo por una guía del color
+  del carril. El commit seleccionado lleva un anillo en su nodo.
 - Columnas configurables (#157): cabecera fija, separadores arrastrables/teclado, doble clic restaura el ancho y
   selector para ocultar grafo/autor/fecha/hash/refs/badges, elegir autor solo avatar y fecha relativa/absoluta.
-  Los anchos y la visibilidad se persisten en Ajustes.
+  Los anchos y la visibilidad se persisten en Ajustes. La estructura de la cabecera solo cambia al mostrar u
+  ocultar columnas: arrastrar un separador no lo vuelve a crear, y la cabecera compensa el ancho de la barra de
+  scroll para quedar alineada con las filas (#173).
+- Paneles laterales (#173): la barra lateral de ramas y el panel de detalle se redimensionan arrastrando su borde
+  (flechas, Inicio/Fin y doble clic para restablecer) y se muestran u ocultan con un botón (barra lateral en la
+  barra de herramientas; «Panel» en el Historial). Ancho y visibilidad se recuerdan en el equipo.
 - Con Gravatar activo, el avatar del autor también aparece dentro del nodo del commit (#162), conservando el anillo
   del carril, el merge, el borde discontinuo de «sin subir» y la opacidad de «solo remoto»; si falta o falla, queda
   el círculo de color.
@@ -134,6 +142,58 @@ comparte con la vista Cambios (mismo árbol y estados) y es plegable cuando no h
 plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo mueven la selección (#154). Acciones
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
+
+### F-02.5 Grafo inmersivo estilo metro (#173)
+Vista de exploración en un modal, sin sustituir el Historial.
+- **Entrada:** botón «Expandir grafo» en el Historial, atajo `G` con el Historial visible y comando de la paleta
+  «Abrir grafo inmersivo». Modal `90vw × 90vh` (`role="dialog"`, `aria-modal`, foco dentro y retorno al
+  botón de origen; el scroll del Historial se conserva porque el Historial no se desmonta).
+- **Solo grafo:** líneas (ramas) de color estable, estaciones (commits) con avatar o iniciales, transbordos
+  (merges o commits con varias ramas, doble anillo), terminales con badge `M1`, `M2`…, tags (rombo), HEAD
+  («estás aquí», anillo discontinuo) y commits sin subir (borde discontinuo). Junto a la estación solo va la rama
+  y el mensaje corto, en una rail a la derecha con guía (o pegadas al punto con densidad «Compacta»).
+- **Disposición:** `Metro` (octilineal a 0°/45°/90° con esquinas redondeadas, por defecto) o `Topológico` (curvas).
+- **Interacción:** hover ilumina la ruta y muestra la tarjeta; clic la fija (mensaje completo, autor, email,
+  fechas, hash copiable, líneas, transbordo, padres navegables y archivos con `+/−`; acciones abrir detalle, seguir
+  ruta y checkout). La tarjeta nunca tapa la estación: derecha, izquierda o debajo; por debajo de 760 px es un
+  bottom sheet. `Esc` suelta la tarjeta y un segundo `Esc` cierra.
+- **Cámara:** zoom con la rueda centrado en el cursor (0,2×–4×), `+`/`−` sobre el centro, arrastre con inercia,
+  doble clic en estación para acercar y en el fondo para ajustar, `0` ajusta, `F` pantalla completa. Minimapa con
+  el rectángulo visible, arrastrable y operable con flechas. Al abrir se encuadra el commit seleccionado o el
+  grafo completo; zoom y paneo no se guardan.
+- **Niveles de detalle:** a zoom bajo solo ramas; a zoom medio avatares y mensajes; a zoom alto, autor y hash.
+- **Filtros que atenúan:** texto (mensaje, hash, ramas), autor/email, merges y rápidos (`Solo mi rama`,
+  `Sin subir`, `Solo remotos`, `Con worktree`, `Con tag`) más «aislar línea» (clic en una vía o en la leyenda).
+  Enfoque `Contexto` / `Atenuado` (por defecto) / `Ocultar`. Chips eliminables, contador y «Limpiar filtros».
+  `Ctrl/Cmd+F` busca; `Enter`/`Shift+Enter` saltan entre coincidencias. Filtrar no mueve la cámara ni pierde la
+  selección; la ruta del commit fijado se resalta aunque no coincida.
+- **Teclado y lectores:** flechas recorren estaciones conectadas (`↓` primer padre, `→` rama integrada, `↑`/`←`
+  hijo), `Enter` fija, `Tab` cambia de línea, `Inicio`/`Fin` van a los extremos de la ruta. El lienzo es un
+  `listbox` con `aria-activedescendant` sobre una lista accesible de las estaciones visibles; los filtros y la
+  estación fijada se anuncian por `aria-live`.
+- **Persistencia:** `AppSettingsDto.graph_focus` (`layout`, `focus`, `labels`, `avatars`, `minimap`) con
+  `#[serde(default)]`.
+- **Rendimiento:** SVG con una transformación en el grupo del mundo (nítido a cualquier zoom); solo se pintan los
+  bloques de 48 filas visibles (+1 de margen) y las páginas siguientes se piden al acercarse al final.
+- **Animaciones:** apertura desde el botón, vías que se dibujan en cascada y estaciones que aparecen (≤ 500 ms),
+  transiciones de filtro de 220 ms, tarjeta en 120 ms, vuelo de cámara de 360 ms y pulso de 1,6 s solo en la
+  estación fijada. Con `prefers-reduced-motion: reduce` no hay animaciones y la cámara salta sin vuelo.
+```gherkin
+Escenario: Filtrar sin perder contexto
+  Dado un grafo con commits de "ana@x.com" y "luis@y.com"
+  Cuando filtro por autor "ana@x.com" en el grafo inmersivo
+  Entonces las estaciones de ana se ven a color pleno y con halo
+  Y las de luis quedan atenuadas, sin desaparecer
+  Cuando cambio el enfoque a "Ocultar"
+  Entonces solo quedan visibles las coincidencias
+
+Escenario: Fijar la información con clic
+  Dado el grafo inmersivo abierto
+  Cuando hago clic en una estación
+  Entonces la tarjeta queda fijada con mensaje, autor, fecha, hash y líneas
+  Cuando pulso Esc
+  Entonces la tarjeta se suelta sin cerrar el modal
+```
 
 ---
 

@@ -201,6 +201,9 @@ pub struct GraphColumnsDto {
     pub date_width: u32,
     #[serde(default = "default_hash_width")]
     pub hash_width: u32,
+    /// #173: columna «Rama / Tag» a la izquierda del grafo.
+    #[serde(default = "default_refs_width")]
+    pub refs_width: u32,
     #[serde(default = "default_true")]
     pub show_graph: bool,
     #[serde(default)]
@@ -226,6 +229,9 @@ fn default_date_width() -> u32 {
 fn default_hash_width() -> u32 {
     60
 }
+fn default_refs_width() -> u32 {
+    170
+}
 
 impl Default for GraphColumnsDto {
     fn default() -> Self {
@@ -234,6 +240,7 @@ impl Default for GraphColumnsDto {
             author_width: default_author_width(),
             date_width: default_date_width(),
             hash_width: default_hash_width(),
+            refs_width: default_refs_width(),
             show_graph: true,
             author_mode: GraphAuthorModeDto::AvatarName,
             show_date: true,
@@ -251,6 +258,7 @@ impl GraphColumnsDto {
         self.author_width = self.author_width.clamp(48, 320);
         self.date_width = self.date_width.clamp(64, 240);
         self.hash_width = self.hash_width.clamp(48, 140);
+        self.refs_width = self.refs_width.clamp(80, 360);
         self.graph_width = self.graph_width.min(600);
         self
     }
@@ -4504,6 +4512,22 @@ mod tests {
     }
 
     #[test]
+    fn f_02_5_la_columna_rama_tag_es_compatible_y_acotada() {
+        let old: GraphColumnsDto = serde_json::from_str(r#"{"authorWidth":100}"#).unwrap();
+        assert_eq!(old.refs_width, 170);
+        let narrow = GraphColumnsDto {
+            refs_width: 5,
+            ..Default::default()
+        };
+        assert_eq!(narrow.sanitized().refs_width, 80);
+        let wide = GraphColumnsDto {
+            refs_width: 9_999,
+            ..Default::default()
+        };
+        assert_eq!(wide.sanitized().refs_width, 360);
+    }
+
+    #[test]
     fn f_02_5_los_ajustes_del_grafo_inmersivo_son_compatibles() {
         let defaults = GraphFocusSettingsDto::default();
         assert_eq!(defaults.layout, GraphLayoutModeDto::Metro);
@@ -4526,9 +4550,13 @@ mod tests {
         })
         .unwrap();
         assert_eq!(json["layout"], serde_json::json!("topological"));
-        let patch: SettingsPatch = serde_json::from_str(r#"{"graphFocus":{"minimap":false}}"#).unwrap();
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"graphFocus":{"minimap":false}}"#).unwrap();
         assert!(!patch.graph_focus.unwrap().minimap);
-        assert_eq!(serde_json::to_string(&SettingsPatch::default()).unwrap(), "{}");
+        assert_eq!(
+            serde_json::to_string(&SettingsPatch::default()).unwrap(),
+            "{}"
+        );
     }
 
     #[test]
@@ -4599,7 +4627,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true}}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true}}"#
         );
 
         let patch: SettingsPatch =

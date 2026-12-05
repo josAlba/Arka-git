@@ -420,3 +420,69 @@ pub fn Toggle(
         </label>
     }
 }
+
+/// #173: separador arrastrable de un panel lateral (ratón, flechas, Inicio/Fin y doble
+/// clic para el ancho por defecto). Solo pinta el asa; el padre guarda el ancho.
+#[component]
+pub fn Splitter(
+    spec: crate::panels::PanelSpec,
+    #[prop(into)] value: Signal<u32>,
+    #[prop(into)] label: Signal<String>,
+    #[prop(into)] on_change: Callback<u32>,
+    /// Clase extra para colocar el asa (`sidebar-splitter`, `detail-splitter`).
+    class: &'static str,
+) -> impl IntoView {
+    let drag = RwSignal::new(None::<(f64, u32)>);
+    let element = |e: &web_sys::PointerEvent| {
+        e.current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+    };
+    view! {
+        <div
+            class=move || format!("splitter {class}{}", if drag.get().is_some() { " dragging" } else { "" })
+            role="separator"
+            tabindex="0"
+            aria-orientation="vertical"
+            aria-valuemin=spec.min.to_string()
+            aria-valuemax=spec.max.to_string()
+            aria-valuenow=move || value.get().to_string()
+            aria-label=move || label.get()
+            title=move || label.get()
+            on:pointerdown=move |e: web_sys::PointerEvent| {
+                if e.button() != 0 {
+                    return;
+                }
+                e.prevent_default();
+                if let Some(el) = element(&e) {
+                    let _ = el.set_pointer_capture(e.pointer_id());
+                }
+                drag.set(Some((f64::from(e.client_x()), value.get_untracked())));
+            }
+            on:pointermove=move |e: web_sys::PointerEvent| {
+                if let Some((x0, w0)) = drag.get_untracked() {
+                    on_change.run(spec.dragged(w0, f64::from(e.client_x()) - x0));
+                }
+            }
+            on:pointerup=move |e: web_sys::PointerEvent| {
+                if let Some(el) = element(&e) {
+                    let _ = el.release_pointer_capture(e.pointer_id());
+                }
+                drag.set(None);
+            }
+            on:pointercancel=move |_| drag.set(None)
+            on:dblclick=move |_| on_change.run(spec.default)
+            on:keydown=move |e: web_sys::KeyboardEvent| {
+                let current = value.get_untracked();
+                let next = match e.key().as_str() {
+                    "ArrowLeft" => spec.stepped(current, spec.invert),
+                    "ArrowRight" => spec.stepped(current, !spec.invert),
+                    "Home" => spec.min,
+                    "End" => spec.max,
+                    _ => return,
+                };
+                e.prevent_default();
+                on_change.run(next);
+            }
+        ></div>
+    }
+}

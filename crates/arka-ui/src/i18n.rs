@@ -2456,6 +2456,146 @@ pub const DICT: &[Entry] = &[
         "Reset a este commit…",
         "Reset to this commit…"
     ),
+    // ─────────── F-02.5 (#173) · Grafo inmersivo ───────────
+    entry!("graph.column_refs_title", "Rama / Tag", "Branch / Tag"),
+    entry!("repo.sidebar_hide", "Ocultar barra lateral", "Hide sidebar"),
+    entry!("repo.sidebar_show", "Mostrar barra lateral", "Show sidebar"),
+    entry!(
+        "repo.sidebar_resize",
+        "Ancho de la barra lateral (arrastra o usa las flechas; doble clic restablece)",
+        "Sidebar width (drag or use the arrows; double-click resets)"
+    ),
+    entry!(
+        "graph.panel_resize",
+        "Ancho del panel de detalle (arrastra o usa las flechas; doble clic restablece)",
+        "Detail panel width (drag or use the arrows; double-click resets)"
+    ),
+    entry!("graph_focus.expand", "Expandir grafo", "Expand graph"),
+    entry!("graph_focus.title", "Grafo inmersivo", "Immersive graph"),
+    entry!(
+        "graph_focus.description",
+        "Mapa del historial estilo metro. Flechas para recorrer estaciones, Intro para fijar la tarjeta, Tab para cambiar de línea, rueda o +/− para el zoom, 0 para ajustar, F para pantalla completa y Esc para soltar o cerrar.",
+        "Metro-style history map. Arrows move between stations, Enter pins the card, Tab switches line, wheel or +/− zooms, 0 fits, F toggles fullscreen and Esc unpins or closes."
+    ),
+    entry!("graph_focus.search", "Buscar en el mapa", "Search the map"),
+    entry!("graph_focus.filters", "Filtros", "Filters"),
+    entry!("graph_focus.view", "Vista", "View"),
+    entry!("graph_focus.layout", "Disposición", "Layout"),
+    entry!("graph_focus.layout_metro", "Metro", "Metro"),
+    entry!(
+        "graph_focus.layout_topological",
+        "Topológico",
+        "Topological"
+    ),
+    entry!(
+        "graph_focus.labels",
+        "Densidad de etiquetas",
+        "Label density"
+    ),
+    entry!("graph_focus.labels_full", "Completa", "Full"),
+    entry!("graph_focus.labels_compact", "Compacta", "Compact"),
+    entry!("graph_focus.labels_hidden", "Ocultas", "Hidden"),
+    entry!("graph_focus.avatars", "Avatares", "Avatars"),
+    entry!("graph_focus.minimap", "Minimapa", "Minimap"),
+    entry!(
+        "graph_focus.minimap_aria",
+        "Minimapa: arrastra o usa las flechas para mover la vista",
+        "Minimap: drag or use the arrows to move the view"
+    ),
+    entry!("graph_focus.zoom", "Zoom", "Zoom"),
+    entry!("graph_focus.zoom_in", "Acercar", "Zoom in"),
+    entry!("graph_focus.zoom_out", "Alejar", "Zoom out"),
+    entry!("graph_focus.fit", "Ajustar a la vista", "Fit to view"),
+    entry!("graph_focus.fullscreen", "Pantalla completa", "Fullscreen"),
+    entry!(
+        "graph_focus.exit_fullscreen",
+        "Salir de pantalla completa",
+        "Exit fullscreen"
+    ),
+    entry!("graph_focus.author", "Autor o email", "Author or email"),
+    entry!("graph_focus.focus", "Enfoque", "Focus"),
+    entry!("graph_focus.focus_context", "Contexto", "Context"),
+    entry!("graph_focus.focus_dimmed", "Atenuado", "Dimmed"),
+    entry!("graph_focus.focus_hide", "Ocultar", "Hide"),
+    entry!("graph_focus.quick_mine", "Solo mi rama", "Only my branch"),
+    entry!("graph_focus.quick_unpushed", "Sin subir", "Unpushed"),
+    entry!("graph_focus.quick_remote", "Solo remotos", "Remote only"),
+    entry!(
+        "graph_focus.quick_worktree",
+        "Con worktree",
+        "With worktree"
+    ),
+    entry!("graph_focus.quick_tag", "Con tag", "With tag"),
+    entry!("graph_focus.quick_merges", "Merges", "Merges"),
+    entry!("graph_focus.chip_text", "Texto", "Text"),
+    entry!("graph_focus.chip_author", "Autor", "Author"),
+    entry!("graph_focus.chip_line", "Línea aislada", "Isolated line"),
+    entry!(
+        "graph_focus.remove_filter",
+        "Quitar filtro {filter}",
+        "Remove filter {filter}"
+    ),
+    entry!(
+        "graph_focus.clear_filters",
+        "Limpiar filtros",
+        "Clear filters"
+    ),
+    entry!("graph_focus.matches", "{n} coincidencias", "{n} matches"),
+    entry!(
+        "graph_focus.filters_cleared",
+        "Filtros quitados: vista completa",
+        "Filters cleared: full view"
+    ),
+    entry!("graph_focus.canvas_aria", "Mapa de commits", "Commit map"),
+    entry!(
+        "graph_focus.card_aria",
+        "Información del commit",
+        "Commit information"
+    ),
+    entry!(
+        "graph_focus.click_to_pin",
+        "Clic para fijar la tarjeta",
+        "Click to pin the card"
+    ),
+    entry!("graph_focus.unpin", "Soltar tarjeta", "Unpin card"),
+    entry!(
+        "graph_focus.pinned",
+        "Estación fijada: {commit}",
+        "Station pinned: {commit}"
+    ),
+    entry!("graph_focus.unpinned", "Tarjeta soltada", "Card unpinned"),
+    entry!("graph_focus.hash_copied", "Hash copiado", "Hash copied"),
+    entry!("graph_focus.interchange", "Transbordo", "Interchange"),
+    entry!("graph_focus.parents", "Padres", "Parents"),
+    entry!(
+        "graph_focus.loading_files",
+        "Cargando archivos…",
+        "Loading files…"
+    ),
+    entry!(
+        "graph_focus.more_files",
+        "y {n} archivos más",
+        "and {n} more files"
+    ),
+    entry!("graph_focus.open_detail", "Abrir detalle", "Open detail"),
+    entry!("graph_focus.checkout", "Checkout aquí", "Checkout here"),
+    entry!("graph_focus.follow_route", "Seguir ruta", "Follow route"),
+    entry!(
+        "graph_focus.isolate_line",
+        "Aislar o mostrar esta línea",
+        "Isolate or show this line"
+    ),
+    entry!("graph_focus.legend", "Líneas", "Lines"),
+    entry!(
+        "graph_focus.load_more",
+        "Cargar más commits",
+        "Load more commits"
+    ),
+    entry!(
+        "graph_focus.keys",
+        "Rueda: zoom · Arrastrar: mover · 0: ajustar · F: pantalla completa · Esc: cerrar",
+        "Wheel: zoom · Drag: pan · 0: fit · F: fullscreen · Esc: close"
+    ),
     // ─────────── #157 · Columnas del historial ───────────
     entry!("graph.columns", "Columnas", "Columns"),
     entry!(
@@ -5261,6 +5401,11 @@ pub const DICT: &[Entry] = &[
         "Switch light / dark theme"
     ),
     entry!("commands.history", "Ir a Historial", "Go to History"),
+    entry!(
+        "commands.graph_focus",
+        "Abrir grafo inmersivo",
+        "Open immersive graph"
+    ),
     entry!("commands.changes", "Ir a Cambios", "Go to Changes"),
     entry!("commands.activity", "Ir a Actividad", "Go to Activity"),
     entry!("commands.github", "Ir a GitHub", "Go to GitHub"),
@@ -6684,6 +6829,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("shortcuts.view_github", "Vista GitHub", "GitHub view"),
     entry!("shortcuts.view_health", "Vista Salud", "Health view"),
+    entry!(
+        "shortcuts.graph_focus",
+        "Grafo inmersivo (en Historial)",
+        "Immersive graph (in History)"
+    ),
     entry!("terminal.title", "Terminal", "Terminal"),
     entry!(
         "terminal.open_failed",

@@ -32,10 +32,17 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
   Ajustes → General (se puede desmarcar) y solo envía el hash MD5 del email (nunca el email en claro); si no hay
   cuenta o falla la red, se mantienen las iniciales.
 
+- **Grafo inmersivo (F-02.5, #173)**: modal solo de grafo con metáfora de plano de metro; lo que no coincide
+  con los filtros se atenúa (opacidad ~20 % y gris) en vez de desaparecer. Las animaciones respetan
+  `prefers-reduced-motion`; la regla global solo quita transiciones y animaciones (no `transform`, que romperría
+  el zoom, el paneo y los centrados).
+- **Paneles redimensionables (#173)**: separador fino que se resalta con el acento al pasar, al arrastrar o con
+  foco; sin «pastillas» ni fondos.
+
 ## Componentes base
 `Button` (primary/secondary/danger/ghost) · `Wizard` + `WizardStep` · `Field` (label, ayuda, error inline) ·
 `TextInput` · `Select` · `Toggle` · `Chip` · `Badge` · `Tabs` · `Dialog` · `Toast` · `EmptyState` · `Spinner` ·
-`Avatar` · `DiffView` · `CommitGraph` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel`.
+`Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel`.
 
 ## Patrón Wizard
 ```

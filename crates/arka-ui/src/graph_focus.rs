@@ -316,17 +316,26 @@ mod tests {
             ..Default::default()
         };
         assert!(f.is_active());
-        assert_eq!(matches_of(&f, &MatchCtx::default()), vec![false, true, false]);
+        assert_eq!(
+            matches_of(&f, &MatchCtx::default()),
+            vec![false, true, false]
+        );
         let f = MapFilter {
             text: "ccc33".into(),
             ..Default::default()
         };
-        assert_eq!(matches_of(&f, &MatchCtx::default()), vec![false, false, true]);
+        assert_eq!(
+            matches_of(&f, &MatchCtx::default()),
+            vec![false, false, true]
+        );
         let f = MapFilter {
             text: "develop".into(),
             ..Default::default()
         };
-        assert_eq!(matches_of(&f, &MatchCtx::default()), vec![false, false, true]);
+        assert_eq!(
+            matches_of(&f, &MatchCtx::default()),
+            vec![false, false, true]
+        );
     }
 
     #[test]
@@ -335,12 +344,18 @@ mod tests {
             author: "ana@x.com".into(),
             ..Default::default()
         };
-        assert_eq!(matches_of(&f, &MatchCtx::default()), vec![true, false, true]);
+        assert_eq!(
+            matches_of(&f, &MatchCtx::default()),
+            vec![true, false, true]
+        );
         let f = MapFilter {
             author: "luis".into(),
             ..Default::default()
         };
-        assert_eq!(matches_of(&f, &MatchCtx::default()), vec![false, true, false]);
+        assert_eq!(
+            matches_of(&f, &MatchCtx::default()),
+            vec![false, true, false]
+        );
     }
 
     #[test]
@@ -418,7 +433,10 @@ mod tests {
             text: "merge".into(),
             ..Default::default()
         };
-        assert_eq!(matches_of(&f, &MatchCtx::default()), vec![false, false, true]);
+        assert_eq!(
+            matches_of(&f, &MatchCtx::default()),
+            vec![false, false, true]
+        );
     }
 
     #[test]

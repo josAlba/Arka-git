@@ -142,6 +142,13 @@ pub fn App() -> impl IntoView {
                         repo_required(store);
                     }
                 }
+                ShortcutAction::GraphFocus => {
+                    if let Some(repo) = active_repo()
+                        && store.repo(&repo).view.get_untracked() == RepoView::Graph
+                    {
+                        store.request_graph_focus(&repo);
+                    }
+                }
                 ShortcutAction::ViewHealth => {
                     if let Some(repo) = active_repo() {
                         store.set_view(&repo, RepoView::Health);

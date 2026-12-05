@@ -9,13 +9,15 @@ use leptos::prelude::*;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::CommitGraph;
 use crate::components::diff_view::DiffView;
-use crate::components::ui::{Avatar, Dialog, Empty};
+use crate::components::graph_focus_modal::GraphFocusModal;
+use crate::components::ui::{Avatar, Dialog, Empty, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
-use crate::format::page_max_width;
+use crate::format::{basename, page_max_width};
 use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
+use crate::panels;
 use crate::screens::github::MarkdownBody;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
 use crate::screens::wizards::reset::ResetWizard;
@@ -740,12 +742,45 @@ pub fn GraphView(
     // historial completo en cada append).
     let max_width = RwSignal::new(1u32);
     let ctx_menu = RwSignal::new(None::<(String, f64, f64)>);
+    // F-02.5 (#173): grafo inmersivo abierto, con el centro del botón de origen.
+    let focus_open = RwSignal::new(None::<(f64, f64)>);
+    let expand_ref = NodeRef::<leptos::html::Button>::new();
+    let open_focus = move || {
+        let origin = expand_ref
+            .get_untracked()
+            .map(|b| {
+                let r = b.get_bounding_client_rect();
+                (r.left() + r.width() / 2.0, r.top() + r.height() / 2.0)
+            })
+            .unwrap_or((0.0, 0.0));
+        focus_open.set(Some(origin));
+    };
+    let focus_tick = store.graph_focus_tick(&repo);
+    // Desde la paleta en otra vista, el Historial se monta después de la petición: si el
+    // tick ya avanzó al montarse, se abre igualmente (una sola vez).
+    let last_focus_tick = StoredValue::new(store.take_graph_focus_seen(&repo));
+    Effect::new(move |_| {
+        let tick = focus_tick.get();
+        if tick > last_focus_tick.get_value() {
+            last_focus_tick.set_value(tick);
+            store.mark_graph_focus_seen(&path.get_value(), tick);
+            open_focus();
+        }
+    });
     let pick_commit = RwSignal::new(None::<String>);
     let revert_commit = RwSignal::new(None::<String>);
     let reset_commit = RwSignal::new(None::<String>);
     // #94: fila WIP y panel derecho plegable (se conserva el commit seleccionado).
     let wip_selected = RwSignal::new(false);
-    let panel_open = RwSignal::new(true);
+    // #173: visibilidad y ancho del panel derecho, compartidos y recordados entre sesiones.
+    let panel_open = RwSignal::new(store.detail_open.get_untracked());
+    Effect::new(move |prev: Option<bool>| {
+        let open = panel_open.get();
+        if prev.is_some() && store.detail_open.get_untracked() != open {
+            store.set_detail_open(open);
+        }
+        open
+    });
     let wip = Memo::new(move |_| {
         status.with(|status| status.as_ref().map(wip_groups).unwrap_or_default())
     });
@@ -818,7 +853,10 @@ pub fn GraphView(
     });
 
     view! {
-        <div class="row graph-layout" style="flex: 1; min-width: 0; align-items: stretch; gap: 0">
+        <div
+            class="row graph-layout"
+            style=move || format!("flex: 1; min-width: 0; align-items: stretch; gap: 0; --detail-w: {}px", store.detail_width.get())
+        >
             <div class="graph-wrap">
                 <FilterBar
                     repo=repo.clone()
@@ -827,7 +865,7 @@ pub fn GraphView(
                     open=state.filter_open
                     on_toggle=move |()| state.filter_open.update(|open| *open = !*open)
                 />
-                <div class="row muted" style="padding: 4px 12px; font-size: 11px; gap: 14px">
+                <div class="row muted graph-legend-bar">
                     <span class="row" style="gap: 4px"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
                     <span class="row" style="gap: 4px"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
                     <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
@@ -837,6 +875,19 @@ pub fn GraphView(
                         <span class="muted">{move || t("graph.graph_hidden")}</span>
                     </Show>
                     <span class="grow"></span>
+                    <button
+                        class="btn ghost sm graph-expand"
+                        type="button"
+                        node_ref=expand_ref
+                        aria-haspopup="dialog"
+                        aria-keyshortcuts="G"
+                        title=move || format!("{} (G)", t("graph_focus.expand"))
+                        disabled=move || rows.with(Vec::is_empty)
+                        on:click=move |_| open_focus()
+                    >
+                        <span class="icon" aria-hidden="true"><Icon name="expand" /></span>
+                        {move || format!(" {}", t("graph_focus.expand"))}
+                    </button>
                     <div style="position: relative">
                         <button
                             class="btn ghost sm"
@@ -1097,6 +1148,34 @@ pub fn GraphView(
                     />
                 </Show>
                 {move || {
+                    focus_open.get().map(|origin| {
+                        let repo_path = path.get_value();
+                        view! {
+                            <GraphFocusModal
+                                repo_name=basename(&repo_path).to_string()
+                                repo=repo_path
+                                rows=rows
+                                has_more=has_more
+                                selected=state.selected
+                                origin=origin
+                                on_load_more=move |()| {
+                                    if has_more.get_untracked() && !loading_more.get_value() {
+                                        loading_more.set_value(true);
+                                        load(rows.with_untracked(|r| r.len() as u32), false);
+                                    }
+                                }
+                                on_open_detail=move |h: String| {
+                                    wip_selected.set(false);
+                                    store.select_commit(&path.get_value(), Some(h));
+                                    panel_open.set(true);
+                                    focus_open.set(None);
+                                }
+                                on_close=move |()| focus_open.set(None)
+                            />
+                        }
+                    })
+                }}
+                {move || {
                     ctx_menu
                         .get()
                         .map(|(h, x, y)| {
@@ -1236,6 +1315,15 @@ pub fn GraphView(
                         })
                 }}
             </div>
+            <Show when=move || panel_open.get()>
+                <Splitter
+                    spec=panels::DETAIL
+                    value=store.detail_width
+                    label=Signal::derive(|| t("graph.panel_resize"))
+                    on_change=move |w| store.set_detail_width(w)
+                    class="detail-splitter"
+                />
+            </Show>
             <div
                 id="repo-detail-panel"
                 class="detail-panel"

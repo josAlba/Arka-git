@@ -34,6 +34,7 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::OpenRepo => "branch",
         CommandId::CloseRepo => "close",
         CommandId::ViewHistory => "branch",
+        CommandId::GraphFocus => "expand",
         CommandId::ViewChanges => "file",
         CommandId::ViewActivity => "chart",
         CommandId::ViewGitHub => "pull-request",
@@ -83,6 +84,11 @@ fn execute_command(store: Store, spec: CommandSpec) {
             }
         }
         CommandId::ViewHistory => set_view(store, target, RepoView::Graph),
+        CommandId::GraphFocus => {
+            if let Some(repo) = require_repo(store, target) {
+                store.request_graph_focus(&repo);
+            }
+        }
         CommandId::ViewChanges => set_view(store, target, RepoView::Changes),
         CommandId::ViewActivity => set_view(store, target, RepoView::Activity),
         CommandId::ViewGitHub => set_view(store, target, RepoView::GitHub),
