@@ -8,6 +8,7 @@ use leptos::prelude::*;
 use crate::components::commit_graph::CommitGraph;
 use crate::components::diff_view::DiffView;
 use crate::components::ui::{Avatar, Empty, StatusIcon};
+use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::screens::github::MarkdownBody;
@@ -61,12 +62,70 @@ fn merges_value(m: MergesFilter) -> &'static str {
     }
 }
 
+/// Chips eliminables de F-02.2. Se reutilizan en el panel y en el resumen compacto cerrado (#84).
+#[component]
+fn FilterChips(
+    #[prop(into)] chips: Signal<Vec<FilterChipDto>>,
+    #[prop(into)] on_remove: Callback<FilterKey>,
+    #[prop(optional)] on_clear: Option<Callback<()>>,
+) -> impl IntoView {
+    view! {
+        <Show when=move || !chips.with(Vec::is_empty)>
+            <div class="filter-chips">
+                {move || {
+                    chips
+                        .get()
+                        .into_iter()
+                        .map(|c| {
+                            let key = c.key;
+                            view! {
+                                <span class="chip">
+                                    {c.label.clone()}
+                                    <button
+                                        type="button"
+                                        aria-label=format!("Quitar filtro {}", c.label)
+                                        title=format!("Quitar filtro {}", c.label)
+                                        on:click=move |_| on_remove.run(key)
+                                    >
+                                        <span class="icon">
+                                            <Icon name="close" />
+                                        </span>
+                                    </button>
+                                </span>
+                            }
+                        })
+                        .collect_view()
+                }}
+                {on_clear
+                    .map(|clear| {
+                        view! {
+                            <button
+                                class="btn ghost sm"
+                                type="button"
+                                aria-label="Limpiar todos los filtros"
+                                on:click=move |_| clear.run(())
+                            >
+                                "Limpiar filtros"
+                            </button>
+                        }
+                    })}
+            </div>
+        </Show>
+    }
+}
+
 /// Barra de filtros (F-02.2): los campos se aplican con Enter o al salir.
+///
+/// #84: el panel está cerrado por defecto para dar más espacio al grafo. Un botón con
+/// `aria-expanded`/`aria-controls` lo muestra, y al cerrarlo los filtros activos quedan
+/// visibles como resumen compacto con chips eliminables.
 #[component]
 fn FilterBar(
     repo: String,
     #[prop(into)] filter: Signal<HistoryFilterDto>,
     #[prop(into)] chips: Signal<Vec<FilterChipDto>>,
+    #[prop(into)] open: Signal<bool>,
+    #[prop(into)] on_toggle: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo.clone());
@@ -84,11 +143,15 @@ fn FilterBar(
     });
     let apply = move |next: HistoryFilterDto| store.set_filter(&path.get_value(), next);
     let apply_draft = move || apply(draft.get_untracked());
-    let remove = move |key: FilterKey| {
+    let remove = Callback::new(move |key: FilterKey| {
         let mut next = filter.get_untracked();
         clear(&mut next, key);
         apply(next);
-    };
+    });
+    let clear_all = Callback::new(move |()| apply(HistoryFilterDto::default()));
+    let count = Signal::derive(move || active_filter_count(&filter.get()));
+    let summary = Signal::derive(move || active_filters_label(count.get()));
+    let panel_id = "history-filters";
 
     let input = move |key: FilterKey, placeholder: &'static str, width: u32, kind: &'static str| {
         view! {
@@ -112,127 +175,143 @@ fn FilterBar(
     let list_id = format!("authors-{repo}");
 
     view! {
-        <div class="filterbar">
-            <span class="muted"><Icon name="menu" /></span>
-            {input(FilterKey::Text, "Mensaje…", 160, "text")}
-            <input
-                class="input"
-                style="width: 190px"
-                list=list_id.clone()
-                placeholder="Autor o email…"
-                prop:value=move || draft.with(|d| get_text(d, FilterKey::Author))
-                on:input=move |e| draft.update(|d| set_text(d, FilterKey::Author, event_target_value(&e)))
-                on:keydown=move |e| {
-                    if e.key() == "Enter" {
-                        apply_draft();
-                    }
-                }
-                on:blur=move |_| apply_draft()
-                aria-label="Autor o email"
-            />
-            <datalist id=list_id>
-                {move || {
-                    authors
-                        .data
-                        .get()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|a| view! { <option value=a.email.clone()>{format!("{} ({})", a.name, a.commits)}</option> })
-                        .collect_view()
-                }}
-            </datalist>
-            <select
-                class="input"
-                style="width: 150px"
-                on:change=move |e| {
-                    let v = event_target_value(&e);
-                    let mut next = draft.get_untracked();
-                    next.branches = if v.is_empty() { Vec::new() } else { vec![v] };
-                    apply(next);
-                }
-                aria-label="Rama"
-            >
-                <option value="" prop:selected=move || draft.with(|d| d.branches.is_empty())>
-                    "Todas las ramas"
-                </option>
-                {move || {
-                    let b = branches.data.get().unwrap_or_default();
-                    let current = draft.with(|d| d.branches.first().cloned());
-                    b.local
-                        .into_iter()
-                        .map(|b| ("", b.short_name))
-                        .chain(b.remote.into_iter().map(|b| ("(remoto) ", b.short_name)))
-                        .map(|(prefix, name)| {
-                            let selected = current.as_deref() == Some(name.as_str());
-                            view! {
-                                <option value=name.clone() prop:selected=selected>
-                                    {format!("{prefix}{name}")}
-                                </option>
-                            }
-                        })
-                        .collect_view()
-                }}
-            </select>
-            {input(FilterKey::Since, "Desde", 130, "date")}
-            {input(FilterKey::Until, "Hasta", 130, "date")}
-            {input(FilterKey::Path, "Ruta de archivo…", 150, "text")}
-            <select
-                class="input"
-                style="width: 120px"
-                on:change=move |e| {
-                    let mut next = draft.get_untracked();
-                    next.merges = match event_target_value(&e).as_str() {
-                        "only" => MergesFilter::Only,
-                        "exclude" => MergesFilter::Exclude,
-                        _ => MergesFilter::All,
-                    };
-                    apply(next);
-                }
-                aria-label="Merges"
-            >
-                {[("all", "Con merges"), ("exclude", "Sin merges"), ("only", "Solo merges")]
-                    .into_iter()
-                    .map(|(v, l)| {
-                        view! {
-                            <option value=v prop:selected=move || draft.with(|d| merges_value(d.merges) == v)>
-                                {l}
-                            </option>
+        <div class="filter-shell">
+            <div class="filter-toolbar">
+                <button
+                    class="btn ghost sm filter-toggle"
+                    type="button"
+                    aria-expanded=move || open.get().to_string()
+                    aria-controls=panel_id
+                    aria-label=move || {
+                        let n = count.get();
+                        if n == 0 {
+                            "Filtros".to_string()
+                        } else {
+                            format!("Filtros, {n} activos")
                         }
-                    })
-                    .collect_view()}
-            </select>
-            {move || {
-                let chips = chips.get();
-                (!chips.is_empty())
-                    .then(|| {
-                        view! {
-                            <div class="row" style="flex-basis: 100%; flex-wrap: wrap">
-                                {chips
+                    }
+                    title=move || {
+                        if open.get() { "Ocultar filtros" } else { "Mostrar filtros" }
+                    }
+                    on:click=move |_| on_toggle.run(())
+                >
+                    <span class="icon"><Icon name="filter" /></span>
+                    " Filtros"
+                    <Show when=move || { count.get() > 0 }>
+                        <span class="filter-count" aria-hidden="true">
+                            {move || count.get()}
+                        </span>
+                    </Show>
+                    <span class="icon filter-chevron" aria-hidden="true">
+                        <Icon name="chevron-down" />
+                    </span>
+                </button>
+                <Show when=move || { !open.get() && count.get() > 0 }>
+                    <div class="filter-summary" aria-label="Filtros activos">
+                        <span class="filter-summary-label">{move || summary.get()}</span>
+                        <FilterChips chips=chips on_remove=remove />
+                    </div>
+                </Show>
+            </div>
+            <div
+                class=move || if open.get() { "filter-panel open" } else { "filter-panel" }
+                inert=move || (!open.get()).then_some("")
+                aria-hidden=move || (!open.get()).to_string()
+            >
+                <div class="filter-panel-inner">
+                    <div class="filterbar" id=panel_id role="region" aria-label="Filtros del historial">
+                        <span class="muted"><Icon name="menu" /></span>
+                        {input(FilterKey::Text, "Mensaje…", 160, "text")}
+                        <input
+                            class="input"
+                            style="width: 190px"
+                            list=list_id.clone()
+                            placeholder="Autor o email…"
+                            prop:value=move || draft.with(|d| get_text(d, FilterKey::Author))
+                            on:input=move |e| draft.update(|d| set_text(d, FilterKey::Author, event_target_value(&e)))
+                            on:keydown=move |e| {
+                                if e.key() == "Enter" {
+                                    apply_draft();
+                                }
+                            }
+                            on:blur=move |_| apply_draft()
+                            aria-label="Autor o email"
+                        />
+                        <datalist id=list_id>
+                            {move || {
+                                authors
+                                    .data
+                                    .get()
+                                    .unwrap_or_default()
                                     .into_iter()
-                                    .map(|c| {
-                                        let key = c.key;
+                                    .map(|a| view! { <option value=a.email.clone()>{format!("{} ({})", a.name, a.commits)}</option> })
+                                    .collect_view()
+                            }}
+                        </datalist>
+                        <select
+                            class="input"
+                            style="width: 150px"
+                            on:change=move |e| {
+                                let v = event_target_value(&e);
+                                let mut next = draft.get_untracked();
+                                next.branches = if v.is_empty() { Vec::new() } else { vec![v] };
+                                apply(next);
+                            }
+                            aria-label="Rama"
+                        >
+                            <option value="" prop:selected=move || draft.with(|d| d.branches.is_empty())>
+                                "Todas las ramas"
+                            </option>
+                            {move || {
+                                let b = branches.data.get().unwrap_or_default();
+                                let current = draft.with(|d| d.branches.first().cloned());
+                                b.local
+                                    .into_iter()
+                                    .map(|b| ("", b.short_name))
+                                    .chain(b.remote.into_iter().map(|b| ("(remoto) ", b.short_name)))
+                                    .map(|(prefix, name)| {
+                                        let selected = current.as_deref() == Some(name.as_str());
                                         view! {
-                                            <span class="chip">
-                                                {c.label.clone()}
-                                                <button
-                                                    aria-label=format!("Quitar filtro {}", c.label)
-                                                    on:click=move |_| remove(key)
-                                                >
-                                                    <span class="icon">
-                                                        <Icon name="close" />
-                                                    </span>
-                                                </button>
-                                            </span>
+                                            <option value=name.clone() prop:selected=selected>
+                                                {format!("{prefix}{name}")}
+                                            </option>
                                         }
                                     })
-                                    .collect_view()}
-                                <button class="btn ghost sm" on:click=move |_| apply(HistoryFilterDto::default())>
-                                    "Limpiar filtros"
-                                </button>
-                            </div>
-                        }
-                    })
-            }}
+                                    .collect_view()
+                            }}
+                        </select>
+                        {input(FilterKey::Since, "Desde", 130, "date")}
+                        {input(FilterKey::Until, "Hasta", 130, "date")}
+                        {input(FilterKey::Path, "Ruta de archivo…", 150, "text")}
+                        <select
+                            class="input"
+                            style="width: 120px"
+                            on:change=move |e| {
+                                let mut next = draft.get_untracked();
+                                next.merges = match event_target_value(&e).as_str() {
+                                    "only" => MergesFilter::Only,
+                                    "exclude" => MergesFilter::Exclude,
+                                    _ => MergesFilter::All,
+                                };
+                                apply(next);
+                            }
+                            aria-label="Merges"
+                        >
+                            {[("all", "Con merges"), ("exclude", "Sin merges"), ("only", "Solo merges")]
+                                .into_iter()
+                                .map(|(v, l)| {
+                                    view! {
+                                        <option value=v prop:selected=move || draft.with(|d| merges_value(d.merges) == v)>
+                                            {l}
+                                        </option>
+                                    }
+                                })
+                                .collect_view()}
+                        </select>
+                        <FilterChips chips=chips on_remove=remove on_clear=clear_all />
+                    </div>
+                </div>
+            </div>
         </div>
     }
 }
@@ -565,7 +644,13 @@ pub fn GraphView(repo: String) -> impl IntoView {
     view! {
         <div class="row" style="flex: 1; min-width: 0; align-items: stretch; gap: 0">
             <div class="graph-wrap">
-                <FilterBar repo=repo.clone() filter=state.filter chips=chips />
+                <FilterBar
+                    repo=repo.clone()
+                    filter=state.filter
+                    chips=chips
+                    open=state.filter_open
+                    on_toggle=move |()| state.filter_open.update(|open| *open = !*open)
+                />
                 <div class="row muted" style="padding: 4px 12px; font-size: 11px; gap: 14px">
                     <span class="row" style="gap: 4px"><Icon name="computer" /> " local"</span>
                     <span class="row" style="gap: 4px"><Icon name="cloud" /> " remoto"</span>
