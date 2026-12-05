@@ -1832,6 +1832,83 @@ kbd {
 .diff .ln.meta {
   color: var(--fg-2);
 }
+.diff-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.diff-actions {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--border);
+}
+.diff-actions .selection-count {
+  font-size: 12px;
+  margin-right: 4px;
+}
+.diff .ln .pick {
+  width: 26px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+.diff .ln .pick input {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.diff .ln.selectable {
+  cursor: pointer;
+}
+.diff .ln.selectable:hover {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.diff .ln.picked {
+  background: rgba(122, 162, 247, 0.16);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.diff .ln.hunk {
+  align-items: center;
+  gap: 4px;
+}
+.diff .ln.hunk.checked {
+  background: rgba(122, 162, 247, 0.1);
+}
+.diff .ln.hunk .hunk-text {
+  color: var(--accent-2);
+  padding-left: 4px;
+}
+.diff .ln.meta.no-newline {
+  color: var(--fg-2);
+  font-style: italic;
+}
+.diff.discard-preview {
+  flex: none;
+  max-height: 240px;
+  margin: 8px 0;
+  padding: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.diff.discard-preview .ln {
+  white-space: pre-wrap;
+  padding-left: 8px;
+}
+.diff-error {
+  margin: 10px;
+}
 
 /* ───────── Cambios / commit ───────── */
 .changes {

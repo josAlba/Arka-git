@@ -10,8 +10,8 @@ use arka_contract::{
 use arka_core::assistant::application::ports::RepoTextSource;
 use arka_core::shared::{AppResult, DomainError, Progress};
 use arka_core::version_control::application::ports::{
-    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, RemoteGateway, RepoStatus,
-    WorkingTreeGateway,
+    BranchGateway, CommitDate, CommitHistoryReader, LogEntry, PatchApplication, PatchGateway,
+    RemoteGateway, RepoStatus, WorkingTreeGateway,
 };
 use async_trait::async_trait;
 
@@ -373,6 +373,15 @@ impl WorkingTreeGateway for GitWorkingTree {
         if !out.is_empty() || staged {
             return Ok(out);
         }
+        // Un archivo seguido sin cambios no es un archivo nuevo: `git diff` devuelve vacío.
+        if self
+            .git
+            .try_exec(repo, &git_args!["ls-files", "--error-unmatch", "--", path])
+            .await
+            .is_some()
+        {
+            return Ok(out);
+        }
         // archivo nuevo sin seguimiento: diff contra /dev/null (git sale con 1 cuando hay diferencias)
         let opts = GitOptions {
             ok_codes: Some(vec![0, 1]),
@@ -487,6 +496,28 @@ impl WorkingTreeGateway for GitWorkingTree {
             .exec(repo, &git_args!["stash", "pop"])
             .await
             .map(drop)
+    }
+}
+
+/// F-04.2/F-04.3: aplica el patch parcial construido por el dominio.
+///
+/// - Stage/Unstage usan `--cached` y solo tocan el índice.
+/// - Discard aplica sobre el árbol de trabajo y no toca el índice.
+#[async_trait]
+impl PatchGateway for GitWorkingTree {
+    async fn apply(&self, repo: &str, patch: &str, application: PatchApplication) -> AppResult<()> {
+        let mut args = git_args!["apply", "--whitespace=nowarn"];
+        if matches!(
+            application,
+            PatchApplication::Stage | PatchApplication::Unstage
+        ) {
+            args.push("--cached".into());
+        }
+        let opts = GitOptions {
+            input: Some(patch.to_string()),
+            ..Default::default()
+        };
+        self.git.exec_with(Some(repo), &args, &opts).await.map(drop)
     }
 }
 

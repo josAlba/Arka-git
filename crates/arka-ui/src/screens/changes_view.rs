@@ -1,11 +1,14 @@
+use std::collections::HashSet;
+
 use arka_contract::{
-    ApplyProfile, Commit, CurrentIdentity, CurrentIdentityDto, Discard, FileChangeDto, FileState,
-    GenerateCommitMessage, IdentityProfileDto, IdentityScope, ListProfiles, SigningFormat, Stage,
-    StatusDto, Unstage, VcDiff,
+    ApplyDiffSelection, ApplyProfile, Commit, CurrentIdentity, CurrentIdentityDto,
+    DiffApplyModeDto, DiffLineKindDto, Discard, FileChangeDto, FileDiffDto, FileState,
+    GenerateCommitMessage, HunkSelectionDto, IdentityProfileDto, IdentityScope, ListProfiles,
+    SigningFormat, Stage, StatusDto, Unstage, VcFileDiff,
 };
 use leptos::prelude::*;
 
-use crate::components::diff_view::DiffView;
+use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::ui::{Avatar, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
 use crate::format::{IdentityWarning, identity_warning};
 use crate::icons::Icon;
@@ -15,6 +18,53 @@ use crate::util::spawn;
 
 /// Archivo seleccionado: (ruta, preparado).
 type Sel = Option<(String, bool)>;
+
+/// Descarte de líneas pendiente de confirmación (F-04.3).
+#[derive(Clone)]
+struct PendingDiscard {
+    fingerprint: String,
+    selections: Vec<HunkSelectionDto>,
+    preview: Vec<(DiffLineKindDto, String)>,
+}
+
+fn selected_hunks(file: &FileDiffDto, selection: &HashSet<(u32, u32)>) -> Vec<HunkSelectionDto> {
+    file.hunks
+        .iter()
+        .filter_map(|hunk| {
+            let lines: Vec<u32> = hunk
+                .lines
+                .iter()
+                .filter(|line| {
+                    line.kind != DiffLineKindDto::Context
+                        && selection.contains(&(hunk.index, line.index))
+                })
+                .map(|line| line.index)
+                .collect();
+            (!lines.is_empty()).then_some(HunkSelectionDto {
+                hunk: hunk.index,
+                lines,
+            })
+        })
+        .collect()
+}
+
+fn selected_preview(
+    file: &FileDiffDto,
+    selection: &HashSet<(u32, u32)>,
+) -> Vec<(DiffLineKindDto, String)> {
+    file.hunks
+        .iter()
+        .flat_map(|hunk| {
+            hunk.lines
+                .iter()
+                .filter(|line| {
+                    line.kind != DiffLineKindDto::Context
+                        && selection.contains(&(hunk.index, line.index))
+                })
+                .map(|line| (line.kind, line.text.clone()))
+        })
+        .collect()
+}
 
 pub fn file_state_str(s: FileState) -> &'static str {
     match s {
@@ -362,7 +412,11 @@ pub fn ChangesView(
     let store = Store::get();
     let path = StoredValue::new(repo.clone());
     let sel = RwSignal::new(None::<(String, bool)>);
-    let diff = RwSignal::new(None::<String>);
+    let file_diff = RwSignal::new(None::<FileDiffDto>);
+    let diff_error = RwSignal::new(None::<String>);
+    let selection = RwSignal::new(HashSet::<(u32, u32)>::new());
+    let diff_busy = RwSignal::new(false);
+    let pending_discard = RwSignal::new(None::<PendingDiscard>);
     let summary = RwSignal::new(String::new());
     let body = RwSignal::new(String::new());
     let amend = RwSignal::new(false);
@@ -372,25 +426,38 @@ pub fn ChangesView(
     let discard = RwSignal::new(None::<Vec<String>>);
     let cancel_ai = StoredValue::new(None::<Cancel>);
     let diff_seq = StoredValue::new(0u64);
+    let reload_diff = RwSignal::new(0u32);
 
     Effect::new(move |_| {
         status.track();
+        reload_diff.track();
         let Some((p, staged)) = sel.get() else {
-            diff.set(None);
+            file_diff.set(None);
+            diff_error.set(None);
+            selection.set(HashSet::new());
             return;
         };
-        diff.set(None);
+        file_diff.set(None);
+        diff_error.set(None);
+        selection.set(HashSet::new());
         let id = diff_seq.with_value(|n| n + 1);
         diff_seq.set_value(id);
         spawn(async move {
-            let r = call(VcDiff {
+            let r = call(VcFileDiff {
                 repo: path.get_value(),
                 path: p,
                 staged,
             })
             .await;
             if diff_seq.try_with_value(|n| *n) == Some(id) {
-                diff.try_set(Some(r.unwrap_or_default()));
+                match r {
+                    Ok(d) => {
+                        file_diff.try_set(Some(d));
+                    }
+                    Err(e) => {
+                        diff_error.try_set(Some(e.message));
+                    }
+                }
             }
         });
     });
@@ -407,6 +474,119 @@ pub fn ChangesView(
                 Ok(()) => on_changed.run(()),
                 Err(e) => store.report(&e, "Algo ha fallado"),
             }
+        });
+    };
+
+    let selected_count = move || selection.with(HashSet::len);
+    let is_staged = move || sel.with(|s| s.as_ref().is_some_and(|(_, staged)| *staged));
+    let select_all = move || {
+        if let Some(file) = file_diff.get_untracked() {
+            let mut set = HashSet::new();
+            for hunk in &file.hunks {
+                for line in &hunk.lines {
+                    if line.kind != DiffLineKindDto::Context {
+                        set.insert((hunk.index, line.index));
+                    }
+                }
+            }
+            selection.set(set);
+        }
+    };
+    let clear_selection = move || selection.set(HashSet::new());
+
+    let apply_selection = move |mode: DiffApplyModeDto| {
+        let Some(file) = file_diff.get_untracked() else {
+            return;
+        };
+        let hunks = selected_hunks(&file, &selection.get_untracked());
+        if hunks.is_empty() {
+            return;
+        }
+        let Some((file_path, _)) = sel.get_untracked() else {
+            return;
+        };
+        let repo = path.get_value();
+        let fingerprint = file.fingerprint.clone();
+        diff_busy.set(true);
+        spawn(async move {
+            let (title, detail) = match mode {
+                DiffApplyModeDto::Stage => ("Cambios preparados", "Líneas añadidas al índice"),
+                DiffApplyModeDto::Unstage => (
+                    "Cambios quitados de staged",
+                    "El árbol de trabajo no se ha modificado",
+                ),
+                DiffApplyModeDto::Discard => (
+                    "Cambios descartados",
+                    "Se han revertido las líneas seleccionadas",
+                ),
+            };
+            match call(ApplyDiffSelection {
+                repo,
+                path: file_path,
+                fingerprint,
+                mode,
+                hunks,
+            })
+            .await
+            {
+                Ok(()) => {
+                    store.success(title, Some(detail.to_string()));
+                    selection.try_set(HashSet::new());
+                    on_changed.run(());
+                }
+                Err(e) => store.report(&e, "No se pudo aplicar la selección"),
+            }
+            diff_busy.try_set(false);
+        });
+    };
+
+    let request_discard = move || {
+        let Some(file) = file_diff.get_untracked() else {
+            return;
+        };
+        let selected = selection.get_untracked();
+        let selections = selected_hunks(&file, &selected);
+        if selections.is_empty() {
+            return;
+        }
+        pending_discard.set(Some(PendingDiscard {
+            fingerprint: file.fingerprint.clone(),
+            selections,
+            preview: selected_preview(&file, &selected),
+        }));
+    };
+
+    let confirm_discard_lines = move || {
+        let Some(pending) = pending_discard.get_untracked() else {
+            return;
+        };
+        let Some((file_path, _)) = sel.get_untracked() else {
+            return;
+        };
+        let repo = path.get_value();
+        diff_busy.set(true);
+        spawn(async move {
+            match call(ApplyDiffSelection {
+                repo,
+                path: file_path,
+                fingerprint: pending.fingerprint,
+                mode: DiffApplyModeDto::Discard,
+                hunks: pending.selections,
+            })
+            .await
+            {
+                Ok(()) => {
+                    store.success(
+                        "Cambios descartados",
+                        Some("Se han revertido las líneas seleccionadas".into()),
+                    );
+                    pending_discard.try_set(None);
+                    selection.try_set(HashSet::new());
+                    on_changed.run(());
+                }
+                Err(e) => store.report(&e, "No se pudieron descartar los cambios"),
+            }
+            diff_busy.try_set(false);
         });
     };
 
@@ -480,7 +660,7 @@ pub fn ChangesView(
         });
     };
 
-    let confirm_discard = move || {
+    let confirm_discard_paths = move || {
         let paths = discard.get_untracked().unwrap_or_default();
         spawn(async move {
             match call(Discard {
@@ -649,23 +829,192 @@ pub fn ChangesView(
                         }}
                     </div>
                 </div>
-                <div style="display: flex; flex-direction: column; min-width: 0">
+                <div class="diff-pane">
                     {move || {
                         sel.get()
                             .map(|(p, staged)| {
                                 view! {
                                     <div class="list-header">
                                         <span class="mono ellipsis">{p}</span>
-                                        <span class="muted">{if staged { "preparado" } else { "sin preparar" }}</span>
+                                        <span class="muted">
+                                            {move || {
+                                                file_diff
+                                                    .with(|d| {
+                                                        d.as_ref()
+                                                            .map(|d| {
+                                                                format!(
+                                                                    "+{} −{} · {}",
+                                                                    d.added,
+                                                                    d.removed,
+                                                                    if staged { "preparado" } else { "sin preparar" },
+                                                                )
+                                                            })
+                                                            .unwrap_or_else(|| {
+                                                                if staged { "preparado".into() } else { "sin preparar".into() }
+                                                            })
+                                                    })
+                                            }}
+                                        </span>
                                     </div>
                                 }
                             })
                     }}
-                    <DiffView
-                        diff=Signal::derive(move || if sel.with(Option::is_some) { diff.get() } else { None })
-                        loading=Signal::derive(move || sel.with(Option::is_some) && diff.with(Option::is_none))
-                    />
+                    <div class="diff-actions" role="toolbar" aria-label="Acciones del diff">
+                        <span class="muted selection-count" aria-live="polite">
+                            {move || {
+                                let n = selected_count();
+                                if n == 0 {
+                                    "Ninguna línea seleccionada".to_string()
+                                } else {
+                                    format!("{n} {}", if n == 1 { "línea seleccionada" } else { "líneas seleccionadas" })
+                                }
+                            }}
+                        </span>
+                        <button
+                            class="btn ghost sm"
+                            on:click=move |_| select_all()
+                            disabled=move || file_diff.with(Option::is_none)
+                            aria-label="Seleccionar todas las líneas cambiadas"
+                            title="Seleccionar todas las líneas cambiadas"
+                        >
+                            "Seleccionar todo"
+                        </button>
+                        <button
+                            class="btn ghost sm"
+                            on:click=move |_| clear_selection()
+                            disabled=move || selected_count() == 0
+                            aria-label="Limpiar la selección"
+                            title="Limpiar la selección"
+                        >
+                            "Limpiar"
+                        </button>
+                        <div class="grow"></div>
+                        {move || {
+                            if is_staged() {
+                                view! {
+                                    <button
+                                        class="btn sm"
+                                        disabled=move || selected_count() == 0 || diff_busy.get()
+                                        on:click=move |_| apply_selection(DiffApplyModeDto::Unstage)
+                                        aria-label="Quitar de staged las líneas seleccionadas"
+                                        title="Quitar de staged las líneas seleccionadas"
+                                    >
+                                        <Show when=move || diff_busy.get()>
+                                            <span class="spinner"></span>
+                                        </Show>
+                                        <span class="icon"><Icon name="arrow-down" /></span>
+                                        " Quitar selección"
+                                    </button>
+                                }
+                                    .into_any()
+                            } else {
+                                view! {
+                                    <button
+                                        class="btn danger sm"
+                                        disabled=move || selected_count() == 0 || diff_busy.get()
+                                        on:click=move |_| request_discard()
+                                        aria-label="Descartar las líneas seleccionadas del árbol de trabajo"
+                                        title="Descartar las líneas seleccionadas del árbol de trabajo"
+                                    >
+                                        <span class="icon"><Icon name="swap" /></span>
+                                        " Descartar selección"
+                                    </button>
+                                    <button
+                                        class="btn primary sm"
+                                        disabled=move || selected_count() == 0 || diff_busy.get()
+                                        on:click=move |_| apply_selection(DiffApplyModeDto::Stage)
+                                        aria-label="Preparar las líneas seleccionadas"
+                                        title="Preparar las líneas seleccionadas"
+                                    >
+                                        <Show when=move || diff_busy.get()>
+                                            <span class="spinner"></span>
+                                        </Show>
+                                        <span class="icon"><Icon name="check" /></span>
+                                        " Preparar selección"
+                                    </button>
+                                }
+                                    .into_any()
+                            }
+                        }}
+                    </div>
+                    {move || {
+                        if let Some(error) = diff_error.get() {
+                            view! {
+                                <div class="callout danger diff-error" role="alert">
+                                    <div class="grow">
+                                        <strong>"No se pudo cargar el diff"</strong>
+                                        <div class="muted">{error}</div>
+                                    </div>
+                                    <button
+                                        class="btn sm"
+                                        on:click=move |_| reload_diff.update(|n| *n += 1)
+                                        aria-label="Volver a cargar el diff"
+                                    >
+                                        "Recargar"
+                                    </button>
+                                </div>
+                            }
+                                .into_any()
+                        } else if sel.with(Option::is_some) && file_diff.with(Option::is_none) {
+                            view! { <Empty title="Cargando diff…" /> }.into_any()
+                        } else {
+                            view! {
+                                <SelectableDiff
+                                    diff=Signal::derive(move || file_diff.get())
+                                    selection=selection
+                                />
+                            }
+                                .into_any()
+                        }
+                    }}
                 </div>
+                {move || {
+                    pending_discard
+                        .get()
+                        .map(|pending| {
+                            let n = pending.preview.len();
+                            let rows = pending
+                                .preview
+                                .iter()
+                                .map(|(kind, text)| {
+                                    view! {
+                                        <div class=format!("ln {}", line_class(*kind))>
+                                            <span>{format!("{}{}", line_prefix(*kind), text)}</span>
+                                        </div>
+                                    }
+                                })
+                                .collect_view();
+                            view! {
+                                <Dialog
+                                    title="¿Descartar las líneas seleccionadas?"
+                                    on_close=move |()| pending_discard.set(None)
+                                    footer=Box::new(move || {
+                                        view! {
+                                            <button class="btn ghost" on:click=move |_| pending_discard.set(None)>
+                                                "Cancelar"
+                                            </button>
+                                            <button class="btn danger solid" on:click=move |_| confirm_discard_lines()>
+                                                {format!("Descartar {n} {}", if n == 1 { "línea" } else { "líneas" })}
+                                            </button>
+                                        }
+                                            .into_any()
+                                    })
+                                >
+                                    <div class="callout danger">
+                                        "Estas líneas del árbol de trabajo se perderán y no se pueden recuperar. Lo que ya está preparado no se toca."
+                                    </div>
+                                    <div
+                                        class="diff discard-preview"
+                                        role="region"
+                                        aria-label="Previsualización del diff que se perderá"
+                                    >
+                                        {rows}
+                                    </div>
+                                    <CommandPreview>"git apply --reverse <parche parcial>"</CommandPreview>
+                                </Dialog>
+                            }
+                        })
+                }}
                 {move || {
                     discard
                         .get()
@@ -682,7 +1031,7 @@ pub fn ChangesView(
                                             <button class="btn ghost" on:click=move |_| discard.set(None)>
                                                 "Cancelar"
                                             </button>
-                                            <button class="btn danger solid" on:click=move |_| confirm_discard()>
+                                            <button class="btn danger solid" on:click=move |_| confirm_discard_paths()>
                                                 {format!("Descartar {n} {}", if n == 1 { "archivo" } else { "archivos" })}
                                             </button>
                                         }

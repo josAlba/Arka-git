@@ -789,6 +789,93 @@ pub struct VcDiff {
 }
 message!(VcDiff, "vc.diff", Query, String);
 
+/// Tipo de línea de un diff unificado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffLineKindDto {
+    Context,
+    Add,
+    Remove,
+}
+
+/// Línea de un hunk. `index` es la posición dentro del hunk y se usa en la selección.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffLineDto {
+    pub index: u32,
+    pub kind: DiffLineKindDto,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_no: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_no: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_newline: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunkDto {
+    pub index: u32,
+    pub old_start: u32,
+    pub old_count: u32,
+    pub new_start: u32,
+    pub new_count: u32,
+    /// Texto tras el `@@` de cierre (incluye el espacio inicial).
+    pub section: String,
+    pub lines: Vec<DiffLineDto>,
+}
+
+/// Diff estructurado de un archivo del árbol de trabajo (F-04.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiffDto {
+    pub path: String,
+    /// Huella del diff original: el comando la reenvía para detectar cambios concurrentes.
+    pub fingerprint: String,
+    pub binary: bool,
+    pub added: u32,
+    pub removed: u32,
+    pub hunks: Vec<DiffHunkDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcFileDiff {
+    pub repo: String,
+    pub path: String,
+    pub staged: bool,
+}
+message!(VcFileDiff, "vc.fileDiff", Query, FileDiffDto);
+
+/// Operación de una selección parcial sobre el índice o el árbol de trabajo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffApplyModeDto {
+    Stage,
+    Unstage,
+    Discard,
+}
+
+/// Hunk seleccionado. `lines` son índices dentro de `DiffHunkDto.lines`; vacío = todo el hunk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HunkSelectionDto {
+    pub hunk: u32,
+    #[serde(default)]
+    pub lines: Vec<u32>,
+}
+
+/// Aplica una selección de hunks/líneas (F-04.2 stage/unstage, F-04.3 discard).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplyDiffSelection {
+    pub repo: String,
+    pub path: String,
+    /// `FileDiffDto.fingerprint` devuelto por la query.
+    pub fingerprint: String,
+    pub mode: DiffApplyModeDto,
+    pub hunks: Vec<HunkSelectionDto>,
+}
+message!(ApplyDiffSelection, "vc.applyDiffSelection", Command, ());
+
 /// F-17.1: tamaño actual del repositorio (`git count-objects -v`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1632,6 +1719,8 @@ mod tests {
             VcCommitFileDiff::TYPE,
             VcStatus::TYPE,
             VcDiff::TYPE,
+            VcFileDiff::TYPE,
+            ApplyDiffSelection::TYPE,
             VcRepoSize::TYPE,
             VcBranches::TYPE,
             VcAuthors::TYPE,

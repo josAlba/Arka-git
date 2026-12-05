@@ -18,7 +18,8 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeHistory, FakeMaintenance, FakeRemotes, FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeHistory, FakeMaintenance, FakePatch, FakeRemotes, FakeWorkingTree,
+    FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -35,6 +36,7 @@ fn bus() -> Bus {
     let worktree_locations = Arc::new(InMemoryDocumentStore::new(WorktreeLocations::default()));
     let remotes = Arc::new(FakeRemotes::default());
     let maintenance = Arc::new(FakeMaintenance::default());
+    let patches = Arc::new(FakePatch::default());
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
     let recents = Arc::new(InMemoryDocumentStore::new(Vec::new()));
@@ -97,6 +99,8 @@ fn bus() -> Bus {
         .register::<VcCommitFileDiff, _>(vc::CommitFileDiffQueryHandler::new(history.clone()))
         .register::<VcStatus, _>(vc::StatusQueryHandler::new(wt.clone()))
         .register::<VcDiff, _>(vc::DiffQueryHandler::new(wt.clone()))
+        .register::<VcFileDiff, _>(vc::FileDiffQueryHandler::new(wt.clone()))
+        .register::<ApplyDiffSelection, _>(vc::ApplyDiffSelectionHandler::new(wt.clone(), patches))
         .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
@@ -229,7 +233,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 76 - app_only.len());
+    assert_eq!(registered.len(), 78 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
