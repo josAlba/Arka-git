@@ -22,7 +22,8 @@ use crate::version_control::application::fakes::{
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
-use crate::workspace::application::fakes::{FakeFactory, FakeInspector};
+use crate::workspace::application::fakes::{FakeFactory, FakeInspector, FakeScanner, SeqGroupIds};
+use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
@@ -37,6 +38,8 @@ fn bus() -> Bus {
     let inspector = Arc::new(FakeInspector::default());
     let factory = Arc::new(FakeFactory::default());
     let recents = Arc::new(InMemoryDocumentStore::new(Vec::new()));
+    let groups = Arc::new(InMemoryDocumentStore::new(ProjectGroups::empty()));
+    let scanner = Arc::new(FakeScanner::default());
     let profiles = Arc::new(InMemoryDocumentStore::new(ProfilesSnapshot::default()));
     let identity_ids: Arc<SeqIds> = Arc::new(SeqIds::default());
     let git_identity = Arc::new(FakeGitIdentity::new());
@@ -56,6 +59,19 @@ fn bus() -> Bus {
         .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
         .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
         .register::<ValidateCloneUrl, _>(ws::ValidateCloneUrlHandler)
+        .register::<WorkspaceGroups, _>(ws::GroupsQueryHandler::new(groups.clone()))
+        .register::<SaveProjectGroup, _>(ws::SaveProjectGroupHandler::new(
+            groups.clone(),
+            Arc::new(SeqGroupIds::default()),
+        ))
+        .register::<DeleteProjectGroup, _>(ws::DeleteProjectGroupHandler::new(groups.clone()))
+        .register::<AssignProjectGroup, _>(ws::AssignProjectGroupHandler::new(groups.clone()))
+        .register::<ScanWorkspaceFolder, _>(ws::ScanFolderQueryHandler::new(scanner))
+        .register::<AddWorkspaceRepositories, _>(ws::AddRepositoriesHandler::new(
+            inspector.clone(),
+            recents.clone(),
+            clock.clone(),
+        ))
         .register::<OpenRepository, _>(ws::OpenRepositoryHandler::new(
             inspector,
             recents.clone(),
@@ -213,7 +229,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 70 - app_only.len());
+    assert_eq!(registered.len(), 76 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
