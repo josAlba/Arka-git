@@ -404,7 +404,7 @@ export const environment = {
   gitVersion: '2.47.1',
   ghVersion: '2.62.0',
   platform: 'linux',
-  appVersion: '0.5.0',
+  appVersion: '0.4.0',
   homeDir: '/home/e2e',
 };
 
@@ -497,6 +497,76 @@ export const ghNotifications = [
   },
 ];
 
+
+export const ghPullRequests = [
+  {
+    number: 42,
+    title: 'feat(ui): panel de archivos y fila WIP',
+    author: 'ana-e2e',
+    headRef: 'feature/files-panel',
+    baseRef: 'develop',
+    isDraft: false,
+    url: 'https://github.com/ana-e2e/arka-git/pull/42',
+    labels: ['ui', 'review'],
+    reviewers: ['luis', 'marta'],
+    reviewDecision: 'APPROVED',
+    updatedAt: '2026-12-05T09:30:00Z',
+    checks: { state: 'success', total: 4, passed: 4, failed: 0, pending: 0 },
+  },
+  {
+    number: 41,
+    title: 'fix(vc): evita el éxito falso al crear un stash',
+    author: 'ana-e2e',
+    headRef: 'fix/stash-empty',
+    baseRef: 'develop',
+    isDraft: true,
+    url: 'https://github.com/ana-e2e/arka-git/pull/41',
+    labels: ['bug'],
+    reviewers: [],
+    reviewDecision: null,
+    updatedAt: '2026-12-04T18:10:00Z',
+    checks: { state: 'pending', total: 3, passed: 2, failed: 0, pending: 1 },
+  },
+];
+
+export const ghIssues = [
+  {
+    number: 31,
+    title: 'i18n: extraer textos de la UI a diccionarios es/en',
+    author: 'ana-e2e',
+    url: 'https://github.com/ana-e2e/arka-git/issues/31',
+    updatedAt: '2026-12-05T08:00:00Z',
+    labels: ['ui', 'good first issue'],
+    assignees: ['ana-e2e'],
+  },
+];
+
+export const repoHealth = {
+  size: repoSize,
+  remotes: ['origin'],
+  staleRemoteBranches: [
+    { remote: 'origin', fullName: 'origin/feature/vieja', branch: 'feature/vieja' },
+  ],
+  orphanWorktrees: [{ path: '/repos/arka-git.worktrees/antiguo', reason: 'gitdir no encontrado' }],
+};
+
+export const fsck = {
+  ok: true,
+  dangling: [],
+  broken: [],
+  warnings: [],
+  errors: [],
+};
+
+export const maintenance = {
+  supported: true,
+  enabled: true,
+  tasks: [
+    { name: 'gc', schedule: 'hourly' },
+    { name: 'commit-graph', schedule: 'daily' },
+  ],
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -519,6 +589,11 @@ export const fixtures = {
   aiSettings,
   ghStatus,
   ghNotifications,
+  ghPullRequests,
+  ghIssues,
+  repoHealth,
+  fsck,
+  maintenance,
   chatPrompts: { prompts: [] },
   chatHistory: [],
 };

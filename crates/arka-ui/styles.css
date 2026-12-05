@@ -2424,6 +2424,7 @@ kbd {
   background: color-mix(in srgb, var(--warn) 7%, transparent);
 }
 .graph-row .summary {
+  display: block;
   flex: 1;
   min-width: 0;
 }
@@ -2910,11 +2911,17 @@ kbd {
   color: var(--fg-1);
 }
 .identity-card {
+  flex-wrap: wrap;
   gap: 10px;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
+}
+.identity-card .identity-select {
+  flex: 1 0 100%;
+  width: 100%;
+  max-width: none;
 }
 .identity-chip-main {
   display: flex;

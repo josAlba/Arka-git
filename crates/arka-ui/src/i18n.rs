@@ -1523,8 +1523,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.gh_status_installed",
-        "instalado ({version}) — la integración de PRs e issues llega en la oleada 4",
-        "installed ({version}) — PR and issue integration arrives in wave 4"
+        "instalado ({version}) — PRs, issues, checks y notificaciones listos",
+        "installed ({version}) — PRs, issues, checks and notifications ready"
     ),
     entry!(
         "settings.gh_status_missing",
