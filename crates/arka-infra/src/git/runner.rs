@@ -129,7 +129,7 @@ impl GitRunner {
         env.extend(self.env.iter().cloned());
         env.extend(opts.env.iter().cloned());
         let out = process::run(
-            &self.git_path(),
+            &crate::binary::resolve_program(&self.git_path()),
             &full,
             RunOptions {
                 cwd: cwd.map(PathBuf::from),

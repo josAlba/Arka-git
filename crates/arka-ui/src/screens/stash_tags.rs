@@ -1025,11 +1025,13 @@ pub fn TagsSection(
                                             let push_click = push_name.clone();
                                             let published = t.published;
                                             let show = name.clone();
+                                            let show_dbl = name.clone();
                                             view! {
                                                 <div
                                                     class="side-item tag"
                                                     title=crate::i18n::t("tags.show_only")
-                                                    on:dblclick=move |_| on_show.run(show.clone())
+                                                    on:click=move |_| on_show.run(show.clone())
+                                                    on:dblclick=move |_| on_show.run(show_dbl.clone())
                                                 >
                                                     <span class="side-ico"><Icon name="tag" /></span>
                                                     <span class="grow ellipsis">{name.clone()}</span>
@@ -1049,7 +1051,10 @@ pub fn TagsSection(
                                                                 title=move || crate::i18n::t("tags.publish_remote")
                                                                 on:click={
                                                                     let name = push_click.clone();
-                                                                    move |_| push_names.set(Some(vec![name.clone()]))
+                                                                    move |e| {
+                                                                        e.stop_propagation();
+                                                                        push_names.set(Some(vec![name.clone()]));
+                                                                    }
                                                                 }
                                                             >
                                                                 <Icon name="arrow-up" />
@@ -1059,7 +1064,10 @@ pub fn TagsSection(
                                                             class="btn ghost sm"
                                                             aria-label=crate::i18n::t("tags.delete_title")
                                                             title=move || crate::i18n::t("tags.delete_title")
-                                                            on:click=move |_| delete_tag.set(Some(delete.clone()))
+                                                            on:click=move |e| {
+                                                                e.stop_propagation();
+                                                                delete_tag.set(Some(delete.clone()));
+                                                            }
                                                         >
                                                             <Icon name="close" />
                                                         </button>

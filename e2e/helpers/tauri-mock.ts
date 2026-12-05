@@ -202,7 +202,7 @@ export async function installTauriMock(
             return detailFor(String(payload.hash ?? ''));
           case 'vc.commitFileDiff':
           case 'vc.diff':
-            return 'diff --git a/README.md b/README.md\n+hola\n';
+            return 'diff --git a/crates/arka-ui/src/a11y.rs b/crates/arka-ui/src/a11y.rs\nindex 1111111..2222222 100644\n--- a/crates/arka-ui/src/a11y.rs\n+++ b/crates/arka-ui/src/a11y.rs\n@@ -1,2 +1,3 @@\n # Arka Git\n+Nueva línea E2E\n';
           case 'vc.fileDiff':
             return fileDiff(String(payload.path ?? 'README.md'));
           case 'vc.status':

@@ -2,7 +2,7 @@ use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
     CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull, Push, RepoOperation, ShowInFolder,
     SkipOperation, StashDto, StatusDto, TagInfoDto, ValidateBranchName, VcBranches, VcRepoSize,
-    VcStashes, VcStatus, VcTags,
+    VcStashes, VcStatus, VcTags, VcWorktrees,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -248,6 +248,7 @@ fn Sidebar(
     #[prop(into)] status: Signal<Option<StatusDto>>,
     stashes: crate::util::Async<Vec<StashDto>>,
     tags: crate::util::Async<Vec<TagInfoDto>>,
+    #[prop(into)] tick: Signal<u32>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
@@ -258,6 +259,11 @@ fn Sidebar(
     let add_remote = RwSignal::new(false);
     let base = StoredValue::new(repo);
     let current = move || active.get().unwrap_or_else(|| base.get_value());
+    let worktrees = use_async(move || {
+        tick.track();
+        call(VcWorktrees { repo: current() })
+    });
+    let worktrees_open = RwSignal::new(true);
 
     let checkout = move |reference: String| {
         let repo = current();
@@ -292,11 +298,12 @@ fn Sidebar(
         branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
             let short = b.short_name.clone();
             let current = b.is_current;
-            let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
+            let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
             let bd = b.clone();
             view! {
                 <div
                     class=if current { "side-item current" } else { "side-item " }
+                    on:click=move |_| show_only(s4.clone())
                     on:dblclick=move |_| {
                         if !current {
                             checkout(s1.clone());
@@ -318,16 +325,16 @@ fn Sidebar(
                     {(b.ahead > 0).then(|| view! { <span class="badge up">"↑" {b.ahead}</span> })}
                     {(b.behind > 0).then(|| view! { <span class="badge down">"↓" {b.behind}</span> })}
                     <span class="actions">
-                        <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |_| show_only(s2.clone())>
+                        <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |e| { e.stop_propagation(); show_only(s2.clone()) }>
                             <Icon name="target" />
                         </button>
-                        <button class="btn ghost sm" title=move || t("repo.branch_from_here") on:click=move |_| new_from.set(Some(s3.clone()))>
+                        <button class="btn ghost sm" title=move || t("repo.branch_from_here") on:click=move |e| { e.stop_propagation(); new_from.set(Some(s3.clone())) }>
                             "+"
                         </button>
                         {(!current)
                             .then(|| {
                                 view! {
-                                    <button class="btn ghost sm" title=move || t("repo.branch_delete") on:click=move |_| del.set(Some(bd.clone()))>
+                                    <button class="btn ghost sm" title=move || t("repo.branch_delete") on:click=move |e| { e.stop_propagation(); del.set(Some(bd.clone())) }>
                                         <Icon name="close" />
                                     </button>
                                 }
@@ -356,10 +363,11 @@ fn Sidebar(
                     .map(|b| {
                         let short = b.short_name.clone();
                         let label = short.get(remote.len() + 1..).unwrap_or(&short).to_string();
-                        let (s1, s2) = (short.clone(), short.clone());
+                        let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
                         view! {
                             <div
                                 class="side-item"
+                                on:click=move |_| show_only(s3.clone())
                                 on:dblclick=move |_| checkout(s1.clone())
                                 title=move || t("repo.branch_tracks_remote")
                             >
@@ -367,7 +375,7 @@ fn Sidebar(
                                 <span class="grow ellipsis">{label}</span>
                                 {b.counterpart.then(|| view! { <span title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
                                 <span class="actions">
-                                    <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |_| show_only(s2.clone())>
+                                    <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |e| { e.stop_propagation(); show_only(s2.clone()) }>
                                         <Icon name="target" />
                                     </button>
                                 </span>
@@ -490,6 +498,75 @@ fn Sidebar(
                 on_show=show_tag
                 on_changed=on_changed
             />
+            <div class="side-section">
+                <button
+                    class="side-section-toggle"
+                    on:click=move |_| worktrees_open.update(|o| *o = !*o)
+                >
+                    <span class="icon chevron">
+                        {move || if worktrees_open.get() {
+                            view! { <Icon name="chevron-down" /> }.into_any()
+                        } else {
+                            view! { <Icon name="chevron-right" /> }.into_any()
+                        }}
+                    </span>
+                    <span class="icon"><Icon name="layers" /></span>
+                    <span class="grow sec-label">{move || t("repo.worktrees")}</span>
+                    <span class="sec-count">
+                        {move || worktrees.data.with(|w| w.as_ref().map(Vec::len).unwrap_or(0))}
+                    </span>
+                </button>
+            </div>
+            <Show when=move || worktrees_open.get() fallback=|| ()>
+                <div class="side-worktrees">
+                    {move || {
+                        worktrees
+                            .data
+                            .with(|list| {
+                                list.as_ref()
+                                    .map(|items| {
+                                        items
+                                            .iter()
+                                            .map(|w| {
+                                                let path = w.path.clone();
+                                                let select_path = w.path.clone();
+                                                let dto = w.clone();
+                                                let selected = Signal::derive(move || {
+                                                    active
+                                                        .get()
+                                                        .as_deref()
+                                                        .map_or(dto.is_main, |current| current == path)
+                                                });
+                                                let color = worktree_color(w.color);
+                                                view! {
+                                                    <button
+                                                        class=move || {
+                                                            if selected.get() { "side-item current worktree-row" } else { "side-item worktree-row" }
+                                                        }
+                                                        type="button"
+                                                        title=w.path.clone()
+                                                        on:click=move |_| {
+                                                            store.set_worktree(&base.get_value(), Some(select_path.clone()));
+                                                        }
+                                                    >
+                                                        <span class="worktree-dot" style=format!("background: {color}")></span>
+                                                        <span class="grow ellipsis">
+                                                            {w.branch.clone().unwrap_or_else(|| "HEAD desacoplado".into())}
+                                                        </span>
+                                                        {w.is_main.then(|| view! { <span class="worktab-main">{move || t("worktrees.main")}</span> })}
+                                                        {(w.dirty_count > 0)
+                                                            .then(|| view! { <span class="worktab-dirty" title=format!("{} cambios", w.dirty_count)>"●"</span> })}
+                                                        {w.is_locked.then(|| view! { <span title=move || t("worktrees.locked")><Icon name="lock" /></span> })}
+                                                        {w.is_offline.then(|| view! { <span title=move || t("worktrees.offline")><Icon name="warn" /></span> })}
+                                                    </button>
+                                                }
+                                            })
+                                            .collect_view()
+                                    })
+                            })
+                    }}
+                </div>
+            </Show>
             {move || {
                 new_from
                     .get()
@@ -1229,6 +1306,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 status=status_signal
                 stashes=stashes
                 tags=tags
+                tick=Signal::derive(move || state.tick.get())
                 on_changed=reload
             />
             <div class="main">

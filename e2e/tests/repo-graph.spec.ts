@@ -114,4 +114,44 @@ test.describe('F-54 E2E · Grafo del repositorio', () => {
     await expect(history).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.graph-row').first()).toBeVisible();
   });
+  test('el archivo del commit abre el diff en el centro y se puede cerrar', async ({
+    page,
+  }) => {
+    const graph = page.locator('.graph-scroll');
+    await graph.focus();
+    await graph.press('ArrowDown');
+    const file = page
+      .locator('aside.detail [role="treeitem"]', { hasText: 'a11y.rs' })
+      .first();
+    await file.click();
+
+    const dialog = page.getByRole('dialog', { name: /a11y\.rs/ });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.diff')).toBeVisible();
+    await expect(dialog.locator('.diff')).toContainText('Nueva línea E2E');
+
+    await dialog.getByRole('button', { name: 'Cerrar' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('pulsar una rama en la barra lateral vuelve al Historial', async ({
+    page,
+  }) => {
+    await page.getByRole('tab', { name: /GitHub/ }).click();
+    await expect(
+      page.getByRole('tab', { name: /GitHub/ }),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    await page
+      .locator('.sidebar .side-item', { hasText: 'develop' })
+      .first()
+      .click();
+
+    await expect(page.getByRole('tab', { name: 'Historial' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.locator('.graph-row').first()).toBeVisible();
+  });
+
 });

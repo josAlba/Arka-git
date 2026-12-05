@@ -404,7 +404,7 @@ export const environment = {
   gitVersion: '2.47.1',
   ghVersion: '2.62.0',
   platform: 'linux',
-  appVersion: '0.4.0',
+  appVersion: '0.4.1',
   homeDir: '/home/e2e',
 };
 

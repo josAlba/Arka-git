@@ -160,6 +160,7 @@ pub fn App() -> impl IntoView {
     let prefill_name = RwSignal::new(None::<String>);
     let prefill_email = RwSignal::new(None::<String>);
     let profile_setup_open = RwSignal::new(false);
+    let profile_menu_open = RwSignal::new(false);
     let notif_open = RwSignal::new(false);
 
     // Tema y plataforma en <html> al arrancar.
@@ -335,35 +336,106 @@ pub fn App() -> impl IntoView {
                             <Icon name="gear" />
                         </span>
                     </button>
-                    <button
-                        class="profile-btn"
-                        on:click=move |_| {
-                            if profile_name.with(Option::is_none) {
-                                load_identity_prefill();
-                                profile_setup_open.set(true);
-                            } else {
-                                store.set_active(Active::Settings);
+                    <div class="profile-wrap">
+                        <button
+                            class="profile-btn"
+                            aria-haspopup="menu"
+                            aria-expanded=move || profile_menu_open.get().to_string()
+                            on:click=move |_| {
+                                if profile_name.with(Option::is_none) {
+                                    load_identity_prefill();
+                                    profile_setup_open.set(true);
+                                } else {
+                                    profile_menu_open.update(|open| *open = !*open);
+                                }
                             }
-                        }
-                        title=move || t("app.profile")
-                    >
-                        {move || {
-                            view! {
-                                <Avatar
-                                    name=profile_name
-                                        .get()
-                                        .unwrap_or_else(|| t("app.configure_profile"))
-                                    email=profile_email.get().unwrap_or_default()
-                                    size=24
-                                    color=profile_color.get()
-                                />
-                            }
-                        }}
-                        <span class="profile-name">
-                            {move || profile_name.get().unwrap_or_else(|| t("app.configure_profile"))}
-                        </span>
-                        <span class="icon"><Icon name="chevron-down" /></span>
-                    </button>
+                            title=move || t("app.profile")
+                        >
+                            {move || {
+                                view! {
+                                    <Avatar
+                                        name=profile_name
+                                            .get()
+                                            .unwrap_or_else(|| t("app.configure_profile"))
+                                        email=profile_email.get().unwrap_or_default()
+                                        size=24
+                                        color=profile_color.get()
+                                    />
+                                }
+                            }}
+                            <span class="profile-name">
+                                {move || profile_name.get().unwrap_or_else(|| t("app.configure_profile"))}
+                            </span>
+                            <span class="icon"><Icon name="chevron-down" /></span>
+                        </button>
+                        <Show when=move || profile_menu_open.get() fallback=|| ()>
+                            <div
+                                class="profile-menu-backdrop"
+                                on:click=move |_| profile_menu_open.set(false)
+                            ></div>
+                            <div class="profile-menu" role="menu" aria-label=move || t("app.profile")>
+                                <div class="profile-menu-head">
+                                    {move || {
+                                        view! {
+                                            <Avatar
+                                                name=profile_name.get().unwrap_or_else(|| t("app.configure_profile"))
+                                                email=profile_email.get().unwrap_or_default()
+                                                size=32
+                                                color=profile_color.get()
+                                            />
+                                        }
+                                    }}
+                                    <div class="grow">
+                                        <strong>{move || profile_name.get().unwrap_or_else(|| t("app.configure_profile"))}</strong>
+                                        <div class="muted ellipsis">
+                                            {move || profile_email.get().unwrap_or_default()}
+                                        </div>
+                                    </div>
+                                </div>
+                                <button
+                                    class="profile-menu-item"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        profile_menu_open.set(false);
+                                        load_identity_prefill();
+                                        profile_setup_open.set(true);
+                                    }
+                                >
+                                    <Icon name="user" /> {move || t("app.profile_menu_edit")}
+                                </button>
+                                <button
+                                    class="profile-menu-item"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        profile_menu_open.set(false);
+                                        store.open_settings("profiles");
+                                    }
+                                >
+                                    <Icon name="user" /> {move || t("app.profile_menu_manage")}
+                                </button>
+                                <button
+                                    class="profile-menu-item"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        profile_menu_open.set(false);
+                                        store.open_settings("ai");
+                                    }
+                                >
+                                    <Icon name="sparkle" /> {move || t("app.profile_menu_ai")}
+                                </button>
+                                <button
+                                    class="profile-menu-item"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        profile_menu_open.set(false);
+                                        store.open_settings("general");
+                                    }
+                                >
+                                    <Icon name="gear" /> {move || t("app.settings")}
+                                </button>
+                            </div>
+                        </Show>
+                    </div>
                 </div>
             </div>
             <main id="main" tabindex="-1" style="min-height: 0; overflow: hidden">

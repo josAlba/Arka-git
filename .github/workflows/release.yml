@@ -59,6 +59,15 @@ jobs:
           APP="target/${{ matrix.target }}/release/bundle/macos/Arka Git.app"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -dv "$APP" 2>&1 | grep -E "Signature="
+      - name: Limpiar metadatos de la DMG (macOS)
+        # Tauri deja .VolumeIcon.icns dentro del volumen; se elimina para que no aparezca en Finder.
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          chmod +x scripts/dmg-clean-metadata.sh
+          for dmg in target/${{ matrix.target }}/release/bundle/dmg/*.dmg; do
+            scripts/dmg-clean-metadata.sh "$dmg"
+          done
       - name: Renombrar y publicar en el draft release
         shell: bash
         env:
