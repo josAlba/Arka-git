@@ -19,8 +19,7 @@ use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeHistory, FakeIntegration, FakeMaintenance, FakePatch, FakeRemotes,
-    FakeWorkingTree,
-    FakeWorktrees,
+    FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -250,7 +249,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 87 - app_only.len());
+    assert_eq!(registered.len(), 89 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
