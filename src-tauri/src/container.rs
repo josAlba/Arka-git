@@ -23,8 +23,7 @@ use arka_infra::{
     GitHistoryReader, GitIdentityConfig, GitIntegration, GitRemotes, GitRepoTextSource,
     GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
     GitRunner, GitStashes, GitTags, GitWorkingTree, GitWorktrees, JsonDocumentStore,
-    KeyringSecretStore,
-    OpenAiCompatibleProvider, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    KeyringSecretStore, OpenAiCompatibleProvider, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
