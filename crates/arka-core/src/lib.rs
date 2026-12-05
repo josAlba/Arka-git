@@ -6,6 +6,7 @@
 pub mod shared;
 
 pub mod assistant;
+pub mod github;
 pub mod identity;
 pub mod insights;
 pub mod settings;

@@ -6,6 +6,7 @@
 pub mod ai;
 pub mod env;
 pub mod git;
+pub mod github;
 pub mod process;
 pub mod store;
 pub mod system;
@@ -18,6 +19,7 @@ pub use git::{
     GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
     GitRepositoryScanner, GitRunner, GitWorkingTree, GitWorktrees, map_git_error,
 };
+pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};
 pub use store::{
     JsonDocumentStore, KEYRING_SERVICE, KeyringSecretStore, SystemClock, UuidIdGenerator,

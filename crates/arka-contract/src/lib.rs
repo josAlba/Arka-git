@@ -89,6 +89,9 @@ pub struct AppSettingsDto {
     pub theme: Theme,
     pub language: Language,
     pub git_path: String,
+    /// F-13.1: binario de `gh` (por defecto, `gh` del `PATH`).
+    #[serde(default = "default_gh_path")]
+    pub gh_path: String,
     pub pull_mode: PullMode,
     pub worktrees_base_dir: Option<String>,
     /// F-18.5: shell de la terminal integrada; `None` = `$SHELL` / PowerShell.
@@ -112,12 +115,20 @@ fn default_auto_refresh_minutes() -> u32 {
     DEFAULT_AUTO_REFRESH_MINUTES
 }
 
+/// F-13.1: `gh` del `PATH` mientras el usuario no indique otra ruta en Ajustes.
+pub const DEFAULT_GH_PATH: &str = "gh";
+
+fn default_gh_path() -> String {
+    DEFAULT_GH_PATH.into()
+}
+
 impl Default for AppSettingsDto {
     fn default() -> Self {
         Self {
             theme: Theme::Dark,
             language: Language::Es,
             git_path: "git".into(),
+            gh_path: DEFAULT_GH_PATH.into(),
             pull_mode: PullMode::Merge,
             worktrees_base_dir: None,
             terminal_shell: None,
@@ -149,6 +160,13 @@ pub struct SettingsPatch {
     pub language: Option<Language>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_path: Option<String>,
+    /// F-13.1: ruta del binario `gh`; vacío vuelve a `gh` del `PATH`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub gh_path: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_mode: Option<PullMode>,
     #[serde(
@@ -1851,6 +1869,197 @@ message!(
     LatencyDto
 );
 
+// ───────────────────────────── GitHub (F-13) ─────────────────────────────
+
+/// F-13.1: instalación y sesión de `gh`, más el usuario visible en la interfaz.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhStatusDto {
+    pub installed: bool,
+    pub authenticated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// Guía legible cuando falta la instalación o la sesión.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Resumen de checks de una PR para pintar un único indicador en la lista.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestChecksDto {
+    /// `success`, `failure`, `pending`, `neutral` o `none`.
+    pub state: String,
+    pub total: u32,
+    pub passed: u32,
+    pub failed: u32,
+    pub pending: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDto {
+    pub number: u32,
+    pub title: String,
+    pub author: String,
+    pub head_ref: String,
+    pub base_ref: String,
+    pub is_draft: bool,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_decision: Option<String>,
+    pub updated_at: String,
+    pub checks: PullRequestChecksDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestCheckDto {
+    pub name: String,
+    /// `success`, `failure`, `pending`, `neutral` o `skipped`.
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestCommitDto {
+    pub oid: String,
+    pub message: String,
+    pub author: String,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestDetailDto {
+    pub pull_request: PullRequestDto,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<PullRequestCheckDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<PullRequestCommitDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mergeable: Option<String>,
+    #[serde(default)]
+    pub additions: u32,
+    #[serde(default)]
+    pub deletions: u32,
+    #[serde(default)]
+    pub changed_files: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDto {
+    pub number: u32,
+    pub title: String,
+    pub author: String,
+    pub url: String,
+    pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assignees: Vec<String>,
+}
+
+/// Resultado de crear una PR o una issue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreatedDto {
+    pub number: u32,
+    #[serde(default)]
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhStatus;
+message!(GhStatus, "gh.status", Query, GhStatusDto);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhPullRequests {
+    pub repo: String,
+}
+message!(
+    GhPullRequests,
+    "gh.pullRequests",
+    Query,
+    Vec<PullRequestDto>
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhPullRequest {
+    pub repo: String,
+    pub number: u32,
+}
+message!(GhPullRequest, "gh.pullRequest", Query, PullRequestDetailDto);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreatePullRequest {
+    pub repo: String,
+    pub base: String,
+    pub head: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+}
+message!(
+    GhCreatePullRequest,
+    "gh.createPullRequest",
+    Command,
+    GhCreatedDto
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCheckoutPullRequest {
+    pub repo: String,
+    pub number: u32,
+}
+message!(GhCheckoutPullRequest, "gh.checkoutPullRequest", Command, ());
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhIssues {
+    pub repo: String,
+}
+message!(GhIssues, "gh.issues", Query, Vec<IssueDto>);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhCreateIssue {
+    pub repo: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assignees: Vec<String>,
+}
+message!(GhCreateIssue, "gh.createIssue", Command, GhCreatedDto);
+
 // ───────────────────────────── Shell (solo entrega; los resuelve la app) ─────────────────────────────
 
 /// F-18.1/F-18.2: resultado de abrir una pestaña de terminal integrada.
@@ -1989,6 +2198,13 @@ mod tests {
             ConfigureProvider::TYPE,
             UpdateAiPreferences::TYPE,
             TestConnection::TYPE,
+            GhStatus::TYPE,
+            GhPullRequests::TYPE,
+            GhPullRequest::TYPE,
+            GhCreatePullRequest::TYPE,
+            GhCheckoutPullRequest::TYPE,
+            GhIssues::TYPE,
+            GhCreateIssue::TYPE,
             PickDirectory::TYPE,
             OpenExternal::TYPE,
             ShowInFolder::TYPE,
@@ -2101,7 +2317,7 @@ mod tests {
         assert_eq!(old.terminal_app, None);
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10}"#
         );
 
         let patch: SettingsPatch =
@@ -2240,5 +2456,64 @@ mod tests {
         let add: AddWorkspaceRepositories =
             serde_json::from_str(r#"{"paths":["/repos/a","/repos/b"]}"#).unwrap();
         assert_eq!(add.paths.len(), 2);
+    }
+
+    #[test]
+    fn f_13_los_dtos_de_github_usan_camel_case_y_toleran_campos_ausentes() {
+        let status = GhStatusDto {
+            installed: true,
+            authenticated: true,
+            version: Some("2.60.1".into()),
+            user: Some("monalisa".into()),
+            host: Some("github.com".into()),
+            detail: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&status).unwrap(),
+            r#"{"installed":true,"authenticated":true,"version":"2.60.1","user":"monalisa","host":"github.com"}"#
+        );
+
+        let pr = PullRequestDto {
+            number: 42,
+            title: "Arregla el login".into(),
+            author: "monalisa".into(),
+            head_ref: "feature/login".into(),
+            base_ref: "main".into(),
+            is_draft: false,
+            url: "https://github.com/o/r/pull/42".into(),
+            labels: vec!["bug".into()],
+            reviewers: vec!["hubot".into()],
+            review_decision: Some("APPROVED".into()),
+            updated_at: "2026-12-05T10:00:00Z".into(),
+            checks: PullRequestChecksDto {
+                state: "success".into(),
+                total: 2,
+                passed: 2,
+                failed: 0,
+                pending: 0,
+            },
+        };
+        let json = serde_json::to_string(&pr).unwrap();
+        assert!(json.contains(r#""headRef":"feature/login""#), "{json}");
+        assert!(json.contains(r#""isDraft":false"#), "{json}");
+        assert!(json.contains(r#""state":"success""#), "{json}");
+
+        let created: GhCreatedDto = serde_json::from_str(r#"{"number":7}"#).unwrap();
+        assert_eq!(created.number, 7);
+        assert_eq!(created.url, "");
+        let checkout: GhCheckoutPullRequest =
+            serde_json::from_str(r#"{"repo":"/r","number":42}"#).unwrap();
+        assert_eq!(checkout.number, 42);
+        let create: GhCreatePullRequest =
+            serde_json::from_str(r#"{"repo":"/r","base":"main","head":"f","title":"t"}"#).unwrap();
+        assert!(!create.draft && create.body.is_empty());
+        // Los ajustes antiguos sin `ghPath` siguen cargando con `gh` del PATH.
+        let old: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.gh_path, DEFAULT_GH_PATH);
+        let clear: SettingsPatch = serde_json::from_str(r#"{"ghPath":null}"#).unwrap();
+        assert_eq!(clear.gh_path, Some(None));
     }
 }

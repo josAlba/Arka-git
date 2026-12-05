@@ -8,6 +8,8 @@ use futures::executor::block_on;
 use crate::assistant::application::fakes::{FakeAi, FakeSource, MemorySecrets};
 use crate::assistant::application::{self as assistant, AiProviderRegistry};
 use crate::assistant::domain::AiSettingsState;
+use crate::github::application as github;
+use crate::github::application::fakes::FakeGitHub;
 use crate::identity::application as identity;
 use crate::identity::application::fakes::{FakeGitIdentity, SeqIds};
 use crate::identity::domain::ProfilesSnapshot;
@@ -51,6 +53,7 @@ fn bus() -> Bus {
     let registry = Arc::new(AiProviderRegistry::new(vec![Arc::new(FakeAi::default())]));
     let source = Arc::new(FakeSource::default());
     let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
+    let github = Arc::new(FakeGitHub::ready());
 
     Bus::new()
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
@@ -237,6 +240,15 @@ fn bus() -> Bus {
             registry,
             Arc::new(|| 0),
         ))
+        .register::<GhStatus, _>(github::StatusQueryHandler::new(github.clone()))
+        .register::<GhPullRequests, _>(github::PullRequestsQueryHandler::new(github.clone()))
+        .register::<GhPullRequest, _>(github::PullRequestQueryHandler::new(github.clone()))
+        .register::<GhCreatePullRequest, _>(github::CreatePullRequestHandler::new(github.clone()))
+        .register::<GhCheckoutPullRequest, _>(github::CheckoutPullRequestHandler::new(
+            github.clone(),
+        ))
+        .register::<GhIssues, _>(github::IssuesQueryHandler::new(github.clone()))
+        .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(github))
 }
 
 #[test]
@@ -249,7 +261,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 89 - app_only.len());
+    assert_eq!(registered.len(), 96 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

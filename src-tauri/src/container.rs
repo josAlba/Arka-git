@@ -7,6 +7,8 @@ use std::time::Instant;
 use arka_contract::*;
 use arka_core::assistant::application::{self as assistant, AiProviderRegistry};
 use arka_core::assistant::domain::AiSettingsState;
+use arka_core::github::application as github;
+use arka_core::github::application::GitHubGateway;
 use arka_core::identity::application as identity;
 use arka_core::identity::domain::ProfilesSnapshot;
 use arka_core::insights::application as insights;
@@ -17,7 +19,7 @@ use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::{
-    AnthropicProvider, EnvironmentProbe, GitBranches, GitHistoryReader, GitIdentityConfig,
+    AnthropicProvider, EnvironmentProbe, GhCli, GitBranches, GitHistoryReader, GitIdentityConfig,
     GitIntegration, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
     GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitWorkingTree, GitWorktrees,
     JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
@@ -40,13 +42,18 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         AppSettingsDto::default(),
     ));
     let git = GitRunner::new();
-    if let Some(path) = std::fs::read_to_string(data("settings.json"))
+    let gh = GhCli::new();
+    let gateway: Arc<dyn GitHubGateway> = Arc::new(gh.clone());
+    if let Some(saved) = std::fs::read_to_string(data("settings.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<AppSettingsDto>(&s).ok())
-        .map(|s| s.git_path)
-        .filter(|p| !p.trim().is_empty())
     {
-        git.set_git_path(path);
+        if !saved.git_path.trim().is_empty() {
+            git.set_git_path(saved.git_path);
+        }
+        if !saved.gh_path.trim().is_empty() {
+            gh.set_gh_path(saved.gh_path);
+        }
     }
 
     let clock = Arc::new(SystemClock);
@@ -102,7 +109,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     Bus::new()
         // Sistema y entrega
         .register::<SystemEnvironment, _>(EnvironmentHandler {
-            probe: EnvironmentProbe::new(git.clone()),
+            probe: EnvironmentProbe::new(git.clone()).with_gh_path(gh.gh_path()),
             app_version,
         })
         .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
@@ -116,10 +123,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         )))
         // Ajustes
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(settings_store.clone()))
-        .register::<UpdateSettings, _>(UpdateSettingsAndGitPath {
+        .register::<UpdateSettings, _>(UpdateSettingsAndPaths {
             inner: settings::UpdateSettingsHandler::new(settings_store.clone()),
             store: settings_store.clone(),
             git,
+            gh: gh.clone(),
         })
         // Workspace
         .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
@@ -320,6 +328,16 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             registry,
             monotonic_ms,
         ))
+        // GitHub mediante `gh` (F-13)
+        .register::<GhStatus, _>(github::StatusQueryHandler::new(gateway.clone()))
+        .register::<GhPullRequests, _>(github::PullRequestsQueryHandler::new(gateway.clone()))
+        .register::<GhPullRequest, _>(github::PullRequestQueryHandler::new(gateway.clone()))
+        .register::<GhCreatePullRequest, _>(github::CreatePullRequestHandler::new(gateway.clone()))
+        .register::<GhCheckoutPullRequest, _>(github::CheckoutPullRequestHandler::new(
+            gateway.clone(),
+        ))
+        .register::<GhIssues, _>(github::IssuesQueryHandler::new(gateway.clone()))
+        .register::<GhCreateIssue, _>(github::CreateIssueHandler::new(gateway))
 }
 
 /// `system.environment`: versiones de git y gh, plataforma y versión de la app.
@@ -353,21 +371,24 @@ fn platform() -> &'static str {
     }
 }
 
-/// Decorador de `settings.update`: además de guardar, aplica la nueva ruta de git al runner compartido.
-struct UpdateSettingsAndGitPath<S: DocumentStore<AppSettingsDto>> {
+/// Decorador de `settings.update`: además de guardar, aplica las rutas de git y `gh`
+/// a los adaptadores compartidos.
+struct UpdateSettingsAndPaths<S: DocumentStore<AppSettingsDto>> {
     inner: settings::UpdateSettingsHandler,
     store: Arc<S>,
     git: GitRunner,
+    gh: GhCli,
 }
 
 #[async_trait]
 impl<S: DocumentStore<AppSettingsDto> + 'static> Handler<UpdateSettings>
-    for UpdateSettingsAndGitPath<S>
+    for UpdateSettingsAndPaths<S>
 {
     async fn handle(&self, msg: UpdateSettings, ctx: &Ctx) -> AppResult<()> {
         self.inner.handle(msg, ctx).await?;
         let settings = self.store.load().await?;
         self.git.set_git_path(settings.git_path);
+        self.gh.set_gh_path(settings.gh_path);
         Ok(())
     }
 }
