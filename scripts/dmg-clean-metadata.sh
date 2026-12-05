@@ -15,8 +15,13 @@ cleanup() {
 trap cleanup EXIT
 
 # La DMG original es comprimida (UDZO) y no se puede montar en escritura.
-rw="$work/rw.dmg"
+# `hdiutil convert` añade la extensión `.dmg` a la salida si no la lleva.
+rw="$work/rw"
 hdiutil convert "$dmg" -format UDRW -o "$rw" >/dev/null
+if [[ ! -f "$rw.dmg" ]]; then
+  echo "No se generó la imagen temporal UDRW" >&2
+  exit 1
+fi
 hdiutil attach "$rw.dmg" -mountpoint "$mount" -nobrowse -noautoopen >/dev/null
 
 # El icono de volumen no es contenido del usuario y Tauri lo deja visible en
@@ -29,10 +34,10 @@ sync
 hdiutil detach "$mount" >/dev/null
 trap - EXIT
 
-out="$work/final.dmg"
+out="$work/final"
 hdiutil convert "$rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$out" >/dev/null
-hdiutil verify "$out" >/dev/null
+hdiutil verify "$out.dmg" >/dev/null
 
-mv "$out" "$dmg"
+mv "$out.dmg" "$dmg"
 rm -rf "$work" "$mount"
 echo "DMG limpia: $dmg"
