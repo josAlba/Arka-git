@@ -21,6 +21,7 @@ use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
+use crate::components::audit_panel::AuditPanel;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::format::{basename, format_size, worktree_color};
@@ -693,6 +694,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let integration_op = RwSignal::new(None::<IntegrationOp>);
     let integration_target = RwSignal::new(None::<String>);
     let assistant_open = store.assistant_open(&repo);
+    let audit_open = store.audit_panel_open(&repo);
     let path = StoredValue::new(repo.clone());
     let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
     let active_signal = Signal::derive(move || state.worktree.get());
@@ -1119,6 +1121,15 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     <span class="ico"><Icon name="sparkle" /></span>
                     "Asistente"
                 </button>
+                <button
+                    class=move || if audit_open.get() { "tool active" } else { "tool" }
+                    on:click=move |_| store.toggle_audit_panel(&base.get_value())
+                    title="Ver los comandos git/gh que ejecuta Arka"
+                    aria-pressed=move || if audit_open.get() { "true" } else { "false" }
+                >
+                    <span class="ico"><Icon name="list" /></span>
+                    "Auditoría"
+                </button>
                 <span class="sep"></span>
                 <button
                     class="tool"
@@ -1193,6 +1204,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 })
             />
             <TerminalPanel repo=repo.clone() active_worktree=active_signal />
+            <AuditPanel repo=repo.clone() />
             {move || {
                 branch_from
                     .get()

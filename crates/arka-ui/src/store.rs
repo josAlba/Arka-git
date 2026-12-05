@@ -86,6 +86,8 @@ struct RepoArc {
     /// F-18: pestañas de terminal del repositorio (sobreviven al cambio de vista).
     terminals: ArcRwSignal<Vec<TerminalTab>>,
     terminal_panel_open: ArcRwSignal<bool>,
+    /// F-15: panel de auditoría de comandos visible (independiente de la terminal).
+    audit_panel_open: ArcRwSignal<bool>,
     /// F-18.3: al cambiar de worktree se filtra por él salvo que el usuario muestre todas.
     terminal_show_all: ArcRwSignal<bool>,
     /// F-18.2: petición de apertura lanzada desde una sub-pestaña de worktree.
@@ -109,6 +111,7 @@ impl RepoArc {
             identity_tick: ArcRwSignal::new(0),
             terminals: ArcRwSignal::new(Vec::new()),
             terminal_panel_open: ArcRwSignal::new(false),
+            audit_panel_open: ArcRwSignal::new(false),
             terminal_show_all: ArcRwSignal::new(false),
             terminal_request: ArcRwSignal::new(None),
             assistant_open: ArcRwSignal::new(false),
@@ -447,6 +450,18 @@ impl Store {
 
     pub fn terminal_show_all(&self, repo: &str) -> RwSignal<bool> {
         RwSignal::from(self.arc(repo).terminal_show_all)
+    }
+
+    // ───────── Auditoría de comandos (F-15) ─────────
+
+    pub fn audit_panel_open(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).audit_panel_open)
+    }
+
+    pub fn toggle_audit_panel(&self, repo: &str) {
+        self.arc(repo)
+            .audit_panel_open
+            .update(|open| *open = !*open);
     }
 
     pub fn terminal_request(&self, repo: &str) -> RwSignal<Option<TerminalRequest>> {

@@ -222,6 +222,33 @@ pub fn terminal_title(branch: &str, shell: &str) -> String {
     format!("{branch} · {shell}")
 }
 
+/// Línea de comando copiable para la auditoría (F-15).
+///
+/// Escapa con comillas simples los argumentos que tienen espacios o metacaracteres, de modo que
+/// lo que se copia se pueda pegar en una shell.
+pub fn command_line(command: &str, args: &[String]) -> String {
+    let mut out = shell_quote(command);
+    for arg in args {
+        out.push(' ');
+        out.push_str(&shell_quote(arg));
+    }
+    out
+}
+
+fn shell_quote(value: &str) -> String {
+    if value.is_empty() {
+        return "''".into();
+    }
+    let safe = value.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '-' | '_' | '/' | '.' | ':' | '@' | '%' | '+' | '=')
+    });
+    if safe {
+        return value.to_string();
+    }
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
 /// Tamaño legible en base 1024 (`120 MB`, `1.5 MB`, `0 B`) para F-17.1.
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -599,6 +626,27 @@ mod tests {
         );
         assert_eq!(format_savings(1024, 1024, 0), "1 KB → 1 KB (sin cambios)");
         assert_eq!(format_savings(2048, 1024, 0), "2 KB → 1 KB (−<1 %)");
+    }
+
+    #[test]
+    fn f_15_la_linea_de_comando_escapa_argumentos() {
+        assert_eq!(
+            command_line(
+                "git",
+                &[
+                    "commit".into(),
+                    "-m".into(),
+                    "hola mundo".into(),
+                    "O'Brien".into()
+                ]
+            ),
+            "git commit -m 'hola mundo' 'O'\\''Brien'"
+        );
+        assert_eq!(
+            command_line("gh", &["pr".into(), "list".into()]),
+            "gh pr list"
+        );
+        assert_eq!(command_line("git", &[String::new()]), "git ''");
     }
 
     #[test]
