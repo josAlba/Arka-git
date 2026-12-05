@@ -246,6 +246,18 @@ fn bus() -> Bus {
             registry.clone(),
             source.clone(),
         ))
+        .register::<ExplainCommit, _>(assistant::ExplainCommitHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            source.clone(),
+        ))
+        .register::<GeneratePullRequest, _>(assistant::GeneratePullRequestHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            source.clone(),
+        ))
         .register::<Chat, _>(assistant::ChatHandler::new(
             ai_store.clone(),
             secrets.clone(),
@@ -321,7 +333,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 123 - app_only.len());
+    assert_eq!(registered.len(), 125 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

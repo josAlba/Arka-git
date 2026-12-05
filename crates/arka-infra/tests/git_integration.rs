@@ -1223,6 +1223,38 @@ async fn f_12_7_contexto_del_repositorio_para_chat_ramas_commits_y_conflictos() 
     );
     assert!(text.conflicted_files(dir).await.unwrap().is_empty());
 
+    // F-12.4: solo los commits de feature/x respecto a main, con hash corto.
+    let range = text
+        .commits_between(dir, "main", "feature/x")
+        .await
+        .unwrap();
+    assert!(range.iter().any(|c| c.contains("feat: rama")), "{range:?}");
+    assert!(!range.iter().any(|c| c.contains("fix: main")), "{range:?}");
+    assert_eq!(
+        text.commits_between(dir, "--x", "feature/x")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+
+    // F-12.3: mensaje, autor, fecha y archivos del commit.
+    let meta = text.commit_context(dir, "feature/x").await.unwrap();
+    assert_eq!(meta.summary, "feat: rama");
+    assert!(!meta.author.is_empty() && !meta.date.is_empty());
+    assert!(
+        meta.files.iter().any(|f| f.contains("a.txt")),
+        "{:?}",
+        meta.files
+    );
+    assert_eq!(
+        text.commit_context(dir, "--output=x")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+
     // Un merge que choca deja el archivo sin resolver: el chat lo adjunta con sus marcadores.
     let _ = sb.git.exec(dir, &git_args!["merge", "feature/x"]).await;
     assert_eq!(

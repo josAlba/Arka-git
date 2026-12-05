@@ -342,6 +342,18 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             registry.clone(),
             text_source.clone(),
         ))
+        .register::<ExplainCommit, _>(assistant::ExplainCommitHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            text_source.clone(),
+        ))
+        .register::<GeneratePullRequest, _>(assistant::GeneratePullRequestHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+            text_source.clone(),
+        ))
         .register::<Chat, _>(assistant::ChatHandler::new(
             ai_store.clone(),
             secrets.clone(),

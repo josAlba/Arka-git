@@ -1,6 +1,7 @@
 use arka_contract::{
-    Checkout, CommitDetailDto, FilterChipDto, FilterKey, GraphRowDto, HistoryFilterDto,
-    MergesFilter, VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff, VcHistory,
+    Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GraphRowDto,
+    HistoryFilterDto, MergesFilter, VcAuthors, VcBranches, VcCommitDetail, VcCommitFileDiff,
+    VcHistory,
 };
 use leptos::prelude::*;
 
@@ -8,7 +9,8 @@ use crate::components::commit_graph::CommitGraph;
 use crate::components::diff_view::DiffView;
 use crate::components::ui::{Avatar, Empty, StatusIcon};
 use crate::icons::Icon;
-use crate::ipc::call;
+use crate::ipc::{Cancel, call, stream};
+use crate::screens::github::MarkdownBody;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
 use crate::screens::wizards::reset::ResetWizard;
 use crate::store::{Store, ToastKind};
@@ -243,6 +245,55 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
     let diff = RwSignal::new(None::<String>);
     let repo = StoredValue::new(repo);
     let hash = StoredValue::new(hash);
+    let explanation = RwSignal::new(None::<String>);
+    let explaining = RwSignal::new(false);
+    let ai_cancel = StoredValue::new(None::<Cancel>);
+    let explain = Callback::new(move |()| {
+        if explaining.get_untracked() {
+            return;
+        }
+        explaining.set(true);
+        explanation.set(Some(String::new()));
+        let (fut, cancel) = stream(
+            ExplainCommit {
+                repo: repo.get_value(),
+                hash: hash.get_value(),
+            },
+            move |chunk| {
+                explanation.try_update(|text| {
+                    if let Some(text) = text {
+                        text.push_str(&chunk);
+                    }
+                });
+            },
+        );
+        ai_cancel.set_value(Some(cancel));
+        spawn(async move {
+            let result = fut.await;
+            explaining.try_set(false);
+            ai_cancel.set_value(None);
+            match result {
+                Ok(text) => {
+                    explanation.try_set(Some(text));
+                }
+                Err(e) if e.code == "ai.not-configured" => {
+                    explanation.try_set(None);
+                    store.set_ai_wizard(true);
+                }
+                Err(e) if e.code == "ai.cancelled" => {
+                    if explanation
+                        .with(|text| text.as_deref().unwrap_or_default().trim().is_empty())
+                    {
+                        explanation.try_set(None);
+                    }
+                }
+                Err(e) => {
+                    explanation.try_set(None);
+                    store.report(&e, "La IA no pudo explicar el commit");
+                }
+            }
+        });
+    });
     spawn(async move {
         match call(VcCommitDetail {
             repo: repo.get_value(),
@@ -356,8 +407,94 @@ fn CommitDetail(repo: String, hash: String) -> impl IntoView {
                             " ⧉"
                         </button>
                         {parents}
+                        <span class="grow"></span>
+                        <button
+                            class="btn ghost sm commit-ai-trigger"
+                            aria-label="Explicar este commit con IA"
+                            title="Explica el commit en lenguaje llano; no modifica nada"
+                            on:click=move |_| explain.run(())
+                        >
+                            <span class="icon"><Icon name="sparkle" /></span>
+                            " Explicar con IA"
+                        </button>
                     </div>
                 </section>
+                {move || {
+                    (explaining.get() || explanation.with(Option::is_some))
+                        .then(|| {
+                            view! {
+                            <section
+                                class="commit-ai"
+                                aria-label="Explicación del commit con IA"
+                                aria-live="polite"
+                            >
+                                <div class="commit-ai-head">
+                                    <span class="icon"><Icon name="sparkle" /></span>
+                                    <strong>"Explicación con IA"</strong>
+                                    <span class="grow"></span>
+                                    {if explaining.get() {
+                                        view! {
+                                            <button
+                                                class="btn sm"
+                                                aria-label="Detener la explicación"
+                                                on:click=move |_| {
+                                                    if let Some(cancel) = ai_cancel.get_value() {
+                                                        cancel.cancel();
+                                                    }
+                                                }
+                                            >
+                                                <span class="spinner"></span>
+                                                " Detener"
+                                            </button>
+                                        }
+                                            .into_any()
+                                    } else {
+                                        view! {
+                                            <button
+                                                class="btn ghost sm"
+                                                aria-label="Regenerar la explicación"
+                                                on:click=move |_| explain.run(())
+                                            >
+                                                <span class="icon"><Icon name="refresh" /></span>
+                                                " Regenerar"
+                                            </button>
+                                        }
+                                            .into_any()
+                                    }}
+                                </div>
+                                {move || {
+                                    let text = explanation.get().unwrap_or_default();
+                                    if text.trim().is_empty() {
+                                        view! {
+                                            <p class="muted commit-ai-note">
+                                                {if explaining.get() {
+                                                    "Analizando el commit…"
+                                                } else {
+                                                    "Sin explicación."
+                                                }}
+                                            </p>
+                                        }
+                                            .into_any()
+                                    } else {
+                                        view! {
+                                            <div class="commit-ai-body">
+                                                <MarkdownBody body=text.clone() />
+                                                {explaining
+                                                    .get()
+                                                    .then(|| {
+                                                        view! {
+                                                            <span class="assistant-cursor" aria-hidden="true"></span>
+                                                        }
+                                                    })}
+                                            </div>
+                                        }
+                                            .into_any()
+                                    }
+                                }}
+                            </section>
+                        }
+                    })
+                }}
                 <section>
                     <div class="row" style="margin-bottom: 6px">
                         <strong class="grow">{d.files.len()} " archivos"</strong>

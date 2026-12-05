@@ -8,22 +8,24 @@ use arka_contract::{
     ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
     ChatHistoryList, ChatHistorySave, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatPromptsDto,
     ChatRole, CommitSuggestionDto, ConfigureProvider, ConflictConfidenceDto,
-    ConflictFileSuggestionDto, ConflictSuggestionDto, DeleteChatPrompt, GenerateCommitMessage,
-    LatencyDto, ListModels, RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt,
-    SuggestConflictResolution, TestConnection, UpdateAiPreferences,
+    ConflictFileSuggestionDto, ConflictSuggestionDto, DeleteChatPrompt, ExplainCommit,
+    GenerateCommitMessage, GeneratePullRequest, LatencyDto, ListModels, PullRequestSuggestionDto,
+    RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
+    TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
 
 use super::ports::{
-    AiCompletionPort, ChatIdGenerator, CompletionRequest, ConflictContext, ConflictContextSource,
-    RepoTextSource, SecretStore, secret_key,
+    AiCompletionPort, ChatIdGenerator, CommitContext, CompletionRequest, ConflictContext,
+    ConflictContextSource, RepoTextSource, SecretStore, secret_key,
 };
 use crate::assistant::domain::{
-    AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, ConflictPrompt, Prompt,
-    PromptBuilder, PromptLibrary, PromptMessage, SavedConversation, SavedPrompt, attachment_block,
-    estimate_tokens, is_builtin, normalize_title, parse_commit_suggestion,
-    parse_conflict_suggestion, provider_info, providers, render_template, validate_prompt,
+    AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt, ConflictPrompt,
+    Prompt, PromptBuilder, PromptLibrary, PromptMessage, SavedConversation, SavedPrompt,
+    attachment_block, estimate_tokens, is_builtin, normalize_title, parse_commit_suggestion,
+    parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
+    validate_prompt,
 };
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
 use crate::version_control::application::handlers::safe_diff_path;
@@ -273,6 +275,135 @@ impl Handler<GenerateCommitMessage> for GenerateCommitMessageHandler {
             );
         }
         Ok(CommitSuggestionDto { summary, body })
+    }
+}
+
+/// F-12.3: explica un commit en lenguaje llano, en streaming y sin modificar nada.
+pub struct ExplainCommitHandler {
+    completion: Completion,
+    source: Arc<dyn RepoTextSource>,
+}
+
+impl ExplainCommitHandler {
+    pub fn new(
+        store: Arc<AiSettingsStore>,
+        secrets: Arc<dyn SecretStore>,
+        registry: Arc<AiProviderRegistry>,
+        source: Arc<dyn RepoTextSource>,
+    ) -> Self {
+        Self {
+            completion: Completion {
+                store,
+                secrets,
+                registry,
+            },
+            source,
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<ExplainCommit> for ExplainCommitHandler {
+    async fn handle(&self, p: ExplainCommit, ctx: &Ctx) -> AppResult<String> {
+        self.completion.ensure_configured().await?;
+        let info: CommitContext = self.source.commit_context(&p.repo, &p.hash).await?;
+        let diff = self.source.commit_patch(&p.repo, &p.hash).await?;
+        let settings = self.completion.store.load().await?;
+        let prompt = PromptBuilder::explain_commit(
+            CommitPrompt {
+                hash: &p.hash,
+                summary: &info.summary,
+                body: &info.body,
+                author: &info.author,
+                date: &info.date,
+                files: &info.files,
+                diff: &diff,
+            },
+            settings.language,
+        );
+        let text = self.completion.run(prompt, ctx).await?;
+        if text.trim().is_empty() {
+            return fail(
+                "ai.empty-response",
+                "La IA no devolvió una explicación. Prueba de nuevo u otro modelo.",
+            );
+        }
+        Ok(text.trim().to_string())
+    }
+}
+
+/// F-12.4: propone título y descripción de PR desde los commits de `base..head`.
+pub struct GeneratePullRequestHandler {
+    completion: Completion,
+    source: Arc<dyn RepoTextSource>,
+}
+
+impl GeneratePullRequestHandler {
+    pub fn new(
+        store: Arc<AiSettingsStore>,
+        secrets: Arc<dyn SecretStore>,
+        registry: Arc<AiProviderRegistry>,
+        source: Arc<dyn RepoTextSource>,
+    ) -> Self {
+        Self {
+            completion: Completion {
+                store,
+                secrets,
+                registry,
+            },
+            source,
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<GeneratePullRequest> for GeneratePullRequestHandler {
+    async fn handle(
+        &self,
+        p: GeneratePullRequest,
+        ctx: &Ctx,
+    ) -> AppResult<PullRequestSuggestionDto> {
+        self.completion.ensure_configured().await?;
+        let (base, head) = (p.base.trim(), p.head.trim());
+        if base.is_empty() || head.is_empty() {
+            return fail(
+                "ai.branch-required",
+                "Elige la rama base y la rama propuesta",
+            );
+        }
+        if base == head {
+            return fail(
+                "ai.same-branches",
+                "La rama base y la propuesta deben ser distintas",
+            );
+        }
+        let commits = self.source.commits_between(&p.repo, base, head).await?;
+        if commits.is_empty() {
+            return fail(
+                "ai.no-commits",
+                format!("La rama {head} no tiene commits respecto a {base}"),
+            );
+        }
+        let diff = self.source.branch_diff(&p.repo, base, head).await?;
+        let settings = self.completion.store.load().await?;
+        let prompt = PromptBuilder::pull_request(
+            base,
+            head,
+            &commits,
+            &diff,
+            settings.language,
+            settings.conventional_commits,
+            None,
+        );
+        let text = self.completion.run(prompt, ctx).await?;
+        let (title, body) = parse_pull_request(&text);
+        if title.is_empty() {
+            return fail(
+                "ai.empty-response",
+                "La IA no devolvió un título. Prueba de nuevo u otro modelo.",
+            );
+        }
+        Ok(PullRequestSuggestionDto { title, body })
     }
 }
 
@@ -1086,6 +1217,27 @@ mod tests {
             );
             run_with(&h, GenerateCommitMessage { repo: "/r".into() }, ctx)
         }
+        fn explain(&self, msg: ExplainCommit, ctx: &Ctx) -> AppResult<String> {
+            let h = ExplainCommitHandler::new(
+                self.store.clone(),
+                self.secrets.clone(),
+                self.registry.clone(),
+                self.source.clone(),
+            );
+            run_with(&h, msg, ctx)
+        }
+        fn generate_pull_request(
+            &self,
+            msg: GeneratePullRequest,
+        ) -> AppResult<PullRequestSuggestionDto> {
+            let h = GeneratePullRequestHandler::new(
+                self.store.clone(),
+                self.secrets.clone(),
+                self.registry.clone(),
+                self.source.clone(),
+            );
+            run(&h, msg)
+        }
         fn chat(&self, msg: Chat) -> AppResult<String> {
             run(
                 &ChatHandler::new(
@@ -1383,6 +1535,253 @@ mod tests {
     }
 
     #[test]
+    fn f_12_3_explica_un_commit_en_streaming_con_sus_metadatos_e_idioma() {
+        let s = setup_with(
+            FakeAi::new(Ok("## Resumen\n\nAñade un botón al formulario.".into())),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let (ctx, chunks) = capturing_ctx();
+        let out = s
+            .explain(
+                ExplainCommit {
+                    repo: "/r".into(),
+                    hash: "abc1234".into(),
+                },
+                &ctx,
+            )
+            .unwrap();
+        assert_eq!(out, "## Resumen\n\nAñade un botón al formulario.");
+        assert!(chunks.lock().unwrap().concat().contains("Resumen"));
+        assert_eq!(
+            *s.source.calls.lock().unwrap(),
+            ["commit-meta:/r:abc1234", "commit:/r:abc1234"]
+        );
+        let req = s.ai.requests()[0].0.clone();
+        assert_eq!(req.max_tokens, 1200);
+        assert!(req.system.contains("español") && req.system.contains("never invent"));
+        let content = &req.messages[0].content;
+        assert!(content.contains("Commit: abc1234"));
+        assert!(content.contains("Author: Ana"));
+        assert!(content.contains("feat: uno"));
+        assert!(content.contains("M a.ts"));
+        assert!(content.contains("Diff:\npatch"));
+    }
+
+    #[test]
+    fn f_12_3_respeta_el_idioma_y_no_lee_el_commit_sin_proveedor() {
+        let s = setup();
+        let e = s
+            .explain(
+                ExplainCommit {
+                    repo: "/r".into(),
+                    hash: "abc1234".into(),
+                },
+                &Ctx::default(),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, "ai.not-configured");
+        assert!(s.source.calls.lock().unwrap().is_empty());
+
+        let s = setup();
+        s.configure("m", Some(KEY), true).unwrap();
+        let prefs = UpdateAiPreferences {
+            language: Language::En,
+            conventional_commits: true,
+        };
+        run(&UpdateAiPreferencesHandler::new(s.store.clone()), prefs).unwrap();
+        s.explain(
+            ExplainCommit {
+                repo: "/r".into(),
+                hash: "abc1234".into(),
+            },
+            &Ctx::default(),
+        )
+        .unwrap();
+        let system = s.ai.requests()[0].0.system.clone();
+        assert!(system.contains("English") && !system.contains("español"));
+    }
+
+    #[test]
+    fn f_12_3_propaga_errores_y_respuestas_vacias_al_explicar() {
+        let s = setup_with(
+            FakeAi::new(Err(DomainError::new("ai.invalid-key", "x"))),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        assert_eq!(
+            s.explain(
+                ExplainCommit {
+                    repo: "/r".into(),
+                    hash: "abc1234".into(),
+                },
+                &Ctx::default(),
+            )
+            .unwrap_err()
+            .code,
+            "ai.invalid-key"
+        );
+        let s = setup_with(FakeAi::new(Ok("   ".into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        assert_eq!(
+            s.explain(
+                ExplainCommit {
+                    repo: "/r".into(),
+                    hash: "abc1234".into(),
+                },
+                &Ctx::default(),
+            )
+            .unwrap_err()
+            .code,
+            "ai.empty-response"
+        );
+    }
+
+    #[test]
+    fn f_12_4_genera_la_pr_con_los_commits_del_rango_en_streaming() {
+        let s = setup_with(
+            FakeAi::new(Ok(
+                "feat(ui): mejora el login\n\n## Qué cambia\n- Añade un botón".into(),
+            )),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let (ctx, chunks) = capturing_ctx();
+        let out = run_with(
+            &GeneratePullRequestHandler::new(
+                s.store.clone(),
+                s.secrets.clone(),
+                s.registry.clone(),
+                s.source.clone(),
+            ),
+            GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "feature/x".into(),
+            },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(out.title, "feat(ui): mejora el login");
+        assert_eq!(out.body, "## Qué cambia\n- Añade un botón");
+        assert!(chunks.lock().unwrap().concat().contains("mejora"));
+        assert_eq!(
+            *s.source.calls.lock().unwrap(),
+            ["range:/r:main..feature/x", "branch:/r:main...feature/x"]
+        );
+        let req = s.ai.requests()[0].0.clone();
+        assert_eq!(req.max_tokens, 1800);
+        assert!(
+            req.system.contains("Conventional Commits")
+                && req.system.contains("español")
+                && req.system.contains("never invent")
+        );
+        let content = &req.messages[0].content;
+        assert!(content.contains("Commits in main..feature/x"));
+        assert!(content.contains("- abc1234 feat: uno"));
+        assert!(content.contains("- def5678 fix: dos"));
+        assert!(content.contains("Condensed diff"));
+    }
+
+    #[test]
+    fn f_12_4_respeta_idioma_y_conventional_commits_desactivado() {
+        let s = setup();
+        s.configure("m", Some(KEY), true).unwrap();
+        let prefs = UpdateAiPreferences {
+            language: Language::En,
+            conventional_commits: false,
+        };
+        run(&UpdateAiPreferencesHandler::new(s.store.clone()), prefs).unwrap();
+        s.generate_pull_request(GeneratePullRequest {
+            repo: "/r".into(),
+            base: "main".into(),
+            head: "feature/x".into(),
+        })
+        .unwrap();
+        let system = s.ai.requests()[0].0.system.clone();
+        assert!(system.contains("English"));
+        assert!(!system.contains("Conventional Commits"));
+        assert!(system.contains("concise imperative title"));
+    }
+
+    #[test]
+    fn f_12_4_sin_commits_o_sin_proveedor_da_un_error_claro() {
+        let s = setup_with(
+            FakeAi::default(),
+            FakeSource {
+                range_commits: vec![],
+                ..Default::default()
+            },
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let e = s
+            .generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "feature/x".into(),
+            })
+            .unwrap_err();
+        assert_eq!(e.code, "ai.no-commits");
+        assert_eq!(
+            e.message,
+            "La rama feature/x no tiene commits respecto a main"
+        );
+        assert!(s.ai.requests().is_empty());
+        assert_eq!(
+            *s.source.calls.lock().unwrap(),
+            ["range:/r:main..feature/x"]
+        );
+
+        let s = setup();
+        let e = s
+            .generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "feature/x".into(),
+            })
+            .unwrap_err();
+        assert_eq!(e.code, "ai.not-configured");
+        assert!(s.source.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn f_12_4_valida_ramas_y_respuesta_vacia_sin_llamar_a_la_ia() {
+        let s = setup();
+        s.configure("m", Some(KEY), true).unwrap();
+        let e = s
+            .generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "main".into(),
+            })
+            .unwrap_err();
+        assert_eq!(e.code, "ai.same-branches");
+        assert!(s.source.calls.lock().unwrap().is_empty());
+        assert!(s.ai.requests().is_empty());
+        let e = s
+            .generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: " ".into(),
+                head: "feature/x".into(),
+            })
+            .unwrap_err();
+        assert_eq!(e.code, "ai.branch-required");
+
+        let s = setup_with(FakeAi::new(Ok("   ".into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        assert_eq!(
+            s.generate_pull_request(GeneratePullRequest {
+                repo: "/r".into(),
+                base: "main".into(),
+                head: "feature/x".into(),
+            })
+            .unwrap_err()
+            .code,
+            "ai.empty-response"
+        );
+    }
+
+    #[test]
     fn f_12_7_chat_adjunta_contexto_del_repo() {
         let s = setup();
         s.configure("m", Some(KEY), true).unwrap();
@@ -1513,6 +1912,21 @@ mod tests {
             }
             async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
                 self.0.commit_patch(repo, hash).await
+            }
+            async fn commit_context(
+                &self,
+                repo: &str,
+                hash: &str,
+            ) -> AppResult<crate::assistant::application::ports::CommitContext> {
+                self.0.commit_context(repo, hash).await
+            }
+            async fn commits_between(
+                &self,
+                repo: &str,
+                base: &str,
+                head: &str,
+            ) -> AppResult<Vec<String>> {
+                self.0.commits_between(repo, base, head).await
             }
             async fn file_content(&self, repo: &str, path: &str) -> AppResult<String> {
                 self.0.file_content(repo, path).await

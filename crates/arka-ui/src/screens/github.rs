@@ -6,9 +6,10 @@
 use std::collections::BTreeSet;
 
 use arka_contract::{
-    BranchDto, BranchesDto, GhCheckoutPullRequest, GhCreateIssue, GhCreateIssueBranch,
-    GhCreatePullRequest, GhIssue, GhIssues, GhPullRequest, GhPullRequests, GhStatus, GhStatusDto,
-    IssueDto, OpenExternal, PullRequestDto, Stash, StatusDto, VcBranches, VcStatus,
+    BranchDto, BranchesDto, GeneratePullRequest, GhCheckoutPullRequest, GhCreateIssue,
+    GhCreateIssueBranch, GhCreatePullRequest, GhIssue, GhIssues, GhPullRequest, GhPullRequests,
+    GhStatus, GhStatusDto, IssueDto, OpenExternal, PullRequestDto, Stash, StatusDto, VcBranches,
+    VcStatus,
 };
 use leptos::prelude::*;
 
@@ -17,7 +18,7 @@ use crate::components::ui::{
 };
 use crate::format::{basename, branch_name_problem, issue_branch_name};
 use crate::icons::Icon;
-use crate::ipc::call;
+use crate::ipc::{Cancel, call, stream};
 use crate::markdown::{Block, Inline, parse_blocks, parse_inline};
 use crate::store::Store;
 use crate::util::{copy_to_clipboard, format_date, relative_time, spawn, use_async};
@@ -160,7 +161,7 @@ fn block_view(block: Block) -> AnyView {
 
 /// Pinta el cuerpo sin `inner_html`: todo el Markdown se convierte en nodos de texto seguros.
 #[component]
-fn MarkdownBody(body: String) -> impl IntoView {
+pub(crate) fn MarkdownBody(body: String) -> impl IntoView {
     view! {
         <div class="gh-md">
             {if body.trim().is_empty() {
@@ -318,6 +319,11 @@ fn CreatePullRequestWizard(
     let reviewers = RwSignal::new(String::new());
     let labels = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
+    // F-12.4: propuesta de título/descripción en streaming; el usuario la edita y confirma.
+    let ai_running = RwSignal::new(false);
+    let ai_streaming = RwSignal::new(String::new());
+    let ai_error = RwSignal::new(None::<String>);
+    let cancel_ai = StoredValue::new(None::<Cancel>);
 
     let locals = move || branches.get().map(|b| b.local).unwrap_or_default();
     let find = move |name: &str| locals().into_iter().find(|b| b.short_name == name);
@@ -358,6 +364,51 @@ fn CreatePullRequestWizard(
     let head_branch = move || find(&head.get());
     let head_published = move || published(&head_branch());
     let same = move || !base.get().is_empty() && base.get() == head.get();
+    let ai_blocked = Signal::derive(move || {
+        base.get().trim().is_empty() || head.get().trim().is_empty() || same() || !head_published()
+    });
+    let generate = Callback::new(move |()| {
+        if ai_running.get_untracked() || ai_blocked.get_untracked() {
+            return;
+        }
+        ai_running.set(true);
+        ai_error.set(None);
+        ai_streaming.set(String::new());
+        let (fut, cancel) = stream(
+            GeneratePullRequest {
+                repo: path.get_value(),
+                base: base.get_untracked(),
+                head: head.get_untracked(),
+            },
+            move |chunk| {
+                ai_streaming.try_update(|text| text.push_str(&chunk));
+            },
+        );
+        cancel_ai.set_value(Some(cancel));
+        spawn(async move {
+            let result = fut.await;
+            ai_running.try_set(false);
+            cancel_ai.set_value(None);
+            match result {
+                Ok(suggestion) => {
+                    title.try_set(suggestion.title);
+                    body.try_set(suggestion.body);
+                    ai_streaming.try_set(String::new());
+                }
+                Err(e) if e.code == "ai.not-configured" => {
+                    ai_streaming.try_set(String::new());
+                    store.set_ai_wizard(true);
+                }
+                Err(e) if e.code == "ai.cancelled" => {
+                    ai_streaming.try_set(String::new());
+                }
+                Err(e) => {
+                    ai_streaming.try_set(String::new());
+                    ai_error.try_set(Some(e.message));
+                }
+            }
+        });
+    });
     let step_problem = move || {
         if step.get() == 0 {
             if base.get().is_empty() {
@@ -545,6 +596,76 @@ fn CreatePullRequestWizard(
                         placeholder="¿Qué cambia y por qué?"
                     ></textarea>
                 </Field>
+                <div class="pr-ai" aria-label="Propuesta de PR con IA">
+                    <div class="pr-ai-head">
+                        <span class="icon"><Icon name="sparkle" /></span>
+                        <div class="grow">
+                            <strong>"Propuesta con IA"</strong>
+                            <div class="muted">
+                                "La IA propone título y descripción a partir de los commits de la rama. Revísalos y edítalos antes de crear la PR."
+                            </div>
+                        </div>
+                        {move || {
+                            if ai_running.get() {
+                                view! {
+                                    <button
+                                        class="btn sm"
+                                        aria-label="Detener la generación de la PR"
+                                        on:click=move |_| {
+                                            if let Some(cancel) = cancel_ai.get_value() {
+                                                cancel.cancel();
+                                            }
+                                        }
+                                    >
+                                        <span class="spinner"></span>
+                                        " Detener"
+                                    </button>
+                                }
+                                    .into_any()
+                            } else {
+                                view! {
+                                    <button
+                                        class="btn ai sm"
+                                        aria-label="Generar título y descripción con IA"
+                                        title="Usa los commits de la rama; no crea la PR"
+                                        disabled=move || ai_blocked.get()
+                                        on:click=move |_| generate.run(())
+                                    >
+                                        <span class="icon"><Icon name="sparkle" /></span>
+                                        " Generar con IA"
+                                    </button>
+                                }
+                                    .into_any()
+                            }
+                        }}
+                    </div>
+                    {move || {
+                        let text = ai_streaming.get();
+                        (ai_running.get() && !text.trim().is_empty())
+                            .then(|| {
+                                view! {
+                                    <pre class="pr-ai-stream" aria-live="polite">
+                                        {text}
+                                    </pre>
+                                }
+                            })
+                    }}
+                    {move || {
+                        ai_error
+                            .get()
+                            .map(|message| view! { <Callout kind="warn">{message}</Callout> })
+                    }}
+                    {move || {
+                        (!head_published() && !head.get().is_empty())
+                            .then(|| {
+                                view! {
+                                    <p class="muted pr-ai-note">
+                                        "Publica la rama antes de generar la PR: la IA necesita que sus commits estén en el remoto."
+                                    </p>
+                                }
+                            })
+                    }}
+                </div>
                 <CommandPreview>{command}</CommandPreview>
             }
                 .into_any(),

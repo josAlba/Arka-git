@@ -1994,6 +1994,14 @@ pub struct CommitSuggestionDto {
     pub body: String,
 }
 
+/// F-12.4: título y descripción propuestos para una pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestSuggestionDto {
+    pub title: String,
+    pub body: String,
+}
+
 /// Nivel de confianza heurístico de una propuesta de resolución (F-07.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -2280,6 +2288,28 @@ message!(
     "assistant.generateCommitMessage",
     Query,
     CommitSuggestionDto
+);
+
+/// F-12.3: explicación en lenguaje llano de un commit, en streaming.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExplainCommit {
+    pub repo: String,
+    pub hash: String,
+}
+message!(ExplainCommit, "assistant.explainCommit", Query, String);
+
+/// F-12.4: título y descripción de una PR a partir de `base..head`, en streaming.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeneratePullRequest {
+    pub repo: String,
+    pub base: String,
+    pub head: String,
+}
+message!(
+    GeneratePullRequest,
+    "assistant.generatePullRequest",
+    Query,
+    PullRequestSuggestionDto
 );
 
 /// Streaming: emite el texto del modelo a medida que llega.
@@ -2772,6 +2802,8 @@ mod tests {
             AiSettings::TYPE,
             ListModels::TYPE,
             GenerateCommitMessage::TYPE,
+            ExplainCommit::TYPE,
+            GeneratePullRequest::TYPE,
             Chat::TYPE,
             SuggestConflictResolution::TYPE,
             ResolveAllConflicts::TYPE,
