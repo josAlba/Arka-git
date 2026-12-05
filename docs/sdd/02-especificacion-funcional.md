@@ -371,3 +371,40 @@ Escenario: Email inválido
   Cuando creo un perfil con email "ana@"
   Entonces veo "Introduce un email válido" y no se puede guardar
 ```
+
+## F-53 · Paleta de comandos y atajos — P1
+**Historia**: Como usuario que trabaja con el teclado quiero abrir cualquier acción desde una paleta con búsqueda,
+sin recordar dónde está cada botón, y consultar los atajos disponibles.
+
+- **F-53.1** **Paleta** con `Ctrl/Cmd+K`: overlay modal con búsqueda difusa por nombre, sinónimos y sección;
+  `↑/↓` para navegar, `Enter` para ejecutar, `Esc` para cerrar, contador de resultados y estado vacío.
+- **F-53.2** **Acciones**: abrir/cerrar pestañas de repositorio; ir a Historial, Cambios, Actividad, GitHub y Salud;
+  mostrar/ocultar Terminal, Auditoría y Asistente; fetch/pull/push; commit (solo con cambios preparados);
+  nueva rama; stash/pop; nuevo tag; nuevo worktree; optimizar; ajustes; tema; la propia paleta y la ayuda de atajos.
+- **F-53.3** **Sin duplicar lógica**: las acciones delegan en el `Store` y en las vistas/wizards existentes. Las
+  operaciones destructivas conservan sus confirmaciones y wizards.
+- **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
+  `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas y `Ctrl/Cmd+,` ajustes. La ayuda se
+  pinta desde el mismo registro que resuelve los eventos.
+- **F-53.5** **Guardia de escritura**: los atajos globales no se disparan con el foco en `input`, `textarea`,
+  `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
+- **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
+  y devuelto al cerrar, etiquetas `aria-label`, foco visible y contraste AA.
+```gherkin
+Escenario: Ejecutar una acción desde la paleta
+  Dado un repositorio abierto con cambios preparados
+  Cuando pulso Ctrl/Cmd+K y escribo "subir"
+  Entonces la paleta muestra "Push al remoto" como primera opción
+  Cuando pulso Enter
+  Entonces se ejecuta el push y la paleta se cierra
+
+Escenario: Los atajos no interrumpen la escritura
+  Dado el foco en el resumen del commit
+  Cuando pulso Ctrl/Cmd+J
+  Entonces no se abre la terminal
+  Pero Ctrl/Cmd+K sigue abriendo la paleta
+
+Escenario: Ayuda de atajos
+  Cuando pulso Ctrl/Cmd+/
+  Entonces veo la lista de atajos agrupada por secciones
+```

@@ -4,9 +4,11 @@
 //! el resto necesita el navegador y solo se compila para `wasm32`.
 
 pub mod chat;
+pub mod commands;
 pub mod diff;
 pub mod format;
 pub mod markdown;
+pub mod shortcuts;
 
 #[cfg(target_arch = "wasm32")]
 mod app;

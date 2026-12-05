@@ -2,8 +2,12 @@ use arka_contract::{
     CurrentIdentity, EnvironmentDto, GetSettings, ImportGlobalIdentity, ListProfiles, OpenExternal,
     SystemEnvironment,
 };
+use leptos::ev;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
+use crate::components::command_palette::CommandPalette;
+use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
 use crate::icons::Icon;
@@ -13,13 +17,131 @@ use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
 use crate::screens::wizards::ai_setup::AiSetupWizard;
 use crate::screens::wizards::profile_setup::ProfileSetupWizard;
-use crate::store::{Active, Store, ToastKind};
+use crate::shortcuts::{self, ShortcutAction};
+use crate::store::{Active, RepoView, Store, ToastKind};
 use crate::util::{apply_platform, apply_theme, spawn};
+
+fn repo_required(store: Store) {
+    store.toast(
+        ToastKind::Info,
+        "Abre un repositorio",
+        Some("Este atajo necesita una pestaña de repositorio activa.".into()),
+    );
+}
 
 #[component]
 pub fn App() -> impl IntoView {
     let store = Store::new();
     provide_context(store);
+
+    // F-53: un único listener global resuelve los atajos con el registro central.
+    let shortcut_handle =
+        window_event_listener(ev::keydown, move |event: web_sys::KeyboardEvent| {
+            let typing = event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|element| {
+                    let editable = element
+                        .get_attribute("contenteditable")
+                        .is_some_and(|value| value != "false");
+                    shortcuts::is_typing_target(&element.tag_name(), editable)
+                });
+            let info = shortcuts::KeyEventInfo {
+                key: event.key(),
+                ctrl: event.ctrl_key(),
+                meta: event.meta_key(),
+                alt: event.alt_key(),
+                shift: event.shift_key(),
+            };
+            let Some(action) = shortcuts::resolve(&info, typing) else {
+                return;
+            };
+            event.prevent_default();
+            let active_repo = || match store.active.get_untracked() {
+                Active::Repo(path) => Some(path),
+                _ => None,
+            };
+            match action {
+                ShortcutAction::Palette => {
+                    let opening = !store.palette_open.get_untracked();
+                    if opening {
+                        store.shortcuts_open.set(false);
+                    }
+                    store.palette_open.set(opening);
+                }
+                ShortcutAction::Help => {
+                    let opening = !store.shortcuts_open.get_untracked();
+                    if opening {
+                        store.palette_open.set(false);
+                    }
+                    store.shortcuts_open.set(opening);
+                }
+                ShortcutAction::Settings => {
+                    store.palette_open.set(false);
+                    store.shortcuts_open.set(false);
+                    store.set_active(Active::Settings);
+                }
+                ShortcutAction::Terminal => {
+                    if let Some(repo) = active_repo() {
+                        store.toggle_terminal_panel(&repo);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::Assistant => {
+                    if let Some(repo) = active_repo() {
+                        store.toggle_assistant(&repo);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::Commit => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Changes);
+                        store.request_commit_focus(&repo);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewHistory => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Graph);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewChanges => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Changes);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewActivity => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Activity);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewGitHub => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::GitHub);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+                ShortcutAction::ViewHealth => {
+                    if let Some(repo) = active_repo() {
+                        store.set_view(&repo, RepoView::Health);
+                    } else {
+                        repo_required(store);
+                    }
+                }
+            }
+        });
+    on_cleanup(move || shortcut_handle.remove());
+
     let env = RwSignal::new(None::<EnvironmentDto>);
     let profile_name = RwSignal::new(None::<String>);
     let profile_email = RwSignal::new(None::<String>);
@@ -314,6 +436,8 @@ pub fn App() -> impl IntoView {
                         }
                     })
             }}
+            <CommandPalette />
+            <ShortcutHelp />
             <Toasts />
         </div>
     }
