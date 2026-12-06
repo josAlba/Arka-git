@@ -994,7 +994,13 @@ fn WipSection(
                     class="wip-section-toggle"
                     type="button"
                     aria-expanded=move || open.get().to_string()
-                    aria-controls=body_id.clone()
+                    // Solo apunta al cuerpo cuando existe (axe: aria-valid-attr-value).
+                    aria-controls={
+                        let body_id = body_id.clone();
+                        move || {
+                            (open.get() && !files.with(Vec::is_empty)).then(|| body_id.clone())
+                        }
+                    }
                     on:click=move |_| open.update(|value| *value = !*value)
                 >
                     <span class="icon file-tree-twisty" aria-hidden="true">
