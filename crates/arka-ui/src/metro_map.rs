@@ -77,7 +77,8 @@ impl Station {
     }
 }
 
-/// Tramo de vía entre la fila `row` y la siguiente.
+/// Vía que sale de la fila `row`. Los tramos rectos consecutivos de un mismo dueño se
+/// funden en una sola vía hasta el final de su bloque de `CHUNK` filas.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
     pub row: usize,
@@ -272,6 +273,15 @@ fn kind_of(r: &GraphRowDto) -> StationKind {
     }
 }
 
+/// Escribe `v` en el carril `lane`, ampliando el vector si hace falta.
+fn set_lane<T: Clone>(lanes: &mut Vec<Option<T>>, lane: u32, v: T) {
+    let l = lane as usize;
+    if lanes.len() <= l {
+        lanes.resize(l + 1, None);
+    }
+    lanes[l] = Some(v);
+}
+
 /// Construye el mapa completo de las filas cargadas.
 pub fn build(rows: &[GraphRowDto], style: MapStyle) -> MetroMap {
     let mut lines: Vec<MetroLine> = Vec::new();
@@ -325,21 +335,19 @@ pub fn build(rows: &[GraphRowDto], style: MapStyle) -> MetroMap {
 
     // Dueño de cada carril: (fila hija, hash del padre al que espera).
     let mut owner: Vec<Option<(usize, String)>> = Vec::new();
-    let mut tracks = Vec::new();
+    // Tramo recto abierto que llega a la fila actual por cada carril (índice en `tracks`).
+    let mut open: Vec<Option<usize>> = Vec::new();
+    let mut tracks: Vec<Track> = Vec::new();
     let mut track_start = Vec::with_capacity(rows.len());
     let mut max_lanes = 1u32;
     for (i, r) in rows.iter().enumerate() {
         track_start.push(tracks.len());
         max_lanes = max_lanes.max(r.width).max(r.lane + 1);
-        let prev_owner = owner.clone();
+        // Sin clonar: la fila anterior solo se lee y la siguiente se construye aparte.
+        let prev_owner = std::mem::take(&mut owner);
+        let prev_open = std::mem::take(&mut open);
         let mut next_owner: Vec<Option<(usize, String)>> = Vec::new();
-        let mut set = |lane: u32, v: (usize, String)| {
-            let l = lane as usize;
-            if next_owner.len() <= l {
-                next_owner.resize(l + 1, None);
-            }
-            next_owner[l] = Some(v);
-        };
+        let mut next_open: Vec<Option<usize>> = Vec::new();
         let mut merge_k = 1usize;
         for e in &r.edges {
             let (child, parent) = if e.from == r.lane {
@@ -358,41 +366,75 @@ pub fn build(rows: &[GraphRowDto], style: MapStyle) -> MetroMap {
                 }
             };
             if let Some(p) = &parent {
-                set(e.to, (child, p.clone()));
+                set_lane(&mut next_owner, e.to, (child, p.clone()));
             }
             let a = station_pos(i, e.from);
             let b = station_pos(i + 1, e.to);
-            let (points, d) = match style {
-                MapStyle::Metro => {
-                    let bend = if e.kind == EdgeKind::Fork {
-                        Bend::End
-                    } else {
-                        Bend::Start
-                    };
-                    let pts = octilinear(a, b, bend);
-                    let d = rounded_path(&pts, CORNER_R);
-                    (pts, d)
-                }
-                MapStyle::Topological => (vec![a, b], topological_path(a, b)),
-            };
             let color = if e.kind == EdgeKind::Merge {
                 e.to
             } else {
                 e.from
             } % 8;
-            tracks.push(Track {
-                row: i,
-                from_lane: e.from,
-                to_lane: e.to,
-                kind: e.kind,
-                color,
-                points,
-                d,
-                child,
-                parent,
-            });
+            let straight = e.from == e.to;
+            // Los carriles pasantes emiten un tramo recto por fila: se funden en una sola
+            // vía por bloque de virtualización (con 40 carriles serían 40 nodos SVG por fila).
+            let run = straight && i % CHUNK != 0;
+            let joined = run
+                .then(|| prev_open.get(e.from as usize).copied().flatten())
+                .flatten()
+                .filter(|&j| {
+                    let t = &tracks[j];
+                    t.child == child && t.parent == parent && t.color == color
+                });
+            let at = match joined {
+                Some(j) => {
+                    if let Some(end) = tracks[j].points.last_mut() {
+                        *end = b;
+                    }
+                    j
+                }
+                None => {
+                    let points = match style {
+                        MapStyle::Metro => {
+                            let bend = if e.kind == EdgeKind::Fork {
+                                Bend::End
+                            } else {
+                                Bend::Start
+                            };
+                            octilinear(a, b, bend)
+                        }
+                        MapStyle::Topological => vec![a, b],
+                    };
+                    tracks.push(Track {
+                        row: i,
+                        from_lane: e.from,
+                        to_lane: e.to,
+                        kind: e.kind,
+                        color,
+                        points,
+                        d: String::new(),
+                        child,
+                        parent,
+                    });
+                    tracks.len() - 1
+                }
+            };
+            if straight {
+                set_lane(&mut next_open, e.to, at);
+            }
         }
         owner = next_owner;
+        open = next_open;
+    }
+    // El trazado se calcula una vez por vía, ya con los tramos rectos fundidos.
+    for t in &mut tracks {
+        t.d = match style {
+            MapStyle::Metro => rounded_path(&t.points, CORNER_R),
+            MapStyle::Topological => match (t.points.first(), t.points.last()) {
+                (Some(&a), Some(&b)) => topological_path(a, b),
+                _ => String::new(),
+            },
+        };
     }
 
     let rail_x = MARGIN + f64::from(max_lanes.saturating_sub(1)) * LANE_GAP + RAIL_GAP;
@@ -707,6 +749,76 @@ mod tests {
             .expect("tramo pasante");
         assert_eq!(pass.child, 0);
         assert_eq!(pass.parent.as_deref(), Some("f"));
+    }
+
+    /// `lanes` ramas abiertas en paralelo y `n` commits de main debajo: como los
+    /// historiales grandes con decenas de carriles pasantes por fila.
+    fn wide_history(lanes: u32, n: usize) -> Vec<GraphRowDto> {
+        let mut rows = Vec::new();
+        for k in 0..lanes {
+            let edges = (0..=k).map(|l| e(l, l, EdgeKind::Straight)).collect();
+            let parent = if k == 0 {
+                "c0".to_string()
+            } else {
+                format!("x{k}")
+            };
+            rows.push(row(&format!("tip{k}"), &[parent.as_str()], k, edges));
+        }
+        for c in 0..n {
+            let edges = (0..lanes).map(|l| e(l, l, EdgeKind::Straight)).collect();
+            let parent = format!("c{}", c + 1);
+            rows.push(row(&format!("c{c}"), &[parent.as_str()], 0, edges));
+        }
+        rows
+    }
+
+    #[test]
+    fn f_02_5_los_carriles_pasantes_se_funden_por_bloque() {
+        // Antes: una vía SVG por carril y fila (40 × 1000). Ahora: una por carril y bloque.
+        let rows = wide_history(40, 1000);
+        let map = build(&rows, MapStyle::Metro);
+        let blocks = rows.len().div_ceil(CHUNK);
+        assert!(
+            map.tracks.len() <= 40 * blocks + rows.len(),
+            "{} vías para {} filas",
+            map.tracks.len(),
+            rows.len()
+        );
+        // Ninguna vía cruza un límite de bloque: el recorte por filas sigue siendo exacto.
+        for t in &map.tracks {
+            let end_row = row_of_y(t.points.last().unwrap().y + 1.0);
+            assert!(end_row <= (t.row / CHUNK + 1) * CHUNK, "{t:?}");
+        }
+        // track_start sigue ordenado y apunta a vías que empiezan en su fila o después.
+        assert!(map.track_start.windows(2).all(|w| w[0] <= w[1]));
+        for (r, &s) in map.track_start.iter().enumerate() {
+            assert!(map.tracks[s..].iter().all(|t| t.row >= r));
+        }
+    }
+
+    #[test]
+    fn f_02_5_la_via_fundida_conserva_dueno_y_trazado() {
+        let rows = wide_history(3, 10);
+        let map = build(&rows, MapStyle::Metro);
+        // Carril 1: desde tip1 (fila 1) hasta el final de lo cargado, una sola vía.
+        let lane1: Vec<_> = map
+            .tracks
+            .iter()
+            .filter(|t| t.from_lane == 1 && t.to_lane == 1)
+            .collect();
+        assert_eq!(lane1.len(), 1, "{lane1:?}");
+        let t = lane1[0];
+        assert_eq!(t.child, 1);
+        assert_eq!(t.parent.as_deref(), Some("x1"));
+        assert_eq!(
+            t.points,
+            vec![station_pos(1, 1), station_pos(rows.len(), 1)]
+        );
+        assert_eq!(t.d, rounded_path(&t.points, CORNER_R));
+        // Los tramos de dueños distintos no se funden: main cambia de hijo en cada commit
+        // (una vía por commit) y la vía de tip0 hasta c0 es una sola.
+        let lane0 = map.tracks.iter().filter(|t| t.from_lane == 0).count();
+        assert_eq!(lane0, 1 + 10);
     }
 
     #[test]

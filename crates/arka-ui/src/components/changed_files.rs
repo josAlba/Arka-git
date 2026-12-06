@@ -5,16 +5,19 @@
 
 use std::collections::HashSet;
 
-use arka_contract::{Discard, Stage, StatusDto, Unstage};
+use arka_contract::{
+    AiSettings, AiSettingsDto, Commit, Discard, GenerateCommitMessage, Stage, StatusDto, Unstage,
+};
 use leptos::attr::any_attribute::IntoAnyAttribute;
 use leptos::prelude::*;
 use leptos::tachys::html::attribute::custom::custom_attribute;
 
-use crate::components::ui::{CommandPreview, Dialog};
+use crate::components::ui::{CommandPreview, Dialog, Toggle};
 use crate::file_tree::{ChangeStatus, FileTree, TreeFile, TreeRow, wip_groups};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
-use crate::ipc::call;
+use crate::ipc::{Cancel, call, stream};
+use crate::screens::changes_view::IdentityChip;
 use crate::store::Store;
 use crate::util::{copy_to_clipboard, spawn};
 
@@ -795,6 +798,7 @@ pub fn WipPanel(
                 on_unstage=unstage
                 on_discard=request_discard
             />
+            <WipCommitBox repo=path.get_value() status=status on_changed=on_changed />
             {move || {
                 menu.get()
                     .map(|(file, staged, conflicted, x, y)| {
@@ -1083,6 +1087,227 @@ fn WipSection(
                     }}
                 </div>
             </Show>
+        </section>
+    }
+}
+
+/// Formulario de commit al pie del panel WIP del Historial: resumen, descripción, IA y amend.
+///
+/// Mismas reglas que la vista Cambios: hace falta algo preparado (o amend), un resumen y
+/// ningún conflicto. `Ctrl/Cmd + Enter` confirma.
+#[component]
+fn WipCommitBox(
+    repo: String,
+    #[prop(into)] status: Signal<Option<StatusDto>>,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo);
+    let summary = RwSignal::new(String::new());
+    let body = RwSignal::new(String::new());
+    let amend = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let ai_running = RwSignal::new(false);
+    let ai_raw = RwSignal::new(String::new());
+    let cancel_ai = StoredValue::new(None::<Cancel>);
+    let ai_settings = RwSignal::new(None::<AiSettingsDto>);
+    spawn(async move {
+        if let Ok(settings) = call(AiSettings).await {
+            ai_settings.try_set(Some(settings));
+        }
+    });
+    let ai_available = move || {
+        ai_settings.with(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.providers.iter().any(|p| p.configured))
+        })
+    };
+    let staged_len = move || status.with(|s| s.as_ref().map_or(0, |s| s.staged.len()));
+    let conflicts = move || status.with(|s| s.as_ref().map_or(0, |s| s.conflicted.len()));
+    let branch = move || {
+        status.with(|s| {
+            s.as_ref()
+                .and_then(|s| s.branch.clone())
+                .unwrap_or_else(|| t("changed_files.detached"))
+        })
+    };
+    let can_commit = move || {
+        (staged_len() > 0 || amend.get())
+            && !summary.with(|s| s.trim().is_empty())
+            && conflicts() == 0
+    };
+
+    let generate = move || {
+        ai_running.set(true);
+        ai_raw.set(String::new());
+        let (fut, c) = stream(
+            GenerateCommitMessage {
+                repo: path.get_value(),
+            },
+            move |chunk| {
+                ai_raw.try_update(|r| r.push_str(&chunk));
+            },
+        );
+        cancel_ai.set_value(Some(c));
+        spawn(async move {
+            let r = fut.await;
+            ai_running.try_set(false);
+            ai_raw.try_set(String::new());
+            match r {
+                Ok(s) => {
+                    summary.try_set(s.summary);
+                    body.try_set(s.body);
+                }
+                Err(e) if e.code == "ai.not-configured" => store.set_ai_wizard(true),
+                Err(e) if e.code == "ai.cancelled" => {}
+                Err(e) => store.report(&e, &t("changes.ai_generating_title")),
+            }
+        });
+    };
+
+    let commit = move || {
+        if !can_commit() || busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let msg = Commit {
+            repo: path.get_value(),
+            summary: summary.get_untracked(),
+            body: body.get_untracked(),
+            amend: amend.get_untracked(),
+        };
+        let was_amend = msg.amend;
+        let text = msg.summary.clone();
+        spawn(async move {
+            match call(msg).await {
+                Ok(r) => {
+                    let short: String = r.hash.chars().take(7).collect();
+                    store.success(
+                        if was_amend {
+                            t("changes.commit_amended")
+                        } else {
+                            t("changes.commit_created")
+                        },
+                        Some(format!("{short} · {text}")),
+                    );
+                    summary.try_set(String::new());
+                    body.try_set(String::new());
+                    amend.try_set(false);
+                    on_changed.run(());
+                }
+                Err(e) => store.report(&e, &t("changes.commit_failed")),
+            }
+            busy.try_set(false);
+        });
+    };
+    let on_key = move |e: web_sys::KeyboardEvent| {
+        if e.key() == "Enter" && (e.meta_key() || e.ctrl_key()) {
+            e.prevent_default();
+            commit();
+        }
+    };
+
+    view! {
+        <section class="wip-commit" aria-label=move || t("changes.commit")>
+            <div class="wip-commit-head">
+                <IdentityChip repo=path.get_value() />
+                <span class="grow"></span>
+                <span title=move || t("changes.amend_hint")>
+                    <Toggle checked=amend on_change=move |v| amend.set(v) label=move || t("changes.amend") />
+                </span>
+            </div>
+            <div class="wip-commit-summary">
+                <input
+                    class="input"
+                    placeholder=move || if ai_running.get() { t("changes.ai_writing") } else { t("changes.summary") }
+                    prop:value=move || summary.get()
+                    on:input=move |e| summary.set(event_target_value(&e))
+                    on:keydown=on_key
+                    aria-label=move || t("changes.summary_placeholder")
+                />
+                <span
+                    class=move || if summary.with(|s| s.chars().count() > 72) { "counter over" } else { "counter" }
+                    title=move || t("changes.summary_hint")
+                >
+                    {move || 72_i64 - summary.with(|s| s.chars().count() as i64)}
+                </span>
+                <Show when=ai_available>
+                    {move || {
+                        if ai_running.get() {
+                            view! {
+                                <button
+                                    class="btn sm"
+                                    type="button"
+                                    aria-label=move || t("common.stop")
+                                    on:click=move |_| {
+                                        if let Some(c) = cancel_ai.get_value() {
+                                            c.cancel();
+                                        }
+                                    }
+                                >
+                                    <span class="spinner"></span>
+                                </button>
+                            }
+                                .into_any()
+                        } else {
+                            view! {
+                                <button
+                                    class="btn ai sm"
+                                    type="button"
+                                    disabled=move || staged_len() == 0
+                                    aria-label=move || t("changes.generate_ai")
+                                    title=move || {
+                                        if staged_len() == 0 {
+                                            t("changes.stage_first")
+                                        } else {
+                                            t("changes.generate_ai_hint")
+                                        }
+                                    }
+                                    on:click=move |_| generate()
+                                >
+                                    <span class="icon"><Icon name="sparkle" /></span>
+                                </button>
+                            }
+                                .into_any()
+                        }
+                    }}
+                </Show>
+            </div>
+            <textarea
+                class="textarea"
+                rows="3"
+                placeholder=move || t("changes.body_placeholder")
+                prop:value=move || if ai_running.get() { ai_raw.get() } else { body.get() }
+                prop:readOnly=move || ai_running.get()
+                on:input=move |e| body.set(event_target_value(&e))
+                on:keydown=on_key
+                aria-label=move || t("changes.body_label")
+            ></textarea>
+            <button
+                class="btn primary wip-commit-button"
+                type="button"
+                disabled=move || !can_commit() || busy.get()
+                title="Ctrl/Cmd + Enter"
+                on:click=move |_| commit()
+            >
+                <Show when=move || busy.get()>
+                    <span class="spinner"></span>
+                </Show>
+                {move || {
+                    let n = staged_len();
+                    if amend.get() {
+                        t("changes.amend")
+                    } else if n > 0 {
+                        format!("{} · {}", tf("changes.commit_count", &[("n", n.to_string())]), branch())
+                    } else {
+                        t("changes.stage_at_least_one")
+                    }
+                }}
+            </button>
+            {move || {
+                (conflicts() > 0)
+                    .then(|| view! { <span class="muted wip-commit-hint">{move || t("changes.resolve_first")}</span> })
+            }}
         </section>
     }
 }

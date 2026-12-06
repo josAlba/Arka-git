@@ -267,6 +267,7 @@ pub fn TerminalPanel(
 
     view! {
         <section
+            id="terminal-panel"
             class=move || {
                 if open.get() {
                     "terminal-panel open"

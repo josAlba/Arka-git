@@ -2,7 +2,7 @@ use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
     CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, OpenAssistantWindow, Pull, Push,
     RepoOperation, ShowInFolder, SkipOperation, StashDto, StatusDto, TagInfoDto,
-    ValidateBranchName, VcBranches, VcRepoSize, VcStashes, VcStatus, VcTags, VcWorktrees,
+    ValidateBranchName, VcBranches, VcStashes, VcStatus, VcTags, VcWorktrees,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -26,7 +26,7 @@ use super::wizards::reset::ResetWizard;
 use crate::components::audit_panel::AuditPanel;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
-use crate::format::{basename, format_size, worktree_color};
+use crate::format::{basename, worktree_color};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
@@ -807,6 +807,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let integration_target = RwSignal::new(None::<String>);
     let assistant_open = store.assistant_open(&repo);
     let audit_open = store.audit_panel_open(&repo);
+    let terminal_open = store.terminal_panel_open(&repo);
     let path = StoredValue::new(repo.clone());
     let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
     let active_signal = Signal::derive(move || state.worktree.get());
@@ -832,20 +833,6 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         state.tick.track();
         call(VcTags { repo: current() })
     });
-    let size = use_async(move || {
-        state.tick.track();
-        call(VcRepoSize {
-            repo: path.get_value(),
-            baseline_bytes: None,
-        })
-    });
-    let size_label = move || {
-        size.data.with(|s| {
-            s.as_ref()
-                .map(|s| format_size(s.total_bytes))
-                .unwrap_or_else(|| "…".into())
-        })
-    };
     // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
     let initializing = RwSignal::new(true);
     Effect::new(move |_| {
@@ -1283,22 +1270,6 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     }}
                 </div>
                 <button
-                    class="tool"
-                    disabled=move || busy.get().is_some() || optimize_open.get()
-                    on:click=move |_| optimize_open.set(true)
-                    title=move || tf("repo.optimize_hint", &[("size", size_label())])
-                >
-                    <span class="ico"><Icon name="sparkle" /></span>
-                    {move || t("repo.optimize")}
-                    {move || {
-                        size.data
-                            .with(|s| {
-                                s.as_ref()
-                                    .map(|s| view! { <span class="tool-meta">{format_size(s.total_bytes)}</span> })
-                            })
-                    }}
-                </button>
-                <button
                     class=move || if assistant_open.get() { "tool active" } else { "tool" }
                     on:click=move |_| store.toggle_assistant(&base.get_value())
                     title=move || t("repo.assistant_hint")
@@ -1315,6 +1286,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 >
                     <span class="ico"><Icon name="list" /></span>
                     {move || t("repo.audit")}
+                </button>
+                <button
+                    class=move || if terminal_open.get() { "tool active" } else { "tool" }
+                    on:click=move |_| store.toggle_terminal_panel(&base.get_value())
+                    title=move || t("repo.terminal_hint")
+                    aria-pressed=move || terminal_open.get().to_string()
+                    aria-controls="terminal-panel"
+                >
+                    <span class="ico"><Icon name="terminal" /></span>
+                    {move || t("terminal.title")}
                 </button>
                 <span class="sep"></span>
                 <button
@@ -1378,6 +1359,33 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     }}
                 </span>
             </button>
+            // Barra lateral plegada: carril estrecho con accesos a cada sección.
+            <Show when=move || !store.sidebar_open.get()>
+                <nav class="sidebar-rail" aria-label=move || t("repo.sidebar_title")>
+                    {[
+                        ("computer", (|| t("repo.local")) as fn() -> String),
+                        ("cloud", || t("repo.remote")),
+                        ("stash", || t("stashes.title")),
+                        ("tag", || "Tags".to_string()),
+                        ("layers", || t("repo.worktrees")),
+                    ]
+                        .into_iter()
+                        .map(|(icon, label)| {
+                            view! {
+                                <button
+                                    class="sidebar-rail-item"
+                                    type="button"
+                                    title=label
+                                    aria-label=label
+                                    on:click=move |_| store.set_sidebar_open(true)
+                                >
+                                    <Icon name=icon />
+                                </button>
+                            }
+                        })
+                        .collect_view()}
+                </nav>
+            </Show>
             <Show when=move || assistant_open.get()>
                 <Splitter
                     spec=panels::ASSISTANT
