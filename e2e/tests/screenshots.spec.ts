@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, repoPath } from '../helpers/app';
 import mergeHistory from '../helpers/merge-history.json' with { type: 'json' };
 
 /**
@@ -107,7 +107,29 @@ test.describe('Capturas para el README', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    await page.getByRole('button', { name: 'Ocultar barra lateral' }).click();
+    await page.locator('.sidebar-edge-toggle').click();
     await shot('historial-sin-barra-lateral');
+    await page.locator('.sidebar-edge-toggle').click();
+
+    // Menú «Columnas» desplegado sobre el historial.
+    await page.locator('button[aria-controls="history-columns"]').click();
+    await expect(page.locator('#history-columns')).toBeVisible();
+    await shot('historial-columnas');
+    await page.locator('.ctx-backdrop').click();
+
+    // Asistente acoplado y ensanchado con su asa.
+    await page.keyboard.press('Control+I');
+    await expect(page.locator('.assistant-panel')).toBeVisible();
+    await page.locator('.assistant-splitter').focus();
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+    await page.locator('.assistant-input').fill('¿Qué cambió en la última release?');
+    await shot('asistente-redimensionable');
+    await page.keyboard.press('Control+I');
+
+    // Asistente en su propia ventana.
+    await page.setViewportSize({ width: 560, height: 820 });
+    await page.goto(`/?assistant=${encodeURIComponent(repoPath())}`);
+    await expect(page.locator('.detached-assistant .assistant-panel')).toBeVisible();
+    await shot('asistente-ventana');
   });
 });

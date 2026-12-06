@@ -114,9 +114,10 @@ test.describe('#173 · Paneles redimensionables', () => {
     await page.mouse.move(box.x + 80, box.y + 200, { steps: 4 });
     await page.mouse.up();
     expect((await sidebar.boundingBox())!.width).toBeGreaterThan(before + 40);
-    await page.getByRole('button', { name: 'Ocultar barra lateral' }).click();
+    const toolbar = page.locator('.toolbar');
+    await toolbar.getByRole('button', { name: 'Ocultar barra lateral' }).click();
     await expect(sidebar).toBeHidden();
-    await page.getByRole('button', { name: 'Mostrar barra lateral' }).click();
+    await toolbar.getByRole('button', { name: 'Mostrar barra lateral' }).click();
     await expect(sidebar).toBeVisible();
   });
 });

@@ -21,6 +21,15 @@ pub const DETAIL: PanelSpec = PanelSpec {
     invert: true,
 };
 
+/// Panel del asistente IA (a la derecha del repositorio).
+pub const ASSISTANT: PanelSpec = PanelSpec {
+    key: "arka.panel.assistant",
+    min: 300,
+    max: 760,
+    default: 380,
+    invert: true,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PanelSpec {
     /// Clave de `localStorage` (se le añaden `.width` y `.open`).
@@ -107,5 +116,14 @@ mod tests {
         assert!(PanelSpec::parse_open(Some("true")));
         assert!(!PanelSpec::parse_open(Some("false")));
         assert_eq!(DETAIL.width_key(), "arka.panel.detail.width");
+    }
+
+    #[test]
+    fn f_02_5_el_asistente_se_ensancha_hacia_la_izquierda_y_respeta_limites() {
+        assert_eq!(ASSISTANT.default, 380);
+        assert_eq!(ASSISTANT.dragged(380, -60.0), 440);
+        assert_eq!(ASSISTANT.dragged(380, 10_000.0), ASSISTANT.min);
+        assert_eq!(ASSISTANT.dragged(380, -10_000.0), ASSISTANT.max);
+        assert_eq!(ASSISTANT.width_key(), "arka.panel.assistant.width");
     }
 }

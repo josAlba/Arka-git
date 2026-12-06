@@ -429,9 +429,10 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenExternal::TYPE,
         ShowInFolder::TYPE,
         SaveMarkdown::TYPE,
+        OpenAssistantWindow::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 178 - app_only.len());
+    assert_eq!(registered.len(), 179 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

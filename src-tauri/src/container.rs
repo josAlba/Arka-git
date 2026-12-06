@@ -38,8 +38,8 @@ use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
 use crate::shell::{
-    OpenExternalHandler, OpenSystemTerminalHandler, PickDirectoryHandler, SaveMarkdownHandler,
-    ShowInFolderHandler,
+    OpenAssistantWindowHandler, OpenExternalHandler, OpenSystemTerminalHandler,
+    PickDirectoryHandler, SaveMarkdownHandler, ShowInFolderHandler,
 };
 
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
@@ -174,6 +174,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
         .register::<SaveMarkdown, _>(SaveMarkdownHandler(app.clone()))
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
+        .register::<OpenAssistantWindow, _>(OpenAssistantWindowHandler(app.clone()))
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
         // F-18.4: abrir en la terminal del sistema (preferencia en Ajustes).
         .register::<OpenSystemTerminal, _>(OpenSystemTerminalHandler::new(settings_store.clone()))

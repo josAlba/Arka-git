@@ -3478,6 +3478,71 @@ pub struct ShowInFolder {
 }
 message!(ShowInFolder, "shell.showInFolder", Command, ());
 
+/// Abre el asistente del repositorio en una ventana propia (o la enfoca si ya existe).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenAssistantWindow {
+    pub repo: String,
+}
+message!(
+    OpenAssistantWindow,
+    "shell.openAssistantWindow",
+    Command,
+    ()
+);
+
+const ASSISTANT_QUERY: &str = "assistant=";
+
+/// Etiqueta de la ventana del asistente: estable por repositorio y válida para Tauri.
+pub fn assistant_window_label(repo: &str) -> String {
+    // FNV-1a de 64 bits: determinista entre ejecuciones (no como `DefaultHasher`).
+    let hash = repo.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    format!("assistant-{hash:016x}")
+}
+
+/// URL de la app para la ventana del asistente, con el repositorio codificado.
+pub fn assistant_window_url(repo: &str) -> String {
+    let mut out = format!("index.html?{ASSISTANT_QUERY}");
+    for b in repo.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Repositorio de la ventana del asistente a partir de `location.search`; `None` en la principal.
+pub fn assistant_repo_from_query(search: &str) -> Option<String> {
+    let raw = search
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(ASSISTANT_QUERY))?;
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok().filter(|r| !r.is_empty())
+}
+
 // ───────────────────────── F-21 · Índice de contexto (MCP) ─────────────────────────
 
 /// F-21: confianza de un hecho del índice.
@@ -4214,6 +4279,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn la_ventana_del_asistente_tiene_una_etiqueta_estable_y_valida_por_repo() {
+        let a = assistant_window_label("/home/ana/código/arka");
+        assert_eq!(a, assistant_window_label("/home/ana/código/arka"));
+        assert_ne!(a, assistant_window_label("/home/ana/código/otro"));
+        assert!(a.starts_with("assistant-"));
+        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    }
+
+    #[test]
+    fn la_url_de_la_ventana_del_asistente_conserva_el_repo() {
+        for repo in [
+            "/home/ana/arka",
+            "C:\\Users\\Ana\\mis repos\\app&co",
+            "/tmp/ñandú/100%?#=+",
+        ] {
+            let url = assistant_window_url(repo);
+            assert!(url.starts_with("index.html?assistant="));
+            let query = url.trim_start_matches("index.html");
+            assert_eq!(assistant_repo_from_query(query).as_deref(), Some(repo));
+        }
+    }
+
+    #[test]
+    fn sin_parametro_de_asistente_es_la_ventana_principal() {
+        assert_eq!(assistant_repo_from_query(""), None);
+        assert_eq!(assistant_repo_from_query("?otra=1"), None);
+        assert_eq!(assistant_repo_from_query("?assistant="), None);
+        assert_eq!(assistant_repo_from_query("?assistant=%ZZ"), None);
+    }
+
+    #[test]
     fn los_tipos_de_mensaje_son_unicos() {
         let types = [
             SystemEnvironment::TYPE,
@@ -4365,6 +4461,7 @@ mod tests {
             PickDirectory::TYPE,
             OpenExternal::TYPE,
             ShowInFolder::TYPE,
+            OpenAssistantWindow::TYPE,
             OpenSystemTerminal::TYPE,
         ];
         let mut sorted = types.to_vec();

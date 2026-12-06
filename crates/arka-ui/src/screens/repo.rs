@@ -1,8 +1,8 @@
 use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
-    CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull, Push, RepoOperation, ShowInFolder,
-    SkipOperation, StashDto, StatusDto, TagInfoDto, ValidateBranchName, VcBranches, VcRepoSize,
-    VcStashes, VcStatus, VcTags, VcWorktrees,
+    CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, OpenAssistantWindow, Pull, Push,
+    RepoOperation, ShowInFolder, SkipOperation, StashDto, StatusDto, TagInfoDto,
+    ValidateBranchName, VcBranches, VcRepoSize, VcStashes, VcStatus, VcTags, VcWorktrees,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -1033,7 +1033,11 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         format!("box-shadow: inset 0 3px 0 {};", worktree_color(color))
                     })
                     .unwrap_or_default();
-                format!("{shadow} --sidebar-w: {}px", store.sidebar_width.get())
+                format!(
+                    "{shadow} --sidebar-w: {}px; --assistant-w: {}px",
+                    store.sidebar_width.get(),
+                    store.assistant_width.get(),
+                )
             }
         >
             {move || {
@@ -1352,6 +1356,37 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     class="sidebar-splitter"
                 />
             </Show>
+            // Asa en el borde de la barra lateral: visible abierta o plegada.
+            <button
+                class=move || {
+                    if store.sidebar_open.get() { "sidebar-edge-toggle" } else { "sidebar-edge-toggle collapsed" }
+                }
+                type="button"
+                aria-expanded=move || store.sidebar_open.get().to_string()
+                aria-controls="repo-sidebar"
+                aria-label=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
+                title=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
+                on:click=move |_| store.set_sidebar_open(!store.sidebar_open.get_untracked())
+            >
+                <span class="icon" aria-hidden="true">
+                    {move || {
+                        if store.sidebar_open.get() {
+                            view! { <Icon name="chevron-left" /> }.into_any()
+                        } else {
+                            view! { <Icon name="chevron-right" /> }.into_any()
+                        }
+                    }}
+                </span>
+            </button>
+            <Show when=move || assistant_open.get()>
+                <Splitter
+                    spec=panels::ASSISTANT
+                    value=store.assistant_width
+                    label=Signal::derive(|| t("repo.assistant_resize"))
+                    on_change=move |w| store.set_assistant_width(w)
+                    class="assistant-splitter"
+                />
+            </Show>
             <div class="main">
                 <OperationBanner repo=current() status=status_signal on_done=reload />
                 <div class="viewtabs" role="tablist">
@@ -1418,6 +1453,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     };
                     integration_target.set(target);
                     integration_op.set(Some(op));
+                })
+                on_detach=Callback::new(move |()| {
+                    let repo = current();
+                    let base_repo = base.get_value();
+                    spawn(async move {
+                        match call(OpenAssistantWindow { repo }).await {
+                            Ok(()) => store.set_assistant_open(&base_repo, false),
+                            Err(e) => store.report(&e, &t("assistant.detach_failed")),
+                        }
+                    });
                 })
             />
             <TerminalPanel repo=repo.clone() active_worktree=active_signal />

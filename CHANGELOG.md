@@ -2,6 +2,23 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Añadido
+
+- **Asistente redimensionable**: el panel del asistente se ensancha o estrecha con el ratón o el teclado (doble clic
+  restablece) y recuerda el ancho.
+- **Asistente en ventana aparte**: botón en la cabecera del asistente que lo abre en su propia ventana, una por
+  repositorio; si ya está abierta, se trae al frente.
+- **Botón en el borde de la barra lateral** para plegarla y volver a abrirla.
+
+### Corregido
+
+- **Menú «Columnas» del historial**: se abría pero quedaba recortado por la barra de la leyenda.
+- **Pie del asistente**: «Enviar» ya no se corta cuando el panel es estrecho.
+- **Historial con poco espacio**: la cabecera ya no se pinta sobre el detalle del commit y el mensaje conserva un
+  ancho mínimo; la leyenda se oculta si no cabe en lugar de truncarse.
+
 ## [0.6.0] - 2026-12-05
 
 ### Añadido

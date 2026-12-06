@@ -285,6 +285,7 @@ export async function installTauriMock(
             return null;
           case 'shell.openExternal':
           case 'shell.showInFolder':
+          case 'shell.openAssistantWindow':
           case 'shell.openTerminal':
             return null;
           default:

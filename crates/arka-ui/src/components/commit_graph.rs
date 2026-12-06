@@ -666,7 +666,7 @@ pub fn CommitGraph(
     };
 
     view! {
-        <div style="flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column">
+        <div class="commit-graph">
             {header}
             <div
                 class="graph-scroll"
