@@ -1,6 +1,6 @@
 //! Formato de fechas, iniciales y colores (port de `lib/format.ts`). Lógica pura, sin DOM.
 
-use arka_contract::{GraphRowDto, VolumeDto};
+use arka_contract::{GraphRowDto, RefKind, VolumeDto};
 
 use crate::i18n::{t, tf, ts};
 
@@ -479,6 +479,18 @@ pub fn branch_name_problem(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Ancla de la fila WIP del grafo: fila de HEAD dentro de lo cargado dentro de lo cargado: índice, carril y color. Sin HEAD visible, la primera.
+pub fn head_anchor(rows: &[GraphRowDto]) -> Option<(usize, u32, i64)> {
+    rows.iter()
+        .position(|r| {
+            r.refs
+                .iter()
+                .any(|rf| rf.kind == RefKind::Head || rf.is_current)
+        })
+        .or((!rows.is_empty()).then_some(0))
+        .map(|i| (i, rows[i].lane, i64::from(rows[i].color)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -749,5 +761,53 @@ mod tests {
         assert!(folder_name_ok("mi-proyecto"));
         assert!(!folder_name_ok("mi/proyecto"));
         assert!(!folder_name_ok(""));
+    }
+}
+
+#[cfg(test)]
+mod head_anchor_tests {
+    use super::*;
+    use arka_contract::RefLabelDto;
+
+    fn row(lane: u32, color: u32, refs: Vec<RefLabelDto>) -> GraphRowDto {
+        GraphRowDto {
+            hash: format!("h{lane}{color}"),
+            short_hash: String::new(),
+            parents: Vec::new(),
+            summary: String::new(),
+            author_name: String::new(),
+            author_email: String::new(),
+            date: String::new(),
+            refs,
+            lane,
+            color,
+            edges: Vec::new(),
+            width: 1,
+            worktrees: Vec::new(),
+            unpushed: false,
+            remote_only: false,
+        }
+    }
+
+    fn head() -> RefLabelDto {
+        RefLabelDto {
+            name: "HEAD".into(),
+            kind: RefKind::Head,
+            location: None,
+            is_current: false,
+        }
+    }
+
+    #[test]
+    fn wip_anchors_to_the_head_row_even_below_incoming_commits() {
+        let rows = vec![row(1, 4, Vec::new()), row(0, 2, vec![head()])];
+        assert_eq!(head_anchor(&rows), Some((1, 0, 2)));
+    }
+
+    #[test]
+    fn wip_falls_back_to_the_first_row_without_head() {
+        let rows = vec![row(2, 3, Vec::new()), row(0, 0, Vec::new())];
+        assert_eq!(head_anchor(&rows), Some((0, 2, 3)));
+        assert_eq!(head_anchor(&[]), None);
     }
 }

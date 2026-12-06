@@ -55,6 +55,7 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "fit" => include_str!("icons/fit.svg"),
         "copy" => include_str!("icons/copy.svg"),
         "panel-left" => include_str!("icons/panel-left.svg"),
+        "terminal" => include_str!("icons/terminal.svg"),
         "panel-right" => include_str!("icons/panel-right.svg"),
         _ => panic!("unknown icon name: {name}"),
     };

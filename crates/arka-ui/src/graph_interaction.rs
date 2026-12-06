@@ -200,14 +200,20 @@ pub fn next_line_tip(map: &MetroMap, current: usize, back: bool) -> Option<usize
 
 /// Tip de la línea a la que pertenece la fila `i`: sube por hijos de primer padre
 /// mientras sigan en el mismo carril.
+///
+/// Una sola pasada hacia arriba (O(n)): los hijos siempre están encima, así que el
+/// siguiente eslabón está por encima del actual. Antes se llamaba a `first_child` por
+/// eslabón (O(n) cada uno) y un clic en una vía larga era O(n²).
 pub fn line_tip_of(rows: &[GraphRowDto], idx: &HashMap<String, usize>, i: usize) -> usize {
-    let mut cur = i.min(rows.len().saturating_sub(1));
-    while let Some(c) = first_child(rows, idx, cur) {
-        let fp = rows[c].parents.first() == Some(&rows[cur].hash);
-        if !fp || rows[c].lane != rows[cur].lane {
-            break;
+    let _ = idx;
+    let Some(mut cur) = (!rows.is_empty()).then(|| i.min(rows.len() - 1)) else {
+        return 0;
+    };
+    for j in (0..cur).rev() {
+        let r = &rows[j];
+        if r.lane == rows[cur].lane && r.parents.first() == Some(&rows[cur].hash) {
+            cur = j;
         }
-        cur = c;
     }
     cur
 }
@@ -226,6 +232,12 @@ pub fn world_to_minimap(r: Rect, mini: (f64, f64), world: (f64, f64)) -> Rect {
     let sx = mini.0 / world.0.max(1.0);
     let sy = mini.1 / world.1.max(1.0);
     Rect::new(r.x * sx, r.y * sy, r.w * sx, r.h * sy)
+}
+
+/// ¿Hay que pedir otra página? Solo cuando lo pintado (`last`, exclusivo) se acerca a
+/// menos de un bloque del final de lo cargado (`len`).
+pub fn wants_more(last: usize, len: usize) -> bool {
+    len > 0 && last + crate::metro_map::CHUNK >= len
 }
 
 /// Paso de muestreo para pintar como mucho `max` puntos de `n`.
@@ -475,6 +487,36 @@ mod tests {
             2,
             "feature acaba en su propio tip"
         );
+    }
+
+    #[test]
+    fn f_02_5_solo_se_pide_pagina_cerca_del_final() {
+        use crate::metro_map::CHUNK;
+        assert!(!wants_more(0, 0), "sin filas no se pagina");
+        assert!(!wants_more(3 * CHUNK, 400), "lejos del final");
+        assert!(wants_more(400 - CHUNK, 400));
+        assert!(wants_more(400, 400));
+    }
+
+    #[test]
+    fn f_02_5_el_tip_de_una_linea_larga_se_encuentra_en_una_pasada() {
+        // Cadena lineal de 5000 commits con una rama lateral en otro carril.
+        let n = 5000;
+        let mut rows: Vec<GraphRowDto> = (0..n)
+            .map(|k| {
+                let parent = format!("c{}", k + 1);
+                row(&format!("c{k}"), &[parent.as_str()], 0, vec![])
+            })
+            .collect();
+        rows.insert(10, row("side", &["c2000"], 1, vec![]));
+        let idx = index_by_hash(&rows);
+        assert_eq!(line_tip_of(&rows, &idx, n), 0);
+        assert_eq!(
+            line_tip_of(&rows, &idx, 10),
+            10,
+            "otro carril, su propio tip"
+        );
+        assert_eq!(line_tip_of(&[], &idx, 3), 0);
     }
 
     #[test]

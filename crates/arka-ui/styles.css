@@ -1081,10 +1081,51 @@ select {
 }
 /* #173: barra lateral oculta. Se queda en el DOM (inert) para no recolocar el grid. */
 .repo.sidebar-hidden {
-  grid-template-columns: 0 minmax(0, 1fr);
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
 }
 .repo.sidebar-hidden.assistant-open {
-  grid-template-columns: 0 minmax(0, 1fr) min(var(--assistant-w, 380px), 60vw);
+  grid-template-columns: var(--rail-w) minmax(0, 1fr) min(var(--assistant-w, 380px), 60vw);
+}
+/* Barra lateral plegada: carril de iconos en la columna 1, con el botón de abrir arriba. */
+.repo {
+  --rail-w: 44px;
+}
+.sidebar-rail {
+  position: absolute;
+  grid-column: 1 / 2;
+  grid-row: 3 / 4;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 44px 0 8px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.sidebar-rail-item {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.sidebar-rail-item:hover,
+.sidebar-rail-item:focus-visible {
+  color: var(--fg-0);
+  background: var(--bg-2);
+  outline: none;
+}
+.sidebar-rail-item .icon,
+.sidebar-rail-item svg {
+  width: 16px;
+  height: 16px;
 }
 /* Asa del asistente: borde izquierdo de la columna 3. */
 .assistant-splitter {
@@ -1137,7 +1178,11 @@ select {
   height: 14px;
 }
 .sidebar-edge-toggle.collapsed {
-  left: 6px;
+  grid-column: 1 / 2;
+  left: calc((var(--rail-w) - 28px) / 2);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
 }
 
 .repo.sidebar-hidden > .sidebar {
@@ -6109,7 +6154,7 @@ kbd {
     grid-template-columns: 220px minmax(0, 1fr) min(var(--assistant-w, 380px), 45vw);
   }
   .repo.sidebar-hidden.assistant-open {
-    grid-template-columns: 0 minmax(0, 1fr) min(var(--assistant-w, 380px), 45vw);
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) min(var(--assistant-w, 380px), 45vw);
   }
 }
 @media (max-width: 860px) {
@@ -6127,6 +6172,7 @@ kbd {
   }
   .repo.assistant-open .assistant-splitter,
   .repo.assistant-open .sidebar-splitter,
+  .repo.assistant-open .sidebar-rail,
   .repo.assistant-open .sidebar-edge-toggle {
     display: none;
   }
@@ -7679,30 +7725,48 @@ kbd {
 }
 
 /* ─────────── #173 · Historial: columna Rama / Tag y leyenda ─────────── */
-.graph-legend-bar {
-  padding: 4px 12px;
+/* Acciones del Historial en la misma fila que «Filtros»: contador y botones de icono. */
+.graph-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.graph-count {
   font-size: 11px;
-  gap: 14px;
   white-space: nowrap;
-  min-width: 0;
 }
-/* Sin overflow en la barra: recortaría el desplegable de «Columnas». Solo se recorta la leyenda. */
-.graph-legend-bar > * {
-  flex: none;
+.graph-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-0);
 }
-.graph-legend-bar > .row,
-.graph-legend-bar > span:not(.grow):not(:last-child) {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.btn.graph-action {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
 }
-/* La leyenda solo se muestra si cabe entera junto a los botones; si no, se oculta. */
-@container (max-width: 1040px) {
-  .graph-legend-bar > .row,
-  .graph-legend-bar > span:not(.grow):not(:last-child) {
-    display: none;
-  }
+.btn.graph-action[aria-expanded='true'] {
+  color: var(--accent);
+  background: var(--bg-2);
+}
+.btn.graph-action .icon svg {
+  width: 14px;
+  height: 14px;
+}
+.graph-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--fg-1);
 }
 .graph-refs-cell {
   position: absolute;
@@ -7776,4 +7840,66 @@ kbd {
 .graph-columns-header > .graph-col.grow,
 .graph-row .summary {
   min-width: 140px;
+}
+
+/* Fila WIP dentro del grafo: misma rejilla que las filas de commit (refs · grafo · mensaje). */
+.wip-row.graph-wip-row {
+  flex: none;
+  height: 30px;
+  padding: 0;
+  gap: 8px;
+}
+.graph-wip-refs,
+.graph-wip-lane {
+  flex: none;
+  align-self: stretch;
+  display: block;
+}
+.graph-wip-lane svg {
+  display: block;
+}
+.graph-wip-row .wip-label {
+  font-style: italic;
+}
+.graph-wip-row .wip-summary {
+  min-width: 0;
+}
+
+/* Formulario de commit al pie del panel WIP (como la columna derecha de un cliente de escritorio). */
+.wip-panel .wip-commit {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  background: var(--bg-1);
+  box-shadow: 0 -6px 12px -10px rgba(0, 0, 0, 0.5);
+}
+.wip-commit-head,
+.wip-commit-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.wip-commit-summary .input {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.wip-commit .textarea {
+  resize: vertical;
+  min-height: 60px;
+}
+.wip-commit-button {
+  width: 100%;
+  justify-content: center;
+}
+.wip-commit-hint {
+  font-size: 12px;
 }

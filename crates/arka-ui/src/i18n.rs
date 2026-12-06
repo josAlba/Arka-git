@@ -707,11 +707,10 @@ pub const DICT: &[Entry] = &[
     entry!("repo.merge", "Merge de ramas…", "Merge branches…"),
     entry!("repo.rebase", "Rebase interactivo…", "Interactive rebase…"),
     entry!("repo.reset", "Reset…", "Reset…"),
-    entry!("repo.optimize", "Optimizar", "Optimize"),
     entry!(
-        "repo.optimize_hint",
-        "Optimizar repositorio · tamaño actual: {size}",
-        "Optimize repository · current size: {size}"
+        "repo.terminal_hint",
+        "Mostrar u ocultar la terminal integrada",
+        "Show or hide the integrated terminal"
     ),
     entry!("repo.assistant", "Asistente", "Assistant"),
     entry!(
@@ -1007,7 +1006,7 @@ pub const DICT: &[Entry] = &[
         "Mostrar el panel de archivos",
         "Show the files panel"
     ),
-    entry!("graph.panel", "Panel", "Panel"),
+    entry!("graph.legend", "Leyenda", "Legend"),
     entry!("graph.legend_local", "local", "local"),
     entry!("graph.legend_remote", "remoto", "remote"),
     entry!("graph.legend_synced", "sincronizado", "synced"),

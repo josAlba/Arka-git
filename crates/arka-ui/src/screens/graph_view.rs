@@ -7,7 +7,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
-use crate::components::commit_graph::CommitGraph;
+use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::diff_view::DiffView;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::ui::{Avatar, Dialog, Empty, Splitter};
@@ -134,6 +134,8 @@ fn FilterBar(
     #[prop(into)] chips: Signal<Vec<FilterChipDto>>,
     #[prop(into)] open: Signal<bool>,
     #[prop(into)] on_toggle: Callback<()>,
+    /// Acciones de la vista (contador, expandir, columnas, panel) a la derecha de la fila.
+    children: Children,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo.clone());
@@ -220,6 +222,8 @@ fn FilterBar(
                         <FilterChips chips=chips on_remove=remove />
                     </div>
                 </Show>
+                <span class="grow"></span>
+                <div class="graph-toolbar-actions">{children()}</div>
             </div>
             <div
                 class=move || if open.get() { "filter-panel open" } else { "filter-panel" }
@@ -797,6 +801,11 @@ pub fn GraphView(
             wip_selected.set(false);
         }
     });
+    // Como en los clientes de escritorio: con cambios y sin commit elegido, se ve el WIP.
+    // Memo: el panel WIP no se vuelve a montar (ni pierde el mensaje) al preparar archivos.
+    let wip_active = Memo::new(move |_| {
+        has_wip() && (wip_selected.get() || state.selected.with(Option::is_none))
+    });
     // #156: un clic en la barra lateral pide revelar el tip de una rama y abrir su detalle.
     let last_reveal = StoredValue::new(0u32);
     Effect::new(move |_| {
@@ -864,20 +873,19 @@ pub fn GraphView(
                     chips=chips
                     open=state.filter_open
                     on_toggle=move |()| state.filter_open.update(|open| *open = !*open)
-                />
-                <div class="row muted graph-legend-bar">
-                    <span class="row" style="gap: 4px"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
-                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
-                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
-                    <span style="color: var(--accent)">{move || t("graph.legend_unpushed")}</span>
-                    <span style="color: var(--warn)">{move || t("graph.legend_incoming")}</span>
+                >
                     <Show when=move || !columns.with(|c| c.show_graph)>
-                        <span class="muted">{move || t("graph.graph_hidden")}</span>
+                        <span class="muted graph-count">{move || t("graph.graph_hidden")}</span>
                     </Show>
-                    <span class="grow"></span>
+                    <span class="muted graph-count">{move || {
+                        let more = if has_more.get() { "+" } else { "" };
+                        format!("{}{more}", tf("graph.commits", &[("n", rows.with(Vec::len).to_string())]))
+                    }}</span>
+                    <div class="graph-actions" role="group" aria-label=move || t("graph.columns_aria")>
                     <button
-                        class="btn ghost sm graph-expand"
+                        class="btn ghost sm graph-action graph-expand"
                         type="button"
+                        aria-label=move || t("graph_focus.expand")
                         node_ref=expand_ref
                         aria-haspopup="dialog"
                         aria-keyshortcuts="G"
@@ -886,11 +894,10 @@ pub fn GraphView(
                         on:click=move |_| open_focus()
                     >
                         <span class="icon" aria-hidden="true"><Icon name="expand" /></span>
-                        {move || format!(" {}", t("graph_focus.expand"))}
                     </button>
                     <div style="position: relative">
                         <button
-                            class="btn ghost sm"
+                            class="btn ghost sm graph-action"
                             type="button"
                             aria-expanded=move || columns_open.get().to_string()
                             aria-controls="history-columns"
@@ -898,8 +905,7 @@ pub fn GraphView(
                             title=move || t("graph.columns_aria")
                             on:click=move |_| columns_open.update(|open| *open = !*open)
                         >
-                            <span class="icon" aria-hidden="true"><Icon name="menu" /></span>
-                            {move || format!(" {}", t("graph.columns"))}
+                            <span class="icon" aria-hidden="true"><Icon name="gear" /></span>
                         </button>
                         <Show when=move || columns_open.get()>
                             <div
@@ -912,6 +918,7 @@ pub fn GraphView(
                                 aria-label=move || t("graph.columns_aria")
                                 style="position: absolute; right: 0; top: calc(100% + 4px); z-index: 51; min-width: 230px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-2); box-shadow: var(--shadow-md); display: flex; flex-direction: column; gap: 8px; text-align: left;"
                             >
+                                <strong style="font-size: 12px">{move || t("graph.columns")}</strong>
                                 <span class="muted" style="font-size: 11px">
                                     {move || t("graph.column_show")}
                                 </span>
@@ -1045,11 +1052,19 @@ pub fn GraphView(
                                     <span class="icon" aria-hidden="true"><Icon name="refresh" /></span>
                                     {move || format!(" {}", t("graph.columns_reset"))}
                                 </button>
+                                <div class="graph-legend">
+                                    <span class="muted" style="font-size: 11px">{move || t("graph.legend")}</span>
+                                    <span class="row" style="gap: 4px"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
+                                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
+                                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
+                                    <span style="color: var(--accent)">{move || t("graph.legend_unpushed")}</span>
+                                    <span style="color: var(--warn)">{move || t("graph.legend_incoming")}</span>
+                                </div>
                             </div>
                         </Show>
                     </div>
                     <button
-                        class="btn ghost sm panel-toggle"
+                        class="btn ghost sm graph-action panel-toggle"
                         type="button"
                         aria-expanded=move || panel_open.get().to_string()
                         aria-controls="repo-detail-panel"
@@ -1069,19 +1084,16 @@ pub fn GraphView(
                         }
                         on:click=move |_| panel_open.update(|open| *open = !*open)
                     >
-                        <span class="icon" aria-hidden="true"><Icon name="layers" /></span>
-                        {move || format!(" {}", t("graph.panel"))}
+                        <span class="icon" aria-hidden="true"><Icon name="panel-right" /></span>
                     </button>
-                    <span>{move || {
-                        let more = if has_more.get() { "+" } else { "" };
-                        format!("{}{more}", tf("graph.commits", &[("n", rows.with(Vec::len).to_string())]))
-                    }}</span>
-                </div>
-                <Show when=move || has_wip()>
+                    </div>
+                </FilterBar>
+                // Sin commits (repo recién creado) la fila WIP no tiene grafo donde ir.
+                <Show when=move || has_wip() && !loading.get() && rows.with(Vec::is_empty)>
                     <button
                         class="wip-row"
                         type="button"
-                        aria-pressed=move || wip_selected.get().to_string()
+                        aria-pressed=move || wip_active.get().to_string()
                         title=move || t("graph.wip_hint")
                         on:click=move |_| {
                             wip_selected.set(true);
@@ -1120,7 +1132,7 @@ pub fn GraphView(
                         columns=columns
                         on_columns=save_columns
                         selected=Signal::derive(move || {
-                            if wip_selected.get() {
+                            if wip_active.get() {
                                 None
                             } else {
                                 state.selected.get()
@@ -1145,6 +1157,14 @@ pub fn GraphView(
                                 load(rows.with_untracked(|r| r.len() as u32), false);
                             }
                         }
+                        wip=Signal::derive(move || {
+                            has_wip().then(|| WipInfo { total: wip_total(), summary: wip_summary() })
+                        })
+                        wip_selected=Signal::derive(move || wip_active.get())
+                        on_wip=Callback::new(move |()| {
+                            wip_selected.set(true);
+                            panel_open.set(true);
+                        })
                     />
                 </Show>
                 {move || {
@@ -1333,7 +1353,7 @@ pub fn GraphView(
                     if !panel_open.get() {
                         return ().into_any();
                     }
-                    if wip_selected.get() {
+                    if wip_active.get() {
                         return view! {
                             <WipPanel
                                 repo=path.get_value()

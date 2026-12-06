@@ -31,7 +31,7 @@ use crate::graph_focus::{
 };
 use crate::graph_interaction::{
     Lod, line_tip_of, minimap_to_world, nav_target, place_card, sample_stride, station_label,
-    world_to_minimap,
+    wants_more, world_to_minimap,
 };
 use crate::gravatar::gravatar_url;
 use crate::i18n::{t, tf};
@@ -349,10 +349,19 @@ pub fn GraphFocusModal(
     });
     let lod = Memo::new(move |_| Lod::for_zoom(camera.with(|c| c.k)));
     // Páginas al vuelo cuando la vista se acerca al final de lo cargado.
+    // Una sola petición por longitud: mientras la página no llega, cruzar bloques no
+    // vuelve a pedir la misma página.
+    // La clave incluye el primer commit: si el historial se recarga con la misma longitud
+    // (refresco o filtro), se vuelve a poder pedir.
+    let requested_at = StoredValue::new(None::<(usize, Option<String>)>);
     Effect::new(move |_| {
         let (_, last) = range.get();
-        let len = rows.with(Vec::len);
-        if has_more.get_untracked() && len > 0 && last + metro_map::CHUNK >= len {
+        let key = rows.with(|r| (r.len(), r.first().map(|r| r.hash.clone())));
+        if has_more.get_untracked()
+            && requested_at.with_value(|k| k.as_ref() != Some(&key))
+            && wants_more(last, key.0)
+        {
+            requested_at.set_value(Some(key));
             on_load_more.run(());
         }
     });
@@ -840,15 +849,31 @@ pub fn GraphFocusModal(
             })
         })?;
         let r = rows.with(|r| r.get(i).cloned())?;
-        let cam = camera.get();
-        let (w, h) = size.get();
-        let anchor = cam.world_to_screen(pos);
-        let narrow = w < NARROW;
-        let (p, side) = place_card(anchor, rad * cam.k, (CARD_W, CARD_H), (w, h));
-        let style = if narrow {
-            String::new()
-        } else {
-            format!("left: {}px; top: {}px", p.x, p.y)
+        // Solo la posición sigue a la cámara: el contenido de la tarjeta no se vuelve a
+        // construir en cada fotograma de paneo o zoom.
+        let placement = move || {
+            let cam = camera.get();
+            let (w, h) = size.get();
+            let anchor = cam.world_to_screen(pos);
+            let (p, side) = place_card(anchor, rad * cam.k, (CARD_W, CARD_H), (w, h));
+            (p, side, w < NARROW)
+        };
+        let card_class = move || {
+            let (_, side, narrow) = placement();
+            format!(
+                "gf-card {}{}{}",
+                side.class(),
+                if narrow { " sheet" } else { "" },
+                if is_pinned { " pinned" } else { "" },
+            )
+        };
+        let style = move || {
+            let (p, _, narrow) = placement();
+            if narrow {
+                String::new()
+            } else {
+                format!("left: {}px; top: {}px", p.x, p.y)
+            }
         };
         let color = lane_color(i64::from(r.color));
         let hash = r.hash.clone();
@@ -869,12 +894,7 @@ pub fn GraphFocusModal(
         });
         Some(view! {
             <div
-                class=format!(
-                    "gf-card {}{}{}",
-                    side.class(),
-                    if narrow { " sheet" } else { "" },
-                    if is_pinned { " pinned" } else { "" },
-                )
+                class=card_class
                 style=style
                 role=if is_pinned { "dialog" } else { "tooltip" }
                 aria-label=move || t("graph_focus.card_aria")

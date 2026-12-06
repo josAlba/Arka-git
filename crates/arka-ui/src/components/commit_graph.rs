@@ -10,7 +10,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
 use super::ui::Avatar;
-use crate::format::{basename, lane_color, worktree_color};
+use crate::format::{basename, head_anchor, lane_color, worktree_color};
 use crate::gravatar::{
     avatar_cache_key, graph_node_avatar_size, graph_node_avatar_visible, gravatar_url,
 };
@@ -24,6 +24,13 @@ const PAD: f64 = 12.0;
 const OVERSCAN: usize = 12;
 /// Filas antes del final en las que se pide la página siguiente (prefetch suave).
 const PREFETCH_ROWS: f64 = 30.0;
+
+/// Cambios sin commit que el grafo pinta como primera fila (WIP), enlazada con HEAD.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WipInfo {
+    pub total: usize,
+    pub summary: String,
+}
 
 /// #157: ancho total de la columna del grafo. `extra` se suma al calculado por carriles;
 /// con el grafo oculto no se reserva nada.
@@ -194,7 +201,15 @@ pub fn CommitGraph(
     on_open: Callback<String>,
     #[prop(into)] on_context: Callback<(String, f64, f64)>,
     #[prop(into)] on_end_reached: Callback<()>,
+    /// Fila WIP opcional encima del primer commit.
+    #[prop(optional, into)]
+    wip: Option<Signal<Option<WipInfo>>>,
+    #[prop(optional, into)] wip_selected: Option<Signal<bool>>,
+    #[prop(optional, into)] on_wip: Option<Callback<()>>,
 ) -> impl IntoView {
+    let wip = wip.unwrap_or_else(|| Signal::derive(|| None));
+    let wip_selected = wip_selected.unwrap_or_else(|| Signal::derive(|| false));
+    let head = Memo::new(move |_| rows.with(|rows| head_anchor(rows)));
     let scroller = NodeRef::<Div>::new();
     let scroll_top = RwSignal::new(0.0f64);
     let height = RwSignal::new(600.0f64);
@@ -436,6 +451,26 @@ pub fn CommitGraph(
                     });
                 }
             }
+            // WIP: línea discontinua desde la fila de cambios hasta el nodo de HEAD.
+            let mut wip_line = None;
+            if wip.with(Option::is_some)
+                && let Some((idx, lane, color)) = head.get()
+                && idx >= first
+                && idx < last
+            {
+                let y_end = (idx - first) as f64 * ROW + ROW / 2.0;
+                let cx = x(lane);
+                wip_line = Some(view! {
+                    <path
+                        d=format!("M{cx} 0 L{cx} {y_end}")
+                        stroke=lane_color(color)
+                        stroke-width="2"
+                        fill="none"
+                        opacity="0.8"
+                        stroke-dasharray="4 3"
+                    />
+                });
+            }
             if first > 0 {
                 let y2 = ROW / 2.0;
                 let y1 = y2 - ROW;
@@ -534,6 +569,7 @@ pub fn CommitGraph(
                     aria-hidden="true"
                 >
                     {connectors}
+                    {wip_line}
                     {edges}
                     {ring}
                     {nodes}
@@ -665,9 +701,61 @@ pub fn CommitGraph(
         }
     };
 
+    let wip_row = move || {
+        let info = wip.get()?;
+        let show_graph = columns.with(|c| c.show_graph);
+        let (lane, color) = head.get().map_or((0, 0), |(_, lane, color)| (lane, color));
+        let stroke = lane_color(color);
+        let cx = x(lane);
+        Some(view! {
+            <button
+                class="wip-row graph-wip-row"
+                type="button"
+                aria-pressed=move || wip_selected.get().to_string()
+                title=move || t("graph.wip_hint")
+                style=move || format!("padding-right: {}px", 12.0 + scrollbar.get())
+                on:click=move |_| {
+                    if let Some(cb) = on_wip {
+                        cb.run(());
+                    }
+                }
+            >
+                <span class="graph-wip-refs" style=move || format!("width: {}px", refs_width.get())></span>
+                <span class="graph-wip-lane" style=move || format!("width: {}px", graph_width.get())>
+                    {show_graph.then(|| view! {
+                        <svg width=move || graph_width.get() height=ROW aria-hidden="true">
+                            <path
+                                d=format!("M{cx} {} L{cx} {ROW}", ROW / 2.0 + 7.0)
+                                stroke=stroke.clone()
+                                stroke-width="2"
+                                stroke-dasharray="4 3"
+                                opacity="0.8"
+                            />
+                            <circle
+                                cx=cx
+                                cy=ROW / 2.0
+                                r="7"
+                                fill="var(--bg-0)"
+                                stroke=stroke.clone()
+                                stroke-width="2"
+                                stroke-dasharray="3 2"
+                            />
+                        </svg>
+                    })}
+                </span>
+                <span class="wip-label">{move || t("graph.wip")}</span>
+                <span class="badge wip-count">{info.total}</span>
+                <span class="muted wip-summary ellipsis">{info.summary.clone()}</span>
+                <span class="grow"></span>
+                <span class="muted wip-hint">{move || t("graph.wip_open")}</span>
+            </button>
+        })
+    };
+
     view! {
         <div class="commit-graph">
             {header}
+            {wip_row}
             <div
                 class="graph-scroll"
                 node_ref=scroller

@@ -2,6 +2,29 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [0.8.0] - 2026-12-06
+
+### Añadido
+
+- **Cambios sin commit dentro del grafo**: la fila WIP es la primera del historial, con nodo discontinuo enlazado con
+  HEAD. Con cambios y sin commit seleccionado, el panel derecho muestra los archivos y un formulario de commit
+  (resumen, descripción, IA y «Corregir último»; `Ctrl/Cmd+Enter` confirma).
+- **Botón «Terminal»** en la barra de herramientas del repositorio.
+- **Barra lateral plegada como carril de iconos** (Local, Remoto, Stashes, Tags y Worktrees) con el botón de abrir
+  arriba, en lugar de un botón flotando sobre las pestañas.
+
+### Cambiado
+
+- **Cabecera del historial en una sola fila**: «Filtros» a la izquierda y, a la derecha, el contador y los botones
+  de icono para expandir el grafo, columnas (⚙, con la leyenda dentro) y panel.
+- **«Optimizar» sale de la barra de herramientas**: sigue disponible en Salud y en la paleta de comandos.
+
+### Corregido
+
+- **Grafo inmersivo colgado con muchos commits**: los tramos rectos de cada carril se funden por bloque (de miles de
+  trazos SVG a decenas), la tarjeta ya no se recrea en cada fotograma, cada página se pide una sola vez y la
+  búsqueda del tip de una línea pasa de cuadrática a lineal.
+
 ## [0.7.0] - 2026-12-06
 
 ### Añadido
