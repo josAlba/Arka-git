@@ -255,6 +255,8 @@ pub struct Store {
     pub sidebar_width: RwSignal<u32>,
     pub detail_open: RwSignal<bool>,
     pub detail_width: RwSignal<u32>,
+    /// Ancho del panel del asistente (su visibilidad es por repositorio).
+    pub assistant_width: RwSignal<u32>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -329,6 +331,12 @@ impl Store {
         save_pref(&panels::DETAIL.width_key(), &w.to_string());
     }
 
+    pub fn set_assistant_width(&self, w: u32) {
+        let w = panels::ASSISTANT.clamp(f64::from(w));
+        self.assistant_width.set(w);
+        save_pref(&panels::ASSISTANT.width_key(), &w.to_string());
+    }
+
     pub fn new() -> Self {
         let saved = load_tabs();
         let repos = saved.iter().map(|p| (p.clone(), RepoArc::new())).collect();
@@ -345,6 +353,7 @@ impl Store {
             sidebar_width: RwSignal::new(load_width(&panels::SIDEBAR)),
             detail_open: RwSignal::new(load_open(&panels::DETAIL)),
             detail_width: RwSignal::new(load_width(&panels::DETAIL)),
+            assistant_width: RwSignal::new(load_width(&panels::ASSISTANT)),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),

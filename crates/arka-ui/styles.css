@@ -1077,15 +1077,69 @@ select {
   min-height: 0;
 }
 .repo.assistant-open {
-  grid-template-columns: var(--sidebar-w, 250px) minmax(0, 1fr) 380px;
+  grid-template-columns: var(--sidebar-w, 250px) minmax(0, 1fr) min(var(--assistant-w, 380px), 60vw);
 }
 /* #173: barra lateral oculta. Se queda en el DOM (inert) para no recolocar el grid. */
 .repo.sidebar-hidden {
   grid-template-columns: 0 minmax(0, 1fr);
 }
 .repo.sidebar-hidden.assistant-open {
-  grid-template-columns: 0 minmax(0, 1fr) 380px;
+  grid-template-columns: 0 minmax(0, 1fr) min(var(--assistant-w, 380px), 60vw);
 }
+/* Asa del asistente: borde izquierdo de la columna 3. */
+.assistant-splitter {
+  position: absolute;
+  grid-column: 3 / 4;
+  grid-row: 3 / 4;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+}
+/* Por encima del asa del detalle del commit, que queda en el mismo borde (`.splitter` va después). */
+.repo > .assistant-splitter {
+  z-index: 7;
+}
+/* Botón redondo en el borde de la barra lateral: pliega o abre la columna de ramas. */
+.sidebar-edge-toggle {
+  position: absolute;
+  grid-column: 2 / 3;
+  grid-row: 3 / 4;
+  top: 10px;
+  left: -11px;
+  z-index: 8;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-2);
+  color: var(--fg-2);
+  box-shadow: var(--shadow-sm, 0 1px 3px rgb(0 0 0 / 0.3));
+  cursor: pointer;
+  transition:
+    color var(--transition),
+    border-color var(--transition),
+    background-color var(--transition);
+}
+.sidebar-edge-toggle:hover,
+.sidebar-edge-toggle:focus-visible {
+  color: var(--fg-0);
+  border-color: var(--accent);
+  outline: none;
+}
+.sidebar-edge-toggle .icon {
+  display: grid;
+}
+.sidebar-edge-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+.sidebar-edge-toggle.collapsed {
+  left: 6px;
+}
+
 .repo.sidebar-hidden > .sidebar {
   visibility: hidden;
   overflow: hidden;
@@ -5846,7 +5900,9 @@ kbd {
 .assistant-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 .assistant-actions .btn.active {
   color: var(--accent);
@@ -6050,7 +6106,10 @@ kbd {
 }
 @media (max-width: 1100px) {
   .repo.assistant-open {
-    grid-template-columns: 220px minmax(0, 1fr) 330px;
+    grid-template-columns: 220px minmax(0, 1fr) min(var(--assistant-w, 380px), 45vw);
+  }
+  .repo.sidebar-hidden.assistant-open {
+    grid-template-columns: 0 minmax(0, 1fr) min(var(--assistant-w, 380px), 45vw);
   }
 }
 @media (max-width: 860px) {
@@ -6065,6 +6124,11 @@ kbd {
   }
   .repo.assistant-open .main {
     grid-column: 1;
+  }
+  .repo.assistant-open .assistant-splitter,
+  .repo.assistant-open .sidebar-splitter,
+  .repo.assistant-open .sidebar-edge-toggle {
+    display: none;
   }
 }
 
@@ -7621,12 +7685,20 @@ kbd {
   gap: 14px;
   white-space: nowrap;
   min-width: 0;
-  overflow: hidden;
 }
+/* Sin overflow en la barra: recortaría el desplegable de «Columnas». Solo se recorta la leyenda. */
 .graph-legend-bar > * {
   flex: none;
 }
-@container (max-width: 760px) {
+.graph-legend-bar > .row,
+.graph-legend-bar > span:not(.grow):not(:last-child) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* La leyenda solo se muestra si cabe entera junto a los botones; si no, se oculta. */
+@container (max-width: 1040px) {
   .graph-legend-bar > .row,
   .graph-legend-bar > span:not(.grow):not(:last-child) {
     display: none;
@@ -7678,4 +7750,30 @@ kbd {
 }
 .graph-row.selected {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* Asistente en ventana propia: el panel ocupa toda la ventana. */
+.detached-assistant {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.detached-assistant > .assistant-panel {
+  flex: 1;
+  border-left: 0;
+}
+
+/* Con poco espacio el historial se recorta en su zona (no pinta sobre el detalle) y el mensaje
+   conserva un ancho mínimo; las últimas columnas son las que se recortan. */
+.commit-graph {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.graph-columns-header > .graph-col.grow,
+.graph-row .summary {
+  min-width: 140px;
 }

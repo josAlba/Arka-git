@@ -2470,6 +2470,26 @@ pub const DICT: &[Entry] = &[
         "Ancho del panel de detalle (arrastra o usa las flechas; doble clic restablece)",
         "Detail panel width (drag or use the arrows; double-click resets)"
     ),
+    entry!(
+        "assistant.detach",
+        "Abrir en una ventana aparte",
+        "Open in a separate window"
+    ),
+    entry!(
+        "assistant.detach_failed",
+        "No se pudo abrir la ventana del asistente",
+        "Could not open the assistant window"
+    ),
+    entry!(
+        "assistant.detached_wizard",
+        "Esta acción se completa en la ventana principal de Arka Git",
+        "Finish this action in the main Arka Git window"
+    ),
+    entry!(
+        "repo.assistant_resize",
+        "Ancho del asistente (arrastra o usa las flechas; doble clic restablece)",
+        "Assistant width (drag or use the arrows; double-click resets)"
+    ),
     entry!("graph_focus.expand", "Expandir grafo", "Expand graph"),
     entry!("graph_focus.title", "Grafo inmersivo", "Immersive graph"),
     entry!(

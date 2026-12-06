@@ -623,6 +623,9 @@ pub fn AssistantPanel(
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_changed: Callback<()>,
     #[prop(into)] on_wizard: Callback<ChatWizard>,
+    /// Abre el asistente en una ventana aparte (solo en el panel acoplado).
+    #[prop(optional, into)]
+    on_detach: Option<Callback<()>>,
 ) -> impl IntoView {
     let store = Store::get();
     let repo_sv = StoredValue::new(repo.clone());
@@ -1194,6 +1197,19 @@ pub fn AssistantPanel(
                 >
                     <Icon name="note" />
                 </button>
+                {on_detach
+                    .map(|detach| {
+                        view! {
+                            <button
+                                class="icon-btn assistant-detach"
+                                aria-label=move || t("assistant.detach")
+                                title=move || t("assistant.detach")
+                                on:click=move |_| detach.run(())
+                            >
+                                <Icon name="external" />
+                            </button>
+                        }
+                    })}
                 <button class="icon-btn" aria-label=move || t("assistant.close") title=move || t("assistant.close_hint") on:click=move |_| on_close.run(())>
                     <Icon name="close" />
                 </button>

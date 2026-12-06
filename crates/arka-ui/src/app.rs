@@ -556,3 +556,46 @@ pub fn App() -> impl IntoView {
         </div>
     }
 }
+
+/// Asistente en ventana propia (`index.html?assistant=<repo>`): solo el chat del repositorio.
+///
+/// Las acciones destructivas que propone el chat (merge, rebase, reset) siguen en su wizard de
+/// la ventana principal; aquí solo se avisa.
+#[component]
+pub fn DetachedAssistant(repo: String) -> impl IntoView {
+    use crate::screens::assistant::AssistantPanel;
+
+    init_language();
+    let store = Store::new();
+    provide_context(store);
+    spawn(async move {
+        if let Ok(e) = call(SystemEnvironment).await {
+            apply_platform(&e.platform);
+        }
+        if let Ok(settings) = call(GetSettings).await {
+            apply_theme(&settings.theme);
+            set_language(settings.language);
+            store.set_gravatar_enabled(settings.gravatar_enabled);
+        }
+    });
+    let close_window = move |()| {
+        if let Some(w) = web_sys::window() {
+            let _ = w.close();
+        }
+    };
+    view! {
+        <div class="detached-assistant">
+            <AssistantPanel
+                repo=repo
+                open=Signal::derive(|| true)
+                on_close=close_window
+                on_changed=move |()| {}
+                on_wizard=move |_| {
+                    store.toast(ToastKind::Info, t("assistant.detached_wizard"), None);
+                }
+            />
+            {move || store.ai_wizard_open.get().then(|| view! { <AiSetupWizard on_close=move |()| store.set_ai_wizard(false) /> })}
+            <Toasts />
+        </div>
+    }
+}

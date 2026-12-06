@@ -1,12 +1,13 @@
 //! Handlers de entrega que necesitan la ventana o el sistema (diálogos, abrir enlaces).
 
 use arka_contract::{
-    AppSettingsDto, OpenExternal, OpenSystemTerminal, PickDirectory, SaveMarkdown, ShowInFolder,
+    AppSettingsDto, OpenAssistantWindow, OpenExternal, OpenSystemTerminal, PickDirectory,
+    SaveMarkdown, ShowInFolder, assistant_window_label, assistant_window_url,
 };
 use arka_core::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler};
 use async_trait::async_trait;
 use std::sync::Arc;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -102,6 +103,33 @@ impl<R: Runtime> Handler<ShowInFolder> for ShowInFolderHandler<R> {
             .opener()
             .reveal_item_in_dir(&msg.path)
             .map_err(|e| DomainError::new("shell.reveal", e.to_string()))
+    }
+}
+
+/// Asistente en ventana propia: una por repositorio; si ya existe, se trae al frente.
+pub struct OpenAssistantWindowHandler<R: Runtime>(pub AppHandle<R>);
+
+#[async_trait]
+impl<R: Runtime> Handler<OpenAssistantWindow> for OpenAssistantWindowHandler<R> {
+    async fn handle(&self, msg: OpenAssistantWindow, _ctx: &Ctx) -> AppResult<()> {
+        let error = |e: tauri::Error| DomainError::new("shell.window", e.to_string());
+        let label = assistant_window_label(&msg.repo);
+        if let Some(window) = self.0.get_webview_window(&label) {
+            let _ = window.unminimize();
+            return window.set_focus().map_err(error);
+        }
+        let name = std::path::Path::new(&msg.repo)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| msg.repo.clone());
+        let url = WebviewUrl::App(assistant_window_url(&msg.repo).into());
+        WebviewWindowBuilder::new(&self.0, label, url)
+            .title(format!("Asistente · {name} — Arka Git"))
+            .inner_size(520.0, 780.0)
+            .min_inner_size(360.0, 420.0)
+            .build()
+            .map(|_| ())
+            .map_err(error)
     }
 }
 
