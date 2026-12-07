@@ -1,24 +1,24 @@
 use arka_contract::{
     CurrentIdentity, EnvironmentDto, GetSettings, ImportGlobalIdentity, ListProfiles, OpenExternal,
-    SystemEnvironment,
+    OpenSystemTerminal, RecentRepositoryDto, SystemEnvironment, WorkspaceRecents,
 };
 use leptos::ev;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::components::command_palette::CommandPalette;
+use crate::components::command_palette::{CommandPalette, detect_platform};
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
 use crate::i18n::{init_language, set_language, t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
-use crate::screens::projects::Projects;
+use crate::screens::home::Home;
 use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
 use crate::screens::wizards::ai_setup::AiSetupWizard;
 use crate::screens::wizards::profile_setup::ProfileSetupWizard;
-use crate::shortcuts::{self, ShortcutAction};
+use crate::shortcuts::{self, Platform, ShortcutAction};
 use crate::store::{Active, RepoView, Store, ToastKind};
 use crate::util::{apply_platform, apply_theme, spawn};
 
@@ -169,6 +169,32 @@ pub fn App() -> impl IntoView {
     let profile_setup_open = RwSignal::new(false);
     let profile_menu_open = RwSignal::new(false);
     let notif_open = RwSignal::new(false);
+    let terminal_open = RwSignal::new(false);
+    let terminal_repos = RwSignal::new(Vec::<RecentRepositoryDto>::new());
+    let search_hint = if detect_platform() == Platform::Mac {
+        "⌘K"
+    } else {
+        "Ctrl K"
+    };
+    // Terminal: con un repo activo despliega su panel integrado; en Inicio deja elegir repo.
+    let toggle_terminal = move || match store.active.get_untracked() {
+        Active::Repo(path) => store.toggle_terminal_panel(&path),
+        _ => {
+            let opening = !terminal_open.get_untracked();
+            terminal_open.set(opening);
+            if opening {
+                spawn(async move {
+                    if let Ok(list) = call(WorkspaceRecents).await {
+                        terminal_repos.try_set(crate::dashboard::order_repos(&list));
+                    }
+                });
+            }
+        }
+    };
+    let terminal_active = move || match store.active.get() {
+        Active::Repo(path) => store.terminal_panel_open(&path).get(),
+        _ => terminal_open.get(),
+    };
 
     // Tema y plataforma en <html> al arrancar.
     spawn(async move {
@@ -283,7 +309,81 @@ pub fn App() -> impl IntoView {
                 />
                 </div>
                 <div class="grow" data-tauri-drag-region></div>
+                <button
+                    class="titlebar-search"
+                    aria-keyshortcuts="Control+K Meta+K"
+                    on:click=move |_| {
+                        store.shortcuts_open.set(false);
+                        store.palette_open.set(true);
+                    }
+                >
+                    <span class="icon"><Icon name="search" /></span>
+                    <span class="titlebar-search-text ellipsis">{move || t("app.search_placeholder")}</span>
+                    <kbd>{search_hint}</kbd>
+                </button>
+                <div class="grow" data-tauri-drag-region></div>
                 <div class="topbar-actions">
+                    <div class="notif-wrap">
+                        <button
+                            class=move || if terminal_active() { "icon-btn active" } else { "icon-btn " }
+                            on:click=move |_| toggle_terminal()
+                            aria-label=move || t("app.terminal")
+                            title=move || t("app.terminal")
+                            aria-expanded=move || terminal_active().to_string()
+                        >
+                            <span class="icon"><Icon name="terminal" /></span>
+                        </button>
+                        <Show when=move || terminal_open.get() fallback=|| ()>
+                            <div class="profile-menu-backdrop" on:click=move |_| terminal_open.set(false)></div>
+                            <div class="popover terminal-popover" role="dialog" aria-label=move || t("app.terminal")>
+                                <div class="popover-head">{move || t("app.terminal_pick")}</div>
+                                {move || {
+                                    let list = terminal_repos.get();
+                                    if list.is_empty() {
+                                        return view! { <div class="popover-empty">{move || t("projects.empty_body")}</div> }.into_any();
+                                    }
+                                    list.into_iter()
+                                        .take(10)
+                                        .map(|repo| {
+                                            let (p1, p2) = (repo.path.clone(), repo.path.clone());
+                                            view! {
+                                                <div class="terminal-pick">
+                                                    <button
+                                                        class="terminal-pick-main"
+                                                        title=move || t("home.terminal_integrated")
+                                                        on:click=move |_| {
+                                                            terminal_open.set(false);
+                                                            store.open_repo_terminal(&p1);
+                                                        }
+                                                    >
+                                                        <Icon name="terminal" />
+                                                        <span class="grow ellipsis">{repo.name.clone()}</span>
+                                                    </button>
+                                                    <button
+                                                        class="icon-btn"
+                                                        title=move || t("projects.card_terminal")
+                                                        aria-label=move || t("projects.card_terminal")
+                                                        on:click=move |_| {
+                                                            terminal_open.set(false);
+                                                            let cwd = p2.clone();
+                                                            spawn(async move {
+                                                                if let Err(e) = call(OpenSystemTerminal { cwd }).await {
+                                                                    store.report(&e, &t("projects.terminal_failed"));
+                                                                }
+                                                            });
+                                                        }
+                                                    >
+                                                        <Icon name="computer" />
+                                                    </button>
+                                                </div>
+                                            }
+                                        })
+                                        .collect_view()
+                                        .into_any()
+                                }}
+                            </div>
+                        </Show>
+                    </div>
                     <div class="notif-wrap">
                         <button
                             class=move || if notif_open.get() { "icon-btn active" } else { "icon-btn " }
@@ -447,7 +547,7 @@ pub fn App() -> impl IntoView {
             </div>
             <main id="main" tabindex="-1" style="min-height: 0; overflow: hidden">
                 {move || match store.active.get() {
-                    Active::Projects => view! { <Projects /> }.into_any(),
+                    Active::Projects => view! { <Home /> }.into_any(),
                     Active::Settings => view! { <Settings /> }.into_any(),
                     Active::Repo(p) => {
                         if store.open_repos.with_untracked(|r| r.contains(&p)) {

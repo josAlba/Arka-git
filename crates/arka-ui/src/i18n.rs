@@ -153,6 +153,181 @@ pub const DICT: &[Entry] = &[
         "Este atajo necesita una pestaña de repositorio activa.",
         "This shortcut needs an active repository tab."
     ),
+    // ─────────── Inicio (dashboard) ───────────
+    entry!(
+        "app.search_placeholder",
+        "Buscar repositorios, comandos…",
+        "Search repositories, commands…"
+    ),
+    entry!("app.terminal", "Terminal", "Terminal"),
+    entry!(
+        "app.terminal_pick",
+        "Abrir terminal en…",
+        "Open terminal in…"
+    ),
+    entry!("home.nav_aria", "Navegación de inicio", "Home navigation"),
+    entry!("home.nav_dashboard", "Inicio", "Home"),
+    entry!("home.nav_repositories", "Repositorios", "Repositories"),
+    entry!("home.nav_prs", "Pull Requests", "Pull Requests"),
+    entry!("home.nav_issues", "Issues", "Issues"),
+    entry!("home.nav_ai", "Asistente IA", "AI assistant"),
+    entry!(
+        "home.no_favorites",
+        "Marca un repositorio con ★ para tenerlo aquí.",
+        "Star a repository to pin it here."
+    ),
+    entry!(
+        "home.add_repository",
+        "Añadir repositorio",
+        "Add repository"
+    ),
+    entry!(
+        "home.mcp_hint",
+        "Servidor MCP local para agentes de IA",
+        "Local MCP server for AI agents"
+    ),
+    entry!("home.mcp_on", "MCP activo", "MCP running"),
+    entry!("home.mcp_off", "MCP detenido", "MCP stopped"),
+    entry!(
+        "home.ai_not_configured",
+        "IA sin configurar",
+        "AI not configured"
+    ),
+    entry!(
+        "home.need_repo",
+        "Añade o abre un repositorio para usar esta función.",
+        "Add or open a repository to use this feature."
+    ),
+    entry!(
+        "home.missing",
+        "No encontrado en el disco",
+        "Not found on disk"
+    ),
+    entry!(
+        "home.terminal_integrated",
+        "Terminal integrada",
+        "Integrated terminal"
+    ),
+    entry!(
+        "home.hero_title",
+        "Tus repositorios, con contexto y memoria",
+        "Your repositories, with context and memory"
+    ),
+    entry!(
+        "home.hero_subtitle",
+        "Gestiona, revisa y entiende tu código con IA, MCP y memorias automáticas por proyecto.",
+        "Manage, review and understand your code with AI, MCP and automatic per-project memory."
+    ),
+    entry!("home.feature_memory", "Memoria por repo", "Per-repo memory"),
+    entry!(
+        "home.feature_changes",
+        "Análisis de cambios",
+        "Change analysis"
+    ),
+    entry!("home.feature_review", "Revisión con IA", "AI review"),
+    entry!("home.feature_bugs", "Contexto para bugs", "Bug context"),
+    entry!("home.stat_repos", "Repositorios", "Repositories"),
+    entry!("home.stat_issues", "Issues abiertos", "Open issues"),
+    entry!("home.stat_dirty", "Con cambios", "With changes"),
+    entry!("home.stat_review", "En revisión", "In review"),
+    entry!(
+        "home.gh_needed",
+        "Conecta GitHub CLI (gh auth login) para ver PRs e issues.",
+        "Connect GitHub CLI (gh auth login) to see PRs and issues."
+    ),
+    entry!("home.filter_dirty", "Con cambios", "With changes"),
+    entry!("home.filter_inactive", "Inactivos", "Inactive"),
+    entry!("home.new", "Nuevo", "New"),
+    entry!("home.col_repo", "Repositorio", "Repository"),
+    entry!("home.col_last", "Último cambio", "Last change"),
+    entry!("home.col_state", "Actividad", "Activity"),
+    entry!("home.activity", "Actividad reciente", "Recent activity"),
+    entry!(
+        "home.activity_empty",
+        "Aún no hay commits en tus repositorios.",
+        "No commits in your repositories yet."
+    ),
+    entry!("home.commit_in", "Commit en {repo}", "Commit in {repo}"),
+    entry!("home.see_all", "Ver todos", "See all"),
+    entry!(
+        "home.no_prs",
+        "No hay pull requests abiertas.",
+        "No open pull requests."
+    ),
+    entry!("home.tasks", "Tareas sugeridas", "Suggested tasks"),
+    entry!(
+        "home.tasks_empty",
+        "Todo al día. ¡Buen trabajo!",
+        "All caught up. Nice work!"
+    ),
+    entry!(
+        "home.task_review_pr",
+        "Revisar PR #{n} ({repo})",
+        "Review PR #{n} ({repo})"
+    ),
+    entry!(
+        "home.task_commit",
+        "Commitear cambios en {repo} ({n})",
+        "Commit changes in {repo} ({n})"
+    ),
+    entry!(
+        "home.task_pull",
+        "Traer commits remotos en {repo} (↓{n})",
+        "Pull remote commits in {repo} (↓{n})"
+    ),
+    entry!(
+        "home.task_push",
+        "Publicar commits de {repo} (↑{n})",
+        "Push commits from {repo} (↑{n})"
+    ),
+    entry!(
+        "home.task_memory",
+        "Generar memoria de {repo}",
+        "Build memory for {repo}"
+    ),
+    entry!(
+        "home.memory_title",
+        "Memoria del proyecto",
+        "Project memory"
+    ),
+    entry!(
+        "home.memory_subtitle",
+        "Contexto, arquitectura y decisiones clave por repositorio.",
+        "Context, architecture and key decisions per repository."
+    ),
+    entry!(
+        "home.memory_global",
+        "Indexación global:",
+        "Global indexing:"
+    ),
+    entry!(
+        "home.memory_ready",
+        "{ready} de {total} repos al día",
+        "{ready} of {total} repos up to date"
+    ),
+    entry!("home.memory_open", "Ver memoria", "View memory"),
+    entry!(
+        "home.prs_subtitle",
+        "PRs abiertas en tus repositorios favoritos y recientes.",
+        "Open PRs across your favorite and recent repositories."
+    ),
+    entry!(
+        "home.issues_subtitle",
+        "Issues abiertas en tus repositorios favoritos y recientes.",
+        "Open issues across your favorite and recent repositories."
+    ),
+    entry!(
+        "home.loading_remote",
+        "Consultando GitHub…",
+        "Querying GitHub…"
+    ),
+    entry!(
+        "home.no_issues",
+        "No hay issues abiertas.",
+        "No open issues."
+    ),
+    entry!("home.draft", "Borrador", "Draft"),
+    entry!("home.open_github", "Abrir en GitHub", "Open on GitHub"),
     // ─────────── Proyectos ───────────
     entry!("projects.title", "Proyectos", "Projects"),
     entry!("projects.view_aria", "Vista de proyectos", "Projects view"),

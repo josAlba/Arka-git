@@ -12,10 +12,17 @@ export async function gotoProjects(
 ): Promise<void> {
   await installTauriMock(page, options);
   await page.goto('/');
-  await expect(page.locator('.projects')).toBeVisible();
+  await showRepositories(page);
   await expect(page.locator(CARD)).toHaveCount(fixtures.recents.length);
   // Los snapshots llegan de forma asíncrona: la tarjeta deja de mostrar el esqueleto.
   await expect(page.locator('.card-skeleton')).toHaveCount(0);
+}
+
+/** Inicio abre el dashboard; las tarjetas de Proyectos viven en «Repositorios». */
+export async function showRepositories(page: Page): Promise<void> {
+  await expect(page.locator('.home')).toBeVisible();
+  await page.locator('.home-nav').getByRole('button', { name: /^Repositorios/ }).click();
+  await expect(page.locator('.projects')).toBeVisible();
 }
 
 export function projectCard(page: Page, name: string) {

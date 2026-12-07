@@ -20,7 +20,7 @@ Grafo de commits, worktrees, terminales, GitHub y asistente IA en una sola app. 
 [Desarrollo](#desarrollo) ·
 [English](#english)
 
-<img src="docs/images/historial.png" alt="Historial de Arka Git con grafo, worktrees y panel de archivos" width="100%" />
+<img src="docs/images/inicio.png" alt="Inicio de Arka Git: métricas, repositorios, actividad, PRs y tareas sugeridas" width="100%" />
 
 </div>
 
@@ -30,6 +30,8 @@ Arka Git es un cliente git de escritorio pensado para **ver antes de actuar**. C
 se explica con un asistente, un resumen de efectos y el comando git equivalente. La IA propone; tú
 decides. Y todo ocurre en una interfaz nativa, rápida y bilingüe (español/inglés).
 
+- **Inicio con contexto**: un dashboard con tus repositorios, métricas, actividad reciente, PRs e issues de
+  todos tus proyectos, tareas sugeridas y cobertura de memoria; buscador `Ctrl/Cmd+K` y terminal siempre a mano.
 - **Historial que se entiende**: carriles de color, columna «Rama / Tag», commits sin subir, worktrees y un
   **grafo inmersivo** estilo metro a pantalla completa (`G`).
 - **Tu espacio, a tu medida**: barra de ramas, detalle del commit y asistente redimensionables y plegables;
@@ -46,9 +48,17 @@ decides. Y todo ocurre en una interfaz nativa, rápida y bilingüe (español/ing
 
 ## Capturas
 
-| Proyectos | Cambios y commit |
+| Inicio en tema claro | Acciones rápidas por repositorio |
 |---|---|
-| <img src="docs/images/proyectos.png" alt="Vista de proyectos con grupos, filtros y tarjetas" /> | <img src="docs/images/cambios.png" alt="Cambios, diff y formulario de commit con identidad activa" /> |
+| <img src="docs/images/inicio-claro.png" alt="Dashboard de inicio en tema claro" /> | <img src="docs/images/inicio-menu.png" alt="Menú de acciones de un repositorio: fetch, pull, terminales y explorador" /> |
+
+| Pull Requests de todos tus repos | Terminal desde la barra superior |
+|---|---|
+| <img src="docs/images/inicio-prs.png" alt="Lista agregada de pull requests con estado de checks" /> | <img src="docs/images/inicio-terminal.png" alt="Selector de repositorio para abrir la terminal integrada o la del sistema" /> |
+
+| Historial | Cambios y commit |
+|---|---|
+| <img src="docs/images/historial.png" alt="Historial de Arka Git con grafo, worktrees y panel de archivos" /> | <img src="docs/images/cambios.png" alt="Cambios, diff y formulario de commit con identidad activa" /> |
 
 | Grafo inmersivo | Filtros en el grafo inmersivo |
 |---|---|
@@ -68,7 +78,7 @@ decides. Y todo ocurre en una interfaz nativa, rápida y bilingüe (español/ing
 
 Más: [actividad](docs/images/actividad.png) · [historial con cambios pendientes](docs/images/historial-wip.png) ·
 [historial sin barra lateral](docs/images/historial-sin-barra-lateral.png) · [asistente](docs/images/asistente.png) ·
-[ajustes](docs/images/ajustes.png).
+[ajustes](docs/images/ajustes.png) · [repositorios en tarjetas](docs/images/proyectos.png).
 
 ## Funcionalidades
 
@@ -76,7 +86,8 @@ Más: [actividad](docs/images/actividad.png) · [historial con cambios pendiente
 
 | | |
 |---|---|
-| **Proyectos** | Tarjetas con rama, cambios, ahead/behind, último commit y mini-mapa de actividad; grupos, favoritos, búsqueda, filtros y acciones rápidas. |
+| **Inicio** | Dashboard animado: métricas, tabla de repos con filtros (favoritos, con cambios, inactivos), actividad reciente, PRs/issues de tus repos vía `gh`, tareas sugeridas y cobertura de memoria. Buscador y terminal en la barra superior. |
+| **Repositorios** | Tarjetas con rama, cambios, ahead/behind, último commit y mini-mapa de actividad; grupos, favoritos, búsqueda, filtros y acciones rápidas. |
 | **Escaneo** | Encuentra repos git en una carpeta con profundidad configurable y añádelos en bloque. |
 | **Grafo** | Virtualizado, con carriles, columna «Rama / Tag», worktrees, commits sin subir y commits solo remotos; columnas configurables. |
 | **Grafo inmersivo** | Pantalla completa estilo metro o topológico: zoom, paneo con inercia, minimapa, tarjeta del commit, filtros que atenúan y teclado completo (`G`). |
@@ -228,7 +239,8 @@ Copyright © 2026 Arka Git contributors
 ## English
 
 **Arka Git** is a free, cross-platform desktop git client built entirely in Rust (Tauri 2 + Leptos/WASM).
-It makes git visual and guided: a colourful commit graph with an immersive metro-style full-screen view,
+It makes git visual and guided: an animated home dashboard (metrics, repositories, activity, PRs/issues
+across your projects and suggested tasks), a colourful commit graph with an immersive metro-style full-screen view,
 resizable and collapsible panels, worktrees as coloured tabs, integrated terminals,
 per-hunk/line staging, visual interactive rebase, three-panel conflict resolution, full `gh` integration
 (PRs with checks, issues, notifications and repositories), and an AI assistant (OpenRouter, Claude or OpenAI)

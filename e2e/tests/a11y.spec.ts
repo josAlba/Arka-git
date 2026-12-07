@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 import { gotoProjects, openMainRepo } from '../helpers/app';
+import { installTauriMock } from '../helpers/tauri-mock';
 
 const WCAG_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -36,6 +37,16 @@ async function expectNoSeriousViolations(page: Page, name: string) {
 }
 
 test.describe('F-54 E2E · Accesibilidad WCAG 2.1 AA', () => {
+  test('Inicio (dashboard) no tiene violaciones críticas ni serias', async ({ page }) => {
+    // Sin animaciones de entrada: axe debe medir el contraste final, no un fundido a medias.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await installTauriMock(page);
+    await page.goto('/');
+    await expect(page.locator('.home-repo-row')).toHaveCount(4);
+    await expect(page.locator('.dash-pr').first()).toBeVisible();
+    await expectNoSeriousViolations(page, 'inicio');
+  });
+
   test('Proyectos no tiene violaciones críticas ni serias', async ({ page }) => {
     await gotoProjects(page);
     await expect(page.locator('.project-card')).toHaveCount(4);

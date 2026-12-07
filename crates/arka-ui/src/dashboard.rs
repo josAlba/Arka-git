@@ -1,0 +1,544 @@
+//! Lógica pura de la pantalla de Inicio (dashboard): filtros de la tabla de repositorios,
+//! feed de actividad, estado de PRs, tareas sugeridas y cobertura de memoria.
+//!
+//! Sin E/S ni navegador: se prueba en nativo con `cargo test -p arka-ui`.
+
+use arka_contract::{
+    MemoryStatusDto, ProjectSnapshotDto, PullRequestChecksDto, PullRequestDto, RecentRepositoryDto,
+};
+
+/// Días sin commits a partir de los cuales un repositorio se considera inactivo.
+pub const INACTIVE_DAYS: usize = 30;
+
+/// Repositorios que el dashboard consulta en GitHub/memoria (favoritos primero).
+pub const REMOTE_QUERY_LIMIT: usize = 8;
+
+/// Filtro rápido de la tabla de repositorios del dashboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepoFilter {
+    All,
+    Favorites,
+    Dirty,
+    Inactive,
+}
+
+/// Inactivo = existe en disco y no tiene commits en los últimos [`INACTIVE_DAYS`] días.
+pub fn is_inactive(snap: &ProjectSnapshotDto) -> bool {
+    if !snap.exists {
+        return false;
+    }
+    let days = &snap.recent_activity;
+    let start = days.len().saturating_sub(INACTIVE_DAYS);
+    days[start..].iter().all(|&c| c == 0)
+}
+
+/// ¿Entra la fila en el filtro? Sin snapshot solo pasan los filtros que no lo necesitan.
+pub fn matches_filter(
+    filter: RepoFilter,
+    favorite: bool,
+    snap: Option<&ProjectSnapshotDto>,
+) -> bool {
+    match filter {
+        RepoFilter::All => true,
+        RepoFilter::Favorites => favorite,
+        RepoFilter::Dirty => snap.is_some_and(|s| s.exists && s.dirty_count > 0),
+        RepoFilter::Inactive => snap.is_some_and(is_inactive),
+    }
+}
+
+/// Favoritos arriba sin romper el orden de recientes (orden estable).
+pub fn order_repos(repos: &[RecentRepositoryDto]) -> Vec<RecentRepositoryDto> {
+    let mut list = repos.to_vec();
+    list.sort_by_key(|r| std::cmp::Reverse(r.favorite));
+    list
+}
+
+/// Los `n` últimos días de actividad (para la mini barra de la tabla).
+pub fn last_days(activity: &[u32], n: usize) -> Vec<u32> {
+    activity[activity.len().saturating_sub(n)..].to_vec()
+}
+
+/// Estado agregado de los checks de una PR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckState {
+    Passing,
+    Failing,
+    Pending,
+    None,
+}
+
+impl CheckState {
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Passing => "ok",
+            Self::Failing => "danger",
+            Self::Pending => "pending",
+            Self::None => "none",
+        }
+    }
+}
+
+pub fn check_state(checks: &PullRequestChecksDto) -> CheckState {
+    if checks.failed > 0 || checks.state == "failure" {
+        CheckState::Failing
+    } else if checks.pending > 0 || checks.state == "pending" {
+        CheckState::Pending
+    } else if checks.total > 0 || checks.state == "success" {
+        CheckState::Passing
+    } else {
+        CheckState::None
+    }
+}
+
+/// PR abierta de un repositorio del espacio de trabajo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoPr {
+    pub repo_path: String,
+    pub repo_name: String,
+    pub pr: PullRequestDto,
+}
+
+/// Pendiente de revisión: no es borrador y GitHub pide revisión.
+pub fn needs_review(pr: &PullRequestDto) -> bool {
+    !pr.is_draft && pr.review_decision.as_deref() == Some("REVIEW_REQUIRED")
+}
+
+/// PRs de varios repositorios, de la más reciente a la más antigua.
+pub fn sort_prs(mut prs: Vec<RepoPr>) -> Vec<RepoPr> {
+    prs.sort_by(|a, b| b.pr.updated_at.cmp(&a.pr.updated_at));
+    prs
+}
+
+/// Entrada del feed «Actividad reciente».
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivityItem {
+    pub repo_path: String,
+    pub repo_name: String,
+    pub summary: String,
+    pub author: String,
+    pub date: String,
+}
+
+/// Último commit de cada repositorio, del más reciente al más antiguo.
+pub fn activity_feed(snaps: &[ProjectSnapshotDto], limit: usize) -> Vec<ActivityItem> {
+    let mut items: Vec<ActivityItem> = snaps
+        .iter()
+        .filter(|s| s.exists)
+        .filter_map(|s| {
+            s.last_commit.as_ref().map(|c| ActivityItem {
+                repo_path: s.path.clone(),
+                repo_name: s.name.clone(),
+                summary: c.summary.clone(),
+                author: c.author.clone(),
+                date: c.date.clone(),
+            })
+        })
+        .collect();
+    items.sort_by(|a, b| b.date.cmp(&a.date));
+    items.truncate(limit);
+    items
+}
+
+/// Tarea sugerida a partir del estado real de los repositorios.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Suggestion {
+    ReviewPr {
+        repo_path: String,
+        repo_name: String,
+        number: u32,
+    },
+    Commit {
+        repo_path: String,
+        repo_name: String,
+        files: u32,
+    },
+    Pull {
+        repo_path: String,
+        repo_name: String,
+        behind: u32,
+    },
+    Push {
+        repo_path: String,
+        repo_name: String,
+        ahead: u32,
+    },
+    IndexMemory {
+        repo_path: String,
+        repo_name: String,
+    },
+}
+
+impl Suggestion {
+    pub fn repo_path(&self) -> &str {
+        match self {
+            Self::ReviewPr { repo_path, .. }
+            | Self::Commit { repo_path, .. }
+            | Self::Pull { repo_path, .. }
+            | Self::Push { repo_path, .. }
+            | Self::IndexMemory { repo_path, .. } => repo_path,
+        }
+    }
+
+    /// Clave estable para recordar las tareas marcadas.
+    pub fn key(&self) -> String {
+        match self {
+            Self::ReviewPr {
+                repo_path, number, ..
+            } => format!("pr:{repo_path}:{number}"),
+            Self::Commit { repo_path, .. } => format!("commit:{repo_path}"),
+            Self::Pull { repo_path, .. } => format!("pull:{repo_path}"),
+            Self::Push { repo_path, .. } => format!("push:{repo_path}"),
+            Self::IndexMemory { repo_path, .. } => format!("memory:{repo_path}"),
+        }
+    }
+}
+
+/// Prioridad: revisar PRs → integrar cambios remotos → commitear → publicar → indexar memoria.
+pub fn suggestions(
+    snaps: &[ProjectSnapshotDto],
+    prs: &[RepoPr],
+    unindexed: &[(String, String)],
+    limit: usize,
+) -> Vec<Suggestion> {
+    let mut out = Vec::new();
+    out.extend(
+        prs.iter()
+            .filter(|p| needs_review(&p.pr))
+            .map(|p| Suggestion::ReviewPr {
+                repo_path: p.repo_path.clone(),
+                repo_name: p.repo_name.clone(),
+                number: p.pr.number,
+            }),
+    );
+    let live = || snaps.iter().filter(|s| s.exists);
+    out.extend(live().filter(|s| s.behind > 0).map(|s| Suggestion::Pull {
+        repo_path: s.path.clone(),
+        repo_name: s.name.clone(),
+        behind: s.behind,
+    }));
+    out.extend(
+        live()
+            .filter(|s| s.dirty_count > 0)
+            .map(|s| Suggestion::Commit {
+                repo_path: s.path.clone(),
+                repo_name: s.name.clone(),
+                files: s.dirty_count,
+            }),
+    );
+    out.extend(live().filter(|s| s.ahead > 0).map(|s| Suggestion::Push {
+        repo_path: s.path.clone(),
+        repo_name: s.name.clone(),
+        ahead: s.ahead,
+    }));
+    out.extend(
+        unindexed
+            .iter()
+            .map(|(path, name)| Suggestion::IndexMemory {
+                repo_path: path.clone(),
+                repo_name: name.clone(),
+            }),
+    );
+    out.truncate(limit);
+    out
+}
+
+/// Memoria lista: activada, indexada alguna vez y al día con `HEAD`.
+pub fn memory_ready(status: &MemoryStatusDto) -> bool {
+    status.enabled && status.indexed_rev.is_some() && !status.stale
+}
+
+/// Porcentaje entero 0..=100; `0` si no hay nada que medir.
+pub fn coverage_percent(ready: usize, total: usize) -> u8 {
+    if total == 0 {
+        return 0;
+    }
+    let pct = ready.min(total) * 100 / total;
+    u8::try_from(pct).unwrap_or(100)
+}
+
+/// Valor intermedio del contador animado (ease-out cúbico) en el paso `step` de `steps`.
+pub fn count_up(target: u32, step: u32, steps: u32) -> u32 {
+    if steps == 0 || step >= steps {
+        return target;
+    }
+    let t = f64::from(step) / f64::from(steps);
+    let eased = 1.0 - (1.0 - t).powi(3);
+    let value = (f64::from(target) * eased).round();
+    // `value` está en 0..=target, así que cabe en u32.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let value = value as u32;
+    value.min(target)
+}
+
+/// Inicial para el avatar de la tabla.
+pub fn initial(name: &str) -> String {
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "?".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arka_contract::LastCommitDto;
+
+    fn snap(name: &str) -> ProjectSnapshotDto {
+        ProjectSnapshotDto {
+            path: format!("/r/{name}"),
+            name: name.into(),
+            exists: true,
+            branch: Some("main".into()),
+            dirty_count: 0,
+            ahead: 0,
+            behind: 0,
+            upstream: Some("origin/main".into()),
+            last_commit: None,
+            recent_activity: vec![0; 84],
+        }
+    }
+
+    fn repo(name: &str, favorite: bool) -> RecentRepositoryDto {
+        RecentRepositoryDto {
+            path: format!("/r/{name}"),
+            name: name.into(),
+            last_opened_at: String::new(),
+            favorite,
+        }
+    }
+
+    fn pr(number: u32, updated: &str, decision: Option<&str>, draft: bool) -> PullRequestDto {
+        PullRequestDto {
+            number,
+            title: format!("PR {number}"),
+            author: "ana".into(),
+            head_ref: "feat".into(),
+            base_ref: "main".into(),
+            is_draft: draft,
+            url: String::new(),
+            labels: vec![],
+            reviewers: vec![],
+            review_decision: decision.map(Into::into),
+            updated_at: updated.into(),
+            checks: PullRequestChecksDto::default(),
+        }
+    }
+
+    fn repo_pr(name: &str, pr: PullRequestDto) -> RepoPr {
+        RepoPr {
+            repo_path: format!("/r/{name}"),
+            repo_name: name.into(),
+            pr,
+        }
+    }
+
+    #[test]
+    fn inactive_means_no_commits_in_the_last_thirty_days() {
+        let mut s = snap("a");
+        s.recent_activity[0] = 5; // hace 84 días: no cuenta
+        assert!(is_inactive(&s));
+        s.recent_activity[83] = 1;
+        assert!(!is_inactive(&s));
+        let mut missing = snap("b");
+        missing.exists = false;
+        assert!(!is_inactive(&missing), "un repo ausente no es «inactivo»");
+    }
+
+    #[test]
+    fn filters_need_the_snapshot_except_all_and_favorites() {
+        let mut dirty = snap("a");
+        dirty.dirty_count = 2;
+        dirty.recent_activity[83] = 1;
+        assert!(matches_filter(RepoFilter::All, false, None));
+        assert!(matches_filter(RepoFilter::Favorites, true, None));
+        assert!(!matches_filter(RepoFilter::Favorites, false, Some(&dirty)));
+        assert!(matches_filter(RepoFilter::Dirty, false, Some(&dirty)));
+        assert!(!matches_filter(RepoFilter::Dirty, false, None));
+        assert!(!matches_filter(RepoFilter::Inactive, false, Some(&dirty)));
+        assert!(matches_filter(
+            RepoFilter::Inactive,
+            false,
+            Some(&snap("b"))
+        ));
+    }
+
+    #[test]
+    fn favorites_go_first_keeping_recent_order() {
+        let list = order_repos(&[
+            repo("a", false),
+            repo("b", true),
+            repo("c", false),
+            repo("d", true),
+        ]);
+        let names: Vec<_> = list.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["b", "d", "a", "c"]);
+    }
+
+    #[test]
+    fn last_days_takes_the_tail() {
+        assert_eq!(last_days(&[1, 2, 3, 4], 2), vec![3, 4]);
+        assert_eq!(last_days(&[1], 5), vec![1]);
+    }
+
+    #[test]
+    fn check_state_prioritises_failures_then_pending() {
+        let mut c = PullRequestChecksDto::default();
+        assert_eq!(check_state(&c), CheckState::None);
+        c.total = 3;
+        c.passed = 3;
+        c.state = "success".into();
+        assert_eq!(check_state(&c), CheckState::Passing);
+        c.pending = 1;
+        assert_eq!(check_state(&c), CheckState::Pending);
+        c.failed = 1;
+        assert_eq!(check_state(&c), CheckState::Failing);
+    }
+
+    #[test]
+    fn review_needed_excludes_drafts_and_approved() {
+        assert!(needs_review(&pr(1, "", Some("REVIEW_REQUIRED"), false)));
+        assert!(!needs_review(&pr(2, "", Some("REVIEW_REQUIRED"), true)));
+        assert!(!needs_review(&pr(3, "", Some("APPROVED"), false)));
+        assert!(!needs_review(&pr(4, "", None, false)));
+    }
+
+    #[test]
+    fn prs_are_sorted_newest_first() {
+        let sorted = sort_prs(vec![
+            repo_pr("a", pr(1, "2026-01-01T00:00:00Z", None, false)),
+            repo_pr("b", pr(2, "2026-03-01T00:00:00Z", None, false)),
+        ]);
+        assert_eq!(sorted[0].pr.number, 2);
+    }
+
+    #[test]
+    fn activity_feed_sorts_by_date_and_skips_missing_repos() {
+        let mut a = snap("a");
+        a.last_commit = Some(LastCommitDto {
+            summary: "old".into(),
+            date: "2026-01-01T00:00:00Z".into(),
+            author: "ana".into(),
+        });
+        let mut b = snap("b");
+        b.last_commit = Some(LastCommitDto {
+            summary: "new".into(),
+            date: "2026-02-01T00:00:00Z".into(),
+            author: "leo".into(),
+        });
+        let mut gone = b.clone();
+        gone.exists = false;
+        let feed = activity_feed(&[a, b, gone, snap("c")], 5);
+        let summaries: Vec<_> = feed.iter().map(|i| i.summary.as_str()).collect();
+        assert_eq!(summaries, ["new", "old"]);
+        assert_eq!(activity_feed(&feed_snaps(), 1).len(), 1);
+    }
+
+    fn feed_snaps() -> Vec<ProjectSnapshotDto> {
+        ["x", "y"]
+            .iter()
+            .map(|n| {
+                let mut s = snap(n);
+                s.last_commit = Some(LastCommitDto {
+                    summary: (*n).into(),
+                    date: "2026-01-01".into(),
+                    author: String::new(),
+                });
+                s
+            })
+            .collect()
+    }
+
+    #[test]
+    fn suggestions_follow_priority_and_limit() {
+        let mut behind = snap("behind");
+        behind.behind = 3;
+        let mut dirty = snap("dirty");
+        dirty.dirty_count = 4;
+        let mut ahead = snap("ahead");
+        ahead.ahead = 1;
+        let prs = vec![repo_pr("web", pr(280, "", Some("REVIEW_REQUIRED"), false))];
+        let unindexed = vec![("/r/mem".to_string(), "mem".to_string())];
+        let all = suggestions(
+            &[ahead.clone(), dirty.clone(), behind.clone()],
+            &prs,
+            &unindexed,
+            10,
+        );
+        assert_eq!(
+            all,
+            vec![
+                Suggestion::ReviewPr {
+                    repo_path: "/r/web".into(),
+                    repo_name: "web".into(),
+                    number: 280
+                },
+                Suggestion::Pull {
+                    repo_path: "/r/behind".into(),
+                    repo_name: "behind".into(),
+                    behind: 3
+                },
+                Suggestion::Commit {
+                    repo_path: "/r/dirty".into(),
+                    repo_name: "dirty".into(),
+                    files: 4
+                },
+                Suggestion::Push {
+                    repo_path: "/r/ahead".into(),
+                    repo_name: "ahead".into(),
+                    ahead: 1
+                },
+                Suggestion::IndexMemory {
+                    repo_path: "/r/mem".into(),
+                    repo_name: "mem".into()
+                },
+            ]
+        );
+        assert_eq!(
+            suggestions(&[ahead, dirty, behind], &prs, &unindexed, 2).len(),
+            2
+        );
+        assert_eq!(all[0].key(), "pr:/r/web:280");
+        assert_eq!(all[2].repo_path(), "/r/dirty");
+    }
+
+    #[test]
+    fn memory_ready_needs_an_up_to_date_index() {
+        let mut s = MemoryStatusDto {
+            enabled: true,
+            indexed_rev: Some("abc".into()),
+            ..MemoryStatusDto::default()
+        };
+        assert!(memory_ready(&s));
+        s.stale = true;
+        assert!(!memory_ready(&s));
+        s.stale = false;
+        s.enabled = false;
+        assert!(!memory_ready(&s));
+    }
+
+    #[test]
+    fn coverage_is_a_bounded_percentage() {
+        assert_eq!(coverage_percent(0, 0), 0);
+        assert_eq!(coverage_percent(7, 9), 77);
+        assert_eq!(coverage_percent(12, 9), 100);
+    }
+
+    #[test]
+    fn count_up_eases_to_the_target() {
+        assert_eq!(count_up(10, 0, 20), 0);
+        assert_eq!(count_up(10, 20, 20), 10);
+        assert_eq!(count_up(10, 0, 0), 10);
+        let mid = count_up(100, 10, 20);
+        assert!(
+            mid > 50 && mid < 100,
+            "ease-out avanza rápido al principio: {mid}"
+        );
+    }
+
+    #[test]
+    fn initial_is_uppercase_first_alphanumeric() {
+        assert_eq!(initial("arka-git"), "A");
+        assert_eq!(initial("_sage50"), "S");
+        assert_eq!(initial(""), "?");
+    }
+}

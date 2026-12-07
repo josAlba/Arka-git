@@ -25,6 +25,15 @@ pub enum Active {
     Repo(String),
 }
 
+/// Sección de la pantalla de Inicio (barra lateral del dashboard).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeSection {
+    Dashboard,
+    Repositories,
+    PullRequests,
+    Issues,
+}
+
 /// Vista central de un repositorio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RepoView {
@@ -257,6 +266,8 @@ pub struct Store {
     pub detail_width: RwSignal<u32>,
     /// Ancho del panel del asistente (su visibilidad es por repositorio).
     pub assistant_width: RwSignal<u32>,
+    /// Sección visible en Inicio (se conserva al cambiar de pestaña).
+    pub home_section: RwSignal<HomeSection>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -354,6 +365,7 @@ impl Store {
             detail_open: RwSignal::new(load_open(&panels::DETAIL)),
             detail_width: RwSignal::new(load_width(&panels::DETAIL)),
             assistant_width: RwSignal::new(load_width(&panels::ASSISTANT)),
+            home_section: RwSignal::new(HomeSection::Dashboard),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -430,6 +442,18 @@ impl Store {
                     .map_or(Active::Projects, |p| Active::Repo(p.clone())),
             );
         }
+    }
+
+    /// Abre (o enfoca) un repositorio con el panel de terminal integrado desplegado.
+    pub fn open_repo_terminal(&self, path: &str) {
+        self.open_repo(path);
+        self.arc(path).terminal_panel_open.set(true);
+    }
+
+    /// Abre un repositorio directamente en una vista concreta.
+    pub fn open_repo_view(&self, path: &str, view: RepoView) {
+        self.open_repo(path);
+        self.set_view(path, view);
     }
 
     pub fn set_active(&self, active: Active) {

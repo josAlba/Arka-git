@@ -235,6 +235,39 @@ export async function installTauriMock(
             return data.chatPrompts;
           case 'assistant.history':
             return data.chatHistory;
+          case 'mcp.status':
+            return {
+              enabled: true,
+              running: true,
+              host: '127.0.0.1',
+              port: 47615,
+              endpoint: 'http://127.0.0.1:47615/mcp',
+              clients: [],
+              tokenHint: null,
+            };
+          case 'memory.status': {
+            const repo = String(payload.repo ?? '');
+            const ready = !repo.endsWith('/docs');
+            return {
+              repo,
+              repoId: repo,
+              enabled: true,
+              running: false,
+              phase: 'idle',
+              indexedRev: ready ? 'abc1234' : null,
+              headRev: 'abc1234',
+              stale: false,
+              dirty: false,
+              files: 120,
+              symbols: 940,
+              edges: 2100,
+              tests: 64,
+              sizeBytes: 1048576,
+              lastIndexedAt: null,
+              mcpEnabled: true,
+              mcpPort: 47615,
+            };
+          }
           case 'gh.status':
             return data.ghStatus;
           case 'gh.owners':
@@ -248,11 +281,18 @@ export async function installTauriMock(
             );
           }
           case 'gh.pullRequests':
-            return data.ghPullRequests;
+            // Solo el repositorio principal tiene PRs: el dashboard consulta varios.
+            return !payload.repo ||
+              payload.repo === (data.recents as Array<{ path: string }>)[0]?.path
+              ? data.ghPullRequests
+              : [];
           case 'gh.pullRequest':
             return pullRequestDetail(Number(payload.number ?? 42));
           case 'gh.issues':
-            return data.ghIssues;
+            return !payload.repo ||
+              payload.repo === (data.recents as Array<{ path: string }>)[0]?.path
+              ? data.ghIssues
+              : [];
           case 'gh.notifications':
             return data.ghNotifications;
           case 'gh.markNotificationRead':

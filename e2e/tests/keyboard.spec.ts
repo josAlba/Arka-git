@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { gotoProjects } from '../helpers/app';
+import { installTauriMock } from '../helpers/tauri-mock';
 
 async function activeIsInsideDialog(page: import('@playwright/test').Page) {
   return page.evaluate(() => {
@@ -13,7 +14,10 @@ test.describe('F-54 E2E · Teclado y foco', () => {
   test('el enlace de salto es el primer foco y lleva al contenido', async ({
     page,
   }) => {
-    await gotoProjects(page);
+    // Sin clics previos: el primer Tab desde la carga debe caer en el enlace de salto.
+    await installTauriMock(page);
+    await page.goto('/');
+    await expect(page.locator('.home-dash')).toBeVisible();
 
     await page.keyboard.press('Tab');
     const skip = page.getByRole('link', { name: 'Saltar al contenido principal' });

@@ -192,7 +192,7 @@ fn toggle_theme(store: Store) {
     });
 }
 
-fn detect_platform() -> Platform {
+pub(crate) fn detect_platform() -> Platform {
     let name = web_sys::window()
         .map(|window| {
             let navigator = window.navigator();
