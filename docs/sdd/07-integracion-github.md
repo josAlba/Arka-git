@@ -58,6 +58,11 @@ Todos con `execFile('gh', args, { cwd })`; el cuerpo por stdin (`--body-file -`)
 - Mis repos (F-13.6): pestaña de Proyectos con lista de usuario/organización, búsqueda, visibilidad, lenguaje y fecha;
   «Clonar» abre el wizard F-01.4 precargando la URL y refresca recientes al terminar. Reutiliza la guía de F-13.1 si
   falta `gh` o la sesión.
+- Añadir remoto desde GitHub (#159): el mismo picker de Mis repos se incrusta en el paso **Datos** del wizard F-08.
+  La acción «Elegir» rellena nombre, `clone_url` de fetch y la misma URL de push; los campos siguen editables y la
+  validación es la de `ValidateRemote`. Se compara la URL normalizada (sin esquema, `.git`, barra final ni caja del
+  host) para no duplicar remotos y se ofrece editar el existente. Si `gh` falta, no hay sesión o `gh repo list`
+  falla, el wizard muestra un aviso compacto con reintento y mantiene el modo manual.
 - Notificaciones (F-13.1): pestaña con campana y badge de no leídas, filtros «Todas / No leídas»,
   «Abrir», «Marcar leída» y «Marcar todas». La URL web se deriva de `subject.url` (API) y nunca se
   abre `api.github.com`; si `gh` no tiene el scope `notifications`, se ofrece

@@ -1,8 +1,8 @@
 use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
-    CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, Pull, Push, RepoOperation, ShowInFolder,
-    SkipOperation, StashDto, StatusDto, TagInfoDto, ValidateBranchName, VcBranches, VcRepoSize,
-    VcStashes, VcStatus, VcTags, VcWorktrees,
+    CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, OpenAssistantWindow, Pull, Push,
+    RepoOperation, ShowInFolder, SkipOperation, StashDto, StatusDto, TagInfoDto,
+    ValidateBranchName, VcBranches, VcStashes, VcStatus, VcTags, VcWorktrees,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -13,6 +13,7 @@ use super::changes_view::ChangesView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
+use super::memory::RepoMemoryView;
 use super::remotes::RemoteManager;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
@@ -24,11 +25,12 @@ use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
 use crate::components::audit_panel::AuditPanel;
 use crate::components::terminal_panel::TerminalPanel;
-use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::format::{basename, format_size, worktree_color};
+use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
+use crate::format::{basename, worktree_color};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
+use crate::panels;
 use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -293,6 +295,19 @@ fn Sidebar(
         );
         store.set_view(&path, RepoView::Graph);
     };
+    // #156: un clic en una rama filtra por ella, selecciona su tip y abre el detalle.
+    let focus_branch = move |name: String, head: String| {
+        let path = current();
+        store.set_filter(
+            &path,
+            HistoryFilterDto {
+                branches: vec![name],
+                ..Default::default()
+            },
+        );
+        store.set_view(&path, RepoView::Graph);
+        store.reveal_commit(&path, head);
+    };
 
     let local = move || {
         branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
@@ -300,10 +315,11 @@ fn Sidebar(
             let current = b.is_current;
             let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
             let bd = b.clone();
+            let head_click = b.head.clone();
             view! {
                 <div
                     class=if current { "side-item current" } else { "side-item " }
-                    on:click=move |_| show_only(s4.clone())
+                    on:click=move |_| focus_branch(s4.clone(), head_click.clone())
                     on:dblclick=move |_| {
                         if !current {
                             checkout(s1.clone());
@@ -364,10 +380,11 @@ fn Sidebar(
                         let short = b.short_name.clone();
                         let label = short.get(remote.len() + 1..).unwrap_or(&short).to_string();
                         let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
+                        let head_click = b.head.clone();
                         view! {
                             <div
                                 class="side-item"
-                                on:click=move |_| show_only(s3.clone())
+                                on:click=move |_| focus_branch(s3.clone(), head_click.clone())
                                 on:dblclick=move |_| checkout(s1.clone())
                                 title=move || t("repo.branch_tracks_remote")
                             >
@@ -413,7 +430,12 @@ fn Sidebar(
     let show_tag = Callback::new(show_only);
 
     view! {
-        <aside class="sidebar" aria-label=move || t("repo.sidebar_title")>
+        <aside
+            id="repo-sidebar"
+            class="sidebar"
+            aria-label=move || t("repo.sidebar_title")
+            inert=move || (!store.sidebar_open.get()).then_some("")
+        >
             <StashesSection
                 repo=current()
                 stashes=stashes
@@ -785,6 +807,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let integration_target = RwSignal::new(None::<String>);
     let assistant_open = store.assistant_open(&repo);
     let audit_open = store.audit_panel_open(&repo);
+    let terminal_open = store.terminal_panel_open(&repo);
     let path = StoredValue::new(repo.clone());
     let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
     let active_signal = Signal::derive(move || state.worktree.get());
@@ -810,20 +833,6 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         state.tick.track();
         call(VcTags { repo: current() })
     });
-    let size = use_async(move || {
-        state.tick.track();
-        call(VcRepoSize {
-            repo: path.get_value(),
-            baseline_bytes: None,
-        })
-    });
-    let size_label = move || {
-        size.data.with(|s| {
-            s.as_ref()
-                .map(|s| format_size(s.total_bytes))
-                .unwrap_or_else(|| "…".into())
-        })
-    };
     // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
     let initializing = RwSignal::new(true);
     Effect::new(move |_| {
@@ -997,20 +1006,25 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     view! {
         <div
             class=move || {
-                if assistant_open.get() {
-                    "repo assistant-open"
-                } else {
-                    "repo"
-                }
+                format!(
+                    "repo{}{}",
+                    if assistant_open.get() { " assistant-open" } else { "" },
+                    if store.sidebar_open.get() { "" } else { " sidebar-hidden" },
+                )
             }
             style=move || {
-                state
+                let shadow = state
                     .worktree_color
                     .get()
                     .map(|color| {
-                        format!("box-shadow: inset 0 3px 0 {}", worktree_color(color))
+                        format!("box-shadow: inset 0 3px 0 {};", worktree_color(color))
                     })
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                format!(
+                    "{shadow} --sidebar-w: {}px; --assistant-w: {}px",
+                    store.sidebar_width.get(),
+                    store.assistant_width.get(),
+                )
             }
         >
             {move || {
@@ -1028,6 +1042,17 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     })
             }}
             <div class="toolbar">
+                <button
+                    class="tool icon-tool"
+                    type="button"
+                    aria-pressed=move || store.sidebar_open.get().to_string()
+                    aria-controls="repo-sidebar"
+                    aria-label=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
+                    title=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
+                    on:click=move |_| store.set_sidebar_open(!store.sidebar_open.get_untracked())
+                >
+                    <span class="ico"><Icon name="panel-left" /></span>
+                </button>
                 <strong style="margin-right: 8px">{basename(&repo).to_string()}</strong>
                 <span class="badge" title=move || t("repo.branch_current")>
                     <Icon name="branch" /> " "
@@ -1245,22 +1270,6 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     }}
                 </div>
                 <button
-                    class="tool"
-                    disabled=move || busy.get().is_some() || optimize_open.get()
-                    on:click=move |_| optimize_open.set(true)
-                    title=move || tf("repo.optimize_hint", &[("size", size_label())])
-                >
-                    <span class="ico"><Icon name="sparkle" /></span>
-                    {move || t("repo.optimize")}
-                    {move || {
-                        size.data
-                            .with(|s| {
-                                s.as_ref()
-                                    .map(|s| view! { <span class="tool-meta">{format_size(s.total_bytes)}</span> })
-                            })
-                    }}
-                </button>
-                <button
                     class=move || if assistant_open.get() { "tool active" } else { "tool" }
                     on:click=move |_| store.toggle_assistant(&base.get_value())
                     title=move || t("repo.assistant_hint")
@@ -1277,6 +1286,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 >
                     <span class="ico"><Icon name="list" /></span>
                     {move || t("repo.audit")}
+                </button>
+                <button
+                    class=move || if terminal_open.get() { "tool active" } else { "tool" }
+                    on:click=move |_| store.toggle_terminal_panel(&base.get_value())
+                    title=move || t("repo.terminal_hint")
+                    aria-pressed=move || terminal_open.get().to_string()
+                    aria-controls="terminal-panel"
+                >
+                    <span class="ico"><Icon name="terminal" /></span>
+                    {move || t("terminal.title")}
                 </button>
                 <span class="sep"></span>
                 <button
@@ -1309,6 +1328,73 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 tick=Signal::derive(move || state.tick.get())
                 on_changed=reload
             />
+            <Show when=move || store.sidebar_open.get()>
+                <Splitter
+                    spec=panels::SIDEBAR
+                    value=store.sidebar_width
+                    label=Signal::derive(|| t("repo.sidebar_resize"))
+                    on_change=move |w| store.set_sidebar_width(w)
+                    class="sidebar-splitter"
+                />
+            </Show>
+            // Asa en el borde de la barra lateral: visible abierta o plegada.
+            <button
+                class=move || {
+                    if store.sidebar_open.get() { "sidebar-edge-toggle" } else { "sidebar-edge-toggle collapsed" }
+                }
+                type="button"
+                aria-expanded=move || store.sidebar_open.get().to_string()
+                aria-controls="repo-sidebar"
+                aria-label=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
+                title=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
+                on:click=move |_| store.set_sidebar_open(!store.sidebar_open.get_untracked())
+            >
+                <span class="icon" aria-hidden="true">
+                    {move || {
+                        if store.sidebar_open.get() {
+                            view! { <Icon name="chevron-left" /> }.into_any()
+                        } else {
+                            view! { <Icon name="chevron-right" /> }.into_any()
+                        }
+                    }}
+                </span>
+            </button>
+            // Barra lateral plegada: carril estrecho con accesos a cada sección.
+            <Show when=move || !store.sidebar_open.get()>
+                <nav class="sidebar-rail" aria-label=move || t("repo.sidebar_title")>
+                    {[
+                        ("computer", (|| t("repo.local")) as fn() -> String),
+                        ("cloud", || t("repo.remote")),
+                        ("stash", || t("stashes.title")),
+                        ("tag", || "Tags".to_string()),
+                        ("layers", || t("repo.worktrees")),
+                    ]
+                        .into_iter()
+                        .map(|(icon, label)| {
+                            view! {
+                                <button
+                                    class="sidebar-rail-item"
+                                    type="button"
+                                    title=label
+                                    aria-label=label
+                                    on:click=move |_| store.set_sidebar_open(true)
+                                >
+                                    <Icon name=icon />
+                                </button>
+                            }
+                        })
+                        .collect_view()}
+                </nav>
+            </Show>
+            <Show when=move || assistant_open.get()>
+                <Splitter
+                    spec=panels::ASSISTANT
+                    value=store.assistant_width
+                    label=Signal::derive(|| t("repo.assistant_resize"))
+                    on_change=move |w| store.set_assistant_width(w)
+                    class="assistant-splitter"
+                />
+            </Show>
             <div class="main">
                 <OperationBanner repo=current() status=status_signal on_done=reload />
                 <div class="viewtabs" role="tablist">
@@ -1323,6 +1409,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     )}
                     {view_tab(RepoView::Activity, "chart", Signal::derive(|| t("repo.activity")))}
                     {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
+                    {view_tab(RepoView::Memory, "memory", Signal::derive(|| t("repo.memory")))}
                     {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
                 </div>
                 <div class="content">
@@ -1352,6 +1439,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         RepoView::GitHub => {
                             view! { <GitHubView repo=current() on_changed=reload /> }.into_any()
                         }
+                        RepoView::Memory => {
+                            view! { <RepoMemoryView repo=current() /> }.into_any()
+                        }
                         RepoView::Health => {
                             view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()
                         }
@@ -1371,6 +1461,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     };
                     integration_target.set(target);
                     integration_op.set(Some(op));
+                })
+                on_detach=Callback::new(move |()| {
+                    let repo = current();
+                    let base_repo = base.get_value();
+                    spawn(async move {
+                        match call(OpenAssistantWindow { repo }).await {
+                            Ok(()) => store.set_assistant_open(&base_repo, false),
+                            Err(e) => store.report(&e, &t("assistant.detach_failed")),
+                        }
+                    });
                 })
             />
             <TerminalPanel repo=repo.clone() active_worktree=active_signal />

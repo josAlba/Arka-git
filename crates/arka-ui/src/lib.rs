@@ -8,10 +8,16 @@ pub mod commands;
 pub mod diff;
 pub mod file_tree;
 pub mod format;
+pub mod graph_camera;
+pub mod graph_focus;
+pub mod graph_interaction;
 pub mod gravatar;
 pub mod history_filters;
 pub mod i18n;
 pub mod markdown;
+pub mod metro_map;
+pub mod panels;
+pub mod remote_helpers;
 pub mod shortcuts;
 
 #[cfg(target_arch = "wasm32")]
@@ -37,5 +43,14 @@ mod util;
 #[cfg(target_arch = "wasm32")]
 pub fn start() {
     console_error_panic_hook::set_once();
-    leptos::mount::mount_to_body(app::App);
+    // Ventana del asistente: la misma app, montando solo el chat del repositorio.
+    let search = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .unwrap_or_default();
+    match arka_contract::assistant_repo_from_query(&search) {
+        Some(repo) => leptos::mount::mount_to_body(move || {
+            leptos::view! { <app::DetachedAssistant repo=repo /> }
+        }),
+        None => leptos::mount::mount_to_body(app::App),
+    }
 }

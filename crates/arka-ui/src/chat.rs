@@ -223,6 +223,30 @@ pub fn pull_request_proposal(body: &str) -> (String, String) {
     (title, rest.trim().to_string())
 }
 
+/// Ventana de contexto aproximada para el indicador circular del chat.
+///
+/// Es una estimación local por familia de modelo; si el proveedor no expone la ventana
+/// real, 128k es un valor conservador y visible en el tooltip.
+pub fn context_limit_for_model(model: &str) -> u64 {
+    let model = model.to_ascii_lowercase();
+    if model.contains("claude")
+        || model.contains("o1")
+        || model.contains("o3")
+        || model.contains("o4")
+    {
+        200_000
+    } else if model.contains("gemini") || model.contains("gpt-4.1") || model.contains("gpt-5") {
+        1_000_000
+    } else {
+        128_000
+    }
+}
+
+/// Estimación de tokens usada solo para el indicador visual (≈ 4 caracteres por token).
+pub fn estimate_tokens(text: &str) -> u64 {
+    (text.chars().count() as u64).div_ceil(4).max(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,6 +353,16 @@ mod tests {
         ] {
             assert_eq!(classify(bad), CommandKind::Other, "{bad}");
         }
+    }
+
+    #[test]
+    fn f_130_estima_la_ventana_de_contexto_para_el_indicador() {
+        assert_eq!(context_limit_for_model("claude-sonnet-4"), 200_000);
+        assert_eq!(context_limit_for_model("gemini-2.5-pro"), 1_000_000);
+        assert_eq!(context_limit_for_model("gpt-4o"), 128_000);
+        assert_eq!(context_limit_for_model("modelo-desconocido"), 128_000);
+        assert_eq!(estimate_tokens("12345678"), 2);
+        assert_eq!(estimate_tokens(""), 1);
     }
 
     #[test]

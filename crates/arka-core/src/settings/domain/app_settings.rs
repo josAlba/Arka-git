@@ -61,9 +61,17 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
         }
         next.auto_refresh_minutes = minutes;
     }
-    // #90: opt-in; sin este campo en el patch se conserva el consentimiento guardado.
+    // #169: sin este campo en el patch se conserva el consentimiento guardado.
     if let Some(enabled) = patch.gravatar_enabled {
         next.gravatar_enabled = enabled;
+    }
+    // #157: los anchos siempre se acotan antes de persistir.
+    if let Some(columns) = patch.graph_columns {
+        next.graph_columns = columns.sanitized();
+    }
+    // F-02.5 (#173): preferencias del grafo inmersivo; ausentes, se conservan.
+    if let Some(focus) = patch.graph_focus {
+        next.graph_focus = focus;
     }
     Ok(next)
 }
@@ -214,23 +222,83 @@ mod tests {
     }
 
     #[test]
-    fn f_90_los_avatares_de_gravatar_son_opt_in_y_se_mezclan() {
-        assert!(
-            !AppSettingsDto::default().gravatar_enabled,
-            "sin consentimiento no se pide ninguna imagen a gravatar.com"
-        );
-        let enabled = apply_patch(
+    fn f_157_las_columnas_del_historial_se_acotan_y_se_conservan() {
+        use arka_contract::GraphColumnsDto;
+        let columns = GraphColumnsDto {
+            author_width: 10,
+            ..Default::default()
+        };
+        let next = apply_patch(
             &AppSettingsDto::default(),
             SettingsPatch {
-                gravatar_enabled: Some(true),
+                graph_columns: Some(columns),
                 ..Default::default()
             },
         )
         .unwrap();
-        assert!(enabled.gravatar_enabled);
+        assert_eq!(next.graph_columns.author_width, 48);
+        let preserved = apply_patch(
+            &next,
+            SettingsPatch {
+                theme: Some(Theme::Light),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(preserved.graph_columns, next.graph_columns);
+    }
+
+    #[test]
+    fn f_02_5_los_ajustes_del_grafo_inmersivo_se_guardan_y_se_conservan() {
+        use arka_contract::{GraphFocusModeDto, GraphFocusSettingsDto, GraphLayoutModeDto};
+        let focus = GraphFocusSettingsDto {
+            layout: GraphLayoutModeDto::Topological,
+            focus: GraphFocusModeDto::Hide,
+            minimap: false,
+            ..Default::default()
+        };
+        let next = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                graph_focus: Some(focus.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(next.graph_focus, focus);
+        let preserved = apply_patch(
+            &next,
+            SettingsPatch {
+                theme: Some(Theme::Light),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(preserved.graph_focus, focus);
+    }
+
+    #[test]
+    fn f_169_los_avatares_de_gravatar_vienen_activados_por_defecto_y_se_mezclan() {
+        assert!(
+            AppSettingsDto::default().gravatar_enabled,
+            "una instalación nueva arranca con Gravatar activado"
+        );
+
+        let disabled = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                gravatar_enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            !disabled.gravatar_enabled,
+            "un false explícito del usuario se conserva"
+        );
 
         let absent = apply_patch(
-            &enabled,
+            &disabled,
             SettingsPatch {
                 theme: Some(Theme::Light),
                 ..Default::default()
@@ -238,19 +306,19 @@ mod tests {
         )
         .unwrap();
         assert!(
-            absent.gravatar_enabled,
+            !absent.gravatar_enabled,
             "un patch sin el campo conserva el ajuste guardado"
         );
 
-        let disabled = apply_patch(
+        let enabled = apply_patch(
             &absent,
             SettingsPatch {
-                gravatar_enabled: Some(false),
+                gravatar_enabled: Some(true),
                 ..Default::default()
             },
         )
         .unwrap();
-        assert!(!disabled.gravatar_enabled);
+        assert!(enabled.gravatar_enabled);
     }
 
     #[test]

@@ -2,7 +2,105 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.8.0] - 2026-12-06
+
+### Añadido
+
+- **Cambios sin commit dentro del grafo**: la fila WIP es la primera del historial, con nodo discontinuo enlazado con
+  HEAD. Con cambios y sin commit seleccionado, el panel derecho muestra los archivos y un formulario de commit
+  (resumen, descripción, IA y «Corregir último»; `Ctrl/Cmd+Enter` confirma).
+- **Botón «Terminal»** en la barra de herramientas del repositorio.
+- **Barra lateral plegada como carril de iconos** (Local, Remoto, Stashes, Tags y Worktrees) con el botón de abrir
+  arriba, en lugar de un botón flotando sobre las pestañas.
+
+### Cambiado
+
+- **Cabecera del historial en una sola fila**: «Filtros» a la izquierda y, a la derecha, el contador y los botones
+  de icono para expandir el grafo, columnas (⚙, con la leyenda dentro) y panel.
+- **«Optimizar» sale de la barra de herramientas**: sigue disponible en Salud y en la paleta de comandos.
+
+### Corregido
+
+- **Grafo inmersivo colgado con muchos commits**: los tramos rectos de cada carril se funden por bloque (de miles de
+  trazos SVG a decenas), la tarjeta ya no se recrea en cada fotograma, cada página se pide una sola vez y la
+  búsqueda del tip de una línea pasa de cuadrática a lineal.
+
+## [0.7.0] - 2026-12-06
+
+### Añadido
+
+- **Asistente redimensionable**: el panel del asistente se ensancha o estrecha con el ratón o el teclado (doble clic
+  restablece) y recuerda el ancho.
+- **Asistente en ventana aparte**: botón en la cabecera del asistente que lo abre en su propia ventana, una por
+  repositorio; si ya está abierta, se trae al frente.
+- **Botón en el borde de la barra lateral** para plegarla y volver a abrirla.
+
+### Corregido
+
+- **Menú «Columnas» del historial**: se abría pero quedaba recortado por la barra de la leyenda.
+- **Pie del asistente**: «Enviar» ya no se corta cuando el panel es estrecho.
+- **Historial con poco espacio**: la cabecera ya no se pinta sobre el detalle del commit y el mensaje conserva un
+  ancho mínimo; la leyenda se oculta si no cabe en lugar de truncarse.
+
+## [0.6.0] - 2026-12-05
+
+### Añadido
+
+- **Grafo inmersivo estilo metro (F-02.5, #173)**: modal a pantalla completa solo con el grafo, trazado Metro u
+  Topológico, zoom centrado en el cursor, paneo con inercia, minimapa, niveles de detalle y tarjeta del commit con
+  padres navegables, «Abrir detalle», «Seguir ruta» y checkout. Filtros que atenúan (texto, autor, merges, aislar
+  línea) y navegación completa por teclado. Se abre con «Expandir grafo», el atajo `G` o la paleta de comandos.
+- **Paneles redimensionables**: la barra lateral de ramas y el detalle del commit se redimensionan con el ratón o el
+  teclado (doble clic restablece) y se ocultan con un botón; se recuerda la preferencia.
+- **Columna «Rama / Tag» en el historial**: las ramas y tags del commit en su propia columna con conector al nodo, y
+  anillo en el commit seleccionado.
+- **Nuevo logo de Arka Git** en la app, los instaladores y el README.
+
+### Corregido
+
+- **Separadores de columnas del historial**: ya no pierden el arrastre, compensan la barra de scroll (la columna
+  AUTOR salía cortada) y no se recortan.
+- **`prefers-reduced-motion`**: la regla global ya no anula los `transform` de la interfaz.
+
+## [0.5.1] - 2026-12-05
+
+### Añadido
+
+- **Agente interno de solo lectura (#171)**: el chat puede investigar en varios pasos con `repo_map`, búsqueda,
+  contexto, lecturas acotadas, Git e historial; muestra la traza, conserva citas y hechos negativos y no escribe nada.
+- **Modo Plan y descarga Markdown (#172)**: genera un plan basado en la revisión real, bloquea el plan si no hay
+  evidencia suficiente y permite guardarlo con el diálogo nativo en `.md`.
+
+### Corregido
+
+- **Redimensionar columnas del historial**: los separadores ahora se arrastran en horizontal, tienen un trazo
+  discreto, foco de teclado y doble clic para restaurar el ancho; ya no aparecen como controles blancos.
+
+## [0.5.0] - 2026-12-05
+
+### Añadido
+
+- **Memoria en el chat interno (#130)**: el asistente usa automáticamente el índice del repositorio (extractos
+  citados, consumidores, tests, decisiones y hechos negativos) sin pasar por MCP; si no hay índice, el chat no cambia.
+  Un anillo junto a Enviar muestra el uso estimado de la ventana de contexto y avisa al acercarse al límite.
+- **Avatares dentro del grafo (#162)**: la foto de Gravatar se muestra dentro del nodo del commit conservando el
+  anillo del carril, los estados merge/sin subir/solo remoto y el fallback al círculo de color.
+- **Columnas del historial configurables (#157)**: cabecera fija, anchos arrastrables, selector para ocultar
+  grafo/autor/fecha/hash/refs/badges y persistencia en Ajustes.
+- **Añadir remoto desde GitHub (#159)**: picker reutilizable de Mis repos con búsqueda, propietario y
+  autocompletado de nombre/URLs; detecta duplicados y degrada al modo manual si `gh` no está listo.
+
+### Cambiado
+
+- **Gravatar activado por defecto (#169)**: el check de Ajustes → General viene marcado en instalaciones nuevas
+  y en ajustes antiguos sin el campo. Se puede desmarcar; solo se envía el hash MD5 del email y, si no hay cuenta
+  o falla la red, se muestran las iniciales.
+
+### Corregido
+
+- **Panel derecho del historial (#154)**: un clic en un commit lo reabre; las flechas no, y `Enter` o «Ver
+  detalle» también lo abren.
+- **Clic en una rama (#156)**: selecciona su último commit, abre el detalle y desplaza el grafo hasta él.
 
 ## [0.4.1] - 2026-12-05
 

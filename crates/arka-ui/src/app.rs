@@ -142,6 +142,13 @@ pub fn App() -> impl IntoView {
                         repo_required(store);
                     }
                 }
+                ShortcutAction::GraphFocus => {
+                    if let Some(repo) = active_repo()
+                        && store.repo(&repo).view.get_untracked() == RepoView::Graph
+                    {
+                        store.request_graph_focus(&repo);
+                    }
+                }
                 ShortcutAction::ViewHealth => {
                     if let Some(repo) = active_repo() {
                         store.set_view(&repo, RepoView::Health);
@@ -477,7 +484,10 @@ pub fn App() -> impl IntoView {
                         })
                 }}
                 <span class="grow"></span>
-                <span>"Arka Git " {move || env.with(|e| e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default())}</span>
+                <span class="statusbar-brand">
+                    <img class="statusbar-logo" src="/logo.png" alt="" />
+                    "Arka Git " {move || env.with(|e| e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default())}
+                </span>
             </footer>
             {move || {
                 env.with(|e| e.as_ref().is_some_and(|e| e.git_version.is_none()))
@@ -542,6 +552,49 @@ pub fn App() -> impl IntoView {
             }}
             <CommandPalette />
             <ShortcutHelp />
+            <Toasts />
+        </div>
+    }
+}
+
+/// Asistente en ventana propia (`index.html?assistant=<repo>`): solo el chat del repositorio.
+///
+/// Las acciones destructivas que propone el chat (merge, rebase, reset) siguen en su wizard de
+/// la ventana principal; aquí solo se avisa.
+#[component]
+pub fn DetachedAssistant(repo: String) -> impl IntoView {
+    use crate::screens::assistant::AssistantPanel;
+
+    init_language();
+    let store = Store::new();
+    provide_context(store);
+    spawn(async move {
+        if let Ok(e) = call(SystemEnvironment).await {
+            apply_platform(&e.platform);
+        }
+        if let Ok(settings) = call(GetSettings).await {
+            apply_theme(&settings.theme);
+            set_language(settings.language);
+            store.set_gravatar_enabled(settings.gravatar_enabled);
+        }
+    });
+    let close_window = move |()| {
+        if let Some(w) = web_sys::window() {
+            let _ = w.close();
+        }
+    };
+    view! {
+        <div class="detached-assistant">
+            <AssistantPanel
+                repo=repo
+                open=Signal::derive(|| true)
+                on_close=close_window
+                on_changed=move |()| {}
+                on_wizard=move |_| {
+                    store.toast(ToastKind::Info, t("assistant.detached_wizard"), None);
+                }
+            />
+            {move || store.ai_wizard_open.get().then(|| view! { <AiSetupWizard on_close=move |()| store.set_ai_wizard(false) /> })}
             <Toasts />
         </div>
     }

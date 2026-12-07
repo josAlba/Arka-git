@@ -238,7 +238,15 @@ export async function installTauriMock(
           case 'gh.status':
             return data.ghStatus;
           case 'gh.owners':
-            return ['ana-e2e'];
+            return data.ghOwners;
+          case 'gh.repositories': {
+            const owner = payload.owner
+              ? String(payload.owner)
+              : String(data.ghStatus.user ?? '');
+            return (data.ghRepositories as Array<Record<string, unknown>>).filter(
+              (repo) => !owner || repo.owner === owner,
+            );
+          }
           case 'gh.pullRequests':
             return data.ghPullRequests;
           case 'gh.pullRequest':
@@ -252,6 +260,10 @@ export async function installTauriMock(
             return null;
           case 'audit.entries':
             return [];
+          case 'vc.validateRemote':
+            return { valid: true, nameError: null, urlError: null };
+          case 'vc.remote.add':
+            return null;
           case 'vc.validateBranchName':
             return { valid: true, error: null, warnings: [] };
           case 'vc.validateCommitMessage':
@@ -273,6 +285,7 @@ export async function installTauriMock(
             return null;
           case 'shell.openExternal':
           case 'shell.showInFolder':
+          case 'shell.openAssistantWindow':
           case 'shell.openTerminal':
             return null;
           default:

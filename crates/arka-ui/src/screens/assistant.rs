@@ -6,17 +6,18 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use arka_contract::{
-    Chat, ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto,
-    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatMessageDto,
-    ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout, DeleteChatPrompt, ErrorDto,
-    Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, Stash, VcBranches,
+    AgentModeDto, AgentRun, AgentStepDto, AiSettings, Chat, ChatAttachmentDto, ChatAttachmentKind,
+    ChatContextPreview, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
+    ChatHistoryList, ChatHistorySave, ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts,
+    ChatRole, Checkout, DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt,
+    SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::chat::{
-    ChatCommand, ChatSegment, CommandKind, commands_in_block, commit_proposal, parse_markdown,
-    pull_request_proposal,
+    ChatCommand, ChatSegment, CommandKind, commands_in_block, commit_proposal,
+    context_limit_for_model, estimate_tokens, parse_markdown, pull_request_proposal,
 };
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
 use crate::format::basename;
@@ -63,6 +64,7 @@ fn attachment_label(a: &ChatAttachmentDto) -> String {
             _ => t("assistant.current_pr_attachment"),
         },
         ChatAttachmentKind::Conflicts => t("assistant.conflicts_attachment"),
+        ChatAttachmentKind::Memory => t("assistant.memory_attachment"),
     }
 }
 
@@ -621,6 +623,9 @@ pub fn AssistantPanel(
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_changed: Callback<()>,
     #[prop(into)] on_wizard: Callback<ChatWizard>,
+    /// Abre el asistente en una ventana aparte (solo en el panel acoplado).
+    #[prop(optional, into)]
+    on_detach: Option<Callback<()>>,
 ) -> impl IntoView {
     let store = Store::get();
     let repo_sv = StoredValue::new(repo.clone());
@@ -633,6 +638,10 @@ pub fn AssistantPanel(
     let preview = RwSignal::new(None::<ChatPreviewDto>);
     let preview_seq = StoredValue::new(0u64);
     let running = RwSignal::new(false);
+    // F-22.1/F-22.2: agente interno de solo lectura y último plan exportable.
+    let agent_running = RwSignal::new(false);
+    let agent_steps = RwSignal::new(Vec::<AgentStepDto>::new());
+    let last_plan = RwSignal::new(None::<String>);
     let conversation_id = RwSignal::new(None::<String>);
     let conversation_title = RwSignal::new(None::<String>);
     let history = RwSignal::new(Vec::<ChatConversationSummaryDto>::new());
@@ -640,6 +649,9 @@ pub fn AssistantPanel(
     let prompts_open = RwSignal::new(false);
     let attach_open = RwSignal::new(false);
     let ai_ready = RwSignal::new(None::<bool>);
+    // #130: anillo de contexto. La ventana se estima por familia de modelo; el uso incluye
+    // conversación, borrador y adjuntos automáticos (memoria) vía la vista previa.
+    let context_limit = RwSignal::new(128_000u64);
     let cancel = StoredValue::new(None::<Cancel>);
     let scroller = NodeRef::<Div>::new();
     let commit_ref = RwSignal::new("HEAD".to_string());
@@ -689,11 +701,15 @@ pub fn AssistantPanel(
         }
         let repo = repo_sv.get_value();
         spawn(async move {
-            if let Ok(settings) = call(arka_contract::AiSettings).await {
-                let ready = settings
+            if let Ok(settings) = call(AiSettings).await {
+                let active = settings
                     .active_provider
-                    .and_then(|kind| settings.providers.into_iter().find(|p| p.kind == kind))
-                    .is_some_and(|p| p.configured);
+                    .and_then(|kind| settings.providers.iter().find(|p| p.kind == kind).cloned());
+                let ready = active.as_ref().is_some_and(|p| p.configured);
+                let model = active
+                    .and_then(|p| p.model.or(Some(p.default_model)))
+                    .unwrap_or_default();
+                context_limit.try_set(context_limit_for_model(&model));
                 ai_ready.try_set(Some(ready));
             }
             if let Ok(list) = call(ChatHistoryList { repo }).await {
@@ -851,6 +867,95 @@ pub fn AssistantPanel(
             }
         });
     };
+
+    let run_agent = move |mode: AgentModeDto| {
+        if running.get_untracked() || agent_running.get_untracked() {
+            return;
+        }
+        let task = draft.get_untracked().trim().to_string();
+        if task.is_empty() {
+            store.toast(ToastKind::Info, t("assistant.agent_empty_task"), None);
+            return;
+        }
+        let repo = repo_sv.get_value();
+        let mut next = messages.get_untracked();
+        next.push(ChatMessageDto {
+            role: ChatRole::User,
+            content: task.clone(),
+        });
+        let atts = attachments.get_untracked();
+        messages.set(next.clone());
+        draft.set(String::new());
+        preview.set(None);
+        error.set(None);
+        agent_steps.set(Vec::new());
+        agent_running.set(true);
+        spawn(async move {
+            match call(AgentRun {
+                repo,
+                task,
+                mode,
+                max_steps: 8,
+                budget_bytes: 24_000,
+            })
+            .await
+            {
+                Ok(result) => {
+                    if let Some(plan) = result.plan_markdown.clone() {
+                        last_plan.set(Some(plan));
+                    }
+                    agent_steps.set(result.steps);
+                    let mut all = next;
+                    all.push(ChatMessageDto {
+                        role: ChatRole::Assistant,
+                        content: result.answer,
+                    });
+                    messages.set(all.clone());
+                    persist.run((all, atts));
+                }
+                Err(e) => {
+                    if e.code == "ai.not-configured" {
+                        store.set_ai_wizard(true);
+                    }
+                    error.set(Some(e.message));
+                }
+            }
+            agent_running.try_set(false);
+        });
+    };
+
+    let plan_repo = repo_label.clone();
+    let download_plan = StoredValue::new(move || {
+        let Some(plan) = last_plan.get_untracked() else {
+            return;
+        };
+        let stamp = js_sys::Date::new_0()
+            .to_iso_string()
+            .as_string()
+            .unwrap_or_else(|| "plan".into())
+            .replace([':', '.', 'T', 'Z'], "-");
+        let slug = plan_repo
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let name = format!("plan-{slug}-{stamp}");
+        spawn(async move {
+            match call(SaveMarkdown {
+                suggested_name: name,
+                content: plan,
+            })
+            .await
+            {
+                Ok(Some(path)) => {
+                    store.toast(ToastKind::Success, t("assistant.agent_saved"), Some(path))
+                }
+                Ok(None) => {}
+                Err(e) => store.report(&e, &t("assistant.agent_save_failed")),
+            }
+        });
+    });
 
     let cancel_run = move || {
         cancel.with_value(|c| {
@@ -1016,6 +1121,21 @@ pub fn AssistantPanel(
         })
     };
 
+    // #130: uso del contexto para el anillo. Los tokens del historial se estiman localmente;
+    // la vista previa ya incluye borrador, adjuntos manuales y la memoria automática.
+    let context_usage = Memo::new(move |_| {
+        let history = messages.with(|list| {
+            list.iter()
+                .map(|m| estimate_tokens(&m.content))
+                .sum::<u64>()
+        });
+        let draft = preview.get().map(|p| p.estimated_tokens).unwrap_or(0);
+        let used = history + draft;
+        let limit = context_limit.get().max(1);
+        let percent = ((used.saturating_mul(100)) / limit).min(100) as u32;
+        (used, limit, percent)
+    });
+
     let history_items = move || {
         let list = history.get();
         if list.is_empty() {
@@ -1077,6 +1197,19 @@ pub fn AssistantPanel(
                 >
                     <Icon name="note" />
                 </button>
+                {on_detach
+                    .map(|detach| {
+                        view! {
+                            <button
+                                class="icon-btn assistant-detach"
+                                aria-label=move || t("assistant.detach")
+                                title=move || t("assistant.detach")
+                                on:click=move |_| detach.run(())
+                            >
+                                <Icon name="external" />
+                            </button>
+                        }
+                    })}
                 <button class="icon-btn" aria-label=move || t("assistant.close") title=move || t("assistant.close_hint") on:click=move |_| on_close.run(())>
                     <Icon name="close" />
                 </button>
@@ -1263,6 +1396,39 @@ pub fn AssistantPanel(
                     </div>
                 </Show>
                 {preview_line}
+                <Show when=move || !agent_steps.with(Vec::is_empty)>
+                    <details class="assistant-agent-trace" open>
+                        <summary>
+                            {move || {
+                                tf(
+                                    "assistant.agent_steps",
+                                    &[("n", agent_steps.with(Vec::len).to_string())],
+                                )
+                            }}
+                        </summary>
+                        <ol>
+                            {move || {
+                                agent_steps
+                                    .get()
+                                    .into_iter()
+                                    .map(|step| {
+                                        let citations = step.citations.join(" · ");
+                                        view! {
+                                            <li>
+                                                <span class="mono">{step.tool}</span>
+                                                " — "
+                                                {step.detail}
+                                                {(!citations.is_empty()).then(|| {
+                                                    view! { <div class="muted mono">{citations}</div> }
+                                                })}
+                                            </li>
+                                        }
+                                    })
+                                    .collect_view()
+                            }}
+                        </ol>
+                    </details>
+                </Show>
                 <textarea
                     class="textarea assistant-input"
                     aria-label=move || t("assistant.message_label")
@@ -1285,7 +1451,93 @@ pub fn AssistantPanel(
                     >
                         <Icon name="plus" /> " " {move || t("assistant.context")}
                     </button>
+                    <button
+                        class="btn ghost sm"
+                        disabled=move || agent_running.get() || running.get()
+                        on:click=move |_| run_agent(AgentModeDto::Investigate)
+                        title=move || t("assistant.agent_hint")
+                    >
+                        <Icon name="search" /> " " {move || t("assistant.agent")}
+                    </button>
+                    <button
+                        class="btn ghost sm"
+                        disabled=move || agent_running.get() || running.get()
+                        on:click=move |_| run_agent(AgentModeDto::Plan)
+                        title=move || t("assistant.plan_hint")
+                    >
+                        <Icon name="list" /> " " {move || t("assistant.plan")}
+                    </button>
+                    <Show when=move || last_plan.get().is_some()>
+                        <button class="btn ghost sm" on:click=move |_| download_plan.get_value()()>
+                            <Icon name="download" /> " " {move || t("assistant.plan_download")}
+                        </button>
+                    </Show>
+                    <Show when=move || agent_running.get()>
+                        <span class="muted" role="status">
+                            {move || t("assistant.agent_running")}
+                        </span>
+                    </Show>
                     <span class="grow"></span>
+                    <div
+                        class=move || {
+                            let (_, _, percent) = context_usage.get();
+                            format!(
+                                "assistant-context-ring {}",
+                                if percent >= 90 {
+                                    "danger"
+                                } else if percent >= 70 {
+                                    "warning"
+                                } else {
+                                    ""
+                                },
+                            )
+                        }
+                        title=move || {
+                            let (used, limit, percent) = context_usage.get();
+                            tf(
+                                "assistant.context_usage_hint",
+                                &[
+                                    ("used", used.to_string()),
+                                    ("limit", limit.to_string()),
+                                    ("percent", percent.to_string()),
+                                ],
+                            )
+                        }
+                        aria-label=move || {
+                            let (used, limit, percent) = context_usage.get();
+                            tf(
+                                "assistant.context_usage_aria",
+                                &[
+                                    ("used", used.to_string()),
+                                    ("limit", limit.to_string()),
+                                    ("percent", percent.to_string()),
+                                ],
+                            )
+                        }
+                        role="img"
+                    >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" fill="none" stroke="var(--border)" stroke-width="3" />
+                            <circle
+                                cx="12"
+                                cy="12"
+                                r="9"
+                                fill="none"
+                                stroke-width="3"
+                                stroke-linecap="round"
+                                transform="rotate(-90 12 12)"
+                                style=move || {
+                                    let (_, _, percent) = context_usage.get();
+                                    let circumference = 2.0 * std::f64::consts::PI * 9.0;
+                                    let filled = circumference * (percent as f64 / 100.0);
+                                    format!("stroke-dasharray: {filled:.2} {circumference:.2}; stroke-dashoffset: 0;")
+                                }
+                            />
+                        </svg>
+                        <span class="assistant-context-pct">
+                            {move || format!("{}%", context_usage.get().2)}
+                        </span>
+                    </div>
                     <Show when=move || running.get() fallback=|| ()>
                         <button class="btn ghost sm" on:click=move |_| cancel_run()>
                             {move || t("common.stop")}

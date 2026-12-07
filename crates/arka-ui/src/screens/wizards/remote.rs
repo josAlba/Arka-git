@@ -1,16 +1,19 @@
 //! F-08: wizards de gestión de remotos (añadir, editar y borrar).
 
 use arka_contract::{
-    AddRemote, RemoteDto, RemoteValidationDto, RemoveRemote, RenameRemote, SetRemoteUrl,
-    ValidateRemote,
+    AddRemote, GhOwners, GhRepositories, GhStatus, RemoteDto, RemoteRepositoryDto,
+    RemoteValidationDto, RemoveRemote, RenameRemote, SetRemoteUrl, ValidateRemote,
 };
 use leptos::prelude::*;
 
-use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
+use crate::components::ui::{Avatar, Callout, CommandPreview, Field, Wizard};
 use crate::i18n::{t, tf, ts};
+use crate::icons::Icon;
 use crate::ipc::call;
-use crate::store::Store;
-use crate::util::spawn;
+use crate::remote_helpers::{default_remote_name, find_duplicate};
+use crate::screens::github_repos::GitHubRepoPicker;
+use crate::store::{RepoView, Store};
+use crate::util::{spawn, use_async};
 
 fn remote_validation(
     name: RwSignal<String>,
@@ -62,10 +65,18 @@ fn command_add(name: &str, url: &str, push: &str) -> String {
     out
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourceMode {
+    Manual,
+    GitHub,
+}
+
 /// Añadir un remoto: nombre + URL(s) → resumen con comando equivalente.
 #[component]
 pub fn RemoteAddWizard(
     repo: String,
+    #[prop(into)] remotes: Signal<Vec<RemoteDto>>,
+    #[prop(into)] on_edit: Callback<RemoteDto>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
@@ -76,7 +87,87 @@ pub fn RemoteAddWizard(
     let url = RwSignal::new(String::new());
     let push = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
+    let mode = RwSignal::new(SourceMode::Manual);
+    let picker_open = RwSignal::new(false);
+    let picker_search = RwSignal::new(String::new());
+    let picker_owner = RwSignal::new(None::<String>);
+    let selected_repo = RwSignal::new(None::<RemoteRepositoryDto>);
     let (validation, push_error) = remote_validation(name, url, push);
+
+    let gh_status = use_async(|| call(GhStatus));
+    let gh_ready = move || {
+        gh_status
+            .data
+            .get()
+            .is_some_and(|status| status.installed && status.authenticated)
+    };
+    let gh_loading = move || gh_status.data.get().is_none() && gh_status.error.get().is_none();
+    let gh_me = move || {
+        gh_status
+            .data
+            .with(|status| status.as_ref().and_then(|s| s.user.clone()))
+            .unwrap_or_default()
+    };
+    let gh_owners = use_async(move || {
+        let ready = gh_ready();
+        async move {
+            if !ready {
+                return Ok(Vec::<String>::new());
+            }
+            call(GhOwners).await
+        }
+    });
+    let repos_tick = RwSignal::new(0u32);
+    let gh_repos = use_async(move || {
+        let ready = gh_ready();
+        repos_tick.track();
+        let owner = picker_owner.get();
+        async move {
+            if !ready {
+                return Ok(Vec::<RemoteRepositoryDto>::new());
+            }
+            call(GhRepositories {
+                owner,
+                limit: Some(100),
+            })
+            .await
+        }
+    });
+    let gh_reload = Callback::new(move |()| {
+        repos_tick.update(|tick| *tick += 1);
+        gh_owners.reload();
+    });
+
+    let duplicate = Signal::derive(move || {
+        let value = url.get();
+        find_duplicate(&remotes.get(), &value).cloned()
+    });
+    let name_duplicate = Signal::derive(move || {
+        let wanted = name.get().trim().to_string();
+        if wanted.is_empty() {
+            return None;
+        }
+        remotes
+            .get()
+            .into_iter()
+            .find(|remote| remote.name.eq_ignore_ascii_case(&wanted))
+            .map(|remote| remote.name)
+    });
+
+    let pick_repo = Callback::new(move |repo: RemoteRepositoryDto| {
+        let existing = remotes.get_untracked();
+        name.set(default_remote_name(&existing, &repo.name));
+        url.set(repo.clone_url.clone());
+        push.set(repo.clone_url.clone());
+        selected_repo.set(Some(repo));
+        picker_open.set(false);
+    });
+    let pick_aria = Callback::new(|name: String| tf("wizard.remote_pick_aria", &[("name", name)]));
+
+    let go_github = move |_| {
+        store.set_view(&path.get_value(), RepoView::GitHub);
+        on_close.run(());
+    };
 
     let command = move || command_add(&name.get(), &url.get(), &push.get());
     let can_next = move || {
@@ -84,10 +175,15 @@ pub fn RemoteAddWizard(
             || (validation.get().valid
                 && push_error.get().is_none()
                 && !name.get().trim().is_empty()
-                && !url.get().trim().is_empty())
+                && !url.get().trim().is_empty()
+                && duplicate.get().is_none()
+                && name_duplicate.get().is_none())
     };
 
     let execute = move || {
+        if duplicate.get_untracked().is_some() || name_duplicate.get_untracked().is_some() {
+            return;
+        }
         busy.set(true);
         let repo = path.get_value();
         let n = name.get_untracked().trim().to_string();
@@ -113,12 +209,154 @@ pub fn RemoteAddWizard(
         });
     };
 
+    let gh_notice = move || {
+        if gh_loading() {
+            return view! {
+                <div class="remote-gh-notice" role="status" aria-live="polite">
+                    <span class="spinner"></span>
+                    <span class="grow">{move || t("wizard.remote_gh_loading")}</span>
+                </div>
+            }
+            .into_any();
+        }
+        let message = if let Some(error) = gh_status.error.get() {
+            format!("{} {}", t("wizard.remote_gh_unavailable"), error.message)
+        } else {
+            match gh_status.data.get() {
+                Some(status) if !status.installed => t("wizard.remote_gh_missing"),
+                Some(status) if !status.authenticated => t("wizard.remote_gh_no_session"),
+                _ => t("wizard.remote_gh_unavailable"),
+            }
+        };
+        view! {
+            <Callout kind="warn">
+                <div class="remote-gh-notice">
+                    <span class="grow">{message}</span>
+                    <button class="btn ghost sm" on:click=move |_| gh_status.reload()>
+                        <Icon name="refresh" /> " " {move || t("common.retry")}
+                    </button>
+                    <button class="btn ghost sm" on:click=go_github>
+                        <Icon name="external" /> " " {move || t("wizard.remote_gh_open")}
+                    </button>
+                </div>
+            </Callout>
+        }
+        .into_any()
+    };
+
     let first = move || {
         view! {
+            <Show when=gh_ready fallback=gh_notice>
+                <div class="remote-source" role="group" aria-label=move || t("wizard.remote_source_aria")>
+                    <button
+                        class=move || if mode.get() == SourceMode::Manual { "remote-source-btn active" } else { "remote-source-btn" }
+                        aria-pressed=move || (mode.get() == SourceMode::Manual).to_string()
+                        on:click=move |_| {
+                            mode.set(SourceMode::Manual);
+                            picker_open.set(false);
+                        }
+                    >
+                        {move || t("wizard.remote_mode_manual")}
+                    </button>
+                    <button
+                        class=move || if mode.get() == SourceMode::GitHub { "remote-source-btn active" } else { "remote-source-btn" }
+                        aria-pressed=move || (mode.get() == SourceMode::GitHub).to_string()
+                        on:click=move |_| {
+                            mode.set(SourceMode::GitHub);
+                            picker_open.set(true);
+                        }
+                    >
+                        <Icon name="cloud" /> " " {move || t("wizard.remote_mode_github")}
+                    </button>
+                </div>
+            </Show>
+
+            {move || {
+                (mode.get() == SourceMode::GitHub && picker_open.get())
+                    .then(|| {
+                        view! {
+                            <div class="remote-picker">
+                                <div class="remote-picker-head">
+                                    <strong>{move || t("wizard.remote_pick_title")}</strong>
+                                    <button
+                                        class="btn ghost sm"
+                                        on:click=move |_| picker_open.set(false)
+                                    >
+                                        {move || t("common.close")}
+                                    </button>
+                                </div>
+                                <GitHubRepoPicker
+                                    search=picker_search
+                                    owner=picker_owner
+                                    me=Signal::derive(gh_me)
+                                    owners=gh_owners
+                                    repos=gh_repos
+                                    on_pick=pick_repo
+                                    pick_label=Signal::derive(|| t("wizard.remote_pick_action"))
+                                    pick_aria=pick_aria
+                                    search_aria=Signal::derive(|| t("wizard.remote_pick_search_aria"))
+                                    search_placeholder=Signal::derive(|| t("wizard.remote_pick_search_placeholder"))
+                                    on_reload=gh_reload
+                                    action_icon="check"
+                                />
+                            </div>
+                        }
+                    })
+            }}
+
+            {move || {
+                if mode.get() != SourceMode::GitHub {
+                    return ().into_any();
+                }
+                selected_repo
+                    .get()
+                    .map(|repo| {
+                        let full = repo.name_with_owner.clone();
+                        let clone_url = repo.clone_url.clone();
+                        let visibility = if repo.is_private {
+                            t("github_repos.private")
+                        } else {
+                            t("github_repos.public")
+                        };
+                        view! {
+                            <div class="remote-picked" role="status" aria-live="polite">
+                                <Avatar name=repo.owner.clone() size=28 />
+                                <div class="grow remote-picked-main">
+                                    <div class="row remote-repo-title">
+                                        <strong>{full}</strong>
+                                        <span class="badge">
+                                            <Icon name=if repo.is_private { "lock" } else { "cloud" } />
+                                            " " {visibility}
+                                        </span>
+                                    </div>
+                                    <span class="muted mono ellipsis">{clone_url}</span>
+                                </div>
+                                <button
+                                    class="btn ghost sm"
+                                    aria-label=move || t("wizard.remote_pick_another_aria")
+                                    on:click=move |_| picker_open.set(true)
+                                >
+                                    {move || t("wizard.remote_pick_another")}
+                                </button>
+                            </div>
+                        }
+                    })
+                    .into_any()
+            }}
+
             <Field
                 label=move || t("wizard.remote_name")
                 help=move || t("wizard.remote_name_help")
-                error=Signal::derive(move || validation.get().name_error)
+                error=Signal::derive(move || {
+                    validation
+                        .get()
+                        .name_error
+                        .or_else(|| {
+                            name_duplicate
+                                .get()
+                                .map(|name| tf("wizard.remote_duplicate_name", &[("name", name)]))
+                        })
+                })
             >
                 <input
                     class="input mono"
@@ -155,6 +393,38 @@ pub fn RemoteAddWizard(
                     aria-label=move || t("wizard.remote_push_url")
                 />
             </Field>
+
+            {move || {
+                duplicate
+                    .get()
+                    .map(|remote| {
+                        let name = remote.name.clone();
+                        view! {
+                            <Callout kind="danger">
+                                <div class="remote-gh-notice">
+                                    <div class="grow">
+                                        <strong>
+                                            {tf("wizard.remote_duplicate_url", &[("name", name.clone())])}
+                                        </strong>
+                                        <div class="muted">
+                                            {move || t("wizard.remote_duplicate_url_hint")}
+                                        </div>
+                                    </div>
+                                    <button
+                                        class="btn ghost sm"
+                                        on:click=move |_| {
+                                            on_edit.run(remote.clone());
+                                            on_close.run(());
+                                        }
+                                    >
+                                        <Icon name="pencil" /> " " {move || t("wizard.remote_edit_duplicate")}
+                                    </button>
+                                </div>
+                            </Callout>
+                        }
+                    })
+            }}
+
             <CommandPreview>{command}</CommandPreview>
         }
         .into_any()
@@ -174,6 +444,19 @@ pub fn RemoteAddWizard(
                         }}
                     </span>
                 </li>
+                {move || {
+                    selected_repo
+                        .get()
+                        .filter(|_| mode.get() == SourceMode::GitHub)
+                        .map(|repo| {
+                            view! {
+                                <li>
+                                    {move || t("wizard.remote_summary_github")}
+                                    <span class="mono">{repo.name_with_owner}</span>
+                                </li>
+                            }
+                        })
+                }}
             </ul>
             <Callout kind="info">
                 {move || t("wizard.remote_save_hint")}

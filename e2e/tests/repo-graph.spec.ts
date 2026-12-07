@@ -1,12 +1,81 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { gotoProjects, openMainRepo } from '../helpers/app';
-import { historyRows } from '../helpers/fixtures';
+import { fixtures, historyRows } from '../helpers/fixtures';
+import { installTauriMock } from '../helpers/tauri-mock';
+
+/**
+ * #162: reabre la app con Gravatar activado y sirve los avatares desde el propio
+ * navegador (nunca desde la red). El estado de pestañas se limpia para volver a Proyectos.
+ */
+async function reloadWithGravatar(page: Page, status = 200): Promise<void> {
+  await page.route('https://www.gravatar.com/**', (route) =>
+    status === 200
+      ? route.fulfill({
+          status: 200,
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#7aa2f7"/></svg>',
+        })
+      : route.fulfill({ status, body: '' }),
+  );
+  await page.evaluate(() => localStorage.clear());
+  await installTauriMock(page, {
+    fixtures: { settings: { ...fixtures.settings, gravatarEnabled: true } },
+  });
+  await page.reload();
+  await expect(page.locator('.projects')).toBeVisible();
+  await openMainRepo(page);
+}
 
 test.describe('F-54 E2E · Grafo del repositorio', () => {
   test.beforeEach(async ({ page }) => {
     await gotoProjects(page);
     await openMainRepo(page);
+  });
+
+  test('los nodos muestran el avatar de Gravatar sin romper el clic', async ({
+    page,
+  }) => {
+    await reloadWithGravatar(page);
+
+    const avatar = page.locator('.graph-node-avatar').first();
+    await expect(avatar).toBeVisible();
+    await expect(avatar).toHaveAttribute('aria-hidden', 'true');
+    await expect(avatar).toHaveAttribute('alt', '');
+    await expect(avatar).toHaveAttribute('loading', 'lazy');
+    await expect(avatar).toHaveAttribute('decoding', 'async');
+    await expect(avatar).toHaveAttribute('referrerpolicy', 'no-referrer');
+    await expect(avatar).toHaveCSS('pointer-events', 'none');
+    await expect(avatar).toHaveAttribute('src', /gravatar\.com\/avatar\/.+s=14/);
+
+    // El commit sin subir conserva el borde discontinuo sobre la foto.
+    await expect(
+      page.locator('.graph-row').first().locator('.graph-node-avatar.unpushed'),
+    ).toBeVisible();
+    // El commit solo remoto mantiene la opacidad reducida.
+    await expect(
+      page.locator('.graph-row.remote-only .graph-node-avatar'),
+    ).toHaveCSS('opacity', '0.55');
+
+    // El clic sobre el nodo sigue seleccionando la fila.
+    await page
+      .locator('.graph-row')
+      .first()
+      .click({ position: { x: 12, y: 15 } });
+    await expect(page.locator('.graph-row.selected')).toHaveCount(1);
+  });
+
+  test('un 404 de Gravatar deja el círculo del nodo sin imagen rota', async ({
+    page,
+  }) => {
+    await reloadWithGravatar(page, 404);
+    await expect(page.locator('.graph-row').first()).toBeVisible();
+    await expect(page.locator('.graph-node-avatar')).toHaveCount(0);
+  });
+
+  test('sin Gravatar activo los nodos no piden imágenes', async ({ page }) => {
+    await expect(page.locator('.graph-row').first()).toBeVisible();
+    await expect(page.locator('.graph-node-avatar')).toHaveCount(0);
   });
 
   test('pinta las filas del historial con ramas, autores y hashes', async ({
@@ -154,4 +223,57 @@ test.describe('F-54 E2E · Grafo del repositorio', () => {
     await expect(page.locator('.graph-row').first()).toBeVisible();
   });
 
+});
+
+test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
+  test.beforeEach(async ({ page }) => {
+    await gotoProjects(page);
+    await openMainRepo(page);
+    await expect(page.locator('.graph-row').first()).toBeVisible();
+  });
+
+  test('clic en una rama local selecciona su tip y abre el detalle', async ({
+    page,
+  }) => {
+    const main = page.locator('.sidebar .side-item', { hasText: 'main' }).first();
+    await main.click();
+    await expect(page.locator('.graph-row.selected')).toContainText(
+      'docs: criterios WCAG 2.1 AA',
+    );
+    await expect(page.locator('aside.detail')).toBeVisible();
+  });
+
+  test('clic en una rama remota selecciona su tip', async ({ page }) => {
+    const remoteGroup = page
+      .locator('.sidebar .side-sub', { hasText: 'origin' })
+      .locator('xpath=..');
+    await remoteGroup.locator('.side-item', { hasText: 'develop' }).first().click();
+    await expect(page.locator('.graph-row.selected')).toContainText(
+      'fix(ui): foco atrapado en los diálogos',
+    );
+    await expect(page.locator('aside.detail')).toBeVisible();
+  });
+
+  test('al ocultar el panel, un clic en commit lo reabre', async ({ page }) => {
+    await page.getByRole('button', { name: 'Ocultar el panel de archivos' }).click();
+    await expect(page.locator('#repo-detail-panel')).toBeHidden();
+    await page.locator('.graph-row').first().click({ position: { x: 12, y: 15 } });
+    await expect(page.locator('#repo-detail-panel')).toBeVisible();
+    await expect(page.locator('aside.detail')).toContainText(
+      'feat(e2e): arnés de accesibilidad y Playwright',
+    );
+  });
+
+  test('las flechas navegan sin reabrir el panel y Enter lo abre', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'Ocultar el panel de archivos' }).click();
+    const graph = page.locator('.graph-scroll');
+    await graph.focus();
+    await graph.press('ArrowDown');
+    await expect(page.locator('.graph-row.selected')).toHaveCount(1);
+    await expect(page.locator('#repo-detail-panel')).toBeHidden();
+    await graph.press('Enter');
+    await expect(page.locator('#repo-detail-panel')).toBeVisible();
+  });
 });

@@ -17,6 +17,7 @@ pub enum CommandId {
     OpenRepo,
     CloseRepo,
     ViewHistory,
+    GraphFocus,
     ViewChanges,
     ViewActivity,
     ViewGitHub,
@@ -174,6 +175,23 @@ pub fn catalog() -> Vec<CommandSpec> {
             &["grafo", "commits", "log", "historial", "graph", "history"],
         )
         .with_shortcut(S::ViewHistory),
+        CommandSpec::new(
+            C::GraphFocus,
+            t("commands.graph_focus"),
+            ts("commands.section_navigation"),
+            &[
+                "grafo",
+                "metro",
+                "mapa",
+                "inmersivo",
+                "expandir",
+                "graph",
+                "map",
+                "immersive",
+                "expand",
+            ],
+        )
+        .with_shortcut(S::GraphFocus),
         CommandSpec::new(
             C::ViewChanges,
             t("commands.changes"),

@@ -38,6 +38,8 @@ pub enum ShortcutAction {
     ViewGitHub,
     ViewHealth,
     Settings,
+    /// F-02.5 (#173): grafo inmersivo (solo actúa con el Historial visible).
+    GraphFocus,
 }
 
 impl ShortcutAction {
@@ -123,6 +125,12 @@ pub const REGISTRY: &[ShortcutSpec] = &[
         action: ShortcutAction::ViewHealth,
         chord: "Mod+5",
         label_key: "shortcuts.view_health",
+        group_key: "shortcuts.group_views",
+    },
+    ShortcutSpec {
+        action: ShortcutAction::GraphFocus,
+        chord: "G",
+        label_key: "shortcuts.graph_focus",
         group_key: "shortcuts.group_views",
     },
 ];
@@ -383,6 +391,16 @@ mod tests {
             resolve(&event("5", true, false), false),
             Some(ShortcutAction::ViewHealth)
         );
+    }
+
+    #[test]
+    fn f_02_5_g_abre_el_grafo_inmersivo_sin_modificadores() {
+        assert_eq!(
+            resolve(&event("g", false, false), false),
+            Some(ShortcutAction::GraphFocus)
+        );
+        assert_eq!(resolve(&event("g", false, false), true), None);
+        assert_eq!(resolve(&event("g", true, false), false), None);
     }
 
     #[test]

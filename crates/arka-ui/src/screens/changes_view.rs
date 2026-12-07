@@ -204,7 +204,7 @@ fn FileList(
 }
 
 #[component]
-fn IdentityChip(repo: String) -> impl IntoView {
+pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
     let store = Store::get();
     let current = RwSignal::new(None::<CurrentIdentityDto>);
     let profiles = RwSignal::new(Vec::<IdentityProfileDto>::new());

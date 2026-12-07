@@ -30,7 +30,10 @@ Arka Git es un cliente git de escritorio pensado para **ver antes de actuar**. C
 se explica con un asistente, un resumen de efectos y el comando git equivalente. La IA propone; tú
 decides. Y todo ocurre en una interfaz nativa, rápida y bilingüe (español/inglés).
 
-- **Historial que se entiende**: carriles de color, ramas locales/remotas, commits sin subir, worktrees y tags.
+- **Historial que se entiende**: carriles de color, columna «Rama / Tag», commits sin subir, worktrees y un
+  **grafo inmersivo** estilo metro a pantalla completa (`G`).
+- **Tu espacio, a tu medida**: barra de ramas, detalle del commit y asistente redimensionables y plegables;
+  el asistente también se abre en una **ventana aparte**.
 - **Git completo, sin memorizar comandos**: staging por hunk/línea, merge, rebase interactivo, cherry-pick,
   revert, reset, stash, tags, force push con lease y conflictos en tres paneles.
 - **Worktrees y terminales**: varias ramas abiertas a la vez, cada una con su color y sus terminales.
@@ -47,15 +50,24 @@ decides. Y todo ocurre en una interfaz nativa, rápida y bilingüe (español/ing
 |---|---|
 | <img src="docs/images/proyectos.png" alt="Vista de proyectos con grupos, filtros y tarjetas" /> | <img src="docs/images/cambios.png" alt="Cambios, diff y formulario de commit con identidad activa" /> |
 
-| GitHub: PRs y checks | Asistente IA |
+| Grafo inmersivo | Filtros en el grafo inmersivo |
 |---|---|
-| <img src="docs/images/github.png" alt="PRs, checks, revisores y detalle en Arka Git" /> | <img src="docs/images/asistente.png" alt="Panel del asistente IA con contexto del repositorio" /> |
+| <img src="docs/images/grafo-inmersivo.png" alt="Grafo inmersivo estilo metro con la tarjeta de un commit fijada" /> | <img src="docs/images/grafo-inmersivo-filtros.png" alt="Grafo inmersivo con filtros que atenúan los commits que no coinciden" /> |
+
+| GitHub: PRs y checks | Asistente IA redimensionable |
+|---|---|
+| <img src="docs/images/github.png" alt="PRs, checks, revisores y detalle en Arka Git" /> | <img src="docs/images/asistente-redimensionable.png" alt="Asistente IA acoplado y ensanchado con su asa junto al historial" /> |
+
+| Asistente en ventana aparte | Columnas del historial |
+|---|---|
+| <img src="docs/images/asistente-ventana.png" alt="Asistente IA en su propia ventana" width="60%" /> | <img src="docs/images/historial-columnas.png" alt="Menú Columnas del historial desplegado" /> |
 
 | Salud del repositorio | Paleta de comandos |
 |---|---|
 | <img src="docs/images/salud.png" alt="Panel de salud: almacén, ramas remotas, worktrees y mantenimiento" /> | <img src="docs/images/paleta.png" alt="Paleta de comandos con búsqueda difusa y atajos" /> |
 
 Más: [actividad](docs/images/actividad.png) · [historial con cambios pendientes](docs/images/historial-wip.png) ·
+[historial sin barra lateral](docs/images/historial-sin-barra-lateral.png) · [asistente](docs/images/asistente.png) ·
 [ajustes](docs/images/ajustes.png).
 
 ## Funcionalidades
@@ -66,7 +78,9 @@ Más: [actividad](docs/images/actividad.png) · [historial con cambios pendiente
 |---|---|
 | **Proyectos** | Tarjetas con rama, cambios, ahead/behind, último commit y mini-mapa de actividad; grupos, favoritos, búsqueda, filtros y acciones rápidas. |
 | **Escaneo** | Encuentra repos git en una carpeta con profundidad configurable y añádelos en bloque. |
-| **Grafo** | Virtualizado, con carriles, chips de ramas/tags, worktrees, commits sin subir y commits solo remotos. |
+| **Grafo** | Virtualizado, con carriles, columna «Rama / Tag», worktrees, commits sin subir y commits solo remotos; columnas configurables. |
+| **Grafo inmersivo** | Pantalla completa estilo metro o topológico: zoom, paneo con inercia, minimapa, tarjeta del commit, filtros que atenúan y teclado completo (`G`). |
+| **Paneles** | Barra de ramas, detalle del commit y asistente se redimensionan con ratón o teclado y se pliegan; se recuerda el ancho. |
 | **Filtros** | Mensaje, autor/email, rama, fechas, ruta, merges y hash; panel plegable con resumen de filtros activos. |
 | **Actividad** | Heatmap de 12 semanas, rachas, día más activo y autores; clic en un día filtra el historial. |
 | **Blame e historial de archivo** | `git blame` agrupado por commit y `git log --follow` con renombrados. |
@@ -99,7 +113,7 @@ Más: [actividad](docs/images/actividad.png) · [historial con cambios pendiente
 | **GitHub vía `gh`** | Estado/auth, PRs con checks y revisores, crear PR, checkout, issues (detalle, crear y rama desde issue), notificaciones y “Mis repos”. |
 | **Repositorios** | Crear un repo en GitHub vacío o publicando una carpeta local; clonar desde la lista. |
 | **IA** | OpenRouter, Claude y OpenAI; claves en el llavero del sistema. Commit, explicar, PR, chat con adjuntos, prompts guardados e historial. |
-| **Chat** | Contexto por chips (staged, unstaged, commit, rama, archivo, PR, conflictos), preview de tokens y acciones seguras (wizard, nunca ejecución directa). |
+| **Chat** | Contexto por chips (staged, unstaged, commit, rama, archivo, PR, conflictos), preview de tokens y acciones seguras (wizard, nunca ejecución directa). Acoplado y redimensionable, o en una ventana aparte por repositorio. |
 | **Salud** | Tamaño/objetos, ramas obsoletas, worktrees huérfanos, poda, `git maintenance` y `git fsck` interpretado. |
 | **Optimizar** | `git gc --prune=now` con tamaño antes/después y ahorro; modo `--aggressive` opcional. |
 | **Auditoría** | Comandos git/gh con args, duración, salida y redacción de secretos. |
@@ -214,10 +228,12 @@ Copyright © 2026 Arka Git contributors
 ## English
 
 **Arka Git** is a free, cross-platform desktop git client built entirely in Rust (Tauri 2 + Leptos/WASM).
-It makes git visual and guided: a colourful commit graph, worktrees as coloured tabs, integrated terminals,
+It makes git visual and guided: a colourful commit graph with an immersive metro-style full-screen view,
+resizable and collapsible panels, worktrees as coloured tabs, integrated terminals,
 per-hunk/line staging, visual interactive rebase, three-panel conflict resolution, full `gh` integration
 (PRs with checks, issues, notifications and repositories), and an AI assistant (OpenRouter, Claude or OpenAI)
-for commit messages, explanations, PR drafts, repository-aware chat and conflict proposals — always reviewed by you.
+for commit messages, explanations, PR drafts, repository-aware chat (docked or in its own window) and conflict
+proposals — always reviewed by you.
 
 It follows DDD, CQRS, SOLID and TDD, ships Windows/macOS/Linux installers, is bilingual (Spanish/English),
 meets WCAG 2.1 AA, and is tested with real git repositories, contract tests and Playwright E2E + axe.

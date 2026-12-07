@@ -1,0 +1,25 @@
+name: Contexto · banco de evaluación
+
+on:
+  pull_request:
+    paths:
+      - "crates/arka-core/src/memory/**"
+      - "crates/arka-infra/src/memory/**"
+      - "docs/eval/**"
+      - "scripts/eval-context.sh"
+      - ".github/workflows/context-eval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    name: Banco seco (sin claves)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Resultado por caso y mediana
+        run: ./scripts/eval-context.sh

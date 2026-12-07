@@ -38,6 +38,13 @@ cliente HTTP falso; así cualquier proveedor nuevo (Ollama, Gemini, …) cumple 
 - Adjuntos: `staged`, `unstaged`, `commit`, `branch` (`base...head`), `file`, `pullRequest` y `conflicts`.
   `branch` usa `git diff base...head`; `conflicts` lee los archivos sin resolver; `pullRequest` usa `gh` si está disponible y,
   si no, el chat sigue funcionando con una nota en el contexto.
+- **Memoria interna (#130):** si el repositorio tiene índice de memoria, el chat añade automáticamente un
+  bundle acotado (`get_context`, 12 KB) con extractos citados, consumidores, tests, decisiones y hechos negativos.
+  No requiere MCP, token ni servidor: usa el mismo `MemoryService` en proceso. Si no hay índice, el chat sigue
+  exactamente igual. La vista previa muestra este adjunto como «Memoria del repositorio».
+- **Anillo de contexto:** junto al botón Enviar se muestra un círculo con el porcentaje estimado de la ventana
+  del modelo usado (conversación + borrador + adjuntos + memoria). El tooltip indica tokens usados/límite; amarillo
+  a partir del 70 % y rojo a partir del 90 %. La ventana se estima por familia de modelo si el proveedor no la expone.
 - La vista previa resuelve exactamente los mismos adjuntos que el envío (`chatPreview`), sin llamar al modelo.
 - La biblioteca de prompts vive en `chat-prompts.json` con tres prompts de serie editables; el historial en
   `chat-history.json`, con título automático del primer mensaje del usuario. Nunca se persisten claves.
@@ -63,3 +70,12 @@ cliente HTTP falso; así cualquier proveedor nuevo (Ollama, Gemini, …) cumple 
 2. **Clave API** — campo password + enlace a dónde obtenerla; validación de formato básica.
 3. **Modelo** — selector con búsqueda (lista dinámica) + campo libre.
 4. **Probar** — petición mínima; muestra latencia y éxito/error comprensible (401 → "clave inválida", 429 → "límite de uso").
+
+### Agente interno de solo lectura y modo Plan (F-22.1/F-22.2)
+- `assistant.agent` ejecuta un bucle acotado de herramientas en proceso: `repo_map`, `search`, `context`,
+  `read_file`, `git` y `history`. No usa MCP, no escribe archivos y no ejecuta comandos.
+- El proveedor responde con un protocolo JSON interno (`tool`/`args` o `final`), validado y tolerante a errores.
+- Cada paso produce una traza con resumen, citas y confianza; el presupuesto y el número de pasos son acotados.
+- En modo **Plan**, el resultado es Markdown con evidencia, archivos, pasos, tests, riesgos y criterios. Si no hubo
+  ninguna revisión real, se devuelve un error explícito en vez de un plan inventado.
+- El plan se descarga con `shell.saveMarkdown` y el diálogo nativo (`dialog:allow-save`).
