@@ -5,7 +5,9 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use arka_core::audit::domain::AuditOrigin;
+use arka_core::integrations::domain::HostCredential;
 use arka_core::shared::{AppResult, Ctx, DomainError, Progress};
+use async_trait::async_trait;
 
 use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
 
@@ -60,12 +62,57 @@ impl GitOptions {
     }
 }
 
+/// F-23.2: credenciales por host (cuentas conectadas en Integraciones) para comandos de red.
+#[async_trait]
+pub trait CredentialSource: Send + Sync {
+    async fn credentials(&self) -> Vec<HostCredential>;
+}
+
+/// ¿El comando habla con un remoto? Solo a esos se les pasan credenciales.
+pub fn is_network_command(args: &[String]) -> bool {
+    match args.first().map(String::as_str) {
+        Some("clone" | "fetch" | "pull" | "push" | "ls-remote") => true,
+        Some("remote") => matches!(args.get(1).map(String::as_str), Some("prune" | "update")),
+        _ => false,
+    }
+}
+
+/// Configuración de git por entorno (`GIT_CONFIG_COUNT`): para cada host se vacía la lista de
+/// helpers y se añade uno que lee usuario y token de variables del propio proceso. El token
+/// nunca aparece en la URL, en los argumentos ni en la auditoría.
+pub fn credential_env(creds: &[HostCredential]) -> Vec<(String, String)> {
+    if creds.is_empty() {
+        return Vec::new();
+    }
+    let mut env = Vec::new();
+    let mut n = 0usize;
+    for (i, c) in creds.iter().enumerate() {
+        let key = format!("credential.https://{}.helper", c.host);
+        env.push((format!("GIT_CONFIG_KEY_{n}"), key.clone()));
+        env.push((format!("GIT_CONFIG_VALUE_{n}"), String::new()));
+        n += 1;
+        env.push((format!("GIT_CONFIG_KEY_{n}"), key));
+        env.push((
+            format!("GIT_CONFIG_VALUE_{n}"),
+            format!(
+                "!f() {{ test \"$1\" = get && echo \"username=$ARKA_FORGE_USER_{i}\" && echo \"password=$ARKA_FORGE_TOKEN_{i}\"; }}; f"
+            ),
+        ));
+        n += 1;
+        env.push((format!("ARKA_FORGE_USER_{i}"), c.username.clone()));
+        env.push((format!("ARKA_FORGE_TOKEN_{i}"), c.token.clone()));
+    }
+    env.push(("GIT_CONFIG_COUNT".into(), n.to_string()));
+    env
+}
+
 /// Ejecutor de git. Clonable y barato de compartir: la ruta del binario se puede cambiar en caliente (Ajustes).
 #[derive(Clone)]
 pub struct GitRunner {
     git_path: Arc<RwLock<String>>,
     env: Vec<(String, String)>,
     audit: Option<CommandAudit>,
+    credentials: Option<Arc<dyn CredentialSource>>,
 }
 
 impl Default for GitRunner {
@@ -86,12 +133,19 @@ impl GitRunner {
             git_path,
             env: Vec::new(),
             audit: None,
+            credentials: None,
         }
     }
 
     /// Variables de entorno extra para todas las invocaciones (p. ej. identidad en tests).
     pub fn with_env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.env.push((key.into(), value.into()));
+        self
+    }
+
+    /// F-23.2: credenciales de las cuentas conectadas para clone/fetch/pull/push.
+    pub fn with_credentials(mut self, source: Arc<dyn CredentialSource>) -> Self {
+        self.credentials = Some(source);
         self
     }
 
@@ -127,6 +181,11 @@ impl GitRunner {
         full.extend(args.iter().cloned());
         let mut env = git_args_env();
         env.extend(self.env.iter().cloned());
+        if let Some(source) = &self.credentials
+            && is_network_command(args)
+        {
+            env.extend(credential_env(&source.credentials().await));
+        }
         env.extend(opts.env.iter().cloned());
         let out = process::run(
             &crate::binary::resolve_program(&self.git_path()),
@@ -309,6 +368,63 @@ pub fn map_git_error(stderr: &str, code: i32) -> DomainError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cred(host: &str, user: &str, token: &str) -> HostCredential {
+        HostCredential {
+            host: host.into(),
+            username: user.into(),
+            token: token.into(),
+        }
+    }
+
+    #[test]
+    fn f_23_2_solo_los_comandos_de_red_reciben_credenciales() {
+        let a = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert!(is_network_command(&a(&["clone", "--progress"])));
+        assert!(is_network_command(&a(&["push", "origin"])));
+        assert!(is_network_command(&a(&["remote", "prune", "origin"])));
+        assert!(!is_network_command(&a(&["remote", "-v"])));
+        assert!(!is_network_command(&a(&["status"])));
+    }
+
+    #[test]
+    fn f_23_2_el_entorno_no_pone_el_token_en_la_configuracion() {
+        let env = credential_env(&[cred("github.com", "x-access-token", "ghp_secreto")]);
+        let get = |k: &str| {
+            env.iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("GIT_CONFIG_COUNT"), Some("2"));
+        assert_eq!(
+            get("GIT_CONFIG_KEY_0"),
+            Some("credential.https://github.com.helper")
+        );
+        assert_eq!(get("GIT_CONFIG_VALUE_0"), Some(""));
+        assert!(!get("GIT_CONFIG_VALUE_1").unwrap().contains("ghp_secreto"));
+        assert_eq!(get("ARKA_FORGE_TOKEN_0"), Some("ghp_secreto"));
+        assert!(credential_env(&[]).is_empty());
+    }
+
+    /// Integración real: `git credential fill` usa el helper inyectado para su host y no otro.
+    #[tokio::test]
+    async fn f_23_2_git_obtiene_usuario_y_token_del_helper() {
+        let git = GitRunner::new();
+        let opts = GitOptions {
+            input: Some("protocol=https\nhost=gitlab.com\n\n".into()),
+            env: credential_env(&[
+                cred("github.com", "x-access-token", "tok-github"),
+                cred("gitlab.com", "oauth2", "tok-gitlab"),
+            ]),
+            ..Default::default()
+        };
+        let out = git
+            .exec_with(None, &git_args!["credential", "fill"], &opts)
+            .await
+            .unwrap();
+        assert!(out.contains("username=oauth2"), "{out}");
+        assert!(out.contains("password=tok-gitlab"), "{out}");
+    }
 
     #[test]
     fn traduce_errores_de_git_a_codigos_estables() {

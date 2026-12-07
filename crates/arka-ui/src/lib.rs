@@ -8,6 +8,7 @@ pub mod commands;
 pub mod dashboard;
 pub mod diff;
 pub mod file_tree;
+pub mod forges;
 pub mod format;
 pub mod graph_camera;
 pub mod graph_focus;

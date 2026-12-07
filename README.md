@@ -56,6 +56,18 @@ decides. Y todo ocurre en una interfaz nativa, rápida y bilingüe (español/ing
 |---|---|
 | <img src="docs/images/inicio-prs.png" alt="Lista agregada de pull requests con estado de checks" /> | <img src="docs/images/inicio-terminal.png" alt="Selector de repositorio para abrir la terminal integrada o la del sistema" /> |
 
+| Integraciones: GitHub, GitLab y Bitbucket | Conectar una cuenta con token (en el llavero) |
+|---|---|
+| <img src="docs/images/integraciones.png" alt="Ajustes, Integraciones: estado de gh, tarjetas de GitHub, GitLab y Bitbucket y cuentas conectadas" /> | <img src="docs/images/integraciones-conectar.png" alt="Diálogo para conectar GitLab con servidor propio y token de acceso" /> |
+
+| Clonar: elige la cuenta | Clonar: busca el repositorio |
+|---|---|
+| <img src="docs/images/clonar-cuenta.png" alt="Wizard de clonado, paso Cuenta: gh, cuentas conectadas o URL manual" /> | <img src="docs/images/clonar-buscar.png" alt="Wizard de clonado, paso Repositorio: búsqueda en GitLab con resultados" /> |
+
+| Clonar: destino | Clonar: progreso por fases |
+|---|---|
+| <img src="docs/images/clonar-destino.png" alt="Wizard de clonado, paso Destino con carpeta, nombre y comando equivalente" /> | <img src="docs/images/clonar-progreso.png" alt="Wizard de clonado, barra de progreso con fase actual y salida de git" /> |
+
 | Historial | Cambios y commit |
 |---|---|
 | <img src="docs/images/historial.png" alt="Historial de Arka Git con grafo, worktrees y panel de archivos" /> | <img src="docs/images/cambios.png" alt="Cambios, diff y formulario de commit con identidad activa" /> |
@@ -123,6 +135,8 @@ Más: [actividad](docs/images/actividad.png) · [historial con cambios pendiente
 |---|---|
 | **GitHub vía `gh`** | Estado/auth, PRs con checks y revisores, crear PR, checkout, issues (detalle, crear y rama desde issue), notificaciones y “Mis repos”. |
 | **Repositorios** | Crear un repo en GitHub vacío o publicando una carpeta local; clonar desde la lista. |
+| **Integraciones** | Cuentas de GitHub (también Enterprise), GitLab (también autogestionado) y Bitbucket con token en el llavero; git las usa al clonar, traer y subir por HTTPS sin escribir credenciales. |
+| **Clonar por pasos** | Cuenta (gh, cuenta conectada o URL) → búsqueda de repositorios propios y públicos → destino → progreso por fases con cancelación. |
 | **IA** | OpenRouter, Claude y OpenAI; claves en el llavero del sistema. Commit, explicar, PR, chat con adjuntos, prompts guardados e historial. |
 | **Chat** | Contexto por chips (staged, unstaged, commit, rama, archivo, PR, conflictos), preview de tokens y acciones seguras (wizard, nunca ejecución directa). Acoplado y redimensionable, o en una ventana aparte por repositorio. |
 | **Salud** | Tamaño/objetos, ramas obsoletas, worktrees huérfanos, poda, `git maintenance` y `git fsck` interpretado. |
@@ -243,7 +257,8 @@ It makes git visual and guided: an animated home dashboard (metrics, repositorie
 across your projects and suggested tasks), a colourful commit graph with an immersive metro-style full-screen view,
 resizable and collapsible panels, worktrees as coloured tabs, integrated terminals,
 per-hunk/line staging, visual interactive rebase, three-panel conflict resolution, full `gh` integration
-(PRs with checks, issues, notifications and repositories), and an AI assistant (OpenRouter, Claude or OpenAI)
+(PRs with checks, issues, notifications and repositories), GitHub/GitLab/Bitbucket account integrations
+(tokens kept in the system keychain) with a step-by-step clone wizard that searches your repositories, and an AI assistant (OpenRouter, Claude or OpenAI)
 for commit messages, explanations, PR drafts, repository-aware chat (docked or in its own window) and conflict
 proposals — always reviewed by you.
 

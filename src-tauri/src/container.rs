@@ -13,6 +13,8 @@ use arka_core::github::application::GitHubGateway;
 use arka_core::identity::application as identity;
 use arka_core::identity::domain::ProfilesSnapshot;
 use arka_core::insights::application as insights;
+use arka_core::integrations::application as forge;
+use arka_core::integrations::domain::ForgeAccount;
 use arka_core::memory::application as memory;
 use arka_core::memory::application::handlers::MemoryService;
 use arka_core::memory::application::ports::McpControl;
@@ -23,6 +25,7 @@ use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
 use arka_infra::engram::EngramEnricher;
+use arka_infra::forge::{ForgeCredentialSource, HttpForgeApi};
 use arka_infra::git_history::GitHistorySource;
 use arka_infra::mcp::McpServer;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
@@ -53,7 +56,19 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     ));
     // F-15: un único registro en memoria para todo lo que ejecutan git y gh.
     let audit_log = Arc::new(AuditLog::default());
-    let git = GitRunner::new().with_audit(audit_log.hook());
+    // F-23: cuentas de forjas (JSON sin secretos) y tokens en el llavero; git los usa en red.
+    let secrets = Arc::new(KeyringSecretStore::new());
+    let forge_store = Arc::new(JsonDocumentStore::new(
+        data("forge-accounts.json"),
+        Vec::<ForgeAccount>::new(),
+    ));
+    let forge_api = Arc::new(HttpForgeApi::new());
+    let git = GitRunner::new()
+        .with_audit(audit_log.hook())
+        .with_credentials(Arc::new(ForgeCredentialSource::new(
+            forge_store.clone(),
+            secrets.clone(),
+        )));
     let gh = GhCli::new()
         .with_git(git.clone())
         .with_audit(audit_log.hook());
@@ -128,7 +143,6 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ChatHistoryState::default(),
     ));
     let chat_ids = Arc::new(UuidIdGenerator);
-    let secrets = Arc::new(KeyringSecretStore::new());
     let registry = Arc::new(AiProviderRegistry::new(vec![
         Arc::new(OpenAiCompatibleProvider::openrouter()),
         Arc::new(AnthropicProvider::new()),
@@ -484,6 +498,21 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<ResolveAllConflicts, _>(assistant::ResolveAllConflictsHandler::new(
             assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
             conflict,
+        ))
+        .register::<ForgeAccounts, _>(forge::ForgeAccountsHandler::new(forge_store.clone()))
+        .register::<ConnectForge, _>(forge::ConnectForgeHandler::new(
+            forge_store.clone(),
+            secrets.clone(),
+            forge_api.clone(),
+        ))
+        .register::<DisconnectForge, _>(forge::DisconnectForgeHandler::new(
+            forge_store.clone(),
+            secrets.clone(),
+        ))
+        .register::<ForgeRepositories, _>(forge::ForgeRepositoriesHandler::new(
+            forge_store.clone(),
+            secrets.clone(),
+            forge_api,
         ))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
             ai_store.clone(),

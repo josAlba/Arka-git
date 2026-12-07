@@ -6,6 +6,7 @@ pub mod github_repos;
 pub mod graph_view;
 pub mod health;
 pub mod home;
+pub mod integrations;
 pub mod memory;
 pub mod projects;
 pub mod remotes;

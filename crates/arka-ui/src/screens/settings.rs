@@ -6,6 +6,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use super::integrations::IntegrationsSection;
 use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
 use crate::format::{email_looks_valid, lane_color};
 use crate::i18n::{set_language, t, tf};
@@ -20,6 +21,7 @@ enum Section {
     Terminal,
     Ai,
     Profiles,
+    Integrations,
 }
 
 #[component]
@@ -1241,6 +1243,7 @@ pub fn Settings() -> impl IntoView {
                 "terminal" => Section::Terminal,
                 "ai" => Section::Ai,
                 "profiles" => Section::Profiles,
+                "integrations" => Section::Integrations,
                 _ => Section::General,
             });
             store.settings_target.set(None);
@@ -1251,6 +1254,7 @@ pub fn Settings() -> impl IntoView {
         (Section::Terminal, "computer"),
         (Section::Ai, "sparkle"),
         (Section::Profiles, "user"),
+        (Section::Integrations, "plug"),
     ];
     view! {
         <div class="settings">
@@ -1271,6 +1275,7 @@ pub fn Settings() -> impl IntoView {
                                     Section::Terminal => t("settings.terminal"),
                                     Section::Ai => t("settings.ai"),
                                     Section::Profiles => t("settings.profiles"),
+                                    Section::Integrations => t("settings.integrations"),
                                 }}
                             </button>
                         }
@@ -1283,6 +1288,7 @@ pub fn Settings() -> impl IntoView {
                     Section::Terminal => view! { <TerminalSection /> }.into_any(),
                     Section::Ai => view! { <AiSection /> }.into_any(),
                     Section::Profiles => view! { <Profiles /> }.into_any(),
+                    Section::Integrations => view! { <IntegrationsSection /> }.into_any(),
                 }}
             </div>
         </div>

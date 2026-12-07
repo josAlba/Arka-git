@@ -9293,3 +9293,264 @@ kbd {
     animation: none;
   }
 }
+
+/* ───────── Integraciones (F-23) ───────── */
+.forge-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  color: #fff;
+  background: #24292f;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.forge-logo.github {
+  color: #0d1117;
+  background: #e6edf3;
+}
+.forge-logo.gitlab {
+  background: #e24329;
+}
+.forge-logo.bitbucket {
+  background: #0c66e4;
+}
+.integration-gh,
+.forge-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+}
+.integration-gh > .icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+}
+.integration-state {
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+  white-space: nowrap;
+}
+.integration-state.ok {
+  color: var(--ok);
+}
+.integration-state.warn {
+  color: var(--warn);
+}
+.forge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.forge-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  transition:
+    border-color var(--transition),
+    transform var(--transition);
+}
+.forge-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.forge-card p {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.forge-card .btn {
+  align-self: flex-start;
+}
+.forge-accounts {
+  gap: 8px;
+}
+.forge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+}
+.forge-chip .forge-logo {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+}
+.forge-chip .forge-logo svg {
+  width: 13px;
+  height: 13px;
+}
+.integrations h3 {
+  margin: 4px 0 0;
+  font-size: var(--font-lg);
+}
+.integrations-empty {
+  margin: 0;
+}
+.forge-token-link {
+  align-self: flex-start;
+}
+
+/* ───────── Wizard de clonado por pasos (F-23.3) ───────── */
+.clone-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.clone-source,
+.clone-repo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  color: var(--fg-0);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--transition),
+    background var(--transition);
+}
+.clone-source:hover:not(:disabled),
+.clone-repo:hover {
+  background: var(--bg-hover);
+}
+.clone-source.current,
+.clone-repo.current {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.clone-source:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.clone-source .grow,
+.clone-repo .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.clone-source .muted,
+.clone-repo .muted {
+  color: var(--fg-1);
+  font-size: var(--font-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clone-source-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+}
+.clone-manage {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.clone-search {
+  flex: none;
+  max-width: none;
+  height: 36px;
+}
+.clone-cancel {
+  align-self: flex-start;
+}
+.clone-search-hint {
+  margin: 4px 0 8px;
+  font-size: var(--font-sm);
+}
+.clone-repos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.clone-repo-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.clone-repo-empty {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.clone-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+}
+.clone-picked .mono {
+  font-size: var(--font-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 50%;
+}
+.clone-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.clone-bar {
+  height: 10px;
+  border-radius: 999px;
+}
+.clone-bar > div {
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent));
+  background-size: 200% 100%;
+  animation: clone-shimmer 1.6s linear infinite;
+  transition: width 0.35s ease;
+}
+.clone-bar.error > div {
+  background: var(--danger);
+  animation: none;
+}
+@keyframes clone-shimmer {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clone-bar > div {
+    animation: none;
+  }
+  .forge-card:hover {
+    transform: none;
+  }
+}
+:root[data-theme='light'] .forge-logo.github {
+  color: #fff;
+  background: #24292f;
+}
