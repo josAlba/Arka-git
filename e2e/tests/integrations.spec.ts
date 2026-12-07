@@ -6,8 +6,11 @@ import { installTauriMock, type TauriMockOptions } from '../helpers/tauri-mock';
 
 const WCAG_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
-async function expectNoSeriousViolations(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_AA).analyze();
+/** Con `scope`, solo se analiza ese selector (p. ej. el wizard, sin el dashboard animado detrás). */
+async function expectNoSeriousViolations(page: Page, scope?: string) {
+  const builder = new AxeBuilder({ page }).withTags(WCAG_AA);
+  if (scope) builder.include(scope);
+  const results = await builder.analyze();
   const serious = results.violations.filter((v) => ['critical', 'serious'].includes(v.impact ?? ''));
   expect(serious.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) }))).toEqual([]);
 }
@@ -112,13 +115,13 @@ test.describe('F-23.3 E2E · Clonar por pasos', () => {
     await expect(sources.first()).toHaveAttribute('aria-checked', 'true');
     await dialog.getByRole('radio', { name: /GitLab/ }).click();
     await expect(dialog.getByRole('radio', { name: /GitLab/ })).toHaveAttribute('aria-checked', 'true');
-    await expectNoSeriousViolations(page);
+    await expectNoSeriousViolations(page, '[role="dialog"]');
     await dialog.getByRole('button', { name: 'Siguiente →' }).click();
 
     // Paso 2: búsqueda con espera entre pulsaciones.
     await dialog.getByLabel('Buscar repositorio').fill('infra');
     await expect(dialog.locator('.clone-repo')).toHaveCount(1);
-    await expectNoSeriousViolations(page);
+    await expectNoSeriousViolations(page, '[role="dialog"]');
     await dialog.locator('.clone-repo', { hasText: 'ana-e2e/infra' }).click();
 
     // Paso 3: destino con el nombre sugerido.
@@ -142,7 +145,7 @@ test.describe('F-23.3 E2E · Clonar por pasos', () => {
       parentDir: '/home/ana/proyectos',
       directoryName: 'infra',
     });
-    await expectNoSeriousViolations(page);
+    await expectNoSeriousViolations(page, '[role="dialog"]');
   });
 
   test('con gh lista tus repos y clona por SSH o HTTPS', async ({ page }) => {
