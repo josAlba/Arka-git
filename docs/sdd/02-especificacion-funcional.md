@@ -143,6 +143,21 @@ plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo m
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
 
+### F-02.6 Arrastrar ramas en el grafo
+Como en los clientes de escritorio, la etiqueta de una rama de la columna «Rama / Tag» se puede arrastrar y soltar
+sobre otra fila del Historial.
+- **Gesto:** se arrastra la rama local de la fila (o la remota si no hay local) tras moverse 4 px; una copia de la
+  etiqueta sigue al puntero, la fila destino se resalta y un `+` indica que soltar ahí tiene acciones. Soltar sobre
+  la propia rama o fuera de una fila no hace nada; el clic que sigue al soltar no abre el commit de origen.
+- **Menú al soltar** (origen `S`, destino `T`): `Fast-forward de T a S`, `Merge de S en T`, `Rebase de S sobre T` y
+  `Reset de S a este commit`. Sobre un commit sin rama solo rebase y reset. Una rama remota solo se integra.
+- **Rama actual:** git integra en la rama en checkout, así que fast-forward/merge requieren estar en `T` y
+  rebase/reset estar en `S`; el resto aparece deshabilitado con «Haz checkout de X primero».
+- **Confirmación:** cada opción abre el wizard correspondiente (merge con estrategia `--ff-only` o `--no-ff`,
+  rebase interactivo con la base precargada, reset) con resumen y confirmación; nada se ejecuta al soltar.
+- **WIP:** el nodo de «Cambios sin commit» se pinta en la x exacta del carril de HEAD y su línea discontinua
+  continúa hasta el nodo de HEAD aunque quede por debajo del tramo visible.
+
 ### F-02.5 Grafo inmersivo estilo metro (#173)
 Vista de exploración en un modal, sin sustituir el Historial.
 - **Entrada:** botón «Expandir grafo» en el Historial, atajo `G` con el Historial visible y comando de la paleta

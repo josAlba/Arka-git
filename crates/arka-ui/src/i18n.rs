@@ -2655,6 +2655,42 @@ pub const DICT: &[Entry] = &[
         "Reset a este commit…",
         "Reset to this commit…"
     ),
+    // ─────────── F-02.6 · Arrastrar ramas en el grafo ───────────
+    entry!(
+        "graph.drop_ff",
+        "Fast-forward de {branch} a {to}",
+        "Fast-forward {branch} to {to}"
+    ),
+    entry!(
+        "graph.drop_merge",
+        "Merge de {source} en {into}…",
+        "Merge {source} into {into}…"
+    ),
+    entry!(
+        "graph.drop_rebase",
+        "Rebase de {branch} sobre {onto}…",
+        "Rebase {branch} onto {onto}…"
+    ),
+    entry!(
+        "graph.drop_reset",
+        "Reset de {branch} a este commit…",
+        "Reset {branch} to this commit…"
+    ),
+    entry!(
+        "graph.drop_needs_checkout",
+        "Haz checkout de {branch} primero",
+        "Check out {branch} first"
+    ),
+    entry!(
+        "graph.drop_menu_aria",
+        "Acciones al soltar la rama",
+        "Branch drop actions"
+    ),
+    entry!(
+        "graph.drag_ref_hint",
+        "Arrastra la rama sobre otra para hacer merge, rebase o reset",
+        "Drag the branch onto another to merge, rebase or reset"
+    ),
     // ─────────── F-02.5 (#173) · Grafo inmersivo ───────────
     entry!("graph.column_refs_title", "Rama / Tag", "Branch / Tag"),
     entry!("repo.sidebar_hide", "Ocultar barra lateral", "Hide sidebar"),

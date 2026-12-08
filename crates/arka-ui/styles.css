@@ -7845,9 +7845,19 @@ kbd {
 /* Fila WIP dentro del grafo: misma rejilla que las filas de commit (refs · grafo · mensaje). */
 .wip-row.graph-wip-row {
   flex: none;
-  height: 30px;
+  height: var(--row-h);
   padding: 0;
-  gap: 8px;
+  /* Sin gap: el nodo WIP debe caer en la misma x que el carril de HEAD de las filas. */
+  gap: 0;
+}
+.graph-wip-row > .wip-label,
+.graph-wip-row > .wip-count,
+.graph-wip-row > .wip-summary,
+.graph-wip-row > .wip-hint {
+  margin-left: 8px;
+}
+.graph-wip-row > .wip-hint {
+  margin-right: 12px;
 }
 .graph-wip-refs,
 .graph-wip-lane {
@@ -9614,4 +9624,64 @@ kbd {
 }
 @media (prefers-reduced-motion: reduce) {
   .add-repo-option:hover { transform: none; }
+}
+
+/* ───────── F-02.6 · Arrastrar ramas en el grafo ───────── */
+.graph-refs-cell.draggable .ref {
+  cursor: grab;
+  touch-action: none;
+}
+.commit-graph.ref-dragging,
+.commit-graph.ref-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.graph-row.drop-target {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.graph-ref-ghost {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  opacity: 0.95;
+}
+.graph-ref-ghost-plus {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ok);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+}
+.drop-menu .ctx-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ctx-item.disabled,
+.ctx-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ctx-item:disabled:hover {
+  background: transparent;
+}
+.ctx-hint {
+  font-size: 11px;
+  color: var(--fg-2);
 }

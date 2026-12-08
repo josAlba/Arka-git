@@ -2,6 +2,20 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [0.11.0] - 2026-12-08
+
+### Añadido
+
+- **Arrastrar ramas en el grafo** (F-02.6): arrastra la etiqueta de una rama de la columna «Rama / Tag» y suéltala
+  sobre otra rama o commit para abrir un menú con fast-forward, merge, rebase y reset, como en los clientes de
+  escritorio. Las opciones que necesitan otra rama en checkout aparecen deshabilitadas con la indicación; cada una
+  abre su wizard ya rellenado y nada se ejecuta sin confirmar.
+
+### Corregido
+
+- El nodo de «Cambios sin commit» del Historial queda alineado con el carril de HEAD (un hueco de 8 px lo
+  desplazaba) y su línea discontinua llega hasta HEAD aunque quede por debajo de la parte visible.
+
 ## [0.10.0] - 2026-12-08
 
 ### Añadido
