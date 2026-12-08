@@ -28,6 +28,7 @@ export async function installTauriMock(
     ({ data, rejected }) => {
       const calls: Array<{ command: string; type: string; payload: unknown }> = [];
       const unknown: string[] = [];
+      let forgeAccounts = [...(data.forgeAccounts as Array<Record<string, unknown>>)];
       const w = window as unknown as Record<string, unknown>;
 
       const detailFor = (hash: string) => {
@@ -322,7 +323,41 @@ export async function installTauriMock(
           case 'vc.push':
             return null;
           case 'shell.pickDirectory':
+            return '/home/ana/proyectos';
+          case 'forge.accounts':
+            return forgeAccounts;
+          case 'forge.connect': {
+            const kind = String(payload.kind);
+            const host =
+              String(payload.host ?? '') ||
+              ({ github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' } as Record<string, string>)[kind];
+            const account = {
+              id: `${kind}:${host}:ana-${kind}`,
+              kind,
+              host,
+              login: `ana-${kind}`,
+              name: `Ana (${kind})`,
+            };
+            forgeAccounts = [...forgeAccounts.filter((a) => a.id !== account.id), account];
+            return account;
+          }
+          case 'forge.disconnect':
+            forgeAccounts = forgeAccounts.filter((a) => a.id !== payload.id);
             return null;
+          case 'forge.repositories': {
+            const q = String(payload.query ?? '').toLowerCase();
+            return (data.forgeRepositories as Array<Record<string, unknown>>).filter(
+              (r) => !q || String(r.nameWithOwner).toLowerCase().includes(q),
+            );
+          }
+          case 'workspace.validateCloneUrl': {
+            const url = String(payload.url ?? '');
+            const valid = /^(https:\/\/|git@)[^\s]+\/[^\s]+$/.test(url);
+            const name = url.split('/').pop()?.replace(/\.git$/, '') ?? null;
+            return { valid, error: valid ? null : 'URL no válida', suggestedName: valid ? name : null };
+          }
+          case 'workspace.clone':
+            return { path: `${payload.parentDir}/${payload.directoryName}` };
           case 'shell.openExternal':
           case 'shell.showInFolder':
           case 'shell.openAssistantWindow':
@@ -350,7 +385,22 @@ export async function installTauriMock(
         // con simular uno para que la UI muestre progreso y luego el resultado final.
         const channel = args.onChunk as { onmessage?: (chunk: unknown) => void } | undefined;
         if (command === 'dispatch_stream' && channel?.onmessage) {
-          channel.onmessage('Progreso simulado');
+          if (type === 'workspace.clone') {
+            const lines = [
+              "Cloning into 'repo'...",
+              'remote: Enumerating objects: 100% (1200/1200), done.',
+              'remote: Compressing objects: 100% (640/640), done.',
+              'Receiving objects:  35% (420/1200), 2.10 MiB | 4.20 MiB/s',
+              'Receiving objects:  72% (864/1200), 5.40 MiB | 4.60 MiB/s',
+            ];
+            for (const line of lines) {
+              channel.onmessage(line);
+              if (data.cloneStepMs) await new Promise((r) => setTimeout(r, data.cloneStepMs));
+            }
+            if (data.cloneStepMs) await new Promise(() => undefined);
+          } else {
+            channel.onmessage('Progreso simulado');
+          }
         }
         return result;
       };

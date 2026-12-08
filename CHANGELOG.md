@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.9.0] - 2026-12-08
 
 ### Añadido
 
@@ -15,6 +15,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - **Listas agregadas de Pull Requests e Issues** de tus repositorios favoritos y recientes (vía `gh`).
 - **Buscador y terminal en la barra superior** (F-19.9): el buscador abre la paleta (`Ctrl/Cmd+K`); el botón de
   terminal despliega la del repositorio activo o, en Inicio, deja elegir repositorio.
+- **Integraciones** (F-23.1) en Ajustes: conecta cuentas de GitHub (y GitHub Enterprise), GitLab (y autogestionado)
+  y Bitbucket Cloud con un token que se verifica contra la API y se guarda solo en el llavero del sistema.
+- **Credenciales de git por cuenta** (F-23.2): `clone`, `fetch`, `pull`, `push` y `ls-remote` por HTTPS usan el
+  token de la cuenta del host mediante un *credential helper* por entorno; nunca en argumentos, URL ni logs.
+- **Clonar por pasos** (F-23.3): cuenta (gh, cuenta conectada o URL manual) → búsqueda de repositorios propios y
+  públicos → destino → progreso global por fases (contar, comprimir, recibir, resolver, preparar archivos) con
+  cancelación y reintento.
 
 ### Cambiado
 
