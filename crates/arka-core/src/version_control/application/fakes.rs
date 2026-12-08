@@ -561,8 +561,18 @@ impl FakeRemotes {
 
 #[async_trait]
 impl RemoteGateway for FakeRemotes {
-    async fn fetch(&self, _repo: &str, progress: Option<Progress>) -> AppResult<()> {
-        self.record("fetch".into(), progress)
+    async fn fetch(
+        &self,
+        _repo: &str,
+        unattended: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let call = if unattended {
+            "fetch:unattended"
+        } else {
+            "fetch"
+        };
+        self.record(call.into(), progress)
     }
     async fn pull(
         &self,

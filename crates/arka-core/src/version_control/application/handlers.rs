@@ -857,7 +857,9 @@ impl FetchHandler {
 #[async_trait]
 impl Handler<Fetch> for FetchHandler {
     async fn handle(&self, p: Fetch, ctx: &Ctx) -> AppResult<()> {
-        self.remotes.fetch(&p.repo, progress_of(ctx)).await
+        self.remotes
+            .fetch(&p.repo, p.unattended, progress_of(ctx))
+            .await
     }
 }
 
@@ -2633,7 +2635,10 @@ mod tests {
         let (ctx, chunks) = capturing_ctx();
         run_with(
             &FetchHandler::new(r.clone()),
-            Fetch { repo: "/r".into() },
+            Fetch {
+                repo: "/r".into(),
+                unattended: false,
+            },
             &ctx,
         )
         .unwrap();
@@ -2664,6 +2669,21 @@ mod tests {
             *chunks.lock().unwrap(),
             ["progreso fetch", "progreso pull:true:false"]
         );
+    }
+
+    #[test]
+    fn f_08_1_el_fetch_automatico_llega_al_puerto_como_desatendido() {
+        let r = Arc::new(FakeRemotes::default());
+        run_with(
+            &FetchHandler::new(r.clone()),
+            Fetch {
+                repo: "/r".into(),
+                unattended: true,
+            },
+            &Ctx::default(),
+        )
+        .unwrap();
+        assert_eq!(r.calls(), ["fetch:unattended"]);
     }
 
     #[test]

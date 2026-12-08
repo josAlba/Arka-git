@@ -262,6 +262,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
             Action::FetchPrune => stream_action(
                 Fetch {
                     repo: path.get_value(),
+                    unattended: false,
                 },
                 id,
                 busy,
