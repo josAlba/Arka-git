@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use arka_contract::{
-    ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
+    AiProviderKind, ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
     DEFAULT_NOTIFICATIONS_ENABLED, DEFAULT_SIGNATURE_BADGES, ErrorDto, HistoryFilterDto,
     HookFailureDto, ProjectSnapshotDto, WorkspaceSnapshot,
 };
@@ -296,6 +296,8 @@ pub struct Store {
     pub active: RwSignal<Active>,
     pub toasts: RwSignal<Vec<Toast>>,
     pub ai_wizard_open: RwSignal<bool>,
+    /// F-12.1: proveedor que se edita con el asistente (`None` = conectar uno).
+    pub ai_wizard_edit: RwSignal<Option<AiProviderKind>>,
     /// F-53: paleta de comandos (`Ctrl/Cmd+K`) y ayuda de atajos.
     pub palette_open: RwSignal<bool>,
     pub shortcuts_open: RwSignal<bool>,
@@ -411,6 +413,7 @@ impl Store {
             active: RwSignal::new(Active::Projects),
             toasts: RwSignal::new(Vec::new()),
             ai_wizard_open: RwSignal::new(false),
+            ai_wizard_edit: RwSignal::new(None),
             palette_open: RwSignal::new(false),
             shortcuts_open: RwSignal::new(false),
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
@@ -814,7 +817,14 @@ impl Store {
     }
 
     pub fn set_ai_wizard(&self, open: bool) {
+        self.ai_wizard_edit.set(None);
         self.ai_wizard_open.set(open);
+    }
+
+    /// F-12.1: abre el asistente con un proveedor ya configurado para cambiar modelo o clave.
+    pub fn edit_ai_provider(&self, kind: AiProviderKind) {
+        self.ai_wizard_edit.set(Some(kind));
+        self.ai_wizard_open.set(true);
     }
 
     // ───────── Asistente (F-12.7, F-12.9) ─────────

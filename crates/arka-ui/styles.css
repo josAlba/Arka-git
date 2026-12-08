@@ -4017,6 +4017,16 @@ kbd {
   border-radius: var(--radius-md);
   background: var(--bg-1);
 }
+.provider-card.clickable {
+  cursor: pointer;
+}
+.provider-card.clickable:hover {
+  border-color: var(--accent);
+}
+.provider-card .provider-actions {
+  gap: 6px;
+  flex-shrink: 0;
+}
 .profile-card {
   display: flex;
   gap: 12px;
@@ -6320,6 +6330,27 @@ kbd {
 .assistant-head-sub {
   font-size: 11px;
   color: var(--fg-2);
+}
+.assistant-provider {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+.assistant-provider:hover,
+.assistant-provider:focus-visible {
+  text-decoration: underline;
+}
+.assistant-model {
+  margin-left: 6px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .assistant-head .icon-btn {
   width: 28px;

@@ -360,6 +360,68 @@ pub fn compile(input: ContextInput) -> CompiledContext {
     }
 }
 
+/// Resumen del repo map (F-21.24) para el chat: orienta sobre «qué es este proyecto» aunque la pregunta
+/// no coincida con ningún símbolo. Si el map viene truncado lo dice (nunca se recorta en silencio).
+pub fn render_repo_overview(map: &arka_contract::RepoMapDto) -> String {
+    let mut out = String::from("## Mapa del repositorio (índice local)\n");
+    let _ = writeln!(
+        out,
+        "Revisión indexada: {}; truncado: {}\n",
+        map.indexed_rev.as_deref().unwrap_or("sin índice"),
+        if map.truncated { "sí" } else { "no" }
+    );
+    if !map.modules.is_empty() {
+        out.push_str("### Módulos\n");
+        for m in &map.modules {
+            let _ = writeln!(
+                out,
+                "- {} (`{}`): {} símbolos, {} puntos de entrada, {} tests",
+                m.name, m.path, m.symbols, m.entry_points, m.tests
+            );
+        }
+        out.push('\n');
+    }
+    let symbols = |out: &mut String, title: &str, list: &[arka_contract::RepoMapSymbolDto]| {
+        if list.is_empty() {
+            return;
+        }
+        let _ = writeln!(out, "### {title}");
+        for s in list {
+            let _ = writeln!(out, "- {} ({}) — {}:{}", s.name, s.kind, s.path, s.line);
+        }
+        out.push('\n');
+    };
+    symbols(&mut out, "Símbolos centrales", &map.central_symbols);
+    symbols(&mut out, "Puntos de entrada", &map.entry_points);
+    symbols(&mut out, "Tests destacados", &map.tests);
+    if !map.negative_facts.is_empty() {
+        out.push_str("### Hechos negativos\n");
+        for fact in &map.negative_facts {
+            let _ = writeln!(out, "- {fact}");
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// README del repositorio para el chat, acotado a `max_bytes` con aviso explícito si se recorta.
+pub fn render_readme(path: &str, text: &str, max_bytes: usize) -> String {
+    let text = text.trim();
+    let mut cut = text.len().min(max_bytes);
+    while !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let mut out = format!("## README (`{path}`)\n\n{}\n", &text[..cut]);
+    if cut < text.len() {
+        let _ = writeln!(
+            out,
+            "\n[README truncado: {cut} de {} bytes; pide el archivo si necesitas el resto]",
+            text.len()
+        );
+    }
+    out
+}
+
 /// Renderiza un bundle ya presupuestado como texto para el prompt del chat interno.
 ///
 /// No hace E/S ni vuelve a leer el repositorio: solo da formato a lo que el compilador ya
@@ -466,6 +528,41 @@ pub fn consumer_facts(snapshot: &Snapshot, id: &str) -> Vec<ContextFactDto> {
 mod tests {
     use super::*;
     use crate::memory::domain::types::{Confidence, Edge, EdgeKind, Node, NodeKind, Snapshot};
+
+    #[test]
+    fn f_130_resumen_del_repo_map_y_readme_sin_recortes_silenciosos() {
+        let map = arka_contract::RepoMapDto {
+            indexed_rev: Some("r1".into()),
+            truncated: true,
+            modules: vec![arka_contract::RepoMapModuleDto {
+                name: "ui".into(),
+                path: "crates/ui".into(),
+                symbols: 3,
+                ..Default::default()
+            }],
+            entry_points: vec![arka_contract::RepoMapSymbolDto {
+                name: "main".into(),
+                kind: "function".into(),
+                path: "src/main.rs".into(),
+                line: 1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let text = render_repo_overview(&map);
+        assert!(text.contains("crates/ui"));
+        assert!(text.contains("main (function) — src/main.rs:1"));
+        assert!(text.contains("truncado: sí"));
+        assert!(
+            !text.contains("Símbolos centrales"),
+            "secciones vacías fuera"
+        );
+
+        let full = render_readme("README.md", "# Arka\nCliente git", 100);
+        assert!(full.contains("Cliente git") && !full.contains("truncado"));
+        let cut = render_readme("README.md", "ñññññ", 3);
+        assert!(cut.contains("[README truncado: 2 de 10 bytes"), "{cut}");
+    }
 
     fn node(id: &str, label: &str, path: &str, kind: NodeKind) -> Node {
         Node {

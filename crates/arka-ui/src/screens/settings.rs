@@ -1,13 +1,14 @@
 use arka_contract::{
-    AiSettings, ApplyProfile, DEFAULT_AUTO_FETCH_MINUTES, DeleteProfile, DeleteRule, GetSettings,
-    GlobalIdentityDto, IdentityProfileDto, Language, ListProfiles, PickDirectory, ProfileRuleDto,
-    PullMode, RuleKind, SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat,
-    SyncGlobalIdentity, SystemEnvironment, Theme, TrustedKeyDto, UpdateAiPreferences,
-    UpdateSettings, VcTrustedKeys,
+    AiProviderKind, AiSettings, ApplyProfile, ConfigureProvider, DEFAULT_AUTO_FETCH_MINUTES,
+    DeleteProfile, DeleteRule, GetSettings, GlobalIdentityDto, IdentityProfileDto, Language,
+    ListProfiles, PickDirectory, ProfileRuleDto, PullMode, RemoveProviderKey, RuleKind,
+    SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat, SyncGlobalIdentity,
+    SystemEnvironment, Theme, TrustedKeyDto, UpdateAiPreferences, UpdateSettings, VcTrustedKeys,
 };
 use leptos::prelude::*;
 
 use super::integrations::IntegrationsSection;
+use crate::ai_setup::card_actions;
 use crate::autofetch::AUTO_FETCH_OPTIONS;
 use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
 use crate::format::{email_looks_valid, lane_color};
@@ -579,15 +580,53 @@ fn AiSection() -> impl IntoView {
             data.reload();
         });
     };
-    move || {
+    let removing = RwSignal::new(None::<(AiProviderKind, String)>);
+    let activate = move |kind: AiProviderKind, model: String| {
+        spawn(async move {
+            let r = call(ConfigureProvider {
+                kind,
+                model,
+                api_key: None,
+                activate: true,
+            })
+            .await;
+            if let Err(e) = r {
+                store.report(&e, &t("common.error"));
+            }
+            data.reload();
+        });
+    };
+    let dialog = move || {
+        removing.get().map(|(kind, label)| {
+            view! {
+                <RemoveAiKeyDialog
+                    kind=kind
+                    label=label
+                    on_close=move |()| removing.set(None)
+                    on_removed=move |()| data.reload()
+                />
+            }
+        })
+    };
+    let cards = move || {
         let d = data.data.get()?;
         let providers = d
             .providers
             .iter()
             .map(|p| {
                 let active = d.active_provider == Some(p.kind);
+                let actions = card_actions(&d, p.kind);
+                let kind = p.kind;
+                let label = p.label.clone();
+                let model = p.model.clone().unwrap_or_else(|| p.default_model.clone());
+                // Toda la tarjeta abre el asistente con este proveedor; el botón «Editar»/«Conectar» da el
+                // acceso por teclado (sin anidar controles interactivos).
+                let open = move || store.edit_ai_provider(kind);
+                let label_aria = label.clone();
+                let label_remove = label.clone();
+                let model_activate = model.clone();
                 view! {
-                    <div class="provider-card">
+                    <div class="provider-card clickable" on:click=move |_| open()>
                         <div class="grow">
                             <div class="row">
                                 <strong>{p.label.clone()}</strong>
@@ -603,6 +642,38 @@ fn AiSection() -> impl IntoView {
                             </div>
                         </div>
                         <span class="muted"><Icon name="key" />{if p.configured { format!(" {}", t("settings.ai_key_saved")) } else { format!(" {}", t("settings.ai_not_configured")) }}</span>
+                        <div class="row provider-actions" on:click=|e| e.stop_propagation()>
+                            {actions.can_activate.then(|| {
+                                let model = model_activate.clone();
+                                view! {
+                                    <button class="btn sm" on:click=move |_| activate(kind, model.clone())>
+                                        {move || t("settings.ai_activate")}
+                                    </button>
+                                }
+                            })}
+                            <button
+                                class="btn sm"
+                                aria-label=move || {
+                                    let provider = [("provider", label_aria.clone())];
+                                    if actions.configured {
+                                        tf("settings.ai_edit_aria", &provider)
+                                    } else {
+                                        tf("settings.ai_connect_aria", &provider)
+                                    }
+                                }
+                                on:click=move |_| open()
+                            >
+                                {move || if actions.configured { t("settings.ai_edit") } else { t("settings.ai_connect_one") }}
+                            </button>
+                            {actions.can_remove_key.then(|| {
+                                let label = label_remove.clone();
+                                view! {
+                                    <button class="btn sm danger" on:click=move |_| removing.set(Some((kind, label.clone())))>
+                                        {move || t("settings.ai_remove_key")}
+                                    </button>
+                                }
+                            })}
+                        </div>
                     </div>
                 }
             })
@@ -639,6 +710,66 @@ fn AiSection() -> impl IntoView {
                 />
             </div>
         })
+    };
+    view! {
+        {cards}
+        {dialog}
+    }
+}
+
+/// F-12.1: quitar la clave de un proveedor del llavero (acción destructiva → confirmación).
+#[component]
+fn RemoveAiKeyDialog(
+    kind: AiProviderKind,
+    label: String,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_removed: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let busy = RwSignal::new(false);
+    let label = StoredValue::new(label);
+    let confirm = move || {
+        busy.set(true);
+        spawn(async move {
+            match call(RemoveProviderKey { kind }).await {
+                Ok(()) => {
+                    store.success(
+                        tf(
+                            "settings.ai_key_removed",
+                            &[("provider", label.get_value())],
+                        ),
+                        None,
+                    );
+                    on_removed.run(());
+                    on_close.run(());
+                }
+                Err(e) => {
+                    store.report(&e, &t("common.error"));
+                    busy.set(false);
+                }
+            }
+        });
+    };
+    view! {
+        <Dialog
+            title=move || t("settings.ai_remove_key_title")
+            on_close=on_close
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" disabled=move || busy.get() on:click=move |_| on_close.run(())>
+                        {move || t("common.cancel")}
+                    </button>
+                    <button class="btn danger" disabled=move || busy.get() on:click=move |_| confirm()>
+                        {move || t("settings.ai_remove_key")}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            <Callout kind="danger">
+                {move || tf("settings.ai_remove_key_warning", &[("provider", label.get_value())])}
+            </Callout>
+        </Dialog>
     }
 }
 

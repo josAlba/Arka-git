@@ -663,6 +663,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             ai_store.clone(),
             secrets.clone(),
         ))
+        .register::<RemoveProviderKey, _>(assistant::RemoveProviderKeyHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
         .register::<UpdateAiPreferences, _>(assistant::UpdateAiPreferencesHandler::new(
             ai_store.clone(),
         ))

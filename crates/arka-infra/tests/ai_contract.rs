@@ -147,6 +147,7 @@ enum Mode {
     Ok,
     Status(u16),
     Empty,
+    Truncated,
     Refusal,
     Hang,
 }
@@ -155,13 +156,16 @@ fn sse(events: &[Value]) -> String {
     events.iter().map(|e| format!("data: {e}\n\n")).collect()
 }
 
+/// Modelo que el proveedor dice haber usado (p. ej. el concreto tras `openrouter/free`).
+const SERVED_MODEL: &str = "served/model-1";
+
 impl Dialect {
     fn text_stream(self, parts: &[&str], end: &str) -> String {
         match self {
             Dialect::OpenAi => {
                 let mut ev: Vec<Value> = parts
                     .iter()
-                    .map(|p| json!({"choices": [{"delta": {"content": p}, "finish_reason": null}]}))
+                    .map(|p| json!({"model": SERVED_MODEL, "choices": [{"delta": {"content": p}, "finish_reason": null}]}))
                     .collect();
                 ev.push(json!({"choices": [{"delta": {}, "finish_reason": end}]}));
                 // comentario de keep-alive de OpenRouter: debe ignorarse
@@ -169,7 +173,7 @@ impl Dialect {
             }
             Dialect::Anthropic => {
                 let mut ev = vec![
-                    json!({"type": "message_start", "message": {"id": "msg_1", "content": []}}),
+                    json!({"type": "message_start", "message": {"id": "msg_1", "model": SERVED_MODEL, "content": []}}),
                     json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}}),
                     json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "pienso…"}}),
                     json!({"type": "content_block_stop", "index": 0}),
@@ -217,9 +221,9 @@ impl Dialect {
                 _ => ok("application/json", body.to_string()),
             };
         }
-        let (stop, refusal) = match self {
-            Dialect::OpenAi => ("stop", "content_filter"),
-            Dialect::Anthropic => ("end_turn", "refusal"),
+        let (stop, refusal, limit) = match self {
+            Dialect::OpenAi => ("stop", "content_filter", "length"),
+            Dialect::Anthropic => ("end_turn", "refusal", "max_tokens"),
         };
         match mode {
             Mode::Ok => ok(
@@ -227,6 +231,7 @@ impl Dialect {
                 self.text_stream(&["Hola", " mundo"], stop),
             ),
             Mode::Empty => ok("text/event-stream", self.text_stream(&[], stop)),
+            Mode::Truncated => ok("text/event-stream", self.text_stream(&[], limit)),
             Mode::Refusal => ok(
                 "text/event-stream",
                 self.text_stream(&["Lo siento"], refusal),
@@ -312,6 +317,18 @@ async fn ai_completion_contract(name: &str, kind: AiProviderKind, dialect: Diale
         "{name}: no emite thinking ni metadatos"
     );
 
+    // #222: informa del modelo que respondió
+    let srv = server(dialect, Mode::Ok).await;
+    let done = make(&srv.base)
+        .complete_reporting(request("m", 100), "key", &Ctx::default())
+        .await
+        .expect(name);
+    assert_eq!(
+        (done.text.as_str(), done.model.as_deref()),
+        ("Hola mundo", Some(SERVED_MODEL)),
+        "{name}"
+    );
+
     // errores HTTP → códigos estables
     for (status, code) in [
         (401, "ai.invalid-key"),
@@ -337,6 +354,14 @@ async fn ai_completion_contract(name: &str, kind: AiProviderKind, dialect: Diale
         .await
         .unwrap_err();
     assert_eq!(e.code, "ai.empty-response", "{name}");
+
+    // sin texto porque se agotó el límite de tokens (p. ej. razonando): error propio, no «vacía»
+    let srv = server(dialect, Mode::Truncated).await;
+    let e = make(&srv.base)
+        .complete(request("m", 100), "key", &Ctx::default())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "ai.truncated", "{name}");
 
     // rechazo del modelo: error, sin devolver texto
     let srv = server(dialect, Mode::Refusal).await;
@@ -470,7 +495,7 @@ async fn openrouter_envia_chat_completions_con_cabeceras_de_atribucion() {
         json!({
             "model": "anthropic/claude",
             "stream": true,
-            "max_completion_tokens": 100,
+            "max_tokens": 100,
             "messages": [
                 {"role": "system", "content": "sys"},
                 {"role": "user", "content": "hola"},
@@ -515,6 +540,40 @@ async fn openrouter_traduce_errores_dentro_del_stream() {
         .await
         .unwrap_err();
     assert_eq!(e.code, "ai.rate-limited");
+}
+
+#[tokio::test]
+async fn openrouter_modelo_razonador_gratuito_sin_texto_por_limite_de_tokens() {
+    // forma real de `openrouter/free` con un modelo razonador y `max_tokens` mínimo
+    let events = [
+        json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": "", "reasoning": "The user",
+            "reasoning_details": [{"type": "reasoning.text", "text": "The user"}]}, "finish_reason": null}]}),
+        json!({"choices": [{"index": 0, "delta": {"content": "", "reasoning": " wants pong"},
+            "finish_reason": "length", "native_finish_reason": "MAX_TOKENS"}]}),
+        json!({"choices": [], "usage": {"completion_tokens": 16}}),
+    ];
+    let body = format!(
+        ": OPENROUTER PROCESSING\n\n{}data: [DONE]\n\n",
+        sse(&events)
+    );
+    let srv = FakeServer::start(Arc::new(move |_| Reply {
+        status: 200,
+        content_type: "text/event-stream",
+        body: body.clone(),
+        hang: false,
+    }))
+    .await;
+    let (ctx, chunks) = collecting_ctx();
+    let e = OpenAiCompatibleProvider::openrouter()
+        .with_base_url(&srv.base)
+        .complete(request("openrouter/free", 16), "k", &ctx)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "ai.truncated");
+    assert!(
+        chunks.lock().unwrap().is_empty(),
+        "el razonamiento no se emite"
+    );
 }
 
 #[tokio::test]
