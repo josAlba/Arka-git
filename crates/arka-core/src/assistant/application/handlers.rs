@@ -1659,6 +1659,10 @@ impl Handler<UpdateAiPreferences> for UpdateAiPreferencesHandler {
     }
 }
 
+/// Errores del puerto que, en el ping, prueban que la conexión funciona: el modelo respondió pero sin texto
+/// visible (agotó el límite razonando o solo devolvió razonamiento).
+const CONNECTED_WITHOUT_TEXT: [&str; 2] = ["ai.truncated", "ai.reasoning-only"];
+
 /// F-12.1: probar la conexión con un "ping" mínimo y medir la latencia.
 pub struct TestConnectionHandler {
     store: Arc<AiSettingsStore>,
@@ -1703,10 +1707,17 @@ impl Handler<TestConnection> for TestConnectionHandler {
             max_tokens: 16,
         };
         let start = (self.now)();
-        active
+        match active
             .port
             .complete(req, &active.key, &Ctx::default())
-            .await?;
+            .await
+        {
+            // Los modelos razonadores (p. ej. `openrouter/free`) gastan el ping mínimo razonando: el proveedor
+            // aceptó la clave y el modelo y generó tokens, así que la conexión es correcta.
+            Ok(_) => {}
+            Err(e) if CONNECTED_WITHOUT_TEXT.contains(&e.code.as_str()) => {}
+            Err(e) => return Err(e),
+        }
         Ok(LatencyDto {
             latency_ms: (self.now)().saturating_sub(start),
         })
@@ -2906,6 +2917,59 @@ mod tests {
             .unwrap_err()
             .code,
             "ai.invalid-key"
+        );
+    }
+
+    #[test]
+    fn f_12_1_probar_conexion_acepta_modelos_razonadores_que_responden_sin_texto() {
+        // openrouter/free enruta a modelos razonadores: con el ping mínimo agotan los tokens razonando
+        // (`ai.truncated`) o devuelven solo razonamiento (`ai.reasoning-only`). La clave, el modelo y la
+        // red funcionan: la conexión es correcta.
+        for code in ["ai.truncated", "ai.reasoning-only"] {
+            let s = setup_with(
+                FakeAi::new(Err(DomainError::new(code, "sin texto"))),
+                FakeSource::default(),
+            );
+            s.configure("openrouter/free", Some(KEY), true).unwrap();
+            let h = TestConnectionHandler::new(
+                s.store.clone(),
+                s.secrets.clone(),
+                s.registry.clone(),
+                Arc::new(|| 7),
+            );
+            assert_eq!(
+                run(
+                    &h,
+                    TestConnection {
+                        kind: AiProviderKind::Openrouter
+                    }
+                ),
+                Ok(LatencyDto { latency_ms: 0 }),
+                "{code}"
+            );
+        }
+        // una respuesta realmente vacía sigue siendo un error
+        let s = setup_with(
+            FakeAi::new(Err(DomainError::new("ai.empty-response", "x"))),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let h = TestConnectionHandler::new(
+            s.store.clone(),
+            s.secrets.clone(),
+            s.registry.clone(),
+            Arc::new(|| 0),
+        );
+        assert_eq!(
+            run(
+                &h,
+                TestConnection {
+                    kind: AiProviderKind::Openrouter
+                }
+            )
+            .unwrap_err()
+            .code,
+            "ai.empty-response"
         );
     }
 

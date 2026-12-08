@@ -158,6 +158,12 @@ impl AiCompletionPort for AnthropicProvider {
                 "Claude ha rechazado esta petición",
             ));
         }
+        if text.trim().is_empty() && stop_reason.as_deref() == Some("max_tokens") {
+            return Err(DomainError::new(
+                "ai.truncated",
+                "Claude agotó el límite de tokens antes de responder",
+            ));
+        }
         if text.trim().is_empty() {
             return Err(DomainError::new(
                 "ai.empty-response",

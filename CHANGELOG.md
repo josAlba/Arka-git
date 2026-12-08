@@ -4,6 +4,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Corregido
+
+- **Probar la conexión con modelos razonadores de OpenRouter** (F-12.1): con `openrouter/free` (o cualquier modelo
+  que razona) el paso «Probar» fallaba con «El modelo no devolvió texto» porque el ping mínimo se gastaba entero en
+  razonamiento. Ahora la prueba da la conexión por buena cuando el modelo responde pero agota el límite razonando, el
+  razonamiento nunca se muestra como texto, se entiende el contenido como array de partes y OpenRouter recibe
+  `max_tokens` (su parámetro documentado). Nuevos códigos estables: `ai.truncated` (límite de tokens agotado antes de
+  responder) y `ai.reasoning-only`; los errores dentro de una respuesta 200 (`choices[].error`,
+  `finish_reason: "error"`) se traducen a códigos estables y el límite de uso muestra el detalle del proveedor (p. ej.
+  el límite diario de los modelos gratuitos).
+
 ## [0.12.0] - 2026-12-08
 
 ### Cambiado
