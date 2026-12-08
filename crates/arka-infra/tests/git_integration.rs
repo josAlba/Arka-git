@@ -1934,6 +1934,8 @@ async fn f_17_3_fsck_limpio_dangling_y_objeto_corrupto() {
             .expect("hacer escribible el objeto");
     }
     #[cfg(not(unix))]
+    // En Windows solo existe el atributo de solo lectura: quitarlo es exactamente lo que hace falta.
+    #[allow(clippy::permissions_set_readonly_false)]
     {
         let mut permissions = std::fs::metadata(&object)
             .expect("metadata del objeto")
