@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-08
+
 ### Cambiado
 
 - **Salud del repositorio como dashboard** (F-17.2): la pestaña Salud ocupa todo el ancho y muestra una puntuación
@@ -11,6 +13,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   pendiente), recomendaciones con «Optimizar repositorio», el almacén de objetos con barra apilada, la evolución del
   tamaño, tarjetas desplegables de ramas remotas, worktrees e integridad y el mantenimiento programado con estado,
   frecuencia y próxima ejecución. Las animaciones respetan «reducir movimiento».
+- **CI más rápido y robusto**: la interfaz WASM, su Clippy y el formato solo se comprueban en Linux; límites de tiempo
+  en todos los jobs, `apt` con reintentos y cachés de Rust y de Playwright mejor aprovechadas.
 
 ### Añadido
 
