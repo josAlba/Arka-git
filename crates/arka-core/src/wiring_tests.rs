@@ -28,6 +28,8 @@ use crate::memory::application::fakes::{
 use crate::memory::application::handlers::MemoryService;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
+use crate::ssh::application as ssh;
+use crate::ssh::application::fakes::{FakeSshGateway, SeqSshIds};
 use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
@@ -88,7 +90,47 @@ fn bus() -> Bus {
         "/home/ci".into(),
     ));
 
+    let ssh_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
+    let ssh_repos = Arc::new(InMemoryDocumentStore::new(Vec::new()));
+    let ssh_gateway = Arc::new(FakeSshGateway::default());
+
     Bus::new()
+        .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
+        .register::<SaveSshConnection, _>(ssh::SaveSshConnectionHandler::new(
+            ssh_store.clone(),
+            Arc::new(SeqSshIds::default()),
+        ))
+        .register::<DeleteSshConnection, _>(ssh::DeleteSshConnectionHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<TestSshConnection, _>(ssh::TestSshConnectionHandler::new(ssh_gateway.clone()))
+        .register::<SshListDirectory, _>(ssh::SshListDirectoryHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+        ))
+        .register::<SshFindRepositories, _>(ssh::SshFindRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+        ))
+        .register::<SshRepositories, _>(ssh::SshRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<AddSshRepositories, _>(ssh::AddSshRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<RemoveSshRepository, _>(ssh::RemoveSshRepositoryHandler::new(ssh_repos.clone()))
+        .register::<SshCloneRepository, _>(ssh::SshCloneRepositoryHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+            ssh_repos,
+        ))
+        .register::<SshRepositoryStatus, _>(ssh::SshRepositoryStatusHandler::new(
+            ssh_store,
+            ssh_gateway,
+        ))
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             FakeVolumes::default(),
         )))
@@ -451,7 +493,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenAssistantWindow::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 183 - app_only.len());
+    assert_eq!(registered.len(), 194 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
