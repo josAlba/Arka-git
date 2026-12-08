@@ -32,9 +32,9 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIntegration, FakeLfs,
-    FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes, FakeSubmodules, FakeTags,
-    FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIgnore, FakeIntegration,
+    FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes, FakeSubmodules,
+    FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -173,6 +173,11 @@ fn bus() -> Bus {
             journal.clone(),
             clock.clone(),
         ))
+        // F-27: ignorar desde Cambios
+        .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(Arc::new(FakeIgnore::default())))
         // F-26: submódulos y LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(Arc::new(
             FakeSubmodules::default(),
@@ -487,7 +492,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenAssistantWindow::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 192 - app_only.len());
+    assert_eq!(registered.len(), 194 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

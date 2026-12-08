@@ -26,8 +26,8 @@ pub use audit::{AuditLog, DEFAULT_AUDIT_CAPACITY, redact};
 pub use binary::resolve_program;
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
-    GitBranches, GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitLfs,
-    GitOptions, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
+    GitBranches, GitConflict, GitHistoryReader, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
+    GitLfs, GitOptions, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
     GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes,
     GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, map_git_error,
 };

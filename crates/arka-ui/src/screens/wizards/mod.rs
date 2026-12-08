@@ -1,6 +1,7 @@
 pub mod ai_setup;
 pub mod clone;
 pub mod force_push;
+pub mod ignore;
 pub mod init;
 pub mod merge;
 pub mod optimize;

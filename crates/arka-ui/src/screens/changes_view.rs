@@ -6,18 +6,20 @@ use arka_contract::{
     ConflictFileDto, ConflictFileSuggestionDto, ConflictSuggestionDto, CurrentIdentity,
     CurrentIdentityDto, DiffApplyModeDto, DiffLineKindDto, Discard, FileChangeDto, FileDiffDto,
     FileState, GenerateCommitMessage, HunkSelectionDto, IdentityProfileDto, IdentityScope,
-    ListProfiles, ResolveAllConflicts, SigningFormat, Stage, StatusDto, SubmoduleChangeDto,
-    Unstage, VcConflictFile, VcFileDiff,
+    IgnoreKindDto, IgnoreTargetDto, ListProfiles, ResolveAllConflicts, SigningFormat, Stage,
+    StatusDto, SubmoduleChangeDto, Unstage, VcConflictFile, VcFileDiff,
 };
 use leptos::html::Input;
 use leptos::prelude::*;
 
 use super::submodules::change_label;
+use super::wizards::ignore::{IgnoreChoice, IgnoreWizard};
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
 use crate::format::{IdentityWarning, identity_warning};
+use crate::format::{file_extension, has_folder};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
@@ -125,6 +127,9 @@ fn FileList(
     /// F-26.1: entradas que son submódulos, para mostrarlas como tales.
     #[prop(into)]
     submodules: Signal<Vec<SubmoduleChangeDto>>,
+    /// F-27: menú contextual (ruta, x, y) para ignorar el archivo.
+    #[prop(optional, into)]
+    on_context: Option<Callback<(String, f64, f64)>>,
 ) -> impl IntoView {
     let all = move || files.with(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     view! {
@@ -160,6 +165,7 @@ fn FileList(
                 children=move |f| {
                     let st = file_state_str(if staged { f.index } else { f.worktree });
                     let (p1, p2, p3, p4) = (f.path.clone(), f.path.clone(), f.path.clone(), f.path.clone());
+                    let (p5, p6) = (f.path.clone(), f.path.clone());
                     let submodule = submodules
                         .with_untracked(|s| s.iter().find(|c| c.path == f.path).cloned());
                     let is_submodule = submodule.is_some();
@@ -175,6 +181,12 @@ fn FileList(
                                 }
                             }
                             on:click=move |_| sel.set(Some((p2.clone(), staged)))
+                            on:contextmenu=move |e: web_sys::MouseEvent| {
+                                if let Some(menu) = on_context {
+                                    e.prevent_default();
+                                    menu.run((p5.clone(), f64::from(e.client_x()), f64::from(e.client_y())));
+                                }
+                            }
                         >
                             <StatusIcon status=st />
                             <span class="grow ellipsis mono" style="font-size: 12px" title=f.path.clone()>
@@ -187,6 +199,25 @@ fn FileList(
                                             <Icon name="package" />
                                             {move || format!(" {}", t("submodules.badge"))}
                                         </span>
+                                    }
+                                })}
+                            {on_context
+                                .map(|menu| {
+                                    view! {
+                                        <button
+                                            class="btn ghost sm ignore-menu-btn"
+                                            title=move || t("ignore.menu")
+                                            aria-label=move || t("ignore.menu")
+                                            aria-haspopup="menu"
+                                            on:click=move |e: web_sys::MouseEvent| {
+                                                e.stop_propagation();
+                                                menu.run((p6.clone(), f64::from(e.client_x()), f64::from(e.client_y())));
+                                            }
+                                        >
+                                            <span class="icon">
+                                                <Icon name="eye-off" />
+                                            </span>
+                                        </button>
                                     }
                                 })}
                             {on_discard
@@ -881,6 +912,13 @@ pub fn ChangesView(
     let unstaged = list_of(|s| &s.unstaged);
     let staged = list_of(|s| &s.staged);
     let has_status = move || status.with(Option::is_some);
+    // F-27: menú «Ignorar…» y su wizard.
+    let ignore_menu = RwSignal::new(None::<(String, f64, f64)>);
+    let ignore_wizard = RwSignal::new(None::<(String, IgnoreChoice)>);
+    let pick_ignore = move |path: String, kind: IgnoreKindDto, target: IgnoreTargetDto| {
+        ignore_menu.set(None);
+        ignore_wizard.set(Some((path, IgnoreChoice { kind, target })));
+    };
     let submodules = Signal::derive(move || {
         status.with(|s| s.as_ref().map(|s| s.submodules.clone()).unwrap_or_default())
     });
@@ -951,6 +989,7 @@ pub fn ChangesView(
                         on_action=move |p| act(true, p)
                         action_label=move || t("changes.stage_all")
                         on_discard=move |p| discard.set(Some(p))
+                        on_context=move |m| ignore_menu.set(Some(m))
                         submodules=submodules
                     />
                     <FileList
@@ -1482,6 +1521,78 @@ pub fn ChangesView(
                                     </ul>
                                     <CommandPreview>"git checkout -- <archivos>\ngit clean -f -- <archivos nuevos>"</CommandPreview>
                                 </Dialog>
+                            }
+                        })
+                }}
+                {move || {
+                    ignore_menu
+                        .get()
+                        .map(|(file, x, y)| {
+                            let ext = file_extension(&file).map(str::to_string);
+                            let folder = has_folder(&file);
+                            let (f1, f2, f3, f4) = (file.clone(), file.clone(), file.clone(), file.clone());
+                            view! {
+                                <div class="ctx-backdrop" on:click=move |_| ignore_menu.set(None)></div>
+                                <div
+                                    class="ctx-menu ignore-menu"
+                                    style=format!("left: {x}px; top: {y}px")
+                                    role="menu"
+                                    aria-label=move || tf("ignore.menu_aria", &[("path", file.clone())])
+                                >
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| pick_ignore(f1.clone(), IgnoreKindDto::File, IgnoreTargetDto::Gitignore)
+                                    >
+                                        {move || t("ignore.menu_file")}
+                                    </button>
+                                    {ext
+                                        .map(|ext| {
+                                            view! {
+                                                <button
+                                                    class="ctx-item"
+                                                    role="menuitem"
+                                                    on:click=move |_| pick_ignore(f2.clone(), IgnoreKindDto::Extension, IgnoreTargetDto::Gitignore)
+                                                >
+                                                    {tf("ignore.menu_extension", &[("ext", ext)])}
+                                                </button>
+                                            }
+                                        })}
+                                    {folder
+                                        .then(|| {
+                                            view! {
+                                                <button
+                                                    class="ctx-item"
+                                                    role="menuitem"
+                                                    on:click=move |_| pick_ignore(f3.clone(), IgnoreKindDto::Folder, IgnoreTargetDto::Gitignore)
+                                                >
+                                                    {move || t("ignore.menu_folder")}
+                                                </button>
+                                            }
+                                        })}
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| pick_ignore(f4.clone(), IgnoreKindDto::File, IgnoreTargetDto::Exclude)
+                                    >
+                                        {move || t("ignore.menu_exclude")}
+                                    </button>
+                                </div>
+                            }
+                        })
+                }}
+                {move || {
+                    ignore_wizard
+                        .get()
+                        .map(|(file, choice)| {
+                            view! {
+                                <IgnoreWizard
+                                    repo=path.get_value()
+                                    path=file
+                                    choice=choice
+                                    on_close=move |()| ignore_wizard.set(None)
+                                    on_done=move |()| on_changed.run(())
+                                />
                             }
                         })
                 }}

@@ -9,6 +9,7 @@ pub mod file_history;
 pub mod fsck_report;
 pub mod graph_layout;
 pub mod history_filter;
+pub mod ignore;
 pub mod integration;
 pub mod maintenance_status;
 pub mod reflog;
@@ -43,6 +44,7 @@ pub use file_history::{
 pub use fsck_report::{FsckFinding, FsckFindingKind, FsckReport};
 pub use graph_layout::{GraphCommitInput, GraphLayout, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
+pub use ignore::{IgnoreKind, append_rule, escape_segment, has_rule, ignore_pattern};
 pub use integration::{
     MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,
 };

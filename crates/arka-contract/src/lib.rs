@@ -2610,6 +2610,72 @@ pub struct LfsPull {
 }
 message!(LfsPull, "vc.lfs.pull", Command, ());
 
+// ───────────────────────────── Ignorar desde Cambios (F-27) ─────────────────────────────
+
+/// F-27: qué regla generar a partir de una ruta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IgnoreKindDto {
+    /// Solo ese archivo o carpeta (`/ruta`).
+    File,
+    /// Todos los `*.ext` del repositorio.
+    Extension,
+    /// La carpeta que lo contiene (`/carpeta/`).
+    Folder,
+}
+
+/// F-27: dónde se escribe la regla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IgnoreTargetDto {
+    /// `.gitignore` de la raíz (se comparte con el equipo al hacer commit).
+    Gitignore,
+    /// `.git/info/exclude` (solo en este clon).
+    Exclude,
+}
+
+/// F-27: vista previa de la regla antes de confirmar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IgnorePreviewDto {
+    /// Línea que se añadirá.
+    pub pattern: String,
+    /// Archivo destino relativo a la raíz (`.gitignore`, `.git/info/exclude`).
+    pub file: String,
+    /// La regla ya existe: no se añade nada.
+    pub already_present: bool,
+    /// La ruta ya está bajo seguimiento: ignorarla no basta sin `git rm --cached`.
+    pub tracked: bool,
+    /// Ruta a la que se aplicaría `git rm --cached -r` (el archivo o la carpeta).
+    pub affected: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcIgnorePreview {
+    pub repo: String,
+    pub path: String,
+    pub kind: IgnoreKindDto,
+    pub target: IgnoreTargetDto,
+}
+message!(
+    VcIgnorePreview,
+    "vc.ignore.preview",
+    Query,
+    IgnorePreviewDto
+);
+
+/// F-27: añade la regla (si no estaba) y, con `untrack`, `git rm --cached -r -- <ruta>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IgnorePath {
+    pub repo: String,
+    pub path: String,
+    pub kind: IgnoreKindDto,
+    pub target: IgnoreTargetDto,
+    #[serde(default)]
+    pub untrack: bool,
+}
+message!(IgnorePath, "vc.ignore.add", Command, ());
+
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4837,6 +4903,8 @@ mod tests {
             SyncSubmodules::TYPE,
             VcLfsStatus::TYPE,
             LfsPull::TYPE,
+            VcIgnorePreview::TYPE,
+            IgnorePath::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
@@ -4883,6 +4951,27 @@ mod tests {
             serde_json::to_value(ReflogActionDto::CherryPick).unwrap(),
             "cherry-pick"
         );
+    }
+
+    #[test]
+    fn f_27_ignorar_serializa_en_camel_case() {
+        let preview = IgnorePreviewDto {
+            pattern: "*.log".into(),
+            file: ".git/info/exclude".into(),
+            already_present: false,
+            tracked: true,
+            affected: "logs/a.log".into(),
+        };
+        let json = serde_json::to_value(&preview).unwrap();
+        assert_eq!(json["alreadyPresent"], false);
+        assert_eq!(json["tracked"], true);
+        let add: IgnorePath = serde_json::from_str(
+            r#"{"repo":"/r","path":"a.log","kind":"extension","target":"exclude"}"#,
+        )
+        .unwrap();
+        assert_eq!(add.kind, IgnoreKindDto::Extension);
+        assert_eq!(add.target, IgnoreTargetDto::Exclude);
+        assert!(!add.untrack);
     }
 
     #[test]

@@ -31,11 +31,11 @@ use arka_infra::mcp::McpServer;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
-    GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitLfs, GitRefs, GitRemotes,
-    GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
-    GitRepositoryScanner, GitRunner, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
-    GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
-    SystemVolumesProbe, UuidIdGenerator,
+    GitConflict, GitHistoryReader, GitIdentityConfig, GitIgnoreFiles, GitIntegration, GitLfs,
+    GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
+    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes, GitSubmodules, GitTags,
+    GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
+    SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -101,6 +101,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     // F-26: submódulos y Git LFS.
     let submodules = Arc::new(GitSubmodules::new(git.clone()));
     let lfs = Arc::new(GitLfs::new(git.clone()));
+    // F-27: reglas de ignorado.
+    let ignore = Arc::new(GitIgnoreFiles::new(git.clone()));
     let journal = Arc::new(JsonDocumentStore::new(
         data("operation-journal.json"),
         arka_core::version_control::domain::OperationJournal::default(),
@@ -338,6 +340,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Checkout, _>(journaled.wrap(vc::CheckoutHandler::new(branches.clone())))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
         .register::<DeleteBranch, _>(journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())))
+        // F-27: ignorar desde Cambios
+        .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(ignore.clone()))
+        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore))
         // F-26: submódulos y Git LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
         .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))

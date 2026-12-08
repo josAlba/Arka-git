@@ -758,6 +758,15 @@ export const lfsStatus = {
   ],
 };
 
+/** F-27: vista previa de «Ignorar» (la UI muestra lo que devuelve el backend). */
+export const ignorePreview = {
+  pattern: '*.log',
+  file: '.gitignore',
+  alreadyPresent: false,
+  tracked: false,
+  affected: 'logs/app.log',
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -800,4 +809,5 @@ export const fixtures = {
   undoPlan: undoPlan as Record<string, unknown>,
   submodules: submodules as Array<Record<string, unknown>>,
   lfsStatus: lfsStatus as Record<string, unknown>,
+  ignorePreview: ignorePreview as Record<string, unknown>,
 };

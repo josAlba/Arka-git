@@ -979,3 +979,43 @@ Escenario: Falta git-lfs
   Cuando abro la pestaña Submódulos
   Entonces veo el aviso «Falta git-lfs» y «Descargar archivos» está deshabilitado
 ```
+
+## F-27 · Ignorar desde Cambios — P2
+
+**Objetivo**: dejar de ver en Cambios archivos que no deben versionarse sin editar `.gitignore` a mano.
+
+- Cada fila de «Sin preparar» en Cambios tiene un menú **Ignorar…** (clic derecho o botón de la fila) con:
+  - **Ignorar este archivo** → `/ruta/al/archivo` en `.gitignore` (anclado a la raíz);
+  - **Ignorar todos los \*.ext** → `*.ext` en `.gitignore` (solo si el archivo tiene extensión; `.env` no cuenta);
+  - **Ignorar la carpeta** → `/carpeta/` en `.gitignore` (solo si el archivo está dentro de una carpeta);
+  - **Excluir solo en local** → `/ruta/al/archivo` en `.git/info/exclude` (la ruta la da
+    `git rev-parse --git-path info/exclude`, válido en worktrees); no se comparte con el equipo.
+- Un wizard muestra el **archivo destino** y la **línea** que se añadirá antes de confirmar.
+- La generación de la regla es pura (`arka-core`, `ignore_pattern`): escapa `*`, `?`, `[`, `]`, `\`, un `#` o `!`
+  inicial y los espacios finales; ancla con `/` las reglas de archivo y carpeta; rechaza rutas absolutas, con `..` o
+  que empiezan por `-` (`ignore.invalid-path`). Si la regla ya está en el archivo no se duplica y el wizard no deja
+  confirmar.
+- La escritura del archivo es E/S y va por `arka-infra` (`GitIgnoreFiles`): añade al final con salto de línea y crea
+  la carpeta si falta.
+- Si la ruta **ya tiene seguimiento** (`git ls-files`), el wizard avisa de que la regla no bastará y ofrece
+  «Dejar de seguirla» (`git rm --cached -r -- <ruta>`), con el comando a la vista y botón de peligro. Los archivos
+  siguen en disco.
+- **Fuera de alcance**: `.gitignore` de subcarpetas, quitar reglas existentes, reglas de negación (`!`) y el menú en
+  la lista de preparados o en el panel WIP del Historial.
+
+```gherkin
+Escenario: Ignorar por extensión
+  Dado un archivo sin seguimiento logs/app.log
+  Cuando elijo «Ignorar todos los *.log» y confirmo
+  Entonces .gitignore termina con "*.log" y el archivo desaparece de Cambios
+
+Escenario: Excluir solo en local
+  Dado un archivo sin seguimiento tmp/cache.bin
+  Cuando elijo «Excluir solo en local»
+  Entonces el wizard muestra ".git/info/exclude" y la línea "/tmp/cache.bin"
+
+Escenario: Archivo con seguimiento
+  Dado config/local.toml ya versionado
+  Cuando elijo «Ignorar este archivo»
+  Entonces el wizard avisa y ofrece "git rm --cached -r -- config/local.toml" con confirmación
+```

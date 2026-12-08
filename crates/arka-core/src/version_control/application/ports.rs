@@ -545,6 +545,34 @@ pub trait LfsGateway: Send + Sync {
     async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
 }
 
+/// F-27: archivos de reglas de ignorado y seguimiento de rutas.
+#[async_trait]
+pub trait IgnoreGateway: Send + Sync {
+    /// Ruta del archivo destino relativa a la raíz (`.gitignore`, `.git/info/exclude`).
+    async fn rules_file(
+        &self,
+        repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+    ) -> AppResult<String>;
+    /// Contenido actual del archivo destino (vacío si no existe).
+    async fn read_rules(
+        &self,
+        repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+    ) -> AppResult<String>;
+    /// Sustituye el contenido del archivo destino (crea la carpeta si falta).
+    async fn write_rules(
+        &self,
+        repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+        content: &str,
+    ) -> AppResult<()>;
+    /// ¿Hay archivos bajo seguimiento en esa ruta (archivo o carpeta)?
+    async fn is_tracked(&self, repo: &str, path: &str) -> AppResult<bool>;
+    /// `git rm --cached -r -- <ruta>`: deja de seguirla sin borrarla del disco.
+    async fn untrack(&self, repo: &str, path: &str) -> AppResult<()>;
+}
+
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()

@@ -15,6 +15,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   estado de cada submódulo, con «Actualizar» (`update --init --recursive`), «Sincronizar URL» y «Abrir» como
   repositorio. En Cambios, los submódulos modificados llevan su insignia. Si el repositorio usa Git LFS, la pestaña
   lista los archivos que son solo puntero, avisa si falta `git-lfs` y ofrece «Descargar archivos» (`git lfs pull`).
+- **Ignorar desde Cambios** (F-27): clic derecho (o el botón «Ignorar…») sobre un archivo sin preparar para ignorar
+  ese archivo, todos los `*.ext` o su carpeta en `.gitignore`, o excluirlo solo en local (`.git/info/exclude`). El
+  wizard enseña la línea y el archivo destino antes de confirmar, no duplica reglas y, si el archivo ya está
+  versionado, ofrece `git rm --cached` con confirmación.
 
 ## [0.11.0] - 2026-12-08
 

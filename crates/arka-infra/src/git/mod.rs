@@ -2,6 +2,7 @@
 
 pub mod conflict;
 pub mod identity;
+pub mod ignore;
 pub mod integration;
 pub mod maintenance;
 pub mod parsers;
@@ -16,6 +17,7 @@ pub mod worktrees;
 
 pub use conflict::GitConflict;
 pub use identity::GitIdentityConfig;
+pub use ignore::GitIgnoreFiles;
 pub use integration::GitIntegration;
 pub use maintenance::GitRepositoryMaintenance;
 pub use refs::GitRefs;

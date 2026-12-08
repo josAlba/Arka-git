@@ -1155,3 +1155,67 @@ impl super::ports::LfsGateway for FakeLfs {
         Ok(())
     }
 }
+
+/// F-27: archivos de reglas en memoria.
+#[derive(Default)]
+pub struct FakeIgnore {
+    pub gitignore: Mutex<String>,
+    pub exclude: Mutex<String>,
+    pub tracked: Vec<String>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeIgnore {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn slot(&self, target: arka_contract::IgnoreTargetDto) -> &Mutex<String> {
+        match target {
+            arka_contract::IgnoreTargetDto::Gitignore => &self.gitignore,
+            arka_contract::IgnoreTargetDto::Exclude => &self.exclude,
+        }
+    }
+}
+
+#[async_trait]
+impl super::ports::IgnoreGateway for FakeIgnore {
+    async fn rules_file(
+        &self,
+        _repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+    ) -> AppResult<String> {
+        Ok(match target {
+            arka_contract::IgnoreTargetDto::Gitignore => ".gitignore".into(),
+            arka_contract::IgnoreTargetDto::Exclude => ".git/info/exclude".into(),
+        })
+    }
+    async fn read_rules(
+        &self,
+        _repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+    ) -> AppResult<String> {
+        Ok(self.slot(target).lock().unwrap().clone())
+    }
+    async fn write_rules(
+        &self,
+        _repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+        content: &str,
+    ) -> AppResult<()> {
+        *self.slot(target).lock().unwrap() = content.to_string();
+        self.calls.lock().unwrap().push(format!("write {target:?}"));
+        Ok(())
+    }
+    async fn is_tracked(&self, _repo: &str, path: &str) -> AppResult<bool> {
+        let p = path.trim_end_matches('/');
+        Ok(self
+            .tracked
+            .iter()
+            .any(|t| t == p || t.starts_with(&format!("{p}/"))))
+    }
+    async fn untrack(&self, _repo: &str, path: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("untrack {path}"));
+        Ok(())
+    }
+}

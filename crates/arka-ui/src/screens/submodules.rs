@@ -9,6 +9,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Empty};
+use crate::format::join_target;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
@@ -50,16 +51,6 @@ fn short(hash: &Option<String>) -> String {
     hash.as_deref()
         .map(|h| h.chars().take(7).collect())
         .unwrap_or_else(|| "—".into())
-}
-
-/// Ruta absoluta del submódulo para abrirlo como repositorio.
-fn join(repo: &str, path: &str) -> String {
-    let sep = if repo.contains('\\') && !repo.contains('/') {
-        '\\'
-    } else {
-        '/'
-    };
-    format!("{}{sep}{}", repo.trim_end_matches(['/', '\\']), path)
 }
 
 #[component]
@@ -148,7 +139,7 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                 .map(|s| {
                     let p_update = s.path.clone();
                     let p_sync = s.path.clone();
-                    let open_path = join(&path.get_value(), &s.path);
+                    let open_path = join_target(&path.get_value(), &s.path);
                     let initialized = s.state != SubmoduleStateDto::Uninitialized;
                     view! {
                         <li class="submodule-row" aria-label=s.path.clone()>
@@ -282,16 +273,5 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                 {lfs_section}
             </section>
         </div>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn f_26_une_la_ruta_del_submodulo_al_repo() {
-        assert_eq!(join("/r/app/", "vendor/lib"), "/r/app/vendor/lib");
-        assert_eq!(join("C:\\r\\app", "vendor"), "C:\\r\\app\\vendor");
     }
 }

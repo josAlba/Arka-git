@@ -7937,6 +7937,85 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("lfs.downloaded", "descargado", "downloaded"),
     entry!("lfs.pointer", "puntero", "pointer"),
+    // ─────────── F-27 · Ignorar desde Cambios ───────────
+    entry!("ignore.menu", "Ignorar…", "Ignore…"),
+    entry!("ignore.menu_aria", "Ignorar {path}", "Ignore {path}"),
+    entry!(
+        "ignore.menu_file",
+        "Ignorar este archivo",
+        "Ignore this file"
+    ),
+    entry!(
+        "ignore.menu_extension",
+        "Ignorar todos los *.{ext}",
+        "Ignore all *.{ext} files"
+    ),
+    entry!(
+        "ignore.menu_folder",
+        "Ignorar la carpeta",
+        "Ignore the folder"
+    ),
+    entry!(
+        "ignore.menu_exclude",
+        "Excluir solo en local",
+        "Exclude locally only"
+    ),
+    entry!("ignore.title_file", "Ignorar el archivo", "Ignore the file"),
+    entry!(
+        "ignore.title_extension",
+        "Ignorar por extensión",
+        "Ignore by extension"
+    ),
+    entry!(
+        "ignore.title_folder",
+        "Ignorar la carpeta",
+        "Ignore the folder"
+    ),
+    entry!(
+        "ignore.title_exclude",
+        "Excluir solo en este clon",
+        "Exclude in this clone only"
+    ),
+    entry!("ignore.for_path", "Archivo: {path}", "File: {path}"),
+    entry!(
+        "ignore.loading",
+        "Preparando la regla…",
+        "Preparing the rule…"
+    ),
+    entry!("ignore.target", "Se añadirá a", "Will be added to"),
+    entry!("ignore.line", "Línea:", "Line:"),
+    entry!(
+        "ignore.already_present",
+        "La regla ya está en el archivo: no se añadirá de nuevo.",
+        "The rule is already in the file: it will not be added again."
+    ),
+    entry!(
+        "ignore.tracked",
+        "Git ya sigue esta ruta: la regla no la ignorará hasta que dejes de seguirla.",
+        "Git already tracks this path: the rule will not ignore it until you stop tracking it."
+    ),
+    entry!(
+        "ignore.untrack",
+        "Dejar de seguirla (git rm --cached)",
+        "Stop tracking it (git rm --cached)"
+    ),
+    entry!(
+        "ignore.untrack_hint",
+        "Los archivos siguen en tu disco; el próximo commit los quitará del repositorio.",
+        "The files stay on disk; the next commit removes them from the repository."
+    ),
+    entry!("ignore.confirm", "Ignorar", "Ignore"),
+    entry!(
+        "ignore.confirm_untrack",
+        "Ignorar y dejar de seguir",
+        "Ignore and untrack"
+    ),
+    entry!("ignore.done", "Regla añadida", "Rule added"),
+    entry!(
+        "ignore.failed",
+        "No se pudo añadir la regla",
+        "Could not add the rule"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

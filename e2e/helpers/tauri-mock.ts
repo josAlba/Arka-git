@@ -323,6 +323,10 @@ export async function installTauriMock(
             return data.submodules;
           case 'vc.lfs.status':
             return data.lfsStatus;
+          case 'vc.ignore.preview':
+            return data.ignorePreview;
+          case 'vc.ignore.add':
+            return null;
           case 'vc.submodules.update':
           case 'vc.submodules.sync':
           case 'vc.lfs.pull':
