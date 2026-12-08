@@ -6,6 +6,30 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
+  `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
+  salida conocida).
+  - Cuando un commit, un push o un cambio de rama fallan por un hook, Arka lo detecta con trace2 y abre un panel con
+    el hook, su código, su duración y su salida («Ver salida completa», «Copiar salida» y «Reintentar»). Nunca salta
+    el hook.
+  - Acciones con confirmación: activar/desactivar (renombrado reversible a `.disabled`), ver el contenido en solo
+    lectura y copiar la ruta, «Ejecutar ahora» (`git hook run`, o el script directamente con git < 2.36) con salida,
+    código y duración, e instalar un `commit-msg` de ejemplo que valida Conventional Commits sin pisar uno existente.
+  - El formulario de commit avisa cuando se ejecutarán `pre-commit` o `commit-msg`.
+- **Verificación de firmas GPG/SSH en commits y tags** (F-31, #205): el historial marca con un badge discreto los
+  commits con firma verificada, en ámbar los de clave no confiable, caducada, revocada o desconocida y en rojo los de
+  firma inválida; los commits sin firma no llevan badge. La verificación va en segundo plano, solo para los commits
+  visibles y por lotes, con caché por hash que se invalida al cambiar la configuración de confianza. El detalle del
+  commit y los tags anotados muestran estado, firmante, clave o huella, fecha de la firma y una explicación. En
+  Ajustes → Firmas se ocultan los badges, se elige el `GNUPGHOME` y se ven (solo lectura) las claves del llavero GPG
+  y de `allowed_signers`.
+- **Comparar dos ramas, tags o commits** (F-30, #203): nueva pestaña «Comparar» del repositorio con selectores de
+  base y comparada (autocompletado y recientes), estado (iguales, fast-forward posible, ya integrada o divergidas),
+  `↑ahead ↓behind`, merge base y los commits exclusivos de cada lado, que abren su detalle en el Historial. El diff
+  agregado reutiliza el árbol de archivos y el visor del detalle de commit, con filtros por ruta, por autor y «solo
+  archivos cambiados en ambos lados». Acciones: crear una PR (con `gh`), preguntar al asistente con la comparación
+  adjunta y lanzar merge (`--ff-only` si es fast-forward) o rebase con el wizard precargado. Se abre con «Comparar
+  con…» en el menú contextual de las ramas de la barra lateral o desde la paleta.
 - **Proveedor y modelo visibles en el chat del asistente** (F-12.7): la cabecera muestra «Proveedor · modelo»
   (p. ej. «OpenRouter · openrouter/free») con acceso directo a Ajustes → IA, y cada respuesta indica el modelo que la
   generó: el que informa el proveedor (el modelo concreto al que enruta `openrouter/free`, o el real tras el fallback
@@ -13,6 +37,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   (`text`, `model`) y el modelo se guarda con el mensaje en el historial.
 
 ### Corregido
+
+- Las etiquetas de los adjuntos del asistente (commit, rama y archivo) mostraban `{ref}` en lugar de la referencia.
+- **Memoria** (F-21.4, #216):
+  - el grafo de indexación solo dibuja lo que hay en el índice: módulos del repo map, símbolos centrales y puntos de entrada, y tests reales, sin relleno ni arcos inventados;
+  - sin nada indexado muestra un estado vacío con «Indexar ahora» en lugar de un grafo y de «Índice completo»;
+  - todo nodo se puede seleccionar con ratón o teclado: un módulo abre el Mapa y un símbolo, concentrador o test abre su detalle;
+  - los rombos salen centrados y ningún nodo se sale del carril;
+  - las píldoras «Desactualizado» y «Cambios sin indexar» ya no desbordan la tarjeta de estado.
+  - el grafo ya no se sale del lienzo; se puede hacer zoom (rueda o botones), moverse arrastrando, encajarlo todo con doble clic y verlo en grande en un modal a pantalla completa (Esc para cerrar).
 
 - **Respuesta final de la investigación como Markdown** (F-22.1): al terminar, el chat podía mostrar el JSON crudo
   `{"final":"…"}` con comillas escapadas. El protocolo del agente se interpreta ahora de forma tolerante (JSON plano,

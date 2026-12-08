@@ -54,6 +54,7 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::Optimize => "sparkle",
         CommandId::Undo => "undo",
         CommandId::ViewReflog => "history",
+        CommandId::CompareRefs => "swap",
     }
 }
 
@@ -96,6 +97,12 @@ fn execute_command(store: Store, spec: CommandSpec) {
         CommandId::ViewGitHub => set_view(store, target, RepoView::GitHub),
         CommandId::ViewHealth => set_view(store, target, RepoView::Health),
         CommandId::ViewReflog => set_view(store, target, RepoView::Reflog),
+        CommandId::CompareRefs => {
+            if let Some(repo) = require_repo(store, target) {
+                store.set_active(Active::Repo(repo.clone()));
+                store.request_compare(&repo, None, None);
+            }
+        }
         CommandId::Undo => send(store, target, RepoCommand::Undo),
         CommandId::Optimize => {
             if let Some(repo) = require_repo(store, target) {

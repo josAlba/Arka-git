@@ -10,9 +10,11 @@ use leptos::prelude::*;
 use super::activity_view::ActivityView;
 use super::assistant::{AssistantPanel, ChatWizard};
 use super::changes_view::ChangesView;
+use super::compare::CompareView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
+use super::hooks::RepoHooksView;
 use super::memory::RepoMemoryView;
 use super::reflog::RepoReflogView;
 use super::remotes::RemoteManager;
@@ -271,6 +273,8 @@ fn Sidebar(
     });
     let worktrees_open = RwSignal::new(true);
 
+    // F-29.2: si un hook (post-checkout) hace fallar el cambio, el panel ofrece «Reintentar».
+    let retry_checkout = StoredValue::new(None::<Callback<String>>);
     let checkout = move |reference: String| {
         let repo = current();
         spawn(async move {
@@ -284,10 +288,17 @@ fn Sidebar(
                     store.success(tf("repo.switched", &[("ref", reference.clone())]), None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, &tf("repo.switch_failed", &[("ref", reference)])),
+                Err(e) => {
+                    let retry = retry_checkout.get_value().map(|cb| {
+                        let reference = reference.clone();
+                        Callback::new(move |()| cb.run(reference.clone()))
+                    });
+                    store.report_retry(&e, &tf("repo.switch_failed", &[("ref", reference)]), retry);
+                }
             }
         });
     };
+    retry_checkout.set_value(Some(Callback::new(checkout)));
     let show_only = move |name: String| {
         let path = current();
         store.set_filter(
@@ -313,17 +324,30 @@ fn Sidebar(
         store.reveal_commit(&path, head);
     };
 
+    // F-30: menú contextual de una rama con «Comparar con…» (la rama es la comparada).
+    let branch_menu = RwSignal::new(None::<(String, f64, f64)>);
+    let open_branch_menu = move |name: String, event: web_sys::MouseEvent| {
+        event.prevent_default();
+        branch_menu.set(Some((
+            name,
+            f64::from(event.client_x()),
+            f64::from(event.client_y()),
+        )));
+    };
+
     let local = move || {
         branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
             let short = b.short_name.clone();
             let current = b.is_current;
             let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
+            let s5 = short.clone();
             let bd = b.clone();
             let head_click = b.head.clone();
             view! {
                 <div
                     class=if current { "side-item current" } else { "side-item " }
                     on:click=move |_| focus_branch(s4.clone(), head_click.clone())
+                    on:contextmenu=move |e| open_branch_menu(s5.clone(), e)
                     on:dblclick=move |_| {
                         if !current {
                             checkout(s1.clone());
@@ -384,11 +408,13 @@ fn Sidebar(
                         let short = b.short_name.clone();
                         let label = short.get(remote.len() + 1..).unwrap_or(&short).to_string();
                         let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
+                        let s4 = short.clone();
                         let head_click = b.head.clone();
                         view! {
                             <div
                                 class="side-item"
                                 on:click=move |_| focus_branch(s3.clone(), head_click.clone())
+                                on:contextmenu=move |e| open_branch_menu(s4.clone(), e)
                                 on:dblclick=move |_| checkout(s1.clone())
                                 title=move || t("repo.branch_tracks_remote")
                             >
@@ -604,6 +630,34 @@ fn Sidebar(
                                 on_close=move |()| new_from.set(None)
                                 on_done=on_changed
                             />
+                        }
+                    })
+            }}
+            {move || {
+                branch_menu
+                    .get()
+                    .map(|(name, x, y)| {
+                        let target = name.clone();
+                        view! {
+                            <div class="ctx-backdrop" on:click=move |_| branch_menu.set(None)></div>
+                            <div
+                                class="ctx-menu side-branch-menu"
+                                style=format!("left: {x}px; top: {y}px")
+                                role="menu"
+                                aria-label=tf("repo.compare_with_aria", &[("name", name)])
+                            >
+                                <button
+                                    class="ctx-item side-compare"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        branch_menu.set(None);
+                                        store.request_compare(&base.get_value(), None, Some(target.clone()));
+                                    }
+                                >
+                                    <Icon name="swap" />
+                                    {move || format!(" {}", t("repo.compare_with"))}
+                                </button>
+                            </div>
                         }
                     })
             }}
@@ -854,6 +908,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
 
     // F-08.1: último fetch y ocupación de red, por pestaña (los worktrees comparten refs).
     let fetch_state = store.fetch_state(&repo);
+    // F-29.2: «Reintentar» del panel del hook (pre-push) repite la misma operación de red.
+    let retry_remote = StoredValue::new(None::<Callback<RemoteOp>>);
     let remote_op = move |op: RemoteOp| {
         let tab = base.get_value();
         if !store.begin_network(&tab) {
@@ -926,7 +982,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             match result {
                 Ok(()) => store.success(format!("{} completado", op.label()), None),
                 Err(e) => {
-                    store.report(&e, &format!("{} ha fallado", op.label()));
+                    let retry = retry_remote
+                        .get_value()
+                        .map(|cb| Callback::new(move |()| cb.run(op)));
+                    store.report_retry(&e, &format!("{} ha fallado", op.label()), retry);
                     crate::notify::notify(
                         store,
                         tf("notify.remote_failed", &[("op", op.label().to_string())]),
@@ -948,6 +1007,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             reload.run(());
         });
     };
+    retry_remote.set_value(Some(Callback::new(remote_op)));
 
     // F-08.1: fetch automático silencioso. Comprueba cada `CHECK_PERIOD_MS` si toca; se rearma al
     // cambiar el ajuste y se limpia al cerrar o cambiar de repositorio (desmontaje de la pantalla).
@@ -1579,6 +1639,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
                     {view_tab(RepoView::Reflog, "history", Signal::derive(|| t("repo.reflog")))}
                     {view_tab(RepoView::Submodules, "package", Signal::derive(|| t("repo.submodules")))}
+                    {view_tab(RepoView::Hooks, "webhook", Signal::derive(|| t("repo.hooks")))}
+                    {view_tab(RepoView::Compare, "swap", Signal::derive(|| t("repo.compare")))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
@@ -1618,6 +1680,17 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                         RepoView::Submodules => {
                             view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
+                                .into_any()
+                        }
+                        RepoView::Hooks => view! { <RepoHooksView repo=current() /> }.into_any(),
+                        RepoView::Compare => {
+                            view! {
+                                <CompareView
+                                    repo=current()
+                                    request_repo=base.get_value()
+                                    on_changed=reload
+                                />
+                            }
                                 .into_any()
                         }
                     }}

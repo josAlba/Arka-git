@@ -4,9 +4,9 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use arka_contract::{
-    AiProviderKind, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
-    DEFAULT_NOTIFICATIONS_ENABLED, ErrorDto, HistoryFilterDto, ProjectSnapshotDto,
-    WorkspaceSnapshot,
+    AiProviderKind, ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
+    DEFAULT_NOTIFICATIONS_ENABLED, DEFAULT_SIGNATURE_BADGES, ErrorDto, HistoryFilterDto,
+    HookFailureDto, ProjectSnapshotDto, WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -54,6 +54,17 @@ pub enum RepoView {
     Reflog,
     /// F-26: submódulos y Git LFS.
     Submodules,
+    /// F-29: hooks de git.
+    Hooks,
+    /// F-30: comparar dos ramas, tags o commits.
+    Compare,
+}
+
+/// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CompareRequest {
+    pub base: Option<String>,
+    pub compared: Option<String>,
 }
 
 /// F-53: órdenes que la paleta envía a la pantalla del repositorio.
@@ -155,6 +166,10 @@ struct RepoArc {
     graph_focus_seen: ArcRwSignal<u32>,
     /// #94: archivo (ruta, preparado) que el panel WIP pide mostrar en Cambios.
     changes_focus: ArcRwSignal<Option<(String, bool)>>,
+    /// F-30: comparación pedida desde la barra lateral o la paleta.
+    compare_request: ArcRwSignal<Option<CompareRequest>>,
+    /// F-30: adjunto que otra vista pide añadir al asistente.
+    assistant_attachment: ArcRwSignal<Option<ChatAttachmentDto>>,
     /// F-08.1: último fetch (manual o automático) para el indicador y el temporizador.
     fetch_state: ArcRwSignal<FetchState>,
     /// F-08.1: hay un fetch/pull/push en curso; el fetch automático espera.
@@ -188,6 +203,8 @@ impl RepoArc {
             graph_focus_tick: ArcRwSignal::new(0),
             graph_focus_seen: ArcRwSignal::new(0),
             changes_focus: ArcRwSignal::new(None),
+            compare_request: ArcRwSignal::new(None),
+            assistant_attachment: ArcRwSignal::new(None),
             fetch_state: ArcRwSignal::new(FetchState::default()),
             network_busy: ArcRwSignal::new(false),
         }
@@ -263,6 +280,16 @@ impl SnapshotCell {
     }
 }
 
+/// F-29.2: panel de detalle de un hook que hizo fallar una operación.
+#[derive(Clone)]
+pub struct HookFailureView {
+    /// Operación que falló (título del aviso, p. ej. «No se pudo crear el commit»).
+    pub title: String,
+    pub failure: HookFailureDto,
+    /// «Reintentar» repite la misma operación (nunca salta el hook).
+    pub retry: Option<Callback<()>>,
+}
+
 #[derive(Clone, Copy)]
 pub struct Store {
     pub open_repos: RwSignal<Vec<String>>,
@@ -281,6 +308,8 @@ pub struct Store {
     pub auto_fetch_minutes: RwSignal<u32>,
     /// F-28: notificaciones del sistema activas.
     pub notifications_enabled: RwSignal<bool>,
+    /// F-31: badges de firma en el Historial.
+    pub signature_badges: RwSignal<bool>,
     /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
     pub settings_target: RwSignal<Option<String>>,
     /// #173: barra lateral de ramas y panel de detalle (visibles y anchos, en localStorage).
@@ -294,6 +323,8 @@ pub struct Store {
     pub home_section: RwSignal<HomeSection>,
     /// F-24.5: repositorio remoto seleccionado en «Remotos SSH» (con su panel de terminal).
     pub ssh_selected: RwSignal<Option<crate::ssh::RemoteTarget>>,
+    /// F-29.2: hook que acaba de hacer fallar una operación (panel de detalle).
+    pub hook_failure: RwSignal<Option<HookFailureView>>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -388,6 +419,7 @@ impl Store {
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
             auto_fetch_minutes: RwSignal::new(DEFAULT_AUTO_FETCH_MINUTES),
             notifications_enabled: RwSignal::new(DEFAULT_NOTIFICATIONS_ENABLED),
+            signature_badges: RwSignal::new(DEFAULT_SIGNATURE_BADGES),
             settings_target: RwSignal::new(None),
             sidebar_open: RwSignal::new(load_open(&panels::SIDEBAR)),
             sidebar_width: RwSignal::new(load_width(&panels::SIDEBAR)),
@@ -396,6 +428,7 @@ impl Store {
             assistant_width: RwSignal::new(load_width(&panels::ASSISTANT)),
             home_section: RwSignal::new(HomeSection::Dashboard),
             ssh_selected: RwSignal::new(None),
+            hook_failure: RwSignal::new(None),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -765,8 +798,22 @@ impl Store {
     }
 
     /// Muestra un error de la capa de aplicación como toast.
+    ///
+    /// F-29.2: si lo causó un hook, abre su panel de detalle (salida y código) en su lugar.
     pub fn report(&self, e: &ErrorDto, title: &str) {
-        self.toast(ToastKind::Error, title, Some(e.message.clone()));
+        self.report_retry(e, title, None);
+    }
+
+    /// Como `report`, con «Reintentar» en el panel del hook si la operación falló por uno.
+    pub fn report_retry(&self, e: &ErrorDto, title: &str, retry: Option<Callback<()>>) {
+        match &e.hook {
+            Some(hook) => self.hook_failure.set(Some(HookFailureView {
+                title: title.to_string(),
+                failure: (**hook).clone(),
+                retry,
+            })),
+            None => self.toast(ToastKind::Error, title, Some(e.message.clone())),
+        }
     }
 
     pub fn set_ai_wizard(&self, open: bool) {
@@ -875,6 +922,30 @@ impl Store {
 
     pub fn request_commit_focus(&self, repo: &str) {
         self.arc(repo).commit_focus_tick.update(|n| *n += 1);
+    }
+
+    /// F-30: comparación pendiente de cargar en la vista «Comparar».
+    pub fn compare_request(&self, repo: &str) -> RwSignal<Option<CompareRequest>> {
+        RwSignal::from(self.arc(repo).compare_request)
+    }
+
+    /// F-30: abre «Comparar» con las refs indicadas (o las por defecto).
+    pub fn request_compare(&self, repo: &str, base: Option<String>, compared: Option<String>) {
+        let arc = self.arc(repo);
+        arc.compare_request
+            .set(Some(CompareRequest { base, compared }));
+        arc.view.set(RepoView::Compare);
+    }
+
+    /// F-30: adjunto pendiente para el asistente del repositorio.
+    pub fn assistant_attachment(&self, repo: &str) -> RwSignal<Option<ChatAttachmentDto>> {
+        RwSignal::from(self.arc(repo).assistant_attachment)
+    }
+
+    /// F-30: adjunta un contexto al asistente de `repo` y abre su panel (`panel_repo`).
+    pub fn attach_to_assistant(&self, repo: &str, panel_repo: &str, attachment: ChatAttachmentDto) {
+        self.arc(repo).assistant_attachment.set(Some(attachment));
+        self.arc(panel_repo).assistant_open.set(true);
     }
 
     /// #94: archivo pendiente de abrir en la vista Cambios.

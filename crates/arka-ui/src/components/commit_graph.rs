@@ -1,14 +1,15 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use arka_contract::{
     EdgeKind, GraphAuthorModeDto, GraphColumnsDto, GraphEdgeDto, GraphRowDto, RefKind, RefLabelDto,
-    RefLocation,
+    RefLocation, SignatureDto,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
+use super::signature::SignatureBadge;
 use super::ui::Avatar;
 use crate::branch_drop::{DragRef, DropTarget, drop_options};
 use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
@@ -234,7 +235,14 @@ pub fn CommitGraph(
     /// F-02.6: una rama se ha soltado sobre otra fila (origen, destino y posición del puntero).
     #[prop(optional, into)]
     on_ref_drop: Option<Callback<(DragRef, DropTarget, f64, f64)>>,
+    /// F-31: firmas ya conocidas por hash (se pintan como badge discreto).
+    #[prop(optional, into)]
+    signatures: Option<Signal<HashMap<String, SignatureDto>>>,
+    /// F-31: hashes visibles, para que la vista pida sus firmas en segundo plano.
+    #[prop(optional, into)]
+    on_visible: Option<Callback<Vec<String>>>,
 ) -> impl IntoView {
+    let signatures = signatures.unwrap_or_else(|| Signal::derive(HashMap::new));
     let ref_drag = RwSignal::new(None::<RefDrag>);
     // Tras soltar, el navegador emite un `click` que no debe abrir el commit de origen.
     let swallow_click = StoredValue::new(false);
@@ -338,6 +346,26 @@ pub fn CommitGraph(
         let last = (((st + height.get()) / ROW).ceil() as usize + OVERSCAN).min(len);
         (first, last.max(first))
     });
+
+    // F-31: al cambiar el tramo visible (o activar los badges) se avisa a la vista con sus
+    // hashes; ella decide qué pedir. El render nunca espera a la verificación.
+    if let Some(on_visible) = on_visible {
+        Effect::new(move |_| {
+            if !store.signature_badges.get() {
+                return;
+            }
+            let (first, last) = range.get();
+            let hashes = rows.with(|rows| {
+                rows[first..last]
+                    .iter()
+                    .map(|r| r.hash.clone())
+                    .collect::<Vec<_>>()
+            });
+            if !hashes.is_empty() {
+                on_visible.run(hashes);
+            }
+        });
+    }
 
     let on_scroll = move |_| {
         let Some(el) = scroller.get_untracked() else {
@@ -844,6 +872,7 @@ pub fn CommitGraph(
                             let hash = r.hash.clone();
                             let hash_sel = r.hash.clone();
                             let hash_aria = r.hash.clone();
+                            let hash_sig = r.hash.clone();
                             let hash_ctx = r.hash.clone();
                             let row_id = format!("graph-row-{}", r.hash);
                             let remote_only = r.remote_only;
@@ -1120,6 +1149,17 @@ pub fn CommitGraph(
                                         })
                                     }}
                                     <span class="summary ellipsis">
+                                        {
+                                            let sig_hash = hash_sig;
+                                            move || {
+                                                if !store.signature_badges.get() {
+                                                    return None;
+                                                }
+                                                signatures
+                                                    .with(|m| m.get(&sig_hash).cloned())
+                                                    .map(|sig| view! { <SignatureBadge signature=sig /> })
+                                            }
+                                        }
                                         {move || {
                                             (row_unpushed && columns.with(|c| c.show_badges))
                                                 .then(|| {

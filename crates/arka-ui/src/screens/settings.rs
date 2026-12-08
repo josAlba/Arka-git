@@ -3,7 +3,7 @@ use arka_contract::{
     DeleteProfile, DeleteRule, GetSettings, GlobalIdentityDto, IdentityProfileDto, Language,
     ListProfiles, PickDirectory, ProfileRuleDto, PullMode, RemoveProviderKey, RuleKind,
     SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat, SyncGlobalIdentity,
-    SystemEnvironment, Theme, UpdateAiPreferences, UpdateSettings,
+    SystemEnvironment, Theme, TrustedKeyDto, UpdateAiPreferences, UpdateSettings, VcTrustedKeys,
 };
 use leptos::prelude::*;
 
@@ -25,6 +25,7 @@ enum Section {
     Ai,
     Profiles,
     Integrations,
+    Signatures,
 }
 
 #[component]
@@ -387,6 +388,171 @@ fn TerminalSection() -> impl IntoView {
                 <Callout>
                     {move || t("settings.terminal_note")}
                 </Callout>
+            </div>
+        })
+    }
+}
+
+/// F-31: fila de solo lectura de una clave de confianza.
+fn trusted_key_row(key: TrustedKeyDto) -> impl IntoView {
+    let who = if key.user_ids.is_empty() {
+        "—".to_string()
+    } else {
+        key.user_ids.join(", ")
+    };
+    let meta = [
+        key.validity.clone(),
+        key.expires.as_deref().map(crate::util::format_date),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    view! {
+        <li class="trusted-key">
+            <span class="icon"><Icon name="key" /></span>
+            <div class="col" style="gap: 2px; min-width: 0">
+                <strong class="ellipsis">{who}</strong>
+                <span class="mono muted ellipsis">{crate::format::group_fingerprint(&key.id)}</span>
+            </div>
+            <span class="grow"></span>
+            {(!meta.is_empty()).then(|| view! { <span class="muted trusted-key-meta">{meta}</span> })}
+        </li>
+    }
+}
+
+/// F-31: badges de firma, `GNUPGHOME` y claves de confianza conocidas (solo lectura).
+#[component]
+fn SignaturesSection() -> impl IntoView {
+    let store = Store::get();
+    let data = use_async(|| call(GetSettings));
+    let keys = use_async(move || {
+        call(VcTrustedKeys {
+            repo: action_repo(store),
+        })
+    });
+    let update = move |patch: SettingsPatch| {
+        spawn(async move {
+            match call(UpdateSettings { patch }).await {
+                Ok(()) => {
+                    data.reload();
+                    keys.reload();
+                }
+                Err(e) => store.report(&e, &t("common.error")),
+            }
+        });
+    };
+    let key_list = move || {
+        if keys.loading.get() && keys.data.with(Option::is_none) {
+            return view! {
+                <p class="muted" role="status"><span class="spinner"></span> " " {move || t("settings.trusted_keys_loading")}</p>
+            }
+            .into_any();
+        }
+        if let Some(e) = keys.error.get() {
+            return view! { <p class="side-error" role="alert">{e.message}</p> }.into_any();
+        }
+        let Some(k) = keys.data.get() else {
+            return ().into_any();
+        };
+        let gpg = if !k.gpg_available {
+            view! { <p class="muted">{move || t("settings.gpg_missing")}</p> }.into_any()
+        } else if k.gpg_keys.is_empty() {
+            view! { <p class="muted">{move || t("settings.gpg_no_keys")}</p> }.into_any()
+        } else {
+            view! {
+                <ul class="trusted-keys">
+                    {k.gpg_keys.into_iter().map(trusted_key_row).collect_view()}
+                </ul>
+            }
+            .into_any()
+        };
+        let ssh = match k.allowed_signers_file.clone() {
+            None => {
+                view! { <p class="muted">{move || t("settings.ssh_no_allowed")}</p> }.into_any()
+            }
+            Some(_) if k.ssh_keys.is_empty() => {
+                view! { <p class="muted">{move || t("settings.ssh_no_keys")}</p> }.into_any()
+            }
+            Some(_) => view! {
+                <ul class="trusted-keys">
+                    {k.ssh_keys.into_iter().map(trusted_key_row).collect_view()}
+                </ul>
+            }
+            .into_any(),
+        };
+        let home = k.gnupg_home.clone().unwrap_or_default();
+        let allowed = k.allowed_signers_file.clone().unwrap_or_default();
+        view! {
+            <div class="trusted-keys-group">
+                <h3>{move || t("settings.gpg_keys")}</h3>
+                {(!home.is_empty()).then(|| view! { <p class="muted mono trusted-keys-path">{home}</p> })}
+                {gpg}
+            </div>
+            <div class="trusted-keys-group">
+                <h3>{move || t("settings.ssh_keys")}</h3>
+                {(!allowed.is_empty()).then(|| view! { <p class="muted mono trusted-keys-path">{allowed}</p> })}
+                {ssh}
+            </div>
+        }
+        .into_any()
+    };
+    move || {
+        let d = data.data.get()?;
+        let home = d.gnupg_home.clone().unwrap_or_default();
+        Some(view! {
+            <div class="col settings-signatures" style="gap: 18px">
+                <h2>{move || t("settings.signatures")}</h2>
+                <p class="muted" style="margin: 0">{move || t("settings.signatures_intro")}</p>
+                <Toggle
+                    checked=d.signature_badges
+                    on_change=move |enabled| {
+                        store.signature_badges.set(enabled);
+                        update(SettingsPatch {
+                            signature_badges: Some(enabled),
+                            ..Default::default()
+                        });
+                    }
+                    label=move || t("settings.signature_badges")
+                />
+                <p class="muted" style="margin: -10px 0 0">
+                    {move || t("settings.signature_badges_help")}
+                </p>
+                <Field
+                    label=move || t("settings.gnupg_home")
+                    help=move || t("settings.gnupg_home_help")
+                >
+                    <input
+                        class="input mono"
+                        aria-label=move || t("settings.gnupg_home")
+                        value=home.clone()
+                        placeholder="~/.gnupg"
+                        on:blur=move |e| {
+                            let value = event_target_value(&e);
+                            if value != home {
+                                update(SettingsPatch {
+                                    gnupg_home: Some((!value.trim().is_empty()).then_some(value)),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    />
+                </Field>
+                <section class="trusted-keys-section" aria-label=move || t("settings.trusted_keys")>
+                    <div class="row">
+                        <strong class="grow">{move || t("settings.trusted_keys")}</strong>
+                        <button
+                            class="btn ghost sm"
+                            aria-label=move || t("common.refresh")
+                            title=move || t("common.refresh")
+                            on:click=move |_| keys.reload()
+                        >
+                            <Icon name="refresh" />
+                        </button>
+                    </div>
+                    {key_list}
+                </section>
+                <Callout>{move || t("settings.signatures_note")}</Callout>
             </div>
         })
     }
@@ -1427,6 +1593,7 @@ pub fn Settings() -> impl IntoView {
                 "ai" => Section::Ai,
                 "profiles" => Section::Profiles,
                 "integrations" => Section::Integrations,
+                "signatures" => Section::Signatures,
                 _ => Section::General,
             });
             store.settings_target.set(None);
@@ -1438,6 +1605,7 @@ pub fn Settings() -> impl IntoView {
         (Section::Ai, "sparkle"),
         (Section::Profiles, "user"),
         (Section::Integrations, "plug"),
+        (Section::Signatures, "shield-check"),
     ];
     view! {
         <div class="settings">
@@ -1459,6 +1627,7 @@ pub fn Settings() -> impl IntoView {
                                     Section::Ai => t("settings.ai"),
                                     Section::Profiles => t("settings.profiles"),
                                     Section::Integrations => t("settings.integrations"),
+                                    Section::Signatures => t("settings.signatures"),
                                 }}
                             </button>
                         }
@@ -1472,6 +1641,7 @@ pub fn Settings() -> impl IntoView {
                     Section::Ai => view! { <AiSection /> }.into_any(),
                     Section::Profiles => view! { <Profiles /> }.into_any(),
                     Section::Integrations => view! { <IntegrationsSection /> }.into_any(),
+                    Section::Signatures => view! { <SignaturesSection /> }.into_any(),
                 }}
             </div>
         </div>
