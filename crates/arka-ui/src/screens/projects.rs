@@ -719,7 +719,7 @@ fn MoveToGroup(
 
 /// F-19.6: elegir carpeta, profundidad y añadir en bloque los repositorios encontrados.
 #[component]
-fn ScanFolderWizard(
+pub(crate) fn ScanFolderWizard(
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_added: Callback<usize>,
 ) -> impl IntoView {

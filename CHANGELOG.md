@@ -2,6 +2,24 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Añadido
+
+- **Nuevo Inicio (dashboard)** (F-19.8): barra lateral con Inicio, Repositorios, Pull Requests, Issues, favoritos,
+  estado del MCP y modelo de IA; hero con accesos a memoria, cambios, revisión IA y contexto de bugs; métricas
+  animadas (repos, PRs, issues, con cambios, en revisión); tabla de repositorios con filtros (todos, favoritos, con
+  cambios, inactivos) y menú de acciones (fetch, pull, terminal integrada o del sistema, explorador, quitar);
+  actividad reciente, PRs con estado de checks, tareas sugeridas a partir del estado real y cobertura de memoria.
+  Las animaciones respetan «reducir movimiento».
+- **Listas agregadas de Pull Requests e Issues** de tus repositorios favoritos y recientes (vía `gh`).
+- **Buscador y terminal en la barra superior** (F-19.9): el buscador abre la paleta (`Ctrl/Cmd+K`); el botón de
+  terminal despliega la del repositorio activo o, en Inicio, deja elegir repositorio.
+
+### Cambiado
+
+- La vista de tarjetas de proyectos pasa a la sección **Repositorios** de Inicio.
+
 ## [0.8.0] - 2026-12-06
 
 ### Añadido

@@ -49,11 +49,11 @@ const STEPS: &[Step] = &[
     Step {
         name: "01-proyectos",
         action: "",
-        expect: (".card", 1),
+        expect: (".home-repo-row", 1),
     },
     Step {
         name: "02-historial",
-        action: "arkaClick('.card')",
+        action: "arkaClick('.home-repo-row')",
         expect: (".graph-row", 5),
     },
     Step {

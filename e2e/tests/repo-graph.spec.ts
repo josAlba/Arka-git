@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, showRepositories } from '../helpers/app';
 import { fixtures, historyRows } from '../helpers/fixtures';
 import { installTauriMock } from '../helpers/tauri-mock';
 
@@ -23,7 +23,7 @@ async function reloadWithGravatar(page: Page, status = 200): Promise<void> {
     fixtures: { settings: { ...fixtures.settings, gravatarEnabled: true } },
   });
   await page.reload();
-  await expect(page.locator('.projects')).toBeVisible();
+  await showRepositories(page);
   await openMainRepo(page);
 }
 

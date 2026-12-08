@@ -16,7 +16,7 @@ async function gotoSettings(page: Page, settings: typeof defaultSettings) {
   );
   await installTauriMock(page, { fixtures: { settings } });
   await page.goto('/');
-  await expect(page.locator('.projects')).toBeVisible();
+  await expect(page.locator('.home')).toBeVisible();
   await page.getByRole('button', { name: 'Ajustes' }).click();
 }
 

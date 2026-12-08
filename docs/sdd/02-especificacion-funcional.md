@@ -424,6 +424,15 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
 - **F-19.5** "Fetch de todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).
 - **F-19.6** "Escanear carpeta…": busca repos git en una carpeta (profundidad configurable) y permite añadirlos en bloque.
 - **F-19.7** El estado de las tarjetas se calcula de forma perezosa (solo tarjetas visibles) y en paralelo limitado (máx. 4 procesos git).
+- **F-19.8** **Inicio (dashboard)**: pantalla de arranque con barra lateral (Inicio, Repositorios, Pull Requests,
+  Issues, Asistente IA, favoritos, estado del MCP y modelo de IA), hero con accesos a memoria, cambios, revisión IA y
+  contexto de bugs, métricas (repos, PRs, issues, con cambios, en revisión), tabla de repositorios con filtros
+  (todos, favoritos, con cambios, inactivos ≥ 30 días sin commits) y menú de acciones, actividad reciente, PRs,
+  tareas sugeridas a partir del estado real (revisar PR, pull, commit, push, indexar memoria) y cobertura de memoria.
+  Las PRs/issues se consultan con `gh` en los 8 repos más relevantes (favoritos primero). La vista de tarjetas de
+  F-19.1 pasa a la sección "Repositorios". Animaciones suaves que respetan `prefers-reduced-motion`.
+- **F-19.9** Barra superior con buscador (abre la paleta F-53, `Ctrl/⌘+K`) y botón de terminal: con un repositorio
+  activo despliega su terminal integrada (F-18); en Inicio deja elegir repositorio (integrada o del sistema).
 ```gherkin
 Escenario: Filtrar proyectos con cambios
   Dado 5 proyectos, 2 de ellos con cambios sin commit
