@@ -44,11 +44,16 @@ fn text_payload(value: &JsValue) -> Option<String> {
         .or_else(|| js_sys::JSON::stringify(value).ok().map(String::from))
 }
 
-/// F-18.2: abre el PTY. `on_output` recibe trozos de texto y `on_exit` el código de salida.
+/// Destino de una pestaña de terminal: shell local en `cwd` o sesión `ssh` (F-24.5).
+pub enum SessionTarget {
+    Local { cwd: String, shell: Option<String> },
+    Ssh { connection_id: String, path: String },
+}
+
+/// F-18.2 / F-24.5: abre el PTY. `on_output` recibe trozos de texto y `on_exit` el código de salida.
 pub async fn open_session(
     tab_id: String,
-    cwd: String,
-    shell: Option<String>,
+    target: SessionTarget,
     cols: u16,
     rows: u16,
     on_output: impl Fn(String) + 'static,
@@ -69,17 +74,31 @@ pub async fn open_session(
     })?;
 
     let args = Object::new();
-    set(&args, "cwd", &JsValue::from_str(&cwd))?;
-    match &shell {
-        Some(shell) => set(&args, "shell", &JsValue::from_str(shell))?,
-        None => set(&args, "shell", &JsValue::NULL)?,
-    }
+    let command = match &target {
+        SessionTarget::Local { cwd, shell } => {
+            set(&args, "cwd", &JsValue::from_str(cwd))?;
+            match shell {
+                Some(shell) => set(&args, "shell", &JsValue::from_str(shell))?,
+                None => set(&args, "shell", &JsValue::NULL)?,
+            }
+            "terminal_open"
+        }
+        SessionTarget::Ssh {
+            connection_id,
+            path,
+        } => {
+            // Solo viajan el id de la conexión y la ruta: el backend construye `ssh` (ADR-0010).
+            set(&args, "connectionId", &JsValue::from_str(connection_id))?;
+            set(&args, "path", &JsValue::from_str(path))?;
+            "terminal_open_ssh"
+        }
+    };
     set(&args, "cols", &JsValue::from_f64(f64::from(cols)))?;
     set(&args, "rows", &JsValue::from_f64(f64::from(rows)))?;
     set(&args, "onOutput", output.value())?;
     set(&args, "onExit", exit.value())?;
 
-    let result = ipc::invoke("terminal_open", &args).await;
+    let result = ipc::invoke(command, &args).await;
     match result {
         Ok(value) => {
             CHANNELS.with(|c| {

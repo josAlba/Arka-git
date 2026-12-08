@@ -32,6 +32,8 @@ pub enum HomeSection {
     Repositories,
     PullRequests,
     Issues,
+    /// F-24: conexiones SSH y repositorios remotos.
+    Ssh,
 }
 
 /// Vista central de un repositorio.
@@ -268,6 +270,8 @@ pub struct Store {
     pub assistant_width: RwSignal<u32>,
     /// Sección visible en Inicio (se conserva al cambiar de pestaña).
     pub home_section: RwSignal<HomeSection>,
+    /// F-24.5: repositorio remoto seleccionado en «Remotos SSH» (con su panel de terminal).
+    pub ssh_selected: RwSignal<Option<crate::ssh::RemoteTarget>>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -366,6 +370,7 @@ impl Store {
             detail_width: RwSignal::new(load_width(&panels::DETAIL)),
             assistant_width: RwSignal::new(load_width(&panels::ASSISTANT)),
             home_section: RwSignal::new(HomeSection::Dashboard),
+            ssh_selected: RwSignal::new(None),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -448,6 +453,20 @@ impl Store {
     pub fn open_repo_terminal(&self, path: &str) {
         self.open_repo(path);
         self.arc(path).terminal_panel_open.set(true);
+    }
+
+    /// F-24.5: va a «Remotos SSH», selecciona el repositorio remoto y abre una terminal en él.
+    pub fn open_remote_terminal(&self, target: crate::ssh::RemoteTarget, name: &str) {
+        let key = target.key();
+        self.arc(&key).terminal_panel_open.set(true);
+        self.arc(&key).terminal_request.set(Some(TerminalRequest {
+            worktree: target.path.clone(),
+            branch: name.to_string(),
+            color: 0,
+        }));
+        self.ssh_selected.set(Some(target));
+        self.home_section.set(HomeSection::Ssh);
+        self.active.set(Active::Projects);
     }
 
     /// Abre un repositorio directamente en una vista concreta.

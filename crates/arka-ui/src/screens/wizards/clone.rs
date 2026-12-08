@@ -32,7 +32,7 @@ const STEP_REPO: usize = 1;
 const STEP_DEST: usize = 2;
 const STEP_PROGRESS: usize = 3;
 
-fn phase_label(phase: ClonePhase) -> String {
+pub(crate) fn phase_label(phase: ClonePhase) -> String {
     match phase {
         ClonePhase::Connecting => t("clone.phase_connecting"),
         ClonePhase::Counting => t("clone.phase_counting"),

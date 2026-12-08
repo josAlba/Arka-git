@@ -1866,6 +1866,9 @@ pub fn Projects() -> impl IntoView {
                         </div>
                     </Show>
                 </section>
+                <Show when=move || !github.get()>
+                    <crate::screens::ssh::RemoteRepositoriesSection />
+                </Show>
             </div>
 
             {move || match wizard.get() {

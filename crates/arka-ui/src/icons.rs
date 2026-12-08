@@ -41,6 +41,7 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "eye" => include_str!("icons/eye.svg"),
         "filter" => include_str!("icons/filter.svg"),
         "warn" => include_str!("icons/warn.svg"),
+        "server" => include_str!("icons/server.svg"),
         "search" => include_str!("icons/search.svg"),
         "plus" => include_str!("icons/plus.svg"),
         "pencil" => include_str!("icons/pencil.svg"),

@@ -643,6 +643,41 @@ export const forgeRepositories = [
   },
 ];
 
+/** F-24: conexiones SSH (sin secretos) y repositorios remotos. */
+export const sshConnections = [
+  {
+    id: 'ssh-dev',
+    name: 'Dev',
+    host: 'dev.example.com',
+    user: 'ana',
+    auth: { kind: 'agent' },
+    label: 'ana@dev.example.com',
+  },
+];
+
+export const sshRepositories: Array<Record<string, unknown>> = [];
+
+/** F-24.2: carpetas remotas por ruta (la clave vacía y `~` son el $HOME). */
+export const sshDirectories: Record<string, unknown> = {
+  '/home/ana': {
+    path: '/home/ana',
+    parent: '/home',
+    entries: [
+      { name: '.config', path: '/home/ana/.config', isRepository: false, hidden: true },
+      { name: 'src', path: '/home/ana/src', isRepository: false, hidden: false },
+    ],
+  },
+  '/home/ana/src': {
+    path: '/home/ana/src',
+    parent: '/home/ana',
+    entries: [
+      { name: 'api', path: '/home/ana/src/api', isRepository: true, hidden: false },
+      { name: 'notas', path: '/home/ana/src/notas', isRepository: false, hidden: false },
+      { name: 'web', path: '/home/ana/src/web', isRepository: true, hidden: false },
+    ],
+  },
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -676,6 +711,9 @@ export const fixtures = {
   repoHealth,
   fsck,
   maintenance,
+  sshConnections,
+  sshRepositories,
+  sshDirectories,
   chatPrompts: { prompts: [] },
   chatHistory: [],
 };
