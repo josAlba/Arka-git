@@ -681,6 +681,51 @@ const memoryRepoMap = {
   negativeFacts: [],
 };
 
+/** F-25: reflog de HEAD (más reciente primero). */
+export const reflog = [
+  {
+    selector: 'HEAD@{0}',
+    hash: historyRows[0].hash,
+    shortHash: historyRows[0].hash.slice(0, 7),
+    action: 'reset',
+    message: 'moving to HEAD~1',
+    date: '2026-12-08T09:30:00+01:00',
+  },
+  {
+    selector: 'HEAD@{1}',
+    hash: historyRows[1].hash,
+    shortHash: historyRows[1].hash.slice(0, 7),
+    action: 'commit',
+    message: 'feat(ui): panel de archivos',
+    date: '2026-12-08T09:00:00+01:00',
+  },
+  {
+    selector: 'HEAD@{2}',
+    hash: historyRows[2].hash,
+    shortHash: historyRows[2].hash.slice(0, 7),
+    action: 'checkout',
+    message: 'moving from main to develop',
+    date: '2026-12-07T18:00:00+01:00',
+  },
+];
+
+/** F-25: plan de «Deshacer» para el reset más reciente. */
+export const undoPlan = {
+  entry: {
+    id: 7,
+    operation: 'reset',
+    at: '2026-12-08T09:30:00.000Z',
+    description: 'HEAD~1',
+    branch: 'develop',
+    before: historyRows[1].hash,
+    after: historyRows[0].hash,
+  },
+  action: 'reset-keep',
+  target: historyRows[1].hash,
+  command: `git reset --keep ${historyRows[1].hash.slice(0, 7)}`,
+  warnings: ['dirty-tree'],
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -719,4 +764,6 @@ export const fixtures = {
   /** F-21: sobrescribe campos de `memory.status` (p. ej. indexación en curso). */
   memoryStatus: {} as Record<string, unknown>,
   memoryRepoMap,
+  reflog,
+  undoPlan: undoPlan as Record<string, unknown>,
 };

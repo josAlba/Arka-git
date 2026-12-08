@@ -312,6 +312,13 @@ export async function installTauriMock(
             return { valid: true, error: null, warnings: [] };
           case 'vc.validateCommitMessage':
             return { valid: true, error: null, warnings: [] };
+          case 'vc.reflog':
+            return data.reflog;
+          case 'vc.undoPreview':
+            return data.undoPlan;
+          case 'vc.undo':
+          case 'vc.restoreRef':
+            return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':

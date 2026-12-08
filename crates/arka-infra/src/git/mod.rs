@@ -5,6 +5,7 @@ pub mod identity;
 pub mod integration;
 pub mod maintenance;
 pub mod parsers;
+pub mod refs;
 pub mod runner;
 pub mod scanner;
 pub mod templates;
@@ -16,6 +17,7 @@ pub use conflict::GitConflict;
 pub use identity::GitIdentityConfig;
 pub use integration::GitIntegration;
 pub use maintenance::GitRepositoryMaintenance;
+pub use refs::GitRefs;
 pub use runner::{CommandAudit, CommandRecord, GitOptions, GitRunner, map_git_error};
 pub use scanner::GitRepositoryScanner;
 pub use version_control::{

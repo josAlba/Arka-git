@@ -981,3 +981,103 @@ impl IntegrationGateway for FakeIntegration {
         self.result()
     }
 }
+
+/// F-25: referencias en memoria. `after_next_call` simula que la operación movió HEAD.
+#[derive(Default)]
+pub struct FakeRefs {
+    pub state: Mutex<(Option<String>, Option<String>)>,
+    pub branches: Mutex<HashMap<String, String>>,
+    pub pending: Mutex<Option<(String, String)>>,
+    pub snapshots: Mutex<u32>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeRefs {
+    pub fn at(branch: &str, head: &str) -> Self {
+        let refs = Self::default();
+        *refs.state.lock().unwrap() = (Some(branch.into()), Some(head.into()));
+        refs.set_branch(branch, head);
+        refs
+    }
+
+    pub fn set_branch(&self, name: &str, hash: &str) {
+        self.branches
+            .lock()
+            .unwrap()
+            .insert(name.into(), hash.into());
+    }
+
+    /// Tras la primera foto, HEAD pasa a `branch@head` (simula la operación real).
+    pub fn after_next_call(&self, branch: &str, head: &str) {
+        *self.pending.lock().unwrap() = Some((branch.into(), head.into()));
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::RefGateway for FakeRefs {
+    async fn snapshot(
+        &self,
+        _repo: &str,
+        tracked: Option<&str>,
+    ) -> AppResult<crate::version_control::domain::RefSnapshot> {
+        let mut n = self.snapshots.lock().unwrap();
+        *n += 1;
+        if *n == 2
+            && let Some((branch, head)) = self.pending.lock().unwrap().take()
+        {
+            self.set_branch(&branch, &head);
+            *self.state.lock().unwrap() = (Some(branch), Some(head));
+        }
+        let (branch, head) = self.state.lock().unwrap().clone();
+        Ok(crate::version_control::domain::RefSnapshot {
+            branch,
+            head,
+            tracked: tracked.and_then(|t| self.branches.lock().unwrap().get(t).cloned()),
+        })
+    }
+    async fn reflog(
+        &self,
+        _repo: &str,
+        reference: &str,
+        limit: u32,
+    ) -> AppResult<Vec<crate::version_control::domain::ReflogEntry>> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("reflog:{reference}:{limit}"));
+        Ok(vec![crate::version_control::domain::ReflogEntry {
+            selector: "HEAD@{0}".into(),
+            hash: "abc1234def".into(),
+            action: arka_contract::ReflogActionDto::Commit,
+            message: "feat: x".into(),
+            date: "2026-12-08T10:00:00+01:00".into(),
+        }])
+    }
+    async fn reset_to(
+        &self,
+        _repo: &str,
+        target: &str,
+        mode: super::ports::RestoreMode,
+    ) -> AppResult<()> {
+        let mode = match mode {
+            super::ports::RestoreMode::Soft => "soft",
+            super::ports::RestoreMode::Keep => "keep",
+        };
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("reset:{mode}:{target}"));
+        Ok(())
+    }
+    async fn move_branch(&self, _repo: &str, branch: &str, target: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("branch-f:{branch}:{target}"));
+        Ok(())
+    }
+}

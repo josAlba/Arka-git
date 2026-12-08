@@ -9,3 +9,4 @@ pub mod profile_setup;
 pub mod rebase;
 pub mod remote;
 pub mod reset;
+pub mod undo;

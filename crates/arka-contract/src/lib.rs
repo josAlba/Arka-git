@@ -2332,6 +2332,173 @@ message!(
     OperationOutcomeDto
 );
 
+// ───────────────────────────── Reflog y deshacer (F-25) ─────────────────────────────
+
+/// F-25.1: acción de una entrada del reflog, deducida de su mensaje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReflogActionDto {
+    Commit,
+    Amend,
+    Checkout,
+    Reset,
+    Rebase,
+    Merge,
+    Pull,
+    CherryPick,
+    Revert,
+    Branch,
+    Clone,
+    Other,
+}
+
+/// F-25.1: una entrada de `git reflog`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReflogEntryDto {
+    /// Selector estable de git, p. ej. `HEAD@{3}`.
+    pub selector: String,
+    pub hash: String,
+    pub short_hash: String,
+    pub action: ReflogActionDto,
+    /// Mensaje sin el prefijo de la acción (p. ej. `moving from main to dev`).
+    pub message: String,
+    /// ISO 8601.
+    pub date: String,
+}
+
+/// F-25.1: reflog de una referencia (por defecto `HEAD`), más reciente primero.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcReflog {
+    pub repo: String,
+    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+message!(VcReflog, "vc.reflog", Query, Vec<ReflogEntryDto>);
+
+/// F-25.1: lleva HEAD (`reset --keep`) o una rama que no es la actual (`branch -f`) a `target`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoreRef {
+    pub repo: String,
+    pub target: String,
+    /// Rama a mover; `None` o la rama actual = HEAD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+message!(RestoreRef, "vc.restoreRef", Command, ());
+
+/// F-25.2: operación de historia hecha desde Arka y registrada en el diario.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum JournalOperationDto {
+    Commit,
+    Amend,
+    Reset,
+    Rebase,
+    Merge,
+    Checkout,
+    DeleteBranch,
+    Restore,
+}
+
+/// F-25.2: entrada del diario de operaciones con el estado previo de la referencia afectada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalEntryDto {
+    pub id: u64,
+    pub operation: JournalOperationDto,
+    /// ISO 8601.
+    pub at: String,
+    /// Detalle legible (destino del reset, rama borrada…).
+    pub description: String,
+    /// Rama afectada, si la hay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+}
+
+/// F-25.2: cómo se deshace la operación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UndoActionDto {
+    /// `git reset --soft <antes>`: deshace un commit/amend conservando los cambios preparados.
+    ResetSoft,
+    /// `git reset --keep <antes>`: conserva los cambios locales y aborta si chocarían.
+    ResetKeep,
+    /// `git checkout <ref anterior>`.
+    Checkout,
+    /// `git branch <rama> <último hash>`.
+    RecreateBranch,
+    /// `git branch -f <rama> <antes>` (rama que no es la actual).
+    MoveBranch,
+}
+
+/// F-25.2: motivo por el que no es seguro deshacer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UndoBlockDto {
+    NothingToUndo,
+    OperationInProgress,
+    Conflicts,
+    /// HEAD o la rama han cambiado después de la operación.
+    HeadMoved,
+    BranchExists,
+    InitialCommit,
+}
+
+/// F-25.2: aviso que el wizard muestra antes de confirmar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UndoWarningDto {
+    /// Hay cambios sin commit: `--keep` los conserva, pero git abortará si chocan.
+    DirtyTree,
+    /// El merge cambió de rama antes de integrar; deshacer no vuelve a la rama de origen.
+    BranchSwitchKept,
+}
+
+/// F-25.2: plan calculado por el dominio para deshacer la última operación.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoPlanDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<JournalEntryDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<UndoActionDto>,
+    /// Hash o referencia a la que se vuelve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Comando git equivalente, para la vista previa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub warnings: Vec<UndoWarningDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<UndoBlockDto>,
+}
+
+/// F-25.2: qué se desharía ahora (no muta nada).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcUndoPreview {
+    pub repo: String,
+}
+message!(VcUndoPreview, "vc.undoPreview", Query, UndoPlanDto);
+
+/// F-25.2: deshace la entrada `entry_id`, que debe seguir siendo la última sin deshacer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoLastOperation {
+    pub repo: String,
+    pub entry_id: u64,
+}
+message!(UndoLastOperation, "vc.undo", Command, ());
+
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4548,11 +4715,57 @@ mod tests {
             ShowInFolder::TYPE,
             OpenAssistantWindow::TYPE,
             OpenSystemTerminal::TYPE,
+            // F-25
+            VcReflog::TYPE,
+            RestoreRef::TYPE,
+            VcUndoPreview::TYPE,
+            UndoLastOperation::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), types.len(), "hay TYPE duplicados");
+    }
+
+    #[test]
+    fn f_25_reflog_y_deshacer_serializan_en_camel_case() {
+        let q: VcReflog = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(q.reference, None);
+        assert_eq!(
+            serde_json::to_string(&VcReflog {
+                repo: "/r".into(),
+                reference: Some("main".into()),
+                limit: None,
+            })
+            .unwrap(),
+            r#"{"repo":"/r","ref":"main"}"#
+        );
+        let undo = UndoLastOperation {
+            repo: "/r".into(),
+            entry_id: 3,
+        };
+        assert_eq!(
+            serde_json::to_string(&undo).unwrap(),
+            r#"{"repo":"/r","entryId":3}"#
+        );
+        let plan = UndoPlanDto {
+            action: Some(UndoActionDto::ResetKeep),
+            blocked: Some(UndoBlockDto::HeadMoved),
+            warnings: vec![UndoWarningDto::DirtyTree],
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&plan).unwrap();
+        assert_eq!(json["action"], "reset-keep");
+        assert_eq!(json["blocked"], "head-moved");
+        assert_eq!(json["warnings"][0], "dirty-tree");
+        assert_eq!(
+            serde_json::to_value(JournalOperationDto::DeleteBranch).unwrap(),
+            "delete-branch"
+        );
+        assert_eq!(
+            serde_json::to_value(ReflogActionDto::CherryPick).unwrap(),
+            "cherry-pick"
+        );
     }
 
     #[test]

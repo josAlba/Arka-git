@@ -1,0 +1,278 @@
+//! F-25: reflog, foto de referencias y movimientos seguros de HEAD/ramas sobre la CLI de git.
+
+use arka_contract::ReflogActionDto;
+use arka_core::shared::AppResult;
+use arka_core::version_control::application::ports::{RefGateway, RestoreMode};
+use arka_core::version_control::domain::{RefSnapshot, ReflogEntry};
+use async_trait::async_trait;
+
+use super::runner::GitRunner;
+use super::version_control::safe_ref;
+use crate::git_args;
+
+/// `%H␟%gd␟%gs`: hash, selector con fecha (`--date=iso-strict`) y asunto del reflog.
+pub const REFLOG_FORMAT: &str = "%H%x1f%gd%x1f%gs";
+
+/// Deduce la acción y el mensaje a partir del asunto del reflog (`commit (amend): …`).
+pub fn classify_reflog_subject(subject: &str) -> (ReflogActionDto, String) {
+    let (head, rest) = match subject.split_once(": ") {
+        Some((h, r)) => (h.trim(), r.trim().to_string()),
+        None => (subject.trim(), String::new()),
+    };
+    let word = head.split([' ', '(']).next().unwrap_or_default();
+    let action = match word {
+        "commit" if head.contains("(amend)") => ReflogActionDto::Amend,
+        "commit" if head.contains("(merge)") => ReflogActionDto::Merge,
+        "commit" => ReflogActionDto::Commit,
+        "checkout" | "switch" => ReflogActionDto::Checkout,
+        "reset" => ReflogActionDto::Reset,
+        "rebase" => ReflogActionDto::Rebase,
+        "merge" => ReflogActionDto::Merge,
+        "pull" => ReflogActionDto::Pull,
+        "cherry-pick" => ReflogActionDto::CherryPick,
+        "revert" => ReflogActionDto::Revert,
+        "branch" => ReflogActionDto::Branch,
+        "clone" => ReflogActionDto::Clone,
+        _ => ReflogActionDto::Other,
+    };
+    let message = match action {
+        // `merge feature: Fast-forward` → `feature: Fast-forward`.
+        ReflogActionDto::Merge if word == "merge" => {
+            let source = head.strip_prefix("merge").unwrap_or_default().trim();
+            if source.is_empty() {
+                rest
+            } else {
+                format!("{source}: {rest}")
+            }
+        }
+        ReflogActionDto::Other if rest.is_empty() => head.to_string(),
+        ReflogActionDto::Other => subject.trim().to_string(),
+        _ => rest,
+    };
+    (action, message)
+}
+
+/// Interpreta `git reflog show --date=iso-strict --format=REFLOG_FORMAT <ref>`.
+///
+/// Con `--date`, git pone la fecha en el selector (`HEAD@{2026-…}`), así que el índice
+/// `@{n}` se reconstruye por posición.
+pub fn parse_reflog(stdout: &str, reference: &str) -> Vec<ReflogEntry> {
+    stdout
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\u{1f}');
+            let hash = parts.next()?.trim().to_string();
+            let selector = parts.next().unwrap_or_default();
+            let subject = parts.next().unwrap_or_default();
+            if hash.is_empty() {
+                return None;
+            }
+            let date = selector
+                .split_once("@{")
+                .and_then(|(_, rest)| rest.strip_suffix('}'))
+                .unwrap_or_default()
+                .to_string();
+            let (action, message) = classify_reflog_subject(subject);
+            Some((hash, date, action, message))
+        })
+        .enumerate()
+        .map(|(i, (hash, date, action, message))| ReflogEntry {
+            selector: format!("{reference}@{{{i}}}"),
+            hash,
+            action,
+            message,
+            date,
+        })
+        .collect()
+}
+
+#[derive(Clone)]
+pub struct GitRefs {
+    git: GitRunner,
+}
+
+impl GitRefs {
+    pub fn new(git: GitRunner) -> Self {
+        Self { git }
+    }
+
+    async fn optional(&self, repo: &str, args: &[String]) -> Option<String> {
+        self.git
+            .try_exec(repo, args)
+            .await
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+}
+
+#[async_trait]
+impl RefGateway for GitRefs {
+    async fn snapshot(&self, repo: &str, tracked: Option<&str>) -> AppResult<RefSnapshot> {
+        let branch = self
+            .optional(
+                repo,
+                &git_args!["symbolic-ref", "--quiet", "--short", "HEAD"],
+            )
+            .await;
+        let head = self
+            .optional(repo, &git_args!["rev-parse", "--verify", "--quiet", "HEAD"])
+            .await;
+        let tracked = match tracked {
+            Some(name) => {
+                let name = safe_ref(name)?;
+                self.optional(
+                    repo,
+                    &git_args![
+                        "rev-parse",
+                        "--verify",
+                        "--quiet",
+                        format!("refs/heads/{name}")
+                    ],
+                )
+                .await
+            }
+            None => None,
+        };
+        Ok(RefSnapshot {
+            branch,
+            head,
+            tracked,
+        })
+    }
+
+    async fn reflog(&self, repo: &str, reference: &str, limit: u32) -> AppResult<Vec<ReflogEntry>> {
+        let reference = safe_ref(reference)?;
+        // Un repo sin commits no tiene reflog: lista vacía en vez de error.
+        let out = self
+            .git
+            .try_exec(
+                repo,
+                &git_args![
+                    "reflog",
+                    "show",
+                    "--date=iso-strict",
+                    format!("--format={REFLOG_FORMAT}"),
+                    "-n",
+                    limit.to_string(),
+                    reference,
+                    "--"
+                ],
+            )
+            .await
+            .unwrap_or_default();
+        Ok(parse_reflog(&out, reference))
+    }
+
+    async fn reset_to(&self, repo: &str, target: &str, mode: RestoreMode) -> AppResult<()> {
+        let target = safe_ref(target)?;
+        let flag = match mode {
+            RestoreMode::Soft => "--soft",
+            RestoreMode::Keep => "--keep",
+        };
+        self.git
+            .exec(repo, &git_args!["reset", flag, target, "--"])
+            .await
+            .map(drop)
+    }
+
+    async fn move_branch(&self, repo: &str, branch: &str, target: &str) -> AppResult<()> {
+        let branch = safe_ref(branch)?;
+        let target = safe_ref(target)?;
+        self.git
+            .exec(repo, &git_args!["branch", "-f", branch, target])
+            .await
+            .map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f_25_clasifica_los_asuntos_del_reflog() {
+        let cases = [
+            (
+                "commit: feat: login",
+                ReflogActionDto::Commit,
+                "feat: login",
+            ),
+            ("commit (initial): first", ReflogActionDto::Commit, "first"),
+            ("commit (amend): amended", ReflogActionDto::Amend, "amended"),
+            ("commit (merge): Merge x", ReflogActionDto::Merge, "Merge x"),
+            (
+                "checkout: moving from main to dev",
+                ReflogActionDto::Checkout,
+                "moving from main to dev",
+            ),
+            (
+                "reset: moving to HEAD~1",
+                ReflogActionDto::Reset,
+                "moving to HEAD~1",
+            ),
+            (
+                "rebase (finish): returning to refs/heads/dev",
+                ReflogActionDto::Rebase,
+                "returning to refs/heads/dev",
+            ),
+            (
+                "rebase -i (start): checkout main",
+                ReflogActionDto::Rebase,
+                "checkout main",
+            ),
+            (
+                "merge dev: Fast-forward",
+                ReflogActionDto::Merge,
+                "dev: Fast-forward",
+            ),
+            ("pull: Fast-forward", ReflogActionDto::Pull, "Fast-forward"),
+            ("cherry-pick: fix: x", ReflogActionDto::CherryPick, "fix: x"),
+            (
+                "revert: Revert \"x\"",
+                ReflogActionDto::Revert,
+                "Revert \"x\"",
+            ),
+            (
+                "branch: Created from HEAD",
+                ReflogActionDto::Branch,
+                "Created from HEAD",
+            ),
+            (
+                "clone: from https://x/y.git",
+                ReflogActionDto::Clone,
+                "from https://x/y.git",
+            ),
+            ("update by push", ReflogActionDto::Other, "update by push"),
+        ];
+        for (subject, action, message) in cases {
+            assert_eq!(
+                classify_reflog_subject(subject),
+                (action, message.to_string()),
+                "{subject}"
+            );
+        }
+    }
+
+    #[test]
+    fn f_25_parsea_el_reflog_con_fecha_y_reconstruye_el_selector() {
+        let out = "aca7817\u{1f}HEAD@{2026-12-08T18:32:54+01:00}\u{1f}commit (amend): amended\n\
+                   1bb7ce9\u{1f}HEAD@{2026-12-08T18:30:00+01:00}\u{1f}reset: moving to HEAD~1\n\n";
+        let entries = parse_reflog(out, "HEAD");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].selector, "HEAD@{0}");
+        assert_eq!(entries[0].hash, "aca7817");
+        assert_eq!(entries[0].action, ReflogActionDto::Amend);
+        assert_eq!(entries[0].date, "2026-12-08T18:32:54+01:00");
+        assert_eq!(entries[1].selector, "HEAD@{1}");
+        assert_eq!(entries[1].message, "moving to HEAD~1");
+    }
+
+    #[test]
+    fn f_25_el_reflog_vacio_o_incompleto_no_falla() {
+        assert!(parse_reflog("", "HEAD").is_empty());
+        let e = parse_reflog("abc\u{1f}main@{x}", "main");
+        assert_eq!(e[0].selector, "main@{0}");
+        assert_eq!(e[0].action, ReflogActionDto::Other);
+    }
+}

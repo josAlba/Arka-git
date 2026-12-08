@@ -33,7 +33,7 @@ use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIntegration, FakeMaintenance,
-    FakePatch, FakeRemotes, FakeStashes, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakePatch, FakeRefs, FakeRemotes, FakeStashes, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -42,6 +42,10 @@ use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    let refs = Arc::new(FakeRefs::default());
+    let journal = Arc::new(InMemoryDocumentStore::new(
+        crate::version_control::domain::OperationJournal::default(),
+    ));
     let history = Arc::new(FakeHistory::new());
     let file_history = Arc::new(FakeFileHistory::default());
     let wt = Arc::new(FakeWorkingTree::new());
@@ -162,7 +166,26 @@ fn bus() -> Bus {
         .register::<Stage, _>(vc::StageHandler::new(wt.clone()))
         .register::<Unstage, _>(vc::UnstageHandler::new(wt.clone()))
         .register::<Discard, _>(vc::DiscardHandler::new(wt.clone()))
-        .register::<Commit, _>(vc::CommitHandler::new(wt.clone()))
+        .register::<Commit, _>(vc::JournaledHandler::new(
+            vc::CommitHandler::new(wt.clone()),
+            refs.clone(),
+            journal.clone(),
+            clock.clone(),
+        ))
+        // F-25: reflog, restaurar y deshacer
+        .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
+        .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
+        .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
+            refs.clone(),
+            wt.clone(),
+            journal.clone(),
+        ))
+        .register::<UndoLastOperation, _>(vc::UndoLastOperationHandler::new(
+            refs.clone(),
+            wt.clone(),
+            branches.clone(),
+            journal.clone(),
+        ))
         .register::<Stash, _>(vc::StashHandler::new(wt.clone()))
         .register::<StashPop, _>(vc::StashPopHandler::new(stashes.clone()))
         .register::<VcStashes, _>(vc::StashesQueryHandler::new(stashes.clone()))
@@ -451,7 +474,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenAssistantWindow::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 183 - app_only.len());
+    assert_eq!(registered.len(), 187 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

@@ -10,6 +10,7 @@ pub mod integrations;
 pub mod memory;
 pub mod memory_stage;
 pub mod projects;
+pub mod reflog;
 pub mod remotes;
 pub mod repo;
 pub mod settings;

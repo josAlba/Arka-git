@@ -31,7 +31,7 @@ use arka_infra::mcp::McpServer;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
-    GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitRemotes,
+    GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitRefs, GitRemotes,
     GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
     GitRepositoryScanner, GitRunner, GitStashes, GitTags, GitWorkingTree, GitWorktrees,
     JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
@@ -96,6 +96,17 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let maintenance = Arc::new(GitRepositoryMaintenance::new(git.clone()));
     let integration = Arc::new(GitIntegration::new(git.clone()));
     let conflict = Arc::new(GitConflict::new(git.clone()));
+    // F-25: referencias y diario de operaciones hechas desde Arka (para «Deshacer»).
+    let refs = Arc::new(GitRefs::new(git.clone()));
+    let journal = Arc::new(JsonDocumentStore::new(
+        data("operation-journal.json"),
+        arka_core::version_control::domain::OperationJournal::default(),
+    ));
+    let journaled = Journaling {
+        refs: refs.clone(),
+        journal: journal.clone(),
+        clock: clock.clone(),
+    };
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
@@ -289,17 +300,17 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<StopMaintenance, _>(vc::StopMaintenanceHandler::new(maintenance.clone()))
         .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
         .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
-        .register::<Merge, _>(vc::MergeHandler::new(
+        .register::<Merge, _>(journaled.wrap(vc::MergeHandler::new(
             integration.clone(),
             working_tree.clone(),
             branches.clone(),
-        ))
+        )))
         .register::<VcRebasePreview, _>(vc::RebasePreviewHandler::new(integration.clone()))
         .register::<VcValidateRebasePlan, _>(vc::ValidateRebasePlanHandler)
-        .register::<Rebase, _>(vc::RebaseHandler::new(
+        .register::<Rebase, _>(journaled.wrap(vc::RebaseHandler::new(
             integration.clone(),
             working_tree.clone(),
-        ))
+        )))
         .register::<CherryPick, _>(vc::CherryPickHandler::new(
             integration.clone(),
             working_tree.clone(),
@@ -308,10 +319,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             integration.clone(),
             working_tree.clone(),
         ))
-        .register::<Reset, _>(vc::ResetHandler::new(
+        .register::<Reset, _>(journaled.wrap(vc::ResetHandler::new(
             integration.clone(),
             working_tree.clone(),
-        ))
+        )))
         .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
         .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
         .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
@@ -320,10 +331,27 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             conflict.clone(),
         ))
         .register::<MarkConflictResolved, _>(vc::MarkConflictResolvedHandler::new(conflict.clone()))
-        .register::<Commit, _>(vc::CommitHandler::new(working_tree.clone()))
-        .register::<Checkout, _>(vc::CheckoutHandler::new(branches.clone()))
+        .register::<Commit, _>(journaled.wrap(vc::CommitHandler::new(working_tree.clone())))
+        .register::<Checkout, _>(journaled.wrap(vc::CheckoutHandler::new(branches.clone())))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
-        .register::<DeleteBranch, _>(vc::DeleteBranchHandler::new(branches.clone()))
+        .register::<DeleteBranch, _>(journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())))
+        // F-25: reflog, restaurar referencias y deshacer
+        .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
+        .register::<RestoreRef, _>(journaled.wrap(vc::RestoreRefHandler::new(
+            refs.clone(),
+            working_tree.clone(),
+        )))
+        .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
+            refs.clone(),
+            working_tree.clone(),
+            journal.clone(),
+        ))
+        .register::<UndoLastOperation, _>(vc::UndoLastOperationHandler::new(
+            refs,
+            working_tree.clone(),
+            branches.clone(),
+            journal,
+        ))
         .register::<VcWorktrees, _>(vc::WorktreesQueryHandler::new(
             worktrees.clone(),
             working_tree.clone(),
@@ -579,6 +607,24 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<McpStart, _>(memory::McpStartHandler::new(memory_service.clone()))
         .register::<McpStop, _>(memory::McpStopHandler::new(memory_service.clone()))
         .register::<McpRevokeClient, _>(memory::McpRevokeHandler::new(memory_service.clone()))
+}
+
+/// F-25: envuelve los handlers de historia para registrar el diario de operaciones.
+struct Journaling {
+    refs: Arc<GitRefs>,
+    journal: Arc<dyn DocumentStore<arka_core::version_control::domain::OperationJournal>>,
+    clock: Arc<SystemClock>,
+}
+
+impl Journaling {
+    fn wrap<H>(&self, inner: H) -> vc::JournaledHandler<H> {
+        vc::JournaledHandler::new(
+            inner,
+            self.refs.clone(),
+            self.journal.clone(),
+            self.clock.clone(),
+        )
+    }
 }
 
 /// F-21.5/F-21.6: servidor MCP creado de forma perezosa para romper el ciclo

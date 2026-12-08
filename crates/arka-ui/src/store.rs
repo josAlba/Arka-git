@@ -45,6 +45,8 @@ pub enum RepoView {
     Memory,
     /// F-17: salud, fsck y mantenimiento del repositorio.
     Health,
+    /// F-25: reflog con restauración y «Deshacer».
+    Reflog,
 }
 
 /// F-53: órdenes que la paleta envía a la pantalla del repositorio.
@@ -60,6 +62,8 @@ pub enum RepoCommand {
     Stash,
     StashPop,
     Optimize,
+    /// F-25.2: abre el wizard de «Deshacer la última acción».
+    Undo,
 }
 
 /// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.

@@ -11,12 +11,14 @@ pub mod graph_layout;
 pub mod history_filter;
 pub mod integration;
 pub mod maintenance_status;
+pub mod reflog;
 pub mod refs;
 pub mod remote;
 pub mod repository_health;
 pub mod repository_size;
 pub mod stash;
 pub mod tag;
+pub mod undo;
 pub mod working_tree_status;
 pub mod worktree;
 pub mod worktree_color;
@@ -47,12 +49,17 @@ pub use maintenance_status::{
     MaintenanceStatus, MaintenanceTask, parse_maintenance_tasks, repo_is_registered,
     supports_maintenance,
 };
+pub use reflog::ReflogEntry;
 pub use refs::decorate_refs;
 pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_health::{StaleRemoteBranch, parse_remote_prune};
 pub use repository_size::{RepositorySize, SizeSavings};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use tag::{TagEntry, TagName, parse_tag_list};
+pub use undo::{
+    JournalEntry, JournalOperation, OperationJournal, RefSnapshot, UndoAction, UndoPlan, WorkState,
+    plan_undo,
+};
 pub use working_tree_status::WorkingTreeStatus;
 pub use worktree::{
     Worktree, WorktreePathState, WorktreeSet, ensure_destination, validate_worktree_path,

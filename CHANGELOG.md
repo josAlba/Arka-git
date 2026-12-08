@@ -2,6 +2,16 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+### Añadido
+
+- **Reflog y «Deshacer la última acción»** (F-25): nueva pestaña Reflog con las entradas de HEAD, desde donde se
+  restaura HEAD (`reset --keep`) u otra rama (`branch -f`) o se crea una rama en cualquier punto. El botón
+  «Deshacer» (también en la paleta) usa un diario de las operaciones hechas desde Arka para revertir la última
+  (commit, amend, reset, rebase, merge, checkout o borrado de rama) con un wizard que enseña el comando, avisa de
+  los cambios sin commit y bloquea si no es seguro. Nunca usa `--hard`.
+
 ## [0.11.0] - 2026-12-08
 
 ### Añadido

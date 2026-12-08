@@ -483,6 +483,36 @@ pub trait RepositoryMaintenance: Send + Sync {
     async fn maintenance_stop(&self, repo: &str) -> AppResult<()>;
 }
 
+/// F-25: cómo mueve HEAD el adaptador al restaurar o deshacer (nunca `--hard`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreMode {
+    /// `git reset --soft`: conserva índice y árbol de trabajo.
+    Soft,
+    /// `git reset --keep`: conserva los cambios locales y aborta si chocarían.
+    Keep,
+}
+
+/// F-25: lectura de referencias, reflog y movimientos seguros de HEAD/ramas.
+#[async_trait]
+pub trait RefGateway: Send + Sync {
+    /// Rama actual, hash de HEAD y, si se pide, el hash de `refs/heads/<tracked>`.
+    async fn snapshot(
+        &self,
+        repo: &str,
+        tracked: Option<&str>,
+    ) -> AppResult<crate::version_control::domain::RefSnapshot>;
+    /// Entradas de `git reflog <reference>`, más reciente primero, como máximo `limit`.
+    async fn reflog(
+        &self,
+        repo: &str,
+        reference: &str,
+        limit: u32,
+    ) -> AppResult<Vec<crate::version_control::domain::ReflogEntry>>;
+    async fn reset_to(&self, repo: &str, target: &str, mode: RestoreMode) -> AppResult<()>;
+    /// `git branch -f <branch> <target>` para una rama que no es la actual.
+    async fn move_branch(&self, repo: &str, branch: &str, target: &str) -> AppResult<()>;
+}
+
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()

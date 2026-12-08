@@ -878,3 +878,61 @@ Escenario: Clonar desde una cuenta conectada
   Entonces veo el progreso por fases y el repositorio se abre al terminar
 ```
 
+
+## F-25 · Reflog y «Deshacer la última acción» — P1
+
+**Historia**: Como usuario quiero recuperar el estado anterior a un reset, rebase, merge, commit, checkout o borrado
+de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente qué va a hacer antes de hacerlo.
+
+### F-25.1 Vista Reflog
+- Pestaña **Reflog** del repositorio: entradas de `git reflog` de HEAD (más reciente primero, 200 como máximo) con
+  selector `HEAD@{n}`, hash corto, acción (commit, amend, checkout, reset, rebase, merge, pull, cherry-pick, revert,
+  rama, clone u otro), mensaje y fecha relativa. El parser vive en `arka-infra` (`git/refs.rs`).
+- Por entrada: **Restaurar** (wizard de 2 pasos) y **Crear una rama aquí** (diálogo de nueva rama).
+- Restaurar HEAD usa `git reset --keep <hash>` (nunca `--hard`); restaurar otra rama local que no es la actual usa
+  `git branch -f <rama> <hash>`, sin tocar HEAD ni el árbol de trabajo. Con una operación en curso se rechaza.
+
+### F-25.2 Diario de operaciones y «Deshacer»
+- Las operaciones de historia lanzadas desde Arka (commit, amend, reset, rebase, merge, checkout, borrado de rama y
+  restauración F-25.1) se registran en un **diario** (`operation-journal.json`, `DocumentStore`) con la foto de las
+  referencias **antes y después**: rama actual, HEAD y, si aplica, la rama afectada (destino del merge, rama borrada,
+  rama restaurada). Solo se registra si la operación terminó y cambió alguna referencia. Máximo 200 entradas.
+- **Deshacer** (botón de la barra del repositorio, botón de la vista Reflog y comando de la paleta F-53 «Deshacer la
+  última acción») abre un wizard con la operación, el antes → después, el comando equivalente y los avisos.
+- La decisión es pura (`arka-core`, `plan_undo`):
+  - commit / amend → `git reset --soft <antes>` (los cambios vuelven al índice; nada se pierde);
+  - reset / rebase / merge / restaurar HEAD → `git reset --keep <antes>`;
+  - merge o restauración sobre una rama que no es la actual → `git branch -f <rama> <antes>`;
+  - checkout → `git checkout <rama o hash anterior>`;
+  - borrado de rama → `git branch <rama> <último hash>`.
+- **Bloqueos**: nada que deshacer, operación en curso, conflictos, HEAD/rama movidos después de la operación (se
+  sugiere el Reflog), la rama a recrear ya existe, o el primer commit del repositorio.
+- **Avisos**: cambios sin commit (se usa `--keep`: git cancela si chocarían) y merge que cambió de rama antes de
+  integrar (se deshace la rama destino, no el cambio de rama).
+- El comando recibe el `entryId` confirmado y falla con `undo.stale` si ya no es la última entrada. Una vez deshecha,
+  la entrada se marca y «Deshacer» pasa a la anterior.
+- **Fuera de alcance**: operaciones hechas fuera de Arka (terminal, otros clientes) y rebase/merge que terminan tras
+  resolver conflictos con «Continuar» no entran en el diario; para ellas está el Reflog. «Rehacer» no existe.
+
+```gherkin
+Escenario: Deshacer un commit
+  Dado que hice un commit desde Arka
+  Cuando pulso «Deshacer»
+  Entonces el wizard muestra "git reset --soft <hash anterior>"
+  Y al confirmar HEAD vuelve atrás con los cambios preparados
+
+Escenario: Deshacer con cambios sin commit
+  Dado un reset hecho desde Arka y cambios locales sin commit
+  Cuando abro «Deshacer»
+  Entonces veo el aviso de que se usará --keep y git cancelará si chocan
+
+Escenario: El repositorio cambió después
+  Dado un reset hecho desde Arka y un commit posterior hecho en la terminal
+  Cuando abro «Deshacer»
+  Entonces el wizard lo bloquea y sugiere usar el Reflog
+
+Escenario: Recuperar una rama borrada
+  Dado que borré la rama feature/x desde Arka
+  Cuando confirmo «Deshacer»
+  Entonces feature/x vuelve a existir en su último commit
+```

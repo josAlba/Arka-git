@@ -52,6 +52,8 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::NewTag => "tag",
         CommandId::NewWorktree => "layers",
         CommandId::Optimize => "sparkle",
+        CommandId::Undo => "undo",
+        CommandId::ViewReflog => "history",
     }
 }
 
@@ -93,6 +95,8 @@ fn execute_command(store: Store, spec: CommandSpec) {
         CommandId::ViewActivity => set_view(store, target, RepoView::Activity),
         CommandId::ViewGitHub => set_view(store, target, RepoView::GitHub),
         CommandId::ViewHealth => set_view(store, target, RepoView::Health),
+        CommandId::ViewReflog => set_view(store, target, RepoView::Reflog),
+        CommandId::Undo => send(store, target, RepoCommand::Undo),
         CommandId::Optimize => {
             if let Some(repo) = require_repo(store, target) {
                 store.send_repo_command(&repo, RepoCommand::Optimize);
