@@ -6,6 +6,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Corregido
 
+- **Enter envía en el chat del asistente**: antes solo Ctrl/Cmd+Enter enviaba. Ahora Enter envía, Shift+Enter
+  inserta un salto de línea y no se envía durante una composición IME ni con una respuesta en curso.
+
 - **Editar un proveedor de IA ya configurado** (F-12.1): en Ajustes → Inteligencia artificial cada tarjeta se puede
   pulsar (o usar «Editar») para abrir el asistente con ese proveedor directamente en la clave: «Siguiente» conserva la
   clave guardada y permite cambiar el modelo por defecto. Nuevos botones «Activar» (elige el proveedor activo entre los

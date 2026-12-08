@@ -247,9 +247,48 @@ pub fn estimate_tokens(text: &str) -> u64 {
     (text.chars().count() as u64).div_ceil(4).max(1)
 }
 
+/// Tecla pulsada en el cuadro de mensaje del chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComposerKey<'a> {
+    pub key: &'a str,
+    pub shift: bool,
+    /// Composición de un IME en curso (`KeyboardEvent.isComposing`): Enter confirma el carácter.
+    pub composing: bool,
+}
+
+/// ¿Esta tecla envía el mensaje? Enter envía; Shift+Enter inserta un salto de línea; nunca durante una
+/// composición IME ni con una petición en curso (`can_send` = hay texto y no se está generando).
+pub fn composer_sends(k: ComposerKey<'_>, can_send: bool) -> bool {
+    k.key == "Enter" && !k.shift && !k.composing && can_send
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn key(key: &str, shift: bool, composing: bool) -> ComposerKey<'_> {
+        ComposerKey {
+            key,
+            shift,
+            composing,
+        }
+    }
+
+    #[test]
+    fn enter_envia_y_shift_enter_hace_salto_de_linea() {
+        assert!(composer_sends(key("Enter", false, false), true));
+        assert!(!composer_sends(key("Enter", true, false), true));
+        assert!(!composer_sends(key("a", false, false), true));
+    }
+
+    #[test]
+    fn enter_no_envia_durante_ime_ni_con_peticion_en_curso() {
+        assert!(!composer_sends(key("Enter", false, true), true));
+        assert!(
+            !composer_sends(key("Enter", false, false), false),
+            "vacío o generando"
+        );
+    }
 
     #[test]
     fn separa_texto_y_bloques_de_codigo() {

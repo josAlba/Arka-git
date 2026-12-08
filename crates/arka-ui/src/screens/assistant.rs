@@ -16,8 +16,9 @@ use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::chat::{
-    ChatCommand, ChatSegment, CommandKind, commands_in_block, commit_proposal,
-    context_limit_for_model, estimate_tokens, parse_markdown, pull_request_proposal,
+    ChatCommand, ChatSegment, CommandKind, ComposerKey, commands_in_block, commit_proposal,
+    composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
+    pull_request_proposal,
 };
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
 use crate::format::basename;
@@ -1445,9 +1446,20 @@ pub fn AssistantPanel(
                     prop:value=move || draft.get()
                     on:input=move |e| draft.set(event_target_value(&e))
                     on:keydown=move |e| {
-                        if e.key() == "Enter" && (e.ctrl_key() || e.meta_key()) && can_send() {
-                            e.prevent_default();
-                            send();
+                        let key = e.key();
+                        let pressed = ComposerKey {
+                            key: &key,
+                            shift: e.shift_key(),
+                            composing: e.is_composing(),
+                        };
+                        if key == "Enter" && !e.shift_key() {
+                            // Enter nunca inserta un salto: envía (si se puede) o no hace nada
+                            if !e.is_composing() {
+                                e.prevent_default();
+                            }
+                            if composer_sends(pressed, can_send()) {
+                                send();
+                            }
                         }
                     }
                 ></textarea>

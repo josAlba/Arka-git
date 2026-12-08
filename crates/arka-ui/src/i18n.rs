@@ -4931,8 +4931,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "assistant.message_placeholder",
-        "Pregunta sobre el repositorio… (Ctrl/Cmd+Enter para enviar)",
-        "Ask about the repository… (Ctrl/Cmd+Enter to send)"
+        "Pregunta sobre el repositorio… (Enter envía, Shift+Enter nueva línea)",
+        "Ask about the repository… (Enter to send, Shift+Enter for a new line)"
     ),
     entry!("assistant.staged", "Cambios en staged", "Staged changes"),
     entry!("assistant.conflicts", "Conflictos", "Conflicts"),
