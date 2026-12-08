@@ -42,6 +42,9 @@ pub struct FakeGitHub {
     pub marked_notifications: Mutex<Vec<String>>,
     pub mark_all_failure: Option<DomainError>,
     pub mark_all_calls: Mutex<u32>,
+    pub ssh_key_failure: Option<DomainError>,
+    /// F-32.3: `(ruta de la .pub, título)` de cada `gh ssh-key add`.
+    pub ssh_keys_added: Mutex<Vec<(String, String)>>,
 }
 
 impl FakeGitHub {
@@ -229,6 +232,15 @@ impl GitHubGateway for FakeGitHub {
         for notification in self.notifications.lock().unwrap().iter_mut() {
             notification.unread = false;
         }
+        Ok(())
+    }
+
+    async fn add_ssh_key(&self, public_key_path: &str, title: &str) -> AppResult<()> {
+        Self::maybe_fail(&self.ssh_key_failure)?;
+        self.ssh_keys_added
+            .lock()
+            .unwrap()
+            .push((public_key_path.to_string(), title.to_string()));
         Ok(())
     }
 }

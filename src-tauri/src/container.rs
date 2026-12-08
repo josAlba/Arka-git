@@ -37,8 +37,8 @@ use arka_infra::{
     GitLfs, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
     GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner,
     GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, HookRunLog,
-    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SystemClock,
-    SystemVolumesProbe, UuidIdGenerator,
+    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SshKeysCli,
+    SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -76,6 +76,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         Vec::<SshRepository>::new(),
     ));
     let ssh_gateway = Arc::new(SshCli::new());
+    // F-32: claves de ~/.ssh con ssh-keygen, ssh-add y ssh (la passphrase solo va al proceso).
+    let ssh_keys = Arc::new(SshKeysCli::new());
     // F-29: última salida conocida de los hooks (operaciones fallidas y «Ejecutar ahora»).
     let hook_log = HookRunLog::default();
     let git = GitRunner::new()
@@ -138,6 +140,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
+    let ssh_key_identity = identity_git.clone();
     // F-12.7: el chat lee git y, si está disponible, la PR actual vía `gh`.
     let text_source = Arc::new(ChatRepoTextSource::new(
         GitRepoTextSource::new(git.clone()),
@@ -643,6 +646,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SshRepositoryStatus, _>(ssh::SshRepositoryStatusHandler::new(
             ssh_store,
             ssh_gateway,
+        ))
+        .register::<SshKeys, _>(ssh::SshKeysHandler::new(ssh_keys.clone(), ssh_key_identity))
+        .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
+        .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
+        .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
+        .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
+            ssh_keys,
+            gateway.clone(),
         ))
         .register::<ForgeAccounts, _>(forge::ForgeAccountsHandler::new(forge_store.clone()))
         .register::<ConnectForge, _>(forge::ConnectForgeHandler::new(

@@ -29,7 +29,7 @@ use crate::memory::application::handlers::MemoryService;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
-use crate::ssh::application::fakes::{FakeSshGateway, SeqSshIds};
+use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
 use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
@@ -102,6 +102,7 @@ fn bus() -> Bus {
     let ssh_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
     let ssh_repos = Arc::new(InMemoryDocumentStore::new(Vec::new()));
     let ssh_gateway = Arc::new(FakeSshGateway::default());
+    let ssh_keys = Arc::new(FakeSshKeys::default());
 
     Bus::new()
         .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
@@ -139,6 +140,18 @@ fn bus() -> Bus {
         .register::<SshRepositoryStatus, _>(ssh::SshRepositoryStatusHandler::new(
             ssh_store,
             ssh_gateway,
+        ))
+        .register::<SshKeys, _>(ssh::SshKeysHandler::new(
+            ssh_keys.clone(),
+            git_identity.clone(),
+        ))
+        .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
+        .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
+        .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
+        .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
+            ssh_keys,
+            github.clone(),
         ))
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             FakeVolumes::default(),
@@ -580,7 +593,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 219 - app_only.len());
+    assert_eq!(registered.len(), 225 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
