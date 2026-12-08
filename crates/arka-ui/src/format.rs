@@ -278,6 +278,56 @@ pub fn should_notify(enabled: bool, focused: bool) -> bool {
     enabled && !focused
 }
 
+/// F-31: icono de Lucide del badge de firma.
+pub fn signature_icon(level: arka_contract::SignatureLevelDto) -> &'static str {
+    use arka_contract::SignatureLevelDto::*;
+    match level {
+        Verified => "shield-check",
+        Invalid => "shield-x",
+        Unverified | Unsigned => "shield-alert",
+    }
+}
+
+/// F-31: clases CSS del badge de firma (estables para E2E).
+pub fn signature_class(level: arka_contract::SignatureLevelDto) -> &'static str {
+    use arka_contract::SignatureLevelDto::*;
+    match level {
+        Verified => "sig-badge sig-verified",
+        Unverified => "sig-badge sig-unverified",
+        Invalid => "sig-badge sig-invalid",
+        Unsigned => "sig-badge sig-unsigned",
+    }
+}
+
+/// F-31: hashes visibles aún no pedidos, en lotes de `size` (en orden de pantalla).
+pub fn signature_batches(
+    visible: &[String],
+    known: &std::collections::HashSet<String>,
+    size: usize,
+) -> Vec<Vec<String>> {
+    let missing: Vec<String> = visible
+        .iter()
+        .filter(|h| !known.contains(*h))
+        .cloned()
+        .collect();
+    missing
+        .chunks(size.max(1))
+        .map(<[String]>::to_vec)
+        .collect()
+}
+
+/// F-31: huella hexadecimal en grupos de cuatro; las huellas `SHA256:` de SSH se dejan igual.
+pub fn group_fingerprint(raw: &str) -> String {
+    if !raw.chars().all(|c| c.is_ascii_hexdigit()) {
+        return raw.to_string();
+    }
+    raw.as_bytes()
+        .chunks(4)
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// F-27: extensión del archivo para «Ignorar todos los *.ext» (`None` en carpetas,
 /// archivos sin punto u ocultos sin extensión como `.env`).
 pub fn file_extension(path: &str) -> Option<&str> {
@@ -529,6 +579,42 @@ pub fn wip_connector_end(head_idx: usize, first: usize, last: usize, row: f64) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_31_icono_y_clase_del_badge_segun_la_gravedad() {
+        use arka_contract::SignatureLevelDto::*;
+        assert_eq!(signature_icon(Verified), "shield-check");
+        assert_eq!(signature_icon(Unverified), "shield-alert");
+        assert_eq!(signature_icon(Invalid), "shield-x");
+        assert_eq!(signature_class(Verified), "sig-badge sig-verified");
+        assert_eq!(signature_class(Invalid), "sig-badge sig-invalid");
+        assert_eq!(signature_class(Unsigned), "sig-badge sig-unsigned");
+    }
+
+    #[test]
+    fn f_31_pide_solo_los_hashes_nuevos_en_lotes() {
+        let visible: Vec<String> = (0..7).map(|i| format!("h{i}")).collect();
+        let known: std::collections::HashSet<String> =
+            ["h1".to_string(), "h4".to_string()].into_iter().collect();
+        assert_eq!(
+            signature_batches(&visible, &known, 2),
+            vec![
+                vec!["h0".to_string(), "h2".to_string()],
+                vec!["h3".to_string(), "h5".to_string()],
+                vec!["h6".to_string()],
+            ]
+        );
+        assert!(signature_batches(&[], &known, 2).is_empty());
+    }
+
+    #[test]
+    fn f_31_huella_agrupada_de_cuatro_en_cuatro() {
+        assert_eq!(
+            group_fingerprint("EFA12710B1E067127B8E"),
+            "EFA1 2710 B1E0 6712 7B8E"
+        );
+        assert_eq!(group_fingerprint("SHA256:abc"), "SHA256:abc");
+    }
 
     #[test]
     fn f_28_solo_se_notifica_sin_foco_y_con_el_ajuste_activo() {

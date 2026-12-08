@@ -813,6 +813,57 @@ export const ignorePreview = {
   affected: 'logs/app.log',
 };
 
+/** F-31: firmas por hash. El primer commit está verificado y el segundo, manipulado. */
+const SIGNER = 'Ana Pruebas <ana.pruebas@e2e.test>';
+const FINGERPRINT = 'EFA12710B1E067127B8E4C74D0926A17F7AAABDD';
+export const signatures: Record<string, Record<string, unknown>> = {
+  [historyRows[0].hash]: {
+    status: 'good',
+    level: 'verified',
+    kind: 'gpg',
+    signer: SIGNER,
+    key: 'D0926A17F7AAABDD',
+    fingerprint: FINGERPRINT,
+    primaryFingerprint: FINGERPRINT,
+    trust: 'ultimate',
+    date: '2026-12-08T10:00:00Z',
+    explanation: 'Firma verificada: la clave es de confianza y el contenido no ha cambiado.',
+  },
+  [historyRows[1].hash]: {
+    status: 'bad',
+    level: 'invalid',
+    kind: 'gpg',
+    signer: SIGNER,
+    key: 'D0926A17F7AAABDD',
+    explanation: 'Firma inválida: el contenido no coincide con la firma.',
+  },
+};
+
+export const unsignedSignature = {
+  status: 'unsigned',
+  level: 'unsigned',
+  explanation: 'Sin firma.',
+};
+
+export const tagSignatures = [
+  {
+    name: 'v0.5.0',
+    signature: { ...signatures[historyRows[0].hash] },
+  },
+];
+
+export const trustedKeys = {
+  gnupgHome: '/home/ana/.gnupg',
+  gpgAvailable: true,
+  gpgKeys: [
+    { kind: 'gpg', id: FINGERPRINT, userIds: [SIGNER], validity: 'ultimate' },
+  ],
+  allowedSignersFile: '/home/ana/.ssh/allowed_signers',
+  sshKeys: [
+    { kind: 'ssh', id: 'ssh-ed25519 …eyFakeKey123', userIds: ['ana.pruebas@e2e.test'] },
+  ],
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -860,4 +911,8 @@ export const fixtures = {
   submodules: submodules as Array<Record<string, unknown>>,
   lfsStatus: lfsStatus as Record<string, unknown>,
   ignorePreview: ignorePreview as Record<string, unknown>,
+  signatures,
+  unsignedSignature: unsignedSignature as Record<string, unknown>,
+  tagSignatures: tagSignatures as Array<Record<string, unknown>>,
+  trustedKeys: trustedKeys as Record<string, unknown>,
 };
