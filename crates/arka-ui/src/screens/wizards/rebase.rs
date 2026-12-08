@@ -110,13 +110,16 @@ fn move_row(rows: &mut Vec<Row>, from: usize, to: usize) {
 #[component]
 pub fn RebaseWizard(
     repo: String,
+    /// F-02.6: base precargada al soltar la rama actual sobre otra en el grafo.
+    #[prop(optional)]
+    upstream: Option<String>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
     let step = RwSignal::new(0usize);
-    let upstream = RwSignal::new(String::new());
+    let upstream = RwSignal::new(upstream.unwrap_or_default());
     let rows = RwSignal::new(Vec::<Row>::new());
     // Mensajes de reword en un signal aparte: escribir no reconstruye la lista ni pierde el foco.
     let drafts = RwSignal::new(HashMap::<String, String>::new());

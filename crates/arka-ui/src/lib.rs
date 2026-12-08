@@ -3,6 +3,7 @@
 //! `diff` y `format` son lógica pura (se prueban en nativo con `cargo test -p arka-ui`);
 //! el resto necesita el navegador y solo se compila para `wasm32`.
 
+pub mod branch_drop;
 pub mod chat;
 pub mod commands;
 pub mod dashboard;
@@ -17,10 +18,12 @@ pub mod gravatar;
 pub mod history_filters;
 pub mod i18n;
 pub mod markdown;
+pub mod memory_graph;
 pub mod metro_map;
 pub mod panels;
 pub mod remote_helpers;
 pub mod shortcuts;
+pub mod terminal_rules;
 
 #[cfg(target_arch = "wasm32")]
 mod a11y;
