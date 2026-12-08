@@ -680,6 +680,7 @@ impl FakeMaintenance {
 #[async_trait]
 impl RepositoryMaintenance for FakeMaintenance {
     async fn size(&self, _repo: &str) -> AppResult<RepositorySize> {
+        self.check()?;
         Ok(self.size)
     }
 
