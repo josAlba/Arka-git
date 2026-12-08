@@ -179,7 +179,7 @@ test.describe('Inicio · Añadir repositorio', () => {
     await page.locator('.home-add').click();
     const dialog = page.getByRole('dialog', { name: 'Añadir repositorio' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator('.add-repo-option')).toHaveCount(4);
+    await expect(dialog.locator('.add-repo-option')).toHaveCount(5); // + «Repositorio remoto (SSH)» (F-24)
     await expectNoSeriousViolations(page, '.dialog');
     await dialog.locator('.add-repo-option.t-clone').click();
     await expect(dialog).toBeHidden();

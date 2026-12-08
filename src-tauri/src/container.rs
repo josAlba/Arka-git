@@ -20,6 +20,8 @@ use arka_core::memory::application::handlers::MemoryService;
 use arka_core::memory::application::ports::McpControl;
 use arka_core::settings::application as settings;
 use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
+use arka_core::ssh::application as ssh;
+use arka_core::ssh::domain::{SshConnection, SshRepository};
 use arka_core::system::application as system;
 use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
@@ -35,7 +37,7 @@ use arka_infra::{
     GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
     GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes, GitSubmodules, GitTags,
     GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
-    SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    SshCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -63,6 +65,16 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         Vec::<ForgeAccount>::new(),
     ));
     let forge_api = Arc::new(HttpForgeApi::new());
+    // F-24 (ADR-0010): conexiones SSH y repositorios remotos (JSON sin secretos) y cliente `ssh`.
+    let ssh_store = Arc::new(JsonDocumentStore::new(
+        data("ssh-connections.json"),
+        Vec::<SshConnection>::new(),
+    ));
+    let ssh_repos = Arc::new(JsonDocumentStore::new(
+        data("ssh-repositories.json"),
+        Vec::<SshRepository>::new(),
+    ));
+    let ssh_gateway = Arc::new(SshCli::new());
     let git = GitRunner::new()
         .with_audit(audit_log.hook())
         .with_credentials(Arc::new(ForgeCredentialSource::new(
@@ -555,6 +567,42 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<ResolveAllConflicts, _>(assistant::ResolveAllConflictsHandler::new(
             assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
             conflict,
+        ))
+        .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
+        .register::<SaveSshConnection, _>(ssh::SaveSshConnectionHandler::new(
+            ssh_store.clone(),
+            Arc::new(UuidIdGenerator),
+        ))
+        .register::<DeleteSshConnection, _>(ssh::DeleteSshConnectionHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<TestSshConnection, _>(ssh::TestSshConnectionHandler::new(ssh_gateway.clone()))
+        .register::<SshListDirectory, _>(ssh::SshListDirectoryHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+        ))
+        .register::<SshFindRepositories, _>(ssh::SshFindRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+        ))
+        .register::<SshRepositories, _>(ssh::SshRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<AddSshRepositories, _>(ssh::AddSshRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<RemoveSshRepository, _>(ssh::RemoveSshRepositoryHandler::new(ssh_repos.clone()))
+        .register::<SshCloneRepository, _>(ssh::SshCloneRepositoryHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+            ssh_repos,
+        ))
+        .register::<SshRepositoryStatus, _>(ssh::SshRepositoryStatusHandler::new(
+            ssh_store,
+            ssh_gateway,
         ))
         .register::<ForgeAccounts, _>(forge::ForgeAccountsHandler::new(forge_store.clone()))
         .register::<ConnectForge, _>(forge::ConnectForgeHandler::new(

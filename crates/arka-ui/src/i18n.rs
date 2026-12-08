@@ -8208,6 +8208,275 @@ pub const DICT: &[Entry] = &[
         "Memoria indexada",
         "Memory indexed"
     ),
+    // ─────────── Remotos SSH (F-24) ───────────
+    entry!("ssh.nav", "Remotos SSH", "SSH remotes"),
+    entry!("ssh.title", "Remotos SSH", "SSH remotes"),
+    entry!(
+        "ssh.subtitle",
+        "Conecta con máquinas remotas, explora sus carpetas, busca o clona repositorios y abre una terminal en ellos.",
+        "Connect to remote machines, browse their folders, find or clone repositories and open a terminal in them."
+    ),
+    entry!(
+        "ssh.add_option",
+        "Repositorio remoto (SSH)",
+        "Remote repository (SSH)"
+    ),
+    entry!(
+        "ssh.add_option_desc",
+        "Conecta con un servidor por SSH y trabaja con sus repositorios",
+        "Connect to a server over SSH and work with its repositories"
+    ),
+    entry!("ssh.new_connection", "Nueva conexión", "New connection"),
+    entry!("ssh.clone_remote", "Clonar en remoto", "Clone on remote"),
+    entry!("ssh.connections", "Conexiones", "Connections"),
+    entry!("ssh.connection", "Conexión", "Connection"),
+    entry!(
+        "ssh.no_connections",
+        "Aún no hay conexiones SSH",
+        "No SSH connections yet"
+    ),
+    entry!(
+        "ssh.no_connections_hint",
+        "Crea una con «Nueva conexión»: host, usuario y tu clave o ssh-agent.",
+        "Create one with “New connection”: host, user and your key or ssh-agent."
+    ),
+    entry!(
+        "ssh.remote_repos",
+        "Repositorios remotos",
+        "Remote repositories"
+    ),
+    entry!(
+        "ssh.no_remote_repos",
+        "Busca repositorios en una conexión o clona uno para verlos aquí.",
+        "Find repositories on a connection or clone one to see them here."
+    ),
+    entry!("ssh.manage", "Gestionar", "Manage"),
+    entry!("ssh.explore", "Explorar", "Browse"),
+    entry!("ssh.find", "Buscar repos", "Find repos"),
+    entry!("ssh.clone", "Clonar", "Clone"),
+    entry!("ssh.terminal", "Terminal", "Terminal"),
+    entry!(
+        "ssh.open_terminal",
+        "Abrir una terminal SSH en este repositorio",
+        "Open an SSH terminal in this repository"
+    ),
+    entry!("ssh.remove_repo", "Quitar de la lista", "Remove from list"),
+    entry!(
+        "ssh.remove_failed",
+        "No se pudo quitar el repositorio",
+        "Could not remove the repository"
+    ),
+    entry!("ssh.changes", "{n} cambios", "{n} changes"),
+    entry!("ssh.status_unavailable", "sin estado", "status unavailable"),
+    // Wizard de conexión
+    entry!("ssh.new_title", "Nueva conexión SSH", "New SSH connection"),
+    entry!(
+        "ssh.edit_title",
+        "Editar conexión SSH",
+        "Edit SSH connection"
+    ),
+    entry!("ssh.step_server", "Servidor", "Server"),
+    entry!("ssh.step_auth", "Autenticación", "Authentication"),
+    entry!("ssh.step_test", "Prueba", "Test"),
+    entry!("ssh.step_summary", "Resumen", "Summary"),
+    entry!("ssh.host", "Host", "Host"),
+    entry!(
+        "ssh.host_help",
+        "Nombre, IP o alias de ~/.ssh/config.",
+        "Name, IP or ~/.ssh/config alias."
+    ),
+    entry!(
+        "ssh.host_invalid",
+        "Host no válido: sin espacios ni «-» inicial",
+        "Invalid host: no spaces or leading “-”"
+    ),
+    entry!("ssh.user", "Usuario", "User"),
+    entry!("ssh.user_placeholder", "opcional", "optional"),
+    entry!("ssh.port", "Puerto", "Port"),
+    entry!(
+        "ssh.port_invalid",
+        "El puerto debe estar entre 1 y 65535",
+        "Port must be between 1 and 65535"
+    ),
+    entry!("ssh.name", "Nombre", "Name"),
+    entry!(
+        "ssh.name_help",
+        "Cómo se mostrará la conexión (por defecto, el host).",
+        "How the connection is shown (defaults to the host)."
+    ),
+    entry!("ssh.auth", "Autenticación", "Authentication"),
+    entry!(
+        "ssh.auth_aria",
+        "Tipo de autenticación",
+        "Authentication type"
+    ),
+    entry!("ssh.auth_agent", "ssh-agent", "ssh-agent"),
+    entry!(
+        "ssh.auth_agent_hint",
+        "Usa las claves cargadas en el agente o las de ~/.ssh por defecto",
+        "Uses keys loaded in the agent or the default ones in ~/.ssh"
+    ),
+    entry!("ssh.auth_key", "Clave privada", "Private key"),
+    entry!(
+        "ssh.auth_key_hint",
+        "Una clave concreta (ssh -i). Si tiene passphrase, cárgala en ssh-agent",
+        "A specific key (ssh -i). If it has a passphrase, load it into ssh-agent"
+    ),
+    entry!(
+        "ssh.auth_config",
+        "Alias de ~/.ssh/config",
+        "~/.ssh/config alias"
+    ),
+    entry!(
+        "ssh.auth_config_hint",
+        "El host es un alias: usuario, puerto y clave salen de tu configuración",
+        "The host is an alias: user, port and key come from your config"
+    ),
+    entry!(
+        "ssh.key_path",
+        "Ruta de la clave privada",
+        "Private key path"
+    ),
+    entry!(
+        "ssh.no_passwords",
+        "Arka no guarda contraseñas ni passphrases: las operaciones usan ssh-agent o tu clave sin preguntar, y la terminal remota te pedirá lo que haga falta.",
+        "Arka never stores passwords or passphrases: operations use ssh-agent or your key without prompting, and the remote terminal will ask for anything needed."
+    ),
+    entry!(
+        "ssh.testing",
+        "Probando la conexión…",
+        "Testing the connection…"
+    ),
+    entry!("ssh.test_ok", "Conexión correcta", "Connection works"),
+    entry!(
+        "ssh.test_failed",
+        "No se pudo conectar.",
+        "Could not connect."
+    ),
+    entry!("ssh.test_again", "Probar de nuevo", "Test again"),
+    entry!(
+        "ssh.test_optional",
+        "Puedes guardar aunque la prueba falle.",
+        "You can save even if the test fails."
+    ),
+    entry!("ssh.test_skipped", "Sin verificar", "Not verified"),
+    entry!("ssh.probe_os", "Sistema", "System"),
+    entry!("ssh.probe_git", "git", "git"),
+    entry!(
+        "ssh.probe_no_git",
+        "git no está instalado",
+        "git is not installed"
+    ),
+    entry!("ssh.probe_home", "Carpeta personal", "Home folder"),
+    entry!(
+        "ssh.hint_auth",
+        "Carga tu clave con «ssh-add» o revisa el usuario y la ruta de la clave.",
+        "Load your key with “ssh-add” or check the user and key path."
+    ),
+    entry!(
+        "ssh.hint_host_key",
+        "La clave del servidor cambió respecto a known_hosts. Compruébala antes de borrar la entrada antigua.",
+        "The server key changed compared to known_hosts. Verify it before removing the old entry."
+    ),
+    entry!(
+        "ssh.hint_network",
+        "Revisa el host, el puerto y tu conexión de red o VPN.",
+        "Check the host, port and your network or VPN."
+    ),
+    entry!(
+        "ssh.hint_missing",
+        "Instala el cliente OpenSSH y asegúrate de que «ssh» está en el PATH.",
+        "Install the OpenSSH client and make sure “ssh” is on the PATH."
+    ),
+    entry!("ssh.save_connection", "Guardar conexión", "Save connection"),
+    entry!("ssh.saved", "Conexión guardada", "Connection saved"),
+    // Borrar conexión
+    entry!("ssh.delete_title", "Borrar conexión", "Delete connection"),
+    entry!("ssh.delete_button", "Borrar conexión", "Delete connection"),
+    entry!(
+        "ssh.delete_repos",
+        "Repositorios remotos que se olvidarán",
+        "Remote repositories to forget"
+    ),
+    entry!(
+        "ssh.delete_hint",
+        "No se borra nada en el servidor: solo se olvidan la conexión y sus repositorios en Arka.",
+        "Nothing is deleted on the server: only the connection and its repositories are forgotten in Arka."
+    ),
+    entry!("ssh.deleted", "Conexión borrada", "Connection deleted"),
+    // Explorador remoto
+    entry!(
+        "ssh.explorer_title",
+        "Explorar carpetas remotas",
+        "Browse remote folders"
+    ),
+    entry!(
+        "ssh.explorer_pick",
+        "Elegir esta carpeta",
+        "Choose this folder"
+    ),
+    entry!("ssh.explorer_up", "Carpeta superior", "Parent folder"),
+    entry!("ssh.explorer_path", "Ruta remota", "Remote path"),
+    entry!("ssh.explorer_go", "Ir", "Go"),
+    entry!("ssh.explorer_crumbs", "Ruta actual", "Current path"),
+    entry!("ssh.explorer_hidden", "Mostrar ocultas", "Show hidden"),
+    entry!("ssh.explorer_empty", "No hay subcarpetas", "No subfolders"),
+    entry!("ssh.explorer_git", "git", "git"),
+    entry!("ssh.browse", "Explorar…", "Browse…"),
+    // Buscar repositorios remotos
+    entry!(
+        "ssh.find_title",
+        "Buscar repositorios remotos",
+        "Find remote repositories"
+    ),
+    entry!("ssh.step_folder", "Carpeta", "Folder"),
+    entry!("ssh.step_results", "Resultados", "Results"),
+    entry!(
+        "ssh.find_hint",
+        "Carpeta de {conn} donde buscar repositorios git.",
+        "Folder on {conn} to search for git repositories."
+    ),
+    entry!("ssh.find_root", "Carpeta remota", "Remote folder"),
+    entry!(
+        "ssh.find_ignore",
+        "Se omiten las carpetas ocultas y node_modules.",
+        "Hidden folders and node_modules are skipped."
+    ),
+    entry!("ssh.find_button", "Buscar", "Search"),
+    entry!(
+        "ssh.find_none_hint",
+        "Prueba con otra carpeta o más profundidad.",
+        "Try another folder or a greater depth."
+    ),
+    entry!(
+        "ssh.find_truncated",
+        "Hay demasiados resultados: solo se muestran los 500 primeros.",
+        "Too many results: only the first 500 are shown."
+    ),
+    entry!("ssh.add_selected", "Añadir {n}", "Add {n}"),
+    entry!(
+        "ssh.added_title",
+        "Repositorios remotos añadidos",
+        "Remote repositories added"
+    ),
+    // Clonar en remoto
+    entry!(
+        "ssh.clone_title",
+        "Clonar en una máquina remota",
+        "Clone on a remote machine"
+    ),
+    entry!("ssh.step_source", "Origen", "Source"),
+    entry!(
+        "ssh.clone_url_help",
+        "El servidor remoto la clona con sus propias credenciales (agente, claves o helper de git).",
+        "The remote server clones it with its own credentials (agent, keys or git helper)."
+    ),
+    entry!("ssh.clone_folder", "Carpeta remota", "Remote folder"),
+    entry!(
+        "ssh.clone_done",
+        "Repositorio clonado en el servidor",
+        "Repository cloned on the server"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

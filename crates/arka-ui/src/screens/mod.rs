@@ -14,6 +14,7 @@ pub mod reflog;
 pub mod remotes;
 pub mod repo;
 pub mod settings;
+pub mod ssh;
 pub mod stash_tags;
 pub mod submodules;
 pub mod wizards;

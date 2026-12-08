@@ -23,6 +23,8 @@ pub const DEFAULT_ROWS: u16 = 24;
 pub struct PtyOptions {
     /// Programa del shell (ruta o nombre en `PATH`).
     pub shell: String,
+    /// Argumentos del programa (vacío para un shell; `ssh -t …` en la terminal remota, F-24.5).
+    pub args: Vec<String>,
     /// Directorio de trabajo; debe existir y ser un directorio.
     pub cwd: PathBuf,
     pub cols: u16,
@@ -58,6 +60,7 @@ impl PtySession {
             .map_err(|e| pty_error("No se pudo abrir el PTY", e))?;
 
         let mut command = CommandBuilder::new(opts.shell.trim());
+        command.args(&opts.args);
         command.cwd(&opts.cwd);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
@@ -441,6 +444,7 @@ mod tests {
     fn f_18_2_un_cwd_inexistente_se_rechaza_antes_de_abrir_el_pty() {
         let e = PtySession::spawn(PtyOptions {
             shell: "/bin/sh".into(),
+            args: Vec::new(),
             cwd: PathBuf::from("/arka/no/existe/este/worktree"),
             cols: DEFAULT_COLS,
             rows: DEFAULT_ROWS,
