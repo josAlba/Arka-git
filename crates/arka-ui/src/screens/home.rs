@@ -82,7 +82,7 @@ fn reduced_motion() -> bool {
 
 /// Número que cuenta hacia su valor con un ease-out al cambiar.
 #[component]
-fn CountUp(#[prop(into)] value: Signal<u32>) -> impl IntoView {
+pub(crate) fn CountUp(#[prop(into)] value: Signal<u32>) -> impl IntoView {
     const STEPS: u32 = 24;
     let shown = RwSignal::new(0u32);
     let handle = StoredValue::new(None::<IntervalHandle>);
@@ -407,6 +407,7 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
             let result = if action == "fetch" {
                 call(Fetch {
                     repo: target.clone(),
+                    unattended: false,
                 })
                 .await
             } else {

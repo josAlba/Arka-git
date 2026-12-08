@@ -4,18 +4,22 @@ use std::sync::Arc;
 
 use arka_contract::{
     FsckFindingDto, FsckFindingKindDto, FsckReportDto, MaintenanceStatusDto, MaintenanceTaskDto,
-    PruneRemote, RepoHealthDto, RunMaintenance, StaleRemoteBranchDto, StartMaintenance,
-    StopMaintenance, VcFsck, VcMaintenanceStatus, VcRepoHealth,
+    PruneRemote, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto, RunMaintenance,
+    StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck, VcMaintenanceStatus,
+    VcRepoHealth, VcRepoSizeHistory,
 };
 use async_trait::async_trait;
 
 use super::handlers::repo_size_dto;
 use super::ports::{RepositoryMaintenance, WorktreeGateway, progress_of};
-use crate::shared::{AppResult, Ctx, Handler};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler};
 use crate::version_control::domain::{
-    FsckFinding, FsckFindingKind, FsckReport, MaintenanceStatus, RemoteName, StaleRemoteBranch,
-    WorktreeSet,
+    FsckFinding, FsckFindingKind, FsckReport, MaintenanceStatus, RemoteName, RepositorySizeHistory,
+    SIZE_HISTORY_RETENTION_DAYS, SizeSample, StaleRemoteBranch, WorktreeSet,
 };
+
+/// Persistencia del histórico diario de tamaño (F-17.2).
+pub type SizeHistoryStore = dyn DocumentStore<RepositorySizeHistory>;
 
 fn stale_dto(branch: &StaleRemoteBranch) -> StaleRemoteBranchDto {
     StaleRemoteBranchDto {
@@ -103,6 +107,76 @@ impl Handler<VcRepoHealth> for RepoHealthQueryHandler {
                 })
                 .collect(),
         })
+    }
+}
+
+/// F-17.2: mide el tamaño actual y guarda la muestra del día (una por día y repositorio).
+pub struct RecordRepoSizeSampleHandler {
+    maintenance: Arc<dyn RepositoryMaintenance>,
+    store: Arc<SizeHistoryStore>,
+    clock: Arc<dyn Clock>,
+}
+
+impl RecordRepoSizeSampleHandler {
+    pub fn new(
+        maintenance: Arc<dyn RepositoryMaintenance>,
+        store: Arc<SizeHistoryStore>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            maintenance,
+            store,
+            clock,
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<RecordRepoSizeSample> for RecordRepoSizeSampleHandler {
+    async fn handle(&self, p: RecordRepoSizeSample, _ctx: &Ctx) -> AppResult<()> {
+        let size = self.maintenance.size(&p.repo).await?;
+        let mut history = self.store.load().await?;
+        history.record(
+            &p.repo,
+            SizeSample {
+                day: self.clock.now().date_naive().format("%Y-%m-%d").to_string(),
+                total_bytes: size.total_bytes(),
+                loose_bytes: size.loose_size_kib.saturating_mul(1024),
+                pack_bytes: size.pack_size_kib.saturating_mul(1024),
+            },
+        );
+        self.store.save(&history).await
+    }
+}
+
+/// F-17.2: muestras de los últimos días para la gráfica «Evolución del repositorio».
+pub struct RepoSizeHistoryQueryHandler {
+    store: Arc<SizeHistoryStore>,
+    clock: Arc<dyn Clock>,
+}
+
+impl RepoSizeHistoryQueryHandler {
+    pub fn new(store: Arc<SizeHistoryStore>, clock: Arc<dyn Clock>) -> Self {
+        Self { store, clock }
+    }
+}
+
+#[async_trait]
+impl Handler<VcRepoSizeHistory> for RepoSizeHistoryQueryHandler {
+    async fn handle(&self, p: VcRepoSizeHistory, _ctx: &Ctx) -> AppResult<Vec<RepoSizeSampleDto>> {
+        let max = u32::try_from(SIZE_HISTORY_RETENTION_DAYS).unwrap_or(u32::MAX);
+        let days = p.days.clamp(1, max);
+        let history = self.store.load().await?;
+        Ok(history
+            .recent(&p.repo, self.clock.now().date_naive(), days)
+            .into_iter()
+            .map(|s| RepoSizeSampleDto {
+                day: s.day,
+                total_bytes: s.total_bytes,
+                loose_bytes: s.loose_bytes,
+                pack_bytes: s.pack_bytes,
+            })
+            .collect())
     }
 }
 
@@ -335,6 +409,73 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "git.not-a-repository");
+    }
+
+    #[test]
+    fn f_17_2_registrar_muestra_guarda_una_por_dia_y_el_historico_la_devuelve() {
+        use crate::shared::{FixedClock, InMemoryDocumentStore};
+        let fake = Arc::new(FakeMaintenance {
+            size: RepositorySize {
+                loose_size_kib: 2,
+                pack_size_kib: 8,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let store = Arc::new(InMemoryDocumentStore::new(RepositorySizeHistory::default()));
+        let clock = Arc::new(FixedClock::at("2026-12-08T22:30:00Z"));
+        let record = RecordRepoSizeSampleHandler::new(fake.clone(), store.clone(), clock.clone());
+        run(&record, RecordRepoSizeSample { repo: "/r".into() }).unwrap();
+        run(&record, RecordRepoSizeSample { repo: "/r".into() }).unwrap();
+
+        let history = run(
+            &RepoSizeHistoryQueryHandler::new(store.clone(), clock.clone()),
+            VcRepoSizeHistory {
+                repo: "/r".into(),
+                days: 7,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            history,
+            vec![RepoSizeSampleDto {
+                day: "2026-12-08".into(),
+                total_bytes: 10 * 1024,
+                loose_bytes: 2 * 1024,
+                pack_bytes: 8 * 1024,
+            }]
+        );
+        // Otro repositorio no comparte histórico y `days = 0` se trata como 1.
+        let other = run(
+            &RepoSizeHistoryQueryHandler::new(store, clock),
+            VcRepoSizeHistory {
+                repo: "/otro".into(),
+                days: 0,
+            },
+        )
+        .unwrap();
+        assert!(other.is_empty());
+    }
+
+    #[test]
+    fn f_17_2_registrar_muestra_propaga_errores_y_no_guarda() {
+        use crate::shared::{FixedClock, InMemoryDocumentStore};
+        let fake = Arc::new(FakeMaintenance {
+            error: Some(DomainError::new("git.not-a-repository", "no existe")),
+            ..Default::default()
+        });
+        let store = Arc::new(InMemoryDocumentStore::new(RepositorySizeHistory::default()));
+        let clock = Arc::new(FixedClock::at("2026-12-08T10:00:00Z"));
+        let e = run(
+            &RecordRepoSizeSampleHandler::new(fake, store.clone(), clock),
+            RecordRepoSizeSample { repo: "/r".into() },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "git.not-a-repository");
+        assert_eq!(
+            block_on(store.load()).unwrap(),
+            RepositorySizeHistory::default()
+        );
     }
 
     #[test]

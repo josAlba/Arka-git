@@ -4,8 +4,24 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Cambiado
+
+- **Salud del repositorio como dashboard** (F-17.2): la pestaña Salud ocupa todo el ancho y muestra una puntuación
+  de salud en un anillo animado con las comprobaciones (integridad, referencias remotas, worktrees y mantenimiento
+  pendiente), recomendaciones con «Optimizar repositorio», el almacén de objetos con barra apilada, la evolución del
+  tamaño, tarjetas desplegables de ramas remotas, worktrees e integridad y el mantenimiento programado con estado,
+  frecuencia y próxima ejecución. Las animaciones respetan «reducir movimiento».
+
 ### Añadido
 
+- **Evolución del tamaño del repositorio** (F-17.2): Arka guarda una muestra de tamaño al día por repositorio y la
+  pestaña Salud la dibuja para los últimos 7, 30 o 90 días. Con menos de dos días muestra un estado vacío.
+- **Fetch automático** (F-08.1): el repositorio abierto comprueba solo si hay cambios en sus remotos
+  (`git fetch --all --prune`) cada 5 minutos por defecto; el intervalo se cambia en Ajustes → General (Desactivado, 1,
+  5, 10, 15, 30 o 60 min). Nunca pide credenciales, no se lanza con otra operación de red en curso ni con la ventana
+  oculta, y la barra del repositorio muestra «Fetch hace X» y un aviso «↓N en origin/main» cuando hay commits por
+  traer. Si falla, no hay toasts: el indicador pasa a aviso con el error en el tooltip. Los repositorios de Proyectos
+  que no están abiertos quedan fuera.
 - **Repositorios remotos por SSH** (F-24, [ADR-0010](docs/adr/0010-repositorios-remotos-por-ssh.md)): nueva sección
   Inicio → «Remotos SSH» (también desde «Añadir repositorio»).
   - Conexiones con un wizard por pasos (servidor, autenticación con ssh-agent, clave privada o alias de

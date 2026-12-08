@@ -590,6 +590,17 @@ export const repoHealth = {
   orphanWorktrees: [{ path: '/repos/arka-git.worktrees/antiguo', reason: 'gitdir no encontrado' }],
 };
 
+/** F-17.2: una muestra diaria de tamaño (vc.repoSizeHistory), del día más antiguo al más reciente. */
+export const repoSizeHistory = [
+  { day: '2026-12-02', totalBytes: 8_126_464, looseBytes: 262_144, packBytes: 7_864_320 },
+  { day: '2026-12-03', totalBytes: 8_257_536, looseBytes: 393_216, packBytes: 7_864_320 },
+  { day: '2026-12-04', totalBytes: 8_388_608, looseBytes: 524_288, packBytes: 7_864_320 },
+  { day: '2026-12-05', totalBytes: 8_323_072, looseBytes: 196_608, packBytes: 8_126_464 },
+  { day: '2026-12-06', totalBytes: 8_650_752, looseBytes: 393_216, packBytes: 8_257_536 },
+  { day: '2026-12-07', totalBytes: 8_781_824, looseBytes: 393_216, packBytes: 8_388_608 },
+  { day: '2026-12-08', totalBytes: 8_912_896, looseBytes: 524_288, packBytes: 8_388_608 },
+];
+
 export const fsck = {
   ok: true,
   dangling: [],
@@ -747,6 +758,7 @@ export const fixtures = {
   ghPullRequests,
   ghIssues,
   repoHealth,
+  repoSizeHistory,
   fsck,
   maintenance,
   sshConnections,

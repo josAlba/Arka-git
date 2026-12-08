@@ -3,6 +3,7 @@
 //! `diff` y `format` son lógica pura (se prueban en nativo con `cargo test -p arka-ui`);
 //! el resto necesita el navegador y solo se compila para `wasm32`.
 
+pub mod autofetch;
 pub mod branch_drop;
 pub mod chat;
 pub mod commands;
@@ -15,6 +16,7 @@ pub mod graph_camera;
 pub mod graph_focus;
 pub mod graph_interaction;
 pub mod gravatar;
+pub mod health_dashboard;
 pub mod history_filters;
 pub mod i18n;
 pub mod markdown;

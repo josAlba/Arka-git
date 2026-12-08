@@ -788,6 +788,37 @@ pub const DICT: &[Entry] = &[
     entry!("repo.push", "Push", "Push"),
     entry!("repo.publish", "Publicar", "Publish"),
     entry!(
+        "repo.autofetch_running",
+        "Comprobando remotos…",
+        "Checking remotes…"
+    ),
+    entry!("repo.autofetch_last", "Fetch {ago}", "Fetched {ago}"),
+    entry!(
+        "repo.autofetch_failed",
+        "El último fetch automático ha fallado: {error}",
+        "The last automatic fetch failed: {error}"
+    ),
+    entry!(
+        "repo.autofetch_every",
+        "Fetch automático cada {n} min",
+        "Automatic fetch every {n} min"
+    ),
+    entry!(
+        "repo.autofetch_off",
+        "Fetch automático desactivado",
+        "Automatic fetch off"
+    ),
+    entry!(
+        "repo.autofetch_incoming",
+        "↓{n} en {upstream}",
+        "↓{n} on {upstream}"
+    ),
+    entry!(
+        "repo.autofetch_incoming_hint",
+        "Hay commits nuevos en el remoto. Usa Pull para traerlos.",
+        "There are new commits on the remote. Use Pull to bring them in."
+    ),
+    entry!(
         "repo.fetch_hint",
         "Descargar novedades del remoto sin tocar tus ramas",
         "Download remote updates without touching your branches"
@@ -1706,6 +1737,12 @@ pub const DICT: &[Entry] = &[
         "settings.auto_refresh_every",
         "Cada {n} min",
         "Every {n} min"
+    ),
+    entry!("settings.auto_fetch", "Fetch automático", "Automatic fetch"),
+    entry!(
+        "settings.auto_fetch_help",
+        "Comprueba en segundo plano si hay cambios en los remotos del repositorio abierto (fetch --prune). Nunca pide credenciales: si falla, lo verás en la barra del repositorio.",
+        "Checks the open repository's remotes for changes in the background (fetch --prune). It never asks for credentials: if it fails, you'll see it in the repository toolbar."
     ),
     entry!(
         "settings.worktrees_base",
@@ -3067,11 +3104,6 @@ pub const DICT: &[Entry] = &[
         "The scheduled task will be removed and the repository will stop receiving automatic maintenance. No data is deleted."
     ),
     entry!(
-        "health.integrity_ok_title",
-        "Integridad correcta",
-        "Integrity OK"
-    ),
-    entry!(
         "health.integrity_problems",
         "{n} problema(s) de integridad",
         "{n} integrity problem(s)"
@@ -3121,11 +3153,6 @@ pub const DICT: &[Entry] = &[
         "health.maintenance_hint",
         "El mantenimiento automático ejecuta gc, commit-graph, prefetch y otras tareas en segundo plano. No modifica commits ni archivos de trabajo.",
         "Automatic maintenance runs gc, commit-graph, prefetch and other tasks in the background. It does not modify commits or working files."
-    ),
-    entry!(
-        "health.maintenance_none",
-        "No hay tareas con frecuencia propia; se usarán las de git.",
-        "No tasks with their own frequency; git's will be used."
     ),
     entry!(
         "health.maintenance_tasks",
@@ -4925,18 +4952,13 @@ pub const DICT: &[Entry] = &[
     entry!("health.title", "Salud del repositorio", "Repository health"),
     entry!(
         "health.subtitle",
-        "Revisa el almacén de objetos, las referencias remotas, los worktrees y la integridad.",
-        "Checks the object store, remote references, worktrees and integrity."
+        "Revisa el estado y mantenimiento del repositorio.",
+        "Review the repository status and maintenance."
     ),
     entry!(
         "health.refresh",
         "Volver a analizar la salud del repositorio",
         "Re-analyze the repository health"
-    ),
-    entry!(
-        "health.loading",
-        "Analizando el almacén de objetos…",
-        "Analyzing the object store…"
     ),
     entry!(
         "health.load_failed",
@@ -4945,13 +4967,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("health.object_store", "Almacén de objetos", "Object store"),
     entry!("health.loose_objects", "Objetos sueltos", "Loose objects"),
-    entry!("health.packed_objects", "Empaquetados", "Packed"),
     entry!(
-        "health.optimize_hint",
-        "Hay {n}. Optimizar los consolidará.",
-        "There are {n}. Optimize consolidates them."
+        "health.packed_objects",
+        "Objetos empaquetados",
+        "Packed objects"
     ),
-    entry!("health.optimize", "Optimizar…", "Optimize…"),
+    entry!(
+        "health.optimize",
+        "Optimizar repositorio",
+        "Optimize repository"
+    ),
     entry!(
         "health.optimize_hint_aria",
         "Abrir el wizard de optimización (git gc)",
@@ -4962,16 +4987,6 @@ pub const DICT: &[Entry] = &[
         "health.remotes_stale",
         "Ramas remotas obsoletas",
         "Stale remote branches"
-    ),
-    entry!(
-        "health.remotes_checking",
-        "Revisando las referencias remotas…",
-        "Checking remote references…"
-    ),
-    entry!(
-        "health.remotes_none",
-        "No hay referencias remotas obsoletas. Todo está sincronizado.",
-        "No stale remote references. Everything is in sync."
     ),
     entry!("health.prune", "Podar", "Prune"),
     entry!(
@@ -4994,11 +5009,6 @@ pub const DICT: &[Entry] = &[
         "health.worktrees_orphans",
         "Worktrees huérfanos",
         "Orphan worktrees"
-    ),
-    entry!(
-        "health.worktrees_checking",
-        "Buscando worktrees huérfanos…",
-        "Looking for orphan worktrees…"
     ),
     entry!(
         "health.worktrees_none",
@@ -5032,26 +5042,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "health.recommendations",
-        " recomendación(es)",
-        " recommendation(s)"
+        "Recomendaciones",
+        "Recommendations"
     ),
-    entry!("health.all_ok", "Todo en orden", "All good"),
     entry!("health.retry", "Reintentar", "Retry"),
     entry!("health.no_remotes", "sin remotos", "no remotes"),
-    entry!(
-        "health.stale_branches",
-        "{n} rama(s) que ya no existen",
-        "{n} branch(es) that no longer exist"
-    ),
+    entry!("health.stale_branches", "{n} obsoleta(s)", "{n} stale"),
     entry!(
         "health.maintenance_query_failed",
         "No se pudo consultar el mantenimiento: ",
         "Could not query maintenance: "
-    ),
-    entry!(
-        "health.maintenance_checking",
-        "Consultando git maintenance…",
-        "Checking git maintenance…"
     ),
     entry!(
         "health.integrity_hint",
@@ -5059,6 +5059,170 @@ pub const DICT: &[Entry] = &[
         "Checks that every object and reference in the repository can be read. It changes nothing: read-only."
     ),
     entry!("health.clean_orphans", "Limpiar huérfanos", "Clean orphans"),
+    entry!("health.score", "Salud", "Health"),
+    entry!(
+        "health.score_aria",
+        "Puntuación de salud: {n} %",
+        "Health score: {n}%"
+    ),
+    entry!("health.checks", "Comprobaciones", "Checks"),
+    entry!(
+        "health.check_integrity",
+        "Integridad (git fsck)",
+        "Integrity (git fsck)"
+    ),
+    entry!(
+        "health.check_remotes",
+        "Referencias remotas",
+        "Remote references"
+    ),
+    entry!("health.check_worktrees", "Worktrees", "Worktrees"),
+    entry!(
+        "health.check_maintenance",
+        "Mantenimiento pendiente",
+        "Pending maintenance"
+    ),
+    entry!("health.check_remotes_ok", "Al día", "Up to date"),
+    entry!("health.check_worktrees_ok", "Sin huérfanos", "No orphans"),
+    entry!(
+        "health.check_worktrees_warn",
+        "{n} huérfano(s)",
+        "{n} orphan(s)"
+    ),
+    entry!(
+        "health.check_maintenance_ok",
+        "Nada pendiente",
+        "Nothing pending"
+    ),
+    entry!(
+        "health.check_maintenance_warn",
+        "{n} objeto(s) por compactar",
+        "{n} object(s) to pack"
+    ),
+    entry!("health.integrity_verified", "Verificada", "Verified"),
+    entry!(
+        "health.integrity_unverified",
+        "Sin verificar",
+        "Not verified"
+    ),
+    entry!(
+        "health.integrity_not_run",
+        "Aún no se ha verificado en esta sesión. Pulsa «Verificar integridad».",
+        "Not verified in this session yet. Press “Verify integrity”."
+    ),
+    entry!(
+        "health.level_healthy",
+        "Repositorio sano",
+        "Healthy repository"
+    ),
+    entry!(
+        "health.level_attention",
+        "Requiere atención",
+        "Needs attention"
+    ),
+    entry!(
+        "health.level_critical",
+        "Necesita mantenimiento",
+        "Needs maintenance"
+    ),
+    entry!(
+        "health.reco_broken",
+        "git fsck encontró {n} problema(s). Haz una copia del repositorio y revisa el detalle de integridad.",
+        "git fsck found {n} problem(s). Back up the repository and review the integrity details."
+    ),
+    entry!(
+        "health.reco_stale",
+        "Hay {n} rama(s) remota(s) obsoleta(s). Pódalas para que el grafo refleje el remoto.",
+        "There are {n} stale remote branch(es). Prune them so the graph matches the remote."
+    ),
+    entry!(
+        "health.reco_orphans",
+        "Hay {n} worktree(s) huérfano(s). Límpialos para liberar sus registros.",
+        "There are {n} orphan worktree(s). Clean them to free their records."
+    ),
+    entry!(
+        "health.reco_garbage",
+        "Hay {n} objeto(s) basura o redundante(s). Ejecuta una optimización para recuperar espacio.",
+        "There are {n} garbage or redundant object(s). Run an optimization to reclaim space."
+    ),
+    entry!(
+        "health.reco_loose",
+        "Hay {n} objeto(s) suelto(s). Ejecuta una optimización para mantener el repositorio ligero.",
+        "There are {n} loose object(s). Run an optimization to keep the repository lean."
+    ),
+    entry!(
+        "health.reco_schedule",
+        "El mantenimiento automático no está programado. Prográmalo para que git lo haga en segundo plano.",
+        "Automatic maintenance is not scheduled. Schedule it so git runs it in the background."
+    ),
+    entry!(
+        "health.reco_verify",
+        "Verifica la integridad con git fsck para completar la revisión.",
+        "Verify integrity with git fsck to complete the review."
+    ),
+    entry!(
+        "health.reco_all_good",
+        "Todo en orden. No hay nada que optimizar ahora mismo.",
+        "All good. There is nothing to optimize right now."
+    ),
+    entry!(
+        "health.more_recommendations",
+        "Ver todas las recomendaciones",
+        "Show all recommendations"
+    ),
+    entry!(
+        "health.repo_size",
+        "Tamaño del repositorio",
+        "Repository size"
+    ),
+    entry!(
+        "health.bar_aria",
+        "Reparto del tamaño entre objetos sueltos y empaquetados",
+        "Size split between loose and packed objects"
+    ),
+    entry!("health.packs", "{n} packs", "{n} packs"),
+    entry!(
+        "health.trend_title",
+        "Evolución del repositorio",
+        "Repository evolution"
+    ),
+    entry!("health.trend_range", "Rango de la gráfica", "Chart range"),
+    entry!(
+        "health.trend_last_days",
+        "Últimos {n} días",
+        "Last {n} days"
+    ),
+    entry!(
+        "health.trend_samples",
+        "{n} días con muestra",
+        "{n} days sampled"
+    ),
+    entry!(
+        "health.trend_empty_title",
+        "Aún no hay suficiente histórico",
+        "Not enough history yet"
+    ),
+    entry!(
+        "health.trend_empty_hint",
+        "Arka guarda una muestra del tamaño al día cuando abres esta pestaña. Vuelve otro día para ver la evolución.",
+        "Arka stores one size sample per day when you open this tab. Come back another day to see the trend."
+    ),
+    entry!("health.trend_today", "Hoy: {size}", "Today: {size}"),
+    entry!("health.remotes_title", "Ramas remotas", "Remote branches"),
+    entry!("health.stale_label", "obsoletas", "stale"),
+    entry!("health.orphans_label", "huérfanos", "orphans"),
+    entry!("health.details", "Ver detalle", "Show details"),
+    entry!("health.no_issues", "Sin incidencias", "No issues"),
+    entry!("health.needs_action", "Requiere acción", "Needs action"),
+    entry!("health.maintenance_state", "Estado", "Status"),
+    entry!("health.maintenance_frequency", "Frecuencia", "Frequency"),
+    entry!("health.maintenance_next", "Próxima ejecución", "Next run"),
+    entry!("health.freq_hourly", "Cada hora", "Hourly"),
+    entry!("health.freq_daily", "Diaria", "Daily"),
+    entry!("health.freq_weekly", "Semanal", "Weekly"),
+    entry!("health.next_hour", "En menos de 1 h", "Within 1 h"),
+    entry!("health.next_day", "En menos de 24 h", "Within 24 h"),
+    entry!("health.next_week", "En menos de 7 días", "Within 7 days"),
     // ─────────── Memoria (F-21) ───────────
     entry!(
         "memory.title",
