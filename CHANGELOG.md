@@ -2,6 +2,19 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [0.10.0] - 2026-12-08
+
+### Añadido
+
+- **Modal «Añadir repositorio»** en la barra lateral de Inicio (F-19.8): elige entre abrir un repositorio existente,
+  clonar (URL, GitHub, GitLab o Bitbucket), crear uno nuevo o escanear una carpeta, en lugar de ir directo al
+  selector de carpetas.
+
+### Corregido
+
+- Los iconos de las métricas, la memoria del proyecto y las listas de Inicio quedan centrados en su círculo o cuadro
+  (el contenedor del icono medía 1em y el SVG desbordaba hacia abajo a la derecha).
+
 ## [0.9.0] - 2026-12-08
 
 ### Añadido

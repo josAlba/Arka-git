@@ -182,6 +182,31 @@ pub const DICT: &[Entry] = &[
         "Add repository"
     ),
     entry!(
+        "home.add_subtitle",
+        "¿De dónde viene el repositorio?",
+        "Where does the repository come from?"
+    ),
+    entry!(
+        "home.add_open_desc",
+        "Una carpeta de tu equipo que ya es un repositorio git.",
+        "A folder on your computer that is already a git repository."
+    ),
+    entry!(
+        "home.add_clone_desc",
+        "Descarga un repositorio remoto por URL o desde GitHub, GitLab o Bitbucket.",
+        "Download a remote repository by URL or from GitHub, GitLab or Bitbucket."
+    ),
+    entry!(
+        "home.add_create_desc",
+        "Empieza un repositorio vacío en una carpeta nueva o existente.",
+        "Start an empty repository in a new or existing folder."
+    ),
+    entry!(
+        "home.add_scan_desc",
+        "Busca repositorios dentro de una carpeta y añade varios a la vez.",
+        "Find repositories inside a folder and add several at once."
+    ),
+    entry!(
         "home.mcp_hint",
         "Servidor MCP local para agentes de IA",
         "Local MCP server for AI agents"

@@ -171,6 +171,22 @@ test.describe('F-23.3 E2E · Clonar por pasos', () => {
 });
 
 /** Capturas de Integraciones y del wizard de clonado. Ejecutar con SCREENSHOTS=1. */
+test.describe('Inicio · Añadir repositorio', () => {
+  test('abre un modal para elegir entre abrir, clonar, crear o escanear', async ({ page }) => {
+    await installTauriMock(page);
+    await page.goto('/');
+    await expect(page.locator('.home')).toBeVisible();
+    await page.locator('.home-add').click();
+    const dialog = page.getByRole('dialog', { name: 'Añadir repositorio' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.add-repo-option')).toHaveCount(4);
+    await expectNoSeriousViolations(page, '.dialog');
+    await dialog.locator('.add-repo-option.t-clone').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Clonar un repositorio' })).toBeVisible();
+  });
+});
+
 test.describe('Capturas de Integraciones', () => {
   test.skip(!process.env.SCREENSHOTS, 'solo se ejecuta con SCREENSHOTS=1');
 
