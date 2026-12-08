@@ -490,9 +490,10 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
         SaveMarkdown::TYPE,
         OpenAssistantWindow::TYPE,
+        NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 194 - app_only.len());
+    assert_eq!(registered.len(), 195 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

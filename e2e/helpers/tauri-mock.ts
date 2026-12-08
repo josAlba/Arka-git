@@ -380,6 +380,7 @@ export async function installTauriMock(
           }
           case 'workspace.clone':
             return { path: `${payload.parentDir}/${payload.directoryName}` };
+          case 'shell.notify':
           case 'shell.openExternal':
           case 'shell.showInFolder':
           case 'shell.openAssistantWindow':

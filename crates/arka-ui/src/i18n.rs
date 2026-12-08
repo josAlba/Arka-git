@@ -8016,6 +8016,29 @@ pub const DICT: &[Entry] = &[
         "No se pudo añadir la regla",
         "Could not add the rule"
     ),
+    // ─────────── F-28 · Notificaciones del sistema ───────────
+    entry!(
+        "settings.notifications",
+        "Notificaciones del sistema",
+        "System notifications"
+    ),
+    entry!(
+        "settings.notifications_help",
+        "Avisa cuando Arka no está en primer plano: clonado terminado, fallos de fetch, pull o push, conflictos o fin de merge y rebase, e indexación de la Memoria.",
+        "Alerts you when Arka is in the background: clone finished, fetch, pull or push failures, merge and rebase conflicts or completion, and Memory indexing."
+    ),
+    entry!(
+        "notify.clone_failed",
+        "El clonado ha fallado",
+        "Clone failed"
+    ),
+    entry!("notify.remote_failed", "{op} ha fallado", "{op} failed"),
+    entry!("notify.merge_done", "Merge completado", "Merge completed"),
+    entry!(
+        "notify.memory_indexed",
+        "Memoria indexada",
+        "Memory indexed"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

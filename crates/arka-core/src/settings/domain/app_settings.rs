@@ -73,6 +73,10 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(focus) = patch.graph_focus {
         next.graph_focus = focus;
     }
+    // F-28: sin el campo se conserva la preferencia guardada.
+    if let Some(enabled) = patch.notifications_enabled {
+        next.notifications_enabled = enabled;
+    }
     Ok(next)
 }
 
@@ -275,6 +279,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(preserved.graph_focus, focus);
+    }
+
+    #[test]
+    fn f_28_las_notificaciones_se_desactivan_y_se_conservan() {
+        let off = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                notifications_enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!off.notifications_enabled);
+        let kept = apply_patch(
+            &off,
+            SettingsPatch {
+                auto_refresh_minutes: Some(5),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            !kept.notifications_enabled,
+            "un patch sin el campo no lo toca"
+        );
     }
 
     #[test]

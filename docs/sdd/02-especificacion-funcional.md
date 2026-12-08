@@ -1019,3 +1019,42 @@ Escenario: Archivo con seguimiento
   Cuando elijo «Ignorar este archivo»
   Entonces el wizard avisa y ofrece "git rm --cached -r -- config/local.toml" con confirmación
 ```
+
+## F-28 · Notificaciones del sistema — P2
+
+**Objetivo**: enterarse de que algo terminó o falló sin tener Arka delante.
+
+- Notificación nativa del sistema (`tauri-plugin-notification`) **solo si la ventana no tiene el foco**
+  (`document.hasFocus()`) y el ajuste está activo. Con la ventana delante basta el toast de siempre.
+- Eventos: clonado terminado o fallido, fetch / pull / push / publicar fallidos (barra del repositorio), merge y
+  rebase con conflictos o terminados (wizards), y fin de una indexación de la Memoria (pestaña Memoria abierta).
+- **Ajustes → General → «Notificaciones del sistema»**, activado por defecto. Se guarda en
+  `AppSettingsDto.notifications_enabled` (último campo, `#[serde(default = true)]`; los documentos antiguos cargan
+  activado) y `SettingsPatch.notifications_enabled` (ausente conserva el valor).
+- Servicio reutilizable en la UI: `notify::notify(store, título, cuerpo)` decide (`format::should_notify`, puro) y
+  envía el comando `shell.notify` (`NotifySystem { title, body }`). El backend lo atiende en `src-tauri/shell.rs`
+  (solo app), limpia caracteres de control y recorta título (80) y cuerpo (240). Los fallos se ignoran.
+- Seguridad: el plugin se invoca desde Rust, nunca desde la webview, así que **no se añade ningún permiso** a
+  `capabilities/default.json` (la webview no puede lanzar notificaciones arbitrarias) y la CSP no cambia (el canal
+  es el IPC existente).
+- En E2E el mock registra `shell.notify` en `window.__ARKA_E2E__.calls` y el foco se simula sobrescribiendo
+  `Document.prototype.hasFocus`.
+- **Fuera de alcance**: autofetch (el servicio queda listo para que lo llame), acciones dentro de la notificación,
+  agrupar avisos y notificar la indexación de la Memoria si su pestaña no está abierta.
+
+```gherkin
+Escenario: Push fallido en segundo plano
+  Dado que Arka no tiene el foco y las notificaciones están activadas
+  Cuando falla un push
+  Entonces recibo una notificación del sistema "Push ha fallado" con el error
+
+Escenario: Ventana en primer plano
+  Dado que Arka tiene el foco
+  Cuando falla un fetch
+  Entonces solo veo el toast, sin notificación del sistema
+
+Escenario: Desactivadas
+  Dado que desactivé «Notificaciones del sistema» en Ajustes
+  Cuando termina un clonado sin foco
+  Entonces no se envía ninguna notificación
+```

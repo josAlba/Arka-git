@@ -155,12 +155,22 @@ pub fn MergeWizard(
             {
                 Ok(out) => {
                     if out.in_progress {
+                        crate::notify::notify(
+                            store,
+                            tf("wizard.merge_conflicts", &[("source", s.clone())]),
+                            out.message.clone(),
+                        );
                         store.toast(
                             ToastKind::Error,
                             tf("wizard.merge_conflicts", &[("source", s.clone())]),
                             Some(out.message),
                         );
                     } else {
+                        crate::notify::notify(
+                            store,
+                            crate::i18n::t("notify.merge_done"),
+                            format!("{s} → {t}"),
+                        );
                         store.success(format!("{s} → {t}"), Some(out.message));
                     }
                     executed.try_set(true);

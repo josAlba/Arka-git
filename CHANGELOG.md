@@ -19,6 +19,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   ese archivo, todos los `*.ext` o su carpeta en `.gitignore`, o excluirlo solo en local (`.git/info/exclude`). El
   wizard enseña la línea y el archivo destino antes de confirmar, no duplica reglas y, si el archivo ya está
   versionado, ofrece `git rm --cached` con confirmación.
+- **Notificaciones del sistema** (F-28): si Arka no está en primer plano, avisa al terminar o fallar un clonado, al
+  fallar fetch, pull o push, cuando un merge o rebase termina o deja conflictos y al acabar de indexar la Memoria.
+  Se desactivan en Ajustes («Notificaciones del sistema», activado por defecto).
 
 ## [0.11.0] - 2026-12-08
 

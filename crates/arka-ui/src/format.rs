@@ -273,6 +273,11 @@ pub fn join_target(parent: &str, name: &str) -> String {
     format!("{trimmed}{sep}{name}")
 }
 
+/// F-28: se notifica solo con el ajuste activo y la ventana sin foco.
+pub fn should_notify(enabled: bool, focused: bool) -> bool {
+    enabled && !focused
+}
+
 /// F-27: extensión del archivo para «Ignorar todos los *.ext» (`None` en carpetas,
 /// archivos sin punto u ocultos sin extensión como `.env`).
 pub fn file_extension(path: &str) -> Option<&str> {
@@ -524,6 +529,13 @@ pub fn wip_connector_end(head_idx: usize, first: usize, last: usize, row: f64) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_28_solo_se_notifica_sin_foco_y_con_el_ajuste_activo() {
+        assert!(should_notify(true, false));
+        assert!(!should_notify(true, true));
+        assert!(!should_notify(false, false));
+    }
 
     #[test]
     fn f_27_opciones_de_ignorar_segun_la_ruta() {

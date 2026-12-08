@@ -42,6 +42,9 @@ pub fn App() -> impl IntoView {
         if let Ok(settings) = call(GetSettings).await {
             set_language(settings.language);
             store.set_gravatar_enabled(settings.gravatar_enabled);
+            store
+                .notifications_enabled
+                .set(settings.notifications_enabled);
         }
     });
 
@@ -676,6 +679,9 @@ pub fn DetachedAssistant(repo: String) -> impl IntoView {
             apply_theme(&settings.theme);
             set_language(settings.language);
             store.set_gravatar_enabled(settings.gravatar_enabled);
+            store
+                .notifications_enabled
+                .set(settings.notifications_enabled);
         }
     });
     let close_window = move |()| {

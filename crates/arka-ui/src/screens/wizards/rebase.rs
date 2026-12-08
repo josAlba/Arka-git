@@ -525,12 +525,18 @@ fn finish(
     on_close: &Callback<()>,
 ) {
     if out.in_progress {
+        crate::notify::notify(*store, t("wizard.rebase_conflicts"), out.message.clone());
         store.toast(
             ToastKind::Error,
             t("wizard.rebase_conflicts"),
             Some(out.message),
         );
     } else {
+        crate::notify::notify(
+            *store,
+            tf("wizard.rebase_done", &[("base", base.to_string())]),
+            out.message.clone(),
+        );
         store.success(
             tf("wizard.rebase_done", &[("base", base.to_string())]),
             Some(out.message),

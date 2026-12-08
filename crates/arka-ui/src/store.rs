@@ -4,7 +4,8 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use arka_contract::{
-    DEFAULT_GRAVATAR_ENABLED, ErrorDto, HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot,
+    DEFAULT_GRAVATAR_ENABLED, DEFAULT_NOTIFICATIONS_ENABLED, ErrorDto, HistoryFilterDto,
+    ProjectSnapshotDto, WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -263,6 +264,8 @@ pub struct Store {
     pub shortcuts_open: RwSignal<bool>,
     /// #90: avatares de Gravatar (opt-in). Se carga al arrancar y se actualiza desde Ajustes.
     pub gravatar_enabled: RwSignal<bool>,
+    /// F-28: notificaciones del sistema activas.
+    pub notifications_enabled: RwSignal<bool>,
     /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
     pub settings_target: RwSignal<Option<String>>,
     /// #173: barra lateral de ramas y panel de detalle (visibles y anchos, en localStorage).
@@ -365,6 +368,7 @@ impl Store {
             palette_open: RwSignal::new(false),
             shortcuts_open: RwSignal::new(false),
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
+            notifications_enabled: RwSignal::new(DEFAULT_NOTIFICATIONS_ENABLED),
             settings_target: RwSignal::new(None),
             sidebar_open: RwSignal::new(load_open(&panels::SIDEBAR)),
             sidebar_width: RwSignal::new(load_width(&panels::SIDEBAR)),

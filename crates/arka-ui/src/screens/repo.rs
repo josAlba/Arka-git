@@ -898,6 +898,11 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 Ok(()) => store.success(format!("{} completado", op.label()), None),
                 Err(e) => {
                     store.report(&e, &format!("{} ha fallado", op.label()));
+                    crate::notify::notify(
+                        store,
+                        tf("notify.remote_failed", &[("op", op.label().to_string())]),
+                        e.message.clone(),
+                    );
                     // F-08: si el push normal se rechaza por no ser avance rápido,
                     // ofrecemos el wizard de force push con lease.
                     if matches!(

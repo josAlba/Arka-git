@@ -114,6 +114,9 @@ pub struct AppSettingsDto {
     /// F-02.5 (#173): preferencias del grafo inmersivo (no se guarda zoom ni paneo).
     #[serde(default)]
     pub graph_focus: GraphFocusSettingsDto,
+    /// F-28: notificaciones del sistema cuando la ventana no tiene el foco (activadas por defecto).
+    #[serde(default = "default_notifications_enabled")]
+    pub notifications_enabled: bool,
 }
 
 /// F-02.5 (#173): disposición del grafo inmersivo.
@@ -280,6 +283,13 @@ fn default_gravatar_enabled() -> bool {
     DEFAULT_GRAVATAR_ENABLED
 }
 
+/// F-28: las notificaciones del sistema vienen activadas.
+pub const DEFAULT_NOTIFICATIONS_ENABLED: bool = true;
+
+fn default_notifications_enabled() -> bool {
+    DEFAULT_NOTIFICATIONS_ENABLED
+}
+
 /// F-13.1: `gh` del `PATH` mientras el usuario no indique otra ruta en Ajustes.
 pub const DEFAULT_GH_PATH: &str = "gh";
 
@@ -302,6 +312,7 @@ impl Default for AppSettingsDto {
             gravatar_enabled: DEFAULT_GRAVATAR_ENABLED,
             graph_columns: GraphColumnsDto::default(),
             graph_focus: GraphFocusSettingsDto::default(),
+            notifications_enabled: DEFAULT_NOTIFICATIONS_ENABLED,
         }
     }
 }
@@ -369,6 +380,9 @@ pub struct SettingsPatch {
     /// F-02.5 (#173): preferencias del grafo inmersivo; ausente conserva las guardadas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_focus: Option<GraphFocusSettingsDto>,
+    /// F-28: activa o desactiva las notificaciones del sistema; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notifications_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -3897,6 +3911,14 @@ pub struct OpenExternal {
 }
 message!(OpenExternal, "shell.openExternal", Command, ());
 
+/// F-28: notificación del sistema (la UI decide cuándo: solo sin foco y con el ajuste activo).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotifySystem {
+    pub title: String,
+    pub body: String,
+}
+message!(NotifySystem, "shell.notify", Command, ());
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShowInFolder {
     pub path: String,
@@ -4889,6 +4911,7 @@ mod tests {
             GhMarkAllNotificationsRead::TYPE,
             PickDirectory::TYPE,
             OpenExternal::TYPE,
+            NotifySystem::TYPE,
             ShowInFolder::TYPE,
             OpenAssistantWindow::TYPE,
             OpenSystemTerminal::TYPE,
@@ -5187,6 +5210,26 @@ mod tests {
     }
 
     #[test]
+    fn f_28_las_notificaciones_vienen_activadas_y_son_compatibles() {
+        assert!(AppSettingsDto::default().notifications_enabled);
+        let json = serde_json::to_value(AppSettingsDto::default()).unwrap();
+        assert_eq!(json["notificationsEnabled"], serde_json::json!(true));
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert!(legacy.notifications_enabled);
+        let off: SettingsPatch = serde_json::from_str(r#"{"notificationsEnabled":false}"#).unwrap();
+        assert_eq!(off.notifications_enabled, Some(false));
+        let notify = serde_json::to_value(NotifySystem {
+            title: "Arka".into(),
+            body: "Clonado".into(),
+        })
+        .unwrap();
+        assert_eq!(notify, serde_json::json!({"title":"Arka","body":"Clonado"}));
+    }
+
+    #[test]
     fn f_169_gravatar_viene_activado_por_defecto_y_respeta_el_false_explicito() {
         assert!(
             AppSettingsDto::default().gravatar_enabled,
@@ -5254,7 +5297,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true}}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true}"#
         );
 
         let patch: SettingsPatch =
