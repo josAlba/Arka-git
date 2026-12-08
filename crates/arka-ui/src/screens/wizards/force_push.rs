@@ -51,7 +51,15 @@ pub fn ForcePushWizard(
         let remote = remote_sv.get_value();
         let branch = branch_sv.get_value();
         async move {
-            let _ = stream(Fetch { repo: repo.clone() }, |_| {}).0.await;
+            let _ = stream(
+                Fetch {
+                    repo: repo.clone(),
+                    unattended: false,
+                },
+                |_| {},
+            )
+            .0
+            .await;
             call(VcForcePushPreview {
                 repo,
                 remote,

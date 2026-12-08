@@ -29,6 +29,8 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       - uses: taiki-e/install-action@v2
         with:
@@ -44,9 +46,24 @@ jobs:
         working-directory: e2e
         run: npm ci
 
+      - name: Caché del navegador de Playwright
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('e2e/package-lock.json') }}
+
       - name: Navegador de Playwright
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         working-directory: e2e
+        timeout-minutes: 10
         run: npx playwright install --with-deps chromium
+
+      - name: Dependencias del sistema de Playwright
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        working-directory: e2e
+        timeout-minutes: 10
+        run: npx playwright install-deps chromium
 
       - name: E2E y axe (WCAG 2.1 AA)
         working-directory: e2e

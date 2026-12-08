@@ -179,6 +179,7 @@ fn ProjectCard(
                     let (fut, _cancel) = stream(
                         Fetch {
                             repo: target.clone(),
+                            unattended: false,
                         },
                         move |line| {
                             progress.try_set(Some(line));
@@ -1128,7 +1129,12 @@ pub fn Projects() -> impl IntoView {
                     }
                     next.set(index + 1);
                     let path = paths[index].clone();
-                    match call(Fetch { repo: path.clone() }).await {
+                    match call(Fetch {
+                        repo: path.clone(),
+                        unattended: false,
+                    })
+                    .await
+                    {
                         Ok(()) => fetch_ok.update(|n| *n += 1),
                         Err(e) => {
                             fetch_errors
@@ -1866,6 +1872,9 @@ pub fn Projects() -> impl IntoView {
                         </div>
                     </Show>
                 </section>
+                <Show when=move || !github.get()>
+                    <crate::screens::ssh::RemoteRepositoriesSection />
+                </Show>
             </div>
 
             {move || match wizard.get() {

@@ -788,6 +788,37 @@ pub const DICT: &[Entry] = &[
     entry!("repo.push", "Push", "Push"),
     entry!("repo.publish", "Publicar", "Publish"),
     entry!(
+        "repo.autofetch_running",
+        "Comprobando remotos…",
+        "Checking remotes…"
+    ),
+    entry!("repo.autofetch_last", "Fetch {ago}", "Fetched {ago}"),
+    entry!(
+        "repo.autofetch_failed",
+        "El último fetch automático ha fallado: {error}",
+        "The last automatic fetch failed: {error}"
+    ),
+    entry!(
+        "repo.autofetch_every",
+        "Fetch automático cada {n} min",
+        "Automatic fetch every {n} min"
+    ),
+    entry!(
+        "repo.autofetch_off",
+        "Fetch automático desactivado",
+        "Automatic fetch off"
+    ),
+    entry!(
+        "repo.autofetch_incoming",
+        "↓{n} en {upstream}",
+        "↓{n} on {upstream}"
+    ),
+    entry!(
+        "repo.autofetch_incoming_hint",
+        "Hay commits nuevos en el remoto. Usa Pull para traerlos.",
+        "There are new commits on the remote. Use Pull to bring them in."
+    ),
+    entry!(
         "repo.fetch_hint",
         "Descargar novedades del remoto sin tocar tus ramas",
         "Download remote updates without touching your branches"
@@ -1706,6 +1737,12 @@ pub const DICT: &[Entry] = &[
         "settings.auto_refresh_every",
         "Cada {n} min",
         "Every {n} min"
+    ),
+    entry!("settings.auto_fetch", "Fetch automático", "Automatic fetch"),
+    entry!(
+        "settings.auto_fetch_help",
+        "Comprueba en segundo plano si hay cambios en los remotos del repositorio abierto (fetch --prune). Nunca pide credenciales: si falla, lo verás en la barra del repositorio.",
+        "Checks the open repository's remotes for changes in the background (fetch --prune). It never asks for credentials: if it fails, you'll see it in the repository toolbar."
     ),
     entry!(
         "settings.worktrees_base",
@@ -3067,11 +3104,6 @@ pub const DICT: &[Entry] = &[
         "The scheduled task will be removed and the repository will stop receiving automatic maintenance. No data is deleted."
     ),
     entry!(
-        "health.integrity_ok_title",
-        "Integridad correcta",
-        "Integrity OK"
-    ),
-    entry!(
         "health.integrity_problems",
         "{n} problema(s) de integridad",
         "{n} integrity problem(s)"
@@ -3121,11 +3153,6 @@ pub const DICT: &[Entry] = &[
         "health.maintenance_hint",
         "El mantenimiento automático ejecuta gc, commit-graph, prefetch y otras tareas en segundo plano. No modifica commits ni archivos de trabajo.",
         "Automatic maintenance runs gc, commit-graph, prefetch and other tasks in the background. It does not modify commits or working files."
-    ),
-    entry!(
-        "health.maintenance_none",
-        "No hay tareas con frecuencia propia; se usarán las de git.",
-        "No tasks with their own frequency; git's will be used."
     ),
     entry!(
         "health.maintenance_tasks",
@@ -4925,18 +4952,13 @@ pub const DICT: &[Entry] = &[
     entry!("health.title", "Salud del repositorio", "Repository health"),
     entry!(
         "health.subtitle",
-        "Revisa el almacén de objetos, las referencias remotas, los worktrees y la integridad.",
-        "Checks the object store, remote references, worktrees and integrity."
+        "Revisa el estado y mantenimiento del repositorio.",
+        "Review the repository status and maintenance."
     ),
     entry!(
         "health.refresh",
         "Volver a analizar la salud del repositorio",
         "Re-analyze the repository health"
-    ),
-    entry!(
-        "health.loading",
-        "Analizando el almacén de objetos…",
-        "Analyzing the object store…"
     ),
     entry!(
         "health.load_failed",
@@ -4945,13 +4967,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("health.object_store", "Almacén de objetos", "Object store"),
     entry!("health.loose_objects", "Objetos sueltos", "Loose objects"),
-    entry!("health.packed_objects", "Empaquetados", "Packed"),
     entry!(
-        "health.optimize_hint",
-        "Hay {n}. Optimizar los consolidará.",
-        "There are {n}. Optimize consolidates them."
+        "health.packed_objects",
+        "Objetos empaquetados",
+        "Packed objects"
     ),
-    entry!("health.optimize", "Optimizar…", "Optimize…"),
+    entry!(
+        "health.optimize",
+        "Optimizar repositorio",
+        "Optimize repository"
+    ),
     entry!(
         "health.optimize_hint_aria",
         "Abrir el wizard de optimización (git gc)",
@@ -4962,16 +4987,6 @@ pub const DICT: &[Entry] = &[
         "health.remotes_stale",
         "Ramas remotas obsoletas",
         "Stale remote branches"
-    ),
-    entry!(
-        "health.remotes_checking",
-        "Revisando las referencias remotas…",
-        "Checking remote references…"
-    ),
-    entry!(
-        "health.remotes_none",
-        "No hay referencias remotas obsoletas. Todo está sincronizado.",
-        "No stale remote references. Everything is in sync."
     ),
     entry!("health.prune", "Podar", "Prune"),
     entry!(
@@ -4994,11 +5009,6 @@ pub const DICT: &[Entry] = &[
         "health.worktrees_orphans",
         "Worktrees huérfanos",
         "Orphan worktrees"
-    ),
-    entry!(
-        "health.worktrees_checking",
-        "Buscando worktrees huérfanos…",
-        "Looking for orphan worktrees…"
     ),
     entry!(
         "health.worktrees_none",
@@ -5032,26 +5042,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "health.recommendations",
-        " recomendación(es)",
-        " recommendation(s)"
+        "Recomendaciones",
+        "Recommendations"
     ),
-    entry!("health.all_ok", "Todo en orden", "All good"),
     entry!("health.retry", "Reintentar", "Retry"),
     entry!("health.no_remotes", "sin remotos", "no remotes"),
-    entry!(
-        "health.stale_branches",
-        "{n} rama(s) que ya no existen",
-        "{n} branch(es) that no longer exist"
-    ),
+    entry!("health.stale_branches", "{n} obsoleta(s)", "{n} stale"),
     entry!(
         "health.maintenance_query_failed",
         "No se pudo consultar el mantenimiento: ",
         "Could not query maintenance: "
-    ),
-    entry!(
-        "health.maintenance_checking",
-        "Consultando git maintenance…",
-        "Checking git maintenance…"
     ),
     entry!(
         "health.integrity_hint",
@@ -5059,6 +5059,170 @@ pub const DICT: &[Entry] = &[
         "Checks that every object and reference in the repository can be read. It changes nothing: read-only."
     ),
     entry!("health.clean_orphans", "Limpiar huérfanos", "Clean orphans"),
+    entry!("health.score", "Salud", "Health"),
+    entry!(
+        "health.score_aria",
+        "Puntuación de salud: {n} %",
+        "Health score: {n}%"
+    ),
+    entry!("health.checks", "Comprobaciones", "Checks"),
+    entry!(
+        "health.check_integrity",
+        "Integridad (git fsck)",
+        "Integrity (git fsck)"
+    ),
+    entry!(
+        "health.check_remotes",
+        "Referencias remotas",
+        "Remote references"
+    ),
+    entry!("health.check_worktrees", "Worktrees", "Worktrees"),
+    entry!(
+        "health.check_maintenance",
+        "Mantenimiento pendiente",
+        "Pending maintenance"
+    ),
+    entry!("health.check_remotes_ok", "Al día", "Up to date"),
+    entry!("health.check_worktrees_ok", "Sin huérfanos", "No orphans"),
+    entry!(
+        "health.check_worktrees_warn",
+        "{n} huérfano(s)",
+        "{n} orphan(s)"
+    ),
+    entry!(
+        "health.check_maintenance_ok",
+        "Nada pendiente",
+        "Nothing pending"
+    ),
+    entry!(
+        "health.check_maintenance_warn",
+        "{n} objeto(s) por compactar",
+        "{n} object(s) to pack"
+    ),
+    entry!("health.integrity_verified", "Verificada", "Verified"),
+    entry!(
+        "health.integrity_unverified",
+        "Sin verificar",
+        "Not verified"
+    ),
+    entry!(
+        "health.integrity_not_run",
+        "Aún no se ha verificado en esta sesión. Pulsa «Verificar integridad».",
+        "Not verified in this session yet. Press “Verify integrity”."
+    ),
+    entry!(
+        "health.level_healthy",
+        "Repositorio sano",
+        "Healthy repository"
+    ),
+    entry!(
+        "health.level_attention",
+        "Requiere atención",
+        "Needs attention"
+    ),
+    entry!(
+        "health.level_critical",
+        "Necesita mantenimiento",
+        "Needs maintenance"
+    ),
+    entry!(
+        "health.reco_broken",
+        "git fsck encontró {n} problema(s). Haz una copia del repositorio y revisa el detalle de integridad.",
+        "git fsck found {n} problem(s). Back up the repository and review the integrity details."
+    ),
+    entry!(
+        "health.reco_stale",
+        "Hay {n} rama(s) remota(s) obsoleta(s). Pódalas para que el grafo refleje el remoto.",
+        "There are {n} stale remote branch(es). Prune them so the graph matches the remote."
+    ),
+    entry!(
+        "health.reco_orphans",
+        "Hay {n} worktree(s) huérfano(s). Límpialos para liberar sus registros.",
+        "There are {n} orphan worktree(s). Clean them to free their records."
+    ),
+    entry!(
+        "health.reco_garbage",
+        "Hay {n} objeto(s) basura o redundante(s). Ejecuta una optimización para recuperar espacio.",
+        "There are {n} garbage or redundant object(s). Run an optimization to reclaim space."
+    ),
+    entry!(
+        "health.reco_loose",
+        "Hay {n} objeto(s) suelto(s). Ejecuta una optimización para mantener el repositorio ligero.",
+        "There are {n} loose object(s). Run an optimization to keep the repository lean."
+    ),
+    entry!(
+        "health.reco_schedule",
+        "El mantenimiento automático no está programado. Prográmalo para que git lo haga en segundo plano.",
+        "Automatic maintenance is not scheduled. Schedule it so git runs it in the background."
+    ),
+    entry!(
+        "health.reco_verify",
+        "Verifica la integridad con git fsck para completar la revisión.",
+        "Verify integrity with git fsck to complete the review."
+    ),
+    entry!(
+        "health.reco_all_good",
+        "Todo en orden. No hay nada que optimizar ahora mismo.",
+        "All good. There is nothing to optimize right now."
+    ),
+    entry!(
+        "health.more_recommendations",
+        "Ver todas las recomendaciones",
+        "Show all recommendations"
+    ),
+    entry!(
+        "health.repo_size",
+        "Tamaño del repositorio",
+        "Repository size"
+    ),
+    entry!(
+        "health.bar_aria",
+        "Reparto del tamaño entre objetos sueltos y empaquetados",
+        "Size split between loose and packed objects"
+    ),
+    entry!("health.packs", "{n} packs", "{n} packs"),
+    entry!(
+        "health.trend_title",
+        "Evolución del repositorio",
+        "Repository evolution"
+    ),
+    entry!("health.trend_range", "Rango de la gráfica", "Chart range"),
+    entry!(
+        "health.trend_last_days",
+        "Últimos {n} días",
+        "Last {n} days"
+    ),
+    entry!(
+        "health.trend_samples",
+        "{n} días con muestra",
+        "{n} days sampled"
+    ),
+    entry!(
+        "health.trend_empty_title",
+        "Aún no hay suficiente histórico",
+        "Not enough history yet"
+    ),
+    entry!(
+        "health.trend_empty_hint",
+        "Arka guarda una muestra del tamaño al día cuando abres esta pestaña. Vuelve otro día para ver la evolución.",
+        "Arka stores one size sample per day when you open this tab. Come back another day to see the trend."
+    ),
+    entry!("health.trend_today", "Hoy: {size}", "Today: {size}"),
+    entry!("health.remotes_title", "Ramas remotas", "Remote branches"),
+    entry!("health.stale_label", "obsoletas", "stale"),
+    entry!("health.orphans_label", "huérfanos", "orphans"),
+    entry!("health.details", "Ver detalle", "Show details"),
+    entry!("health.no_issues", "Sin incidencias", "No issues"),
+    entry!("health.needs_action", "Requiere acción", "Needs action"),
+    entry!("health.maintenance_state", "Estado", "Status"),
+    entry!("health.maintenance_frequency", "Frecuencia", "Frequency"),
+    entry!("health.maintenance_next", "Próxima ejecución", "Next run"),
+    entry!("health.freq_hourly", "Cada hora", "Hourly"),
+    entry!("health.freq_daily", "Diaria", "Daily"),
+    entry!("health.freq_weekly", "Semanal", "Weekly"),
+    entry!("health.next_hour", "En menos de 1 h", "Within 1 h"),
+    entry!("health.next_day", "En menos de 24 h", "Within 24 h"),
+    entry!("health.next_week", "En menos de 7 días", "Within 7 days"),
     // ─────────── Memoria (F-21) ───────────
     entry!(
         "memory.title",
@@ -7645,6 +7809,673 @@ pub const DICT: &[Entry] = &[
         "clone.phase_checkout",
         "Preparando archivos…",
         "Checking out files…"
+    ),
+    // ─────────── F-25 · Reflog y deshacer ───────────
+    entry!("repo.reflog", "Reflog", "Reflog"),
+    entry!(
+        "commands.undo",
+        "Deshacer la última acción",
+        "Undo last action"
+    ),
+    entry!("commands.reflog", "Ir a Reflog", "Go to Reflog"),
+    entry!("undo.button", "Deshacer", "Undo"),
+    entry!(
+        "undo.hint",
+        "Deshacer la última operación hecha desde Arka (reset, rebase, merge, commit, checkout o borrado de rama)",
+        "Undo the last operation made from Arka (reset, rebase, merge, commit, checkout or branch deletion)"
+    ),
+    entry!(
+        "undo.title",
+        "Deshacer la última acción",
+        "Undo the last action"
+    ),
+    entry!("undo.confirm", "Deshacer", "Undo"),
+    entry!(
+        "undo.loading",
+        "Buscando la última operación…",
+        "Looking for the last operation…"
+    ),
+    entry!("undo.done", "Operación deshecha", "Operation undone"),
+    entry!("undo.failed", "No se pudo deshacer", "Could not undo"),
+    entry!("undo.op_commit", "Commit", "Commit"),
+    entry!("undo.op_amend", "Commit (amend)", "Commit (amend)"),
+    entry!("undo.op_reset", "Reset", "Reset"),
+    entry!("undo.op_rebase", "Rebase", "Rebase"),
+    entry!("undo.op_merge", "Merge", "Merge"),
+    entry!("undo.op_checkout", "Checkout", "Checkout"),
+    entry!("undo.op_delete_branch", "Rama borrada", "Deleted branch"),
+    entry!("undo.op_restore", "Restauración", "Restore"),
+    entry!(
+        "undo.action_reset_soft",
+        "Volver al commit anterior conservando los cambios preparados",
+        "Go back to the previous commit keeping the staged changes"
+    ),
+    entry!(
+        "undo.action_reset_keep",
+        "Volver HEAD a su posición anterior conservando los cambios locales",
+        "Move HEAD back keeping local changes"
+    ),
+    entry!(
+        "undo.action_checkout",
+        "Volver a la rama o commit anterior",
+        "Go back to the previous branch or commit"
+    ),
+    entry!(
+        "undo.action_recreate_branch",
+        "Recrear la rama en su último commit",
+        "Recreate the branch at its last commit"
+    ),
+    entry!(
+        "undo.action_move_branch",
+        "Devolver la rama a su commit anterior",
+        "Move the branch back to its previous commit"
+    ),
+    entry!(
+        "undo.blocked_nothing",
+        "No hay ninguna operación de Arka que deshacer en este repositorio.",
+        "There is no Arka operation to undo in this repository."
+    ),
+    entry!(
+        "undo.blocked_in_progress",
+        "Hay una operación en curso (merge, rebase…). Contínuala o abórtala antes de deshacer.",
+        "An operation is in progress (merge, rebase…). Continue or abort it before undoing."
+    ),
+    entry!(
+        "undo.blocked_conflicts",
+        "Hay conflictos sin resolver. Resuélvelos o aborta antes de deshacer.",
+        "There are unresolved conflicts. Resolve them or abort before undoing."
+    ),
+    entry!(
+        "undo.blocked_head_moved",
+        "El repositorio ha cambiado después de esa operación. Usa el Reflog para elegir a qué punto volver.",
+        "The repository changed after that operation. Use the Reflog to pick where to go back to."
+    ),
+    entry!(
+        "undo.blocked_branch_exists",
+        "Ya existe una rama con ese nombre: no se puede recrear.",
+        "A branch with that name already exists: it cannot be recreated."
+    ),
+    entry!(
+        "undo.blocked_initial_commit",
+        "El primer commit del repositorio no se puede deshacer.",
+        "The first commit of the repository cannot be undone."
+    ),
+    entry!(
+        "undo.warning_dirty",
+        "Tienes cambios sin commit. Se usa --keep: se conservan y git cancela la operación si chocaran con los archivos que cambian.",
+        "You have uncommitted changes. --keep is used: they are kept and git cancels the operation if they would clash with the files that change."
+    ),
+    entry!(
+        "undo.warning_branch_switch",
+        "El merge cambió de rama antes de integrar. Deshacer devuelve la rama destino, pero te deja en ella.",
+        "The merge switched branches before integrating. Undo moves the target branch back but keeps you on it."
+    ),
+    entry!("reflog.title", "Reflog", "Reflog"),
+    entry!(
+        "reflog.subtitle",
+        "Cada movimiento de HEAD: desde aquí puedes volver a cualquier punto o crear una rama en él.",
+        "Every HEAD movement: go back to any point or create a branch on it."
+    ),
+    entry!("reflog.loading", "Cargando reflog…", "Loading reflog…"),
+    entry!(
+        "reflog.empty",
+        "El reflog está vacío",
+        "The reflog is empty"
+    ),
+    entry!(
+        "reflog.row_label",
+        "{selector}: {action}",
+        "{selector}: {action}"
+    ),
+    entry!(
+        "reflog.restore",
+        "Restaurar a esta entrada",
+        "Restore to this entry"
+    ),
+    entry!(
+        "reflog.create_branch",
+        "Crear una rama aquí",
+        "Create a branch here"
+    ),
+    entry!("reflog.action_commit", "commit", "commit"),
+    entry!("reflog.action_amend", "amend", "amend"),
+    entry!("reflog.action_checkout", "checkout", "checkout"),
+    entry!("reflog.action_reset", "reset", "reset"),
+    entry!("reflog.action_rebase", "rebase", "rebase"),
+    entry!("reflog.action_merge", "merge", "merge"),
+    entry!("reflog.action_pull", "pull", "pull"),
+    entry!("reflog.action_cherry_pick", "cherry-pick", "cherry-pick"),
+    entry!("reflog.action_revert", "revert", "revert"),
+    entry!("reflog.action_branch", "rama", "branch"),
+    entry!("reflog.action_clone", "clone", "clone"),
+    entry!("reflog.action_other", "otro", "other"),
+    entry!(
+        "reflog.restore_title",
+        "Restaurar a una entrada del reflog",
+        "Restore to a reflog entry"
+    ),
+    entry!("reflog.restore_what", "Qué mover", "What to move"),
+    entry!(
+        "reflog.restore_what_help",
+        "HEAD (tu rama actual) o cualquier otra rama local.",
+        "HEAD (your current branch) or any other local branch."
+    ),
+    entry!("reflog.restore_head", "HEAD · {branch}", "HEAD · {branch}"),
+    entry!("reflog.restore_branch", "Rama {branch}", "Branch {branch}"),
+    entry!(
+        "reflog.restore_keep_hint",
+        "Se usa reset --keep: los commits posteriores siguen en el reflog y tus cambios locales se conservan.",
+        "reset --keep is used: later commits stay in the reflog and your local changes are kept."
+    ),
+    entry!(
+        "reflog.restore_branch_hint",
+        "La rama apuntará a este commit; HEAD y tu árbol de trabajo no cambian.",
+        "The branch will point to this commit; HEAD and your working tree do not change."
+    ),
+    entry!(
+        "reflog.restore_undo_hint",
+        "Podrás deshacerlo con «Deshacer».",
+        "You can undo it with “Undo”."
+    ),
+    entry!("reflog.restore_confirm", "Restaurar", "Restore"),
+    entry!(
+        "reflog.restored",
+        "Restaurado a {hash}",
+        "Restored to {hash}"
+    ),
+    entry!(
+        "reflog.restore_failed",
+        "No se pudo restaurar",
+        "Could not restore"
+    ),
+    // ─────────── F-26 · Submódulos y Git LFS ───────────
+    entry!("repo.submodules", "Submódulos", "Submodules"),
+    entry!("submodules.title", "Submódulos", "Submodules"),
+    entry!(
+        "submodules.loading",
+        "Cargando submódulos…",
+        "Loading submodules…"
+    ),
+    entry!(
+        "submodules.empty",
+        "Este repositorio no tiene submódulos.",
+        "This repository has no submodules."
+    ),
+    entry!(
+        "submodules.state_uninitialized",
+        "Sin inicializar",
+        "Not initialized"
+    ),
+    entry!("submodules.state_up_to_date", "Al día", "Up to date"),
+    entry!("submodules.state_modified", "Con cambios", "Modified"),
+    entry!(
+        "submodules.state_commit_differs",
+        "Otro commit",
+        "Different commit"
+    ),
+    entry!("submodules.state_conflict", "En conflicto", "In conflict"),
+    entry!(
+        "submodules.commits_hint",
+        "Commit esperado por el repositorio / commit actual del submódulo",
+        "Commit expected by the repository / current submodule commit"
+    ),
+    entry!(
+        "submodules.update_one",
+        "Inicializar y actualizar este submódulo",
+        "Initialize and update this submodule"
+    ),
+    entry!(
+        "submodules.sync_one",
+        "Sincronizar la URL desde .gitmodules",
+        "Sync the URL from .gitmodules"
+    ),
+    entry!(
+        "submodules.open",
+        "Abrir el submódulo como repositorio",
+        "Open the submodule as a repository"
+    ),
+    entry!("submodules.update_all", "Actualizar todos", "Update all"),
+    entry!("submodules.sync_all", "Sincronizar URLs", "Sync URLs"),
+    entry!(
+        "submodules.updated",
+        "Submódulos actualizados",
+        "Submodules updated"
+    ),
+    entry!(
+        "submodules.update_failed",
+        "No se pudieron actualizar los submódulos",
+        "Could not update the submodules"
+    ),
+    entry!("submodules.synced", "URLs sincronizadas", "URLs synced"),
+    entry!(
+        "submodules.sync_failed",
+        "No se pudieron sincronizar las URLs",
+        "Could not sync the URLs"
+    ),
+    entry!("submodules.badge", "submódulo", "submodule"),
+    entry!(
+        "submodules.change_commit",
+        "El submódulo apunta a otro commit",
+        "The submodule points to another commit"
+    ),
+    entry!(
+        "submodules.change_modified",
+        "El submódulo tiene cambios sin guardar",
+        "The submodule has uncommitted changes"
+    ),
+    entry!(
+        "submodules.change_untracked",
+        "El submódulo tiene archivos sin seguimiento",
+        "The submodule has untracked files"
+    ),
+    entry!("lfs.title", "Git LFS", "Git LFS"),
+    entry!("lfs.loading", "Comprobando Git LFS…", "Checking Git LFS…"),
+    entry!(
+        "lfs.not_used",
+        "Este repositorio no usa Git LFS.",
+        "This repository does not use Git LFS."
+    ),
+    entry!("lfs.missing_title", "Falta git-lfs.", "git-lfs is missing."),
+    entry!(
+        "lfs.missing_hint",
+        "El repositorio usa Git LFS pero la herramienta no está instalada: verás punteros en lugar de los archivos. Instálala desde git-lfs.com.",
+        "The repository uses Git LFS but the tool is not installed: you will see pointers instead of the files. Install it from git-lfs.com."
+    ),
+    entry!("lfs.patterns", "Patrones:", "Patterns:"),
+    entry!("lfs.pull", "Descargar archivos", "Download files"),
+    entry!("lfs.pull_hint", "Ejecuta git lfs pull", "Runs git lfs pull"),
+    entry!(
+        "lfs.pulled",
+        "Archivos LFS descargados",
+        "LFS files downloaded"
+    ),
+    entry!(
+        "lfs.pull_failed",
+        "No se pudieron descargar los archivos LFS",
+        "Could not download the LFS files"
+    ),
+    entry!(
+        "lfs.pointers",
+        "{n} archivos son solo punteros: descárgalos para usarlos.",
+        "{n} files are pointers only: download them to use them."
+    ),
+    entry!("lfs.downloaded", "descargado", "downloaded"),
+    entry!("lfs.pointer", "puntero", "pointer"),
+    // ─────────── F-27 · Ignorar desde Cambios ───────────
+    entry!("ignore.menu", "Ignorar…", "Ignore…"),
+    entry!("ignore.menu_aria", "Ignorar {path}", "Ignore {path}"),
+    entry!(
+        "ignore.menu_file",
+        "Ignorar este archivo",
+        "Ignore this file"
+    ),
+    entry!(
+        "ignore.menu_extension",
+        "Ignorar todos los *.{ext}",
+        "Ignore all *.{ext} files"
+    ),
+    entry!(
+        "ignore.menu_folder",
+        "Ignorar la carpeta",
+        "Ignore the folder"
+    ),
+    entry!(
+        "ignore.menu_exclude",
+        "Excluir solo en local",
+        "Exclude locally only"
+    ),
+    entry!("ignore.title_file", "Ignorar el archivo", "Ignore the file"),
+    entry!(
+        "ignore.title_extension",
+        "Ignorar por extensión",
+        "Ignore by extension"
+    ),
+    entry!(
+        "ignore.title_folder",
+        "Ignorar la carpeta",
+        "Ignore the folder"
+    ),
+    entry!(
+        "ignore.title_exclude",
+        "Excluir solo en este clon",
+        "Exclude in this clone only"
+    ),
+    entry!("ignore.for_path", "Archivo: {path}", "File: {path}"),
+    entry!(
+        "ignore.loading",
+        "Preparando la regla…",
+        "Preparing the rule…"
+    ),
+    entry!("ignore.target", "Se añadirá a", "Will be added to"),
+    entry!("ignore.line", "Línea:", "Line:"),
+    entry!(
+        "ignore.already_present",
+        "La regla ya está en el archivo: no se añadirá de nuevo.",
+        "The rule is already in the file: it will not be added again."
+    ),
+    entry!(
+        "ignore.tracked",
+        "Git ya sigue esta ruta: la regla no la ignorará hasta que dejes de seguirla.",
+        "Git already tracks this path: the rule will not ignore it until you stop tracking it."
+    ),
+    entry!(
+        "ignore.untrack",
+        "Dejar de seguirla (git rm --cached)",
+        "Stop tracking it (git rm --cached)"
+    ),
+    entry!(
+        "ignore.untrack_hint",
+        "Los archivos siguen en tu disco; el próximo commit los quitará del repositorio.",
+        "The files stay on disk; the next commit removes them from the repository."
+    ),
+    entry!("ignore.confirm", "Ignorar", "Ignore"),
+    entry!(
+        "ignore.confirm_untrack",
+        "Ignorar y dejar de seguir",
+        "Ignore and untrack"
+    ),
+    entry!("ignore.done", "Regla añadida", "Rule added"),
+    entry!(
+        "ignore.failed",
+        "No se pudo añadir la regla",
+        "Could not add the rule"
+    ),
+    // ─────────── F-28 · Notificaciones del sistema ───────────
+    entry!(
+        "settings.notifications",
+        "Notificaciones del sistema",
+        "System notifications"
+    ),
+    entry!(
+        "settings.notifications_help",
+        "Avisa cuando Arka no está en primer plano: clonado terminado, fallos de fetch, pull o push, conflictos o fin de merge y rebase, e indexación de la Memoria.",
+        "Alerts you when Arka is in the background: clone finished, fetch, pull or push failures, merge and rebase conflicts or completion, and Memory indexing."
+    ),
+    entry!(
+        "notify.clone_failed",
+        "El clonado ha fallado",
+        "Clone failed"
+    ),
+    entry!("notify.remote_failed", "{op} ha fallado", "{op} failed"),
+    entry!(
+        "repo.autofetch_op",
+        "El fetch automático",
+        "Automatic fetch"
+    ),
+    entry!("notify.merge_done", "Merge completado", "Merge completed"),
+    entry!(
+        "notify.memory_indexed",
+        "Memoria indexada",
+        "Memory indexed"
+    ),
+    // ─────────── Remotos SSH (F-24) ───────────
+    entry!("ssh.nav", "Remotos SSH", "SSH remotes"),
+    entry!("ssh.title", "Remotos SSH", "SSH remotes"),
+    entry!(
+        "ssh.subtitle",
+        "Conecta con máquinas remotas, explora sus carpetas, busca o clona repositorios y abre una terminal en ellos.",
+        "Connect to remote machines, browse their folders, find or clone repositories and open a terminal in them."
+    ),
+    entry!(
+        "ssh.add_option",
+        "Repositorio remoto (SSH)",
+        "Remote repository (SSH)"
+    ),
+    entry!(
+        "ssh.add_option_desc",
+        "Conecta con un servidor por SSH y trabaja con sus repositorios",
+        "Connect to a server over SSH and work with its repositories"
+    ),
+    entry!("ssh.new_connection", "Nueva conexión", "New connection"),
+    entry!("ssh.clone_remote", "Clonar en remoto", "Clone on remote"),
+    entry!("ssh.connections", "Conexiones", "Connections"),
+    entry!("ssh.connection", "Conexión", "Connection"),
+    entry!(
+        "ssh.no_connections",
+        "Aún no hay conexiones SSH",
+        "No SSH connections yet"
+    ),
+    entry!(
+        "ssh.no_connections_hint",
+        "Crea una con «Nueva conexión»: host, usuario y tu clave o ssh-agent.",
+        "Create one with “New connection”: host, user and your key or ssh-agent."
+    ),
+    entry!(
+        "ssh.remote_repos",
+        "Repositorios remotos",
+        "Remote repositories"
+    ),
+    entry!(
+        "ssh.no_remote_repos",
+        "Busca repositorios en una conexión o clona uno para verlos aquí.",
+        "Find repositories on a connection or clone one to see them here."
+    ),
+    entry!("ssh.manage", "Gestionar", "Manage"),
+    entry!("ssh.explore", "Explorar", "Browse"),
+    entry!("ssh.find", "Buscar repos", "Find repos"),
+    entry!("ssh.clone", "Clonar", "Clone"),
+    entry!("ssh.terminal", "Terminal", "Terminal"),
+    entry!(
+        "ssh.open_terminal",
+        "Abrir una terminal SSH en este repositorio",
+        "Open an SSH terminal in this repository"
+    ),
+    entry!("ssh.remove_repo", "Quitar de la lista", "Remove from list"),
+    entry!(
+        "ssh.remove_failed",
+        "No se pudo quitar el repositorio",
+        "Could not remove the repository"
+    ),
+    entry!("ssh.changes", "{n} cambios", "{n} changes"),
+    entry!("ssh.status_unavailable", "sin estado", "status unavailable"),
+    // Wizard de conexión
+    entry!("ssh.new_title", "Nueva conexión SSH", "New SSH connection"),
+    entry!(
+        "ssh.edit_title",
+        "Editar conexión SSH",
+        "Edit SSH connection"
+    ),
+    entry!("ssh.step_server", "Servidor", "Server"),
+    entry!("ssh.step_auth", "Autenticación", "Authentication"),
+    entry!("ssh.step_test", "Prueba", "Test"),
+    entry!("ssh.step_summary", "Resumen", "Summary"),
+    entry!("ssh.host", "Host", "Host"),
+    entry!(
+        "ssh.host_help",
+        "Nombre, IP o alias de ~/.ssh/config.",
+        "Name, IP or ~/.ssh/config alias."
+    ),
+    entry!(
+        "ssh.host_invalid",
+        "Host no válido: sin espacios ni «-» inicial",
+        "Invalid host: no spaces or leading “-”"
+    ),
+    entry!("ssh.user", "Usuario", "User"),
+    entry!("ssh.user_placeholder", "opcional", "optional"),
+    entry!("ssh.port", "Puerto", "Port"),
+    entry!(
+        "ssh.port_invalid",
+        "El puerto debe estar entre 1 y 65535",
+        "Port must be between 1 and 65535"
+    ),
+    entry!("ssh.name", "Nombre", "Name"),
+    entry!(
+        "ssh.name_help",
+        "Cómo se mostrará la conexión (por defecto, el host).",
+        "How the connection is shown (defaults to the host)."
+    ),
+    entry!("ssh.auth", "Autenticación", "Authentication"),
+    entry!(
+        "ssh.auth_aria",
+        "Tipo de autenticación",
+        "Authentication type"
+    ),
+    entry!("ssh.auth_agent", "ssh-agent", "ssh-agent"),
+    entry!(
+        "ssh.auth_agent_hint",
+        "Usa las claves cargadas en el agente o las de ~/.ssh por defecto",
+        "Uses keys loaded in the agent or the default ones in ~/.ssh"
+    ),
+    entry!("ssh.auth_key", "Clave privada", "Private key"),
+    entry!(
+        "ssh.auth_key_hint",
+        "Una clave concreta (ssh -i). Si tiene passphrase, cárgala en ssh-agent",
+        "A specific key (ssh -i). If it has a passphrase, load it into ssh-agent"
+    ),
+    entry!(
+        "ssh.auth_config",
+        "Alias de ~/.ssh/config",
+        "~/.ssh/config alias"
+    ),
+    entry!(
+        "ssh.auth_config_hint",
+        "El host es un alias: usuario, puerto y clave salen de tu configuración",
+        "The host is an alias: user, port and key come from your config"
+    ),
+    entry!(
+        "ssh.key_path",
+        "Ruta de la clave privada",
+        "Private key path"
+    ),
+    entry!(
+        "ssh.no_passwords",
+        "Arka no guarda contraseñas ni passphrases: las operaciones usan ssh-agent o tu clave sin preguntar, y la terminal remota te pedirá lo que haga falta.",
+        "Arka never stores passwords or passphrases: operations use ssh-agent or your key without prompting, and the remote terminal will ask for anything needed."
+    ),
+    entry!(
+        "ssh.testing",
+        "Probando la conexión…",
+        "Testing the connection…"
+    ),
+    entry!("ssh.test_ok", "Conexión correcta", "Connection works"),
+    entry!(
+        "ssh.test_failed",
+        "No se pudo conectar.",
+        "Could not connect."
+    ),
+    entry!("ssh.test_again", "Probar de nuevo", "Test again"),
+    entry!(
+        "ssh.test_optional",
+        "Puedes guardar aunque la prueba falle.",
+        "You can save even if the test fails."
+    ),
+    entry!("ssh.test_skipped", "Sin verificar", "Not verified"),
+    entry!("ssh.probe_os", "Sistema", "System"),
+    entry!("ssh.probe_git", "git", "git"),
+    entry!(
+        "ssh.probe_no_git",
+        "git no está instalado",
+        "git is not installed"
+    ),
+    entry!("ssh.probe_home", "Carpeta personal", "Home folder"),
+    entry!(
+        "ssh.hint_auth",
+        "Carga tu clave con «ssh-add» o revisa el usuario y la ruta de la clave.",
+        "Load your key with “ssh-add” or check the user and key path."
+    ),
+    entry!(
+        "ssh.hint_host_key",
+        "La clave del servidor cambió respecto a known_hosts. Compruébala antes de borrar la entrada antigua.",
+        "The server key changed compared to known_hosts. Verify it before removing the old entry."
+    ),
+    entry!(
+        "ssh.hint_network",
+        "Revisa el host, el puerto y tu conexión de red o VPN.",
+        "Check the host, port and your network or VPN."
+    ),
+    entry!(
+        "ssh.hint_missing",
+        "Instala el cliente OpenSSH y asegúrate de que «ssh» está en el PATH.",
+        "Install the OpenSSH client and make sure “ssh” is on the PATH."
+    ),
+    entry!("ssh.save_connection", "Guardar conexión", "Save connection"),
+    entry!("ssh.saved", "Conexión guardada", "Connection saved"),
+    // Borrar conexión
+    entry!("ssh.delete_title", "Borrar conexión", "Delete connection"),
+    entry!("ssh.delete_button", "Borrar conexión", "Delete connection"),
+    entry!(
+        "ssh.delete_repos",
+        "Repositorios remotos que se olvidarán",
+        "Remote repositories to forget"
+    ),
+    entry!(
+        "ssh.delete_hint",
+        "No se borra nada en el servidor: solo se olvidan la conexión y sus repositorios en Arka.",
+        "Nothing is deleted on the server: only the connection and its repositories are forgotten in Arka."
+    ),
+    entry!("ssh.deleted", "Conexión borrada", "Connection deleted"),
+    // Explorador remoto
+    entry!(
+        "ssh.explorer_title",
+        "Explorar carpetas remotas",
+        "Browse remote folders"
+    ),
+    entry!(
+        "ssh.explorer_pick",
+        "Elegir esta carpeta",
+        "Choose this folder"
+    ),
+    entry!("ssh.explorer_up", "Carpeta superior", "Parent folder"),
+    entry!("ssh.explorer_path", "Ruta remota", "Remote path"),
+    entry!("ssh.explorer_go", "Ir", "Go"),
+    entry!("ssh.explorer_crumbs", "Ruta actual", "Current path"),
+    entry!("ssh.explorer_hidden", "Mostrar ocultas", "Show hidden"),
+    entry!("ssh.explorer_empty", "No hay subcarpetas", "No subfolders"),
+    entry!("ssh.explorer_git", "git", "git"),
+    entry!("ssh.browse", "Explorar…", "Browse…"),
+    // Buscar repositorios remotos
+    entry!(
+        "ssh.find_title",
+        "Buscar repositorios remotos",
+        "Find remote repositories"
+    ),
+    entry!("ssh.step_folder", "Carpeta", "Folder"),
+    entry!("ssh.step_results", "Resultados", "Results"),
+    entry!(
+        "ssh.find_hint",
+        "Carpeta de {conn} donde buscar repositorios git.",
+        "Folder on {conn} to search for git repositories."
+    ),
+    entry!("ssh.find_root", "Carpeta remota", "Remote folder"),
+    entry!(
+        "ssh.find_ignore",
+        "Se omiten las carpetas ocultas y node_modules.",
+        "Hidden folders and node_modules are skipped."
+    ),
+    entry!("ssh.find_button", "Buscar", "Search"),
+    entry!(
+        "ssh.find_none_hint",
+        "Prueba con otra carpeta o más profundidad.",
+        "Try another folder or a greater depth."
+    ),
+    entry!(
+        "ssh.find_truncated",
+        "Hay demasiados resultados: solo se muestran los 500 primeros.",
+        "Too many results: only the first 500 are shown."
+    ),
+    entry!("ssh.add_selected", "Añadir {n}", "Add {n}"),
+    entry!(
+        "ssh.added_title",
+        "Repositorios remotos añadidos",
+        "Remote repositories added"
+    ),
+    // Clonar en remoto
+    entry!(
+        "ssh.clone_title",
+        "Clonar en una máquina remota",
+        "Clone on a remote machine"
+    ),
+    entry!("ssh.step_source", "Origen", "Source"),
+    entry!(
+        "ssh.clone_url_help",
+        "El servidor remoto la clona con sus propias credenciales (agente, claves o helper de git).",
+        "The remote server clones it with its own credentials (agent, keys or git helper)."
+    ),
+    entry!("ssh.clone_folder", "Carpeta remota", "Remote folder"),
+    entry!(
+        "ssh.clone_done",
+        "Repositorio clonado en el servidor",
+        "Repository cloned on the server"
     ),
 ];
 

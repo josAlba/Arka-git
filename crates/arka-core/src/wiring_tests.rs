@@ -28,20 +28,27 @@ use crate::memory::application::fakes::{
 use crate::memory::application::handlers::MemoryService;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
+use crate::ssh::application as ssh;
+use crate::ssh::application::fakes::{FakeSshGateway, SeqSshIds};
 use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIntegration, FakeMaintenance,
-    FakePatch, FakeRemotes, FakeStashes, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIgnore, FakeIntegration,
+    FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes, FakeSubmodules,
+    FakeTags, FakeWorkingTree, FakeWorktrees,
 };
-use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
+use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
 use crate::workspace::application::fakes::{FakeFactory, FakeInspector, FakeScanner, SeqGroupIds};
 use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    let refs = Arc::new(FakeRefs::default());
+    let journal = Arc::new(InMemoryDocumentStore::new(
+        crate::version_control::domain::OperationJournal::default(),
+    ));
     let history = Arc::new(FakeHistory::new());
     let file_history = Arc::new(FakeFileHistory::default());
     let wt = Arc::new(FakeWorkingTree::new());
@@ -53,6 +60,7 @@ fn bus() -> Bus {
     let worktree_locations = Arc::new(InMemoryDocumentStore::new(WorktreeLocations::default()));
     let remotes = Arc::new(FakeRemotes::default());
     let maintenance = Arc::new(FakeMaintenance::default());
+    let size_history = Arc::new(InMemoryDocumentStore::new(RepositorySizeHistory::default()));
     let patches = Arc::new(FakePatch::default());
     let integration = Arc::new(FakeIntegration::default());
     let conflicts = Arc::new(FakeConflicts::default());
@@ -88,7 +96,47 @@ fn bus() -> Bus {
         "/home/ci".into(),
     ));
 
+    let ssh_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
+    let ssh_repos = Arc::new(InMemoryDocumentStore::new(Vec::new()));
+    let ssh_gateway = Arc::new(FakeSshGateway::default());
+
     Bus::new()
+        .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
+        .register::<SaveSshConnection, _>(ssh::SaveSshConnectionHandler::new(
+            ssh_store.clone(),
+            Arc::new(SeqSshIds::default()),
+        ))
+        .register::<DeleteSshConnection, _>(ssh::DeleteSshConnectionHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<TestSshConnection, _>(ssh::TestSshConnectionHandler::new(ssh_gateway.clone()))
+        .register::<SshListDirectory, _>(ssh::SshListDirectoryHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+        ))
+        .register::<SshFindRepositories, _>(ssh::SshFindRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+        ))
+        .register::<SshRepositories, _>(ssh::SshRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<AddSshRepositories, _>(ssh::AddSshRepositoriesHandler::new(
+            ssh_store.clone(),
+            ssh_repos.clone(),
+        ))
+        .register::<RemoveSshRepository, _>(ssh::RemoveSshRepositoryHandler::new(ssh_repos.clone()))
+        .register::<SshCloneRepository, _>(ssh::SshCloneRepositoryHandler::new(
+            ssh_store.clone(),
+            ssh_gateway.clone(),
+            ssh_repos,
+        ))
+        .register::<SshRepositoryStatus, _>(ssh::SshRepositoryStatusHandler::new(
+            ssh_store,
+            ssh_gateway,
+        ))
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             FakeVolumes::default(),
         )))
@@ -147,6 +195,15 @@ fn bus() -> Bus {
             maintenance.clone(),
             worktrees.clone(),
         ))
+        .register::<VcRepoSizeHistory, _>(vc::RepoSizeHistoryQueryHandler::new(
+            size_history.clone(),
+            clock.clone(),
+        ))
+        .register::<RecordRepoSizeSample, _>(vc::RecordRepoSizeSampleHandler::new(
+            maintenance.clone(),
+            size_history.clone(),
+            clock.clone(),
+        ))
         .register::<VcFsck, _>(vc::FsckQueryHandler::new(maintenance.clone()))
         .register::<VcMaintenanceStatus, _>(vc::MaintenanceStatusQueryHandler::new(
             maintenance.clone(),
@@ -162,7 +219,43 @@ fn bus() -> Bus {
         .register::<Stage, _>(vc::StageHandler::new(wt.clone()))
         .register::<Unstage, _>(vc::UnstageHandler::new(wt.clone()))
         .register::<Discard, _>(vc::DiscardHandler::new(wt.clone()))
-        .register::<Commit, _>(vc::CommitHandler::new(wt.clone()))
+        .register::<Commit, _>(vc::JournaledHandler::new(
+            vc::CommitHandler::new(wt.clone()),
+            refs.clone(),
+            journal.clone(),
+            clock.clone(),
+        ))
+        // F-27: ignorar desde Cambios
+        .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(Arc::new(FakeIgnore::default())))
+        // F-26: submódulos y LFS
+        .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
+        .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        // F-25: reflog, restaurar y deshacer
+        .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
+        .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
+        .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
+            refs.clone(),
+            wt.clone(),
+            journal.clone(),
+        ))
+        .register::<UndoLastOperation, _>(vc::UndoLastOperationHandler::new(
+            refs.clone(),
+            wt.clone(),
+            branches.clone(),
+            journal.clone(),
+        ))
         .register::<Stash, _>(vc::StashHandler::new(wt.clone()))
         .register::<StashPop, _>(vc::StashPopHandler::new(stashes.clone()))
         .register::<VcStashes, _>(vc::StashesQueryHandler::new(stashes.clone()))
@@ -449,9 +542,10 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
         SaveMarkdown::TYPE,
         OpenAssistantWindow::TYPE,
+        NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 183 - app_only.len());
+    assert_eq!(registered.len(), 208 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

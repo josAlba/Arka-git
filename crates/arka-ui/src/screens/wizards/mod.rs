@@ -1,6 +1,7 @@
 pub mod ai_setup;
 pub mod clone;
 pub mod force_push;
+pub mod ignore;
 pub mod init;
 pub mod merge;
 pub mod optimize;
@@ -9,3 +10,6 @@ pub mod profile_setup;
 pub mod rebase;
 pub mod remote;
 pub mod reset;
+pub mod ssh_clone;
+pub mod ssh_connection;
+pub mod undo;

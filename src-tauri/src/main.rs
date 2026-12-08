@@ -27,6 +27,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(smoke::SmokeReport::default())
         .setup(|app| {
             // ARKA_USER_DATA permite aislar los datos (tests, modo smoke).
@@ -47,6 +48,7 @@ fn main() {
             ipc::cancel_stream,
             smoke::smoke_report,
             terminal::terminal_open,
+            terminal::terminal_open_ssh,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close

@@ -35,6 +35,10 @@ pub enum CommandId {
     NewTag,
     NewWorktree,
     Optimize,
+    /// F-25.2: deshacer la última operación hecha desde Arka.
+    Undo,
+    /// F-25.1: vista Reflog.
+    ViewReflog,
 }
 
 /// Comando visible en la paleta.
@@ -386,6 +390,34 @@ pub fn catalog() -> Vec<CommandSpec> {
             ],
         ),
         CommandSpec::new(
+            C::Undo,
+            t("commands.undo"),
+            ts("commands.section_repository"),
+            &[
+                "deshacer",
+                "revertir",
+                "recuperar",
+                "reflog",
+                "undo",
+                "revert",
+                "recover",
+            ],
+        ),
+        CommandSpec::new(
+            C::ViewReflog,
+            t("commands.reflog"),
+            ts("commands.section_navigation"),
+            &[
+                "reflog",
+                "historial de head",
+                "recuperar",
+                "restaurar",
+                "head history",
+                "recover",
+                "restore",
+            ],
+        ),
+        CommandSpec::new(
             C::Shortcuts,
             t("commands.shortcuts"),
             ts("commands.section_help"),
@@ -608,6 +640,20 @@ mod tests {
 
         let ranked = rank_commands(&catalog(), "heatmap");
         assert_eq!(find(&ranked, "Actividad").spec.id, CommandId::ViewActivity);
+    }
+
+    #[test]
+    fn f_25_deshacer_y_reflog_estan_en_la_paleta_y_requieren_repo() {
+        let ranked = rank_commands(&catalog(), "deshacer");
+        assert_eq!(ranked[0].spec.id, CommandId::Undo);
+        let ranked = rank_commands(&catalog(), "reflog");
+        assert!(ranked.iter().any(|m| m.spec.id == CommandId::ViewReflog));
+        assert!(requires_repo(CommandId::Undo));
+        assert!(
+            available_commands(&CommandContext::default())
+                .iter()
+                .all(|c| c.id != CommandId::Undo)
+        );
     }
 
     #[test]

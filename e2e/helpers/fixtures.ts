@@ -590,6 +590,17 @@ export const repoHealth = {
   orphanWorktrees: [{ path: '/repos/arka-git.worktrees/antiguo', reason: 'gitdir no encontrado' }],
 };
 
+/** F-17.2: una muestra diaria de tamaño (vc.repoSizeHistory), del día más antiguo al más reciente. */
+export const repoSizeHistory = [
+  { day: '2026-12-02', totalBytes: 8_126_464, looseBytes: 262_144, packBytes: 7_864_320 },
+  { day: '2026-12-03', totalBytes: 8_257_536, looseBytes: 393_216, packBytes: 7_864_320 },
+  { day: '2026-12-04', totalBytes: 8_388_608, looseBytes: 524_288, packBytes: 7_864_320 },
+  { day: '2026-12-05', totalBytes: 8_323_072, looseBytes: 196_608, packBytes: 8_126_464 },
+  { day: '2026-12-06', totalBytes: 8_650_752, looseBytes: 393_216, packBytes: 8_257_536 },
+  { day: '2026-12-07', totalBytes: 8_781_824, looseBytes: 393_216, packBytes: 8_388_608 },
+  { day: '2026-12-08', totalBytes: 8_912_896, looseBytes: 524_288, packBytes: 8_388_608 },
+];
+
 export const fsck = {
   ok: true,
   dangling: [],
@@ -643,6 +654,41 @@ export const forgeRepositories = [
   },
 ];
 
+/** F-24: conexiones SSH (sin secretos) y repositorios remotos. */
+export const sshConnections = [
+  {
+    id: 'ssh-dev',
+    name: 'Dev',
+    host: 'dev.example.com',
+    user: 'ana',
+    auth: { kind: 'agent' },
+    label: 'ana@dev.example.com',
+  },
+];
+
+export const sshRepositories: Array<Record<string, unknown>> = [];
+
+/** F-24.2: carpetas remotas por ruta (la clave vacía y `~` son el $HOME). */
+export const sshDirectories: Record<string, unknown> = {
+  '/home/ana': {
+    path: '/home/ana',
+    parent: '/home',
+    entries: [
+      { name: '.config', path: '/home/ana/.config', isRepository: false, hidden: true },
+      { name: 'src', path: '/home/ana/src', isRepository: false, hidden: false },
+    ],
+  },
+  '/home/ana/src': {
+    path: '/home/ana/src',
+    parent: '/home/ana',
+    entries: [
+      { name: 'api', path: '/home/ana/src/api', isRepository: true, hidden: false },
+      { name: 'notas', path: '/home/ana/src/notas', isRepository: false, hidden: false },
+      { name: 'web', path: '/home/ana/src/web', isRepository: true, hidden: false },
+    ],
+  },
+};
+
 /** F-21.24: repo map de ejemplo para la pestaña Memoria. */
 const memoryRepoMap = {
   repo: REPO,
@@ -681,6 +727,92 @@ const memoryRepoMap = {
   negativeFacts: [],
 };
 
+/** F-25: reflog de HEAD (más reciente primero). */
+export const reflog = [
+  {
+    selector: 'HEAD@{0}',
+    hash: historyRows[0].hash,
+    shortHash: historyRows[0].hash.slice(0, 7),
+    action: 'reset',
+    message: 'moving to HEAD~1',
+    date: '2026-12-08T09:30:00+01:00',
+  },
+  {
+    selector: 'HEAD@{1}',
+    hash: historyRows[1].hash,
+    shortHash: historyRows[1].hash.slice(0, 7),
+    action: 'commit',
+    message: 'feat(ui): panel de archivos',
+    date: '2026-12-08T09:00:00+01:00',
+  },
+  {
+    selector: 'HEAD@{2}',
+    hash: historyRows[2].hash,
+    shortHash: historyRows[2].hash.slice(0, 7),
+    action: 'checkout',
+    message: 'moving from main to develop',
+    date: '2026-12-07T18:00:00+01:00',
+  },
+];
+
+/** F-25: plan de «Deshacer» para el reset más reciente. */
+export const undoPlan = {
+  entry: {
+    id: 7,
+    operation: 'reset',
+    at: '2026-12-08T09:30:00.000Z',
+    description: 'HEAD~1',
+    branch: 'develop',
+    before: historyRows[1].hash,
+    after: historyRows[0].hash,
+  },
+  action: 'reset-keep',
+  target: historyRows[1].hash,
+  command: `git reset --keep ${historyRows[1].hash.slice(0, 7)}`,
+  warnings: ['dirty-tree'],
+};
+
+/** F-26: submódulos del repositorio principal. */
+export const submodules = [
+  {
+    name: 'vendor/lib',
+    path: 'vendor/lib',
+    url: 'https://github.com/arka/lib.git',
+    expectedCommit: historyRows[1].hash,
+    currentCommit: historyRows[1].hash,
+    state: 'up-to-date',
+  },
+  {
+    name: 'docs/theme',
+    path: 'docs/theme',
+    url: 'git@github.com:arka/theme.git',
+    expectedCommit: historyRows[2].hash,
+    currentCommit: null,
+    state: 'uninitialized',
+  },
+];
+
+/** F-26: estado de Git LFS (el repo lo usa pero falta la herramienta). */
+export const lfsStatus = {
+  usesLfs: true,
+  installed: false,
+  version: null as string | null,
+  patterns: ['*.psd', 'video/**'],
+  files: [
+    { path: 'assets/logo.psd', oid: '4d7a214614', downloaded: true },
+    { path: 'video/intro.mp4', oid: '9e2f001ab3', downloaded: false },
+  ],
+};
+
+/** F-27: vista previa de «Ignorar» (la UI muestra lo que devuelve el backend). */
+export const ignorePreview = {
+  pattern: '*.log',
+  file: '.gitignore',
+  alreadyPresent: false,
+  tracked: false,
+  affected: 'logs/app.log',
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -712,11 +844,20 @@ export const fixtures = {
   ghPullRequests,
   ghIssues,
   repoHealth,
+  repoSizeHistory,
   fsck,
   maintenance,
+  sshConnections,
+  sshRepositories,
+  sshDirectories,
   chatPrompts: { prompts: [] },
   chatHistory: [],
   /** F-21: sobrescribe campos de `memory.status` (p. ej. indexación en curso). */
   memoryStatus: {} as Record<string, unknown>,
   memoryRepoMap,
+  reflog,
+  undoPlan: undoPlan as Record<string, unknown>,
+  submodules: submodules as Array<Record<string, unknown>>,
+  lfsStatus: lfsStatus as Record<string, unknown>,
+  ignorePreview: ignorePreview as Record<string, unknown>,
 };

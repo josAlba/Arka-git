@@ -561,8 +561,18 @@ impl FakeRemotes {
 
 #[async_trait]
 impl RemoteGateway for FakeRemotes {
-    async fn fetch(&self, _repo: &str, progress: Option<Progress>) -> AppResult<()> {
-        self.record("fetch".into(), progress)
+    async fn fetch(
+        &self,
+        _repo: &str,
+        unattended: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let call = if unattended {
+            "fetch:unattended"
+        } else {
+            "fetch"
+        };
+        self.record(call.into(), progress)
     }
     async fn pull(
         &self,
@@ -680,6 +690,7 @@ impl FakeMaintenance {
 #[async_trait]
 impl RepositoryMaintenance for FakeMaintenance {
     async fn size(&self, _repo: &str) -> AppResult<RepositorySize> {
+        self.check()?;
         Ok(self.size)
     }
 
@@ -979,5 +990,243 @@ impl IntegrationGateway for FakeIntegration {
     async fn skip_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
         self.operation_calls.lock().unwrap().push("skip".into());
         self.result()
+    }
+}
+
+/// F-25: referencias en memoria. `after_next_call` simula que la operación movió HEAD.
+#[derive(Default)]
+pub struct FakeRefs {
+    pub state: Mutex<(Option<String>, Option<String>)>,
+    pub branches: Mutex<HashMap<String, String>>,
+    pub pending: Mutex<Option<(String, String)>>,
+    pub snapshots: Mutex<u32>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeRefs {
+    pub fn at(branch: &str, head: &str) -> Self {
+        let refs = Self::default();
+        *refs.state.lock().unwrap() = (Some(branch.into()), Some(head.into()));
+        refs.set_branch(branch, head);
+        refs
+    }
+
+    pub fn set_branch(&self, name: &str, hash: &str) {
+        self.branches
+            .lock()
+            .unwrap()
+            .insert(name.into(), hash.into());
+    }
+
+    /// Tras la primera foto, HEAD pasa a `branch@head` (simula la operación real).
+    pub fn after_next_call(&self, branch: &str, head: &str) {
+        *self.pending.lock().unwrap() = Some((branch.into(), head.into()));
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::RefGateway for FakeRefs {
+    async fn snapshot(
+        &self,
+        _repo: &str,
+        tracked: Option<&str>,
+    ) -> AppResult<crate::version_control::domain::RefSnapshot> {
+        let mut n = self.snapshots.lock().unwrap();
+        *n += 1;
+        if *n == 2
+            && let Some((branch, head)) = self.pending.lock().unwrap().take()
+        {
+            self.set_branch(&branch, &head);
+            *self.state.lock().unwrap() = (Some(branch), Some(head));
+        }
+        let (branch, head) = self.state.lock().unwrap().clone();
+        Ok(crate::version_control::domain::RefSnapshot {
+            branch,
+            head,
+            tracked: tracked.and_then(|t| self.branches.lock().unwrap().get(t).cloned()),
+        })
+    }
+    async fn reflog(
+        &self,
+        _repo: &str,
+        reference: &str,
+        limit: u32,
+    ) -> AppResult<Vec<crate::version_control::domain::ReflogEntry>> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("reflog:{reference}:{limit}"));
+        Ok(vec![crate::version_control::domain::ReflogEntry {
+            selector: "HEAD@{0}".into(),
+            hash: "abc1234def".into(),
+            action: arka_contract::ReflogActionDto::Commit,
+            message: "feat: x".into(),
+            date: "2026-12-08T10:00:00+01:00".into(),
+        }])
+    }
+    async fn reset_to(
+        &self,
+        _repo: &str,
+        target: &str,
+        mode: super::ports::RestoreMode,
+    ) -> AppResult<()> {
+        let mode = match mode {
+            super::ports::RestoreMode::Soft => "soft",
+            super::ports::RestoreMode::Keep => "keep",
+        };
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("reset:{mode}:{target}"));
+        Ok(())
+    }
+    async fn move_branch(&self, _repo: &str, branch: &str, target: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("branch-f:{branch}:{target}"));
+        Ok(())
+    }
+}
+
+/// F-26: submódulos en memoria.
+#[derive(Default)]
+pub struct FakeSubmodules {
+    pub snapshot: crate::version_control::domain::SubmoduleSnapshot,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeSubmodules {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::SubmoduleGateway for FakeSubmodules {
+    async fn snapshot(
+        &self,
+        _repo: &str,
+    ) -> AppResult<crate::version_control::domain::SubmoduleSnapshot> {
+        Ok(self.snapshot.clone())
+    }
+    async fn update(
+        &self,
+        _repo: &str,
+        path: Option<&str>,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("update:{}", path.unwrap_or("*")));
+        Ok(())
+    }
+    async fn sync(&self, _repo: &str, path: Option<&str>) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("sync:{}", path.unwrap_or("*")));
+        Ok(())
+    }
+}
+
+/// F-26: Git LFS en memoria (`version: None` = no instalado).
+#[derive(Default)]
+pub struct FakeLfs {
+    pub attributes: String,
+    pub version: Option<String>,
+    pub files: Vec<arka_contract::LfsFileDto>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeLfs {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::LfsGateway for FakeLfs {
+    async fn gitattributes(&self, _repo: &str) -> AppResult<String> {
+        Ok(self.attributes.clone())
+    }
+    async fn version(&self, _repo: &str) -> Option<String> {
+        self.version.clone()
+    }
+    async fn files(&self, _repo: &str) -> AppResult<Vec<arka_contract::LfsFileDto>> {
+        Ok(self.files.clone())
+    }
+    async fn pull(&self, _repo: &str, _progress: Option<Progress>) -> AppResult<()> {
+        self.calls.lock().unwrap().push("pull".into());
+        Ok(())
+    }
+}
+
+/// F-27: archivos de reglas en memoria.
+#[derive(Default)]
+pub struct FakeIgnore {
+    pub gitignore: Mutex<String>,
+    pub exclude: Mutex<String>,
+    pub tracked: Vec<String>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeIgnore {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn slot(&self, target: arka_contract::IgnoreTargetDto) -> &Mutex<String> {
+        match target {
+            arka_contract::IgnoreTargetDto::Gitignore => &self.gitignore,
+            arka_contract::IgnoreTargetDto::Exclude => &self.exclude,
+        }
+    }
+}
+
+#[async_trait]
+impl super::ports::IgnoreGateway for FakeIgnore {
+    async fn rules_file(
+        &self,
+        _repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+    ) -> AppResult<String> {
+        Ok(match target {
+            arka_contract::IgnoreTargetDto::Gitignore => ".gitignore".into(),
+            arka_contract::IgnoreTargetDto::Exclude => ".git/info/exclude".into(),
+        })
+    }
+    async fn read_rules(
+        &self,
+        _repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+    ) -> AppResult<String> {
+        Ok(self.slot(target).lock().unwrap().clone())
+    }
+    async fn write_rules(
+        &self,
+        _repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+        content: &str,
+    ) -> AppResult<()> {
+        *self.slot(target).lock().unwrap() = content.to_string();
+        self.calls.lock().unwrap().push(format!("write {target:?}"));
+        Ok(())
+    }
+    async fn is_tracked(&self, _repo: &str, path: &str) -> AppResult<bool> {
+        let p = path.trim_end_matches('/');
+        Ok(self
+            .tracked
+            .iter()
+            .any(|t| t == p || t.starts_with(&format!("{p}/"))))
+    }
+    async fn untrack(&self, _repo: &str, path: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("untrack {path}"));
+        Ok(())
     }
 }

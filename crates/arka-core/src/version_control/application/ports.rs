@@ -38,6 +38,8 @@ pub struct RepoStatus {
     pub behind: u32,
     pub files: Vec<FileChangeDto>,
     pub operation: Option<RepoOperation>,
+    /// F-26.1: entradas que son submódulos con cambios.
+    pub submodules: Vec<arka_contract::SubmoduleChangeDto>,
 }
 
 /// Fecha de commit ya en la zona horaria local (`AAAA-MM-DD`) con su autor.
@@ -238,7 +240,14 @@ pub struct ForcePushPreview {
 
 #[async_trait]
 pub trait RemoteGateway: Send + Sync {
-    async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
+    /// F-08: `fetch --all --prune`. Con `unattended` (F-08.1, fetch automático) nunca se piden
+    /// credenciales de forma interactiva y el proceso tiene tiempo límite.
+    async fn fetch(
+        &self,
+        repo: &str,
+        unattended: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
     async fn pull(
         &self,
         repo: &str,
@@ -481,6 +490,94 @@ pub trait RepositoryMaintenance: Send + Sync {
     ) -> AppResult<()>;
     /// F-17.4: `git maintenance stop` (desregistra y detiene).
     async fn maintenance_stop(&self, repo: &str) -> AppResult<()>;
+}
+
+/// F-25: cómo mueve HEAD el adaptador al restaurar o deshacer (nunca `--hard`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreMode {
+    /// `git reset --soft`: conserva índice y árbol de trabajo.
+    Soft,
+    /// `git reset --keep`: conserva los cambios locales y aborta si chocarían.
+    Keep,
+}
+
+/// F-25: lectura de referencias, reflog y movimientos seguros de HEAD/ramas.
+#[async_trait]
+pub trait RefGateway: Send + Sync {
+    /// Rama actual, hash de HEAD y, si se pide, el hash de `refs/heads/<tracked>`.
+    async fn snapshot(
+        &self,
+        repo: &str,
+        tracked: Option<&str>,
+    ) -> AppResult<crate::version_control::domain::RefSnapshot>;
+    /// Entradas de `git reflog <reference>`, más reciente primero, como máximo `limit`.
+    async fn reflog(
+        &self,
+        repo: &str,
+        reference: &str,
+        limit: u32,
+    ) -> AppResult<Vec<crate::version_control::domain::ReflogEntry>>;
+    async fn reset_to(&self, repo: &str, target: &str, mode: RestoreMode) -> AppResult<()>;
+    /// `git branch -f <branch> <target>` para una rama que no es la actual.
+    async fn move_branch(&self, repo: &str, branch: &str, target: &str) -> AppResult<()>;
+}
+
+/// F-26.1: submódulos (lectura y acciones `update`/`sync`).
+#[async_trait]
+pub trait SubmoduleGateway: Send + Sync {
+    async fn snapshot(
+        &self,
+        repo: &str,
+    ) -> AppResult<crate::version_control::domain::SubmoduleSnapshot>;
+    /// `git submodule update --init --recursive [-- <ruta>]`.
+    async fn update(
+        &self,
+        repo: &str,
+        path: Option<&str>,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
+    /// `git submodule sync --recursive [-- <ruta>]`.
+    async fn sync(&self, repo: &str, path: Option<&str>) -> AppResult<()>;
+}
+
+/// F-26.2: Git LFS (solo estado y acciones; no se reimplementa LFS).
+#[async_trait]
+pub trait LfsGateway: Send + Sync {
+    /// Contenido de `.gitattributes` en la raíz (vacío si no existe).
+    async fn gitattributes(&self, repo: &str) -> AppResult<String>;
+    /// `git lfs version`; `None` si `git-lfs` no está instalado.
+    async fn version(&self, repo: &str) -> Option<String>;
+    /// `git lfs ls-files`: archivos rastreados y si están descargados.
+    async fn files(&self, repo: &str) -> AppResult<Vec<arka_contract::LfsFileDto>>;
+    async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
+}
+
+/// F-27: archivos de reglas de ignorado y seguimiento de rutas.
+#[async_trait]
+pub trait IgnoreGateway: Send + Sync {
+    /// Ruta del archivo destino relativa a la raíz (`.gitignore`, `.git/info/exclude`).
+    async fn rules_file(
+        &self,
+        repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+    ) -> AppResult<String>;
+    /// Contenido actual del archivo destino (vacío si no existe).
+    async fn read_rules(
+        &self,
+        repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+    ) -> AppResult<String>;
+    /// Sustituye el contenido del archivo destino (crea la carpeta si falta).
+    async fn write_rules(
+        &self,
+        repo: &str,
+        target: arka_contract::IgnoreTargetDto,
+        content: &str,
+    ) -> AppResult<()>;
+    /// ¿Hay archivos bajo seguimiento en esa ruta (archivo o carpeta)?
+    async fn is_tracked(&self, repo: &str, path: &str) -> AppResult<bool>;
+    /// `git rm --cached -r -- <ruta>`: deja de seguirla sin borrarla del disco.
+    async fn untrack(&self, repo: &str, path: &str) -> AppResult<()>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

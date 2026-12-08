@@ -2,6 +2,57 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+## [0.12.0] - 2026-12-08
+
+### Cambiado
+
+- **Salud del repositorio como dashboard** (F-17.2): la pestaña Salud ocupa todo el ancho y muestra una puntuación
+  de salud en un anillo animado con las comprobaciones (integridad, referencias remotas, worktrees y mantenimiento
+  pendiente), recomendaciones con «Optimizar repositorio», el almacén de objetos con barra apilada, la evolución del
+  tamaño, tarjetas desplegables de ramas remotas, worktrees e integridad y el mantenimiento programado con estado,
+  frecuencia y próxima ejecución. Las animaciones respetan «reducir movimiento».
+- **CI más rápido y robusto**: la interfaz WASM, su Clippy y el formato solo se comprueban en Linux; límites de tiempo
+  en todos los jobs, `apt` con reintentos y cachés de Rust y de Playwright mejor aprovechadas.
+
+### Añadido
+
+- **Evolución del tamaño del repositorio** (F-17.2): Arka guarda una muestra de tamaño al día por repositorio y la
+  pestaña Salud la dibuja para los últimos 7, 30 o 90 días. Con menos de dos días muestra un estado vacío.
+- **Fetch automático** (F-08.1): el repositorio abierto comprueba solo si hay cambios en sus remotos
+  (`git fetch --all --prune`) cada 5 minutos por defecto; el intervalo se cambia en Ajustes → General (Desactivado, 1,
+  5, 10, 15, 30 o 60 min). Nunca pide credenciales, no se lanza con otra operación de red en curso ni con la ventana
+  oculta, y la barra del repositorio muestra «Fetch hace X» y un aviso «↓N en origin/main» cuando hay commits por
+  traer. Si falla, no hay toasts: el indicador pasa a aviso con el error en el tooltip. Los repositorios de Proyectos
+  que no están abiertos quedan fuera.
+- **Repositorios remotos por SSH** (F-24, [ADR-0010](docs/adr/0010-repositorios-remotos-por-ssh.md)): nueva sección
+  Inicio → «Remotos SSH» (también desde «Añadir repositorio»).
+  - Conexiones con un wizard por pasos (servidor, autenticación con ssh-agent, clave privada o alias de
+    `~/.ssh/config`, prueba de conexión y resumen). Se guardan sin secretos: Arka no pide ni almacena contraseñas.
+  - Explorador de carpetas remoto, búsqueda de repositorios git bajo una carpeta (profundidad 1–6) y clonado en el
+    servidor por pasos con progreso y cancelación.
+  - Los repositorios remotos aparecen en Repositorios con la insignia de su conexión, su rama y sus cambios, y abren
+    una terminal `ssh -t` en su carpeta dentro del panel de Terminal.
+  - Usa el cliente `ssh` del sistema con argumentos en array, `BatchMode` y `StrictHostKeyChecking=accept-new`; las
+    rutas y valores del comando remoto van entrecomillados para el shell del servidor.
+- **Reflog y «Deshacer la última acción»** (F-25): nueva pestaña Reflog con las entradas de HEAD, desde donde se
+  restaura HEAD (`reset --keep`) u otra rama (`branch -f`) o se crea una rama en cualquier punto. El botón
+  «Deshacer» (también en la paleta) usa un diario de las operaciones hechas desde Arka para revertir la última
+  (commit, amend, reset, rebase, merge, checkout o borrado de rama) con un wizard que enseña el comando, avisa de
+  los cambios sin commit y bloquea si no es seguro. Nunca usa `--hard`.
+- **Submódulos y Git LFS** (F-26): nueva pestaña Submódulos con la ruta, la URL, el commit esperado y el actual y el
+  estado de cada submódulo, con «Actualizar» (`update --init --recursive`), «Sincronizar URL» y «Abrir» como
+  repositorio. En Cambios, los submódulos modificados llevan su insignia. Si el repositorio usa Git LFS, la pestaña
+  lista los archivos que son solo puntero, avisa si falta `git-lfs` y ofrece «Descargar archivos» (`git lfs pull`).
+- **Ignorar desde Cambios** (F-27): clic derecho (o el botón «Ignorar…») sobre un archivo sin preparar para ignorar
+  ese archivo, todos los `*.ext` o su carpeta en `.gitignore`, o excluirlo solo en local (`.git/info/exclude`). El
+  wizard enseña la línea y el archivo destino antes de confirmar, no duplica reglas y, si el archivo ya está
+  versionado, ofrece `git rm --cached` con confirmación.
+- **Notificaciones del sistema** (F-28): si Arka no está en primer plano, avisa al terminar o fallar un clonado, al
+  fallar fetch, pull o push, cuando un merge o rebase termina o deja conflictos y al acabar de indexar la Memoria.
+  Se desactivan en Ajustes («Notificaciones del sistema», activado por defecto).
+
 ## [0.11.0] - 2026-12-08
 
 ### Añadido

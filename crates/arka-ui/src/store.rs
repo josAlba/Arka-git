@@ -4,10 +4,12 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use arka_contract::{
-    DEFAULT_GRAVATAR_ENABLED, ErrorDto, HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot,
+    DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED, DEFAULT_NOTIFICATIONS_ENABLED, ErrorDto,
+    HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
+use crate::autofetch::FetchState;
 use crate::ipc::call;
 use crate::panels::{self, PanelSpec};
 use crate::util::spawn;
@@ -32,6 +34,8 @@ pub enum HomeSection {
     Repositories,
     PullRequests,
     Issues,
+    /// F-24: conexiones SSH y repositorios remotos.
+    Ssh,
 }
 
 /// Vista central de un repositorio.
@@ -45,6 +49,10 @@ pub enum RepoView {
     Memory,
     /// F-17: salud, fsck y mantenimiento del repositorio.
     Health,
+    /// F-25: reflog con restauración y «Deshacer».
+    Reflog,
+    /// F-26: submódulos y Git LFS.
+    Submodules,
 }
 
 /// F-53: órdenes que la paleta envía a la pantalla del repositorio.
@@ -60,6 +68,8 @@ pub enum RepoCommand {
     Stash,
     StashPop,
     Optimize,
+    /// F-25.2: abre el wizard de «Deshacer la última acción».
+    Undo,
 }
 
 /// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.
@@ -144,6 +154,10 @@ struct RepoArc {
     graph_focus_seen: ArcRwSignal<u32>,
     /// #94: archivo (ruta, preparado) que el panel WIP pide mostrar en Cambios.
     changes_focus: ArcRwSignal<Option<(String, bool)>>,
+    /// F-08.1: último fetch (manual o automático) para el indicador y el temporizador.
+    fetch_state: ArcRwSignal<FetchState>,
+    /// F-08.1: hay un fetch/pull/push en curso; el fetch automático espera.
+    network_busy: ArcRwSignal<bool>,
 }
 
 impl RepoArc {
@@ -173,6 +187,8 @@ impl RepoArc {
             graph_focus_tick: ArcRwSignal::new(0),
             graph_focus_seen: ArcRwSignal::new(0),
             changes_focus: ArcRwSignal::new(None),
+            fetch_state: ArcRwSignal::new(FetchState::default()),
+            network_busy: ArcRwSignal::new(false),
         }
     }
 }
@@ -257,6 +273,11 @@ pub struct Store {
     pub shortcuts_open: RwSignal<bool>,
     /// #90: avatares de Gravatar (opt-in). Se carga al arrancar y se actualiza desde Ajustes.
     pub gravatar_enabled: RwSignal<bool>,
+    /// F-08.1: minutos entre fetch automáticos (`0` = desactivado). Se carga al arrancar y lo
+    /// actualiza Ajustes; el temporizador del repositorio se rearma al cambiar.
+    pub auto_fetch_minutes: RwSignal<u32>,
+    /// F-28: notificaciones del sistema activas.
+    pub notifications_enabled: RwSignal<bool>,
     /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
     pub settings_target: RwSignal<Option<String>>,
     /// #173: barra lateral de ramas y panel de detalle (visibles y anchos, en localStorage).
@@ -268,6 +289,8 @@ pub struct Store {
     pub assistant_width: RwSignal<u32>,
     /// Sección visible en Inicio (se conserva al cambiar de pestaña).
     pub home_section: RwSignal<HomeSection>,
+    /// F-24.5: repositorio remoto seleccionado en «Remotos SSH» (con su panel de terminal).
+    pub ssh_selected: RwSignal<Option<crate::ssh::RemoteTarget>>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -359,6 +382,8 @@ impl Store {
             palette_open: RwSignal::new(false),
             shortcuts_open: RwSignal::new(false),
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
+            auto_fetch_minutes: RwSignal::new(DEFAULT_AUTO_FETCH_MINUTES),
+            notifications_enabled: RwSignal::new(DEFAULT_NOTIFICATIONS_ENABLED),
             settings_target: RwSignal::new(None),
             sidebar_open: RwSignal::new(load_open(&panels::SIDEBAR)),
             sidebar_width: RwSignal::new(load_width(&panels::SIDEBAR)),
@@ -366,6 +391,7 @@ impl Store {
             detail_width: RwSignal::new(load_width(&panels::DETAIL)),
             assistant_width: RwSignal::new(load_width(&panels::ASSISTANT)),
             home_section: RwSignal::new(HomeSection::Dashboard),
+            ssh_selected: RwSignal::new(None),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -384,6 +410,29 @@ impl Store {
     /// #90: refleja el ajuste de Gravatar en los avatares sin esperar a recargar Ajustes.
     pub fn set_gravatar_enabled(&self, enabled: bool) {
         self.gravatar_enabled.set(enabled);
+    }
+
+    /// F-08.1: último fetch del repositorio (o worktree) para el indicador de la barra.
+    pub fn fetch_state(&self, path: &str) -> RwSignal<FetchState> {
+        RwSignal::from(self.arc(path).fetch_state)
+    }
+
+    /// F-08.1: marca el inicio de una operación de red; `false` si ya había otra en curso.
+    pub fn begin_network(&self, path: &str) -> bool {
+        let busy = self.arc(path).network_busy;
+        if busy.get_untracked() {
+            return false;
+        }
+        busy.set(true);
+        true
+    }
+
+    pub fn end_network(&self, path: &str) {
+        self.arc(path).network_busy.try_set(false);
+    }
+
+    pub fn network_busy(&self, path: &str) -> bool {
+        self.arc(path).network_busy.get_untracked()
     }
 
     fn arc(&self, path: &str) -> RepoArc {
@@ -448,6 +497,20 @@ impl Store {
     pub fn open_repo_terminal(&self, path: &str) {
         self.open_repo(path);
         self.arc(path).terminal_panel_open.set(true);
+    }
+
+    /// F-24.5: va a «Remotos SSH», selecciona el repositorio remoto y abre una terminal en él.
+    pub fn open_remote_terminal(&self, target: crate::ssh::RemoteTarget, name: &str) {
+        let key = target.key();
+        self.arc(&key).terminal_panel_open.set(true);
+        self.arc(&key).terminal_request.set(Some(TerminalRequest {
+            worktree: target.path.clone(),
+            branch: name.to_string(),
+            color: 0,
+        }));
+        self.ssh_selected.set(Some(target));
+        self.home_section.set(HomeSection::Ssh);
+        self.active.set(Active::Projects);
     }
 
     /// Abre un repositorio directamente en una vista concreta.

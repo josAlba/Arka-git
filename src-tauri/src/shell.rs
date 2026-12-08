@@ -1,14 +1,15 @@
 //! Handlers de entrega que necesitan la ventana o el sistema (diálogos, abrir enlaces).
 
 use arka_contract::{
-    AppSettingsDto, OpenAssistantWindow, OpenExternal, OpenSystemTerminal, PickDirectory,
-    SaveMarkdown, ShowInFolder, assistant_window_label, assistant_window_url,
+    AppSettingsDto, NotifySystem, OpenAssistantWindow, OpenExternal, OpenSystemTerminal,
+    PickDirectory, SaveMarkdown, ShowInFolder, assistant_window_label, assistant_window_url,
 };
 use arka_core::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler};
 use async_trait::async_trait;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 pub struct PickDirectoryHandler<R: Runtime>(pub AppHandle<R>);
@@ -72,6 +73,37 @@ impl<R: Runtime> Handler<SaveMarkdown> for SaveMarkdownHandler<R> {
             DomainError::new("shell.write", format!("No se pudo guardar {path}: {e}"))
         })?;
         Ok(Some(path))
+    }
+}
+
+/// F-28: recorta el texto de una notificación (una línea de título, cuerpo breve).
+pub fn notification_text(text: &str, max: usize) -> String {
+    let clean: String = text
+        .chars()
+        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+        .collect();
+    let clean = clean.trim();
+    if clean.chars().count() <= max {
+        return clean.to_string();
+    }
+    let mut out: String = clean.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// F-28: notificación del sistema. La UI decide cuándo (sin foco y con el ajuste activo).
+pub struct NotifySystemHandler<R: Runtime>(pub AppHandle<R>);
+
+#[async_trait]
+impl<R: Runtime> Handler<NotifySystem> for NotifySystemHandler<R> {
+    async fn handle(&self, msg: NotifySystem, _ctx: &Ctx) -> AppResult<()> {
+        self.0
+            .notification()
+            .builder()
+            .title(notification_text(&msg.title, 80))
+            .body(notification_text(&msg.body, 240))
+            .show()
+            .map_err(|e| DomainError::new("shell.notify", e.to_string()))
     }
 }
 
@@ -158,5 +190,20 @@ impl Handler<OpenSystemTerminal> for OpenSystemTerminalHandler {
         )
         .await
         .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::notification_text;
+
+    #[test]
+    fn f_28_el_texto_de_la_notificacion_se_limpia_y_recorta() {
+        assert_eq!(notification_text("  Clonado\u{7} ", 80), "Clonado");
+        assert_eq!(notification_text("abcdef", 4), "abc…");
+        assert_eq!(
+            notification_text("línea 1\nlínea 2", 80),
+            "línea 1\nlínea 2"
+        );
     }
 }

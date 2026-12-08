@@ -3,6 +3,7 @@
 //! `diff` y `format` son lógica pura (se prueban en nativo con `cargo test -p arka-ui`);
 //! el resto necesita el navegador y solo se compila para `wasm32`.
 
+pub mod autofetch;
 pub mod branch_drop;
 pub mod chat;
 pub mod commands;
@@ -15,6 +16,7 @@ pub mod graph_camera;
 pub mod graph_focus;
 pub mod graph_interaction;
 pub mod gravatar;
+pub mod health_dashboard;
 pub mod history_filters;
 pub mod i18n;
 pub mod markdown;
@@ -23,6 +25,7 @@ pub mod metro_map;
 pub mod panels;
 pub mod remote_helpers;
 pub mod shortcuts;
+pub mod ssh;
 pub mod terminal_rules;
 
 #[cfg(target_arch = "wasm32")]
@@ -35,6 +38,8 @@ mod components;
 mod icons;
 #[cfg(target_arch = "wasm32")]
 mod ipc;
+#[cfg(target_arch = "wasm32")]
+mod notify;
 #[cfg(target_arch = "wasm32")]
 mod screens;
 #[cfg(target_arch = "wasm32")]

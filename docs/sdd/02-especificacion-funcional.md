@@ -288,6 +288,37 @@ Escenario: No se puede marcar resuelto con marcadores
   host case-insensitive) ya existen; si `gh` falta, no hay sesión o falla la lista, se muestra un aviso compacto con
   reintento y el modo manual sigue disponible.
 - Indicador de progreso y errores comprensibles (auth, rechazado por no fast-forward → sugerir pull).
+- **F-08.1** **Fetch automático** del repositorio abierto: cada N minutos (Ajustes → General, «Fetch automático»:
+  Desactivado, 1, 5, 10, 15, 30 o 60 min; **5 por defecto**; el dominio acepta 0–120 y `0` lo desactiva; los ajustes
+  guardados antes de existir el campo lo reciben con 5) se ejecuta `git fetch --all --prune` sobre la pestaña activa.
+  - Es **desatendido**: nunca pide credenciales (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_ASKPASS`
+    vacío, `SSH_ASKPASS_REQUIRE=never`), tiene tiempo límite (120 s) y sigue usando las credenciales de las cuentas
+    conectadas (F-23.2). El fetch manual conserva su comportamiento (el gestor de credenciales puede preguntar).
+  - No se lanza si ya hay un fetch/pull/push en curso en ese repositorio, si la ventana está oculta
+    (`document.hidden`) o si el repositorio no tiene remotos. Mientras corre, Fetch/Pull/Push quedan deshabilitados.
+  - El plazo cuenta desde el último intento (manual o automático, con o sin éxito) o, si no lo hay, desde que se abrió
+    el repositorio o se cambió el ajuste. El temporizador se rearma al cambiar el ajuste y se limpia al cerrar la
+    pestaña o cambiar a otra.
+  - Al terminar con éxito se recargan estado (ahead/behind), ramas remotas e Historial con el refresco habitual.
+  - La barra del repositorio muestra un indicador discreto («Fetch hace 2 minutos», «Comprobando remotos…» con el
+    icono de Fetch girando) y, si hay commits por traer, un aviso «↓3 en origin/main». Un fallo **no** abre modales
+    ni toasts: el indicador pasa a aviso y el tooltip muestra el error. Si la ventana no tiene el foco y las
+    notificaciones están activas (F-28), el **primer** fallo seguido se avisa por el sistema; mientras siga fallando
+    no se insiste, y tras un éxito vuelve a avisarse.
+  - Fuera de alcance: el fetch automático de los repositorios de Proyectos/Inicio que no están abiertos (siguen con
+    «Fetch de todos» manual y el refresco local de F-19.5, que no hace red).
+```gherkin
+Escenario: Fetch automático cada 5 minutos
+  Dado un repositorio abierto con remotos y el ajuste "Fetch automático" en 5 min
+  Cuando pasan 5 minutos con la ventana visible y sin otra operación de red
+  Entonces se ejecuta un fetch desatendido de todos los remotos con prune
+  Y la barra muestra cuándo fue el último fetch y "↓N en <upstream>" si hay commits por traer
+
+Escenario: Fetch automático desactivado
+  Dado el ajuste "Fetch automático" en "Desactivado"
+  Cuando pasan 5 minutos
+  Entonces no se ejecuta ningún fetch
+```
 
 ## F-09 · Stash — P1
 - Crear (mensaje, incluir untracked), listar, ver diff, aplicar, pop, borrar.
@@ -394,6 +425,24 @@ Escenario: Rama ya en uso por otro worktree
   `git gc --prune=now` (o `--aggressive` en modo avanzado) con progreso → muestra tamaño antes/después y ahorro.
 - **F-17.2** Panel "Salud del repo": objetos sueltos, packs, tamaño, ramas remotas obsoletas, worktrees huérfanos,
   con acciones de un clic: `fetch --prune`, `worktree prune`, `remote prune`, `git maintenance run`.
+  Es un **dashboard a todo el ancho** de la pestaña, con datos reales únicamente:
+  - Cabecera con el estado global (pill «Repositorio sano», «Requiere atención» o «Necesita mantenimiento») y
+    «Actualizar».
+  - **Puntuación de salud** 0–100 % en un anillo (función pura): resta por objetos rotos de `git fsck` (40),
+    basura en el almacén (10), objetos sueltos (1 punto cada 25, máx. 10), ramas remotas obsoletas (3 c/u, máx. 15),
+    worktrees huérfanos (5 c/u, máx. 15), ≥ 50 packs (5) y mantenimiento sin programar (1). Sano ≥ 90, atención
+    60–89, crítico < 60 o con objetos rotos. Junto al anillo, comprobaciones de integridad, referencias remotas,
+    worktrees y mantenimiento pendiente (✓ / ! / sin verificar).
+  - **Recomendaciones** ordenadas por prioridad con «Optimizar repositorio» (wizard F-17.1) y la acción de la primera
+    (podar, limpiar, programar o verificar; las destructivas piden confirmación con el comando).
+  - **Almacén de objetos**: tamaño total y barra apilada sueltos/empaquetados con recuento, packs y tamaño.
+  - **Evolución del repositorio**: Arka guarda como máximo **una muestra de tamaño al día** por repositorio
+    (`vc.repoSizeSample.record`, retención 120 días) al abrir o recalcular la pestaña, y la gráfica de área muestra los
+    últimos 7, 30 o 90 días (`vc.repoSizeHistory`). Con menos de dos días muestra un estado vacío.
+  - Tarjetas de ramas remotas, worktrees e integridad con su detalle desplegable, y **mantenimiento programado** con
+    estado, frecuencia (la más alta de las tareas), próxima ejecución aproximada, «Ejecutar ahora» y «Programar».
+  - Animaciones (entrada escalonada, anillo y contador, barra que crece, línea que se dibuja, brillo al recalcular)
+    que se desactivan con `prefers-reduced-motion`.
 - **F-17.3** Verificar integridad (`git fsck`) con resultado legible.
 - **F-17.4** Programar mantenimiento automático (`git maintenance start/stop`).
 ```gherkin
@@ -401,6 +450,17 @@ Escenario: Optimizar muestra el ahorro
   Dado un repositorio de 120 MB
   Cuando pulso "Optimizar" y termina el proceso
   Entonces veo "120 MB → 84 MB (−30 %)"
+
+Escenario: Puntuación de salud con datos reales
+  Dado un repositorio con 17 objetos sueltos y el mantenimiento sin programar
+  Cuando abro la pestaña "Salud"
+  Entonces el anillo muestra "98 %" y la pill "Repositorio sano"
+  Y la recomendación dice "Hay 17 objeto(s) suelto(s)…" junto a "Optimizar repositorio"
+
+Escenario: La evolución no inventa datos
+  Dado que solo hay una muestra de tamaño guardada
+  Cuando abro la pestaña "Salud"
+  Entonces "Evolución del repositorio" muestra "Aún no hay suficiente histórico" en vez de una gráfica
 ```
 
 ## F-18 · Terminales por worktree — P0
@@ -441,6 +501,8 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
 - **F-19.3** Búsqueda por nombre/ruta y filtros rápidos: "con cambios", "por detrás del remoto", "con PRs abiertas".
 - **F-19.4** Acciones rápidas por tarjeta: abrir, fetch, pull, abrir terminal, abrir en el explorador, optimizar, quitar.
 - **F-19.5** "Fetch de todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).
+  Ese refresco solo relee el estado local de las tarjetas (no hace red); el fetch automático del repositorio abierto
+  es F-08.1 y no se aplica a las tarjetas.
 - **F-19.6** "Escanear carpeta…": busca repos git en una carpeta (profundidad configurable) y permite añadirlos en bloque.
 - **F-19.7** El estado de las tarjetas se calcula de forma perezosa (solo tarjetas visibles) y en paralelo limitado (máx. 4 procesos git).
 - **F-19.8** **Inicio (dashboard)**: pantalla de arranque con barra lateral (Inicio, Repositorios, Pull Requests,
@@ -878,3 +940,256 @@ Escenario: Clonar desde una cuenta conectada
   Entonces veo el progreso por fases y el repositorio se abre al terminar
 ```
 
+
+## F-24 · Repositorios en máquinas remotas por SSH — P1
+
+**Historia**: Como usuario que trabaja en servidores y máquinas de desarrollo remotas quiero dar de alta conexiones
+SSH, explorar sus carpetas, encontrar y clonar repositorios allí y abrir una terminal remota en cada uno, sin salir de
+Arka. Decisión técnica en [ADR-0010](../adr/0010-repositorios-remotos-por-ssh.md).
+
+### F-24.1 Conexiones SSH (wizard por pasos)
+- Pantalla **Inicio → Remotos SSH** con la lista de conexiones y un botón «Nueva conexión». También se llega desde el
+  modal «Añadir repositorio» (opción «Repositorio remoto (SSH)»).
+- Wizard: **Servidor** (nombre visible, host, puerto opcional, usuario opcional) → **Autenticación** (ssh-agent,
+  clave privada por ruta o alias de `~/.ssh/config`) → **Probar** (se ejecuta `ssh` en modo `BatchMode` y se muestra
+  sistema, versión de git y `$HOME` remoto, o el error clasificado: autenticación, host desconocido, clave de host
+  cambiada, inalcanzable) → **Resumen** y «Guardar». Editar reutiliza el mismo wizard.
+- Validación en dominio: host y usuario sin espacios ni `-` inicial (evita inyectar opciones de `ssh`), puerto
+  1–65535, ruta de clave no vacía. Se guarda en `ssh-connections.json` **sin secretos**: Arka no pide ni guarda
+  contraseñas ni passphrases (se usan ssh-agent y claves); la terminal remota es interactiva y es ahí donde `ssh`
+  pide lo que necesite.
+- Borrar una conexión es destructivo: diálogo con resumen (conexión y nº de repositorios remotos que se olvidarán)
+  y confirmación. No toca nada en el servidor.
+
+### F-24.2 Explorador de carpetas remoto
+- Navega directorios del host (empieza en `~`), con «subir», ruta editable, migas, carpetas ocultas opcionales y
+  marca de las carpetas que son repositorios git. Se usa para elegir la ruta de búsqueda y el destino del clonado.
+- El listado se obtiene con un único `ssh … <comando remoto>` cuyos argumentos variables van **entrecomillados para
+  POSIX sh** (comilla simple, `'\''`); `~` se traduce a `"$HOME"`. Las rutas deben ser absolutas (`/…`) o empezar
+  por `~` y no pueden contener saltos de línea ni NUL.
+
+### F-24.3 Buscar repositorios remotos
+- Busca carpetas con `.git` bajo una ruta remota con profundidad 1–6 (por defecto 3), sin entrar en carpetas ocultas
+  ni `node_modules`, con límite de seguridad de 500 resultados (avisa si se trunca).
+- Los seleccionados se **añaden a Repositorios** como repositorios remotos (`ssh-repositories.json`): aparecen en
+  Inicio → Repositorios y en Remotos SSH con la insignia de su conexión (`usuario@host`). Quitar uno solo lo olvida.
+
+### F-24.4 Clonar en remoto (por pasos)
+- Pasos: **Origen** (URL validada como en F-01.4) → **Destino** (conexión, carpeta remota con el explorador, nombre,
+  rama y clon superficial opcionales, vista previa del comando) → **Progreso** (fases de `git clone --progress`
+  reenviadas desde el remoto, cancelable). Al terminar, el repositorio se añade a los repositorios remotos.
+
+### F-24.5 Terminal remota
+- Cada repositorio remoto tiene «Abrir terminal»: abre una pestaña del panel de Terminal (F-18) con
+  `ssh -t <conexión> 'cd <ruta> && exec "$SHELL" -l'` sobre el PTY existente. Varias pestañas por repositorio,
+  cerrar/terminar como en F-18.
+- Cada repositorio remoto muestra rama actual y nº de cambios (`git -C <ruta> status --porcelain -b` por SSH).
+
+### Fuera de alcance (F-24, primera entrega)
+- Historial, commits, ramas, diff, worktrees, IA, memoria y GitHub sobre repositorios remotos (las pantallas de
+  repositorio siguen siendo locales). Contraseñas/passphrases gestionadas por Arka y reenvío de agente.
+- Gestionar `known_hosts`: la primera conexión acepta la clave del host (`StrictHostKeyChecking=accept-new`, TOFU);
+  una clave **cambiada** siempre se rechaza y se informa.
+- Windows: requiere el cliente OpenSSH en el `PATH`; shells remotos no POSIX (p. ej. `cmd.exe`) no son compatibles.
+
+```gherkin
+Escenario: Dar de alta una conexión con ssh-agent
+  Dado que relleno host "dev.example.com", usuario "ana" y autenticación "ssh-agent"
+  Cuando pulso "Probar conexión" y el servidor responde
+  Entonces veo el sistema remoto, la versión de git y el $HOME
+  Y al guardar la conexión aparece en la lista sin ningún secreto en disco
+
+Escenario: Host no válido
+  Dado que escribo "-oProxyCommand=evil" como host
+  Entonces el wizard muestra "Host no válido" y no ejecuta ssh
+
+Escenario: Buscar y añadir repositorios remotos
+  Dado una conexión y la carpeta remota "~/src" con 2 repositorios
+  Cuando busco repositorios con profundidad 3 y añado ambos
+  Entonces aparecen en Repositorios marcados con "ana@dev.example.com"
+
+Escenario: Abrir una terminal remota
+  Dado un repositorio remoto "~/src/api" en la conexión "dev"
+  Cuando pulso "Abrir terminal"
+  Entonces se abre una pestaña de terminal que ejecuta ssh -t y entra en "~/src/api"
+```
+
+## F-25 · Reflog y «Deshacer la última acción» — P1
+
+**Historia**: Como usuario quiero recuperar el estado anterior a un reset, rebase, merge, commit, checkout o borrado
+de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente qué va a hacer antes de hacerlo.
+
+### F-25.1 Vista Reflog
+- Pestaña **Reflog** del repositorio: entradas de `git reflog` de HEAD (más reciente primero, 200 como máximo) con
+  selector `HEAD@{n}`, hash corto, acción (commit, amend, checkout, reset, rebase, merge, pull, cherry-pick, revert,
+  rama, clone u otro), mensaje y fecha relativa. El parser vive en `arka-infra` (`git/refs.rs`).
+- Por entrada: **Restaurar** (wizard de 2 pasos) y **Crear una rama aquí** (diálogo de nueva rama).
+- Restaurar HEAD usa `git reset --keep <hash>` (nunca `--hard`); restaurar otra rama local que no es la actual usa
+  `git branch -f <rama> <hash>`, sin tocar HEAD ni el árbol de trabajo. Con una operación en curso se rechaza.
+
+### F-25.2 Diario de operaciones y «Deshacer»
+- Las operaciones de historia lanzadas desde Arka (commit, amend, reset, rebase, merge, checkout, borrado de rama y
+  restauración F-25.1) se registran en un **diario** (`operation-journal.json`, `DocumentStore`) con la foto de las
+  referencias **antes y después**: rama actual, HEAD y, si aplica, la rama afectada (destino del merge, rama borrada,
+  rama restaurada). Solo se registra si la operación terminó y cambió alguna referencia. Máximo 200 entradas.
+- **Deshacer** (botón de la barra del repositorio, botón de la vista Reflog y comando de la paleta F-53 «Deshacer la
+  última acción») abre un wizard con la operación, el antes → después, el comando equivalente y los avisos.
+- La decisión es pura (`arka-core`, `plan_undo`):
+  - commit / amend → `git reset --soft <antes>` (los cambios vuelven al índice; nada se pierde);
+  - reset / rebase / merge / restaurar HEAD → `git reset --keep <antes>`;
+  - merge o restauración sobre una rama que no es la actual → `git branch -f <rama> <antes>`;
+  - checkout → `git checkout <rama o hash anterior>`;
+  - borrado de rama → `git branch <rama> <último hash>`.
+- **Bloqueos**: nada que deshacer, operación en curso, conflictos, HEAD/rama movidos después de la operación (se
+  sugiere el Reflog), la rama a recrear ya existe, o el primer commit del repositorio.
+- **Avisos**: cambios sin commit (se usa `--keep`: git cancela si chocarían) y merge que cambió de rama antes de
+  integrar (se deshace la rama destino, no el cambio de rama).
+- El comando recibe el `entryId` confirmado y falla con `undo.stale` si ya no es la última entrada. Una vez deshecha,
+  la entrada se marca y «Deshacer» pasa a la anterior.
+- **Fuera de alcance**: operaciones hechas fuera de Arka (terminal, otros clientes) y rebase/merge que terminan tras
+  resolver conflictos con «Continuar» no entran en el diario; para ellas está el Reflog. «Rehacer» no existe.
+
+```gherkin
+Escenario: Deshacer un commit
+  Dado que hice un commit desde Arka
+  Cuando pulso «Deshacer»
+  Entonces el wizard muestra "git reset --soft <hash anterior>"
+  Y al confirmar HEAD vuelve atrás con los cambios preparados
+
+Escenario: Deshacer con cambios sin commit
+  Dado un reset hecho desde Arka y cambios locales sin commit
+  Cuando abro «Deshacer»
+  Entonces veo el aviso de que se usará --keep y git cancelará si chocan
+
+Escenario: El repositorio cambió después
+  Dado un reset hecho desde Arka y un commit posterior hecho en la terminal
+  Cuando abro «Deshacer»
+  Entonces el wizard lo bloquea y sugiere usar el Reflog
+
+Escenario: Recuperar una rama borrada
+  Dado que borré la rama feature/x desde Arka
+  Cuando confirmo «Deshacer»
+  Entonces feature/x vuelve a existir en su último commit
+```
+
+## F-26 · Submódulos y Git LFS — P2
+
+**Objetivo**: que los repositorios con submódulos o con archivos en Git LFS se entiendan y se pongan al día sin ir a
+la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`.
+
+### F-26.1 Submódulos
+- Nueva pestaña **Submódulos** del repositorio con cada submódulo: ruta, URL (de `.gitmodules`), commit esperado por
+  el repositorio, commit actual y estado: *sin inicializar*, *al día*, *con cambios*, *otro commit* o *en conflicto*.
+  Se calcula en `arka-core` (`build_submodules`) a partir de `git submodule status [--cached] --recursive`,
+  `git config -f .gitmodules` y `git status --porcelain=v2`.
+- Acciones por submódulo y para todos: **Actualizar** (`git submodule update --init --recursive [-- <ruta>]`, con
+  progreso), **Sincronizar URL** (`git submodule sync --recursive [-- <ruta>]`) y **Abrir** el submódulo como
+  repositorio en Arka (deshabilitado si no está inicializado). Las rutas se validan (`submodule.invalid-path`).
+- En **Cambios**, una entrada que es un submódulo (`S...` en porcelain v2, `StatusDto.submodules`) se marca con la
+  insignia «submódulo» y un texto que dice si apunta a otro commit, tiene cambios o archivos sin seguimiento.
+
+### F-26.2 Git LFS
+- Detecta `filter=lfs` en el `.gitattributes` raíz (patrones listados) y si `git-lfs` está instalado
+  (`git lfs version`). Si el repositorio usa LFS y falta la herramienta, la pestaña muestra un aviso.
+- Lista `git lfs ls-files` marcando los archivos que son **solo puntero** y cuántos faltan por descargar.
+- **Descargar archivos** ejecuta `git lfs pull` con progreso; sin `git-lfs` falla con `lfs.not-installed` y el botón
+  aparece deshabilitado.
+- **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs track`/`migrate`, bloqueos LFS y la instalación de
+  `git-lfs`; tampoco se añaden ni eliminan submódulos desde Arka.
+
+```gherkin
+Escenario: Submódulo sin inicializar
+  Dado un repositorio con un submódulo que nunca se inicializó
+  Cuando abro la pestaña Submódulos
+  Entonces lo veo como «Sin inicializar» y no puedo abrirlo
+  Y al pulsar «Actualizar» se ejecuta git submodule update --init --recursive
+
+Escenario: Submódulo modificado en Cambios
+  Dado que edité un archivo dentro de un submódulo
+  Cuando abro Cambios
+  Entonces su ruta aparece con la insignia «submódulo» y no como un archivo normal
+
+Escenario: Falta git-lfs
+  Dado un repositorio con filter=lfs en .gitattributes y sin git-lfs instalado
+  Cuando abro la pestaña Submódulos
+  Entonces veo el aviso «Falta git-lfs» y «Descargar archivos» está deshabilitado
+```
+
+## F-27 · Ignorar desde Cambios — P2
+
+**Objetivo**: dejar de ver en Cambios archivos que no deben versionarse sin editar `.gitignore` a mano.
+
+- Cada fila de «Sin preparar» en Cambios tiene un menú **Ignorar…** (clic derecho o botón de la fila) con:
+  - **Ignorar este archivo** → `/ruta/al/archivo` en `.gitignore` (anclado a la raíz);
+  - **Ignorar todos los \*.ext** → `*.ext` en `.gitignore` (solo si el archivo tiene extensión; `.env` no cuenta);
+  - **Ignorar la carpeta** → `/carpeta/` en `.gitignore` (solo si el archivo está dentro de una carpeta);
+  - **Excluir solo en local** → `/ruta/al/archivo` en `.git/info/exclude` (la ruta la da
+    `git rev-parse --git-path info/exclude`, válido en worktrees); no se comparte con el equipo.
+- Un wizard muestra el **archivo destino** y la **línea** que se añadirá antes de confirmar.
+- La generación de la regla es pura (`arka-core`, `ignore_pattern`): escapa `*`, `?`, `[`, `]`, `\`, un `#` o `!`
+  inicial y los espacios finales; ancla con `/` las reglas de archivo y carpeta; rechaza rutas absolutas, con `..` o
+  que empiezan por `-` (`ignore.invalid-path`). Si la regla ya está en el archivo no se duplica y el wizard no deja
+  confirmar.
+- La escritura del archivo es E/S y va por `arka-infra` (`GitIgnoreFiles`): añade al final con salto de línea y crea
+  la carpeta si falta.
+- Si la ruta **ya tiene seguimiento** (`git ls-files`), el wizard avisa de que la regla no bastará y ofrece
+  «Dejar de seguirla» (`git rm --cached -r -- <ruta>`), con el comando a la vista y botón de peligro. Los archivos
+  siguen en disco.
+- **Fuera de alcance**: `.gitignore` de subcarpetas, quitar reglas existentes, reglas de negación (`!`) y el menú en
+  la lista de preparados o en el panel WIP del Historial.
+
+```gherkin
+Escenario: Ignorar por extensión
+  Dado un archivo sin seguimiento logs/app.log
+  Cuando elijo «Ignorar todos los *.log» y confirmo
+  Entonces .gitignore termina con "*.log" y el archivo desaparece de Cambios
+
+Escenario: Excluir solo en local
+  Dado un archivo sin seguimiento tmp/cache.bin
+  Cuando elijo «Excluir solo en local»
+  Entonces el wizard muestra ".git/info/exclude" y la línea "/tmp/cache.bin"
+
+Escenario: Archivo con seguimiento
+  Dado config/local.toml ya versionado
+  Cuando elijo «Ignorar este archivo»
+  Entonces el wizard avisa y ofrece "git rm --cached -r -- config/local.toml" con confirmación
+```
+
+## F-28 · Notificaciones del sistema — P2
+
+**Objetivo**: enterarse de que algo terminó o falló sin tener Arka delante.
+
+- Notificación nativa del sistema (`tauri-plugin-notification`) **solo si la ventana no tiene el foco**
+  (`document.hasFocus()`) y el ajuste está activo. Con la ventana delante basta el toast de siempre.
+- Eventos: clonado terminado o fallido, fetch / pull / push / publicar fallidos (barra del repositorio), merge y
+  rebase con conflictos o terminados (wizards), y fin de una indexación de la Memoria (pestaña Memoria abierta).
+- **Ajustes → General → «Notificaciones del sistema»**, activado por defecto. Se guarda en
+  `AppSettingsDto.notifications_enabled` (último campo, `#[serde(default = true)]`; los documentos antiguos cargan
+  activado) y `SettingsPatch.notifications_enabled` (ausente conserva el valor).
+- Servicio reutilizable en la UI: `notify::notify(store, título, cuerpo)` decide (`format::should_notify`, puro) y
+  envía el comando `shell.notify` (`NotifySystem { title, body }`). El backend lo atiende en `src-tauri/shell.rs`
+  (solo app), limpia caracteres de control y recorta título (80) y cuerpo (240). Los fallos se ignoran.
+- Seguridad: el plugin se invoca desde Rust, nunca desde la webview, así que **no se añade ningún permiso** a
+  `capabilities/default.json` (la webview no puede lanzar notificaciones arbitrarias) y la CSP no cambia (el canal
+  es el IPC existente).
+- En E2E el mock registra `shell.notify` en `window.__ARKA_E2E__.calls` y el foco se simula sobrescribiendo
+  `Document.prototype.hasFocus`.
+- **Fuera de alcance**: autofetch (el servicio queda listo para que lo llame), acciones dentro de la notificación,
+  agrupar avisos y notificar la indexación de la Memoria si su pestaña no está abierta.
+
+```gherkin
+Escenario: Push fallido en segundo plano
+  Dado que Arka no tiene el foco y las notificaciones están activadas
+  Cuando falla un push
+  Entonces recibo una notificación del sistema "Push ha fallado" con el error
+
+Escenario: Ventana en primer plano
+  Dado que Arka tiene el foco
+  Cuando falla un fetch
+  Entonces solo veo el toast, sin notificación del sistema
+
+Escenario: Desactivadas
+  Dado que desactivé «Notificaciones del sistema» en Ajustes
+  Cuando termina un clonado sin foco
+  Entonces no se envía ninguna notificación
+```

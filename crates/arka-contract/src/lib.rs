@@ -104,6 +104,10 @@ pub struct AppSettingsDto {
     /// `0` desactiva el refresco. Por defecto, cada 10 minutos.
     #[serde(default = "default_auto_refresh_minutes")]
     pub auto_refresh_minutes: u32,
+    /// F-08.1: fetch automático (`fetch --all --prune`) del repositorio abierto, en minutos.
+    /// `0` lo desactiva. Por defecto, cada 5 minutos; los ajustes antiguos lo reciben al leerse.
+    #[serde(default = "default_auto_fetch_minutes")]
+    pub auto_fetch_minutes: u32,
     /// #90: avatares de Gravatar. Activado por defecto (#169); el usuario puede desmarcarlo.
     /// Si está activo, la UI envía el hash MD5 del email a `gravatar.com`; nunca el email en claro.
     #[serde(default = "default_gravatar_enabled")]
@@ -114,6 +118,9 @@ pub struct AppSettingsDto {
     /// F-02.5 (#173): preferencias del grafo inmersivo (no se guarda zoom ni paneo).
     #[serde(default)]
     pub graph_focus: GraphFocusSettingsDto,
+    /// F-28: notificaciones del sistema cuando la ventana no tiene el foco (activadas por defecto).
+    #[serde(default = "default_notifications_enabled")]
+    pub notifications_enabled: bool,
 }
 
 /// F-02.5 (#173): disposición del grafo inmersivo.
@@ -273,11 +280,27 @@ fn default_auto_refresh_minutes() -> u32 {
     DEFAULT_AUTO_REFRESH_MINUTES
 }
 
+/// F-08.1: valor por defecto del fetch automático (5 min).
+pub const DEFAULT_AUTO_FETCH_MINUTES: u32 = 5;
+/// F-08.1: máximo aceptado para el fetch automático (2 h; `0` = desactivado).
+pub const MAX_AUTO_FETCH_MINUTES: u32 = 120;
+
+fn default_auto_fetch_minutes() -> u32 {
+    DEFAULT_AUTO_FETCH_MINUTES
+}
+
 /// #169: Gravatar viene activado por defecto; el usuario puede desmarcarlo en Ajustes.
 pub const DEFAULT_GRAVATAR_ENABLED: bool = true;
 
 fn default_gravatar_enabled() -> bool {
     DEFAULT_GRAVATAR_ENABLED
+}
+
+/// F-28: las notificaciones del sistema vienen activadas.
+pub const DEFAULT_NOTIFICATIONS_ENABLED: bool = true;
+
+fn default_notifications_enabled() -> bool {
+    DEFAULT_NOTIFICATIONS_ENABLED
 }
 
 /// F-13.1: `gh` del `PATH` mientras el usuario no indique otra ruta en Ajustes.
@@ -299,9 +322,11 @@ impl Default for AppSettingsDto {
             terminal_shell: None,
             terminal_app: None,
             auto_refresh_minutes: DEFAULT_AUTO_REFRESH_MINUTES,
+            auto_fetch_minutes: DEFAULT_AUTO_FETCH_MINUTES,
             gravatar_enabled: DEFAULT_GRAVATAR_ENABLED,
             graph_columns: GraphColumnsDto::default(),
             graph_focus: GraphFocusSettingsDto::default(),
+            notifications_enabled: DEFAULT_NOTIFICATIONS_ENABLED,
         }
     }
 }
@@ -360,6 +385,9 @@ pub struct SettingsPatch {
     /// F-19.5: `Some(0)` desactiva el refresco; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_refresh_minutes: Option<u32>,
+    /// F-08.1: `Some(0)` desactiva el fetch automático; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_fetch_minutes: Option<u32>,
     /// #90: activa o desactiva los avatares de Gravatar; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gravatar_enabled: Option<bool>,
@@ -369,6 +397,9 @@ pub struct SettingsPatch {
     /// F-02.5 (#173): preferencias del grafo inmersivo; ausente conserva las guardadas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_focus: Option<GraphFocusSettingsDto>,
+    /// F-28: activa o desactiva las notificaciones del sistema; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notifications_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -921,6 +952,22 @@ pub struct StatusDto {
     pub conflicted: Vec<FileChangeDto>,
     pub operation: Option<RepoOperation>,
     pub can_commit: bool,
+    /// F-26.1: entradas que son submódulos con cambios (para no pintarlas como archivos).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<SubmoduleChangeDto>,
+}
+
+/// F-26.1: cambio de un submódulo según `git status --porcelain=v2` (campo `S<c><m><u>`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleChangeDto {
+    pub path: String,
+    /// El commit del submódulo no es el registrado en el repositorio.
+    pub commit_changed: bool,
+    /// Hay cambios con seguimiento dentro del submódulo.
+    pub modified: bool,
+    /// Hay archivos sin seguimiento dentro del submódulo.
+    pub untracked: bool,
 }
 
 /// Tamaño del repositorio según `git count-objects -v` (F-17.1).
@@ -968,6 +1015,19 @@ pub struct RepoHealthDto {
     pub stale_remote_branches: Vec<StaleRemoteBranchDto>,
     #[serde(default)]
     pub orphan_worktrees: Vec<PrunableWorktreeDto>,
+}
+
+/// Muestra diaria del tamaño del repositorio para la gráfica «Evolución» (F-17.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSizeSampleDto {
+    /// Día local de la muestra en ISO (`2026-12-08`).
+    pub day: String,
+    pub total_bytes: u64,
+    #[serde(default)]
+    pub loose_bytes: u64,
+    #[serde(default)]
+    pub pack_bytes: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1426,6 +1486,10 @@ message!(DeleteBranch, "vc.deleteBranch", Command, ());
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fetch {
     pub repo: String,
+    /// F-08.1: fetch automático en segundo plano. Nunca pide credenciales de forma interactiva
+    /// (ni terminal, ni askpass, ni ventanas del gestor de credenciales) y tiene tiempo límite.
+    #[serde(default)]
+    pub unattended: bool,
 }
 message!(Fetch, "vc.fetch", Command, ());
 
@@ -1953,6 +2017,34 @@ pub struct VcRepoHealth {
 }
 message!(VcRepoHealth, "vc.repoHealth", Query, RepoHealthDto);
 
+/// F-17.2: histórico de tamaño (una muestra por día) de los últimos `days` días, del más antiguo
+/// al más reciente.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRepoSizeHistory {
+    pub repo: String,
+    pub days: u32,
+}
+message!(
+    VcRepoSizeHistory,
+    "vc.repoSizeHistory",
+    Query,
+    Vec<RepoSizeSampleDto>
+);
+
+/// F-17.2: mide el tamaño actual y guarda la muestra de hoy (como máximo una por día).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordRepoSizeSample {
+    pub repo: String,
+}
+message!(
+    RecordRepoSizeSample,
+    "vc.repoSizeSample.record",
+    Command,
+    ()
+);
+
 /// F-17.3: verificación de integridad con progreso en streaming.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2331,6 +2423,334 @@ message!(
     Command,
     OperationOutcomeDto
 );
+
+// ───────────────────────────── Reflog y deshacer (F-25) ─────────────────────────────
+
+/// F-25.1: acción de una entrada del reflog, deducida de su mensaje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReflogActionDto {
+    Commit,
+    Amend,
+    Checkout,
+    Reset,
+    Rebase,
+    Merge,
+    Pull,
+    CherryPick,
+    Revert,
+    Branch,
+    Clone,
+    Other,
+}
+
+/// F-25.1: una entrada de `git reflog`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReflogEntryDto {
+    /// Selector estable de git, p. ej. `HEAD@{3}`.
+    pub selector: String,
+    pub hash: String,
+    pub short_hash: String,
+    pub action: ReflogActionDto,
+    /// Mensaje sin el prefijo de la acción (p. ej. `moving from main to dev`).
+    pub message: String,
+    /// ISO 8601.
+    pub date: String,
+}
+
+/// F-25.1: reflog de una referencia (por defecto `HEAD`), más reciente primero.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcReflog {
+    pub repo: String,
+    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+message!(VcReflog, "vc.reflog", Query, Vec<ReflogEntryDto>);
+
+/// F-25.1: lleva HEAD (`reset --keep`) o una rama que no es la actual (`branch -f`) a `target`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoreRef {
+    pub repo: String,
+    pub target: String,
+    /// Rama a mover; `None` o la rama actual = HEAD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+message!(RestoreRef, "vc.restoreRef", Command, ());
+
+/// F-25.2: operación de historia hecha desde Arka y registrada en el diario.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum JournalOperationDto {
+    Commit,
+    Amend,
+    Reset,
+    Rebase,
+    Merge,
+    Checkout,
+    DeleteBranch,
+    Restore,
+}
+
+/// F-25.2: entrada del diario de operaciones con el estado previo de la referencia afectada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalEntryDto {
+    pub id: u64,
+    pub operation: JournalOperationDto,
+    /// ISO 8601.
+    pub at: String,
+    /// Detalle legible (destino del reset, rama borrada…).
+    pub description: String,
+    /// Rama afectada, si la hay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+}
+
+/// F-25.2: cómo se deshace la operación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UndoActionDto {
+    /// `git reset --soft <antes>`: deshace un commit/amend conservando los cambios preparados.
+    ResetSoft,
+    /// `git reset --keep <antes>`: conserva los cambios locales y aborta si chocarían.
+    ResetKeep,
+    /// `git checkout <ref anterior>`.
+    Checkout,
+    /// `git branch <rama> <último hash>`.
+    RecreateBranch,
+    /// `git branch -f <rama> <antes>` (rama que no es la actual).
+    MoveBranch,
+}
+
+/// F-25.2: motivo por el que no es seguro deshacer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UndoBlockDto {
+    NothingToUndo,
+    OperationInProgress,
+    Conflicts,
+    /// HEAD o la rama han cambiado después de la operación.
+    HeadMoved,
+    BranchExists,
+    InitialCommit,
+}
+
+/// F-25.2: aviso que el wizard muestra antes de confirmar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UndoWarningDto {
+    /// Hay cambios sin commit: `--keep` los conserva, pero git abortará si chocan.
+    DirtyTree,
+    /// El merge cambió de rama antes de integrar; deshacer no vuelve a la rama de origen.
+    BranchSwitchKept,
+}
+
+/// F-25.2: plan calculado por el dominio para deshacer la última operación.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoPlanDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<JournalEntryDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<UndoActionDto>,
+    /// Hash o referencia a la que se vuelve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Comando git equivalente, para la vista previa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub warnings: Vec<UndoWarningDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<UndoBlockDto>,
+}
+
+/// F-25.2: qué se desharía ahora (no muta nada).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcUndoPreview {
+    pub repo: String,
+}
+message!(VcUndoPreview, "vc.undoPreview", Query, UndoPlanDto);
+
+/// F-25.2: deshace la entrada `entry_id`, que debe seguir siendo la última sin deshacer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoLastOperation {
+    pub repo: String,
+    pub entry_id: u64,
+}
+message!(UndoLastOperation, "vc.undo", Command, ());
+
+// ───────────────────────────── Submódulos y Git LFS (F-26) ─────────────────────────────
+
+/// F-26.1: estado de un submódulo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SubmoduleStateDto {
+    Uninitialized,
+    UpToDate,
+    /// Cambios dentro del submódulo (archivos modificados o sin seguimiento).
+    Modified,
+    /// El commit actual no es el que espera el repositorio.
+    CommitDiffers,
+    Conflict,
+}
+
+/// F-26.1: submódulo con su URL, commit esperado y actual.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleDto {
+    pub name: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Commit registrado en el repositorio (índice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_commit: Option<String>,
+    /// Commit en el que está el submódulo; `None` si no está inicializado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_commit: Option<String>,
+    pub state: SubmoduleStateDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcSubmodules {
+    pub repo: String,
+}
+message!(VcSubmodules, "vc.submodules", Query, Vec<SubmoduleDto>);
+
+/// F-26.1: `git submodule update --init --recursive [-- <ruta>]` (streaming de progreso).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateSubmodules {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+message!(UpdateSubmodules, "vc.submodules.update", Command, ());
+
+/// F-26.1: `git submodule sync --recursive [-- <ruta>]` (copia la URL de `.gitmodules`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncSubmodules {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+message!(SyncSubmodules, "vc.submodules.sync", Command, ());
+
+/// F-26.2: archivo rastreado por LFS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsFileDto {
+    pub path: String,
+    pub oid: String,
+    /// `false` = en el árbol solo está el puntero (falta `git lfs pull`).
+    pub downloaded: bool,
+}
+
+/// F-26.2: uso de Git LFS en el repositorio.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsStatusDto {
+    /// `.gitattributes` declara `filter=lfs`.
+    pub uses_lfs: bool,
+    /// `git lfs` está disponible.
+    pub installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    #[serde(default)]
+    pub files: Vec<LfsFileDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcLfsStatus {
+    pub repo: String,
+}
+message!(VcLfsStatus, "vc.lfs.status", Query, LfsStatusDto);
+
+/// F-26.2: `git lfs pull` (streaming de progreso).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LfsPull {
+    pub repo: String,
+}
+message!(LfsPull, "vc.lfs.pull", Command, ());
+
+// ───────────────────────────── Ignorar desde Cambios (F-27) ─────────────────────────────
+
+/// F-27: qué regla generar a partir de una ruta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IgnoreKindDto {
+    /// Solo ese archivo o carpeta (`/ruta`).
+    File,
+    /// Todos los `*.ext` del repositorio.
+    Extension,
+    /// La carpeta que lo contiene (`/carpeta/`).
+    Folder,
+}
+
+/// F-27: dónde se escribe la regla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IgnoreTargetDto {
+    /// `.gitignore` de la raíz (se comparte con el equipo al hacer commit).
+    Gitignore,
+    /// `.git/info/exclude` (solo en este clon).
+    Exclude,
+}
+
+/// F-27: vista previa de la regla antes de confirmar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IgnorePreviewDto {
+    /// Línea que se añadirá.
+    pub pattern: String,
+    /// Archivo destino relativo a la raíz (`.gitignore`, `.git/info/exclude`).
+    pub file: String,
+    /// La regla ya existe: no se añade nada.
+    pub already_present: bool,
+    /// La ruta ya está bajo seguimiento: ignorarla no basta sin `git rm --cached`.
+    pub tracked: bool,
+    /// Ruta a la que se aplicaría `git rm --cached -r` (el archivo o la carpeta).
+    pub affected: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcIgnorePreview {
+    pub repo: String,
+    pub path: String,
+    pub kind: IgnoreKindDto,
+    pub target: IgnoreTargetDto,
+}
+message!(
+    VcIgnorePreview,
+    "vc.ignore.preview",
+    Query,
+    IgnorePreviewDto
+);
+
+/// F-27: añade la regla (si no estaba) y, con `untrack`, `git rm --cached -r -- <ruta>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IgnorePath {
+    pub repo: String,
+    pub path: String,
+    pub kind: IgnoreKindDto,
+    pub target: IgnoreTargetDto,
+    #[serde(default)]
+    pub untrack: bool,
+}
+message!(IgnorePath, "vc.ignore.add", Command, ());
 
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
@@ -3152,6 +3572,232 @@ message!(
     Vec<RemoteRepositoryDto>
 );
 
+// ───────────────────────────── Repositorios remotos por SSH (F-24) ─────────────────────────────
+
+/// F-24.1: cómo se autentica `ssh`. Arka nunca guarda contraseñas ni passphrases (ADR-0010).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SshAuthDto {
+    /// Claves cargadas en ssh-agent (o las de `~/.ssh` por defecto).
+    Agent,
+    /// Clave privada concreta (`-i <ruta> -o IdentitiesOnly=yes`).
+    Key { path: String },
+    /// `host` es un alias de `~/.ssh/config`: usuario, puerto y clave salen de ahí.
+    Config,
+}
+
+/// F-24.1: datos editables de una conexión (alta, edición y prueba).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshConnectionInputDto {
+    pub name: String,
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    pub auth: SshAuthDto,
+}
+
+/// F-24.1: conexión guardada (sin secretos).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshConnectionDto {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    pub auth: SshAuthDto,
+    /// `usuario@host[:puerto]` para insignias y listas.
+    pub label: String,
+}
+
+/// F-24.1: resultado de «Probar conexión».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshProbeDto {
+    /// `uname -s` del servidor (`Linux`, `Darwin`…).
+    pub os: String,
+    /// `git version …` o `None` si git no está instalado en el servidor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_version: Option<String>,
+    /// `$HOME` remoto.
+    pub home: String,
+}
+
+/// F-24.2: carpeta de un listado remoto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteEntryDto {
+    pub name: String,
+    pub path: String,
+    /// Contiene `.git`.
+    pub is_repository: bool,
+    /// Empieza por `.`.
+    pub hidden: bool,
+}
+
+/// F-24.2: listado de una carpeta remota (solo subcarpetas, ordenadas por nombre).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteDirectoryDto {
+    /// Ruta absoluta resuelta (`pwd` remoto).
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    pub entries: Vec<RemoteEntryDto>,
+}
+
+/// F-24.3: repositorio remoto añadido a Repositorios.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshRepositoryDto {
+    pub connection_id: String,
+    pub connection_name: String,
+    /// `usuario@host[:puerto]` de la conexión (insignia).
+    pub connection_label: String,
+    pub path: String,
+    pub name: String,
+}
+
+/// F-24.5: estado resumido de un repositorio remoto.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteRepoStatusDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    pub dirty_count: u32,
+    pub ahead: u32,
+    pub behind: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SshConnections;
+message!(
+    SshConnections,
+    "ssh.connections",
+    Query,
+    Vec<SshConnectionDto>
+);
+
+/// F-24.1: crea (sin `id`) o edita (con `id`) una conexión.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSshConnection {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub connection: SshConnectionInputDto,
+}
+message!(
+    SaveSshConnection,
+    "ssh.saveConnection",
+    Command,
+    SshConnectionDto
+);
+
+/// F-24.1: borra la conexión y olvida sus repositorios remotos (no toca el servidor).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteSshConnection {
+    pub id: String,
+}
+message!(DeleteSshConnection, "ssh.deleteConnection", Command, ());
+
+/// F-24.1: prueba una conexión (guardada o no) en modo `BatchMode`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TestSshConnection {
+    pub connection: SshConnectionInputDto,
+}
+message!(TestSshConnection, "ssh.testConnection", Query, SshProbeDto);
+
+/// F-24.2: subcarpetas de `path` (`~` si va vacío).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshListDirectory {
+    pub connection_id: String,
+    #[serde(default)]
+    pub path: String,
+}
+message!(
+    SshListDirectory,
+    "ssh.listDirectory",
+    Query,
+    RemoteDirectoryDto
+);
+
+/// F-24.3: repositorios git bajo `root` hasta `depth` niveles (1–6).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshFindRepositories {
+    pub connection_id: String,
+    pub root: String,
+    pub depth: u8,
+}
+message!(
+    SshFindRepositories,
+    "ssh.findRepositories",
+    Query,
+    ScanFolderResultDto
+);
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SshRepositories;
+message!(
+    SshRepositories,
+    "ssh.repositories",
+    Query,
+    Vec<SshRepositoryDto>
+);
+
+/// F-24.3: añade repositorios remotos a Repositorios.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddSshRepositories {
+    pub connection_id: String,
+    pub paths: Vec<String>,
+}
+message!(AddSshRepositories, "ssh.addRepositories", Command, ());
+
+/// F-24.3: olvida un repositorio remoto (no borra nada en el servidor).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveSshRepository {
+    pub connection_id: String,
+    pub path: String,
+}
+message!(RemoveSshRepository, "ssh.removeRepository", Command, ());
+
+/// F-24.4: clona en el servidor (streaming del progreso de git) y lo añade a los remotos.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshCloneRepository {
+    pub connection_id: String,
+    pub url: String,
+    pub parent_dir: String,
+    pub directory_name: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub depth: Option<u32>,
+}
+message!(SshCloneRepository, "ssh.clone", Command, PathDto);
+
+/// F-24.5: rama y cambios de un repositorio remoto.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshRepositoryStatus {
+    pub connection_id: String,
+    pub path: String,
+}
+message!(
+    SshRepositoryStatus,
+    "ssh.repositoryStatus",
+    Query,
+    RemoteRepoStatusDto
+);
+
 // ───────────────────────────── GitHub (F-13) ─────────────────────────────
 
 /// F-13.1: instalación y sesión de `gh`, más el usuario visible en la interfaz.
@@ -3552,6 +4198,14 @@ pub struct OpenExternal {
     pub url: String,
 }
 message!(OpenExternal, "shell.openExternal", Command, ());
+
+/// F-28: notificación del sistema (la UI decide cuándo: solo sin foco y con el ajuste activo).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotifySystem {
+    pub title: String,
+    pub body: String,
+}
+message!(NotifySystem, "shell.notify", Command, ());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShowInFolder {
@@ -4397,6 +5051,17 @@ mod tests {
             ConnectForge::TYPE,
             DisconnectForge::TYPE,
             ForgeRepositories::TYPE,
+            SshConnections::TYPE,
+            SaveSshConnection::TYPE,
+            DeleteSshConnection::TYPE,
+            TestSshConnection::TYPE,
+            SshListDirectory::TYPE,
+            SshFindRepositories::TYPE,
+            SshRepositories::TYPE,
+            AddSshRepositories::TYPE,
+            RemoveSshRepository::TYPE,
+            SshCloneRepository::TYPE,
+            SshRepositoryStatus::TYPE,
             SystemEnvironment::TYPE,
             SystemVolumes::TYPE,
             AuditLogEntries::TYPE,
@@ -4476,6 +5141,8 @@ mod tests {
             EnsureWorktreeColors::TYPE,
             OptimizeRepository::TYPE,
             VcRepoHealth::TYPE,
+            VcRepoSizeHistory::TYPE,
+            RecordRepoSizeSample::TYPE,
             VcFsck::TYPE,
             VcMaintenanceStatus::TYPE,
             PruneRemote::TYPE,
@@ -4545,14 +5212,146 @@ mod tests {
             GhMarkAllNotificationsRead::TYPE,
             PickDirectory::TYPE,
             OpenExternal::TYPE,
+            NotifySystem::TYPE,
             ShowInFolder::TYPE,
             OpenAssistantWindow::TYPE,
             OpenSystemTerminal::TYPE,
+            // F-25
+            VcReflog::TYPE,
+            RestoreRef::TYPE,
+            VcUndoPreview::TYPE,
+            UndoLastOperation::TYPE,
+            // F-26
+            VcSubmodules::TYPE,
+            UpdateSubmodules::TYPE,
+            SyncSubmodules::TYPE,
+            VcLfsStatus::TYPE,
+            LfsPull::TYPE,
+            VcIgnorePreview::TYPE,
+            IgnorePath::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), types.len(), "hay TYPE duplicados");
+    }
+
+    #[test]
+    fn f_25_reflog_y_deshacer_serializan_en_camel_case() {
+        let q: VcReflog = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(q.reference, None);
+        assert_eq!(
+            serde_json::to_string(&VcReflog {
+                repo: "/r".into(),
+                reference: Some("main".into()),
+                limit: None,
+            })
+            .unwrap(),
+            r#"{"repo":"/r","ref":"main"}"#
+        );
+        let undo = UndoLastOperation {
+            repo: "/r".into(),
+            entry_id: 3,
+        };
+        assert_eq!(
+            serde_json::to_string(&undo).unwrap(),
+            r#"{"repo":"/r","entryId":3}"#
+        );
+        let plan = UndoPlanDto {
+            action: Some(UndoActionDto::ResetKeep),
+            blocked: Some(UndoBlockDto::HeadMoved),
+            warnings: vec![UndoWarningDto::DirtyTree],
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&plan).unwrap();
+        assert_eq!(json["action"], "reset-keep");
+        assert_eq!(json["blocked"], "head-moved");
+        assert_eq!(json["warnings"][0], "dirty-tree");
+        assert_eq!(
+            serde_json::to_value(JournalOperationDto::DeleteBranch).unwrap(),
+            "delete-branch"
+        );
+        assert_eq!(
+            serde_json::to_value(ReflogActionDto::CherryPick).unwrap(),
+            "cherry-pick"
+        );
+    }
+
+    #[test]
+    fn f_27_ignorar_serializa_en_camel_case() {
+        let preview = IgnorePreviewDto {
+            pattern: "*.log".into(),
+            file: ".git/info/exclude".into(),
+            already_present: false,
+            tracked: true,
+            affected: "logs/a.log".into(),
+        };
+        let json = serde_json::to_value(&preview).unwrap();
+        assert_eq!(json["alreadyPresent"], false);
+        assert_eq!(json["tracked"], true);
+        let add: IgnorePath = serde_json::from_str(
+            r#"{"repo":"/r","path":"a.log","kind":"extension","target":"exclude"}"#,
+        )
+        .unwrap();
+        assert_eq!(add.kind, IgnoreKindDto::Extension);
+        assert_eq!(add.target, IgnoreTargetDto::Exclude);
+        assert!(!add.untrack);
+    }
+
+    #[test]
+    fn f_26_submodulos_y_lfs_serializan_en_camel_case() {
+        let sub = SubmoduleDto {
+            name: "vendor/lib".into(),
+            path: "vendor/lib".into(),
+            url: None,
+            expected_commit: Some("abc".into()),
+            current_commit: None,
+            state: SubmoduleStateDto::CommitDiffers,
+        };
+        let json = serde_json::to_value(&sub).unwrap();
+        assert_eq!(json["state"], "commit-differs");
+        assert_eq!(json["expectedCommit"], "abc");
+        assert!(json.get("url").is_none());
+        let lfs: LfsStatusDto =
+            serde_json::from_str(r#"{"usesLfs":true,"installed":false}"#).unwrap();
+        assert!(lfs.uses_lfs && lfs.files.is_empty());
+        // Un `StatusDto` sin submódulos (versión anterior) sigue siendo válido.
+        let status: StatusDto = serde_json::from_str(
+            r#"{"branch":"main","detached":false,"head":null,"upstream":null,"ahead":0,"behind":0,
+                "staged":[],"unstaged":[],"conflicted":[],"operation":null,"canCommit":false}"#,
+        )
+        .unwrap();
+        assert!(status.submodules.is_empty());
+    }
+
+    #[test]
+    fn f_24_1_la_autenticacion_ssh_se_serializa_etiquetada_y_sin_secretos() {
+        let input = SshConnectionInputDto {
+            name: "dev".into(),
+            host: "dev.example.com".into(),
+            port: Some(2222),
+            user: Some("ana".into()),
+            auth: SshAuthDto::Key {
+                path: "~/.ssh/id_ed25519".into(),
+            },
+        };
+        let json = serde_json::to_value(&input).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "name": "dev",
+                "host": "dev.example.com",
+                "port": 2222,
+                "user": "ana",
+                "auth": { "kind": "key", "path": "~/.ssh/id_ed25519" }
+            })
+        );
+        let agent: SshAuthDto =
+            serde_json::from_value(serde_json::json!({ "kind": "agent" })).unwrap();
+        assert_eq!(agent, SshAuthDto::Agent);
+        let config: SshAuthDto =
+            serde_json::from_value(serde_json::json!({ "kind": "config" })).unwrap();
+        assert_eq!(config, SshAuthDto::Config);
     }
 
     #[test]
@@ -4742,6 +5541,26 @@ mod tests {
     }
 
     #[test]
+    fn f_28_las_notificaciones_vienen_activadas_y_son_compatibles() {
+        assert!(AppSettingsDto::default().notifications_enabled);
+        let json = serde_json::to_value(AppSettingsDto::default()).unwrap();
+        assert_eq!(json["notificationsEnabled"], serde_json::json!(true));
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert!(legacy.notifications_enabled);
+        let off: SettingsPatch = serde_json::from_str(r#"{"notificationsEnabled":false}"#).unwrap();
+        assert_eq!(off.notifications_enabled, Some(false));
+        let notify = serde_json::to_value(NotifySystem {
+            title: "Arka".into(),
+            body: "Clonado".into(),
+        })
+        .unwrap();
+        assert_eq!(notify, serde_json::json!({"title":"Arka","body":"Clonado"}));
+    }
+
+    #[test]
     fn f_169_gravatar_viene_activado_por_defecto_y_respeta_el_false_explicito() {
         assert!(
             AppSettingsDto::default().gravatar_enabled,
@@ -4809,7 +5628,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true}}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true}"#
         );
 
         let patch: SettingsPatch =
@@ -4883,6 +5702,25 @@ mod tests {
         assert_eq!(q.baseline_bytes, None);
         let q: VcRepoSize = serde_json::from_str(r#"{"repo":"/r","baselineBytes":12288}"#).unwrap();
         assert_eq!(q.baseline_bytes, Some(12288));
+    }
+
+    #[test]
+    fn f_17_2_historico_de_tamano_serializa_en_camel_case() {
+        let sample = RepoSizeSampleDto {
+            day: "2026-12-08".into(),
+            total_bytes: 6_600_000,
+            loose_bytes: 1_700_000,
+            pack_bytes: 4_900_000,
+        };
+        let json = serde_json::to_string(&sample).unwrap();
+        assert!(json.contains(r#""totalBytes":6600000"#), "{json}");
+        assert!(json.contains(r#""looseBytes""#), "{json}");
+        assert!(json.contains(r#""packBytes""#), "{json}");
+        let q: VcRepoSizeHistory = serde_json::from_str(r#"{"repo":"/r","days":7}"#).unwrap();
+        assert_eq!(q.days, 7);
+        assert_eq!(VcRepoSizeHistory::TYPE, "vc.repoSizeHistory");
+        assert_eq!(RecordRepoSizeSample::TYPE, "vc.repoSizeSample.record");
+        assert_eq!(RecordRepoSizeSample::KIND, MessageKind::Command);
     }
 
     #[test]
@@ -4990,6 +5828,31 @@ mod tests {
         assert_eq!(patch.auto_refresh_minutes, Some(0));
         let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
         assert_eq!(absent.auto_refresh_minutes, None);
+    }
+
+    #[test]
+    fn f_08_1_el_autofetch_es_compatible_y_vale_5_por_defecto() {
+        let old: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.auto_fetch_minutes, 5);
+        assert_eq!(DEFAULT_AUTO_FETCH_MINUTES, 5);
+        assert_eq!(AppSettingsDto::default().auto_fetch_minutes, 5);
+        let json = serde_json::to_value(AppSettingsDto::default()).unwrap();
+        assert_eq!(json["autoFetchMinutes"], 5);
+        let patch: SettingsPatch = serde_json::from_str(r#"{"autoFetchMinutes":0}"#).unwrap();
+        assert_eq!(patch.auto_fetch_minutes, Some(0));
+        let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.auto_fetch_minutes, None);
+    }
+
+    #[test]
+    fn f_08_1_el_fetch_manual_no_es_desatendido_por_defecto() {
+        let manual: Fetch = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert!(!manual.unattended);
+        let auto: Fetch = serde_json::from_str(r#"{"repo":"/r","unattended":true}"#).unwrap();
+        assert!(auto.unattended);
     }
 
     #[test]

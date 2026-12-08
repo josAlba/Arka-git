@@ -18,6 +18,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use super::projects::{Projects, ScanFolderWizard};
+use super::ssh::SshScreen;
 use super::wizards::{clone::CloneWizard, init::InitWizard};
 use crate::components::ui::Dialog;
 use crate::dashboard::{
@@ -81,7 +82,7 @@ fn reduced_motion() -> bool {
 
 /// Número que cuenta hacia su valor con un ease-out al cambiar.
 #[component]
-fn CountUp(#[prop(into)] value: Signal<u32>) -> impl IntoView {
+pub(crate) fn CountUp(#[prop(into)] value: Signal<u32>) -> impl IntoView {
     const STEPS: u32 = 24;
     let shown = RwSignal::new(0u32);
     let handle = StoredValue::new(None::<IntervalHandle>);
@@ -193,6 +194,9 @@ fn AddRepoDialog(
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_open: Callback<()>,
     #[prop(into)] on_new: Callback<NewKind>,
+    /// F-24: ir a «Remotos SSH».
+    #[prop(into)]
+    on_ssh: Callback<()>,
 ) -> impl IntoView {
     let option = move |icon: &'static str,
                        tone: &'static str,
@@ -229,6 +233,7 @@ fn AddRepoDialog(
                 {option("download", "t-clone", || t("projects.clone"), || t("home.add_clone_desc"), new_cb(NewKind::Clone))}
                 {option("sparkle", "t-create", || t("projects.create"), || t("home.add_create_desc"), new_cb(NewKind::Init))}
                 {option("search", "t-scan", || t("projects.scan_folder_ellipsis"), || t("home.add_scan_desc"), new_cb(NewKind::Scan))}
+                {option("server", "t-ssh", || t("ssh.add_option"), || t("ssh.add_option_desc"), on_ssh)}
             </div>
         </Dialog>
     }
@@ -286,6 +291,7 @@ fn HomeNav(data: HomeData, #[prop(into)] on_add: Callback<()>) -> impl IntoView 
                 {move || item(HomeSection::Repositories, "layers", t("home.nav_repositories"), Some(repo_count))}
                 {move || item(HomeSection::PullRequests, "pull-request", t("home.nav_prs"), Some(pr_count))}
                 {move || item(HomeSection::Issues, "issue", t("home.nav_issues"), Some(issue_count))}
+                {move || item(HomeSection::Ssh, "server", t("ssh.nav"), None)}
                 <button class="home-nav-item" on:click=move |_| store.open_settings("ai")>
                     <span class="home-nav-icon"><Icon name="sparkle" /></span>
                     <span class="grow ellipsis">{move || t("home.nav_ai")}</span>
@@ -401,6 +407,7 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
             let result = if action == "fetch" {
                 call(Fetch {
                     repo: target.clone(),
+                    unattended: false,
                 })
                 .await
             } else {
@@ -1331,6 +1338,7 @@ pub fn Home() -> impl IntoView {
                     HomeSection::Repositories => view! { <Projects /> }.into_any(),
                     HomeSection::PullRequests => view! { <PullRequestList data=data /> }.into_any(),
                     HomeSection::Issues => view! { <IssueList data=data /> }.into_any(),
+                    HomeSection::Ssh => view! { <SshScreen /> }.into_any(),
                 }}
             </div>
             <Show when=move || add_open.get()>
@@ -1341,6 +1349,7 @@ pub fn Home() -> impl IntoView {
                         init_dir.set(None);
                         new_kind.set(Some(kind));
                     }
+                    on_ssh=move |()| store.home_section.set(HomeSection::Ssh)
                 />
             </Show>
             {move || match new_kind.get() {

@@ -13,6 +13,7 @@ pub mod insights;
 pub mod integrations;
 pub mod memory;
 pub mod settings;
+pub mod ssh;
 pub mod system;
 pub mod version_control;
 pub mod workspace;

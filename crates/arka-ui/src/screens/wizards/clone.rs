@@ -32,7 +32,7 @@ const STEP_REPO: usize = 1;
 const STEP_DEST: usize = 2;
 const STEP_PROGRESS: usize = 3;
 
-fn phase_label(phase: ClonePhase) -> String {
+pub(crate) fn phase_label(phase: ClonePhase) -> String {
     match phase {
         ClonePhase::Connecting => t("clone.phase_connecting"),
         ClonePhase::Counting => t("clone.phase_counting"),
@@ -239,11 +239,13 @@ pub fn CloneWizard(
                     status.try_set(Status::Done);
                     percent.try_set(100);
                     store.success(t("wizard.clone_done"), Some(r.path.clone()));
+                    crate::notify::notify(store, t("wizard.clone_done"), r.path.clone());
                     store.open_repo(&r.path);
                     on_close.run(());
                 }
                 Err(e) => {
                     status.try_set(Status::Error);
+                    crate::notify::notify(store, t("notify.clone_failed"), e.message.clone());
                     error.try_set(Some(e.message));
                 }
             }

@@ -14,15 +14,19 @@ use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
 use super::memory::RepoMemoryView;
+use super::reflog::RepoReflogView;
 use super::remotes::RemoteManager;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
 };
+use super::submodules::RepoSubmodulesView;
 use super::wizards::force_push::ForcePushWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
+use super::wizards::undo::UndoWizard;
+use crate::autofetch::{self, Blockers};
 use crate::components::audit_panel::AuditPanel;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
@@ -36,7 +40,7 @@ use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{spawn, use_async};
 
 #[component]
-fn NewBranchDialog(
+pub(crate) fn NewBranchDialog(
     repo: String,
     from: String,
     #[prop(into)] on_close: Callback<()>,
@@ -800,6 +804,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let pop_open = RwSignal::new(false);
     let base = StoredValue::new(repo.clone());
     let optimize_open = RwSignal::new(false);
+    // F-25.2: wizard de «Deshacer la última acción».
+    let undo_open = RwSignal::new(false);
     let force_push_open = RwSignal::new(false);
     let force_push_remote = RwSignal::new(None::<String>);
     let integrate_menu = RwSignal::new(false);
@@ -846,13 +852,32 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
 
     // F-53: `Ctrl/Cmd+I` lo resuelve el listener global de `App` con el registro de atajos.
 
+    // F-08.1: último fetch y ocupación de red, por pestaña (los worktrees comparten refs).
+    let fetch_state = store.fetch_state(&repo);
     let remote_op = move |op: RemoteOp| {
+        let tab = base.get_value();
+        if !store.begin_network(&tab) {
+            // Un fetch automático acaba de empezar: los botones ya se ven deshabilitados.
+            return;
+        }
         busy.set(Some(op));
+        if op == RemoteOp::Fetch {
+            fetch_state.update(|s| s.started(js_sys::Date::now()));
+        }
         let repo = current();
         let fut: std::pin::Pin<
             Box<dyn std::future::Future<Output = Result<(), arka_contract::ErrorDto>>>,
         > = match op {
-            RemoteOp::Fetch => Box::pin(stream(Fetch { repo }, |_| {}).0),
+            RemoteOp::Fetch => Box::pin(
+                stream(
+                    Fetch {
+                        repo,
+                        unattended: false,
+                    },
+                    |_| {},
+                )
+                .0,
+            ),
             RemoteOp::Pull => {
                 let (rebase, ff_only) = pull_kind.get_untracked().args();
                 Box::pin(
@@ -889,10 +914,24 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             ),
         };
         spawn(async move {
-            match fut.await {
+            let result = fut.await;
+            store.end_network(&tab);
+            if op == RemoteOp::Fetch {
+                let now = js_sys::Date::now();
+                fetch_state.try_update(|s| match &result {
+                    Ok(()) => s.succeeded(now),
+                    Err(e) => s.failed(now, e.message.clone()),
+                });
+            }
+            match result {
                 Ok(()) => store.success(format!("{} completado", op.label()), None),
                 Err(e) => {
                     store.report(&e, &format!("{} ha fallado", op.label()));
+                    crate::notify::notify(
+                        store,
+                        tf("notify.remote_failed", &[("op", op.label().to_string())]),
+                        e.message.clone(),
+                    );
                     // F-08: si el push normal se rechaza por no ser avance rápido,
                     // ofrecemos el wizard de force push con lease.
                     if matches!(
@@ -909,6 +948,81 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             reload.run(());
         });
     };
+
+    // F-08.1: fetch automático silencioso. Comprueba cada `CHECK_PERIOD_MS` si toca; se rearma al
+    // cambiar el ajuste y se limpia al cerrar o cambiar de repositorio (desmontaje de la pantalla).
+    let now = RwSignal::new(js_sys::Date::now());
+    let auto_fetch = move || {
+        let tab = base.get_value();
+        if !store.begin_network(&tab) {
+            return;
+        }
+        fetch_state.update(|s| s.started(js_sys::Date::now()));
+        let repo = current();
+        spawn(async move {
+            let result = call(Fetch {
+                repo,
+                unattended: true,
+            })
+            .await;
+            store.end_network(&tab);
+            let at = js_sys::Date::now();
+            now.try_set(at);
+            let notify_failure = result.is_err()
+                && fetch_state.with_untracked(autofetch::FetchState::should_notify_failure);
+            fetch_state.try_update(|s| match &result {
+                Ok(()) => s.succeeded(at),
+                // Sin toasts: el error queda en el tooltip del indicador.
+                Err(e) => s.failed(at, e.message.clone()),
+            });
+            // F-28: con la ventana en segundo plano, el primer fallo seguido se avisa por el sistema.
+            if let (true, Err(e)) = (notify_failure, &result) {
+                crate::notify::notify(
+                    store,
+                    tf("notify.remote_failed", &[("op", t("repo.autofetch_op"))]),
+                    e.message.clone(),
+                );
+            }
+            // Ahead/behind, ramas remotas e Historial se recargan con el mismo tick de siempre.
+            if result.is_ok() {
+                reload.run(());
+            }
+        });
+    };
+    Effect::new(move |_| {
+        let minutes = store.auto_fetch_minutes.get();
+        let armed = js_sys::Date::now();
+        let handle = set_interval_with_handle(
+            move || {
+                let at = js_sys::Date::now();
+                now.try_set(at);
+                let hidden = web_sys::window()
+                    .and_then(|w| w.document())
+                    .is_some_and(|d| d.hidden());
+                let no_remote = branches
+                    .data
+                    .with_untracked(|b| b.as_ref().is_none_or(|b| b.remotes.is_empty()));
+                let blockers = Blockers {
+                    network_busy: busy.get_untracked().is_some()
+                        || store.network_busy(&base.get_value()),
+                    hidden,
+                    no_remote,
+                };
+                let due = fetch_state
+                    .with_untracked(|s| autofetch::is_due(s, at, armed, minutes, blockers));
+                if due {
+                    auto_fetch();
+                }
+            },
+            std::time::Duration::from_millis(u64::from(autofetch::CHECK_PERIOD_MS)),
+        )
+        .ok();
+        on_cleanup(move || {
+            if let Some(handle) = handle {
+                handle.clear();
+            }
+        });
+    });
 
     // F-53: la paleta publica una intención y aquí se ejecuta con el mismo código que los botones.
     let palette_command = store.repo_command(&repo);
@@ -956,6 +1070,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 }
             }
             RepoCommand::Optimize => optimize_open.set(true),
+            RepoCommand::Undo => undo_open.set(true),
         }
     });
 
@@ -979,9 +1094,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             .data
             .with(|s| s.as_ref().is_none_or(|v| v.is_empty()))
     };
+    // F-08.1: un fetch automático en curso bloquea también fetch/pull/push manuales.
+    let net_busy = move || busy.get().is_some() || fetch_state.with(|s| s.running);
     let spinner_or = move |ops: &'static [RemoteOp], icon: &'static str| {
         move || {
-            if busy.get().is_some_and(|b| ops.contains(&b)) {
+            let auto = ops.contains(&RemoteOp::Fetch) && fetch_state.with(|s| s.running);
+            if auto || busy.get().is_some_and(|b| ops.contains(&b)) {
                 view! { <span class="spinner"></span> }.into_any()
             } else {
                 view! { <Icon name=icon /> }.into_any()
@@ -1080,9 +1198,57 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         })
                 }}
                 <div class="grow"></div>
+                // F-08.1: indicador discreto del último fetch y aviso de commits por traer.
+                {move || {
+                    if !fetch_state.with(|s| s.last_success_ms.is_some()) {
+                        return None;
+                    }
+                    status
+                        .data
+                        .with(|s| {
+                            s.as_ref()
+                                .and_then(|s| autofetch::incoming_label(s.behind, s.upstream.as_deref()))
+                        })
+                        .map(|label| {
+                            view! {
+                                <span class="badge down autofetch-incoming" title=move || t("repo.autofetch_incoming_hint")>
+                                    {label}
+                                </span>
+                            }
+                        })
+                }}
+                {move || {
+                    has_remote()
+                        .then(|| {
+                            let tooltip = move || {
+                                fetch_state.with(|s| autofetch::status_tooltip(s, store.auto_fetch_minutes.get()))
+                            };
+                            view! {
+                                <span
+                                    class="autofetch-status muted"
+                                    class:error=move || fetch_state.with(|s| s.error.is_some())
+                                    role="status"
+                                    title=tooltip
+                                    aria-label=tooltip
+                                >
+                                    {move || fetch_state.with(|s| s.error.is_some()).then(|| view! { <Icon name="warn" /> })}
+                                    {move || fetch_state.with(|s| autofetch::status_label(s, now.get()))}
+                                </span>
+                            }
+                        })
+                }}
+                <button
+                    class="tool undo-tool"
+                    disabled=move || busy.get().is_some()
+                    on:click=move |_| undo_open.set(true)
+                    title=move || t("undo.hint")
+                >
+                    <span class="ico"><Icon name="undo" /></span>
+                    {move || t("undo.button")}
+                </button>
                 <button
                     class="tool"
-                    disabled=move || busy.get().is_some() || !has_remote()
+                    disabled=move || net_busy() || !has_remote()
                     on:click=move |_| remote_op(RemoteOp::Fetch)
                     title=move || t("repo.fetch_hint")
                 >
@@ -1092,7 +1258,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <div class="tool-wrap">
                     <button
                         class="tool"
-                        disabled=move || busy.get().is_some() || !st(|s| s.upstream.is_some())
+                        disabled=move || net_busy() || !st(|s| s.upstream.is_some())
                         on:click=move |_| remote_op(RemoteOp::Pull)
                         title=move || tf("repo.pull_title", &[("kind", pull_kind.get().label().to_string())])
                     >
@@ -1153,7 +1319,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 </div>
                 <button
                     class="tool"
-                    disabled=move || busy.get().is_some() || !has_remote() || !st(|s| s.branch.is_some())
+                    disabled=move || net_busy() || !has_remote() || !st(|s| s.branch.is_some())
                     on:click=move |_| remote_op(if st(|s| s.upstream.is_some()) { RemoteOp::Push } else { RemoteOp::Publish })
                     title=move || if st(|s| s.upstream.is_some()) { t("repo.push_hint") } else { t("repo.publish_hint") }
                 >
@@ -1411,6 +1577,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
                     {view_tab(RepoView::Memory, "memory", Signal::derive(|| t("repo.memory")))}
                     {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
+                    {view_tab(RepoView::Reflog, "history", Signal::derive(|| t("repo.reflog")))}
+                    {view_tab(RepoView::Submodules, "package", Signal::derive(|| t("repo.submodules")))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
@@ -1444,6 +1612,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                         RepoView::Health => {
                             view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Reflog => {
+                            view! { <RepoReflogView repo=current() on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Submodules => {
+                            view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
+                                .into_any()
                         }
                     }}
                 </div>
@@ -1525,6 +1700,19 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             <OptimizeWizard
                                 repo=path.get_value()
                                 on_close=move |()| optimize_open.set(false)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                undo_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <UndoWizard
+                                repo=current()
+                                on_close=move |()| undo_open.set(false)
                                 on_done=reload
                             />
                         }

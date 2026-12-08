@@ -1,4 +1,5 @@
 //! F-18.1–F-18.3: panel inferior de terminales con pestañas por worktree.
+//! F-24.5: con `remote`, las pestañas abren `ssh -t` en un repositorio remoto.
 //!
 //! El panel siempre está montado (oculto con CSS) para no perder el estado de xterm ni la salida
 //! del PTY al plegarlo. Los eventos de teclado/tamaño de xterm llegan como `CustomEvent` que
@@ -13,8 +14,9 @@ use crate::format::{basename, worktree_color};
 use crate::i18n::t;
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::ssh::RemoteTarget;
 use crate::store::{Store, TerminalRequest, TerminalTab};
-use crate::terminal;
+use crate::terminal::{self, SessionTarget};
 use crate::util::{spawn, use_async};
 
 fn branch_label(worktree: &WorktreeDto) -> String {
@@ -35,7 +37,12 @@ fn shell_label(shell: Option<&str>) -> String {
 pub fn TerminalPanel(
     repo: String,
     #[prop(into)] active_worktree: Signal<Option<String>>,
+    /// F-24.5: repositorio remoto (sin worktrees locales ni terminal del sistema).
+    #[prop(optional)]
+    remote: Option<RemoteTarget>,
 ) -> impl IntoView {
+    let remote = StoredValue::new(remote);
+    let is_remote = remote.with_value(Option::is_some);
     let store = Store::get();
     let base = StoredValue::new(repo.clone());
     let terminals = store.terminals(&repo);
@@ -48,12 +55,21 @@ pub fn TerminalPanel(
     let state = store.repo(&repo);
     let worktrees = use_async(move || {
         state.tick.track();
-        call(VcWorktrees {
-            repo: base.get_value(),
-        })
+        async move {
+            if is_remote {
+                return Ok(Vec::new());
+            }
+            call(VcWorktrees {
+                repo: base.get_value(),
+            })
+            .await
+        }
     });
 
     let active_path = move || {
+        if let Some(target) = remote.get_value() {
+            return target.path;
+        }
         active_worktree.get().unwrap_or_else(|| {
             worktrees
                 .data
@@ -102,7 +118,11 @@ pub fn TerminalPanel(
                 session_id: None,
                 worktree: req.worktree.clone(),
                 branch: req.branch.clone(),
-                shell: shell_label(shell.as_deref()),
+                shell: if is_remote {
+                    "ssh".to_string()
+                } else {
+                    shell_label(shell.as_deref())
+                },
                 color: req.color,
                 alive: true,
                 exit_code: None,
@@ -115,10 +135,16 @@ pub fn TerminalPanel(
         let output_id = id.clone();
         let repo_exit = repo.clone();
         spawn(async move {
+            let target = match remote.get_value() {
+                Some(r) => SessionTarget::Ssh {
+                    connection_id: r.connection_id,
+                    path: cwd,
+                },
+                None => SessionTarget::Local { cwd, shell },
+            };
             let result = terminal::open_session(
                 tab_id.clone(),
-                cwd,
-                shell,
+                target,
                 80,
                 24,
                 {
@@ -393,14 +419,16 @@ pub fn TerminalPanel(
                 >
                     <span class="terminal-prompt">"＞_"</span>
                 </button>
-                <button
-                    class="btn ghost sm"
-                    title=move || t("terminal.open_system")
-                    aria-label=move || t("terminal.open_system")
-                    on:click=move |_| open_system.run(())
-                >
-                    "↗"
-                </button>
+                <Show when=move || !is_remote>
+                    <button
+                        class="btn ghost sm"
+                        title=move || t("terminal.open_system")
+                        aria-label=move || t("terminal.open_system")
+                        on:click=move |_| open_system.run(())
+                    >
+                        "↗"
+                    </button>
+                </Show>
                 <button
                     class="btn ghost sm"
                     title=move || t("terminal.collapse_hint")
