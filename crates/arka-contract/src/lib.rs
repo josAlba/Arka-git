@@ -987,6 +987,19 @@ pub struct RepoHealthDto {
     pub orphan_worktrees: Vec<PrunableWorktreeDto>,
 }
 
+/// Muestra diaria del tamaño del repositorio para la gráfica «Evolución» (F-17.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSizeSampleDto {
+    /// Día local de la muestra en ISO (`2026-12-08`).
+    pub day: String,
+    pub total_bytes: u64,
+    #[serde(default)]
+    pub loose_bytes: u64,
+    #[serde(default)]
+    pub pack_bytes: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FsckFindingKindDto {
@@ -1973,6 +1986,34 @@ pub struct VcRepoHealth {
     pub repo: String,
 }
 message!(VcRepoHealth, "vc.repoHealth", Query, RepoHealthDto);
+
+/// F-17.2: histórico de tamaño (una muestra por día) de los últimos `days` días, del más antiguo
+/// al más reciente.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRepoSizeHistory {
+    pub repo: String,
+    pub days: u32,
+}
+message!(
+    VcRepoSizeHistory,
+    "vc.repoSizeHistory",
+    Query,
+    Vec<RepoSizeSampleDto>
+);
+
+/// F-17.2: mide el tamaño actual y guarda la muestra de hoy (como máximo una por día).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordRepoSizeSample {
+    pub repo: String,
+}
+message!(
+    RecordRepoSizeSample,
+    "vc.repoSizeSample.record",
+    Command,
+    ()
+);
 
 /// F-17.3: verificación de integridad con progreso en streaming.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4497,6 +4538,8 @@ mod tests {
             EnsureWorktreeColors::TYPE,
             OptimizeRepository::TYPE,
             VcRepoHealth::TYPE,
+            VcRepoSizeHistory::TYPE,
+            RecordRepoSizeSample::TYPE,
             VcFsck::TYPE,
             VcMaintenanceStatus::TYPE,
             PruneRemote::TYPE,
@@ -4904,6 +4947,25 @@ mod tests {
         assert_eq!(q.baseline_bytes, None);
         let q: VcRepoSize = serde_json::from_str(r#"{"repo":"/r","baselineBytes":12288}"#).unwrap();
         assert_eq!(q.baseline_bytes, Some(12288));
+    }
+
+    #[test]
+    fn f_17_2_historico_de_tamano_serializa_en_camel_case() {
+        let sample = RepoSizeSampleDto {
+            day: "2026-12-08".into(),
+            total_bytes: 6_600_000,
+            loose_bytes: 1_700_000,
+            pack_bytes: 4_900_000,
+        };
+        let json = serde_json::to_string(&sample).unwrap();
+        assert!(json.contains(r#""totalBytes":6600000"#), "{json}");
+        assert!(json.contains(r#""looseBytes""#), "{json}");
+        assert!(json.contains(r#""packBytes""#), "{json}");
+        let q: VcRepoSizeHistory = serde_json::from_str(r#"{"repo":"/r","days":7}"#).unwrap();
+        assert_eq!(q.days, 7);
+        assert_eq!(VcRepoSizeHistory::TYPE, "vc.repoSizeHistory");
+        assert_eq!(RecordRepoSizeSample::TYPE, "vc.repoSizeSample.record");
+        assert_eq!(RecordRepoSizeSample::KIND, MessageKind::Command);
     }
 
     #[test]

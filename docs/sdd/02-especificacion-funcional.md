@@ -423,6 +423,24 @@ Escenario: Rama ya en uso por otro worktree
   `git gc --prune=now` (o `--aggressive` en modo avanzado) con progreso → muestra tamaño antes/después y ahorro.
 - **F-17.2** Panel "Salud del repo": objetos sueltos, packs, tamaño, ramas remotas obsoletas, worktrees huérfanos,
   con acciones de un clic: `fetch --prune`, `worktree prune`, `remote prune`, `git maintenance run`.
+  Es un **dashboard a todo el ancho** de la pestaña, con datos reales únicamente:
+  - Cabecera con el estado global (pill «Repositorio sano», «Requiere atención» o «Necesita mantenimiento») y
+    «Actualizar».
+  - **Puntuación de salud** 0–100 % en un anillo (función pura): resta por objetos rotos de `git fsck` (40),
+    basura en el almacén (10), objetos sueltos (1 punto cada 25, máx. 10), ramas remotas obsoletas (3 c/u, máx. 15),
+    worktrees huérfanos (5 c/u, máx. 15), ≥ 50 packs (5) y mantenimiento sin programar (1). Sano ≥ 90, atención
+    60–89, crítico < 60 o con objetos rotos. Junto al anillo, comprobaciones de integridad, referencias remotas,
+    worktrees y mantenimiento pendiente (✓ / ! / sin verificar).
+  - **Recomendaciones** ordenadas por prioridad con «Optimizar repositorio» (wizard F-17.1) y la acción de la primera
+    (podar, limpiar, programar o verificar; las destructivas piden confirmación con el comando).
+  - **Almacén de objetos**: tamaño total y barra apilada sueltos/empaquetados con recuento, packs y tamaño.
+  - **Evolución del repositorio**: Arka guarda como máximo **una muestra de tamaño al día** por repositorio
+    (`vc.repoSizeSample.record`, retención 120 días) al abrir o recalcular la pestaña, y la gráfica de área muestra los
+    últimos 7, 30 o 90 días (`vc.repoSizeHistory`). Con menos de dos días muestra un estado vacío.
+  - Tarjetas de ramas remotas, worktrees e integridad con su detalle desplegable, y **mantenimiento programado** con
+    estado, frecuencia (la más alta de las tareas), próxima ejecución aproximada, «Ejecutar ahora» y «Programar».
+  - Animaciones (entrada escalonada, anillo y contador, barra que crece, línea que se dibuja, brillo al recalcular)
+    que se desactivan con `prefers-reduced-motion`.
 - **F-17.3** Verificar integridad (`git fsck`) con resultado legible.
 - **F-17.4** Programar mantenimiento automático (`git maintenance start/stop`).
 ```gherkin
@@ -430,6 +448,17 @@ Escenario: Optimizar muestra el ahorro
   Dado un repositorio de 120 MB
   Cuando pulso "Optimizar" y termina el proceso
   Entonces veo "120 MB → 84 MB (−30 %)"
+
+Escenario: Puntuación de salud con datos reales
+  Dado un repositorio con 17 objetos sueltos y el mantenimiento sin programar
+  Cuando abro la pestaña "Salud"
+  Entonces el anillo muestra "98 %" y la pill "Repositorio sano"
+  Y la recomendación dice "Hay 17 objeto(s) suelto(s)…" junto a "Optimizar repositorio"
+
+Escenario: La evolución no inventa datos
+  Dado que solo hay una muestra de tamaño guardada
+  Cuando abro la pestaña "Salud"
+  Entonces "Evolución del repositorio" muestra "Aún no hay suficiente histórico" en vez de una gráfica
 ```
 
 ## F-18 · Terminales por worktree — P0

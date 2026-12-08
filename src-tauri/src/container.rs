@@ -125,6 +125,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         data("worktree-locations.json"),
         arka_core::version_control::domain::WorktreeLocations::default(),
     ));
+    // F-17.2: una muestra diaria de tamaño por repositorio para la gráfica de evolución.
+    let size_history = Arc::new(JsonDocumentStore::new(
+        data("repo-size-history.json"),
+        arka_core::version_control::domain::RepositorySizeHistory::default(),
+    ));
     let profiles = Arc::new(JsonDocumentStore::new(
         data("profiles.json"),
         ProfilesSnapshot::default(),
@@ -278,6 +283,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcRepoHealth, _>(vc::RepoHealthQueryHandler::new(
             maintenance.clone(),
             worktrees.clone(),
+        ))
+        .register::<VcRepoSizeHistory, _>(vc::RepoSizeHistoryQueryHandler::new(
+            size_history.clone(),
+            clock.clone(),
+        ))
+        .register::<RecordRepoSizeSample, _>(vc::RecordRepoSizeSampleHandler::new(
+            maintenance.clone(),
+            size_history,
+            clock.clone(),
         ))
         .register::<VcFsck, _>(vc::FsckQueryHandler::new(maintenance.clone()))
         .register::<VcMaintenanceStatus, _>(vc::MaintenanceStatusQueryHandler::new(
