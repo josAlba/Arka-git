@@ -17,6 +17,7 @@ pub mod refs;
 pub mod remote;
 pub mod repository_health;
 pub mod repository_size;
+pub mod repository_size_history;
 pub mod stash;
 pub mod submodule;
 pub mod tag;
@@ -57,6 +58,7 @@ pub use refs::decorate_refs;
 pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_health::{StaleRemoteBranch, parse_remote_prune};
 pub use repository_size::{RepositorySize, SizeSavings};
+pub use repository_size_history::{RepositorySizeHistory, SIZE_HISTORY_RETENTION_DAYS, SizeSample};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{
     SubmoduleConfig, SubmoduleLine, SubmoduleSnapshot, build_submodules, classify_submodule,

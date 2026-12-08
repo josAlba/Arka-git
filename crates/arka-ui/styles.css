@@ -710,6 +710,30 @@ select {
   background: rgba(224, 175, 104, 0.18);
   color: var(--warn);
 }
+/* F-08.1: indicador discreto del fetch automático en la barra del repositorio. */
+.autofetch-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  margin-right: 6px;
+}
+.autofetch-status:empty {
+  display: none;
+}
+.autofetch-status.error {
+  color: var(--warn);
+}
+.autofetch-status .icon,
+.autofetch-status svg {
+  width: 12px;
+  height: 12px;
+}
+.autofetch-incoming {
+  margin-right: 6px;
+  white-space: nowrap;
+}
 .field {
   display: flex;
   flex-direction: column;
@@ -1367,75 +1391,611 @@ select {
   text-align: center;
 }
 
-/* F-17.2–F-17.4: panel «Salud del repositorio» */
+/* F-17.2–F-17.4: panel «Salud del repositorio» (dashboard a todo el ancho) */
 .health-view {
+  --hl-loose: var(--accent-2);
+  --hl-packed: var(--accent);
+  --hl-card-bg: linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 55%, var(--bg-1)) 0%, var(--bg-1) 100%);
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px;
+  gap: 16px;
+  padding: 20px 22px 24px;
   overflow: auto;
   min-height: 0;
 }
 .health-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
 }
-.health-head h2 {
+.health-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 4px;
-  font-size: 18px;
+  gap: 12px;
+  min-width: 0;
 }
-.health-head h2 .icon {
+.health-title-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
   color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.health-title-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+.health-head h2 {
+  margin: 0 0 3px;
+  font-size: 20px;
+  letter-spacing: -0.01em;
 }
 .health-head p {
   margin: 0;
   font-size: 12px;
-  max-width: 62ch;
 }
-.health-grid {
+.health-refresh-icon {
+  display: inline-flex;
+}
+.health-refresh-icon.spin .icon {
+  animation: health-spin 0.9s linear infinite;
+}
+
+/* Rejilla: 12 columnas; cada fila de la maqueta reparte sus tarjetas. */
+.health-dash {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 12px;
-  align-items: start;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px;
 }
 .health-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px;
+  padding: 16px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg-1);
+  background: var(--hl-card-bg, var(--bg-1));
   min-width: 0;
+}
+/* Solo en el dashboard de Salud: Memoria reutiliza .health-card en su columna y no debe recortarse. */
+.health-view:not(.memory-view) .health-card {
+  overflow: hidden;
+  animation: health-card-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+.health-card-score {
+  grid-column: span 7;
+}
+.health-card-reco {
+  grid-column: span 5;
+}
+.health-card-store {
+  grid-column: span 5;
+}
+.health-card-trend {
+  grid-column: span 7;
+}
+.health-card-mini {
+  grid-column: span 4;
+}
+.health-card-maint {
+  grid-column: 1 / -1;
 }
 .health-card h3 {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   margin: 0;
   font-size: 13px;
+  font-weight: 600;
   letter-spacing: 0.01em;
 }
-.health-card h3 .icon {
+.health-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.health-h3-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.health-h3-icon.reco {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.health-h3-icon .icon {
   width: 15px;
   height: 15px;
-  color: var(--accent);
 }
-.health-card-wide {
-  grid-column: 1 / -1;
+.health-chevron {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
 }
+.health-chevron .icon {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.2s ease;
+}
+.health-chevron.open .icon {
+  transform: rotate(90deg);
+}
+.health-card-reco .health-chevron.open .icon {
+  transform: rotate(180deg);
+}
+
+/* Recalculando (Actualizar, fsck, optimizar…): brillo que recorre las tarjetas. */
+.health-view.refreshing .health-card::after,
+.health-card.working::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--fg-0) 7%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 250% 100%;
+  animation: health-shimmer 1.3s linear infinite;
+}
+.health-card.working {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  animation: health-pulse 1.4s ease-in-out infinite;
+}
+.health-skeleton {
+  height: 120px;
+  border-radius: var(--radius);
+  background: linear-gradient(100deg, var(--bg-2) 30%, var(--bg-3) 50%, var(--bg-2) 70%);
+  background-size: 250% 100%;
+  animation: health-shimmer 1.3s linear infinite;
+}
+
+/* Fila 1: anillo + comprobaciones */
+.health-score {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+  height: 100%;
+}
+.health-ring {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  flex: none;
+  --ring-color: var(--ok);
+}
+.health-ring.warn {
+  --ring-color: var(--warn);
+}
+.health-ring.danger {
+  --ring-color: var(--danger);
+}
+.health-ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.health-ring circle {
+  fill: none;
+  stroke-width: 10;
+}
+.health-ring-track {
+  stroke: color-mix(in srgb, var(--fg-2) 18%, transparent);
+}
+.health-ring-value {
+  stroke: var(--ring-color);
+  stroke-linecap: round;
+  stroke-dasharray: var(--ring-c);
+  stroke-dashoffset: var(--ring-offset);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ring-color) 45%, transparent));
+  animation: health-ring-fill 1.2s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+}
+.health-ring-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.health-ring-label strong {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.health-ring-label > span {
+  font-size: 12px;
+  color: var(--fg-1);
+}
+.health-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.health-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  font-size: 13px;
+}
+.health-check:last-child {
+  border-bottom: none;
+}
+.health-check-label {
+  flex: 1;
+  min-width: 0;
+}
+.health-check-detail {
+  color: var(--fg-1);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.health-check-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  color: var(--fg-2);
+  background: color-mix(in srgb, var(--fg-2) 16%, transparent);
+  animation: health-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation-delay: calc(350ms + var(--i, 0) * 110ms);
+}
+.health-check-icon .icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.health-check-icon.ok {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+}
+.health-check-icon.warn {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+}
+.health-check-icon.danger {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+/* Recomendaciones */
+.health-reco-text {
+  margin: 0;
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg-0);
+}
+.health-reco-list {
+  list-style: none;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg-1);
+  animation: health-card-in 0.3s ease both;
+}
+.health-reco-list li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.health-reco-list .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--warn);
+  margin-top: 1px;
+}
+
+/* Fila 2: almacén */
 .health-big {
-  font-size: 26px;
+  font-size: 30px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
+  margin-top: 4px;
 }
+.health-big-label {
+  font-size: 12px;
+  margin-top: -6px;
+}
+.health-bar {
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  margin-top: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg-2) 14%, transparent);
+}
+.health-bar-seg {
+  width: var(--w);
+  min-width: 0;
+  transform-origin: left center;
+  animation: health-grow 0.9s cubic-bezier(0.25, 0.8, 0.25, 1) both 0.25s;
+}
+.health-bar-seg.loose {
+  background: var(--hl-loose);
+}
+.health-bar-seg.packed {
+  background: var(--hl-packed);
+  animation-delay: 0.4s;
+}
+.health-legend {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+.health-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.health-legend-value {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.health-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+.health-dot.loose {
+  background: var(--hl-loose);
+}
+.health-dot.packed {
+  background: var(--hl-packed);
+}
+
+/* Fila 2: evolución */
+.health-range {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.health-trend-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12px;
+}
+.health-delta {
+  font-weight: 700;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.health-delta.up {
+  color: var(--warn);
+}
+.health-delta.down {
+  color: var(--ok);
+}
+.health-chart {
+  width: 100%;
+  height: auto;
+  max-height: 230px;
+  overflow: visible;
+}
+.health-chart-tick line {
+  stroke: color-mix(in srgb, var(--border) 80%, transparent);
+  stroke-dasharray: 3 4;
+}
+.health-chart-tick text,
+.health-chart-x {
+  fill: var(--fg-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.health-chart-base {
+  stroke: var(--border);
+}
+.health-area-stop-top {
+  stop-color: var(--accent);
+  stop-opacity: 0.32;
+}
+.health-area-stop-bottom {
+  stop-color: var(--accent);
+  stop-opacity: 0;
+}
+.health-chart-area {
+  fill: url(#health-area-fill);
+  animation: health-fade 0.8s ease both 0.7s;
+}
+.health-chart-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: health-draw 1.2s cubic-bezier(0.45, 0.05, 0.25, 1) both 0.2s;
+}
+.health-chart-dot {
+  fill: var(--bg-1);
+  stroke: var(--accent);
+  stroke-width: 2;
+  animation: health-fade 0.3s ease both;
+  animation-delay: calc(0.9s + var(--i, 0) * 40ms);
+}
+.health-trend-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 170px;
+  padding: 12px;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  animation: health-fade 0.5s ease both;
+}
+.health-trend-empty > .icon {
+  width: 26px;
+  height: 26px;
+  color: var(--accent);
+  opacity: 0.8;
+}
+.health-trend-empty p {
+  margin: 0;
+  max-width: 52ch;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Fila 3: tarjetas pequeñas */
+.health-mini-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.health-mini-figure strong {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.health-mini-figure.integrity strong {
+  font-size: 18px;
+}
+.health-mini-figure.integrity.ok strong {
+  color: var(--ok);
+}
+.health-mini-figure.integrity.danger strong {
+  color: var(--danger);
+}
+.health-mini-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  animation: health-card-in 0.3s ease both;
+}
+.health-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.health-chip.ok {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  color: var(--ok);
+}
+.health-chip.warn {
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn);
+}
+
+/* Fila 4: mantenimiento */
+.health-maint {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 18px;
+}
+.health-maint-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+}
+.health-maint-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+.health-maint-stats dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.health-maint-stats dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.health-maint-actions {
+  justify-content: flex-end;
+}
+.health-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+}
+.health-tasks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Piezas compartidas con los detalles */
 .health-stat {
   display: flex;
   align-items: baseline;
@@ -1443,9 +2003,6 @@ select {
   gap: 10px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-.health-stat strong {
-  font-size: 14px;
 }
 .health-row {
   display: flex;
@@ -1458,8 +2015,6 @@ select {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
 }
 .health-sub > .muted {
   font-size: 11px;
@@ -1509,7 +2064,7 @@ select {
 .health-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .health-actions .btn .icon {
@@ -1519,39 +2074,133 @@ select {
 .health-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
+  gap: 6px;
+  padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--fg-1);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  animation: health-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.health-pill .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
 }
 .health-pill.ok {
-  border-color: rgba(63, 185, 80, 0.45);
-  background: rgba(63, 185, 80, 0.1);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
   color: var(--ok);
 }
 .health-pill.warn {
-  border-color: rgba(224, 175, 104, 0.5);
-  background: rgba(224, 175, 104, 0.08);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
   color: var(--warn);
 }
 .health-pill.danger {
-  border-color: rgba(247, 118, 142, 0.5);
-  background: rgba(247, 118, 142, 0.08);
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
+}
+.health-cancel {
+  align-self: flex-start;
 }
 .health-log summary {
   font-size: 12px;
   margin-bottom: 6px;
 }
+
+@keyframes health-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes health-ring-fill {
+  from {
+    stroke-dashoffset: var(--ring-c);
+  }
+}
+@keyframes health-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes health-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes health-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes health-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes health-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@keyframes health-pulse {
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+}
+@keyframes health-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1100px) {
+  .health-card-score,
+  .health-card-reco,
+  .health-card-store,
+  .health-card-trend {
+    grid-column: 1 / -1;
+  }
+  .health-card-mini {
+    grid-column: span 6;
+  }
+  .health-maint {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .health-maint-actions {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 720px) {
+  .health-card-mini {
+    grid-column: 1 / -1;
+  }
+  .health-maint-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .health-view * {
     animation: none !important;
     transition: none !important;
+  }
+  .health-view.refreshing .health-card::after,
+  .health-card.working::after {
+    background: color-mix(in srgb, var(--fg-0) 4%, transparent);
   }
 }
 .tool .badge {

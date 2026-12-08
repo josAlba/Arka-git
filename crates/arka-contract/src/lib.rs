@@ -104,6 +104,10 @@ pub struct AppSettingsDto {
     /// `0` desactiva el refresco. Por defecto, cada 10 minutos.
     #[serde(default = "default_auto_refresh_minutes")]
     pub auto_refresh_minutes: u32,
+    /// F-08.1: fetch automático (`fetch --all --prune`) del repositorio abierto, en minutos.
+    /// `0` lo desactiva. Por defecto, cada 5 minutos; los ajustes antiguos lo reciben al leerse.
+    #[serde(default = "default_auto_fetch_minutes")]
+    pub auto_fetch_minutes: u32,
     /// #90: avatares de Gravatar. Activado por defecto (#169); el usuario puede desmarcarlo.
     /// Si está activo, la UI envía el hash MD5 del email a `gravatar.com`; nunca el email en claro.
     #[serde(default = "default_gravatar_enabled")]
@@ -276,6 +280,15 @@ fn default_auto_refresh_minutes() -> u32 {
     DEFAULT_AUTO_REFRESH_MINUTES
 }
 
+/// F-08.1: valor por defecto del fetch automático (5 min).
+pub const DEFAULT_AUTO_FETCH_MINUTES: u32 = 5;
+/// F-08.1: máximo aceptado para el fetch automático (2 h; `0` = desactivado).
+pub const MAX_AUTO_FETCH_MINUTES: u32 = 120;
+
+fn default_auto_fetch_minutes() -> u32 {
+    DEFAULT_AUTO_FETCH_MINUTES
+}
+
 /// #169: Gravatar viene activado por defecto; el usuario puede desmarcarlo en Ajustes.
 pub const DEFAULT_GRAVATAR_ENABLED: bool = true;
 
@@ -309,6 +322,7 @@ impl Default for AppSettingsDto {
             terminal_shell: None,
             terminal_app: None,
             auto_refresh_minutes: DEFAULT_AUTO_REFRESH_MINUTES,
+            auto_fetch_minutes: DEFAULT_AUTO_FETCH_MINUTES,
             gravatar_enabled: DEFAULT_GRAVATAR_ENABLED,
             graph_columns: GraphColumnsDto::default(),
             graph_focus: GraphFocusSettingsDto::default(),
@@ -371,6 +385,9 @@ pub struct SettingsPatch {
     /// F-19.5: `Some(0)` desactiva el refresco; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_refresh_minutes: Option<u32>,
+    /// F-08.1: `Some(0)` desactiva el fetch automático; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_fetch_minutes: Option<u32>,
     /// #90: activa o desactiva los avatares de Gravatar; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gravatar_enabled: Option<bool>,
@@ -1000,6 +1017,19 @@ pub struct RepoHealthDto {
     pub orphan_worktrees: Vec<PrunableWorktreeDto>,
 }
 
+/// Muestra diaria del tamaño del repositorio para la gráfica «Evolución» (F-17.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSizeSampleDto {
+    /// Día local de la muestra en ISO (`2026-12-08`).
+    pub day: String,
+    pub total_bytes: u64,
+    #[serde(default)]
+    pub loose_bytes: u64,
+    #[serde(default)]
+    pub pack_bytes: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FsckFindingKindDto {
@@ -1456,6 +1486,10 @@ message!(DeleteBranch, "vc.deleteBranch", Command, ());
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fetch {
     pub repo: String,
+    /// F-08.1: fetch automático en segundo plano. Nunca pide credenciales de forma interactiva
+    /// (ni terminal, ni askpass, ni ventanas del gestor de credenciales) y tiene tiempo límite.
+    #[serde(default)]
+    pub unattended: bool,
 }
 message!(Fetch, "vc.fetch", Command, ());
 
@@ -1982,6 +2016,34 @@ pub struct VcRepoHealth {
     pub repo: String,
 }
 message!(VcRepoHealth, "vc.repoHealth", Query, RepoHealthDto);
+
+/// F-17.2: histórico de tamaño (una muestra por día) de los últimos `days` días, del más antiguo
+/// al más reciente.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRepoSizeHistory {
+    pub repo: String,
+    pub days: u32,
+}
+message!(
+    VcRepoSizeHistory,
+    "vc.repoSizeHistory",
+    Query,
+    Vec<RepoSizeSampleDto>
+);
+
+/// F-17.2: mide el tamaño actual y guarda la muestra de hoy (como máximo una por día).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordRepoSizeSample {
+    pub repo: String,
+}
+message!(
+    RecordRepoSizeSample,
+    "vc.repoSizeSample.record",
+    Command,
+    ()
+);
 
 /// F-17.3: verificación de integridad con progreso en streaming.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4842,6 +4904,8 @@ mod tests {
             EnsureWorktreeColors::TYPE,
             OptimizeRepository::TYPE,
             VcRepoHealth::TYPE,
+            VcRepoSizeHistory::TYPE,
+            RecordRepoSizeSample::TYPE,
             VcFsck::TYPE,
             VcMaintenanceStatus::TYPE,
             PruneRemote::TYPE,
@@ -5297,7 +5361,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true}"#
         );
 
         let patch: SettingsPatch =
@@ -5371,6 +5435,25 @@ mod tests {
         assert_eq!(q.baseline_bytes, None);
         let q: VcRepoSize = serde_json::from_str(r#"{"repo":"/r","baselineBytes":12288}"#).unwrap();
         assert_eq!(q.baseline_bytes, Some(12288));
+    }
+
+    #[test]
+    fn f_17_2_historico_de_tamano_serializa_en_camel_case() {
+        let sample = RepoSizeSampleDto {
+            day: "2026-12-08".into(),
+            total_bytes: 6_600_000,
+            loose_bytes: 1_700_000,
+            pack_bytes: 4_900_000,
+        };
+        let json = serde_json::to_string(&sample).unwrap();
+        assert!(json.contains(r#""totalBytes":6600000"#), "{json}");
+        assert!(json.contains(r#""looseBytes""#), "{json}");
+        assert!(json.contains(r#""packBytes""#), "{json}");
+        let q: VcRepoSizeHistory = serde_json::from_str(r#"{"repo":"/r","days":7}"#).unwrap();
+        assert_eq!(q.days, 7);
+        assert_eq!(VcRepoSizeHistory::TYPE, "vc.repoSizeHistory");
+        assert_eq!(RecordRepoSizeSample::TYPE, "vc.repoSizeSample.record");
+        assert_eq!(RecordRepoSizeSample::KIND, MessageKind::Command);
     }
 
     #[test]
@@ -5478,6 +5561,31 @@ mod tests {
         assert_eq!(patch.auto_refresh_minutes, Some(0));
         let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
         assert_eq!(absent.auto_refresh_minutes, None);
+    }
+
+    #[test]
+    fn f_08_1_el_autofetch_es_compatible_y_vale_5_por_defecto() {
+        let old: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.auto_fetch_minutes, 5);
+        assert_eq!(DEFAULT_AUTO_FETCH_MINUTES, 5);
+        assert_eq!(AppSettingsDto::default().auto_fetch_minutes, 5);
+        let json = serde_json::to_value(AppSettingsDto::default()).unwrap();
+        assert_eq!(json["autoFetchMinutes"], 5);
+        let patch: SettingsPatch = serde_json::from_str(r#"{"autoFetchMinutes":0}"#).unwrap();
+        assert_eq!(patch.auto_fetch_minutes, Some(0));
+        let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.auto_fetch_minutes, None);
+    }
+
+    #[test]
+    fn f_08_1_el_fetch_manual_no_es_desatendido_por_defecto() {
+        let manual: Fetch = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert!(!manual.unattended);
+        let auto: Fetch = serde_json::from_str(r#"{"repo":"/r","unattended":true}"#).unwrap();
+        assert!(auto.unattended);
     }
 
     #[test]

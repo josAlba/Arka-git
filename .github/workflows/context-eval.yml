@@ -10,6 +10,10 @@ on:
       - ".github/workflows/context-eval.yml"
   workflow_dispatch:
 
+concurrency:
+  group: context-eval-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -17,9 +21,12 @@ jobs:
   dry-run:
     name: Banco seco (sin claves)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Resultado por caso y mediana
         run: ./scripts/eval-context.sh

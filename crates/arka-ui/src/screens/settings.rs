@@ -1,12 +1,13 @@
 use arka_contract::{
-    AiSettings, ApplyProfile, DeleteProfile, DeleteRule, GetSettings, GlobalIdentityDto,
-    IdentityProfileDto, Language, ListProfiles, PickDirectory, ProfileRuleDto, PullMode, RuleKind,
-    SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat, SyncGlobalIdentity,
-    SystemEnvironment, Theme, UpdateAiPreferences, UpdateSettings,
+    AiSettings, ApplyProfile, DEFAULT_AUTO_FETCH_MINUTES, DeleteProfile, DeleteRule, GetSettings,
+    GlobalIdentityDto, IdentityProfileDto, Language, ListProfiles, PickDirectory, ProfileRuleDto,
+    PullMode, RuleKind, SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat,
+    SyncGlobalIdentity, SystemEnvironment, Theme, UpdateAiPreferences, UpdateSettings,
 };
 use leptos::prelude::*;
 
 use super::integrations::IntegrationsSection;
+use crate::autofetch::AUTO_FETCH_OPTIONS;
 use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
 use crate::format::{email_looks_valid, lane_color};
 use crate::i18n::{set_language, t, tf};
@@ -33,8 +34,13 @@ fn General() -> impl IntoView {
         spawn(async move {
             let theme = patch.theme.clone();
             let language = patch.language;
+            let auto_fetch = patch.auto_fetch_minutes;
             match call(UpdateSettings { patch }).await {
                 Ok(()) => {
+                    // F-08.1: el temporizador del repositorio se rearma con el nuevo intervalo.
+                    if let Some(minutes) = auto_fetch {
+                        store.auto_fetch_minutes.set(minutes);
+                    }
                     if let Some(t) = theme {
                         apply_theme(&t);
                         crate::terminal::refresh_theme();
@@ -206,6 +212,35 @@ fn General() -> impl IntoView {
                             .map(|m| {
                                 view! {
                                     <option value=m.to_string() selected=d.auto_refresh_minutes == m>
+                                        {if m == 0 { t("settings.auto_refresh_off") } else { tf("settings.auto_refresh_every", &[("n", m.to_string())]) }}
+                                    </option>
+                                }
+                            })
+                            .collect_view()}
+                    </select>
+                </Field>
+                <Field
+                    label=move || t("settings.auto_fetch")
+                    help=move || t("settings.auto_fetch_help")
+                >
+                    <select
+                        class="select"
+                        aria-label=move || t("settings.auto_fetch")
+                        on:change=move |e| {
+                            let minutes = event_target_value(&e)
+                                .parse::<u32>()
+                                .unwrap_or(DEFAULT_AUTO_FETCH_MINUTES);
+                            update(SettingsPatch {
+                                auto_fetch_minutes: Some(minutes),
+                                ..Default::default()
+                            });
+                        }
+                    >
+                        {AUTO_FETCH_OPTIONS
+                            .into_iter()
+                            .map(|m| {
+                                view! {
+                                    <option value=m.to_string() selected=d.auto_fetch_minutes == m>
                                         {if m == 0 { t("settings.auto_refresh_off") } else { tf("settings.auto_refresh_every", &[("n", m.to_string())]) }}
                                     </option>
                                 }

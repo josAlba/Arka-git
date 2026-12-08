@@ -2,7 +2,10 @@
 //!
 //! Tema, idioma y modo de pull son enums del contrato: los valores desconocidos se rechazan al deserializar.
 
-use arka_contract::{AppSettingsDto, DEFAULT_GH_PATH, MAX_AUTO_REFRESH_MINUTES, SettingsPatch};
+use arka_contract::{
+    AppSettingsDto, DEFAULT_GH_PATH, MAX_AUTO_FETCH_MINUTES, MAX_AUTO_REFRESH_MINUTES,
+    SettingsPatch,
+};
 
 use crate::shared::{AppResult, fail};
 
@@ -60,6 +63,18 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
             );
         }
         next.auto_refresh_minutes = minutes;
+    }
+    if let Some(minutes) = patch.auto_fetch_minutes {
+        // F-08.1: 0 desactiva el fetch automático; más de 2 h deja de ser «automático».
+        if minutes > MAX_AUTO_FETCH_MINUTES {
+            return fail(
+                "settings.invalid-auto-fetch",
+                format!(
+                    "El fetch automático debe estar entre 0 y {MAX_AUTO_FETCH_MINUTES} minutos"
+                ),
+            );
+        }
+        next.auto_fetch_minutes = minutes;
     }
     // #169: sin este campo en el patch se conserva el consentimiento guardado.
     if let Some(enabled) = patch.gravatar_enabled {
@@ -388,5 +403,49 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "settings.invalid-refresh");
+    }
+
+    #[test]
+    fn f_08_1_el_fetch_automatico_se_ajusta_desactiva_y_acota() {
+        assert_eq!(AppSettingsDto::default().auto_fetch_minutes, 5);
+        let off = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                auto_fetch_minutes: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(off.auto_fetch_minutes, 0, "0 significa «desactivado»");
+        assert_eq!(
+            off.auto_refresh_minutes,
+            AppSettingsDto::default().auto_refresh_minutes,
+            "no toca el refresco de tarjetas"
+        );
+        for minutes in [1, 15, MAX_AUTO_FETCH_MINUTES] {
+            let next = apply_patch(
+                &off,
+                SettingsPatch {
+                    auto_fetch_minutes: Some(minutes),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(next.auto_fetch_minutes, minutes);
+        }
+        let e = apply_patch(
+            &off,
+            SettingsPatch {
+                auto_fetch_minutes: Some(MAX_AUTO_FETCH_MINUTES + 1),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "settings.invalid-auto-fetch");
+        let kept = apply_patch(&off, SettingsPatch::default()).unwrap();
+        assert_eq!(
+            kept.auto_fetch_minutes, 0,
+            "sin el campo se conserva lo guardado"
+        );
     }
 }

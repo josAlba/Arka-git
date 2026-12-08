@@ -36,7 +36,7 @@ use crate::version_control::application::fakes::{
     FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes, FakeSubmodules,
     FakeTags, FakeWorkingTree, FakeWorktrees,
 };
-use crate::version_control::domain::{WorktreeColors, WorktreeLocations};
+use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
 use crate::workspace::application::fakes::{FakeFactory, FakeInspector, FakeScanner, SeqGroupIds};
 use crate::workspace::domain::ProjectGroups;
@@ -58,6 +58,7 @@ fn bus() -> Bus {
     let worktree_locations = Arc::new(InMemoryDocumentStore::new(WorktreeLocations::default()));
     let remotes = Arc::new(FakeRemotes::default());
     let maintenance = Arc::new(FakeMaintenance::default());
+    let size_history = Arc::new(InMemoryDocumentStore::new(RepositorySizeHistory::default()));
     let patches = Arc::new(FakePatch::default());
     let integration = Arc::new(FakeIntegration::default());
     let conflicts = Arc::new(FakeConflicts::default());
@@ -151,6 +152,15 @@ fn bus() -> Bus {
         .register::<VcRepoHealth, _>(vc::RepoHealthQueryHandler::new(
             maintenance.clone(),
             worktrees.clone(),
+        ))
+        .register::<VcRepoSizeHistory, _>(vc::RepoSizeHistoryQueryHandler::new(
+            size_history.clone(),
+            clock.clone(),
+        ))
+        .register::<RecordRepoSizeSample, _>(vc::RecordRepoSizeSampleHandler::new(
+            maintenance.clone(),
+            size_history.clone(),
+            clock.clone(),
         ))
         .register::<VcFsck, _>(vc::FsckQueryHandler::new(maintenance.clone()))
         .register::<VcMaintenanceStatus, _>(vc::MaintenanceStatusQueryHandler::new(
@@ -493,7 +503,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 195 - app_only.len());
+    assert_eq!(registered.len(), 197 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

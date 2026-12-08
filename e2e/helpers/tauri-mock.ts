@@ -220,6 +220,10 @@ export async function installTauriMock(
             return data.repoSize;
           case 'vc.repoHealth':
             return data.repoHealth;
+          case 'vc.repoSizeHistory':
+            return data.repoSizeHistory;
+          case 'vc.repoSizeSample.record':
+            return null;
           case 'vc.fsck':
             return data.fsck;
           case 'vc.maintenanceStatus':

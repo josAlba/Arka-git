@@ -412,7 +412,7 @@ async fn staging_commit_historial_local_vs_remoto_y_ramas() {
         remotes.push(&repo, false, None).await.unwrap_err().code,
         "git.push-rejected"
     );
-    remotes.fetch(&repo, None).await.expect("fetch");
+    remotes.fetch(&repo, false, None).await.expect("fetch");
     let st = wt.status(&repo).await.unwrap();
     assert_eq!((st.ahead, st.behind), (1, 1));
     // un remoto con commits que no están en local
@@ -434,7 +434,8 @@ async fn staging_commit_historial_local_vs_remoto_y_ramas() {
     sb.sh(&other, &["switch", "-q", "-c", "solo-remota"]).await;
     sb.sh(&other, &["push", "-q", "-u", "origin", "solo-remota"])
         .await;
-    remotes.fetch(&repo, None).await.unwrap();
+    // F-08.1: el fetch automático (desatendido) trae las ramas nuevas igual que el manual.
+    remotes.fetch(&repo, true, None).await.unwrap();
     branches
         .checkout(&repo, "origin/solo-remota")
         .await
@@ -531,7 +532,7 @@ async fn f_08_previsualiza_y_fuerza_push_con_lease() {
     sb.sh(&other, &["push", "-q"]).await;
 
     // actualizar la referencia de seguimiento permite enseñar qué se perdería
-    remotes.fetch(&repo, None).await.unwrap();
+    remotes.fetch(&repo, false, None).await.unwrap();
     sb.commit_file(&repo, "a.txt", "local 2\n", "fix: local diverge")
         .await;
     assert_eq!(
@@ -1934,6 +1935,8 @@ async fn f_17_3_fsck_limpio_dangling_y_objeto_corrupto() {
             .expect("hacer escribible el objeto");
     }
     #[cfg(not(unix))]
+    // En Windows solo existe el atributo de solo lectura: quitarlo es exactamente lo que hace falta.
+    #[allow(clippy::permissions_set_readonly_false)]
     {
         let mut permissions = std::fs::metadata(&object)
             .expect("metadata del objeto")

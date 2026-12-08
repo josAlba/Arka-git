@@ -207,7 +207,16 @@ fn CommandDialog(
             let kind = cmd.kind.clone();
             spawn(async move {
                 let fut: Pin<Box<dyn Future<Output = Result<(), ErrorDto>>>> = match kind {
-                    CommandKind::Fetch => Box::pin(stream(Fetch { repo }, |_| {}).0),
+                    CommandKind::Fetch => Box::pin(
+                        stream(
+                            Fetch {
+                                repo,
+                                unattended: false,
+                            },
+                            |_| {},
+                        )
+                        .0,
+                    ),
                     CommandKind::Pull { rebase } => Box::pin(
                         stream(
                             Pull {
