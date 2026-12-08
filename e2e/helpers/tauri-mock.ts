@@ -29,6 +29,20 @@ export async function installTauriMock(
       const calls: Array<{ command: string; type: string; payload: unknown }> = [];
       const unknown: string[] = [];
       let forgeAccounts = [...(data.forgeAccounts as Array<Record<string, unknown>>)];
+      let sshConnections = [...(data.sshConnections as Array<Record<string, unknown>>)];
+      let sshRepos = [...(data.sshRepositories as Array<Record<string, unknown>>)];
+      const sshLabel = (c: Record<string, unknown>) =>
+        `${c.user ? `${c.user}@` : ''}${c.host}${c.port && c.port !== 22 ? `:${c.port}` : ''}`;
+      const sshRepoDto = (r: Record<string, unknown>) => {
+        const conn = sshConnections.find((c) => c.id === r.connectionId) ?? {};
+        return {
+          connectionId: r.connectionId,
+          connectionName: conn.name,
+          connectionLabel: conn.label,
+          path: r.path,
+          name: String(r.path).split('/').pop(),
+        };
+      };
       const w = window as unknown as Record<string, unknown>;
 
       const detailFor = (hash: string) => {
@@ -363,6 +377,74 @@ export async function installTauriMock(
             const name = url.split('/').pop()?.replace(/\.git$/, '') ?? null;
             return { valid, error: valid ? null : 'URL no válida', suggestedName: valid ? name : null };
           }
+          case 'ssh.connections':
+            return sshConnections;
+          case 'ssh.saveConnection': {
+            const input = payload.connection as Record<string, unknown>;
+            const id = (payload.id as string | null) ?? `ssh-${sshConnections.length + 1}`;
+            const conn = {
+              id,
+              name: String(input.name ?? '').trim() || input.host,
+              host: input.host,
+              port: input.port,
+              user: input.user,
+              auth: input.auth,
+              label: sshLabel(input),
+            };
+            sshConnections = [...sshConnections.filter((c) => c.id !== id), conn];
+            return conn;
+          }
+          case 'ssh.deleteConnection':
+            sshConnections = sshConnections.filter((c) => c.id !== payload.id);
+            sshRepos = sshRepos.filter((r) => r.connectionId !== payload.id);
+            return null;
+          case 'ssh.testConnection': {
+            const input = payload.connection as Record<string, unknown>;
+            if (input.host === 'offline.example.com') {
+              throw { code: 'ssh.unreachable', message: 'No se pudo conectar con el servidor' };
+            }
+            return { os: 'Linux', gitVersion: 'git version 2.43.0', home: '/home/ana' };
+          }
+          case 'ssh.listDirectory': {
+            const raw = String(payload.path ?? '');
+            const key = raw === '' || raw === '~' ? '/home/ana' : raw;
+            const dirs = data.sshDirectories as Record<string, unknown>;
+            if (!dirs[key]) {
+              throw { code: 'ssh.path-not-found', message: 'La carpeta remota no existe o no se puede abrir' };
+            }
+            return dirs[key];
+          }
+          case 'ssh.findRepositories':
+            return {
+              root: payload.root,
+              depth: payload.depth,
+              repositories: [
+                { path: '/home/ana/src/api', name: 'api' },
+                { path: '/home/ana/src/web', name: 'web' },
+              ],
+              truncated: false,
+            };
+          case 'ssh.repositories':
+            return sshRepos.map(sshRepoDto);
+          case 'ssh.addRepositories':
+            for (const path of payload.paths as string[]) {
+              if (!sshRepos.some((r) => r.connectionId === payload.connectionId && r.path === path)) {
+                sshRepos.push({ connectionId: payload.connectionId, path });
+              }
+            }
+            return null;
+          case 'ssh.removeRepository':
+            sshRepos = sshRepos.filter(
+              (r) => !(r.connectionId === payload.connectionId && r.path === payload.path),
+            );
+            return null;
+          case 'ssh.clone': {
+            const path = `${payload.parentDir}/${payload.directoryName}`;
+            sshRepos.push({ connectionId: payload.connectionId, path });
+            return { path };
+          }
+          case 'ssh.repositoryStatus':
+            return { branch: 'main', dirtyCount: 2, ahead: 1, behind: 0 };
           case 'workspace.clone':
             return { path: `${payload.parentDir}/${payload.directoryName}` };
           case 'shell.openExternal':
@@ -382,6 +464,15 @@ export async function installTauriMock(
       ): Promise<unknown> => {
         const type = String(args.messageType ?? '');
         calls.push({ command, type, payload: args.payload });
+        // F-24.5: la terminal remota no pasa por el bus; solo viajan conexión y ruta.
+        if (command === 'terminal_open_ssh') {
+          calls.push({
+            command,
+            type: 'terminal_open_ssh',
+            payload: { connectionId: args.connectionId, path: args.path },
+          });
+          return { id: `pty-ssh-${calls.length}`, title: 'ana@dev.example.com · ssh' };
+        }
         // F-18: el PTY no existe en el navegador; basta con una sesión simulada.
         if (command === 'terminal_open') {
           return { id: `pty-${calls.length}`, title: `${String(args.cwd ?? '')} · bash` };

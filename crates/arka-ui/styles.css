@@ -11030,3 +11030,192 @@ kbd {
   font-size: 11px;
   color: var(--fg-2);
 }
+
+/* ───────── F-24 · Remotos SSH ───────── */
+.add-repo-option.t-ssh { --tone: #f0883e; }
+.ssh-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.ssh-section h2,
+.remote-section-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.ssh-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+.ssh-grid > .empty {
+  grid-column: 1 / -1;
+}
+.ssh-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  min-width: 0;
+}
+.ssh-card-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ssh-card-count {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.ssh-card-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ssh-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.ssh-hint {
+  margin: 6px 0 0;
+}
+.ssh-test {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.remote-section {
+  margin-top: 24px;
+}
+.remote-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.remote-repo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  min-width: 0;
+}
+.remote-repo.current {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.remote-repo-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.remote-repo-main .muted {
+  font-size: 11px;
+}
+.remote-repo-icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, #f0883e 16%, var(--bg-3));
+  color: #f0883e;
+}
+.remote-repo-icon svg,
+.remote-conn svg,
+.remote-status svg,
+.ssh-card-actions svg,
+.remote-terminal svg {
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+}
+.remote-conn {
+  flex-shrink: 0;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.ssh-terminal .terminal-panel {
+  height: 340px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.remote-path {
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.remote-crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.remote-entries {
+  display: flex;
+  flex-direction: column;
+  max-height: 340px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.remote-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-0);
+  text-align: left;
+  font-size: 12px;
+  cursor: pointer;
+}
+.remote-entry:last-child {
+  border-bottom: 0;
+}
+.remote-entry:hover,
+.remote-entry:focus-visible {
+  background: var(--bg-hover);
+}
+.remote-entry .icon svg,
+.remote-entry > svg {
+  width: 13px;
+  height: 13px;
+  color: var(--fg-2);
+}
+.remote-git {
+  color: #f0883e;
+}
+@media (max-width: 720px) {
+  .ssh-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .remote-repo {
+    flex-wrap: wrap;
+  }
+  .remote-conn {
+    max-width: none;
+  }
+}

@@ -9,3 +9,5 @@ pub mod profile_setup;
 pub mod rebase;
 pub mod remote;
 pub mod reset;
+pub mod ssh_clone;
+pub mod ssh_connection;

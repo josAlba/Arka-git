@@ -12,8 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use arka_contract::{ErrorDto, TerminalExitDto, TerminalOpenedDto};
-use arka_core::shared::AppResult;
+use arka_contract::{
+    ErrorDto, SshConnectionInputDto, SshConnections, TerminalExitDto, TerminalOpenedDto,
+};
+use arka_core::shared::{AppResult, Ctx};
+use arka_core::ssh::domain::{RemotePath, SshConnection};
+use arka_infra::SshCli;
 use arka_infra::terminal::{
     DEFAULT_COLS, DEFAULT_ROWS, PtyOptions, PtySession, resolve_shell, terminal_title,
 };
@@ -173,6 +177,7 @@ pub async fn terminal_open(
     let id = uuid::Uuid::new_v4().to_string();
     let opts = PtyOptions {
         shell: shell.clone(),
+        args: Vec::new(),
         cwd: std::path::PathBuf::from(&cwd),
         cols: if cols == 0 { DEFAULT_COLS } else { cols },
         rows: if rows == 0 { DEFAULT_ROWS } else { rows },
@@ -214,4 +219,68 @@ pub fn terminal_resize(
 pub fn terminal_close(state: State<'_, Arc<AppState>>, id: String) -> Result<(), ErrorDto> {
     state.terminals.close(&id);
     Ok(())
+}
+
+/// F-24.5: abre una terminal remota (`ssh -t … 'cd <ruta> && exec "$SHELL" -l'`) en el PTY.
+///
+/// La UI solo envía el id de la conexión guardada y la ruta remota: el programa y sus argumentos se
+/// construyen aquí con los value objects del dominio (ADR-0010). No usa `BatchMode`: si `ssh`
+/// necesita una passphrase o contraseña la pide dentro de la terminal y Arka nunca la ve.
+#[tauri::command]
+pub async fn terminal_open_ssh(
+    state: State<'_, Arc<AppState>>,
+    connection_id: String,
+    path: String,
+    cols: u16,
+    rows: u16,
+    on_output: Channel<String>,
+    on_exit: Channel<String>,
+) -> Result<TerminalOpenedDto, ErrorDto> {
+    let saved = state
+        .bus
+        .dispatch(SshConnections, &Ctx::default())
+        .await
+        .map_err(ErrorDto::from)?
+        .into_iter()
+        .find(|c| c.id == connection_id)
+        .ok_or_else(|| ErrorDto {
+            code: "ssh.connection-not-found".into(),
+            message: "La conexión SSH ya no existe".into(),
+        })?;
+    // Se vuelve a validar: lo que llega al PTY pasa siempre por el dominio.
+    let connection = SshConnection::from_input(
+        saved.id.clone(),
+        &SshConnectionInputDto {
+            name: saved.name,
+            host: saved.host,
+            port: saved.port,
+            user: saved.user,
+            auth: saved.auth,
+        },
+    )
+    .map_err(ErrorDto::from)?;
+    let remote = RemotePath::parse(&path).map_err(ErrorDto::from)?;
+    let cwd = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let id = uuid::Uuid::new_v4().to_string();
+    let opts = PtyOptions {
+        shell: SshCli::new().program(),
+        args: arka_infra::ssh::terminal_args(&connection, &remote),
+        cwd,
+        cols: if cols == 0 { DEFAULT_COLS } else { cols },
+        rows: if rows == 0 { DEFAULT_ROWS } else { rows },
+        env: Vec::new(),
+    };
+    state
+        .terminals
+        .open(id.clone(), opts, on_output, on_exit)
+        .map_err(ErrorDto::from)?;
+    Ok(TerminalOpenedDto {
+        id,
+        title: format!("{} · ssh", connection.label()),
+    })
 }

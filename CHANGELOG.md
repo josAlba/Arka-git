@@ -22,6 +22,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   oculta, y la barra del repositorio muestra «Fetch hace X» y un aviso «↓N en origin/main» cuando hay commits por
   traer. Si falla, no hay toasts: el indicador pasa a aviso con el error en el tooltip. Los repositorios de Proyectos
   que no están abiertos quedan fuera.
+- **Repositorios remotos por SSH** (F-24, [ADR-0010](docs/adr/0010-repositorios-remotos-por-ssh.md)): nueva sección
+  Inicio → «Remotos SSH» (también desde «Añadir repositorio»).
+  - Conexiones con un wizard por pasos (servidor, autenticación con ssh-agent, clave privada o alias de
+    `~/.ssh/config`, prueba de conexión y resumen). Se guardan sin secretos: Arka no pide ni almacena contraseñas.
+  - Explorador de carpetas remoto, búsqueda de repositorios git bajo una carpeta (profundidad 1–6) y clonado en el
+    servidor por pasos con progreso y cancelación.
+  - Los repositorios remotos aparecen en Repositorios con la insignia de su conexión, su rama y sus cambios, y abren
+    una terminal `ssh -t` en su carpeta dentro del panel de Terminal.
+  - Usa el cliente `ssh` del sistema con argumentos en array, `BatchMode` y `StrictHostKeyChecking=accept-new`; las
+    rutas y valores del comando remoto van entrecomillados para el shell del servidor.
 
 ## [0.11.0] - 2026-12-08
 
