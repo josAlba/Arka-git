@@ -23,6 +23,7 @@ pub mod metro_map;
 pub mod panels;
 pub mod remote_helpers;
 pub mod shortcuts;
+pub mod terminal_rules;
 
 #[cfg(target_arch = "wasm32")]
 mod a11y;

@@ -211,6 +211,21 @@ pub fn TerminalPanel(
         });
     });
 
+    // F-18: al desplegar el panel en un repositorio sin terminales, abre una directamente.
+    Effect::new(move |was_open: Option<bool>| {
+        let is_open = open.get();
+        let autostart = crate::terminal_rules::should_autostart(
+            was_open.unwrap_or(false),
+            is_open,
+            visible.with_untracked(Vec::len),
+            request.with_untracked(Option::is_some),
+        );
+        if autostart {
+            open_active.run(());
+        }
+        is_open
+    });
+
     let open_system = Callback::new(move |()| {
         let cwd = active_path();
         spawn(async move {
