@@ -8635,6 +8635,204 @@ pub const DICT: &[Entry] = &[
         "No se pudo limpiar el reflog",
         "Could not clean up the reflog"
     ),
+    // ─────────── F-26.3–F-26.7 · Submódulos: rama, añadir, quitar, remoto y enlaces (#200) ───────────
+    entry!("submodules.nested", "anidado", "nested"),
+    entry!(
+        "submodules.branch_hint",
+        "Rama configurada en .gitmodules",
+        "Branch configured in .gitmodules"
+    ),
+    entry!(
+        "submodules.tracking_hint",
+        "Commits por delante / por detrás de su rama remota (según el último fetch del submódulo)",
+        "Commits ahead / behind its remote branch (as of the submodule's last fetch)"
+    ),
+    entry!("submodules.add", "Añadir submódulo…", "Add submodule…"),
+    entry!(
+        "submodules.add_title",
+        "Añadir un submódulo",
+        "Add a submodule"
+    ),
+    entry!(
+        "submodules.add_url",
+        "URL del repositorio",
+        "Repository URL"
+    ),
+    entry!(
+        "submodules.add_path",
+        "Ruta en este repositorio",
+        "Path in this repository"
+    ),
+    entry!(
+        "submodules.add_path_help",
+        "Relativa a la raíz y libre: no puede existir ni estar en el índice.",
+        "Relative to the root and free: it cannot exist or be in the index."
+    ),
+    entry!(
+        "submodules.add_branch",
+        "Rama (opcional)",
+        "Branch (optional)"
+    ),
+    entry!(
+        "submodules.add_branch_help",
+        "Se guarda en .gitmodules y la usa «Actualizar al remoto».",
+        "Saved in .gitmodules and used by “Update to remote”."
+    ),
+    entry!(
+        "submodules.add_summary",
+        "Se añadirá {url} en {path}.",
+        "{url} will be added at {path}."
+    ),
+    entry!(
+        "submodules.add_exists",
+        "Ya hay algo en esa ruta. Vuelve atrás y elige otra.",
+        "Something already exists at that path. Go back and choose another."
+    ),
+    entry!(
+        "submodules.add_no_commit",
+        "No se hace commit: el cambio queda preparado para revisarlo en Cambios.",
+        "Nothing is committed: the change is staged for you to review in Changes."
+    ),
+    entry!(
+        "submodules.add_confirm",
+        "Añadir submódulo",
+        "Add submodule"
+    ),
+    entry!(
+        "submodules.added",
+        "Submódulo añadido en {path}",
+        "Submodule added at {path}"
+    ),
+    entry!(
+        "submodules.add_failed",
+        "No se pudo añadir el submódulo",
+        "Could not add the submodule"
+    ),
+    entry!(
+        "submodules.remove_one",
+        "Quitar el submódulo…",
+        "Remove the submodule…"
+    ),
+    entry!(
+        "submodules.remove_title",
+        "Quitar un submódulo",
+        "Remove a submodule"
+    ),
+    entry!(
+        "submodules.remove_keep_files",
+        "Conservar los archivos en disco",
+        "Keep the files on disk"
+    ),
+    entry!(
+        "submodules.remove_keep_files_on",
+        "Solo se deja de registrar: la carpeta y su contenido se quedan donde están.",
+        "It is only unregistered: the folder and its contents stay where they are."
+    ),
+    entry!(
+        "submodules.remove_keep_files_off",
+        "Se desinicializa y se borra su carpeta (git submodule deinit + git rm).",
+        "It is deinitialized and its folder is deleted (git submodule deinit + git rm)."
+    ),
+    entry!(
+        "submodules.remove_keep_gitmodules",
+        "Conservar su entrada en .gitmodules",
+        "Keep its entry in .gitmodules"
+    ),
+    entry!(
+        "submodules.remove_no_commit",
+        "No se hace commit: los cambios quedan preparados en Cambios.",
+        "Nothing is committed: the changes stay staged in Changes."
+    ),
+    entry!(
+        "submodules.remove_type",
+        "Escribe «{path}» para confirmar.",
+        "Type “{path}” to confirm."
+    ),
+    entry!(
+        "submodules.remove_type_label",
+        "Ruta del submódulo",
+        "Submodule path"
+    ),
+    entry!(
+        "submodules.remove_confirm",
+        "Quitar submódulo",
+        "Remove submodule"
+    ),
+    entry!(
+        "submodules.removed",
+        "Submódulo {path} quitado",
+        "Submodule {path} removed"
+    ),
+    entry!(
+        "submodules.remove_failed",
+        "No se pudo quitar el submódulo",
+        "Could not remove the submodule"
+    ),
+    entry!(
+        "submodules.remote_one",
+        "Actualizar al remoto…",
+        "Update to remote…"
+    ),
+    entry!(
+        "submodules.remote_title",
+        "Actualizar {path} al remoto",
+        "Update {path} to remote"
+    ),
+    entry!(
+        "submodules.remote_range",
+        "De {from} a {to} ({upstream})",
+        "From {from} to {to} ({upstream})"
+    ),
+    entry!(
+        "submodules.remote_hint",
+        "El rango se calcula con el último fetch del submódulo; al confirmar, git vuelve a traer el remoto.",
+        "The range uses the submodule's last fetch; on confirm, git fetches the remote again."
+    ),
+    entry!(
+        "submodules.remote_up_to_date",
+        "El submódulo ya está en el último commit de su rama remota.",
+        "The submodule is already at the latest commit of its remote branch."
+    ),
+    entry!(
+        "submodules.remote_commits",
+        "Commits que se incorporan",
+        "Incoming commits"
+    ),
+    entry!(
+        "submodules.remote_more",
+        "…y más commits que no se muestran.",
+        "…and more commits not shown."
+    ),
+    entry!(
+        "submodules.remote_confirm",
+        "Actualizar al remoto",
+        "Update to remote"
+    ),
+    entry!(
+        "submodules.remote_done",
+        "{path} apunta al último commit remoto",
+        "{path} points to the latest remote commit"
+    ),
+    entry!(
+        "submodules.remote_failed",
+        "No se pudo actualizar al remoto",
+        "Could not update to remote"
+    ),
+    entry!(
+        "submodules.open_terminal",
+        "Abrir en la terminal",
+        "Open in the terminal"
+    ),
+    entry!(
+        "submodules.view_link",
+        "Ver en Submódulos",
+        "View in Submodules"
+    ),
+    entry!(
+        "submodules.pointer_change",
+        "Cambio de puntero de submódulo: {from} → {to}",
+        "Submodule pointer change: {from} → {to}"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

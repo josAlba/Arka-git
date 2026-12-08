@@ -1119,6 +1119,10 @@ impl super::ports::RefGateway for FakeRefs {
 pub struct FakeSubmodules {
     pub snapshot: crate::version_control::domain::SubmoduleSnapshot,
     pub calls: Mutex<Vec<String>>,
+    /// F-26.4: rutas ocupadas.
+    pub existing: Vec<String>,
+    /// F-26.6: rango que devuelve `remote_range`.
+    pub range: super::ports::SubmoduleRange,
 }
 
 impl FakeSubmodules {
@@ -1152,6 +1156,61 @@ impl super::ports::SubmoduleGateway for FakeSubmodules {
             .lock()
             .unwrap()
             .push(format!("sync:{}", path.unwrap_or("*")));
+        Ok(())
+    }
+    async fn path_exists(&self, _repo: &str, path: &str) -> AppResult<bool> {
+        Ok(self.existing.iter().any(|p| p == path))
+    }
+    async fn add(
+        &self,
+        _repo: &str,
+        url: &str,
+        path: &str,
+        branch: Option<&str>,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("add:{url}:{path}:{}", branch.unwrap_or("-")));
+        Ok(())
+    }
+    async fn remove_step(
+        &self,
+        _repo: &str,
+        step: crate::version_control::domain::SubmoduleRemovalStep,
+        path: &str,
+        name: &str,
+    ) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("{step:?}:{path}:{name}"));
+        Ok(())
+    }
+    async fn remote_range(
+        &self,
+        _repo: &str,
+        path: &str,
+        upstream: &str,
+        limit: usize,
+    ) -> AppResult<super::ports::SubmoduleRange> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("range:{path}:{upstream}:{limit}"));
+        Ok(self.range.clone())
+    }
+    async fn update_remote(
+        &self,
+        _repo: &str,
+        path: &str,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("update-remote:{path}"));
         Ok(())
     }
 }

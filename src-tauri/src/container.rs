@@ -373,7 +373,19 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         // F-26: submódulos y Git LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
         .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))
-        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules))
+        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules.clone()))
+        .register::<VcSubmoduleAddPreview, _>(vc::SubmoduleAddPreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<AddSubmodule, _>(vc::AddSubmoduleHandler::new(submodules.clone()))
+        .register::<VcSubmoduleRemovePreview, _>(vc::SubmoduleRemovePreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<RemoveSubmodule, _>(vc::RemoveSubmoduleHandler::new(submodules.clone()))
+        .register::<VcSubmoduleRemotePreview, _>(vc::SubmoduleRemotePreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs))
         // F-25: reflog, restaurar referencias y deshacer

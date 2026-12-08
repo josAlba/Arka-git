@@ -64,8 +64,11 @@ pub use repository_size::{RepositorySize, SizeSavings};
 pub use repository_size_history::{RepositorySizeHistory, SIZE_HISTORY_RETENTION_DAYS, SizeSample};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{
-    SubmoduleConfig, SubmoduleLine, SubmoduleSnapshot, build_submodules, classify_submodule,
-    lfs_patterns, lfs_status,
+    SUBMODULE_RANGE_LIMIT, SubmoduleConfig, SubmoduleLine, SubmoduleRemovalStep, SubmoduleSnapshot,
+    SubmoduleTracking, build_submodules, check_submodule_confirmation, classify_submodule,
+    lfs_patterns, lfs_status, nesting_depth, plan_submodule_removal, removal_command,
+    submodule_add_command, submodule_upstream, validate_submodule_branch, validate_submodule_path,
+    validate_submodule_url,
 };
 pub use tag::{TagEntry, TagName, parse_tag_list};
 pub use undo::{

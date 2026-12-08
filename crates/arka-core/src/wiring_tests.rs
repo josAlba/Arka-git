@@ -240,6 +240,24 @@ fn bus() -> Bus {
         .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(Arc::new(
             FakeSubmodules::default(),
         )))
+        .register::<VcSubmoduleAddPreview, _>(vc::SubmoduleAddPreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<AddSubmodule, _>(vc::AddSubmoduleHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleRemovePreview, _>(vc::SubmoduleRemovePreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<RemoveSubmodule, _>(vc::RemoveSubmoduleHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleRemotePreview, _>(vc::SubmoduleRemotePreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
         // F-25: reflog, restaurar y deshacer
@@ -548,7 +566,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 211 - app_only.len());
+    assert_eq!(registered.len(), 217 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

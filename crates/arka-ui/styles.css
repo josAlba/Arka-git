@@ -11576,3 +11576,57 @@ kbd {
 .reflog-expire-card p {
   margin: 0;
 }
+
+/* ─────────── F-26.3–F-26.7 · Submódulos: rama, añadir, quitar, remoto y enlaces (#200) ─────────── */
+.submodule-branch,
+.submodule-nested {
+  font-size: var(--font-xs);
+}
+.submodule-tracking {
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+}
+.submodule-link {
+  cursor: pointer;
+  border: none;
+}
+.submodule-link:hover {
+  filter: brightness(1.1);
+}
+.submodule-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.submodule-wizard p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.submodule-hint {
+  font-size: var(--font-sm);
+}
+.submodule-range {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 40vh;
+  overflow: auto;
+}
+.submodule-range li {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.submodule-remove-input {
+  width: 100%;
+}
+.submodule-pointer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}

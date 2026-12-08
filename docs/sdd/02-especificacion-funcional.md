@@ -1125,7 +1125,50 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
 - **Descargar archivos** ejecuta `git lfs pull` con progreso; sin `git-lfs` falla con `lfs.not-installed` y el botón
   aparece deshabilitado.
 - **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs track`/`migrate`, bloqueos LFS y la instalación de
-  `git-lfs`; tampoco se añaden ni eliminan submódulos desde Arka.
+  `git-lfs`.
+
+### F-26.3 Rama configurada, ahead/behind y estado recursivo
+- Cada submódulo muestra la **rama** de `.gitmodules` (`submodule.<n>.branch`) y, si está inicializado, cuántos
+  commits va **por delante / por detrás** de su rama remota (`git rev-list --left-right --count HEAD...<upstream>`
+  dentro del submódulo; `<upstream>` es `origin/<rama>` u `origin/HEAD` si no hay rama o es `.`). Se calcula con las
+  referencias del último fetch del submódulo; si no hay upstream no se muestra.
+- La lista es **recursiva**: los submódulos anidados aparecen sangrados bajo su padre con la insignia «anidado»
+  (`SubmoduleDto.depth`, profundidad según la ruta).
+
+### F-26.4 Añadir un submódulo
+- Asistente **Añadir submódulo…**: URL, ruta (propuesta a partir de la URL) y rama opcional. La vista previa
+  (`vc.submodules.addPreview`) valida URL, ruta relativa sin `..` y nombre de rama (`submodule.invalid-url`,
+  `submodule.invalid-path`, `submodule.invalid-branch`), muestra el comando y avisa si la ruta ya existe; en ese caso
+  no se puede confirmar y el comando falla con `submodule.path-exists`.
+- Ejecuta `git submodule add --progress [-b <rama>] -- <url> <ruta>` con progreso. **No hace commit**: `.gitmodules`
+  y el gitlink quedan preparados en Cambios.
+
+### F-26.5 Quitar un submódulo
+- Asistente **Quitar el submódulo…** con dos opciones: conservar los archivos en disco y conservar su entrada en
+  `.gitmodules`. El resumen muestra los comandos exactos (`vc.submodules.removePreview`):
+  - Por defecto: `git submodule deinit -f -- <ruta>` + `git rm -f -- <ruta>` (borra carpeta y entrada).
+  - Conservando `.gitmodules`: `deinit` + `git rm --cached`.
+  - Conservando archivos: `git rm --cached` + `git config -f .gitmodules --remove-section submodule.<n>` y
+    `git add .gitmodules`.
+  - Conservando ambos: solo `git rm --cached`.
+- Confirmación **escrita**: hay que teclear la ruta del submódulo (`submodule.confirm-mismatch` si no coincide).
+  Nunca se borra nada sin ese paso. No hace commit.
+- **Fuera de alcance**: borrar `.git/modules/<nombre>` (el clon interno se conserva para poder volver a añadirlo).
+
+### F-26.6 Actualizar al remoto
+- **Actualizar al remoto…** (por submódulo inicializado) muestra el **rango** que se incorporará: commit actual →
+  HEAD de la rama remota (`<upstream>` de F-26.3), con hasta 50 commits (`git log HEAD..<upstream>`) e indicación de
+  si hay más. Si no hay commits nuevos no se puede confirmar. Sin upstream falla con `submodule.no-upstream`; sin
+  inicializar, con `submodule.uninitialized`.
+- Al confirmar ejecuta `git submodule update --remote --progress -- <ruta>` (que vuelve a traer el remoto) y el nuevo
+  puntero queda como cambio en Cambios, **sin commit**. La vista previa usa el último fetch del submódulo.
+
+### F-26.7 Terminal y enlaces al submódulo
+- **Abrir en la terminal**: abre una pestaña de la terminal integrada (F-18) en la carpeta del submódulo.
+- En **Cambios**, la insignia «submódulo» es un botón que lleva a la pestaña Submódulos del repositorio.
+- En el diff de un commit, un parche con `Subproject commit` muestra un aviso «Cambio de puntero de submódulo:
+  <antes> → <después>» con un botón **Ver en Submódulos**.
+- Todas las acciones pasan por `GitRunner` y quedan en la auditoría (F-15).
 
 ```gherkin
 Escenario: Submódulo sin inicializar
@@ -1138,6 +1181,17 @@ Escenario: Submódulo modificado en Cambios
   Dado que edité un archivo dentro de un submódulo
   Cuando abro Cambios
   Entonces su ruta aparece con la insignia «submódulo» y no como un archivo normal
+
+Escenario: Quitar un submódulo conservando los archivos
+  Dado el submódulo vendor/lib
+  Cuando elijo «Quitar el submódulo…», marco «Conservar los archivos en disco» y escribo «vendor/lib»
+  Entonces se ejecuta git rm --cached y se elimina su sección de .gitmodules
+  Y la carpeta vendor/lib sigue en disco y no se hace commit
+
+Escenario: Actualizar al remoto con vista previa
+  Dado que origin/main del submódulo tiene 2 commits nuevos
+  Cuando abro «Actualizar al remoto…»
+  Entonces veo el rango y los 2 commits antes de confirmar
 
 Escenario: Falta git-lfs
   Dado un repositorio con filter=lfs en .gitattributes y sin git-lfs instalado

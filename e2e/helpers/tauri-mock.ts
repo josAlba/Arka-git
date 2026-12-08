@@ -217,6 +217,7 @@ export async function installTauriMock(
             return detailFor(String(payload.hash ?? ''));
           case 'vc.commitFileDiff':
           case 'vc.diff':
+            if (data.commitFileDiff) return data.commitFileDiff;
             return 'diff --git a/crates/arka-ui/src/a11y.rs b/crates/arka-ui/src/a11y.rs\nindex 1111111..2222222 100644\n--- a/crates/arka-ui/src/a11y.rs\n+++ b/crates/arka-ui/src/a11y.rs\n@@ -1,2 +1,3 @@\n # Arka Git\n+Nueva línea E2E\n';
           case 'vc.fileDiff':
             return fileDiff(String(payload.path ?? 'README.md'));
@@ -352,6 +353,33 @@ export async function installTauriMock(
             return data.ignorePreview;
           case 'vc.ignore.add':
             return null;
+          case 'vc.submodules.addPreview': {
+            const path = String(payload.path).trim();
+            const url = String(payload.url).trim();
+            const branch = (payload.branch as string | null) ?? null;
+            return {
+              path,
+              url,
+              branch,
+              command: `git submodule add${branch ? ` -b ${branch}` : ''} -- ${url} ${path}`,
+              exists: (data.existingPaths as string[]).includes(path),
+            };
+          }
+          case 'vc.submodules.removePreview': {
+            const path = String(payload.path);
+            const commands = payload.keepFiles
+              ? [`git rm --cached -- ${path}`]
+              : [`git submodule deinit -f -- ${path}`, `git rm -f -- ${path}`];
+            if (payload.keepFiles && !payload.keepGitmodules) {
+              commands.push(`git config -f .gitmodules --remove-section submodule.${path}`);
+            }
+            return { path, name: path, commands };
+          }
+          case 'vc.submodules.remotePreview':
+            return { ...data.submoduleRemote, path: payload.path };
+          case 'vc.submodules.add':
+          case 'vc.submodules.remove':
+          case 'vc.submodules.updateRemote':
           case 'vc.submodules.update':
           case 'vc.submodules.sync':
           case 'vc.lfs.pull':

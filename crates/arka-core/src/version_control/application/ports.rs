@@ -547,6 +547,49 @@ pub trait SubmoduleGateway: Send + Sync {
     ) -> AppResult<()>;
     /// `git submodule sync --recursive [-- <ruta>]`.
     async fn sync(&self, repo: &str, path: Option<&str>) -> AppResult<()>;
+    /// F-26.4: ¿hay algo en esa ruta (en disco o en el índice)?
+    async fn path_exists(&self, repo: &str, path: &str) -> AppResult<bool>;
+    /// F-26.4: `git submodule add [-b <rama>] -- <url> <ruta>` (sin commit).
+    async fn add(
+        &self,
+        repo: &str,
+        url: &str,
+        path: &str,
+        branch: Option<&str>,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
+    /// F-26.5: ejecuta un paso de la retirada de un submódulo.
+    async fn remove_step(
+        &self,
+        repo: &str,
+        step: crate::version_control::domain::SubmoduleRemovalStep,
+        path: &str,
+        name: &str,
+    ) -> AppResult<()>;
+    /// F-26.6: commits de `HEAD..<upstream>` dentro del submódulo (refs locales, sin fetch).
+    async fn remote_range(
+        &self,
+        repo: &str,
+        path: &str,
+        upstream: &str,
+        limit: usize,
+    ) -> AppResult<SubmoduleRange>;
+    /// F-26.6: `git submodule update --remote -- <ruta>`.
+    async fn update_remote(
+        &self,
+        repo: &str,
+        path: &str,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
+}
+
+/// F-26.6: rango que traería «Actualizar al remoto».
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SubmoduleRange {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Más recientes primero; como mucho `limit + 1` (el extra indica que hay más).
+    pub commits: Vec<arka_contract::SubmoduleCommitDto>,
 }
 
 /// F-26.2: Git LFS (solo estado y acciones; no se reimplementa LFS).

@@ -683,6 +683,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                     <DiffView
                                         diff=diff
                                         loading=Signal::derive(move || diff.with(Option::is_none))
+                                        repo=repo.get_value()
                                     />
                                 </div>
                             </Dialog>

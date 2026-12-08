@@ -11,6 +11,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   ninguna rama y recuperarlos creando una rama sin mover HEAD; tras un `reset --hard`, un rebase o un force push
   aparece el aviso «Puedes deshacerlo desde Reflog» con enlace, y Ajustes → Avanzado permite limpiar el reflog
   (`git reflog expire`) con resumen y confirmación escrita.
+- **Submódulos completos** (F-26.3–F-26.7, #200): cada submódulo muestra su rama de `.gitmodules`, cuántos commits
+  va por delante o por detrás de su remoto y los anidados sangrados; asistentes para añadir un submódulo con la ruta
+  validada, quitarlo (deinit + rm) eligiendo si se conservan la carpeta y la entrada de `.gitmodules` con
+  confirmación escrita, y actualizar su puntero al remoto viendo antes el rango de commits, siempre sin hacer commit.
+  También se abre en la terminal integrada, y la insignia de Cambios y el diff de un commit con cambio de puntero
+  enlazan a la pestaña Submódulos.
 
 ## [0.12.0] - 2026-12-08
 

@@ -326,6 +326,29 @@ pub fn reflog_expire_command(days: u32) -> String {
     format!("git reflog expire --expire={expire} --expire-unreachable={expire} --all")
 }
 
+/// F-26.4: ruta propuesta para un submódulo a partir de su URL (`…/lib.git` → `lib`).
+pub fn default_submodule_path(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches(['/', '\\']);
+    let last = trimmed.rsplit(['/', '\\', ':']).next().unwrap_or_default();
+    last.strip_suffix(".git").unwrap_or(last).to_string()
+}
+
+/// F-26.7: cambio de puntero de submódulo en un diff (`-Subproject commit a` / `+Subproject commit b`).
+///
+/// Devuelve `(antes, después)`; cualquiera de los dos puede faltar (submódulo añadido o quitado).
+pub fn submodule_pointer_change(diff: &str) -> Option<(Option<String>, Option<String>)> {
+    let mut old = None;
+    let mut new = None;
+    for line in diff.lines() {
+        if let Some(rest) = line.strip_prefix("-Subproject commit ") {
+            old = Some(rest.trim().trim_end_matches("-dirty").to_string());
+        } else if let Some(rest) = line.strip_prefix("+Subproject commit ") {
+            new = Some(rest.trim().trim_end_matches("-dirty").to_string());
+        }
+    }
+    (old.is_some() || new.is_some()).then_some((old, new))
+}
+
 /// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
 pub fn terminal_title(branch: &str, shell: &str) -> String {
     format!("{branch} · {shell}")
@@ -919,6 +942,35 @@ mod head_anchor_tests {
             in_progress: true
         }));
         assert!(offers_reflog_hint(HistoryRewrite::ForcePush));
+    }
+
+    #[test]
+    fn f_26_4_ruta_propuesta_desde_la_url() {
+        assert_eq!(
+            default_submodule_path("https://github.com/org/lib.git"),
+            "lib"
+        );
+        assert_eq!(
+            default_submodule_path("git@github.com:org/theme.git/"),
+            "theme"
+        );
+        assert_eq!(default_submodule_path("../local-lib"), "local-lib");
+        assert_eq!(default_submodule_path("git@host:repo"), "repo");
+        assert_eq!(default_submodule_path(""), "");
+    }
+
+    #[test]
+    fn f_26_7_detecta_el_cambio_de_puntero_de_un_submodulo() {
+        let diff = "diff --git a/vendor/lib b/vendor/lib\nindex aaa..bbb 160000\n--- a/vendor/lib\n+++ b/vendor/lib\n@@ -1 +1 @@\n-Subproject commit aaaa\n+Subproject commit bbbb-dirty\n";
+        assert_eq!(
+            submodule_pointer_change(diff),
+            Some((Some("aaaa".into()), Some("bbbb".into())))
+        );
+        assert_eq!(
+            submodule_pointer_change("+Subproject commit cccc\n"),
+            Some((None, Some("cccc".into())))
+        );
+        assert_eq!(submodule_pointer_change("+normal\n-line\n"), None);
     }
 
     #[test]

@@ -13,4 +13,5 @@ pub mod remote;
 pub mod reset;
 pub mod ssh_clone;
 pub mod ssh_connection;
+pub mod submodule;
 pub mod undo;

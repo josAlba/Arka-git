@@ -3,14 +3,20 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    LfsPull, LfsStatusDto, SubmoduleDto, SyncSubmodules, UpdateSubmodules, VcLfsStatus,
-    VcSubmodules,
+    AddSubmodule, LfsPull, LfsStatusDto, RemoveSubmodule, SubmoduleAddPreviewDto, SubmoduleDto,
+    SubmoduleRemotePreviewDto, SubmoduleRemovePreviewDto, SyncSubmodules, UpdateSubmoduleRemote,
+    UpdateSubmodules, VcLfsStatus, VcSubmoduleAddPreview, VcSubmoduleRemotePreview,
+    VcSubmoduleRemovePreview, VcSubmodules,
 };
 use async_trait::async_trait;
 
 use super::ports::{LfsGateway, SubmoduleGateway, progress_of};
 use crate::shared::{AppResult, Ctx, Handler, fail};
-use crate::version_control::domain::{build_submodules, lfs_status};
+use crate::version_control::domain::{
+    SUBMODULE_RANGE_LIMIT, SubmoduleRemovalStep, build_submodules, check_submodule_confirmation,
+    lfs_status, plan_submodule_removal, removal_command, submodule_add_command, submodule_upstream,
+    validate_submodule_branch, validate_submodule_path, validate_submodule_url,
+};
 
 /// Ruta relativa segura: no vacía, sin `..`, absoluta ni con aspecto de opción.
 fn safe_path(raw: Option<&str>) -> AppResult<Option<&str>> {
@@ -82,6 +88,228 @@ impl Handler<SyncSubmodules> for SyncSubmodulesHandler {
     async fn handle(&self, p: SyncSubmodules, _ctx: &Ctx) -> AppResult<()> {
         let path = safe_path(p.path.as_deref())?;
         self.submodules.sync(&p.repo, path).await
+    }
+}
+
+/// Submódulo conocido por el snapshot (nombre de `.gitmodules` y si está inicializado).
+struct KnownSubmodule {
+    name: String,
+    initialized: bool,
+    branch: Option<String>,
+}
+
+async fn find_submodule(
+    gateway: &dyn SubmoduleGateway,
+    repo: &str,
+    path: &str,
+) -> AppResult<KnownSubmodule> {
+    let snap = gateway.snapshot(repo).await?;
+    let line = snap.current.iter().find(|l| l.path == path);
+    let config = snap.config.iter().find(|c| c.path == path);
+    if line.is_none() && config.is_none() {
+        return fail(
+            "submodule.not-found",
+            format!("No hay ningún submódulo en {path}"),
+        );
+    }
+    Ok(KnownSubmodule {
+        name: config.map_or_else(|| path.to_string(), |c| c.name.clone()),
+        initialized: line.is_some_and(|l| l.prefix != '-'),
+        branch: config.and_then(|c| c.branch.clone()),
+    })
+}
+
+/// F-26.4: valida URL, ruta y rama y comprueba que el destino esté libre.
+pub struct SubmoduleAddPreviewHandler {
+    submodules: Arc<dyn SubmoduleGateway>,
+}
+
+impl SubmoduleAddPreviewHandler {
+    pub fn new(submodules: Arc<dyn SubmoduleGateway>) -> Self {
+        Self { submodules }
+    }
+}
+
+#[async_trait]
+impl Handler<VcSubmoduleAddPreview> for SubmoduleAddPreviewHandler {
+    async fn handle(
+        &self,
+        p: VcSubmoduleAddPreview,
+        _ctx: &Ctx,
+    ) -> AppResult<SubmoduleAddPreviewDto> {
+        let url = validate_submodule_url(&p.url)?.to_string();
+        let path = validate_submodule_path(&p.path)?;
+        let branch = validate_submodule_branch(p.branch.as_deref())?;
+        Ok(SubmoduleAddPreviewDto {
+            exists: self.submodules.path_exists(&p.repo, &path).await?,
+            command: submodule_add_command(&url, &path, branch.as_deref()),
+            path,
+            url,
+            branch,
+        })
+    }
+}
+
+/// F-26.4: añade el submódulo y deja el cambio preparado, sin commit.
+pub struct AddSubmoduleHandler {
+    submodules: Arc<dyn SubmoduleGateway>,
+}
+
+impl AddSubmoduleHandler {
+    pub fn new(submodules: Arc<dyn SubmoduleGateway>) -> Self {
+        Self { submodules }
+    }
+}
+
+#[async_trait]
+impl Handler<AddSubmodule> for AddSubmoduleHandler {
+    async fn handle(&self, p: AddSubmodule, ctx: &Ctx) -> AppResult<()> {
+        let url = validate_submodule_url(&p.url)?;
+        let path = validate_submodule_path(&p.path)?;
+        let branch = validate_submodule_branch(p.branch.as_deref())?;
+        if self.submodules.path_exists(&p.repo, &path).await? {
+            return fail(
+                "submodule.path-exists",
+                format!("Ya existe algo en {path}: elige otra ruta"),
+            );
+        }
+        self.submodules
+            .add(&p.repo, url, &path, branch.as_deref(), progress_of(ctx))
+            .await
+    }
+}
+
+/// F-26.5: comandos que se ejecutarían al quitar un submódulo.
+pub struct SubmoduleRemovePreviewHandler {
+    submodules: Arc<dyn SubmoduleGateway>,
+}
+
+impl SubmoduleRemovePreviewHandler {
+    pub fn new(submodules: Arc<dyn SubmoduleGateway>) -> Self {
+        Self { submodules }
+    }
+}
+
+#[async_trait]
+impl Handler<VcSubmoduleRemovePreview> for SubmoduleRemovePreviewHandler {
+    async fn handle(
+        &self,
+        p: VcSubmoduleRemovePreview,
+        _ctx: &Ctx,
+    ) -> AppResult<SubmoduleRemovePreviewDto> {
+        let path = validate_submodule_path(&p.path)?;
+        let known = find_submodule(self.submodules.as_ref(), &p.repo, &path).await?;
+        Ok(SubmoduleRemovePreviewDto {
+            commands: plan_submodule_removal(p.keep_files, p.keep_gitmodules)
+                .into_iter()
+                .map(|s| removal_command(s, &path, &known.name))
+                .collect(),
+            name: known.name,
+            path,
+        })
+    }
+}
+
+/// F-26.5: quita el submódulo tras la confirmación escrita (su ruta). Sin commit.
+pub struct RemoveSubmoduleHandler {
+    submodules: Arc<dyn SubmoduleGateway>,
+}
+
+impl RemoveSubmoduleHandler {
+    pub fn new(submodules: Arc<dyn SubmoduleGateway>) -> Self {
+        Self { submodules }
+    }
+}
+
+#[async_trait]
+impl Handler<RemoveSubmodule> for RemoveSubmoduleHandler {
+    async fn handle(&self, p: RemoveSubmodule, _ctx: &Ctx) -> AppResult<()> {
+        let path = validate_submodule_path(&p.path)?;
+        check_submodule_confirmation(&path, &p.confirm)?;
+        let known = find_submodule(self.submodules.as_ref(), &p.repo, &path).await?;
+        for step in plan_submodule_removal(p.keep_files, p.keep_gitmodules) {
+            // Un submódulo sin inicializar no tiene nada que desinicializar.
+            if step == SubmoduleRemovalStep::Deinit && !known.initialized {
+                continue;
+            }
+            self.submodules
+                .remove_step(&p.repo, step, &path, &known.name)
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+/// F-26.6: vista previa del rango que traería «Actualizar al remoto».
+pub struct SubmoduleRemotePreviewHandler {
+    submodules: Arc<dyn SubmoduleGateway>,
+}
+
+impl SubmoduleRemotePreviewHandler {
+    pub fn new(submodules: Arc<dyn SubmoduleGateway>) -> Self {
+        Self { submodules }
+    }
+}
+
+#[async_trait]
+impl Handler<VcSubmoduleRemotePreview> for SubmoduleRemotePreviewHandler {
+    async fn handle(
+        &self,
+        p: VcSubmoduleRemotePreview,
+        _ctx: &Ctx,
+    ) -> AppResult<SubmoduleRemotePreviewDto> {
+        let path = validate_submodule_path(&p.path)?;
+        let known = find_submodule(self.submodules.as_ref(), &p.repo, &path).await?;
+        if !known.initialized {
+            return fail(
+                "submodule.uninitialized",
+                "Inicializa el submódulo antes de actualizarlo al remoto",
+            );
+        }
+        let upstream = submodule_upstream(known.branch.as_deref());
+        let mut range = self
+            .submodules
+            .remote_range(&p.repo, &path, &upstream, SUBMODULE_RANGE_LIMIT)
+            .await?;
+        let more = range.commits.len() > SUBMODULE_RANGE_LIMIT;
+        range.commits.truncate(SUBMODULE_RANGE_LIMIT);
+        Ok(SubmoduleRemotePreviewDto {
+            command: format!("git submodule update --remote -- {path}"),
+            path,
+            upstream,
+            from: range.from,
+            to: range.to,
+            commits: range.commits,
+            more,
+        })
+    }
+}
+
+/// F-26.6: mueve el submódulo al HEAD de su rama remota; el nuevo puntero queda sin commit.
+pub struct UpdateSubmoduleRemoteHandler {
+    submodules: Arc<dyn SubmoduleGateway>,
+}
+
+impl UpdateSubmoduleRemoteHandler {
+    pub fn new(submodules: Arc<dyn SubmoduleGateway>) -> Self {
+        Self { submodules }
+    }
+}
+
+#[async_trait]
+impl Handler<UpdateSubmoduleRemote> for UpdateSubmoduleRemoteHandler {
+    async fn handle(&self, p: UpdateSubmoduleRemote, ctx: &Ctx) -> AppResult<()> {
+        let path = validate_submodule_path(&p.path)?;
+        let known = find_submodule(self.submodules.as_ref(), &p.repo, &path).await?;
+        if !known.initialized {
+            return fail(
+                "submodule.uninitialized",
+                "Inicializa el submódulo antes de actualizarlo al remoto",
+            );
+        }
+        self.submodules
+            .update_remote(&p.repo, &path, progress_of(ctx))
+            .await
     }
 }
 
@@ -196,6 +424,205 @@ mod tests {
             .unwrap_err();
             assert_eq!(e.code, "submodule.invalid-path", "{bad}");
         }
+    }
+
+    fn with_lib(prefix: char) -> FakeSubmodules {
+        FakeSubmodules {
+            snapshot: SubmoduleSnapshot {
+                current: vec![SubmoduleLine {
+                    prefix,
+                    commit: "abc".into(),
+                    path: "vendor/lib".into(),
+                }],
+                config: vec![crate::version_control::domain::SubmoduleConfig {
+                    name: "lib".into(),
+                    path: "vendor/lib".into(),
+                    url: Some("https://x/lib.git".into()),
+                    branch: Some("dev".into()),
+                }],
+                ..Default::default()
+            },
+            existing: vec!["vendor/lib".into()],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn f_26_4_anadir_valida_el_destino_y_no_pisa_nada() {
+        let fake = Arc::new(with_lib(' '));
+        let preview = run(
+            &SubmoduleAddPreviewHandler::new(fake.clone()),
+            VcSubmoduleAddPreview {
+                repo: "/r".into(),
+                url: " https://x/b.git ".into(),
+                path: "./vendor/b/".into(),
+                branch: Some("main".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(preview.path, "vendor/b");
+        assert!(!preview.exists);
+        assert_eq!(
+            preview.command,
+            "git submodule add -b main -- https://x/b.git vendor/b"
+        );
+        let taken = run(
+            &SubmoduleAddPreviewHandler::new(fake.clone()),
+            VcSubmoduleAddPreview {
+                repo: "/r".into(),
+                url: "https://x/b.git".into(),
+                path: "vendor/lib".into(),
+                branch: None,
+            },
+        )
+        .unwrap();
+        assert!(taken.exists);
+
+        let add = AddSubmoduleHandler::new(fake.clone());
+        let e = run(
+            &add,
+            AddSubmodule {
+                repo: "/r".into(),
+                url: "https://x/b.git".into(),
+                path: "vendor/lib".into(),
+                branch: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "submodule.path-exists");
+        let e = run(
+            &add,
+            AddSubmodule {
+                repo: "/r".into(),
+                url: "--upload-pack=x".into(),
+                path: "vendor/b".into(),
+                branch: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "submodule.invalid-url");
+        run(
+            &add,
+            AddSubmodule {
+                repo: "/r".into(),
+                url: "https://x/b.git".into(),
+                path: "vendor/b".into(),
+                branch: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(fake.calls(), vec!["add:https://x/b.git:vendor/b:-"]);
+    }
+
+    #[test]
+    fn f_26_5_quitar_exige_la_ruta_escrita_y_sigue_el_plan() {
+        let fake = Arc::new(with_lib(' '));
+        let preview = run(
+            &SubmoduleRemovePreviewHandler::new(fake.clone()),
+            VcSubmoduleRemovePreview {
+                repo: "/r".into(),
+                path: "vendor/lib".into(),
+                keep_files: true,
+                keep_gitmodules: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(preview.name, "lib");
+        assert_eq!(preview.commands.len(), 2);
+        assert_eq!(preview.commands[0], "git rm --cached -- vendor/lib");
+
+        let h = RemoveSubmoduleHandler::new(fake.clone());
+        let msg = |confirm: &str, keep_files: bool| RemoveSubmodule {
+            repo: "/r".into(),
+            path: "vendor/lib".into(),
+            keep_files,
+            keep_gitmodules: false,
+            confirm: confirm.into(),
+        };
+        let e = run(&h, msg("lib", false)).unwrap_err();
+        assert_eq!(e.code, "submodule.confirm-mismatch");
+        assert!(fake.calls().is_empty());
+        run(&h, msg("vendor/lib", false)).unwrap();
+        assert_eq!(
+            fake.calls(),
+            vec!["Deinit:vendor/lib:lib", "Remove:vendor/lib:lib"]
+        );
+
+        let e = run(
+            &h,
+            RemoveSubmodule {
+                repo: "/r".into(),
+                path: "otro".into(),
+                keep_files: false,
+                keep_gitmodules: false,
+                confirm: "otro".into(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "submodule.not-found");
+
+        // Sin inicializar no hay deinit.
+        let fake = Arc::new(with_lib('-'));
+        run(
+            &RemoveSubmoduleHandler::new(fake.clone()),
+            msg("vendor/lib", false),
+        )
+        .unwrap();
+        assert_eq!(fake.calls(), vec!["Remove:vendor/lib:lib"]);
+    }
+
+    #[test]
+    fn f_26_6_actualizar_al_remoto_muestra_el_rango_de_la_rama_configurada() {
+        let mut fake = with_lib(' ');
+        fake.range = crate::version_control::application::ports::SubmoduleRange {
+            from: Some("abc".into()),
+            to: Some("def".into()),
+            commits: (0..=SUBMODULE_RANGE_LIMIT)
+                .map(|i| SubmoduleCommitDto {
+                    hash: format!("{i:040}"),
+                    short_hash: format!("{i:07}"),
+                    summary: format!("c{i}"),
+                })
+                .collect(),
+        };
+        let fake = Arc::new(fake);
+        let p = run(
+            &SubmoduleRemotePreviewHandler::new(fake.clone()),
+            VcSubmoduleRemotePreview {
+                repo: "/r".into(),
+                path: "vendor/lib".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(p.upstream, "origin/dev");
+        assert_eq!(p.commits.len(), SUBMODULE_RANGE_LIMIT);
+        assert!(p.more);
+        assert_eq!(p.command, "git submodule update --remote -- vendor/lib");
+        run(
+            &UpdateSubmoduleRemoteHandler::new(fake.clone()),
+            UpdateSubmoduleRemote {
+                repo: "/r".into(),
+                path: "vendor/lib".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            fake.calls(),
+            vec![
+                format!("range:vendor/lib:origin/dev:{SUBMODULE_RANGE_LIMIT}"),
+                "update-remote:vendor/lib".to_string()
+            ]
+        );
+        let fake = Arc::new(with_lib('-'));
+        let e = run(
+            &UpdateSubmoduleRemoteHandler::new(fake),
+            UpdateSubmoduleRemote {
+                repo: "/r".into(),
+                path: "vendor/lib".into(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "submodule.uninitialized");
     }
 
     #[test]

@@ -130,6 +130,9 @@ fn FileList(
     /// F-27: menú contextual (ruta, x, y) para ignorar el archivo.
     #[prop(optional, into)]
     on_context: Option<Callback<(String, f64, f64)>>,
+    /// F-26.7: la insignia de un submódulo enlaza a la pestaña Submódulos.
+    #[prop(optional, into)]
+    on_submodule: Option<Callback<String>>,
 ) -> impl IntoView {
     let all = move || files.with(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     view! {
@@ -194,11 +197,31 @@ fn FileList(
                             </span>
                             {submodule
                                 .map(|c| {
-                                    view! {
-                                        <span class="badge submodule-badge" title=change_label(&c)>
-                                            <Icon name="package" />
-                                            {move || format!(" {}", t("submodules.badge"))}
-                                        </span>
+                                    let link = c.path.clone();
+                                    match on_submodule {
+                                        Some(open) => view! {
+                                            <button
+                                                class="badge submodule-badge submodule-link"
+                                                type="button"
+                                                title=change_label(&c)
+                                                aria-label=move || t("submodules.view_link")
+                                                on:click=move |e: web_sys::MouseEvent| {
+                                                    e.stop_propagation();
+                                                    open.run(link.clone());
+                                                }
+                                            >
+                                                <Icon name="package" />
+                                                {move || format!(" {}", t("submodules.badge"))}
+                                            </button>
+                                        }
+                                        .into_any(),
+                                        None => view! {
+                                            <span class="badge submodule-badge" title=change_label(&c)>
+                                                <Icon name="package" />
+                                                {move || format!(" {}", t("submodules.badge"))}
+                                            </span>
+                                        }
+                                        .into_any(),
                                     }
                                 })}
                             {on_context
@@ -919,6 +942,11 @@ pub fn ChangesView(
         ignore_menu.set(None);
         ignore_wizard.set(Some((path, IgnoreChoice { kind, target })));
     };
+    // F-26.7: el cambio de puntero de un submódulo enlaza a su pestaña.
+    let base_tab = StoredValue::new(request_repo.clone());
+    let open_submodules = Callback::new(move |_path: String| {
+        store.set_view(&base_tab.get_value(), RepoView::Submodules);
+    });
     let submodules = Signal::derive(move || {
         status.with(|s| s.as_ref().map(|s| s.submodules.clone()).unwrap_or_default())
     });
@@ -991,6 +1019,7 @@ pub fn ChangesView(
                         on_discard=move |p| discard.set(Some(p))
                         on_context=move |m| ignore_menu.set(Some(m))
                         submodules=submodules
+                        on_submodule=open_submodules
                     />
                     <FileList
                         title=move || t("changes.staged")
@@ -1000,6 +1029,7 @@ pub fn ChangesView(
                         on_action=move |p| act(false, p)
                         action_label=move || t("changes.unstage_all")
                         submodules=submodules
+                        on_submodule=open_submodules
                     />
                     <div class="commit-box">
                         <IdentityChip repo=path.get_value() />
