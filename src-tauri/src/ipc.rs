@@ -84,8 +84,5 @@ pub fn cancel_stream(state: State<'_, Arc<AppState>>, id: String) -> Result<(), 
 }
 
 fn lock_error<T>(_: T) -> ErrorDto {
-    ErrorDto {
-        code: "ipc.lock".into(),
-        message: "Estado interno no disponible".into(),
-    }
+    ErrorDto::new("ipc.lock", "Estado interno no disponible")
 }

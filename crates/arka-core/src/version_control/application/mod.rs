@@ -3,6 +3,7 @@ pub mod conflicts;
 pub mod fakes;
 pub mod handlers;
 mod history_cache;
+pub mod hooks;
 pub mod ignore;
 pub mod integration;
 pub mod maintenance;
@@ -13,6 +14,7 @@ pub mod worktrees;
 
 pub use conflicts::*;
 pub use handlers::*;
+pub use hooks::*;
 pub use ignore::*;
 pub use integration::*;
 pub use maintenance::*;

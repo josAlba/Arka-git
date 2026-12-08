@@ -552,6 +552,28 @@ pub trait LfsGateway: Send + Sync {
     async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
 }
 
+/// F-29: hooks de git (carpeta efectiva, archivos y ejecución manual).
+#[async_trait]
+pub trait HookGateway: Send + Sync {
+    /// Carpeta de hooks, sus archivos, marcadores de gestores, versión de git y últimas ejecuciones.
+    async fn snapshot(&self, repo: &str)
+    -> AppResult<crate::version_control::domain::HookSnapshot>;
+    /// Contenido de un archivo de la carpeta de hooks (como mucho `limit` bytes; `true` si se recortó).
+    async fn read(&self, repo: &str, file_name: &str, limit: usize) -> AppResult<(String, bool)>;
+    /// Renombra un archivo dentro de la carpeta de hooks (falla si el destino existe).
+    async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()>;
+    /// Ejecuta el hook (`git hook run` si `via_git`, si no el script directamente) y guarda la salida.
+    async fn run(
+        &self,
+        repo: &str,
+        name: &str,
+        message: Option<&str>,
+        via_git: bool,
+    ) -> AppResult<arka_contract::HookRunDto>;
+    /// Crea un hook ejecutable nuevo (nunca sobrescribe).
+    async fn install(&self, repo: &str, name: &str, content: &str) -> AppResult<()>;
+}
+
 /// F-27: archivos de reglas de ignorado y seguimiento de rutas.
 #[async_trait]
 pub trait IgnoreGateway: Send + Sync {

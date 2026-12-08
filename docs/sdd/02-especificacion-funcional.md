@@ -1193,3 +1193,86 @@ Escenario: Desactivadas
   Cuando termina un clonado sin foco
   Entonces no se envía ninguna notificación
 ```
+
+## F-29 · Hooks de git visibles y gestionables — P2
+
+**Objetivo**: que un commit, un push o un checkout que falla por un hook no sea un error opaco. El usuario ve qué
+hook se ejecutó, su salida y su código, y lo gestiona sin abrir la terminal. Relacionado con F-04 (Commit) y F-15
+(Auditoría). Issue #201.
+
+### F-29.1 Vista «Hooks»
+
+- Pestaña «Hooks» del repositorio con cada hook: nombre, ruta, activo/desactivado, ejecutable y última salida
+  conocida (código y hace cuánto; clic para verla).
+- Carpeta efectiva: `core.hooksPath` si está configurado (relativo a la raíz del árbol, admite `~/`) o la de
+  `git rev-parse --git-path hooks` (compartida por los worktrees). Se muestran la carpeta y `core.hooksPath`.
+- Solo cuentan los nombres que reconoce git (`man githooks`); los `.sample` se ignoran. `<hook>.disabled` es un hook
+  desactivado por Arka. Si conviven ambos, manda el activo.
+- Gestores detectados por contenido del script, `core.hooksPath` y archivos de la raíz: **husky** (`.husky`),
+  **lefthook** (`lefthook.yml` y variantes), **pre-commit** (`.pre-commit-config.yaml`) y **Arka** (hook de ejemplo).
+- La última salida conocida vive en memoria durante la sesión: la de «Ejecutar ahora» y la de cada operación que
+  falla por un hook.
+- Lógica pura en `arka-core` (`build_hooks`, `classify_hook_file`, `detect_manager`, `supports_hook_run`); E/S en
+  `arka-infra` (`GitHooks`, `HookRunLog`).
+
+### F-29.2 Salida del hook cuando falla una operación
+
+- En las operaciones que ejecutan hooks (`commit`, `push`, `checkout`/`switch`, `merge`, `pull`, `am`), `GitRunner`
+  activa trace2 (`GIT_TRACE2_EVENT`) hacia un archivo temporal privado (creado nuevo, `0600`, se borra al terminar).
+  Los eventos `child_start` con `child_class: "hook"` y su `child_exit` identifican el hook, su código y su duración.
+- Si la operación falla por un hook, el error es `git.hook-failed` y lleva `hook: { hook, exitCode, stdout, stderr,
+  durationMs }` (`ErrorDto.hook` y `DomainError.hook`, opcional y compatible con los errores anteriores).
+- La UI abre un panel de detalle con el hook, el código, la duración y las últimas 12 líneas de la salida, con
+  «Ver salida completa» (stdout y stderr por separado), «Copiar salida» y **«Reintentar»** (commit, push/publicar y
+  cambio de rama). **Nunca se salta un hook**: no se usa `--no-verify` ni se reintenta solo.
+
+### F-29.3 Acciones (siempre con confirmación)
+
+- **Activar / desactivar**: wizard con el renombrado `<hook>` ↔ `<hook>.disabled`; reversible desde la misma vista.
+  No pisa un `.disabled` existente (`hook.exists`).
+- **Ver contenido** en solo lectura (hasta 256 KiB, se avisa si se recorta) y **copiar la ruta**.
+- **Ejecutar ahora**: wizard que muestra el comando y, al confirmar, ejecuta solo el hook (sin la operación git que lo
+  contiene) y enseña salida, código y duración. Con git ≥ 2.36 usa `git hook run <hook> [-- <archivo>]`; con versiones
+  anteriores ejecuta el script directamente desde la raíz del árbol con args en array. `commit-msg`,
+  `prepare-commit-msg` y `applypatch-msg` reciben un mensaje de prueba editable en un archivo temporal dentro de
+  `.git`. Un hook desactivado (`hook.disabled`) o sin permiso de ejecución (`hook.not-executable`) no se ejecuta.
+- **Instalar el hook de ejemplo de Arka**: `commit-msg` POSIX que valida Conventional Commits (deja pasar `Merge`,
+  `Revert`, `fixup!`, `squash!` y `amend!`). Se crea con `create_new` y permiso de ejecución; si ya hay un
+  `commit-msg` activo o desactivado, no se toca (`hook.exists`).
+
+### F-29.4 Aviso en el formulario de commit
+
+- Si `pre-commit` o `commit-msg` están activos y son ejecutables, el formulario de commit avisa de que se ejecutarán,
+  con un acceso a la vista «Hooks».
+
+### Fuera de alcance (F-29)
+
+- Editor de scripts con resaltado (se abre el editor externo), ejecutar hooks sin que el usuario lo pida, hooks del
+  servidor remoto, persistir la última salida entre sesiones y el «Reintentar» en los cambios de rama del grafo y de
+  la paleta (allí se muestra el panel sin reintento).
+
+```gherkin
+Escenario: pre-commit que falla
+  Dado un pre-commit que sale con código 1 y escribe "lint: 2 errores"
+  Cuando hago commit
+  Entonces el commit no se crea
+  Y veo el panel "El hook pre-commit ha fallado" con "Código de salida 1" y su salida
+  Y puedo «Reintentar» el mismo commit
+
+Escenario: Desactivar y reactivar
+  Dado un pre-commit activo
+  Cuando lo desactivo y confirmo
+  Entonces se renombra a pre-commit.disabled y aparece como desactivado
+  Y puedo reactivarlo desde la misma vista
+
+Escenario: Ejecutar ahora
+  Dado un pre-commit ejecutable
+  Cuando elijo «Ejecutar ahora» y confirmo
+  Entonces veo su salida, su código y su duración y no se lanza ningún commit
+
+Escenario: Hook de ejemplo
+  Dado un repositorio sin commit-msg
+  Cuando instalo el hook de ejemplo y confirmo
+  Entonces se crea commit-msg ejecutable
+  Y si ya existía uno, no se sobrescribe
+```

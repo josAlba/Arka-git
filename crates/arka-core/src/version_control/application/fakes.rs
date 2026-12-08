@@ -1230,3 +1230,87 @@ impl super::ports::IgnoreGateway for FakeIgnore {
         Ok(())
     }
 }
+
+/// F-29: carpeta de hooks en memoria. `rename`/`install` modifican el snapshot.
+#[derive(Default)]
+pub struct FakeHooks {
+    pub snapshot: Mutex<crate::version_control::domain::HookSnapshot>,
+    pub contents: HashMap<String, String>,
+    pub exit_code: i32,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeHooks {
+    pub fn with(snapshot: crate::version_control::domain::HookSnapshot) -> Self {
+        Self {
+            snapshot: Mutex::new(snapshot),
+            ..Default::default()
+        }
+    }
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::HookGateway for FakeHooks {
+    async fn snapshot(
+        &self,
+        _repo: &str,
+    ) -> AppResult<crate::version_control::domain::HookSnapshot> {
+        Ok(self.snapshot.lock().unwrap().clone())
+    }
+    async fn read(&self, _repo: &str, file_name: &str, limit: usize) -> AppResult<(String, bool)> {
+        let content = self.contents.get(file_name).cloned().unwrap_or_default();
+        let truncated = content.len() > limit;
+        Ok((content.chars().take(limit).collect(), truncated))
+    }
+    async fn rename(&self, _repo: &str, from: &str, to: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("rename:{from}->{to}"));
+        for f in self.snapshot.lock().unwrap().files.iter_mut() {
+            if f.file_name == from {
+                f.file_name = to.to_string();
+            }
+        }
+        Ok(())
+    }
+    async fn run(
+        &self,
+        _repo: &str,
+        name: &str,
+        message: Option<&str>,
+        via_git: bool,
+    ) -> AppResult<arka_contract::HookRunDto> {
+        self.calls.lock().unwrap().push(format!(
+            "run:{name}:{}:{}",
+            message.unwrap_or("-"),
+            if via_git { "git" } else { "direct" }
+        ));
+        Ok(arka_contract::HookRunDto {
+            hook: name.to_string(),
+            exit_code: self.exit_code,
+            stdout: String::new(),
+            stderr: String::new(),
+            duration_ms: 1,
+            via_git,
+            at: String::new(),
+        })
+    }
+    async fn install(&self, _repo: &str, name: &str, content: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("install:{name}"));
+        self.snapshot
+            .lock()
+            .unwrap()
+            .files
+            .push(crate::version_control::domain::HookFile {
+                file_name: name.to_string(),
+                path: format!("/r/.git/hooks/{name}"),
+                executable: true,
+                head: content.chars().take(200).collect(),
+            });
+        Ok(())
+    }
+}
