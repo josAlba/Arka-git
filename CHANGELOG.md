@@ -6,6 +6,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Corregido
 
+- **Avatar del usuario en el chat del asistente**: mostraba la inicial de «Tú». Ahora usa la identidad git efectiva
+  del repositorio (`user.name`/`user.email`) con el mismo componente que el historial: Gravatar si está activado y
+  existe, e iniciales del nombre si no.
+
 - **Enter envía en el chat del asistente**: antes solo Ctrl/Cmd+Enter enviaba. Ahora Enter envía, Shift+Enter
   inserta un salto de línea y no se envía durante una composición IME ni con una respuesta en curso.
 

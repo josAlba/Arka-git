@@ -247,6 +247,32 @@ pub fn estimate_tokens(text: &str) -> u64 {
     (text.chars().count() as u64).div_ceil(4).max(1)
 }
 
+/// Nombre y email con los que se dibuja el avatar del usuario en el chat (componente `Avatar`, como en el
+/// historial): la identidad git efectiva del repositorio (`user.name`/`user.email`). Sin nombre se usa la parte
+/// local del email; sin identidad, `fallback` (p. ej. «Tú»).
+pub fn chat_user(
+    name: Option<&str>,
+    email: Option<&str>,
+    fallback: &str,
+) -> (String, Option<String>) {
+    let clean = |s: Option<&str>| {
+        s.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let email = clean(email);
+    let name = clean(name)
+        .or_else(|| {
+            email
+                .as_deref()
+                .and_then(|e| e.split('@').next())
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| fallback.to_string());
+    (name, email)
+}
+
 /// Tecla pulsada en el cuadro de mensaje del chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ComposerKey<'a> {
@@ -272,6 +298,20 @@ mod tests {
             shift,
             composing,
         }
+    }
+
+    #[test]
+    fn avatar_del_usuario_con_la_identidad_git() {
+        use crate::format::initials;
+        let (name, email) = chat_user(Some("Ana Pruebas"), Some("ana@e2e.test"), "Tú");
+        assert_eq!(
+            (name.as_str(), email.as_deref()),
+            ("Ana Pruebas", Some("ana@e2e.test"))
+        );
+        assert_eq!(initials(&name), "AP", "no la «T» de «Tú»");
+        let (name, _) = chat_user(Some("  "), Some("ana@e2e.test"), "Tú");
+        assert_eq!(name, "ana");
+        assert_eq!(chat_user(None, Some(" "), "Tú"), ("Tú".into(), None));
     }
 
     #[test]

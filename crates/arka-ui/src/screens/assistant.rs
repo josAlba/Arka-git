@@ -9,15 +9,15 @@ use arka_contract::{
     AgentModeDto, AgentRun, AgentStepDto, AiSettings, Chat, ChatAttachmentDto, ChatAttachmentKind,
     ChatContextPreview, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
     ChatHistoryList, ChatHistorySave, ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts,
-    ChatRole, Checkout, DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt,
-    SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
+    ChatRole, Checkout, CurrentIdentity, DeleteChatPrompt, ErrorDto, Fetch, Pull, Push,
+    RenderChatPrompt, SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::chat::{
-    ChatCommand, ChatSegment, CommandKind, ComposerKey, commands_in_block, commit_proposal,
-    composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
+    ChatCommand, ChatSegment, CommandKind, ComposerKey, chat_user, commands_in_block,
+    commit_proposal, composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
     pull_request_proposal,
 };
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
@@ -165,11 +165,20 @@ fn Bubble(
     content: String,
     #[prop(optional)] streaming: bool,
     #[prop(into)] on_action: Callback<MessageAction>,
+    /// Identidad git del usuario para su avatar (Gravatar o iniciales).
+    #[prop(default = None)]
+    me: Option<(String, Option<String>)>,
 ) -> impl IntoView {
     let user = role == ChatRole::User;
+    let avatar = if user {
+        let (name, email) = me.unwrap_or_else(|| (t("assistant.you"), None));
+        view! { <Avatar name=name email=email.unwrap_or_default() size=24 /> }.into_any()
+    } else {
+        view! { <Avatar name=t("assistant.arka") size=24 /> }.into_any()
+    };
     view! {
         <div class=if user { "assistant-msg user" } else { "assistant-msg" }>
-            <Avatar name=if user { t("assistant.you") } else { t("assistant.arka") } size=24 />
+            {avatar}
             <div class="assistant-bubble">
                 <div class="assistant-author">{if user { t("assistant.you") } else { t("assistant.arka") }}</div>
                 <MessageContent text=content on_action=on_action />
@@ -640,6 +649,20 @@ pub fn AssistantPanel(
     let store = Store::get();
     let repo_sv = StoredValue::new(repo.clone());
     let repo_label = basename(&repo).to_string();
+    // Identidad git efectiva del repositorio para el avatar del usuario (Gravatar o iniciales).
+    let me = RwSignal::new(None::<(String, Option<String>)>);
+    {
+        let repo = repo.clone();
+        spawn(async move {
+            if let Ok(id) = call(CurrentIdentity { repo }).await {
+                me.try_set(Some(chat_user(
+                    id.user_name.as_deref(),
+                    id.email.as_deref(),
+                    &t("assistant.you"),
+                )));
+            }
+        });
+    }
     let messages = RwSignal::new(Vec::<ChatMessageDto>::new());
     let streaming = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
@@ -1264,7 +1287,7 @@ pub fn AssistantPanel(
                         .into_iter()
                         .map(|m| {
                             view! {
-                                <Bubble role=m.role content=m.content on_action=on_action />
+                                <Bubble role=m.role content=m.content on_action=on_action me=me.get() />
                             }
                         })
                         .collect_view()
