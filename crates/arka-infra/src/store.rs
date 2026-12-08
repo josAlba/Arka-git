@@ -173,6 +173,13 @@ impl GroupIdGenerator for UuidIdGenerator {
     }
 }
 
+/// F-24.1: conexiones SSH.
+impl arka_core::ssh::application::SshIdGenerator for UuidIdGenerator {
+    fn next_id(&self) -> String {
+        <Self as IdGenerator>::next_id(self)
+    }
+}
+
 /// F-12.8/F-12.10: prompts e historial también usan ids opacos.
 impl ChatIdGenerator for UuidIdGenerator {
     fn next_id(&self) -> String {

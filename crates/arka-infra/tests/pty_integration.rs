@@ -15,6 +15,7 @@ fn f_18_2_el_pty_lanza_un_shell_lee_su_salida_y_devuelve_el_codigo_de_salida() {
     let dir = std::env::temp_dir();
     let session = PtySession::spawn(PtyOptions {
         shell: "/bin/sh".into(),
+        args: Vec::new(),
         cwd: dir,
         cols: 80,
         rows: 24,
@@ -62,6 +63,7 @@ fn f_18_2_el_pty_lanza_un_shell_lee_su_salida_y_devuelve_el_codigo_de_salida() {
 fn f_18_2_redimensionar_y_matar_una_sesion_viva() {
     let session = PtySession::spawn(PtyOptions {
         shell: "/bin/sh".into(),
+        args: Vec::new(),
         cwd: std::env::temp_dir(),
         cols: 80,
         rows: 24,
