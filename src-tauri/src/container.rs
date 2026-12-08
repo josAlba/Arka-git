@@ -33,11 +33,12 @@ use arka_infra::mcp::McpServer;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
-    GitConflict, GitHistoryReader, GitIdentityConfig, GitIgnoreFiles, GitIntegration, GitLfs,
-    GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
+    GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
+    GitLfs, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
     GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitSignatures, GitStashes,
-    GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore,
-    OpenAiCompatibleProvider, SshCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, HookRunLog, JsonDocumentStore,
+    KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SystemClock, SystemVolumesProbe,
+    UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -75,8 +76,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         Vec::<SshRepository>::new(),
     ));
     let ssh_gateway = Arc::new(SshCli::new());
+    // F-29: última salida conocida de los hooks (operaciones fallidas y «Ejecutar ahora»).
+    let hook_log = HookRunLog::default();
     let git = GitRunner::new()
         .with_audit(audit_log.hook())
+        .with_hook_log(hook_log.clone())
         .with_credentials(Arc::new(ForgeCredentialSource::new(
             forge_store.clone(),
             secrets.clone(),
@@ -115,6 +119,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let lfs = Arc::new(GitLfs::new(git.clone()));
     // F-27: reglas de ignorado.
     let ignore = Arc::new(GitIgnoreFiles::new(git.clone()));
+    // F-29: hooks de git.
+    let hooks = Arc::new(GitHooks::new(git.clone(), hook_log));
     // F-31: verificación de firmas en segundo plano, con caché por hash compartida.
     let signatures = Arc::new(GitSignatures::new(git.clone()));
     let signature_cache = Arc::new(vc::SignatureCache::default());
@@ -379,6 +385,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs))
+        // F-29: hooks de git
+        .register::<VcHooks, _>(vc::HooksQueryHandler::new(hooks.clone()))
+        .register::<VcHookContent, _>(vc::HookContentQueryHandler::new(hooks.clone()))
+        .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
+        .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
+        .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
         // F-31: verificación de firmas GPG/SSH
         .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
             signatures.clone(),

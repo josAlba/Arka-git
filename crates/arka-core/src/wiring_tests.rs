@@ -34,9 +34,9 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIgnore, FakeIntegration,
-    FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures, FakeStashes,
-    FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
+    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures,
+    FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -46,6 +46,7 @@ use crate::workspace::domain::ProjectGroups;
 fn bus() -> Bus {
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
     let refs = Arc::new(FakeRefs::default());
+    let hooks = Arc::new(FakeHooks::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
         crate::version_control::domain::OperationJournal::default(),
     ));
@@ -244,6 +245,12 @@ fn bus() -> Bus {
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        // F-29: hooks de git
+        .register::<VcHooks, _>(vc::HooksQueryHandler::new(hooks.clone()))
+        .register::<VcHookContent, _>(vc::HookContentQueryHandler::new(hooks.clone()))
+        .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
+        .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
+        .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
         .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
             signatures.clone(),
             app_settings.clone(),
@@ -566,7 +573,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 212 - app_only.len());
+    assert_eq!(registered.len(), 217 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

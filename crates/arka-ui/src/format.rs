@@ -576,9 +576,89 @@ pub fn wip_connector_end(head_idx: usize, first: usize, last: usize, row: f64) -
     }
 }
 
+/// F-29.4: hooks activos y ejecutables que correrán al hacer commit (`pre-commit`, `commit-msg`).
+pub fn commit_form_hooks(hooks: &[arka_contract::HookDto]) -> Vec<&'static str> {
+    ["pre-commit", "commit-msg"]
+        .into_iter()
+        .filter(|name| {
+            hooks
+                .iter()
+                .any(|h| h.name == *name && h.active && h.executable)
+        })
+        .collect()
+}
+
+/// F-29.2: salida combinada de un hook (stdout y luego stderr) y sus últimas `max` líneas.
+/// Devuelve el texto y si se ha recortado.
+pub fn hook_output(stdout: &str, stderr: &str, max: usize) -> (String, bool) {
+    let lines: Vec<&str> = [stdout.trim_end(), stderr.trim_end()]
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .flat_map(str::lines)
+        .collect();
+    let cut = lines.len() > max;
+    let tail = &lines[lines.len().saturating_sub(max)..];
+    (tail.join("\n"), cut)
+}
+
+/// Duración legible de una ejecución (`850 ms`, `1.5 s`, `2 min 5 s`).
+pub fn format_duration_ms(ms: u64) -> String {
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else if ms < 60_000 {
+        let tenths = ms / 100;
+        format!("{}.{} s", tenths / 10, tenths % 10)
+    } else {
+        let secs = ms / 1000;
+        format!("{} min {} s", secs / 60, secs % 60)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hook(name: &str, active: bool, executable: bool) -> arka_contract::HookDto {
+        arka_contract::HookDto {
+            name: name.into(),
+            path: format!("/r/.git/hooks/{name}"),
+            active,
+            executable,
+            manager: None,
+            last_run: None,
+        }
+    }
+
+    #[test]
+    fn f_29_el_formulario_avisa_solo_de_pre_commit_y_commit_msg_que_se_ejecutaran() {
+        let hooks = vec![
+            hook("commit-msg", true, true),
+            hook("pre-push", true, true),
+            hook("pre-commit", false, true),
+        ];
+        assert_eq!(commit_form_hooks(&hooks), vec!["commit-msg"]);
+        let hooks = vec![
+            hook("pre-commit", true, false),
+            hook("commit-msg", true, true),
+            hook("pre-commit", true, true),
+        ];
+        assert_eq!(commit_form_hooks(&hooks), vec!["pre-commit", "commit-msg"]);
+        assert!(commit_form_hooks(&[]).is_empty());
+    }
+
+    #[test]
+    fn f_29_la_salida_del_hook_se_resume_con_las_ultimas_lineas() {
+        let (text, cut) = hook_output("a\nb\n", "c\nd\ne\n", 3);
+        assert_eq!(text, "c\nd\ne");
+        assert!(cut);
+        let (text, cut) = hook_output("", "solo\n", 3);
+        assert_eq!(text, "solo");
+        assert!(!cut);
+        assert_eq!(hook_output("", "  \n", 3).0, "");
+        assert_eq!(format_duration_ms(850), "850 ms");
+        assert_eq!(format_duration_ms(1500), "1.5 s");
+        assert_eq!(format_duration_ms(125_000), "2 min 5 s");
+    }
 
     #[test]
     fn f_31_icono_y_clase_del_badge_segun_la_gravedad() {

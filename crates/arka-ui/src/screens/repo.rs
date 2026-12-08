@@ -13,6 +13,7 @@ use super::changes_view::ChangesView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
+use super::hooks::RepoHooksView;
 use super::memory::RepoMemoryView;
 use super::reflog::RepoReflogView;
 use super::remotes::RemoteManager;
@@ -271,6 +272,8 @@ fn Sidebar(
     });
     let worktrees_open = RwSignal::new(true);
 
+    // F-29.2: si un hook (post-checkout) hace fallar el cambio, el panel ofrece «Reintentar».
+    let retry_checkout = StoredValue::new(None::<Callback<String>>);
     let checkout = move |reference: String| {
         let repo = current();
         spawn(async move {
@@ -284,10 +287,17 @@ fn Sidebar(
                     store.success(tf("repo.switched", &[("ref", reference.clone())]), None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, &tf("repo.switch_failed", &[("ref", reference)])),
+                Err(e) => {
+                    let retry = retry_checkout.get_value().map(|cb| {
+                        let reference = reference.clone();
+                        Callback::new(move |()| cb.run(reference.clone()))
+                    });
+                    store.report_retry(&e, &tf("repo.switch_failed", &[("ref", reference)]), retry);
+                }
             }
         });
     };
+    retry_checkout.set_value(Some(Callback::new(checkout)));
     let show_only = move |name: String| {
         let path = current();
         store.set_filter(
@@ -854,6 +864,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
 
     // F-08.1: último fetch y ocupación de red, por pestaña (los worktrees comparten refs).
     let fetch_state = store.fetch_state(&repo);
+    // F-29.2: «Reintentar» del panel del hook (pre-push) repite la misma operación de red.
+    let retry_remote = StoredValue::new(None::<Callback<RemoteOp>>);
     let remote_op = move |op: RemoteOp| {
         let tab = base.get_value();
         if !store.begin_network(&tab) {
@@ -926,7 +938,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             match result {
                 Ok(()) => store.success(format!("{} completado", op.label()), None),
                 Err(e) => {
-                    store.report(&e, &format!("{} ha fallado", op.label()));
+                    let retry = retry_remote
+                        .get_value()
+                        .map(|cb| Callback::new(move |()| cb.run(op)));
+                    store.report_retry(&e, &format!("{} ha fallado", op.label()), retry);
                     crate::notify::notify(
                         store,
                         tf("notify.remote_failed", &[("op", op.label().to_string())]),
@@ -948,6 +963,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             reload.run(());
         });
     };
+    retry_remote.set_value(Some(Callback::new(remote_op)));
 
     // F-08.1: fetch automático silencioso. Comprueba cada `CHECK_PERIOD_MS` si toca; se rearma al
     // cambiar el ajuste y se limpia al cerrar o cambiar de repositorio (desmontaje de la pantalla).
@@ -1579,6 +1595,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
                     {view_tab(RepoView::Reflog, "history", Signal::derive(|| t("repo.reflog")))}
                     {view_tab(RepoView::Submodules, "package", Signal::derive(|| t("repo.submodules")))}
+                    {view_tab(RepoView::Hooks, "webhook", Signal::derive(|| t("repo.hooks")))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
@@ -1620,6 +1637,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
                                 .into_any()
                         }
+                        RepoView::Hooks => view! { <RepoHooksView repo=current() /> }.into_any(),
                     }}
                 </div>
             </div>
