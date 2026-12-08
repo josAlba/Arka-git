@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use arka_contract::{
     DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED, DEFAULT_NOTIFICATIONS_ENABLED, ErrorDto,
-    HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot,
+    HistoryFilterDto, HookFailureDto, ProjectSnapshotDto, WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -53,6 +53,8 @@ pub enum RepoView {
     Reflog,
     /// F-26: submódulos y Git LFS.
     Submodules,
+    /// F-29: hooks de git.
+    Hooks,
 }
 
 /// F-53: órdenes que la paleta envía a la pantalla del repositorio.
@@ -262,6 +264,16 @@ impl SnapshotCell {
     }
 }
 
+/// F-29.2: panel de detalle de un hook que hizo fallar una operación.
+#[derive(Clone)]
+pub struct HookFailureView {
+    /// Operación que falló (título del aviso, p. ej. «No se pudo crear el commit»).
+    pub title: String,
+    pub failure: HookFailureDto,
+    /// «Reintentar» repite la misma operación (nunca salta el hook).
+    pub retry: Option<Callback<()>>,
+}
+
 #[derive(Clone, Copy)]
 pub struct Store {
     pub open_repos: RwSignal<Vec<String>>,
@@ -291,6 +303,8 @@ pub struct Store {
     pub home_section: RwSignal<HomeSection>,
     /// F-24.5: repositorio remoto seleccionado en «Remotos SSH» (con su panel de terminal).
     pub ssh_selected: RwSignal<Option<crate::ssh::RemoteTarget>>,
+    /// F-29.2: hook que acaba de hacer fallar una operación (panel de detalle).
+    pub hook_failure: RwSignal<Option<HookFailureView>>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -392,6 +406,7 @@ impl Store {
             assistant_width: RwSignal::new(load_width(&panels::ASSISTANT)),
             home_section: RwSignal::new(HomeSection::Dashboard),
             ssh_selected: RwSignal::new(None),
+            hook_failure: RwSignal::new(None),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -761,8 +776,22 @@ impl Store {
     }
 
     /// Muestra un error de la capa de aplicación como toast.
+    ///
+    /// F-29.2: si lo causó un hook, abre su panel de detalle (salida y código) en su lugar.
     pub fn report(&self, e: &ErrorDto, title: &str) {
-        self.toast(ToastKind::Error, title, Some(e.message.clone()));
+        self.report_retry(e, title, None);
+    }
+
+    /// Como `report`, con «Reintentar» en el panel del hook si la operación falló por uno.
+    pub fn report_retry(&self, e: &ErrorDto, title: &str, retry: Option<Callback<()>>) {
+        match &e.hook {
+            Some(hook) => self.hook_failure.set(Some(HookFailureView {
+                title: title.to_string(),
+                failure: (**hook).clone(),
+                retry,
+            })),
+            None => self.toast(ToastKind::Error, title, Some(e.message.clone())),
+        }
     }
 
     pub fn set_ai_wizard(&self, open: bool) {

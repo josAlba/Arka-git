@@ -813,6 +813,54 @@ export const ignorePreview = {
   affected: 'logs/app.log',
 };
 
+/** F-29: hooks del repositorio (uno activo con su última salida, uno desactivado, uno sin +x). */
+export const hooks = {
+  dir: `${REPO}/.git/hooks`,
+  managers: ['pre-commit'],
+  gitHookRun: true,
+  hooks: [
+    {
+      name: 'pre-commit',
+      path: `${REPO}/.git/hooks/pre-commit`,
+      active: true,
+      executable: true,
+      manager: 'pre-commit',
+      lastRun: {
+        hook: 'pre-commit',
+        exitCode: 1,
+        stdout: '',
+        stderr: 'ruff....................Failed\nsrc/app.py:3: F401 unused import',
+        durationMs: 840,
+        viaGit: true,
+        at: '2026-12-08T10:00:00Z',
+      },
+    },
+    {
+      name: 'post-checkout',
+      path: `${REPO}/.git/hooks/post-checkout`,
+      active: true,
+      executable: false,
+    },
+    {
+      name: 'pre-push',
+      path: `${REPO}/.git/hooks/pre-push.disabled`,
+      active: false,
+      executable: true,
+    },
+  ],
+};
+
+/** F-29: resultado de «Ejecutar ahora». */
+export const hookRun = {
+  hook: 'pre-commit',
+  exitCode: 0,
+  stdout: 'lint ok',
+  stderr: '',
+  durationMs: 1500,
+  viaGit: true,
+  at: '2026-12-08T10:05:00Z',
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -860,4 +908,6 @@ export const fixtures = {
   submodules: submodules as Array<Record<string, unknown>>,
   lfsStatus: lfsStatus as Record<string, unknown>,
   ignorePreview: ignorePreview as Record<string, unknown>,
+  hooks: hooks as Record<string, unknown>,
+  hookRun: hookRun as Record<string, unknown>,
 };

@@ -7,7 +7,7 @@ type Fixtures = typeof defaultFixtures;
 export interface TauriMockOptions {
   fixtures?: Partial<Fixtures>;
   /** Mensajes que deben rechazarse con `{ code, message }`. */
-  reject?: Record<string, { code: string; message: string }>;
+  reject?: Record<string, { code: string; message: string; hook?: Record<string, unknown> }>;
 }
 
 /**
@@ -348,6 +348,20 @@ export async function installTauriMock(
           case 'vc.submodules.update':
           case 'vc.submodules.sync':
           case 'vc.lfs.pull':
+            return null;
+          case 'vc.hooks':
+            return data.hooks;
+          case 'vc.hooks.content':
+            return {
+              name: payload.name,
+              path: `${(data.hooks as Record<string, unknown>).dir}/${payload.name}`,
+              content: `#!/bin/sh\n# hook ${payload.name}\nexit 0\n`,
+              truncated: false,
+            };
+          case 'vc.hooks.run':
+            return { ...data.hookRun, hook: payload.name };
+          case 'vc.hooks.setEnabled':
+          case 'vc.hooks.installSample':
             return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':

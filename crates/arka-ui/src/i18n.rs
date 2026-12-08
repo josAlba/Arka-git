@@ -8477,6 +8477,202 @@ pub const DICT: &[Entry] = &[
         "Repositorio clonado en el servidor",
         "Repository cloned on the server"
     ),
+    // ─────────── F-29 · Hooks de git ───────────
+    entry!("repo.hooks", "Hooks", "Hooks"),
+    entry!("hooks.title", "Hooks de git", "Git hooks"),
+    entry!(
+        "hooks.intro",
+        "Scripts que git ejecuta en commit, push o checkout. Arka nunca los salta: si uno falla, verás su salida.",
+        "Scripts git runs on commit, push or checkout. Arka never skips them: if one fails, you'll see its output."
+    ),
+    entry!("hooks.loading", "Buscando hooks…", "Looking for hooks…"),
+    entry!(
+        "hooks.empty",
+        "Este repositorio no tiene hooks activos ni desactivados (los .sample no cuentan).",
+        "This repository has no active or disabled hooks (.sample files don't count)."
+    ),
+    entry!("hooks.dir", "Carpeta", "Folder"),
+    entry!(
+        "hooks.hooks_path_hint",
+        "git busca los hooks en core.hooksPath en lugar de .git/hooks",
+        "git looks for hooks in core.hooksPath instead of .git/hooks"
+    ),
+    entry!(
+        "hooks.no_git_hook_run",
+        "Tu versión de git no tiene «git hook run» (llegó en 2.36): «Ejecutar ahora» lanzará el script directamente.",
+        "Your git version has no \"git hook run\" (added in 2.36): \"Run now\" will launch the script directly."
+    ),
+    entry!("hooks.active", "Activo", "Active"),
+    entry!("hooks.inactive", "Desactivado", "Disabled"),
+    entry!("hooks.not_executable", "No ejecutable", "Not executable"),
+    entry!(
+        "hooks.not_executable_hint",
+        "Sin permiso de ejecución git lo ignora. Dale permiso con chmod +x.",
+        "Without execute permission git ignores it. Grant it with chmod +x."
+    ),
+    entry!(
+        "hooks.last_run",
+        "Código {code} · {when}",
+        "Exit {code} · {when}"
+    ),
+    entry!(
+        "hooks.last_run_hint",
+        "Ver la última salida conocida",
+        "View the last known output"
+    ),
+    entry!(
+        "hooks.last_run_title",
+        "Última salida de {hook}",
+        "Last output of {hook}"
+    ),
+    entry!("hooks.view_content", "Ver contenido", "View content"),
+    entry!("hooks.copy_path", "Copiar ruta", "Copy path"),
+    entry!("hooks.path_copied", "Ruta copiada", "Path copied"),
+    entry!("hooks.run_now", "Ejecutar ahora", "Run now"),
+    entry!("hooks.enable", "Activar", "Enable"),
+    entry!("hooks.disable", "Desactivar", "Disable"),
+    entry!(
+        "hooks.content_failed",
+        "No se pudo leer el hook",
+        "Could not read the hook"
+    ),
+    entry!(
+        "hooks.content_title",
+        "Contenido de {hook}",
+        "{hook} content"
+    ),
+    entry!(
+        "hooks.read_only",
+        "Solo lectura. Para editarlo, ábrelo en tu editor.",
+        "Read only. To edit it, open it in your editor."
+    ),
+    entry!(
+        "hooks.truncated",
+        "El archivo es muy grande: solo se muestra el principio.",
+        "The file is very large: only the beginning is shown."
+    ),
+    entry!(
+        "hooks.install",
+        "Instalar hook de ejemplo",
+        "Install sample hook"
+    ),
+    entry!(
+        "hooks.install_hint",
+        "Instala un commit-msg que valida Conventional Commits",
+        "Installs a commit-msg hook that validates Conventional Commits"
+    ),
+    entry!(
+        "hooks.install_exists",
+        "Ya hay un commit-msg: Arka no lo sobrescribe",
+        "There is already a commit-msg hook: Arka won't overwrite it"
+    ),
+    entry!(
+        "hooks.install_title",
+        "Instalar el hook de ejemplo de Arka",
+        "Install Arka's sample hook"
+    ),
+    entry!(
+        "hooks.install_summary",
+        "Se creará un hook commit-msg ejecutable que rechaza los mensajes que no siguen Conventional Commits (p. ej. «feat(ui): …»).",
+        "An executable commit-msg hook will be created that rejects messages not following Conventional Commits (e.g. \"feat(ui): …\")."
+    ),
+    entry!(
+        "hooks.install_never_overwrites",
+        "Si ya existe un commit-msg (activo o desactivado) no se toca y la instalación se cancela.",
+        "If a commit-msg hook already exists (active or disabled) it's left untouched and the install is cancelled."
+    ),
+    entry!(
+        "hooks.installed",
+        "Hook de ejemplo instalado",
+        "Sample hook installed"
+    ),
+    entry!(
+        "hooks.install_failed",
+        "No se pudo instalar el hook",
+        "Could not install the hook"
+    ),
+    entry!("hooks.enable_title", "Activar {hook}", "Enable {hook}"),
+    entry!("hooks.disable_title", "Desactivar {hook}", "Disable {hook}"),
+    entry!(
+        "hooks.enable_summary",
+        "El hook recupera su nombre y git volverá a ejecutarlo.",
+        "The hook gets its name back and git will run it again."
+    ),
+    entry!(
+        "hooks.disable_summary",
+        "El hook se renombra y git dejará de ejecutarlo hasta que lo reactives.",
+        "The hook is renamed and git will stop running it until you enable it again."
+    ),
+    entry!(
+        "hooks.reversible",
+        "Es reversible: el contenido no cambia y se reactiva desde esta misma vista.",
+        "It's reversible: the content doesn't change and you can enable it again from this view."
+    ),
+    entry!("hooks.enabled_done", "Hook activado", "Hook enabled"),
+    entry!("hooks.disabled_done", "Hook desactivado", "Hook disabled"),
+    entry!(
+        "hooks.toggle_failed",
+        "No se pudo cambiar el hook",
+        "Could not change the hook"
+    ),
+    entry!("hooks.run_title", "Ejecutar {hook}", "Run {hook}"),
+    entry!("hooks.step_result", "Resultado", "Result"),
+    entry!(
+        "hooks.run_summary",
+        "Se ejecutará solo el hook, sin lanzar la operación de git que lo contiene:",
+        "Only the hook will run, without launching the git operation that contains it:"
+    ),
+    entry!(
+        "hooks.run_direct",
+        "Se ejecuta el script directamente desde la raíz del repositorio.",
+        "The script runs directly from the repository root."
+    ),
+    entry!(
+        "hooks.test_message",
+        "Mensaje de commit de prueba",
+        "Test commit message"
+    ),
+    entry!(
+        "hooks.run_warning",
+        "El hook se ejecuta con tus permisos y puede modificar archivos. Revisa su contenido si no lo conoces.",
+        "The hook runs with your permissions and may modify files. Check its content if you don't know it."
+    ),
+    entry!(
+        "hooks.run_failed",
+        "No se pudo ejecutar el hook",
+        "Could not run the hook"
+    ),
+    entry!(
+        "hooks.exit_code",
+        "Código de salida {code}",
+        "Exit code {code}"
+    ),
+    entry!("hooks.copy_output", "Copiar salida", "Copy output"),
+    entry!("hooks.no_output", "Sin salida.", "No output."),
+    entry!("hooks.show_full", "Ver salida completa", "View full output"),
+    entry!("hooks.show_less", "Ver menos", "Show less"),
+    entry!(
+        "hooks.failure_title",
+        "El hook {hook} ha fallado",
+        "The {hook} hook failed"
+    ),
+    entry!(
+        "hooks.failure_hint",
+        "git ejecutó {hook} y terminó con error, así que la operación no se ha completado. Corrige lo que indica su salida y reintenta.",
+        "git ran {hook} and it exited with an error, so the operation wasn't completed. Fix what its output says and retry."
+    ),
+    entry!(
+        "hooks.never_skipped",
+        "Arka no salta los hooks. Si necesitas evitarlo, desactívalo a mano desde la vista Hooks.",
+        "Arka never skips hooks. If you need to bypass one, disable it yourself from the Hooks view."
+    ),
+    entry!("hooks.retry", "Reintentar", "Retry"),
+    entry!(
+        "changes.hooks_notice",
+        "Al hacer commit se ejecutarán estos hooks: {hooks}",
+        "Committing will run these hooks: {hooks}"
+    ),
+    entry!("changes.hooks_manage", "Ver hooks", "View hooks"),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

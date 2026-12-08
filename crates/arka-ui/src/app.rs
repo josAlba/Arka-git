@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::components::command_palette::{CommandPalette, detect_platform};
+use crate::components::hook_output::HookFailurePanel;
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
@@ -656,6 +657,7 @@ pub fn App() -> impl IntoView {
             }}
             <CommandPalette />
             <ShortcutHelp />
+            <HookFailurePanel />
             <Toasts />
         </div>
     }
@@ -703,6 +705,7 @@ pub fn DetachedAssistant(repo: String) -> impl IntoView {
                 }
             />
             {move || store.ai_wizard_open.get().then(|| view! { <AiSetupWizard on_close=move |()| store.set_ai_wizard(false) /> })}
+            <HookFailurePanel />
             <Toasts />
         </div>
     }
