@@ -6,6 +6,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Corregido
 
+- **Respuesta final de la investigación como Markdown** (F-22.1): al terminar, el chat podía mostrar el JSON crudo
+  `{"final":"…"}` con comillas escapadas. El protocolo del agente se interpreta ahora de forma tolerante (JSON plano,
+  dentro de una valla ```json, con texto antes o después, con saltos o comillas sin escapar y `final` doblemente
+  codificado) y se desescapa; si el modelo ignora el formato se muestra su texto tal cual, nunca JSON.
+
 - **El chat usa la memoria indexada del repositorio**: solo se adjuntaban los extractos que coincidían con la
   pregunta, así que una pregunta general («¿de qué trata el proyecto?») llegaba con un contexto vacío y el modelo
   respondía que no tenía información. Ahora cada mensaje incluye el mapa del repositorio (módulos, símbolos centrales,

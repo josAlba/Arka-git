@@ -22,11 +22,12 @@ use super::ports::{
     ConflictContextSource, RepoTextSource, SecretStore, secret_key,
 };
 use crate::assistant::domain::{
-    AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt, ConflictPrompt,
-    MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
-    SavedConversation, SavedPrompt, attachment_block, estimate_tokens, is_builtin, normalize_title,
-    parse_commit_suggestion, parse_conflict_suggestion, parse_pull_request, provider_info,
-    providers, render_template, validate_prompt,
+    AgentAction, AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt,
+    ConflictPrompt, MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
+    SavedConversation, SavedPrompt, agent_final_text, attachment_block, estimate_tokens,
+    is_builtin, normalize_title, parse_agent_action, parse_commit_suggestion,
+    parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
+    validate_prompt,
 };
 use crate::memory::application::ports::ContextFacade;
 use crate::memory::domain::context::{
@@ -756,37 +757,6 @@ fn citations_in(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Respuesta JSON del agente: una herramienta o el texto final.
-enum AgentAction {
-    Tool {
-        name: String,
-        args: serde_json::Value,
-    },
-    Final(String),
-}
-
-fn parse_agent_action(raw: &str) -> Option<AgentAction> {
-    let start = raw.find('{')?;
-    let end = raw.rfind('}')?;
-    let value: serde_json::Value = serde_json::from_str(&raw[start..=end]).ok()?;
-    if let Some(final_text) = value.get("final").and_then(|v| v.as_str()) {
-        return Some(AgentAction::Final(final_text.trim().to_string()));
-    }
-    let name = value
-        .get("tool")
-        .and_then(|v| v.as_str())?
-        .trim()
-        .to_string();
-    if name.is_empty() {
-        return None;
-    }
-    let args = value
-        .get("args")
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!({}));
-    Some(AgentAction::Tool { name, args })
-}
-
 fn agent_system(mode: AgentModeDto) -> String {
     let plan_rules = if mode == AgentModeDto::Plan {
         "Cuando termines, `final` debe ser un plan Markdown completo con: \
@@ -1090,7 +1060,8 @@ impl Handler<AgentRun> for AgentRunHandler {
                 max_tokens: 4096,
             };
             let raw = self.completion.run(prompt, ctx).await?;
-            let action = parse_agent_action(&raw).unwrap_or(AgentAction::Final(raw.clone()));
+            let action = parse_agent_action(&raw)
+                .unwrap_or_else(|| AgentAction::Final(agent_final_text(&raw)));
             match action {
                 AgentAction::Final(text) => {
                     answer = Some(text.trim().to_string());
