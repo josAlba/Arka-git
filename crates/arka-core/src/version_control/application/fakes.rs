@@ -1230,3 +1230,80 @@ impl super::ports::IgnoreGateway for FakeIgnore {
         Ok(())
     }
 }
+
+/// F-31: verificación de firmas en memoria. Registra cada «proceso» lanzado.
+#[derive(Default)]
+pub struct FakeSignatures {
+    pub token: Mutex<String>,
+    /// Salida de `signature_log` por hash (una línea con `SIGNATURE_LOG_FORMAT`).
+    pub log: HashMap<String, String>,
+    pub verify: HashMap<String, String>,
+    pub tags: Vec<super::ports::AnnotatedTag>,
+    pub gpg: Option<String>,
+    pub allowed: Option<(String, String)>,
+    pub calls: Mutex<Vec<String>>,
+    pub envs: Mutex<Vec<super::ports::SignatureEnv>>,
+}
+
+impl FakeSignatures {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: String, env: &super::ports::SignatureEnv) {
+        self.calls.lock().unwrap().push(call);
+        self.envs.lock().unwrap().push(env.clone());
+    }
+}
+
+#[async_trait]
+impl super::ports::SignatureGateway for FakeSignatures {
+    async fn trust_token(&self, _repo: Option<&str>, _env: &super::ports::SignatureEnv) -> String {
+        self.token.lock().unwrap().clone()
+    }
+    async fn signature_log(
+        &self,
+        _repo: &str,
+        hashes: &[String],
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("log:{}", hashes.join(",")), env);
+        Ok(hashes
+            .iter()
+            .filter_map(|h| self.log.get(h).cloned())
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+    async fn verify_commit(
+        &self,
+        _repo: &str,
+        hash: &str,
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("verify-commit:{hash}"), env);
+        Ok(self.verify.get(hash).cloned().unwrap_or_default())
+    }
+    async fn annotated_tags(&self, _repo: &str) -> AppResult<Vec<super::ports::AnnotatedTag>> {
+        Ok(self.tags.clone())
+    }
+    async fn verify_tag(
+        &self,
+        _repo: &str,
+        name: &str,
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("verify-tag:{name}"), env);
+        Ok(self.verify.get(name).cloned().unwrap_or_default())
+    }
+    async fn gpg_keys(&self, _env: &super::ports::SignatureEnv) -> Option<String> {
+        self.gpg.clone()
+    }
+    async fn gnupg_home(&self, env: &super::ports::SignatureEnv) -> Option<String> {
+        env.gnupg_home
+            .clone()
+            .or_else(|| Some("/home/ana/.gnupg".into()))
+    }
+    async fn allowed_signers(&self, _repo: Option<&str>) -> Option<(String, String)> {
+        self.allowed.clone()
+    }
+}
