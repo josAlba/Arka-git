@@ -1,11 +1,13 @@
 pub mod activity_view;
 pub mod assistant;
 pub mod changes_view;
+pub mod compare;
 pub mod github;
 pub mod github_repos;
 pub mod graph_view;
 pub mod health;
 pub mod home;
+pub mod hooks;
 pub mod integrations;
 pub mod memory;
 pub mod memory_stage;

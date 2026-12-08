@@ -7,8 +7,8 @@ use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
 use super::ports::{
-    AiCompletionPort, ChatIdGenerator, CommitContext, CompletionRequest, ConflictContext,
-    ConflictContextSource, RepoTextSource, SecretStore,
+    AiCompletionPort, ChatIdGenerator, CommitContext, Completed, CompletionRequest,
+    ConflictContext, ConflictContextSource, RepoTextSource, SecretStore,
 };
 use crate::shared::DomainError;
 use crate::shared::{AppResult, Ctx};
@@ -70,6 +70,8 @@ pub struct FakeAi {
     pub reply: AppResult<String>,
     pub models: Vec<AiModelDto>,
     pub requests: Mutex<Vec<(CompletionRequest, String)>>,
+    /// Modelo que «informa» el proveedor (#222); `None` = no lo informa.
+    pub reported_model: Option<String>,
 }
 
 impl FakeAi {
@@ -83,6 +85,7 @@ impl FakeAi {
                 context_length: None,
             }],
             requests: Mutex::default(),
+            reported_model: None,
         }
     }
     pub fn requests(&self) -> Vec<(CompletionRequest, String)> {
@@ -117,6 +120,18 @@ impl AiCompletionPort for FakeAi {
             }
         }
         self.reply.clone()
+    }
+    async fn complete_reporting(
+        &self,
+        req: CompletionRequest,
+        api_key: &str,
+        ctx: &Ctx,
+    ) -> AppResult<Completed> {
+        let text = self.complete(req, api_key, ctx).await?;
+        Ok(Completed {
+            text,
+            model: self.reported_model.clone(),
+        })
     }
     async fn list_models(&self, _api_key: &str) -> AppResult<Vec<AiModelDto>> {
         Ok(self.models.clone())

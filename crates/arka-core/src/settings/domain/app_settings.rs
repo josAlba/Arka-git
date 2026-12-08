@@ -92,6 +92,13 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(enabled) = patch.notifications_enabled {
         next.notifications_enabled = enabled;
     }
+    // F-31: badges de firma y `GNUPGHOME`; vaciar el campo vuelve al del entorno.
+    if let Some(enabled) = patch.signature_badges {
+        next.signature_badges = enabled;
+    }
+    if let Some(home) = patch.gnupg_home {
+        next.gnupg_home = normalize_optional(home);
+    }
     Ok(next)
 }
 
@@ -294,6 +301,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(preserved.graph_focus, focus);
+    }
+
+    #[test]
+    fn f_31_badges_de_firma_y_gnupghome_se_mezclan_y_se_conservan() {
+        let base = AppSettingsDto::default();
+        let off = apply_patch(
+            &base,
+            SettingsPatch {
+                signature_badges: Some(false),
+                gnupg_home: Some(Some("  /home/ana/.gnupg-test ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!off.signature_badges);
+        assert_eq!(off.gnupg_home.as_deref(), Some("/home/ana/.gnupg-test"));
+        let kept = apply_patch(&off, SettingsPatch::default()).unwrap();
+        assert!(!kept.signature_badges);
+        assert_eq!(kept.gnupg_home, off.gnupg_home);
+        let cleared = apply_patch(
+            &off,
+            SettingsPatch {
+                gnupg_home: Some(Some("   ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cleared.gnupg_home, None);
     }
 
     #[test]

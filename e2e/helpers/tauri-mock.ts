@@ -7,7 +7,7 @@ type Fixtures = typeof defaultFixtures;
 export interface TauriMockOptions {
   fixtures?: Partial<Fixtures>;
   /** Mensajes que deben rechazarse con `{ code, message }`. */
-  reject?: Record<string, { code: string; message: string }>;
+  reject?: Record<string, { code: string; message: string; hook?: Record<string, unknown> }>;
 }
 
 /**
@@ -251,6 +251,34 @@ export async function installTauriMock(
             return data.activity;
           case 'assistant.settings':
             return data.aiSettings;
+          case 'assistant.configure': {
+            // F-12.1: misma semántica que el handler (la clave nunca vuelve a la UI, solo `configured`)
+            const ai = data.aiSettings as { activeProvider: string | null; providers: Array<Record<string, unknown>> };
+            const p = ai.providers.find((x) => x.kind === payload.kind);
+            if (p) {
+              p.model = payload.model;
+              if (payload.apiKey) p.configured = true;
+            }
+            if (payload.activate || ai.activeProvider === null) ai.activeProvider = String(payload.kind);
+            return null;
+          }
+          case 'assistant.removeKey': {
+            const ai = data.aiSettings as { activeProvider: string | null; providers: Array<Record<string, unknown>> };
+            const p = ai.providers.find((x) => x.kind === payload.kind);
+            if (p) p.configured = false;
+            if (ai.activeProvider === payload.kind) {
+              const next = ai.providers.find((x) => x.configured);
+              ai.activeProvider = next ? String(next.kind) : null;
+            }
+            return null;
+          }
+          case 'assistant.models':
+            return [
+              { id: 'openrouter/free', name: 'Free router' },
+              { id: 'anthropic/claude-opus-5.5', name: 'Claude Opus 5.5' },
+            ];
+          case 'assistant.testConnection':
+            return { latencyMs: 42 };
           case 'assistant.prompts':
             return data.chatPrompts;
           case 'assistant.history':
@@ -347,6 +375,22 @@ export async function installTauriMock(
             return { inProgress: false, conflictedFiles: [], message: 'HEAD movido' };
           case 'vc.submodules':
             return data.submodules;
+          case 'vc.signatures': {
+            const sigs = data.signatures as Record<string, unknown>;
+            return ((payload.hashes ?? []) as string[]).map((hash) => ({
+              hash,
+              signature: sigs[hash] ?? data.unsignedSignature,
+            }));
+          }
+          case 'vc.commitSignature':
+            return (
+              (data.signatures as Record<string, unknown>)[String(payload.hash ?? '')] ??
+              data.unsignedSignature
+            );
+          case 'vc.tagSignatures':
+            return data.tagSignatures;
+          case 'vc.trustedKeys':
+            return data.trustedKeys;
           case 'vc.lfs.status':
             return data.lfsStatus;
           case 'vc.ignore.preview': {
@@ -358,6 +402,14 @@ export async function installTauriMock(
             }
             return data.ignorePreview;
           }
+          case 'vc.compareRefs':
+            return {
+              ...data.compareRefs,
+              base: payload.base ?? data.compareRefs.base,
+              compared: payload.compared ?? data.compareRefs.compared,
+            };
+          case 'vc.compareFileDiff':
+            return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
           case 'vc.rules.file': {
             const file = String(payload.file);
             const files = data.rulesFiles as Record<string, string>;
@@ -418,6 +470,20 @@ export async function installTauriMock(
           case 'vc.submodules.update':
           case 'vc.submodules.sync':
           case 'vc.lfs.pull':
+            return null;
+          case 'vc.hooks':
+            return data.hooks;
+          case 'vc.hooks.content':
+            return {
+              name: payload.name,
+              path: `${(data.hooks as Record<string, unknown>).dir}/${payload.name}`,
+              content: `#!/bin/sh\n# hook ${payload.name}\nexit 0\n`,
+              truncated: false,
+            };
+          case 'vc.hooks.run':
+            return { ...data.hookRun, hook: payload.name };
+          case 'vc.hooks.setEnabled':
+          case 'vc.hooks.installSample':
             return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':

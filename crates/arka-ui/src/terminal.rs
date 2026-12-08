@@ -25,17 +25,12 @@ thread_local! {
 fn set(target: &Object, key: &str, value: &JsValue) -> Result<(), ErrorDto> {
     Reflect::set(target, &JsValue::from_str(key), value)
         .map(|_| ())
-        .map_err(|e| ErrorDto {
-            code: "ipc.serialize".into(),
-            message: format!("{e:?}"),
-        })
+        .map_err(|e| ErrorDto::new("ipc.serialize", format!("{e:?}")))
 }
 
 fn from_js<T: DeserializeOwned>(value: JsValue) -> Result<T, ErrorDto> {
-    serde_wasm_bindgen::from_value(value).map_err(|e| ErrorDto {
-        code: "ipc.deserialize".into(),
-        message: e.to_string(),
-    })
+    serde_wasm_bindgen::from_value(value)
+        .map_err(|e| ErrorDto::new("ipc.deserialize", e.to_string()))
 }
 
 fn text_payload(value: &JsValue) -> Option<String> {

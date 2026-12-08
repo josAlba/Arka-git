@@ -243,10 +243,7 @@ pub async fn terminal_open_ssh(
         .map_err(ErrorDto::from)?
         .into_iter()
         .find(|c| c.id == connection_id)
-        .ok_or_else(|| ErrorDto {
-            code: "ssh.connection-not-found".into(),
-            message: "La conexión SSH ya no existe".into(),
-        })?;
+        .ok_or_else(|| ErrorDto::new("ssh.connection-not-found", "La conexión SSH ya no existe"))?;
     // Se vuelve a validar: lo que llega al PTY pasa siempre por el dominio.
     let connection = SshConnection::from_input(
         saved.id.clone(),

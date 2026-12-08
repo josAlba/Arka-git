@@ -5,9 +5,10 @@ use arka_contract::{
     AiSettings, AiSettingsDto, ApplyDiffSelection, ApplyProfile, Commit, ConflictConfidenceDto,
     ConflictFileDto, ConflictFileSuggestionDto, ConflictSuggestionDto, CurrentIdentity,
     CurrentIdentityDto, DiffApplyModeDto, DiffLineKindDto, Discard, FileChangeDto, FileDiffDto,
-    FileState, GenerateCommitMessage, HunkSelectionDto, IdentityProfileDto, IdentityScope,
-    IgnoreKindDto, IgnoreTargetDto, ListProfiles, ResolveAllConflicts, SigningFormat, Stage,
-    StatusDto, SubmoduleChangeDto, Unstage, VcConflictFile, VcFileDiff,
+    FileState, GenerateCommitMessage, HooksDto, HunkSelectionDto, IdentityProfileDto,
+    IdentityScope, IgnoreKindDto, IgnoreTargetDto, ListProfiles, ResolveAllConflicts,
+    SigningFormat, Stage, StatusDto, SubmoduleChangeDto, Unstage, VcConflictFile, VcFileDiff,
+    VcHooks,
 };
 use leptos::html::Input;
 use leptos::prelude::*;
@@ -20,12 +21,12 @@ use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix}
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
 use crate::format::{IdentityWarning, identity_warning};
-use crate::format::{file_extension, has_folder};
+use crate::format::{commit_form_hooks, file_extension, has_folder};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::{Active, RepoView, Store};
-use crate::util::spawn;
+use crate::util::{spawn, use_async};
 
 /// Archivo seleccionado: (ruta, preparado).
 type Sel = Option<(String, bool)>;
@@ -528,6 +529,41 @@ pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
     }
 }
 
+/// F-29.4: aviso en el formulario de commit cuando `pre-commit` o `commit-msg` se ejecutarán.
+#[component]
+fn CommitHooksNotice(repo: String, tab: String) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo);
+    let tab = StoredValue::new(tab);
+    let hooks = use_async(move || {
+        call(VcHooks {
+            repo: path.get_value(),
+        })
+    });
+    move || {
+        let names = hooks.data.with(|h: &Option<HooksDto>| {
+            h.as_ref()
+                .map(|h| commit_form_hooks(&h.hooks))
+                .unwrap_or_default()
+        });
+        (!names.is_empty()).then(|| {
+            let list = names.join(", ");
+            view! {
+                <div class="callout info commit-hooks-notice" role="status">
+                    <Icon name="webhook" />
+                    <span class="grow">{tf("changes.hooks_notice", &[("hooks", list)])}</span>
+                    <button
+                        class="btn ghost sm"
+                        on:click=move |_| store.set_view(&tab.get_value(), RepoView::Hooks)
+                    >
+                        {move || t("changes.hooks_manage")}
+                    </button>
+                </div>
+            }
+        })
+    }
+}
+
 /// F-04 Cambios, staging y commit + F-12.2 IA genera título y descripción + F-20.4 selector de perfil.
 #[component]
 pub fn ChangesView(
@@ -875,6 +911,8 @@ pub fn ChangesView(
             && conflicts() == 0
     };
 
+    // F-29.2: «Reintentar» del panel del hook repite el commit con el formulario actual.
+    let retry_commit = StoredValue::new(None::<Callback<()>>);
     let commit = move || {
         busy.set(true);
         let msg = Commit {
@@ -903,11 +941,14 @@ pub fn ChangesView(
                     sel.try_set(None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, &t("changes.commit_failed")),
+                Err(e) => {
+                    store.report_retry(&e, &t("changes.commit_failed"), retry_commit.get_value())
+                }
             }
             busy.try_set(false);
         });
     };
+    retry_commit.set_value(Some(Callback::new(move |()| commit())));
 
     let confirm_discard_paths = move || {
         let paths = discard.get_untracked().unwrap_or_default();
@@ -1047,6 +1088,7 @@ pub fn ChangesView(
                     />
                     <div class="commit-box">
                         <IdentityChip repo=path.get_value() />
+                        <CommitHooksNotice repo=path.get_value() tab=request_repo.clone() />
                         <div class="row">
                             <input
                                 node_ref=summary_ref

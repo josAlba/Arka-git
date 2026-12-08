@@ -604,6 +604,28 @@ pub trait LfsGateway: Send + Sync {
     async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
 }
 
+/// F-29: hooks de git (carpeta efectiva, archivos y ejecución manual).
+#[async_trait]
+pub trait HookGateway: Send + Sync {
+    /// Carpeta de hooks, sus archivos, marcadores de gestores, versión de git y últimas ejecuciones.
+    async fn snapshot(&self, repo: &str)
+    -> AppResult<crate::version_control::domain::HookSnapshot>;
+    /// Contenido de un archivo de la carpeta de hooks (como mucho `limit` bytes; `true` si se recortó).
+    async fn read(&self, repo: &str, file_name: &str, limit: usize) -> AppResult<(String, bool)>;
+    /// Renombra un archivo dentro de la carpeta de hooks (falla si el destino existe).
+    async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()>;
+    /// Ejecuta el hook (`git hook run` si `via_git`, si no el script directamente) y guarda la salida.
+    async fn run(
+        &self,
+        repo: &str,
+        name: &str,
+        message: Option<&str>,
+        via_git: bool,
+    ) -> AppResult<arka_contract::HookRunDto>;
+    /// Crea un hook ejecutable nuevo (nunca sobrescribe).
+    async fn install(&self, repo: &str, name: &str, content: &str) -> AppResult<()>;
+}
+
 /// F-27: archivos de reglas de ignorado y seguimiento de rutas.
 #[async_trait]
 pub trait IgnoreGateway: Send + Sync {
@@ -654,6 +676,80 @@ pub trait IgnoreGateway: Send + Sync {
     async fn tracked_ignored(&self, repo: &str, limit: usize) -> AppResult<Vec<String>>;
     /// F-27.4: `git rm --cached -r -q -- <rutas>`.
     async fn untrack_paths(&self, repo: &str, paths: &[String]) -> AppResult<()>;
+}
+
+/// F-31: entorno de verificación (el `GNUPGHOME` configurado en Ajustes, si lo hay).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SignatureEnv {
+    pub gnupg_home: Option<String>,
+}
+
+/// F-31: tag anotado y si su objeto lleva firma (sin verificarla todavía).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnnotatedTag {
+    pub name: String,
+    /// Id del objeto tag: cambia si el tag se recrea, así que sirve de clave de caché.
+    pub object: String,
+    pub signed: bool,
+}
+
+/// F-31: verificación de firmas con git (`%G?`, `verify-commit`, `verify-tag`) y lectura de las
+/// claves de confianza (llavero GPG y `gpg.ssh.allowedSignersFile`).
+#[async_trait]
+pub trait SignatureGateway: Send + Sync {
+    /// Huella barata de la configuración de confianza: si cambia, la caché se invalida.
+    async fn trust_token(&self, repo: Option<&str>, env: &SignatureEnv) -> String;
+    /// `git log --no-walk=unsorted --format=SIGNATURE_LOG_FORMAT <hashes>`.
+    async fn signature_log(
+        &self,
+        repo: &str,
+        hashes: &[String],
+        env: &SignatureEnv,
+    ) -> AppResult<String>;
+    /// `git verify-commit --raw <hash>`: stdout y stderr, sea cual sea el código de salida.
+    async fn verify_commit(&self, repo: &str, hash: &str, env: &SignatureEnv) -> AppResult<String>;
+    /// Tags anotados del repositorio.
+    async fn annotated_tags(&self, repo: &str) -> AppResult<Vec<AnnotatedTag>>;
+    /// `git verify-tag --raw <nombre>`: stdout y stderr, sea cual sea el código de salida.
+    async fn verify_tag(&self, repo: &str, name: &str, env: &SignatureEnv) -> AppResult<String>;
+    /// `gpg --list-keys --with-colons`; `None` si `gpg` no está instalado.
+    async fn gpg_keys(&self, env: &SignatureEnv) -> Option<String>;
+    /// `GNUPGHOME` efectivo (el configurado, el del entorno o `~/.gnupg`).
+    async fn gnupg_home(&self, env: &SignatureEnv) -> Option<String>;
+    /// Ruta y contenido de `gpg.ssh.allowedSignersFile` (si está configurado).
+    async fn allowed_signers(&self, repo: Option<&str>) -> Option<(String, String)>;
+}
+
+/// F-30: lecturas de git para comparar dos refs (salidas crudas; se interpretan en el dominio).
+#[async_trait]
+pub trait RefCompareGateway: Send + Sync {
+    /// Hash del commit al que apunta la ref; `compare.unknown-ref` si no existe.
+    async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String>;
+    /// Salida de `git rev-list --left-right --count <base>...<compared>`.
+    async fn left_right_count(&self, repo: &str, base: &str, compared: &str) -> AppResult<String>;
+    /// Salida de `git merge-base <base> <compared>` (vacía si no hay ancestro común).
+    async fn merge_base(&self, repo: &str, base: &str, compared: &str) -> AppResult<String>;
+    /// Salida de `git log --left-right --name-only` en formato
+    /// [`crate::version_control::domain::COMPARE_LOG_FORMAT`] sobre `<base>...<compared>`,
+    /// como máximo `limit` commits por lado.
+    async fn exclusive_log(
+        &self,
+        repo: &str,
+        base: &str,
+        compared: &str,
+        limit: usize,
+    ) -> AppResult<String>;
+    /// Archivos con estado A/M/D/R y `+/−` entre dos commits.
+    async fn changed_files(
+        &self,
+        repo: &str,
+        from: &str,
+        to: &str,
+    ) -> AppResult<Vec<arka_contract::CommitFileDto>>;
+    /// Rutas cambiadas entre dos commits.
+    async fn changed_paths(&self, repo: &str, from: &str, to: &str) -> AppResult<Vec<String>>;
+    /// Diff unificado de un archivo entre dos commits.
+    async fn file_diff(&self, repo: &str, from: &str, to: &str, path: &str) -> AppResult<String>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

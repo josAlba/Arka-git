@@ -6,6 +6,35 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
+  `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
+  salida conocida).
+  - Cuando un commit, un push o un cambio de rama fallan por un hook, Arka lo detecta con trace2 y abre un panel con
+    el hook, su código, su duración y su salida («Ver salida completa», «Copiar salida» y «Reintentar»). Nunca salta
+    el hook.
+  - Acciones con confirmación: activar/desactivar (renombrado reversible a `.disabled`), ver el contenido en solo
+    lectura y copiar la ruta, «Ejecutar ahora» (`git hook run`, o el script directamente con git < 2.36) con salida,
+    código y duración, e instalar un `commit-msg` de ejemplo que valida Conventional Commits sin pisar uno existente.
+  - El formulario de commit avisa cuando se ejecutarán `pre-commit` o `commit-msg`.
+- **Verificación de firmas GPG/SSH en commits y tags** (F-31, #205): el historial marca con un badge discreto los
+  commits con firma verificada, en ámbar los de clave no confiable, caducada, revocada o desconocida y en rojo los de
+  firma inválida; los commits sin firma no llevan badge. La verificación va en segundo plano, solo para los commits
+  visibles y por lotes, con caché por hash que se invalida al cambiar la configuración de confianza. El detalle del
+  commit y los tags anotados muestran estado, firmante, clave o huella, fecha de la firma y una explicación. En
+  Ajustes → Firmas se ocultan los badges, se elige el `GNUPGHOME` y se ven (solo lectura) las claves del llavero GPG
+  y de `allowed_signers`.
+- **Comparar dos ramas, tags o commits** (F-30, #203): nueva pestaña «Comparar» del repositorio con selectores de
+  base y comparada (autocompletado y recientes), estado (iguales, fast-forward posible, ya integrada o divergidas),
+  `↑ahead ↓behind`, merge base y los commits exclusivos de cada lado, que abren su detalle en el Historial. El diff
+  agregado reutiliza el árbol de archivos y el visor del detalle de commit, con filtros por ruta, por autor y «solo
+  archivos cambiados en ambos lados». Acciones: crear una PR (con `gh`), preguntar al asistente con la comparación
+  adjunta y lanzar merge (`--ff-only` si es fast-forward) o rebase con el wizard precargado. Se abre con «Comparar
+  con…» en el menú contextual de las ramas de la barra lateral o desde la paleta.
+- **Proveedor y modelo visibles en el chat del asistente** (F-12.7): la cabecera muestra «Proveedor · modelo»
+  (p. ej. «OpenRouter · openrouter/free») con acceso directo a Ajustes → IA, y cada respuesta indica el modelo que la
+  generó: el que informa el proveedor (el modelo concreto al que enruta `openrouter/free`, o el real tras el fallback
+  de servidor de Anthropic) o, si no lo informa, el configurado. `assistant.chat` devuelve ahora `ChatReplyDto`
+  (`text`, `model`) y el modelo se guarda con el mensaje en el historial.
 - **Reflog más completo** (F-25.3–F-25.6, #199): cada entrada muestra sus cambios respecto a HEAD y copia su hash;
   la nueva sección «Commits perdidos» (`git fsck --no-reflogs`) permite inspeccionar commits que ya no alcanza
   ninguna rama y recuperarlos creando una rama sin mover HEAD; tras un `reset --hard`, un rebase o un force push
@@ -22,6 +51,50 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   `.gitignore`/`.gitattributes` que guarda exactamente lo escrito, resalta cada línea, muestra qué archivos casa
   cada patrón y crea el archivo si falta; detecta archivos con seguimiento que ya se ignoran y ofrece
   `git rm --cached` tras confirmar; enlace a la documentación de patrones.
+
+### Corregido
+
+- Las etiquetas de los adjuntos del asistente (commit, rama y archivo) mostraban `{ref}` en lugar de la referencia.
+- **Memoria** (F-21.4, #216):
+  - el grafo de indexación solo dibuja lo que hay en el índice: módulos del repo map, símbolos centrales y puntos de entrada, y tests reales, sin relleno ni arcos inventados;
+  - sin nada indexado muestra un estado vacío con «Indexar ahora» en lugar de un grafo y de «Índice completo»;
+  - todo nodo se puede seleccionar con ratón o teclado: un módulo abre el Mapa y un símbolo, concentrador o test abre su detalle;
+  - los rombos salen centrados y ningún nodo se sale del carril;
+  - las píldoras «Desactualizado» y «Cambios sin indexar» ya no desbordan la tarjeta de estado.
+  - el grafo ya no se sale del lienzo; se puede hacer zoom (rueda o botones), moverse arrastrando, encajarlo todo con doble clic y verlo en grande en un modal a pantalla completa (Esc para cerrar).
+
+- **Respuesta final de la investigación como Markdown** (F-22.1): al terminar, el chat podía mostrar el JSON crudo
+  `{"final":"…"}` con comillas escapadas. El protocolo del agente se interpreta ahora de forma tolerante (JSON plano,
+  dentro de una valla ```json, con texto antes o después, con saltos o comillas sin escapar y `final` doblemente
+  codificado) y se desescapa; si el modelo ignora el formato se muestra su texto tal cual, nunca JSON.
+
+- **El chat usa la memoria indexada del repositorio**: solo se adjuntaban los extractos que coincidían con la
+  pregunta, así que una pregunta general («¿de qué trata el proyecto?») llegaba con un contexto vacío y el modelo
+  respondía que no tenía información. Ahora cada mensaje incluye el mapa del repositorio (módulos, símbolos centrales,
+  puntos de entrada), el README (acotado, con aviso si se recorta) y los extractos de la búsqueda, y el prompt de
+  sistema indica al modelo que tiene ese contexto y no debe negarlo ni proponer `ls`/`cat` para obtenerlo.
+
+- **Avatar del usuario en el chat del asistente**: mostraba la inicial de «Tú». Ahora usa la identidad git efectiva
+  del repositorio (`user.name`/`user.email`) con el mismo componente que el historial: Gravatar si está activado y
+  existe, e iniciales del nombre si no.
+
+- **Enter envía en el chat del asistente**: antes solo Ctrl/Cmd+Enter enviaba. Ahora Enter envía, Shift+Enter
+  inserta un salto de línea y no se envía durante una composición IME ni con una respuesta en curso.
+
+- **Editar un proveedor de IA ya configurado** (F-12.1): en Ajustes → Inteligencia artificial cada tarjeta se puede
+  pulsar (o usar «Editar») para abrir el asistente con ese proveedor directamente en la clave: «Siguiente» conserva la
+  clave guardada y permite cambiar el modelo por defecto. Nuevos botones «Activar» (elige el proveedor activo entre los
+  configurados) y «Quitar clave», que pide confirmación y borra la clave del llavero (`assistant.removeKey`); si era el
+  activo, pasa a otro configurado.
+
+- **Probar la conexión con modelos razonadores de OpenRouter** (F-12.1): con `openrouter/free` (o cualquier modelo
+  que razona) el paso «Probar» fallaba con «El modelo no devolvió texto» porque el ping mínimo se gastaba entero en
+  razonamiento. Ahora la prueba da la conexión por buena cuando el modelo responde pero agota el límite razonando, el
+  razonamiento nunca se muestra como texto, se entiende el contenido como array de partes y OpenRouter recibe
+  `max_tokens` (su parámetro documentado). Nuevos códigos estables: `ai.truncated` (límite de tokens agotado antes de
+  responder) y `ai.reasoning-only`; los errores dentro de una respuesta 200 (`choices[].error`,
+  `finish_reason: "error"`) se traducen a códigos estables y el límite de uso muestra el detalle del proveedor (p. ej.
+  el límite diario de los modelos gratuitos).
 
 ## [0.12.0] - 2026-12-08
 

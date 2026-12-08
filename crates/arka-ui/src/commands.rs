@@ -39,6 +39,8 @@ pub enum CommandId {
     Undo,
     /// F-25.1: vista Reflog.
     ViewReflog,
+    /// F-30: comparar dos ramas, tags o commits.
+    CompareRefs,
 }
 
 /// Comando visible en la paleta.
@@ -418,6 +420,23 @@ pub fn catalog() -> Vec<CommandSpec> {
             ],
         ),
         CommandSpec::new(
+            C::CompareRefs,
+            t("commands.compare"),
+            ts("commands.section_navigation"),
+            &[
+                "comparar",
+                "diferencias",
+                "ramas",
+                "tags",
+                "ahead",
+                "behind",
+                "merge base",
+                "compare",
+                "diff",
+                "branches",
+            ],
+        ),
+        CommandSpec::new(
             C::Shortcuts,
             t("commands.shortcuts"),
             ts("commands.section_help"),
@@ -654,6 +673,15 @@ mod tests {
                 .iter()
                 .all(|c| c.id != CommandId::Undo)
         );
+    }
+
+    #[test]
+    fn f_30_comparar_refs_esta_en_la_paleta_y_requiere_repo() {
+        let ranked = rank_commands(&catalog(), "comparar");
+        assert_eq!(ranked[0].spec.id, CommandId::CompareRefs);
+        let ranked = rank_commands(&catalog(), "merge base");
+        assert!(ranked.iter().any(|m| m.spec.id == CommandId::CompareRefs));
+        assert!(requires_repo(CommandId::CompareRefs));
     }
 
     #[test]

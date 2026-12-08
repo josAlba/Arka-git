@@ -9,6 +9,7 @@ use arka_core::integrations::domain::HostCredential;
 use arka_core::shared::{AppResult, Ctx, DomainError, Progress};
 use async_trait::async_trait;
 
+use super::hooks::{HookRunLog, HookTrace, hook_error, record_failure, runs_hooks};
 use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
 
 /// Construye un `Vec<String>` de argumentos a partir de `&str`/`String`/`&String`.
@@ -116,6 +117,8 @@ pub struct GitRunner {
     env: Vec<(String, String)>,
     audit: Option<CommandAudit>,
     credentials: Option<Arc<dyn CredentialSource>>,
+    /// F-29: donde se guarda la salida de los hooks que hacen fallar una operación.
+    hook_log: Option<HookRunLog>,
 }
 
 impl Default for GitRunner {
@@ -137,6 +140,7 @@ impl GitRunner {
             env: Vec::new(),
             audit: None,
             credentials: None,
+            hook_log: None,
         }
     }
 
@@ -149,6 +153,12 @@ impl GitRunner {
     /// F-23.2: credenciales de las cuentas conectadas para clone/fetch/pull/push.
     pub fn with_credentials(mut self, source: Arc<dyn CredentialSource>) -> Self {
         self.credentials = Some(source);
+        self
+    }
+
+    /// F-29: registra la salida de los hooks que hagan fallar una operación.
+    pub fn with_hook_log(mut self, log: HookRunLog) -> Self {
+        self.hook_log = Some(log);
         self
     }
 
@@ -219,14 +229,35 @@ impl GitRunner {
     }
 
     /// Ejecuta git; si el código no está en `ok_codes`, traduce el error.
+    ///
+    /// F-29.2: en las operaciones que ejecutan hooks (commit, push, checkout…) se activa trace2
+    /// hacia un archivo temporal; si falla por un hook, el error lleva su nombre, código y salida.
     pub async fn exec_with(
         &self,
         cwd: Option<&str>,
         args: &[String],
         opts: &GitOptions,
     ) -> AppResult<String> {
-        let out = self.run_raw(cwd, args, opts).await;
-        check(out, opts.ok_codes.as_deref().unwrap_or(&[0]))
+        let ok_codes = opts.ok_codes.as_deref().unwrap_or(&[0]);
+        let trace = runs_hooks(args).then(HookTrace::create).flatten();
+        let Some(trace) = trace else {
+            return check(self.run_raw(cwd, args, opts).await, ok_codes);
+        };
+        let mut traced = opts.clone();
+        traced.env.push(trace.env());
+        let out = self.run_raw(cwd, args, &traced).await;
+        if out.interrupted.is_some() || ok_codes.contains(&out.code) {
+            return check(out, ok_codes);
+        }
+        match trace.failed_hook() {
+            Some(hook) => {
+                if let (Some(log), Some(repo)) = (&self.hook_log, cwd) {
+                    record_failure(log, repo, &hook, &out.stdout, &out.stderr);
+                }
+                Err(hook_error(&hook, &out.stdout, &out.stderr))
+            }
+            None => check(out, ok_codes),
+        }
     }
 
     pub async fn exec(&self, cwd: &str, args: &[String]) -> AppResult<String> {
