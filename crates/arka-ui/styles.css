@@ -8567,7 +8567,9 @@ kbd {
   color: var(--sc);
   transition: transform 260ms var(--dash-ease);
 }
-.dash-stat-icon .icon svg {
+.dash-stat-icon .icon {
+  display: grid;
+  place-items: center;
   width: 22px;
   height: 22px;
 }
@@ -8950,15 +8952,11 @@ kbd {
 .dash-feed-icon .icon,
 .dash-pr-icon .icon,
 .dash-issue-icon .icon,
-.dash-feature-icon .icon,
-.dash-stat-icon .icon {
+.dash-feature-icon .icon {
   display: grid;
   place-items: center;
-}
-.dash-feed-icon .icon svg,
-.dash-pr-icon .icon svg,
-.dash-issue-icon .icon svg,
-.dash-feature-icon .icon svg {
+  /* El contenedor `.icon` mide 1em por defecto: si solo se agranda el svg,
+     desborda hacia abajo-derecha y el icono queda descentrado. */
   width: 17px;
   height: 17px;
 }
@@ -9095,8 +9093,6 @@ kbd {
 .dash-memory-icon .icon {
   display: grid;
   place-items: center;
-}
-.dash-memory-icon .icon svg {
   width: 28px;
   height: 28px;
 }
@@ -9553,4 +9549,69 @@ kbd {
 :root[data-theme='light'] .forge-logo.github {
   color: #fff;
   background: #24292f;
+}
+
+/* ── Modal «Añadir repositorio» ── */
+.add-repo-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.add-repo-option {
+  --tone: var(--dash-violet, var(--accent));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-2);
+  color: var(--fg-0);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition), transform var(--transition);
+}
+.add-repo-option.t-clone { --tone: #3fb950; }
+.add-repo-option.t-create { --tone: #d29922; }
+.add-repo-option.t-scan { --tone: #58a6ff; }
+.add-repo-option:hover,
+.add-repo-option:focus-visible {
+  border-color: color-mix(in srgb, var(--tone) 60%, transparent);
+  background: color-mix(in srgb, var(--tone) 8%, var(--bg-2));
+  transform: translateX(2px);
+}
+.add-repo-option > .icon {
+  margin-left: auto;
+  color: var(--fg-2);
+}
+.add-repo-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+  color: var(--tone);
+}
+.add-repo-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+.add-repo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.add-repo-text strong {
+  font-size: 14px;
+}
+.add-repo-text .muted {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .add-repo-option:hover { transform: none; }
 }

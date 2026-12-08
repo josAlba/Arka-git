@@ -19,6 +19,7 @@ use leptos::prelude::*;
 
 use super::projects::{Projects, ScanFolderWizard};
 use super::wizards::{clone::CloneWizard, init::InitWizard};
+use crate::components::ui::Dialog;
 use crate::dashboard::{
     self, ActivityItem, CheckState, REMOTE_QUERY_LIMIT, RepoFilter, RepoPr, Suggestion,
 };
@@ -184,6 +185,53 @@ enum NewKind {
     Init,
     Clone,
     Scan,
+}
+
+/// Modal de «Añadir repositorio»: elige si abrir uno existente, clonar, crear o escanear.
+#[component]
+fn AddRepoDialog(
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_open: Callback<()>,
+    #[prop(into)] on_new: Callback<NewKind>,
+) -> impl IntoView {
+    let option = move |icon: &'static str,
+                       tone: &'static str,
+                       title: fn() -> String,
+                       desc: fn() -> String,
+                       action: Callback<()>| {
+        view! {
+            <button
+                class=format!("add-repo-option {tone}")
+                on:click=move |_| {
+                    on_close.run(());
+                    action.run(());
+                }
+            >
+                <span class="add-repo-icon"><Icon name=icon /></span>
+                <span class="add-repo-text">
+                    <strong>{move || title()}</strong>
+                    <span class="muted">{move || desc()}</span>
+                </span>
+                <Icon name="chevron-right" />
+            </button>
+        }
+    };
+    let new_cb = move |kind: NewKind| Callback::new(move |()| on_new.run(kind));
+    view! {
+        <Dialog
+            title=Signal::derive(|| t("home.add_repository"))
+            subtitle=Box::new(|| view! { <p class="muted">{move || t("home.add_subtitle")}</p> }.into_any())
+            on_close=on_close
+            width=520
+        >
+            <div class="add-repo-options">
+                {option("folder", "t-open", || t("projects.open"), || t("home.add_open_desc"), on_open)}
+                {option("download", "t-clone", || t("projects.clone"), || t("home.add_clone_desc"), new_cb(NewKind::Clone))}
+                {option("sparkle", "t-create", || t("projects.create"), || t("home.add_create_desc"), new_cb(NewKind::Init))}
+                {option("search", "t-scan", || t("projects.scan_folder_ellipsis"), || t("home.add_scan_desc"), new_cb(NewKind::Scan))}
+            </div>
+        </Dialog>
+    }
 }
 
 // ───────────────────────────── Barra lateral ─────────────────────────────
@@ -1253,6 +1301,7 @@ pub fn Home() -> impl IntoView {
 
     let new_kind = RwSignal::new(None::<NewKind>);
     let init_dir = RwSignal::new(None::<String>);
+    let add_open = RwSignal::new(false);
     let open_folder_cb = Callback::new(move |()| {
         open_folder(
             store,
@@ -1265,7 +1314,7 @@ pub fn Home() -> impl IntoView {
 
     view! {
         <div class="home">
-            <HomeNav data=data on_add=open_folder_cb />
+            <HomeNav data=data on_add=move |()| add_open.set(true) />
             <div class="home-content">
                 {move || match store.home_section.get() {
                     HomeSection::Dashboard => view! {
@@ -1284,6 +1333,16 @@ pub fn Home() -> impl IntoView {
                     HomeSection::Issues => view! { <IssueList data=data /> }.into_any(),
                 }}
             </div>
+            <Show when=move || add_open.get()>
+                <AddRepoDialog
+                    on_close=move |()| add_open.set(false)
+                    on_open=open_folder_cb
+                    on_new=move |kind| {
+                        init_dir.set(None);
+                        new_kind.set(Some(kind));
+                    }
+                />
+            </Show>
             {move || match new_kind.get() {
                 Some(NewKind::Init) => view! {
                     <InitWizard
