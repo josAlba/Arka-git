@@ -788,6 +788,37 @@ pub const DICT: &[Entry] = &[
     entry!("repo.push", "Push", "Push"),
     entry!("repo.publish", "Publicar", "Publish"),
     entry!(
+        "repo.autofetch_running",
+        "Comprobando remotos…",
+        "Checking remotes…"
+    ),
+    entry!("repo.autofetch_last", "Fetch {ago}", "Fetched {ago}"),
+    entry!(
+        "repo.autofetch_failed",
+        "El último fetch automático ha fallado: {error}",
+        "The last automatic fetch failed: {error}"
+    ),
+    entry!(
+        "repo.autofetch_every",
+        "Fetch automático cada {n} min",
+        "Automatic fetch every {n} min"
+    ),
+    entry!(
+        "repo.autofetch_off",
+        "Fetch automático desactivado",
+        "Automatic fetch off"
+    ),
+    entry!(
+        "repo.autofetch_incoming",
+        "↓{n} en {upstream}",
+        "↓{n} on {upstream}"
+    ),
+    entry!(
+        "repo.autofetch_incoming_hint",
+        "Hay commits nuevos en el remoto. Usa Pull para traerlos.",
+        "There are new commits on the remote. Use Pull to bring them in."
+    ),
+    entry!(
         "repo.fetch_hint",
         "Descargar novedades del remoto sin tocar tus ramas",
         "Download remote updates without touching your branches"
@@ -1706,6 +1737,12 @@ pub const DICT: &[Entry] = &[
         "settings.auto_refresh_every",
         "Cada {n} min",
         "Every {n} min"
+    ),
+    entry!("settings.auto_fetch", "Fetch automático", "Automatic fetch"),
+    entry!(
+        "settings.auto_fetch_help",
+        "Comprueba en segundo plano si hay cambios en los remotos del repositorio abierto (fetch --prune). Nunca pide credenciales: si falla, lo verás en la barra del repositorio.",
+        "Checks the open repository's remotes for changes in the background (fetch --prune). It never asks for credentials: if it fails, you'll see it in the repository toolbar."
     ),
     entry!(
         "settings.worktrees_base",

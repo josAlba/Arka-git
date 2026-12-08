@@ -401,6 +401,7 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
             let result = if action == "fetch" {
                 call(Fetch {
                     repo: target.clone(),
+                    unattended: false,
                 })
                 .await
             } else {

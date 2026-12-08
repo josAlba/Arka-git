@@ -1365,10 +1365,18 @@ impl RemoteGateway for GitRemotes {
             .await
             .map(drop)
     }
-    async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()> {
-        let args = git_args!["fetch", "--all", "--prune", "--progress"];
+    async fn fetch(
+        &self,
+        repo: &str,
+        unattended: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
         self.git
-            .exec_with(Some(repo), &args, &GitOptions::with_progress(progress))
+            .exec_with(
+                Some(repo),
+                &fetch_args(),
+                &fetch_options(unattended, progress),
+            )
             .await
             .map(drop)
     }
@@ -1441,6 +1449,34 @@ impl RemoteGateway for GitRemotes {
 // ───────────────────────────── Texto para la IA ─────────────────────────────
 
 /// Límite de caracteres al leer un archivo para el contexto de la IA.
+/// F-08.1: un fetch automático colgado (red caída, host que no responde) no debe quedarse vivo.
+pub const UNATTENDED_FETCH_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// F-08: fetch de todos los remotos, podando las ramas remotas borradas.
+pub fn fetch_args() -> Vec<String> {
+    git_args!["fetch", "--all", "--prune", "--progress"]
+}
+
+/// F-08/F-08.1: el fetch manual puede dejar que el gestor de credenciales abra su ventana; el
+/// automático nunca pide nada (ni terminal, ni askpass, ni GCM) y falla en silencio. Las
+/// credenciales de las cuentas conectadas (F-23.2) las sigue inyectando `GitRunner`.
+pub fn fetch_options(unattended: bool, progress: Option<Progress>) -> GitOptions {
+    let mut opts = GitOptions::with_progress(progress);
+    if unattended {
+        opts.env = [
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GCM_INTERACTIVE", "never"),
+            ("GIT_ASKPASS", ""),
+            ("SSH_ASKPASS_REQUIRE", "never"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        opts.timeout = Some(UNATTENDED_FETCH_TIMEOUT);
+    }
+    opts
+}
+
 const MAX_FILE_CHARS: usize = 100_000;
 
 #[derive(Clone)]
@@ -1592,6 +1628,45 @@ impl RepoTextSource for GitRepoTextSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_08_1_el_fetch_es_de_todos_los_remotos_con_prune() {
+        assert_eq!(fetch_args(), ["fetch", "--all", "--prune", "--progress"]);
+    }
+
+    #[test]
+    fn f_08_1_el_fetch_automatico_nunca_pide_credenciales_y_tiene_limite() {
+        let opts = fetch_options(true, None);
+        let env: HashMap<_, _> = opts.env.iter().cloned().collect();
+        assert_eq!(
+            env.get("GIT_TERMINAL_PROMPT").map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(
+            env.get("GCM_INTERACTIVE").map(String::as_str),
+            Some("never")
+        );
+        // Un askpass vacío corta la cadena GIT_ASKPASS → core.askPass → SSH_ASKPASS de git.
+        assert_eq!(env.get("GIT_ASKPASS").map(String::as_str), Some(""));
+        assert_eq!(
+            env.get("SSH_ASKPASS_REQUIRE").map(String::as_str),
+            Some("never")
+        );
+        assert_eq!(opts.timeout, Some(UNATTENDED_FETCH_TIMEOUT));
+        // Las credenciales de las cuentas conectadas no van aquí: las añade `GitRunner` a todo
+        // comando de red, también a este.
+        assert!(!env.keys().any(|k| k.starts_with("ARKA_FORGE_")));
+    }
+
+    #[test]
+    fn f_08_el_fetch_manual_conserva_el_comportamiento_interactivo() {
+        let opts = fetch_options(false, None);
+        assert!(
+            opts.env.is_empty(),
+            "el gestor de credenciales puede abrir su ventana"
+        );
+        assert_eq!(opts.timeout, None);
+    }
 
     #[test]
     fn safe_ref_rechaza_opciones_vacios_y_espacios() {

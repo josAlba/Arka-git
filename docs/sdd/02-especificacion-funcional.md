@@ -288,6 +288,35 @@ Escenario: No se puede marcar resuelto con marcadores
   host case-insensitive) ya existen; si `gh` falta, no hay sesión o falla la lista, se muestra un aviso compacto con
   reintento y el modo manual sigue disponible.
 - Indicador de progreso y errores comprensibles (auth, rechazado por no fast-forward → sugerir pull).
+- **F-08.1** **Fetch automático** del repositorio abierto: cada N minutos (Ajustes → General, «Fetch automático»:
+  Desactivado, 1, 5, 10, 15, 30 o 60 min; **5 por defecto**; el dominio acepta 0–120 y `0` lo desactiva; los ajustes
+  guardados antes de existir el campo lo reciben con 5) se ejecuta `git fetch --all --prune` sobre la pestaña activa.
+  - Es **desatendido**: nunca pide credenciales (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_ASKPASS`
+    vacío, `SSH_ASKPASS_REQUIRE=never`), tiene tiempo límite (120 s) y sigue usando las credenciales de las cuentas
+    conectadas (F-23.2). El fetch manual conserva su comportamiento (el gestor de credenciales puede preguntar).
+  - No se lanza si ya hay un fetch/pull/push en curso en ese repositorio, si la ventana está oculta
+    (`document.hidden`) o si el repositorio no tiene remotos. Mientras corre, Fetch/Pull/Push quedan deshabilitados.
+  - El plazo cuenta desde el último intento (manual o automático, con o sin éxito) o, si no lo hay, desde que se abrió
+    el repositorio o se cambió el ajuste. El temporizador se rearma al cambiar el ajuste y se limpia al cerrar la
+    pestaña o cambiar a otra.
+  - Al terminar con éxito se recargan estado (ahead/behind), ramas remotas e Historial con el refresco habitual.
+  - La barra del repositorio muestra un indicador discreto («Fetch hace 2 minutos», «Comprobando remotos…» con el
+    icono de Fetch girando) y, si hay commits por traer, un aviso «↓3 en origin/main». Un fallo **no** abre modales
+    ni toasts: el indicador pasa a aviso y el tooltip muestra el error.
+  - Fuera de alcance: el fetch automático de los repositorios de Proyectos/Inicio que no están abiertos (siguen con
+    «Fetch de todos» manual y el refresco local de F-19.5, que no hace red).
+```gherkin
+Escenario: Fetch automático cada 5 minutos
+  Dado un repositorio abierto con remotos y el ajuste "Fetch automático" en 5 min
+  Cuando pasan 5 minutos con la ventana visible y sin otra operación de red
+  Entonces se ejecuta un fetch desatendido de todos los remotos con prune
+  Y la barra muestra cuándo fue el último fetch y "↓N en <upstream>" si hay commits por traer
+
+Escenario: Fetch automático desactivado
+  Dado el ajuste "Fetch automático" en "Desactivado"
+  Cuando pasan 5 minutos
+  Entonces no se ejecuta ningún fetch
+```
 
 ## F-09 · Stash — P1
 - Crear (mensaje, incluir untracked), listar, ver diff, aplicar, pop, borrar.
@@ -470,6 +499,8 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
 - **F-19.3** Búsqueda por nombre/ruta y filtros rápidos: "con cambios", "por detrás del remoto", "con PRs abiertas".
 - **F-19.4** Acciones rápidas por tarjeta: abrir, fetch, pull, abrir terminal, abrir en el explorador, optimizar, quitar.
 - **F-19.5** "Fetch de todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).
+  Ese refresco solo relee el estado local de las tarjetas (no hace red); el fetch automático del repositorio abierto
+  es F-08.1 y no se aplica a las tarjetas.
 - **F-19.6** "Escanear carpeta…": busca repos git en una carpeta (profundidad configurable) y permite añadirlos en bloque.
 - **F-19.7** El estado de las tarjetas se calcula de forma perezosa (solo tarjetas visibles) y en paralelo limitado (máx. 4 procesos git).
 - **F-19.8** **Inicio (dashboard)**: pantalla de arranque con barra lateral (Inicio, Repositorios, Pull Requests,

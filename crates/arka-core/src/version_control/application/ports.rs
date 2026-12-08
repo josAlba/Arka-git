@@ -238,7 +238,14 @@ pub struct ForcePushPreview {
 
 #[async_trait]
 pub trait RemoteGateway: Send + Sync {
-    async fn fetch(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
+    /// F-08: `fetch --all --prune`. Con `unattended` (F-08.1, fetch automático) nunca se piden
+    /// credenciales de forma interactiva y el proceso tiene tiempo límite.
+    async fn fetch(
+        &self,
+        repo: &str,
+        unattended: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
     async fn pull(
         &self,
         repo: &str,

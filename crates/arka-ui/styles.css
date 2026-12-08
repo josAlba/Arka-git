@@ -710,6 +710,30 @@ select {
   background: rgba(224, 175, 104, 0.18);
   color: var(--warn);
 }
+/* F-08.1: indicador discreto del fetch automático en la barra del repositorio. */
+.autofetch-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  margin-right: 6px;
+}
+.autofetch-status:empty {
+  display: none;
+}
+.autofetch-status.error {
+  color: var(--warn);
+}
+.autofetch-status .icon,
+.autofetch-status svg {
+  width: 12px;
+  height: 12px;
+}
+.autofetch-incoming {
+  margin-right: 6px;
+  white-space: nowrap;
+}
 .field {
   display: flex;
   flex-direction: column;
