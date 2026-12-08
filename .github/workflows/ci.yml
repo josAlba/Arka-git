@@ -36,13 +36,15 @@ jobs:
           # Solo main y develop guardan caché: las PRs la reutilizan sin machacarla.
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Dependencias del sistema (Linux)
-        # Paquetes cacheados entre ejecuciones; el límite evita que un espejo de apt colgado bloquee la PR.
+        # El límite evita que un espejo de apt colgado bloquee la PR (#188 se quedó 1 h esperando).
         if: runner.os == 'Linux'
-        timeout-minutes: 10
-        uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev pkg-config
-          version: tauri-1
+        timeout-minutes: 12
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          APT="sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30"
+          $APT update
+          $APT install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev pkg-config
       - name: Identidad git para los tests de integración
         run: |
           git config --global user.name "Arka CI"
