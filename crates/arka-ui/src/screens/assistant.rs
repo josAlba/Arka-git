@@ -49,15 +49,15 @@ fn attachment_label(a: &ChatAttachmentDto) -> String {
         ChatAttachmentKind::Unstaged => t("assistant.unstaged_attachment"),
         ChatAttachmentKind::Commit => tf(
             "assistant.commit_attachment",
-            &[("r", a.reference.as_deref().unwrap_or("HEAD").to_string())],
+            &[("ref", a.reference.as_deref().unwrap_or("HEAD").to_string())],
         ),
         ChatAttachmentKind::Branch => tf(
             "assistant.branch_attachment",
-            &[("r", a.reference.as_deref().unwrap_or("…").to_string())],
+            &[("ref", a.reference.as_deref().unwrap_or("…").to_string())],
         ),
         ChatAttachmentKind::File => tf(
             "assistant.file_attachment",
-            &[("r", a.reference.as_deref().unwrap_or("…").to_string())],
+            &[("ref", a.reference.as_deref().unwrap_or("…").to_string())],
         ),
         ChatAttachmentKind::PullRequest => match a.reference.as_deref() {
             Some(n) if !n.trim().is_empty() => format!("PR #{n}"),
@@ -1045,6 +1045,14 @@ pub fn AssistantPanel(
             }
         });
         attach_open.set(false);
+    });
+    // F-30: otra vista (Comparar) pide adjuntar su contexto al abrir el asistente.
+    let pending_attachment = store.assistant_attachment(&repo_sv.get_value());
+    Effect::new(move |_| {
+        if let Some(attachment) = pending_attachment.get() {
+            pending_attachment.set(None);
+            add_attachment.run(attachment);
+        }
     });
 
     let on_action = Callback::new(move |action: MessageAction| match action {

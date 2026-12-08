@@ -34,7 +34,7 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
+    FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
     FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures,
     FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
@@ -270,6 +270,13 @@ fn bus() -> Bus {
             signatures,
             app_settings.clone(),
         ))
+        // F-30: comparar refs
+        .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(Arc::new(
+            FakeCompare::default(),
+        )))
+        .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(Arc::new(
+            FakeCompare::default(),
+        )))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
@@ -573,7 +580,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 217 - app_only.len());
+    assert_eq!(registered.len(), 219 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

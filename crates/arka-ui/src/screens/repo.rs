@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use super::activity_view::ActivityView;
 use super::assistant::{AssistantPanel, ChatWizard};
 use super::changes_view::ChangesView;
+use super::compare::CompareView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
@@ -323,17 +324,30 @@ fn Sidebar(
         store.reveal_commit(&path, head);
     };
 
+    // F-30: menú contextual de una rama con «Comparar con…» (la rama es la comparada).
+    let branch_menu = RwSignal::new(None::<(String, f64, f64)>);
+    let open_branch_menu = move |name: String, event: web_sys::MouseEvent| {
+        event.prevent_default();
+        branch_menu.set(Some((
+            name,
+            f64::from(event.client_x()),
+            f64::from(event.client_y()),
+        )));
+    };
+
     let local = move || {
         branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
             let short = b.short_name.clone();
             let current = b.is_current;
             let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
+            let s5 = short.clone();
             let bd = b.clone();
             let head_click = b.head.clone();
             view! {
                 <div
                     class=if current { "side-item current" } else { "side-item " }
                     on:click=move |_| focus_branch(s4.clone(), head_click.clone())
+                    on:contextmenu=move |e| open_branch_menu(s5.clone(), e)
                     on:dblclick=move |_| {
                         if !current {
                             checkout(s1.clone());
@@ -394,11 +408,13 @@ fn Sidebar(
                         let short = b.short_name.clone();
                         let label = short.get(remote.len() + 1..).unwrap_or(&short).to_string();
                         let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
+                        let s4 = short.clone();
                         let head_click = b.head.clone();
                         view! {
                             <div
                                 class="side-item"
                                 on:click=move |_| focus_branch(s3.clone(), head_click.clone())
+                                on:contextmenu=move |e| open_branch_menu(s4.clone(), e)
                                 on:dblclick=move |_| checkout(s1.clone())
                                 title=move || t("repo.branch_tracks_remote")
                             >
@@ -614,6 +630,34 @@ fn Sidebar(
                                 on_close=move |()| new_from.set(None)
                                 on_done=on_changed
                             />
+                        }
+                    })
+            }}
+            {move || {
+                branch_menu
+                    .get()
+                    .map(|(name, x, y)| {
+                        let target = name.clone();
+                        view! {
+                            <div class="ctx-backdrop" on:click=move |_| branch_menu.set(None)></div>
+                            <div
+                                class="ctx-menu side-branch-menu"
+                                style=format!("left: {x}px; top: {y}px")
+                                role="menu"
+                                aria-label=tf("repo.compare_with_aria", &[("name", name)])
+                            >
+                                <button
+                                    class="ctx-item side-compare"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        branch_menu.set(None);
+                                        store.request_compare(&base.get_value(), None, Some(target.clone()));
+                                    }
+                                >
+                                    <Icon name="swap" />
+                                    {move || format!(" {}", t("repo.compare_with"))}
+                                </button>
+                            </div>
                         }
                     })
             }}
@@ -1596,6 +1640,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     {view_tab(RepoView::Reflog, "history", Signal::derive(|| t("repo.reflog")))}
                     {view_tab(RepoView::Submodules, "package", Signal::derive(|| t("repo.submodules")))}
                     {view_tab(RepoView::Hooks, "webhook", Signal::derive(|| t("repo.hooks")))}
+                    {view_tab(RepoView::Compare, "swap", Signal::derive(|| t("repo.compare")))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
@@ -1638,6 +1683,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                 .into_any()
                         }
                         RepoView::Hooks => view! { <RepoHooksView repo=current() /> }.into_any(),
+                        RepoView::Compare => {
+                            view! {
+                                <CompareView
+                                    repo=current()
+                                    request_repo=base.get_value()
+                                    on_changed=reload
+                                />
+                            }
+                                .into_any()
+                        }
                     }}
                 </div>
             </div>

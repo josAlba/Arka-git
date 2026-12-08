@@ -28,7 +28,7 @@ pub use binary::resolve_program;
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
     GitBranches, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles,
-    GitIntegration, GitLfs, GitOptions, GitRefs, GitRemotes, GitRepoTextSource,
+    GitIntegration, GitLfs, GitOptions, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
     GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
     GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree, GitWorktrees,
     HookRunLog, map_git_error,

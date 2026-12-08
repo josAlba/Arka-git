@@ -359,6 +359,14 @@ export async function installTauriMock(
             return data.lfsStatus;
           case 'vc.ignore.preview':
             return data.ignorePreview;
+          case 'vc.compareRefs':
+            return {
+              ...data.compareRefs,
+              base: payload.base ?? data.compareRefs.base,
+              compared: payload.compared ?? data.compareRefs.compared,
+            };
+          case 'vc.compareFileDiff':
+            return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
           case 'vc.ignore.add':
             return null;
           case 'vc.submodules.update':

@@ -246,7 +246,7 @@ Escenario: Commit con resumen vacío
 - Un clic en una rama local o remota filtra el historial, selecciona su commit `head`, abre el panel derecho y
   desplaza el grafo hasta él (#156); el doble clic sigue haciendo checkout.
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
-  establecer upstream, comparar dos ramas.
+  establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
 
 ## F-06 · Integración de ramas — P1
@@ -1275,6 +1275,71 @@ Escenario: Hook de ejemplo
   Cuando instalo el hook de ejemplo y confirmo
   Entonces se crea commit-msg ejecutable
   Y si ya existía uno, no se sobrescribe
+```
+
+## F-30 · Comparar dos ramas, tags o refs — P1
+
+**Objetivo**: ver qué commits tiene una ref y no la otra, su merge base y el diff agregado sin pasar por el chat de
+IA. Concreta el «comparar dos ramas» de F-05 con una vista propia (#203).
+
+### F-30.1 Vista «Comparar»
+- Nueva pestaña **Comparar** del repositorio con dos selectores, **Base** y **Comparada**, que aceptan ramas locales,
+  remotas, tags o un hash (autocompletado con ramas y tags) y un botón para intercambiarlas. Las últimas 6
+  comparaciones de cada repositorio se guardan en `localStorage` y aparecen como **Recientes**.
+- Al abrirla sin petición compara la rama actual con `main` (o `master`/`develop`).
+- **Resumen**: estado, `↑ahead ↓behind`, merge base (clic → detalle del commit) y acciones. Estados:
+  - **Iguales**: apuntan al mismo commit;
+  - **Fast-forward posible**: la base es ancestro de la comparada (`behind = 0`);
+  - **Ya integrada en la base**: la comparada es ancestro de la base (`ahead = 0`);
+  - **Divergidas**: cada lado tiene commits propios (también sin ancestro común).
+- **Commits exclusivos** de cada lado («Solo en …») con hash, mensaje, autor y fecha relativa; un clic abre el
+  detalle del commit en el Historial (`reveal_commit`, #156). Se listan como mucho 500 por lado (aviso si hay más).
+- **Diff agregado** desde el merge base hasta la comparada (`git diff <merge-base> <comparada>`, lo mismo que
+  `base...comparada`) con el **árbol de archivos y el visor de diff del detalle de commit** (estado A/M/D/R y `+/−`).
+  Sin ancestro común se compara directamente con la punta de la base.
+- **Filtros**: por ruta (el filtro del árbol, que también acota los commits a los que tocan esa ruta), por autor (de
+  los commits exclusivos; los archivos se limitan a los que tocó ese autor en la comparada) y **«Solo archivos
+  cambiados en ambos lados»** (archivos que también cambió la base desde el merge base, candidatos a conflicto).
+
+### F-30.2 Acciones
+- **Crear PR** (solo con `gh` instalado y autenticado, F-13.3): abre el wizard de PR con base y head precargados.
+  `origin/x` se traduce a la rama local `x`; tags y hashes no ofrecen PR.
+- **Preguntar al asistente**: abre el panel del asistente con el adjunto `Rama base...comparada` (F-12.7).
+- **Merge…** con el wizard de F-06 precargado: fast-forward → la comparada en la base con `--ff-only` (el botón dice
+  «Merge --ff-only…»); ya integrada → la base en la comparada con `--ff-only`; divergidas → la comparada en la base
+  con `--no-ff`. Con «Iguales» no se ofrece.
+- **Rebase…** con el wizard de F-06 y la base como upstream.
+
+### F-30.3 Entradas
+- **«Comparar con…»** en el menú contextual (clic derecho) de cada rama local y remota de la barra lateral: la
+  rama es la comparada y la base es la por defecto (si coincide, la rama actual).
+- Comando de la paleta (F-53) **«Comparar ramas, tags o commits»**.
+
+### F-30.4 Contrato y arquitectura
+- Queries `vc.compareRefs` (`VcCompareRefs { repo, base, compared }` → `RefsComparisonDto`) y `vc.compareFileDiff`
+  (`VcCompareFileDiff { repo, base, compared, path }` → diff unificado). Errores: `compare.invalid-ref` (vacía,
+  espacios, empieza por `-` o contiene `..`), `compare.unknown-ref` y `compare.invalid-path`.
+- La lógica es pura en `arka-core` (`version_control::domain::compare`): recuento de
+  `git rev-list --left-right --count base...comparada`, `git merge-base`, `git log --left-right --name-only` y el
+  estado. El adaptador `GitRefCompare` (`arka-infra`) solo ejecuta git con argumentos en array y se prueba contra
+  repositorios temporales.
+- **Fuera de alcance**: revisión con comentarios (#191) y comparar tres o más refs.
+
+```gherkin
+Escenario: Rama divergida
+  Dado main y feature/x con commits propios desde su ancestro común
+  Cuando comparo base main con feature/x
+  Entonces veo «Divergidas», el merge base y solo los commits y archivos de cada lado
+
+Escenario: Fast-forward
+  Dado que main es ancestro de feature/x
+  Cuando los comparo
+  Entonces veo «Fast-forward posible» y «Merge --ff-only…» abre el wizard con esa estrategia
+
+Escenario: Filtro de ruta
+  Dado una comparación con archivos en src/ y docs/
+  Cuando escribo "docs" en el filtro
+  Entonces el árbol y las listas de commits solo muestran lo que toca docs/
 ```
 
 ## F-31 · Verificación de firmas GPG/SSH en commits y tags — P2

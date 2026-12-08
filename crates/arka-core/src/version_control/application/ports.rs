@@ -644,6 +644,38 @@ pub trait SignatureGateway: Send + Sync {
     async fn allowed_signers(&self, repo: Option<&str>) -> Option<(String, String)>;
 }
 
+/// F-30: lecturas de git para comparar dos refs (salidas crudas; se interpretan en el dominio).
+#[async_trait]
+pub trait RefCompareGateway: Send + Sync {
+    /// Hash del commit al que apunta la ref; `compare.unknown-ref` si no existe.
+    async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String>;
+    /// Salida de `git rev-list --left-right --count <base>...<compared>`.
+    async fn left_right_count(&self, repo: &str, base: &str, compared: &str) -> AppResult<String>;
+    /// Salida de `git merge-base <base> <compared>` (vacía si no hay ancestro común).
+    async fn merge_base(&self, repo: &str, base: &str, compared: &str) -> AppResult<String>;
+    /// Salida de `git log --left-right --name-only` en formato
+    /// [`crate::version_control::domain::COMPARE_LOG_FORMAT`] sobre `<base>...<compared>`,
+    /// como máximo `limit` commits por lado.
+    async fn exclusive_log(
+        &self,
+        repo: &str,
+        base: &str,
+        compared: &str,
+        limit: usize,
+    ) -> AppResult<String>;
+    /// Archivos con estado A/M/D/R y `+/−` entre dos commits.
+    async fn changed_files(
+        &self,
+        repo: &str,
+        from: &str,
+        to: &str,
+    ) -> AppResult<Vec<arka_contract::CommitFileDto>>;
+    /// Rutas cambiadas entre dos commits.
+    async fn changed_paths(&self, repo: &str, from: &str, to: &str) -> AppResult<Vec<String>>;
+    /// Diff unificado de un archivo entre dos commits.
+    async fn file_diff(&self, repo: &str, from: &str, to: &str, path: &str) -> AppResult<String>;
+}
+
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()

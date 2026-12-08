@@ -23,6 +23,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   commit y los tags anotados muestran estado, firmante, clave o huella, fecha de la firma y una explicación. En
   Ajustes → Firmas se ocultan los badges, se elige el `GNUPGHOME` y se ven (solo lectura) las claves del llavero GPG
   y de `allowed_signers`.
+- **Comparar dos ramas, tags o commits** (F-30, #203): nueva pestaña «Comparar» del repositorio con selectores de
+  base y comparada (autocompletado y recientes), estado (iguales, fast-forward posible, ya integrada o divergidas),
+  `↑ahead ↓behind`, merge base y los commits exclusivos de cada lado, que abren su detalle en el Historial. El diff
+  agregado reutiliza el árbol de archivos y el visor del detalle de commit, con filtros por ruta, por autor y «solo
+  archivos cambiados en ambos lados». Acciones: crear una PR (con `gh`), preguntar al asistente con la comparación
+  adjunta y lanzar merge (`--ff-only` si es fast-forward) o rebase con el wizard precargado. Se abre con «Comparar
+  con…» en el menú contextual de las ramas de la barra lateral o desde la paleta.
+
+### Corregido
+
+- Las etiquetas de los adjuntos del asistente (commit, rama y archivo) mostraban `{ref}` en lugar de la referencia.
 
 ## [0.12.0] - 2026-12-08
 
