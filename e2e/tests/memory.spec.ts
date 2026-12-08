@@ -1,0 +1,150 @@
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+
+import { settings } from '../helpers/fixtures';
+
+import { gotoProjects, openMainRepo } from '../helpers/app';
+import type { TauriMockOptions } from '../helpers/tauri-mock';
+
+/** F-21.4: pestaña Memoria con el grafo animado de la indexación. */
+async function openMemory(page: Page, options: TauriMockOptions = {}) {
+  await gotoProjects(page, options);
+  await openMainRepo(page);
+  await page.getByRole('tab', { name: /Memoria/ }).click();
+  await expect(page.locator('.memory-stage')).toBeVisible();
+}
+
+
+test.describe('Memoria del repositorio', () => {
+  test('el grafo ocupa el centro y las acciones la columna derecha', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openMemory(page);
+
+    const stage = page.locator('.memory-stage');
+    const aside = page.locator('.memory-aside');
+    await expect(aside.getByRole('button', { name: /Reindexar/ })).toBeVisible();
+    const stageBox = (await stage.boundingBox())!;
+    const asideBox = (await aside.boundingBox())!;
+    expect(asideBox.x).toBeGreaterThan(stageBox.x + stageBox.width - 1);
+    // La vista ocupa todo el ancho disponible del contenido.
+    const viewBox = (await page.locator('.memory-view').boundingBox())!;
+    const contentBox = (await page.locator('.content').boundingBox())!;
+    expect(viewBox.width).toBeGreaterThan(contentBox.width - 2);
+
+    // Un nodo por módulo del repo map, con su nombre.
+    await expect(page.locator('.mg-node.module')).toHaveCount(6);
+    await expect(page.locator('.mg-node.module', { hasText: 'arka-core' })).toBeVisible();
+    // En reposo el índice está completo y los carriles muestran el total real.
+    await expect(page.locator('.mg-now-lane.done')).toBeVisible();
+    await expect(page.locator('.mg-lane-count').nth(2)).toHaveText('940 / 940');
+  });
+
+  test('la reproducción recorre los carriles y se puede arrastrar', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await openMemory(page);
+
+    const scrub = page.getByRole('slider', { name: /Línea de tiempo/ });
+    await scrub.fill('300');
+    await expect(page.locator('.mg-lane.current .mg-lane-name')).toContainText('Extraer');
+    await expect(page.getByRole('button', { name: /Reproducir indexación/ })).toBeVisible();
+    // A mitad de la extracción aún no hay símbolos centrales ni publicación.
+    await expect(page.locator('.mg-node.hub.done, .mg-node.hub.active')).toHaveCount(0);
+    await expect(page.locator('.mg-node.store.hidden')).toHaveCount(1);
+
+    await scrub.fill('700');
+    await expect(page.locator('.mg-lane.current .mg-lane-name')).toContainText('Enlazar');
+    await expect(page.locator('.mg-node.hub.done, .mg-node.hub.active')).not.toHaveCount(0);
+    await page.getByRole('tab', { name: /Actividad/ }).last().click();
+    await expect(page.locator('.mg-event').first()).toBeVisible();
+
+    await page.getByRole('button', { name: /Repetir desde el principio/ }).click();
+    await expect(page.getByRole('button', { name: /Pausar reproducción/ })).toBeVisible();
+  });
+
+  test('al pulsar un símbolo central se abre su detalle', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openMemory(page);
+
+    await page.locator('.mg-node.hub.clickable').first().click();
+    await expect(page.locator('.memory-tab.active')).toContainText('Símbolos');
+  });
+
+  test('en directo sigue al indexador y marca el módulo en el que entra', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await openMemory(page, {
+      fixtures: {
+        memoryStatus: {
+          running: true,
+          phase: 'extracting',
+          progress: 34,
+          message: 'crates/arka-core/src/shared/bus.rs',
+        },
+      },
+    });
+
+    await expect(page.locator('.mg-live')).toBeVisible();
+    await expect(page.locator('.mg-now')).toContainText('crates/arka-core/src/shared/bus.rs');
+    await expect(page.locator('.mg-node.module.focus')).toContainText('arka-core');
+    await expect(page.locator('.mg-lane.current .mg-lane-name')).toContainText('Extraer');
+    await expect(page.locator('.memory-progress.live')).toBeVisible();
+    // Durante la indexación no se puede reproducir ni arrastrar.
+    await expect(page.getByRole('slider', { name: /Línea de tiempo/ })).toBeDisabled();
+  });
+
+  /**
+   * Capturas y GIF para el PR/README. Ejecutar con:
+   *   SCREENSHOTS=1 npx playwright test tests/memory.spec.ts -g capturas
+   */
+  test('capturas de la pestaña Memoria', async ({ browser }) => {
+    test.skip(!process.env.SCREENSHOTS, 'solo se ejecuta con SCREENSHOTS=1');
+    test.setTimeout(120_000);
+    const out = path.resolve(process.cwd(), '../docs/images');
+    const size = { width: 1600, height: 1000 };
+
+    for (const theme of ['dark', 'light'] as const) {
+      const suffix = theme === 'light' ? '-claro' : '';
+      const context = await browser.newContext({ viewport: size });
+      const page = await context.newPage();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await openMemory(page, { fixtures: { settings: { ...settings, theme } } });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${out}/memoria${suffix}.png` });
+
+      await page.getByRole('slider', { name: /Línea de tiempo/ }).fill('660');
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${out}/memoria-reproduccion${suffix}.png` });
+      await context.close();
+    }
+
+    // En directo (indexando): el módulo en el que entra el indexador se resalta.
+    const live = await browser.newContext({ viewport: size });
+    const page = await live.newPage();
+    await openMemory(page, {
+      fixtures: {
+        settings: { ...settings, theme: 'light' },
+        memoryStatus: {
+          running: true,
+          phase: 'extracting',
+          progress: 41,
+          message: 'crates/arka-infra/src/git/runner.rs',
+        },
+      },
+    });
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: `${out}/memoria-en-directo-claro.png` });
+    await live.close();
+
+    // Vídeo de la repetición a 2× (se convierte a GIF con ffmpeg fuera del test).
+    const video = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      recordVideo: { dir: path.resolve(process.cwd(), 'test-results/memoria-video'), size: { width: 1440, height: 900 } },
+    });
+    const rec = await video.newPage();
+    await openMemory(rec, { fixtures: { settings: { ...settings, theme: 'light' } } });
+    await rec.getByRole('button', { name: /Repetir desde el principio/ }).click();
+    await rec.waitForTimeout(8_600);
+    await video.close();
+  });
+});

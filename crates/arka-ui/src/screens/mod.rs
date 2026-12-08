@@ -8,6 +8,7 @@ pub mod health;
 pub mod home;
 pub mod integrations;
 pub mod memory;
+pub mod memory_stage;
 pub mod projects;
 pub mod remotes;
 pub mod repo;

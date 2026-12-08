@@ -678,6 +678,44 @@ export const sshDirectories: Record<string, unknown> = {
   },
 };
 
+/** F-21.24: repo map de ejemplo para la pestaña Memoria. */
+const memoryRepoMap = {
+  repo: REPO,
+  indexedRev: 'abc1234',
+  headRev: 'abc1234',
+  stale: false,
+  dirty: false,
+  budgetBytes: 0,
+  usedBytes: 18_432,
+  truncated: false,
+  nextCursor: null,
+  modules: [
+    { name: 'arka-contract', path: 'crates/arka-contract', symbols: 180, entryPoints: 0, tests: 6, centrality: 9 },
+    { name: 'arka-core', path: 'crates/arka-core', symbols: 320, entryPoints: 2, tests: 28, centrality: 12 },
+    { name: 'arka-infra', path: 'crates/arka-infra', symbols: 210, entryPoints: 1, tests: 18, centrality: 7 },
+    { name: 'arka-ui', path: 'crates/arka-ui', symbols: 170, entryPoints: 1, tests: 9, centrality: 5 },
+    { name: 'src-tauri', path: 'src-tauri', symbols: 48, entryPoints: 1, tests: 3, centrality: 4 },
+    { name: 'docs', path: 'docs', symbols: 12, entryPoints: 0, tests: 0, centrality: 1 },
+  ],
+  centralSymbols: [
+    { id: 's-bus', name: 'Bus', kind: 'struct', path: 'crates/arka-core/src/shared/bus.rs', line: 12, score: 98, tests: 6 },
+    { id: 's-ctx', name: 'Ctx', kind: 'struct', path: 'crates/arka-core/src/shared/ctx.rs', line: 8, score: 91, tests: 4 },
+    { id: 's-msg', name: 'Message', kind: 'trait', path: 'crates/arka-contract/src/lib.rs', line: 40, score: 88, tests: 3 },
+    { id: 's-err', name: 'DomainError', kind: 'enum', path: 'crates/arka-core/src/shared/error.rs', line: 5, score: 80, tests: 5 },
+    { id: 's-git', name: 'GitRunner', kind: 'struct', path: 'crates/arka-infra/src/git/runner.rs', line: 20, score: 74, tests: 7 },
+    { id: 's-store', name: 'Store', kind: 'struct', path: 'crates/arka-ui/src/store.rs', line: 30, score: 61, tests: 0 },
+  ],
+  entryPoints: [
+    { id: 'e-main', name: 'main', kind: 'fn', path: 'src-tauri/src/main.rs', line: 3, score: 70, tests: 0 },
+    { id: 'e-ipc', name: 'dispatch', kind: 'fn', path: 'src-tauri/src/ipc.rs', line: 44, score: 66, tests: 2 },
+  ],
+  tests: [
+    { id: 't-bus', name: 'bus_dispatches_commands', kind: 'fn', path: 'crates/arka-core/src/shared/bus.rs', line: 140, score: 0, tests: 0 },
+    { id: 't-git', name: 'status_parses_porcelain', kind: 'fn', path: 'crates/arka-infra/src/git/runner.rs', line: 300, score: 0, tests: 0 },
+  ],
+  negativeFacts: [],
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -716,4 +754,7 @@ export const fixtures = {
   sshDirectories,
   chatPrompts: { prompts: [] },
   chatHistory: [],
+  /** F-21: sobrescribe campos de `memory.status` (p. ej. indexación en curso). */
+  memoryStatus: {} as Record<string, unknown>,
+  memoryRepoMap,
 };
