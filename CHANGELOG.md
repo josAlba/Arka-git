@@ -4,6 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Verificación de firmas GPG/SSH en commits y tags** (F-31, #205): el historial marca con un badge discreto los
+  commits con firma verificada, en ámbar los de clave no confiable, caducada, revocada o desconocida y en rojo los de
+  firma inválida; los commits sin firma no llevan badge. La verificación va en segundo plano, solo para los commits
+  visibles y por lotes, con caché por hash que se invalida al cambiar la configuración de confianza. El detalle del
+  commit y los tags anotados muestran estado, firmante, clave o huella, fecha de la firma y una explicación. En
+  Ajustes → Firmas se ocultan los badges, se elige el `GNUPGHOME` y se ven (solo lectura) las claves del llavero GPG
+  y de `allowed_signers`.
+
 ## [0.12.0] - 2026-12-08
 
 ### Cambiado

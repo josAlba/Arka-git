@@ -1193,3 +1193,68 @@ Escenario: Desactivadas
   Cuando termina un clonado sin foco
   Entonces no se envía ninguna notificación
 ```
+
+## F-31 · Verificación de firmas GPG/SSH en commits y tags — P2
+
+**Objetivo**: cerrar el ciclo de la firma. Si Arka permite firmar (F-04.4, con la identidad de F-20), también debe
+verificar y mostrar el resultado de las firmas de commits y tags, incluidos los que llegan del remoto.
+Relacionada con F-04.4 (firma al commitear), F-10 (tags) y F-20 (perfiles). Issue #205.
+
+- **F-31.1 · Modelo**: el estado es el de `%G?` de git (`G` verificada, `B` inválida, `U` no confiable, `X` firma
+  caducada, `Y` clave caducada, `R` clave revocada, `E` no se puede comprobar / clave desconocida, `N` sin firma),
+  con `%GS` (firmante), `%GK` (clave), `%GF`/`%GP` (huella y huella primaria) y `%GT` (confianza). El dominio
+  (`arka-core`, sin E/S) lo traduce a una gravedad (`verified`, `unverified`, `invalid`, `unsigned`) y a una
+  explicación, e interpreta también las líneas `[GNUPG:]` y el texto de `ssh-keygen` de `git verify-commit --raw` /
+  `git verify-tag --raw` (de ahí sale la fecha de la firma).
+- **F-31.2 · Grafo**: badge discreto (icono de escudo) para firma verificada; estado distinto en ámbar para firma
+  correcta de clave no confiable, caducada, revocada o desconocida, y en rojo para firma inválida. Sin firma, sin
+  badge. **La verificación nunca bloquea el render**: `%G?` no va en el `git log` del grafo (cada commit firmado lanza
+  `gpg`/`ssh-keygen`, ~15 ms; 100 commits firmados pasan de ~13 ms a ~1,7 s). La UI pide en segundo plano solo los
+  commits visibles, en lotes de 40 (`vc.signatures`, un `git log --no-walk` por lote), y no repite hashes ya pedidos.
+  Los commits sin firma no lanzan ningún proceso de verificación (git solo invoca a GPG/SSH si hay firma).
+- **Caché**: por hash (y por id del objeto tag) en el backend, compartida por las consultas. Se invalida al cambiar la
+  configuración de confianza: un token con toda la configuración `gpg.*`, el `GNUPGHOME` efectivo y la fecha de
+  modificación del llavero (`pubring.kbx`, `pubring.gpg`, `trustdb.gpg`) y de `gpg.ssh.allowedSignersFile`.
+- **F-31.3 · Detalle del commit**: sección «Firma» con estado, tipo (GPG/SSH), firmante, clave, huella, confianza,
+  fecha de la firma y explicación (`vc.commitSignature`, bajo demanda; un commit sin firma no muestra la sección ni
+  lanza `verify-commit`).
+- **F-31.4 · Tags**: la barra lateral indica con el mismo badge si cada tag anotado está firmado y en qué estado
+  (`vc.tagSignatures`: `for-each-ref` detecta la firma y solo se lanza `verify-tag` para los firmados). Al pulsar el
+  badge se abre el detalle de la firma del tag.
+- **F-31.5 · Ajustes → Firmas**: «Mostrar badges de firma en el historial» (activado por defecto;
+  `AppSettingsDto.signature_badges`, último campo con `#[serde(default)]`), carpeta de GnuPG (`gnupg_home`; vacío =
+  la del entorno) y lista **de solo lectura** de las claves de confianza: `gpg --list-keys --with-colons` con ese
+  `GNUPGHOME` y las entradas de `gpg.ssh.allowedSignersFile` (`vc.trustedKeys`).
+- **Tests sin red**: dominio con salidas reales de git/gpg/ssh-keygen; integración con claves generadas en un
+  `GNUPGHOME` temporal (`gpg --batch --quick-gen-key`, sin passphrase) y con `ssh-keygen` y un `allowed_signers`
+  temporal (commit válido, manipulado, de clave desconocida o fuera de `allowed_signers`, sin firma y tag firmado).
+  Si `gpg` o `ssh-keygen` no están instalados, esos tests se saltan con un aviso.
+- **Fuera de alcance**: crear o gestionar claves (se hace con `gpg`/`ssh-keygen`), firmar tags desde la UI y descargar
+  claves de un keyserver.
+
+```gherkin
+Escenario: Commit firmado y válido
+  Dado un commit firmado con una clave de confianza
+  Cuando aparece en el historial
+  Entonces veo un badge «Firma verificada» y en el detalle el firmante y la huella
+
+Escenario: Commit manipulado
+  Dado un commit cuya firma no coincide con su contenido
+  Cuando aparece en el historial
+  Entonces veo el badge rojo «Firma inválida» y la explicación en el detalle
+
+Escenario: Commit sin firma
+  Dado un commit sin firma
+  Cuando aparece en el historial
+  Entonces no hay badge y no se lanza ningún proceso de verificación
+
+Escenario: Tag firmado
+  Dado un tag anotado firmado
+  Cuando abro la sección Tags
+  Entonces veo su estado de firma y, al pulsarlo, el firmante, la huella y la fecha
+
+Escenario: Cambia la configuración de confianza
+  Dado que cambio GNUPGHOME o allowed_signers
+  Cuando vuelvo a ver el historial
+  Entonces las firmas se verifican de nuevo con la nueva configuración
+```

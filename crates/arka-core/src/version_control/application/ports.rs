@@ -580,6 +580,48 @@ pub trait IgnoreGateway: Send + Sync {
     async fn untrack(&self, repo: &str, path: &str) -> AppResult<()>;
 }
 
+/// F-31: entorno de verificación (el `GNUPGHOME` configurado en Ajustes, si lo hay).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SignatureEnv {
+    pub gnupg_home: Option<String>,
+}
+
+/// F-31: tag anotado y si su objeto lleva firma (sin verificarla todavía).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnnotatedTag {
+    pub name: String,
+    /// Id del objeto tag: cambia si el tag se recrea, así que sirve de clave de caché.
+    pub object: String,
+    pub signed: bool,
+}
+
+/// F-31: verificación de firmas con git (`%G?`, `verify-commit`, `verify-tag`) y lectura de las
+/// claves de confianza (llavero GPG y `gpg.ssh.allowedSignersFile`).
+#[async_trait]
+pub trait SignatureGateway: Send + Sync {
+    /// Huella barata de la configuración de confianza: si cambia, la caché se invalida.
+    async fn trust_token(&self, repo: Option<&str>, env: &SignatureEnv) -> String;
+    /// `git log --no-walk=unsorted --format=SIGNATURE_LOG_FORMAT <hashes>`.
+    async fn signature_log(
+        &self,
+        repo: &str,
+        hashes: &[String],
+        env: &SignatureEnv,
+    ) -> AppResult<String>;
+    /// `git verify-commit --raw <hash>`: stdout y stderr, sea cual sea el código de salida.
+    async fn verify_commit(&self, repo: &str, hash: &str, env: &SignatureEnv) -> AppResult<String>;
+    /// Tags anotados del repositorio.
+    async fn annotated_tags(&self, repo: &str) -> AppResult<Vec<AnnotatedTag>>;
+    /// `git verify-tag --raw <nombre>`: stdout y stderr, sea cual sea el código de salida.
+    async fn verify_tag(&self, repo: &str, name: &str, env: &SignatureEnv) -> AppResult<String>;
+    /// `gpg --list-keys --with-colons`; `None` si `gpg` no está instalado.
+    async fn gpg_keys(&self, env: &SignatureEnv) -> Option<String>;
+    /// `GNUPGHOME` efectivo (el configurado, el del entorno o `~/.gnupg`).
+    async fn gnupg_home(&self, env: &SignatureEnv) -> Option<String>;
+    /// Ruta y contenido de `gpg.ssh.allowedSignersFile` (si está configurado).
+    async fn allowed_signers(&self, repo: Option<&str>) -> Option<(String, String)>;
+}
+
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()

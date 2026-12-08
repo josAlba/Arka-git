@@ -339,6 +339,22 @@ export async function installTauriMock(
             return null;
           case 'vc.submodules':
             return data.submodules;
+          case 'vc.signatures': {
+            const sigs = data.signatures as Record<string, unknown>;
+            return ((payload.hashes ?? []) as string[]).map((hash) => ({
+              hash,
+              signature: sigs[hash] ?? data.unsignedSignature,
+            }));
+          }
+          case 'vc.commitSignature':
+            return (
+              (data.signatures as Record<string, unknown>)[String(payload.hash ?? '')] ??
+              data.unsignedSignature
+            );
+          case 'vc.tagSignatures':
+            return data.tagSignatures;
+          case 'vc.trustedKeys':
+            return data.trustedKeys;
           case 'vc.lfs.status':
             return data.lfsStatus;
           case 'vc.ignore.preview':
