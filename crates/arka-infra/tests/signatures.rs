@@ -181,7 +181,9 @@ impl Sandbox {
 
 #[tokio::test]
 async fn f_31_gpg_valido_manipulado_sin_firma_y_clave_desconocida() {
-    if !installed("gpg", "--version") {
+    // El gpg de Git for Windows (MSYS) no entiende rutas `C:\…` en GNUPGHOME: en Windows
+    // se cubre con los tests de parser y con SSH.
+    if cfg!(windows) || !installed("gpg", "--version") {
         return skip("gpg");
     }
     let sb = Sandbox::new();
@@ -267,7 +269,9 @@ async fn f_31_gpg_valido_manipulado_sin_firma_y_clave_desconocida() {
 
 #[tokio::test]
 async fn f_31_tag_gpg_firmado_y_anotado_sin_firma_y_claves_del_llavero() {
-    if !installed("gpg", "--version") {
+    // El gpg de Git for Windows (MSYS) no entiende rutas `C:\…` en GNUPGHOME: en Windows
+    // se cubre con los tests de parser y con SSH.
+    if cfg!(windows) || !installed("gpg", "--version") {
         return skip("gpg");
     }
     let sb = Sandbox::new();
