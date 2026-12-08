@@ -8477,6 +8477,348 @@ pub const DICT: &[Entry] = &[
         "Repositorio clonado en el servidor",
         "Repository cloned on the server"
     ),
+    // ─────────── F-29 · Hooks de git ───────────
+    entry!("repo.hooks", "Hooks", "Hooks"),
+    entry!("hooks.title", "Hooks de git", "Git hooks"),
+    entry!(
+        "hooks.intro",
+        "Scripts que git ejecuta en commit, push o checkout. Arka nunca los salta: si uno falla, verás su salida.",
+        "Scripts git runs on commit, push or checkout. Arka never skips them: if one fails, you'll see its output."
+    ),
+    entry!("hooks.loading", "Buscando hooks…", "Looking for hooks…"),
+    entry!(
+        "hooks.empty",
+        "Este repositorio no tiene hooks activos ni desactivados (los .sample no cuentan).",
+        "This repository has no active or disabled hooks (.sample files don't count)."
+    ),
+    entry!("hooks.dir", "Carpeta", "Folder"),
+    entry!(
+        "hooks.hooks_path_hint",
+        "git busca los hooks en core.hooksPath en lugar de .git/hooks",
+        "git looks for hooks in core.hooksPath instead of .git/hooks"
+    ),
+    entry!(
+        "hooks.no_git_hook_run",
+        "Tu versión de git no tiene «git hook run» (llegó en 2.36): «Ejecutar ahora» lanzará el script directamente.",
+        "Your git version has no \"git hook run\" (added in 2.36): \"Run now\" will launch the script directly."
+    ),
+    entry!("hooks.active", "Activo", "Active"),
+    entry!("hooks.inactive", "Desactivado", "Disabled"),
+    entry!("hooks.not_executable", "No ejecutable", "Not executable"),
+    entry!(
+        "hooks.not_executable_hint",
+        "Sin permiso de ejecución git lo ignora. Dale permiso con chmod +x.",
+        "Without execute permission git ignores it. Grant it with chmod +x."
+    ),
+    entry!(
+        "hooks.last_run",
+        "Código {code} · {when}",
+        "Exit {code} · {when}"
+    ),
+    entry!(
+        "hooks.last_run_hint",
+        "Ver la última salida conocida",
+        "View the last known output"
+    ),
+    entry!(
+        "hooks.last_run_title",
+        "Última salida de {hook}",
+        "Last output of {hook}"
+    ),
+    entry!("hooks.view_content", "Ver contenido", "View content"),
+    entry!("hooks.copy_path", "Copiar ruta", "Copy path"),
+    entry!("hooks.path_copied", "Ruta copiada", "Path copied"),
+    entry!("hooks.run_now", "Ejecutar ahora", "Run now"),
+    entry!("hooks.enable", "Activar", "Enable"),
+    entry!("hooks.disable", "Desactivar", "Disable"),
+    entry!(
+        "hooks.content_failed",
+        "No se pudo leer el hook",
+        "Could not read the hook"
+    ),
+    entry!(
+        "hooks.content_title",
+        "Contenido de {hook}",
+        "{hook} content"
+    ),
+    entry!(
+        "hooks.read_only",
+        "Solo lectura. Para editarlo, ábrelo en tu editor.",
+        "Read only. To edit it, open it in your editor."
+    ),
+    entry!(
+        "hooks.truncated",
+        "El archivo es muy grande: solo se muestra el principio.",
+        "The file is very large: only the beginning is shown."
+    ),
+    entry!(
+        "hooks.install",
+        "Instalar hook de ejemplo",
+        "Install sample hook"
+    ),
+    entry!(
+        "hooks.install_hint",
+        "Instala un commit-msg que valida Conventional Commits",
+        "Installs a commit-msg hook that validates Conventional Commits"
+    ),
+    entry!(
+        "hooks.install_exists",
+        "Ya hay un commit-msg: Arka no lo sobrescribe",
+        "There is already a commit-msg hook: Arka won't overwrite it"
+    ),
+    entry!(
+        "hooks.install_title",
+        "Instalar el hook de ejemplo de Arka",
+        "Install Arka's sample hook"
+    ),
+    entry!(
+        "hooks.install_summary",
+        "Se creará un hook commit-msg ejecutable que rechaza los mensajes que no siguen Conventional Commits (p. ej. «feat(ui): …»).",
+        "An executable commit-msg hook will be created that rejects messages not following Conventional Commits (e.g. \"feat(ui): …\")."
+    ),
+    entry!(
+        "hooks.install_never_overwrites",
+        "Si ya existe un commit-msg (activo o desactivado) no se toca y la instalación se cancela.",
+        "If a commit-msg hook already exists (active or disabled) it's left untouched and the install is cancelled."
+    ),
+    entry!(
+        "hooks.installed",
+        "Hook de ejemplo instalado",
+        "Sample hook installed"
+    ),
+    entry!(
+        "hooks.install_failed",
+        "No se pudo instalar el hook",
+        "Could not install the hook"
+    ),
+    entry!("hooks.enable_title", "Activar {hook}", "Enable {hook}"),
+    entry!("hooks.disable_title", "Desactivar {hook}", "Disable {hook}"),
+    entry!(
+        "hooks.enable_summary",
+        "El hook recupera su nombre y git volverá a ejecutarlo.",
+        "The hook gets its name back and git will run it again."
+    ),
+    entry!(
+        "hooks.disable_summary",
+        "El hook se renombra y git dejará de ejecutarlo hasta que lo reactives.",
+        "The hook is renamed and git will stop running it until you enable it again."
+    ),
+    entry!(
+        "hooks.reversible",
+        "Es reversible: el contenido no cambia y se reactiva desde esta misma vista.",
+        "It's reversible: the content doesn't change and you can enable it again from this view."
+    ),
+    entry!("hooks.enabled_done", "Hook activado", "Hook enabled"),
+    entry!("hooks.disabled_done", "Hook desactivado", "Hook disabled"),
+    entry!(
+        "hooks.toggle_failed",
+        "No se pudo cambiar el hook",
+        "Could not change the hook"
+    ),
+    entry!("hooks.run_title", "Ejecutar {hook}", "Run {hook}"),
+    entry!("hooks.step_result", "Resultado", "Result"),
+    entry!(
+        "hooks.run_summary",
+        "Se ejecutará solo el hook, sin lanzar la operación de git que lo contiene:",
+        "Only the hook will run, without launching the git operation that contains it:"
+    ),
+    entry!(
+        "hooks.run_direct",
+        "Se ejecuta el script directamente desde la raíz del repositorio.",
+        "The script runs directly from the repository root."
+    ),
+    entry!(
+        "hooks.test_message",
+        "Mensaje de commit de prueba",
+        "Test commit message"
+    ),
+    entry!(
+        "hooks.run_warning",
+        "El hook se ejecuta con tus permisos y puede modificar archivos. Revisa su contenido si no lo conoces.",
+        "The hook runs with your permissions and may modify files. Check its content if you don't know it."
+    ),
+    entry!(
+        "hooks.run_failed",
+        "No se pudo ejecutar el hook",
+        "Could not run the hook"
+    ),
+    entry!(
+        "hooks.exit_code",
+        "Código de salida {code}",
+        "Exit code {code}"
+    ),
+    entry!("hooks.copy_output", "Copiar salida", "Copy output"),
+    entry!("hooks.no_output", "Sin salida.", "No output."),
+    entry!("hooks.show_full", "Ver salida completa", "View full output"),
+    entry!("hooks.show_less", "Ver menos", "Show less"),
+    entry!(
+        "hooks.failure_title",
+        "El hook {hook} ha fallado",
+        "The {hook} hook failed"
+    ),
+    entry!(
+        "hooks.failure_hint",
+        "git ejecutó {hook} y terminó con error, así que la operación no se ha completado. Corrige lo que indica su salida y reintenta.",
+        "git ran {hook} and it exited with an error, so the operation wasn't completed. Fix what its output says and retry."
+    ),
+    entry!(
+        "hooks.never_skipped",
+        "Arka no salta los hooks. Si necesitas evitarlo, desactívalo a mano desde la vista Hooks.",
+        "Arka never skips hooks. If you need to bypass one, disable it yourself from the Hooks view."
+    ),
+    entry!("hooks.retry", "Reintentar", "Retry"),
+    entry!(
+        "changes.hooks_notice",
+        "Al hacer commit se ejecutarán estos hooks: {hooks}",
+        "Committing will run these hooks: {hooks}"
+    ),
+    entry!("changes.hooks_manage", "Ver hooks", "View hooks"),
+    // ─────────── F-31 · Verificación de firmas ───────────
+    entry!("signature.aria", "Firma", "Signature"),
+    entry!("signature.section", "Firma", "Signature"),
+    entry!("signature.good", "Firma verificada", "Verified signature"),
+    entry!("signature.bad", "Firma inválida", "Invalid signature"),
+    entry!(
+        "signature.untrusted",
+        "Firma no confiable",
+        "Untrusted signature"
+    ),
+    entry!(
+        "signature.expired_signature",
+        "Firma caducada",
+        "Expired signature"
+    ),
+    entry!("signature.expired_key", "Clave caducada", "Expired key"),
+    entry!("signature.revoked_key", "Clave revocada", "Revoked key"),
+    entry!("signature.cannot_check", "Clave desconocida", "Unknown key"),
+    entry!("signature.unsigned", "Sin firma", "Unsigned"),
+    entry!(
+        "signature.explain_good",
+        "La clave es de confianza en tu llavero GPG y el contenido no ha cambiado desde que se firmó.",
+        "The key is trusted in your GPG keyring and the content has not changed since it was signed."
+    ),
+    entry!(
+        "signature.explain_good_ssh",
+        "La clave SSH está en allowed_signers para este firmante y el contenido no ha cambiado.",
+        "The SSH key is in allowed_signers for this signer and the content has not changed."
+    ),
+    entry!(
+        "signature.explain_bad",
+        "El contenido no coincide con la firma: puede haber sido manipulado después de firmarse.",
+        "The content does not match the signature: it may have been tampered with after signing."
+    ),
+    entry!(
+        "signature.explain_untrusted",
+        "La firma es correcta, pero la clave no es de confianza en tu llavero GPG.",
+        "The signature is correct, but the key is not trusted in your GPG keyring."
+    ),
+    entry!(
+        "signature.explain_untrusted_ssh",
+        "La firma es correcta, pero la clave SSH no está en allowed_signers para este firmante.",
+        "The signature is correct, but the SSH key is not in allowed_signers for this signer."
+    ),
+    entry!(
+        "signature.explain_expired_signature",
+        "La firma es correcta, pero ha caducado.",
+        "The signature is correct, but it has expired."
+    ),
+    entry!(
+        "signature.explain_expired_key",
+        "La firma es correcta, pero se hizo con una clave que ya ha caducado.",
+        "The signature is correct, but it was made with a key that has expired."
+    ),
+    entry!(
+        "signature.explain_revoked_key",
+        "La firma es correcta, pero la clave ha sido revocada.",
+        "The signature is correct, but the key has been revoked."
+    ),
+    entry!(
+        "signature.explain_cannot_check",
+        "Falta la clave pública en tu llavero, así que no se puede comprobar. Arka no descarga claves de keyservers.",
+        "The public key is missing from your keyring, so it cannot be checked. Arka does not download keys from keyservers."
+    ),
+    entry!(
+        "signature.explain_cannot_check_ssh",
+        "No se puede comprobar: configura gpg.ssh.allowedSignersFile para verificar firmas SSH.",
+        "Cannot check: set gpg.ssh.allowedSignersFile to verify SSH signatures."
+    ),
+    entry!("signature.signer", "Firmante", "Signer"),
+    entry!("signature.key", "Clave", "Key"),
+    entry!("signature.fingerprint", "Huella", "Fingerprint"),
+    entry!("signature.trust", "Confianza", "Trust"),
+    entry!("signature.date", "Fecha de la firma", "Signed on"),
+    entry!(
+        "signature.tag_title",
+        "Firma del tag {name}",
+        "Signature of tag {name}"
+    ),
+    entry!("settings.signatures", "Firmas", "Signatures"),
+    entry!(
+        "settings.signatures_intro",
+        "Arka verifica en segundo plano las firmas GPG y SSH de los commits visibles y de los tags anotados.",
+        "Arka verifies the GPG and SSH signatures of visible commits and annotated tags in the background."
+    ),
+    entry!(
+        "settings.signature_badges",
+        "Mostrar badges de firma en el historial",
+        "Show signature badges in the history"
+    ),
+    entry!(
+        "settings.signature_badges_help",
+        "Verde: firma verificada. Ámbar: firma correcta de una clave no confiable, caducada, revocada o desconocida. Rojo: firma inválida. Sin badge: sin firma.",
+        "Green: verified signature. Amber: correct signature from an untrusted, expired, revoked or unknown key. Red: invalid signature. No badge: unsigned."
+    ),
+    entry!(
+        "settings.gnupg_home",
+        "Carpeta de GnuPG (GNUPGHOME)",
+        "GnuPG folder (GNUPGHOME)"
+    ),
+    entry!(
+        "settings.gnupg_home_help",
+        "Déjalo vacío para usar el de tu sistema. Al cambiarlo, las firmas se vuelven a verificar.",
+        "Leave it empty to use your system one. Changing it re-verifies the signatures."
+    ),
+    entry!(
+        "settings.trusted_keys",
+        "Claves de confianza conocidas",
+        "Known trusted keys"
+    ),
+    entry!(
+        "settings.trusted_keys_loading",
+        "Leyendo claves…",
+        "Reading keys…"
+    ),
+    entry!("settings.gpg_keys", "Llavero GPG", "GPG keyring"),
+    entry!(
+        "settings.ssh_keys",
+        "Firmantes SSH (allowed_signers)",
+        "SSH signers (allowed_signers)"
+    ),
+    entry!(
+        "settings.gpg_missing",
+        "gpg no está instalado: las firmas GPG no se pueden verificar.",
+        "gpg is not installed: GPG signatures cannot be verified."
+    ),
+    entry!(
+        "settings.gpg_no_keys",
+        "No hay claves en este llavero.",
+        "There are no keys in this keyring."
+    ),
+    entry!(
+        "settings.ssh_no_allowed",
+        "gpg.ssh.allowedSignersFile no está configurado.",
+        "gpg.ssh.allowedSignersFile is not set."
+    ),
+    entry!(
+        "settings.ssh_no_keys",
+        "El archivo allowed_signers no tiene firmantes.",
+        "The allowed_signers file has no signers."
+    ),
+    entry!(
+        "settings.signatures_note",
+        "La lista es de solo lectura: crea o importa claves con gpg o ssh-keygen y vuelve a cargarla.",
+        "This list is read-only: create or import keys with gpg or ssh-keygen and reload it."
+    ),
     // ─────────── F-30 · Comparar refs ───────────
     entry!("repo.compare", "Comparar", "Compare"),
     entry!("repo.compare_with", "Comparar con…", "Compare with…"),

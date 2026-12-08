@@ -2,6 +2,7 @@
 
 pub mod compare;
 pub mod conflict;
+pub mod hooks;
 pub mod identity;
 pub mod ignore;
 pub mod integration;
@@ -10,6 +11,7 @@ pub mod parsers;
 pub mod refs;
 pub mod runner;
 pub mod scanner;
+pub mod signatures;
 pub mod submodules;
 pub mod templates;
 pub mod version_control;
@@ -18,6 +20,7 @@ pub mod worktrees;
 
 pub use compare::GitRefCompare;
 pub use conflict::GitConflict;
+pub use hooks::{GitHooks, HookRunLog};
 pub use identity::GitIdentityConfig;
 pub use ignore::GitIgnoreFiles;
 pub use integration::GitIntegration;
@@ -25,6 +28,7 @@ pub use maintenance::GitRepositoryMaintenance;
 pub use refs::GitRefs;
 pub use runner::{CommandAudit, CommandRecord, GitOptions, GitRunner, map_git_error};
 pub use scanner::GitRepositoryScanner;
+pub use signatures::GitSignatures;
 pub use submodules::{GitLfs, GitSubmodules};
 pub use version_control::{
     GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitStashes, GitTags,

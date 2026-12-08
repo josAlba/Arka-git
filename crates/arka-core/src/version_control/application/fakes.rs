@@ -1231,6 +1231,167 @@ impl super::ports::IgnoreGateway for FakeIgnore {
     }
 }
 
+/// F-29: carpeta de hooks en memoria. `rename`/`install` modifican el snapshot.
+#[derive(Default)]
+pub struct FakeHooks {
+    pub snapshot: Mutex<crate::version_control::domain::HookSnapshot>,
+    pub contents: HashMap<String, String>,
+    pub exit_code: i32,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeHooks {
+    pub fn with(snapshot: crate::version_control::domain::HookSnapshot) -> Self {
+        Self {
+            snapshot: Mutex::new(snapshot),
+            ..Default::default()
+        }
+    }
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::HookGateway for FakeHooks {
+    async fn snapshot(
+        &self,
+        _repo: &str,
+    ) -> AppResult<crate::version_control::domain::HookSnapshot> {
+        Ok(self.snapshot.lock().unwrap().clone())
+    }
+    async fn read(&self, _repo: &str, file_name: &str, limit: usize) -> AppResult<(String, bool)> {
+        let content = self.contents.get(file_name).cloned().unwrap_or_default();
+        let truncated = content.len() > limit;
+        Ok((content.chars().take(limit).collect(), truncated))
+    }
+    async fn rename(&self, _repo: &str, from: &str, to: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("rename:{from}->{to}"));
+        for f in self.snapshot.lock().unwrap().files.iter_mut() {
+            if f.file_name == from {
+                f.file_name = to.to_string();
+            }
+        }
+        Ok(())
+    }
+    async fn run(
+        &self,
+        _repo: &str,
+        name: &str,
+        message: Option<&str>,
+        via_git: bool,
+    ) -> AppResult<arka_contract::HookRunDto> {
+        self.calls.lock().unwrap().push(format!(
+            "run:{name}:{}:{}",
+            message.unwrap_or("-"),
+            if via_git { "git" } else { "direct" }
+        ));
+        Ok(arka_contract::HookRunDto {
+            hook: name.to_string(),
+            exit_code: self.exit_code,
+            stdout: String::new(),
+            stderr: String::new(),
+            duration_ms: 1,
+            via_git,
+            at: String::new(),
+        })
+    }
+    async fn install(&self, _repo: &str, name: &str, content: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("install:{name}"));
+        self.snapshot
+            .lock()
+            .unwrap()
+            .files
+            .push(crate::version_control::domain::HookFile {
+                file_name: name.to_string(),
+                path: format!("/r/.git/hooks/{name}"),
+                executable: true,
+                head: content.chars().take(200).collect(),
+            });
+        Ok(())
+    }
+}
+
+/// F-31: verificación de firmas en memoria. Registra cada «proceso» lanzado.
+#[derive(Default)]
+pub struct FakeSignatures {
+    pub token: Mutex<String>,
+    /// Salida de `signature_log` por hash (una línea con `SIGNATURE_LOG_FORMAT`).
+    pub log: HashMap<String, String>,
+    pub verify: HashMap<String, String>,
+    pub tags: Vec<super::ports::AnnotatedTag>,
+    pub gpg: Option<String>,
+    pub allowed: Option<(String, String)>,
+    pub calls: Mutex<Vec<String>>,
+    pub envs: Mutex<Vec<super::ports::SignatureEnv>>,
+}
+
+impl FakeSignatures {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: String, env: &super::ports::SignatureEnv) {
+        self.calls.lock().unwrap().push(call);
+        self.envs.lock().unwrap().push(env.clone());
+    }
+}
+
+#[async_trait]
+impl super::ports::SignatureGateway for FakeSignatures {
+    async fn trust_token(&self, _repo: Option<&str>, _env: &super::ports::SignatureEnv) -> String {
+        self.token.lock().unwrap().clone()
+    }
+    async fn signature_log(
+        &self,
+        _repo: &str,
+        hashes: &[String],
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("log:{}", hashes.join(",")), env);
+        Ok(hashes
+            .iter()
+            .filter_map(|h| self.log.get(h).cloned())
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+    async fn verify_commit(
+        &self,
+        _repo: &str,
+        hash: &str,
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("verify-commit:{hash}"), env);
+        Ok(self.verify.get(hash).cloned().unwrap_or_default())
+    }
+    async fn annotated_tags(&self, _repo: &str) -> AppResult<Vec<super::ports::AnnotatedTag>> {
+        Ok(self.tags.clone())
+    }
+    async fn verify_tag(
+        &self,
+        _repo: &str,
+        name: &str,
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("verify-tag:{name}"), env);
+        Ok(self.verify.get(name).cloned().unwrap_or_default())
+    }
+    async fn gpg_keys(&self, _env: &super::ports::SignatureEnv) -> Option<String> {
+        self.gpg.clone()
+    }
+    async fn gnupg_home(&self, env: &super::ports::SignatureEnv) -> Option<String> {
+        env.gnupg_home
+            .clone()
+            .or_else(|| Some("/home/ana/.gnupg".into()))
+    }
+    async fn allowed_signers(&self, _repo: Option<&str>) -> Option<(String, String)> {
+        self.allowed.clone()
+    }
+}
+
 /// F-30: comparación de refs en memoria.
 #[derive(Default)]
 pub struct FakeCompare {

@@ -6,6 +6,23 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
+  `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
+  salida conocida).
+  - Cuando un commit, un push o un cambio de rama fallan por un hook, Arka lo detecta con trace2 y abre un panel con
+    el hook, su código, su duración y su salida («Ver salida completa», «Copiar salida» y «Reintentar»). Nunca salta
+    el hook.
+  - Acciones con confirmación: activar/desactivar (renombrado reversible a `.disabled`), ver el contenido en solo
+    lectura y copiar la ruta, «Ejecutar ahora» (`git hook run`, o el script directamente con git < 2.36) con salida,
+    código y duración, e instalar un `commit-msg` de ejemplo que valida Conventional Commits sin pisar uno existente.
+  - El formulario de commit avisa cuando se ejecutarán `pre-commit` o `commit-msg`.
+- **Verificación de firmas GPG/SSH en commits y tags** (F-31, #205): el historial marca con un badge discreto los
+  commits con firma verificada, en ámbar los de clave no confiable, caducada, revocada o desconocida y en rojo los de
+  firma inválida; los commits sin firma no llevan badge. La verificación va en segundo plano, solo para los commits
+  visibles y por lotes, con caché por hash que se invalida al cambiar la configuración de confianza. El detalle del
+  commit y los tags anotados muestran estado, firmante, clave o huella, fecha de la firma y una explicación. En
+  Ajustes → Firmas se ocultan los badges, se elige el `GNUPGHOME` y se ven (solo lectura) las claves del llavero GPG
+  y de `allowed_signers`.
 - **Comparar dos ramas, tags o commits** (F-30, #203): nueva pestaña «Comparar» del repositorio con selectores de
   base y comparada (autocompletado y recientes), estado (iguales, fast-forward posible, ya integrada o divergidas),
   `↑ahead ↓behind`, merge base y los commits exclusivos de cada lado, que abren su detalle en el Historial. El diff
