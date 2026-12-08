@@ -15,6 +15,7 @@ pub mod graph_camera;
 pub mod graph_focus;
 pub mod graph_interaction;
 pub mod gravatar;
+pub mod health_dashboard;
 pub mod history_filters;
 pub mod i18n;
 pub mod markdown;
