@@ -23,13 +23,15 @@ use super::ports::{
 };
 use crate::assistant::domain::{
     AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt, ConflictPrompt,
-    Prompt, PromptBuilder, PromptLibrary, PromptMessage, SavedConversation, SavedPrompt,
-    attachment_block, estimate_tokens, is_builtin, normalize_title, parse_commit_suggestion,
-    parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
-    validate_prompt,
+    MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
+    SavedConversation, SavedPrompt, attachment_block, estimate_tokens, is_builtin, normalize_title,
+    parse_commit_suggestion, parse_conflict_suggestion, parse_pull_request, provider_info,
+    providers, render_template, validate_prompt,
 };
 use crate::memory::application::ports::ContextFacade;
-use crate::memory::domain::context::{ContextRequest, render_bundle_for_chat};
+use crate::memory::domain::context::{
+    ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
+};
 use crate::memory::domain::redaction::SecretsPolicy;
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DomainError, Handler, fail};
 use crate::version_control::application::handlers::safe_diff_path;
@@ -542,12 +544,22 @@ fn chat_memory_intent(task: &str) -> ContextIntentDto {
     }
 }
 
-/// #130: recupera el bundle de memoria del repo para el chat interno.
+/// Presupuesto del repo map que acompaña a cada mensaje (módulos, símbolos centrales, entradas).
+const CHAT_REPO_MAP_BUDGET_BYTES: u64 = 5_000;
+/// Máximo del README adjunto; si se recorta, el texto lo indica.
+const CHAT_README_MAX_BYTES: usize = 3_000;
+const README_CANDIDATES: [&str; 3] = ["README.md", "readme.md", "README"];
+
+/// #130/#221: recupera la memoria del repo para el chat interno: mapa del repositorio, README y los
+/// extractos que encajan con la pregunta.
 ///
 /// Es el mismo `MemoryService` que usa MCP, pero llamado en proceso: no requiere servidor,
 /// token ni configuración MCP. Si no hay índice, falla o está vacío, el chat sigue sin él.
+/// Antes solo se adjuntaban los extractos de la búsqueda: una pregunta general («¿de qué va el
+/// proyecto?») no coincide con ningún símbolo y el modelo recibía un contexto vacío.
 async fn chat_memory_attachment(
     memory: &dyn ContextFacade,
+    source: Option<&dyn RepoTextSource>,
     repo: &str,
     task: &str,
 ) -> Option<Attachment> {
@@ -567,17 +579,45 @@ async fn chat_memory_attachment(
             symbol: None,
         })
         .await
-        .ok()?;
-    if bundle.indexed_rev.is_none() && bundle.fragments.is_empty() {
+        .ok();
+    let map = memory
+        .repo_map(&MemoryRepoMap {
+            repo: repo.to_string(),
+            budget_bytes: CHAT_REPO_MAP_BUDGET_BYTES,
+            cursor: None,
+            client: None,
+        })
+        .await
+        .ok()
+        .filter(|m| m.indexed_rev.is_some());
+    let indexed = map.is_some()
+        || bundle
+            .as_ref()
+            .is_some_and(|b| b.indexed_rev.is_some() || !b.fragments.is_empty());
+    if !indexed {
         return None;
     }
-    let content = render_bundle_for_chat(&bundle, task);
+    let mut sections = Vec::new();
+    if let Some(map) = &map {
+        sections.push(render_repo_overview(map));
+    }
+    if let Some(source) = source {
+        for path in README_CANDIDATES {
+            if let Ok(text) = source.file_content(repo, path).await
+                && !text.trim().is_empty()
+            {
+                sections.push(render_readme(path, &text, CHAT_README_MAX_BYTES));
+                break;
+            }
+        }
+    }
+    let fragments = bundle.as_ref().map_or(0, |b| b.fragments.len());
+    if let Some(bundle) = &bundle {
+        sections.push(render_bundle_for_chat(bundle, task));
+    }
     Some(Attachment {
-        label: format!(
-            "Memoria del repositorio · {} extracto(s)",
-            bundle.fragments.len()
-        ),
-        content,
+        label: format!("{MEMORY_ATTACHMENT_LABEL} · mapa, README y {fragments} extracto(s)"),
+        content: sections.join("\n"),
     })
 }
 
@@ -585,6 +625,7 @@ async fn chat_memory_attachment(
 pub struct ChatHandler {
     completion: Completion,
     context: ChatContextResolver,
+    source: Arc<dyn RepoTextSource>,
     memory: Option<Arc<dyn ContextFacade>>,
 }
 
@@ -601,7 +642,8 @@ impl ChatHandler {
                 secrets,
                 registry,
             },
-            context: ChatContextResolver::new(source),
+            context: ChatContextResolver::new(source.clone()),
+            source,
             memory: None,
         }
     }
@@ -629,7 +671,8 @@ impl Handler<Chat> for ChatHandler {
             None => Vec::new(),
         };
         if let (Some(memory), Some(repo)) = (self.memory.as_deref(), p.repo.as_deref())
-            && let Some(memory) = chat_memory_attachment(memory, repo, &question).await
+            && let Some(memory) =
+                chat_memory_attachment(memory, Some(self.source.as_ref()), repo, &question).await
         {
             attachments.push(memory);
         }
@@ -1182,13 +1225,15 @@ impl SuggestConflictResolutionHandler {
 /// F-12.7: vista previa antes de enviar (misma resolución que el chat, sin llamar a la IA).
 pub struct ChatContextPreviewHandler {
     context: ChatContextResolver,
+    source: Arc<dyn RepoTextSource>,
     memory: Option<Arc<dyn ContextFacade>>,
 }
 
 impl ChatContextPreviewHandler {
     pub fn new(source: Arc<dyn RepoTextSource>) -> Self {
         Self {
-            context: ChatContextResolver::new(source),
+            context: ChatContextResolver::new(source.clone()),
+            source,
             memory: None,
         }
     }
@@ -1242,7 +1287,8 @@ impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
         };
         let mut memory_preview = None;
         if let (Some(memory), Some(repo)) = (self.memory.as_deref(), p.repo.as_deref())
-            && let Some(memory) = chat_memory_attachment(memory, repo, &p.text).await
+            && let Some(memory) =
+                chat_memory_attachment(memory, Some(self.source.as_ref()), repo, &p.text).await
         {
             memory_preview = Some(ChatAttachmentPreviewDto {
                 kind: ChatAttachmentKind::Memory,
@@ -1828,6 +1874,7 @@ mod tests {
         );
 
         let facade = FakeFacade {
+            repo_map: None,
             context: Some(ContextBundleDto {
                 indexed_rev: Some("r1".into()),
                 fragments: vec![ContextFragmentDto {
@@ -1846,11 +1893,103 @@ mod tests {
                 ..Default::default()
             }),
         };
-        let attachment = block_on(chat_memory_attachment(&facade, "/repo", "revisa parse"))
-            .expect("adjunto de memoria");
+        let attachment = block_on(chat_memory_attachment(
+            &facade,
+            None,
+            "/repo",
+            "revisa parse",
+        ))
+        .expect("adjunto de memoria");
         assert!(attachment.label.contains("Memoria del repositorio"));
         assert!(attachment.content.contains("src/parse.rs:10-20@r1"));
         assert!(attachment.content.contains("DATO NO CONFIABLE"));
+    }
+
+    #[test]
+    fn f_130_pregunta_general_con_repo_indexado_envia_mapa_readme_y_extractos() {
+        use crate::memory::application::fakes::FakeFacade;
+        use arka_contract::{ContextBundleDto, RepoMapDto, RepoMapModuleDto, RepoMapSymbolDto};
+
+        // Caso real: «¿de qué va este proyecto?» no coincide con ningún símbolo, así que la búsqueda
+        // no devuelve extractos. Aun así el índice existe y el chat debe recibir el mapa del repo.
+        let sym = |name: &str, path: &str| RepoMapSymbolDto {
+            id: format!("f:{name}"),
+            name: name.into(),
+            kind: "function".into(),
+            path: path.into(),
+            line: 3,
+            score: 9,
+            tests: 1,
+        };
+        let facade = Arc::new(FakeFacade {
+            context: Some(ContextBundleDto {
+                indexed_rev: Some("r1".into()),
+                ..Default::default()
+            }),
+            repo_map: Some(RepoMapDto {
+                repo: "/r".into(),
+                indexed_rev: Some("r1".into()),
+                modules: vec![RepoMapModuleDto {
+                    name: "arka-core".into(),
+                    path: "crates/arka-core".into(),
+                    symbols: 120,
+                    entry_points: 2,
+                    tests: 40,
+                    centrality: 7,
+                }],
+                central_symbols: vec![sym("Bus", "crates/arka-core/src/shared/bus.rs")],
+                entry_points: vec![sym("main", "src-tauri/src/main.rs")],
+                ..Default::default()
+            }),
+        });
+        let s = setup();
+        s.configure("m", Some(KEY), true).unwrap();
+        let h = ChatHandler::new(
+            s.store.clone(),
+            s.secrets.clone(),
+            s.registry.clone(),
+            s.source.clone(),
+        )
+        .with_memory(facade);
+        run(
+            &h,
+            Chat {
+                repo: Some("/r".into()),
+                messages: vec![ChatMessageDto {
+                    role: ChatRole::User,
+                    content: "¿De qué trata este proyecto?".into(),
+                }],
+                attachments: vec![],
+            },
+        )
+        .unwrap();
+        let req = s.ai.requests()[0].0.clone();
+        let user = &req.messages.last().unwrap().content;
+        for expected in [
+            "Mapa del repositorio",
+            "crates/arka-core",
+            "Bus",
+            "crates/arka-core/src/shared/bus.rs:3",
+            "src-tauri/src/main.rs:3",
+            "README",
+            "contenido",
+            "¿De qué trata este proyecto?",
+        ] {
+            assert!(user.contains(expected), "falta «{expected}» en:\n{user}");
+        }
+        assert!(
+            s.source
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c == "file:/r:README.md")
+        );
+        assert!(
+            req.system.contains("indexed memory"),
+            "el sistema avisa de que tiene el contexto indexado: {}",
+            req.system
+        );
     }
 
     #[test]

@@ -319,10 +319,20 @@ impl McpControl for FakeMcp {
 #[derive(Default)]
 pub struct FakeFacade {
     pub context: Option<ContextBundleDto>,
+    /// `None` = la implementación no expone repo map (como la nula).
+    pub repo_map: Option<arka_contract::RepoMapDto>,
 }
 
 #[async_trait]
 impl ContextFacade for FakeFacade {
+    async fn repo_map(
+        &self,
+        _request: &arka_contract::MemoryRepoMap,
+    ) -> AppResult<arka_contract::RepoMapDto> {
+        self.repo_map.clone().ok_or_else(|| {
+            crate::shared::DomainError::new("memory.repo-map-unsupported", "sin repo map")
+        })
+    }
     async fn status(&self, repo: &str, _ctx: &Ctx) -> AppResult<MemoryStatusDto> {
         Ok(MemoryStatusDto {
             repo: repo.into(),

@@ -6,6 +6,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Corregido
 
+- **El chat usa la memoria indexada del repositorio**: solo se adjuntaban los extractos que coincidían con la
+  pregunta, así que una pregunta general («¿de qué trata el proyecto?») llegaba con un contexto vacío y el modelo
+  respondía que no tenía información. Ahora cada mensaje incluye el mapa del repositorio (módulos, símbolos centrales,
+  puntos de entrada), el README (acotado, con aviso si se recorta) y los extractos de la búsqueda, y el prompt de
+  sistema indica al modelo que tiene ese contexto y no debe negarlo ni proponer `ls`/`cat` para obtenerlo.
+
 - **Avatar del usuario en el chat del asistente**: mostraba la inicial de «Tú». Ahora usa la identidad git efectiva
   del repositorio (`user.name`/`user.email`) con el mismo componente que el historial: Gravatar si está activado y
   existe, e iniciales del nombre si no.
