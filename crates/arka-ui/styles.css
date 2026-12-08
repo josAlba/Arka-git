@@ -2741,14 +2741,36 @@ select {
   min-width: 0;
   min-height: 0;
 }
+/* #230: la barra de pestañas nunca parte una pestaña; si no caben, se desplaza en
+   horizontal con degradado y botón en cada borde con contenido oculto. */
+.viewtabs-bar {
+  position: relative;
+  flex-shrink: 0;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-0);
+}
 .viewtabs {
   display: flex;
   gap: 2px;
   padding: 6px 12px 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-0);
+  position: relative; /* referencia de `offsetLeft` de cada pestaña */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.viewtabs::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .viewtabs {
+    scroll-behavior: smooth;
+  }
 }
 .viewtab {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 7px 14px;
   border: 0;
   border-radius: 6px 6px 0 0;
@@ -2758,6 +2780,62 @@ select {
   display: flex;
   gap: 6px;
   align-items: center;
+}
+.viewtab:hover:not(.active) {
+  color: var(--fg-0);
+}
+.viewtab:focus-visible {
+  outline-offset: -2px;
+}
+.viewtab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.viewtabs-scroll {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  color: var(--fg-1);
+  cursor: pointer;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--transition), color var(--transition);
+}
+.viewtabs-scroll .icon {
+  width: 16px;
+  height: 16px;
+}
+.viewtabs-scroll:hover {
+  color: var(--accent);
+}
+.viewtabs-scroll.left {
+  left: 0;
+  background: linear-gradient(to right, var(--bg-0) 55%, transparent);
+}
+.viewtabs-scroll.right {
+  right: 0;
+  background: linear-gradient(to left, var(--bg-0) 55%, transparent);
+}
+.viewtabs-bar.overflow-left .viewtabs-scroll.left,
+.viewtabs-bar.overflow-right .viewtabs-scroll.right {
+  visibility: visible;
+  opacity: 1;
 }
 .viewtab.active {
   color: var(--fg-0);

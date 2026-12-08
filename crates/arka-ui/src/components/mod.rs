@@ -14,3 +14,4 @@ pub mod shortcut_help;
 pub mod signature;
 pub mod terminal_panel;
 pub mod ui;
+pub mod view_tabs;

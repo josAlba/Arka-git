@@ -32,6 +32,7 @@ use crate::autofetch::{self, Blockers};
 use crate::components::audit_panel::AuditPanel;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
+use crate::components::view_tabs::ViewTabs;
 use crate::format::{basename, worktree_color};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
@@ -1166,18 +1167,6 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
         }
     };
-    let view_tab = move |v: RepoView, icon: &'static str, label: Signal<String>| {
-        view! {
-            <button
-                role="tab"
-                aria-selected=move || if state.view.get() == v { "true" } else { "false" }
-                class=move || if state.view.get() == v { "viewtab active" } else { "viewtab " }
-                on:click=move |_| state.view.set(v)
-            >
-                <Icon name=icon /> " " {move || label.get()}
-            </button>
-        }
-    };
     let status_signal = Signal::derive(move || status.data.get());
     let branches_signal = Signal::derive(move || branches.data.get());
 
@@ -1623,25 +1612,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             </Show>
             <div class="main">
                 <OperationBanner repo=current() status=status_signal on_done=reload />
-                <div class="viewtabs" role="tablist">
-                    {view_tab(RepoView::Graph, "branch", Signal::derive(|| t("repo.history")))}
-                    {view_tab(
-                        RepoView::Changes,
-                        "file",
-                        Signal::derive(move || {
-                            let n = changes();
-                            if n > 0 { tf("repo.changes_count", &[("n", n.to_string())]) } else { t("repo.changes") }
-                        }),
-                    )}
-                    {view_tab(RepoView::Activity, "chart", Signal::derive(|| t("repo.activity")))}
-                    {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
-                    {view_tab(RepoView::Memory, "memory", Signal::derive(|| t("repo.memory")))}
-                    {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
-                    {view_tab(RepoView::Reflog, "history", Signal::derive(|| t("repo.reflog")))}
-                    {view_tab(RepoView::Submodules, "package", Signal::derive(|| t("repo.submodules")))}
-                    {view_tab(RepoView::Hooks, "webhook", Signal::derive(|| t("repo.hooks")))}
-                    {view_tab(RepoView::Compare, "swap", Signal::derive(|| t("repo.compare")))}
-                </div>
+                <ViewTabs view=state.view changes=Signal::derive(changes) />
                 <div class="content">
                     {move || match state.view.get() {
                         RepoView::Graph => {

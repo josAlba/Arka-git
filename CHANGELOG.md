@@ -34,6 +34,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 ### Corregido
 
 - Las etiquetas de los adjuntos del asistente (commit, rama y archivo) mostraban `{ref}` en lugar de la referencia.
+- Con el asistente abierto, la barra de pestañas del repositorio partía «Cambios (2)» en dos líneas y cortaba las
+  últimas pestañas (#230). Ahora las pestañas nunca se parten, el contador va en una insignia y, si no caben, la
+  barra se desplaza en horizontal con degradado y botón en cada borde (también con la rueda). La pestaña activa se
+  mantiene siempre a la vista y las flechas, `Inicio` y `Fin` recorren las pestañas.
 
 ## [0.12.0] - 2026-12-08
 
