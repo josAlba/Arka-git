@@ -11502,3 +11502,225 @@ kbd {
   font-size: var(--font-sm);
   overflow-wrap: anywhere;
 }
+
+/* ─────────── F-30 · Comparar ramas, tags o commits ─────────── */
+.compare-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  height: 100%;
+  overflow: auto;
+}
+.compare-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+.compare-heading {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.compare-title {
+  margin: 0;
+  font-size: var(--font-xl);
+}
+.compare-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.compare-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+}
+.compare-picker-label {
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.compare-recent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex-basis: 100%;
+}
+.compare-recent-label {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--font-xs);
+}
+.compare-recent-item {
+  cursor: pointer;
+  font-size: var(--font-xs);
+}
+.compare-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.compare-state {
+  padding: 1px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+.compare-state.identical {
+  color: var(--fg-1);
+}
+.compare-state.fast-forward {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.compare-state.behind {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.compare-state.diverged {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+.compare-counts {
+  display: inline-flex;
+  gap: 4px;
+}
+.compare-merge-base {
+  font-size: var(--font-sm);
+}
+.compare-merge-base .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+.compare-merge-base .link:hover,
+.compare-merge-base .link:focus-visible {
+  text-decoration: underline;
+}
+.compare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.compare-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--font-sm);
+}
+.compare-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.compare-body {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(240px, 0.8fr) minmax(320px, 1.4fr);
+  gap: var(--space-3);
+  min-height: 320px;
+}
+.compare-columns {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.compare-side,
+.compare-files,
+.compare-diff {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  overflow: hidden;
+}
+.compare-side-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+.compare-side.ahead .compare-side-title {
+  color: var(--accent);
+}
+.compare-side.behind .compare-side-title {
+  color: var(--warn);
+}
+.compare-side-empty {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-sm);
+}
+.compare-commits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow: auto;
+}
+.compare-commit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 2px var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.compare-commits li:last-child .compare-commit {
+  border-bottom: 0;
+}
+.compare-commit:hover,
+.compare-commit:focus-visible {
+  background: var(--bg-hover);
+}
+.compare-commit-hash {
+  color: var(--accent);
+  min-width: 60px;
+}
+.compare-commit-summary {
+  min-width: 0;
+}
+.compare-commit-author {
+  max-width: 120px;
+  color: var(--fg-1);
+}
+.compare-commit-date {
+  white-space: nowrap;
+  font-size: var(--font-xs);
+}
+.compare-diff .diff {
+  min-height: 240px;
+}
+@media (max-width: 1100px) {
+  .compare-body {
+    grid-template-columns: 1fr;
+  }
+}

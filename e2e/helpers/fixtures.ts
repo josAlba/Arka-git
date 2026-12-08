@@ -813,6 +813,56 @@ export const ignorePreview = {
   affected: 'logs/app.log',
 };
 
+/** F-30: comparación `main...develop` con ramas divergidas. */
+export const compareRefs = {
+  base: 'main',
+  compared: 'develop',
+  baseHash: historyRows[2].hash,
+  comparedHash: historyRows[0].hash,
+  mergeBase: historyRows[3].hash,
+  ahead: 2,
+  behind: 1,
+  state: 'diverged',
+  aheadCommits: [
+    {
+      hash: historyRows[0].hash,
+      shortHash: historyRows[0].shortHash,
+      summary: historyRows[0].summary,
+      authorName: 'Ana Pruebas',
+      authorEmail: 'ana.pruebas@e2e.test',
+      date: '2026-12-05T09:00:00Z',
+      files: ['crates/arka-ui/src/a11y.rs', 'README.md'],
+    },
+    {
+      hash: historyRows[1].hash,
+      shortHash: historyRows[1].shortHash,
+      summary: historyRows[1].summary,
+      authorName: 'Luis Masa',
+      authorEmail: 'luis.masa@e2e.test',
+      date: '2026-12-04T09:00:00Z',
+      files: ['e2e/tests/a11y.spec.ts'],
+    },
+  ],
+  behindCommits: [
+    {
+      hash: historyRows[2].hash,
+      shortHash: historyRows[2].shortHash,
+      summary: 'fix: hotfix en main',
+      authorName: 'Elena Docs',
+      authorEmail: 'elena.docs@e2e.test',
+      date: '2026-12-03T09:00:00Z',
+      files: ['README.md'],
+    },
+  ],
+  files: [
+    { path: 'crates/arka-ui/src/a11y.rs', status: 'A', additions: 96, deletions: 0 },
+    { path: 'README.md', status: 'M', additions: 4, deletions: 1 },
+    { path: 'e2e/tests/a11y.spec.ts', status: 'M', additions: 42, deletions: 3 },
+  ],
+  basePaths: ['README.md'],
+  truncated: false,
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -860,4 +910,5 @@ export const fixtures = {
   submodules: submodules as Array<Record<string, unknown>>,
   lfsStatus: lfsStatus as Record<string, unknown>,
   ignorePreview: ignorePreview as Record<string, unknown>,
+  compareRefs: compareRefs as Record<string, unknown>,
 };

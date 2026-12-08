@@ -4,8 +4,9 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use arka_contract::{
-    DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED, DEFAULT_NOTIFICATIONS_ENABLED, ErrorDto,
-    HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot,
+    ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
+    DEFAULT_NOTIFICATIONS_ENABLED, ErrorDto, HistoryFilterDto, ProjectSnapshotDto,
+    WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -53,6 +54,15 @@ pub enum RepoView {
     Reflog,
     /// F-26: submódulos y Git LFS.
     Submodules,
+    /// F-30: comparar dos ramas, tags o commits.
+    Compare,
+}
+
+/// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CompareRequest {
+    pub base: Option<String>,
+    pub compared: Option<String>,
 }
 
 /// F-53: órdenes que la paleta envía a la pantalla del repositorio.
@@ -154,6 +164,10 @@ struct RepoArc {
     graph_focus_seen: ArcRwSignal<u32>,
     /// #94: archivo (ruta, preparado) que el panel WIP pide mostrar en Cambios.
     changes_focus: ArcRwSignal<Option<(String, bool)>>,
+    /// F-30: comparación pedida desde la barra lateral o la paleta.
+    compare_request: ArcRwSignal<Option<CompareRequest>>,
+    /// F-30: adjunto que otra vista pide añadir al asistente.
+    assistant_attachment: ArcRwSignal<Option<ChatAttachmentDto>>,
     /// F-08.1: último fetch (manual o automático) para el indicador y el temporizador.
     fetch_state: ArcRwSignal<FetchState>,
     /// F-08.1: hay un fetch/pull/push en curso; el fetch automático espera.
@@ -187,6 +201,8 @@ impl RepoArc {
             graph_focus_tick: ArcRwSignal::new(0),
             graph_focus_seen: ArcRwSignal::new(0),
             changes_focus: ArcRwSignal::new(None),
+            compare_request: ArcRwSignal::new(None),
+            assistant_attachment: ArcRwSignal::new(None),
             fetch_state: ArcRwSignal::new(FetchState::default()),
             network_busy: ArcRwSignal::new(false),
         }
@@ -864,6 +880,30 @@ impl Store {
 
     pub fn request_commit_focus(&self, repo: &str) {
         self.arc(repo).commit_focus_tick.update(|n| *n += 1);
+    }
+
+    /// F-30: comparación pendiente de cargar en la vista «Comparar».
+    pub fn compare_request(&self, repo: &str) -> RwSignal<Option<CompareRequest>> {
+        RwSignal::from(self.arc(repo).compare_request)
+    }
+
+    /// F-30: abre «Comparar» con las refs indicadas (o las por defecto).
+    pub fn request_compare(&self, repo: &str, base: Option<String>, compared: Option<String>) {
+        let arc = self.arc(repo);
+        arc.compare_request
+            .set(Some(CompareRequest { base, compared }));
+        arc.view.set(RepoView::Compare);
+    }
+
+    /// F-30: adjunto pendiente para el asistente del repositorio.
+    pub fn assistant_attachment(&self, repo: &str) -> RwSignal<Option<ChatAttachmentDto>> {
+        RwSignal::from(self.arc(repo).assistant_attachment)
+    }
+
+    /// F-30: adjunta un contexto al asistente de `repo` y abre su panel (`panel_repo`).
+    pub fn attach_to_assistant(&self, repo: &str, panel_repo: &str, attachment: ChatAttachmentDto) {
+        self.arc(repo).assistant_attachment.set(Some(attachment));
+        self.arc(panel_repo).assistant_open.set(true);
     }
 
     /// #94: archivo pendiente de abrir en la vista Cambios.

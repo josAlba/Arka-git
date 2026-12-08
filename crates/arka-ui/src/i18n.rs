@@ -8477,6 +8477,128 @@ pub const DICT: &[Entry] = &[
         "Repositorio clonado en el servidor",
         "Repository cloned on the server"
     ),
+    // ─────────── F-30 · Comparar refs ───────────
+    entry!("repo.compare", "Comparar", "Compare"),
+    entry!("repo.compare_with", "Comparar con…", "Compare with…"),
+    entry!(
+        "repo.compare_with_aria",
+        "Comparar {name} con otra rama",
+        "Compare {name} with another branch"
+    ),
+    entry!(
+        "commands.compare",
+        "Comparar ramas, tags o commits",
+        "Compare branches, tags or commits"
+    ),
+    entry!("compare.title", "Comparar", "Compare"),
+    entry!(
+        "compare.subtitle",
+        "Qué commits y archivos tiene cada lado desde su ancestro común.",
+        "Which commits and files each side has since their common ancestor."
+    ),
+    entry!("compare.base", "Base", "Base"),
+    entry!("compare.compared", "Comparada", "Compared"),
+    entry!(
+        "compare.ref_placeholder",
+        "Rama, tag o commit",
+        "Branch, tag or commit"
+    ),
+    entry!(
+        "compare.swap",
+        "Intercambiar base y comparada",
+        "Swap base and compared"
+    ),
+    entry!("compare.run", "Comparar", "Compare"),
+    entry!("compare.recent", "Recientes", "Recent"),
+    entry!(
+        "compare.refs_required",
+        "Indica la base y la ref que quieres comparar.",
+        "Enter the base and the ref to compare."
+    ),
+    entry!("compare.loading", "Comparando…", "Comparing…"),
+    entry!(
+        "compare.empty",
+        "Elige dos ramas, tags o commits para compararlos",
+        "Pick two branches, tags or commits to compare them"
+    ),
+    entry!("compare.state_identical", "Iguales", "Identical"),
+    entry!(
+        "compare.state_fast_forward",
+        "Fast-forward posible",
+        "Fast-forward possible"
+    ),
+    entry!(
+        "compare.state_behind",
+        "Ya integrada en la base",
+        "Already in the base"
+    ),
+    entry!("compare.state_diverged", "Divergidas", "Diverged"),
+    entry!(
+        "compare.ahead_hint",
+        "Commits de la comparada que no están en la base",
+        "Commits in the compared ref that are not in the base"
+    ),
+    entry!(
+        "compare.behind_hint",
+        "Commits de la base que no están en la comparada",
+        "Commits in the base that are not in the compared ref"
+    ),
+    entry!("compare.merge_base", "Merge base", "Merge base"),
+    entry!(
+        "compare.no_merge_base",
+        "sin ancestro común",
+        "no common ancestor"
+    ),
+    entry!(
+        "compare.actions",
+        "Acciones de la comparación",
+        "Comparison actions"
+    ),
+    entry!("compare.create_pr", "Crear PR", "Create PR"),
+    entry!(
+        "compare.ask_assistant",
+        "Preguntar al asistente",
+        "Ask the assistant"
+    ),
+    entry!("compare.merge", "Merge…", "Merge…"),
+    entry!("compare.merge_ff", "Merge --ff-only…", "Merge --ff-only…"),
+    entry!("compare.rebase", "Rebase…", "Rebase…"),
+    entry!(
+        "compare.truncated",
+        "Hay más commits de los que se muestran: solo se listan los 500 más recientes de cada lado.",
+        "There are more commits than shown: only the 500 most recent on each side are listed."
+    ),
+    entry!(
+        "compare.filters",
+        "Filtros de la comparación",
+        "Comparison filters"
+    ),
+    entry!("compare.author", "Autor", "Author"),
+    entry!("compare.all_authors", "Todos los autores", "All authors"),
+    entry!(
+        "compare.both_sides",
+        "Solo archivos cambiados en ambos lados",
+        "Only files changed on both sides"
+    ),
+    entry!("compare.only_in", "Solo en {ref}", "Only in {ref}"),
+    entry!("compare.shown_of", "{n} de {total}", "{n} of {total}"),
+    entry!(
+        "compare.no_commits",
+        "Sin commits propios",
+        "No own commits"
+    ),
+    entry!(
+        "compare.open_commit",
+        "Abrir el commit {hash} en el Historial",
+        "Open commit {hash} in History"
+    ),
+    entry!("compare.files", "Archivos cambiados", "Changed files"),
+    entry!(
+        "compare.no_files",
+        "No hay archivos con estos filtros",
+        "No files match these filters"
+    ),
+    entry!("compare.diff", "Diff del archivo", "File diff"),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {
