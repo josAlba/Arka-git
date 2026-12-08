@@ -7599,17 +7599,10 @@ kbd {
 .mg-link.tree {
   stroke: color-mix(in srgb, var(--accent) 55%, var(--fg-2));
 }
-.mg-link.cross {
-  stroke: var(--mg-symbol);
-  stroke-width: 0.8;
-}
 .mg-link.active,
 .mg-link.done {
   stroke-dashoffset: 0;
   opacity: 0.45;
-}
-.mg-link.cross.done {
-  opacity: 0.22;
 }
 .mg-link.active {
   opacity: 1;
@@ -7657,6 +7650,7 @@ kbd {
   stroke-width: 1.5;
   stroke: var(--bg-1);
   transform-box: fill-box;
+  transform-origin: center;
   transition: transform 300ms ease;
 }
 .mg-node.root .mg-shape {
@@ -7733,6 +7727,59 @@ kbd {
 .mg-node.clickable:hover .mg-shape,
 .mg-node.clickable:focus-visible .mg-shape {
   transform: scale(1.35);
+}
+.mg-node.clickable:focus {
+  outline: none;
+}
+/* Nodo elegido: su detalle está abierto en el panel lateral. */
+.mg-node.selected .mg-halo {
+  opacity: 1;
+  stroke-width: 2;
+  fill: color-mix(in srgb, currentColor 16%, transparent);
+}
+.mg-node.selected .mg-shape {
+  transform: scale(1.35);
+}
+.mg-node.selected .mg-caption {
+  fill: var(--fg-0);
+  font-weight: 700;
+}
+
+/* Sin índice no hay grafo: estado vacío con la acción para crearlo. */
+.memory-stage.mg-empty {
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+}
+.mg-empty-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  padding: 32px 24px;
+  text-align: center;
+}
+.mg-empty-body h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.mg-empty-body p {
+  margin: 0;
+}
+.mg-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 22px;
+}
+.mg-empty-progress {
+  font-size: 20px;
+  color: var(--accent);
 }
 .mg-caption {
   font-size: 9.5px;
@@ -7876,6 +7923,20 @@ kbd {
 }
 
 /* Columna derecha */
+/* La cabecera del estado envuelve las píldoras bajo el título en columnas estrechas: sin scroll horizontal. */
+.memory-status-head {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.memory-status-head h3 {
+  white-space: nowrap;
+}
+.memory-status-head .health-pill {
+  padding: 3px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .memory-status .memory-revs {
   display: flex;
   flex-direction: column;

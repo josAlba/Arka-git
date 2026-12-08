@@ -71,6 +71,81 @@ test.describe('Memoria del repositorio', () => {
     await expect(page.locator('.memory-tab.active')).toContainText('Símbolos');
   });
 
+  test('al pulsar un módulo queda seleccionado y se abre el mapa; también con teclado', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openMemory(page);
+
+    const core = page.locator('.mg-node.module', { hasText: 'arka-core' });
+    await core.click();
+    await expect(core).toHaveClass(/selected/);
+    await expect(page.locator('.memory-tab.active')).toContainText('Mapa');
+
+    // Los símbolos se activan con Intro desde el teclado.
+    const symbol = page.locator('.mg-node.symbol.clickable').first();
+    await symbol.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.memory-tab.active')).toContainText('Símbolos');
+    await expect(symbol).toHaveClass(/selected/);
+  });
+
+  test('solo dibuja lo indexado: sin arcos inventados y nada fuera del lienzo', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openMemory(page);
+
+    await expect(page.locator('.mg-link.cross')).toHaveCount(0);
+    // Cada símbolo dibujado es un símbolo real con detalle (clicable).
+    const symbols = page.locator('.mg-node.symbol');
+    await expect(symbols).not.toHaveCount(0);
+    await expect(page.locator('.mg-node.symbol:not(.clickable)')).toHaveCount(0);
+    const svg = (await page.locator('.mg-svg').boundingBox())!;
+    for (const node of await page.locator('.mg-node .mg-shape').all()) {
+      const box = (await node.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(svg.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(svg.x + svg.width + 1);
+    }
+  });
+
+  test('sin nada indexado no hay grafo sino la acción para indexar', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await openMemory(page, {
+      fixtures: {
+        memoryStatus: {
+          files: 0,
+          symbols: 0,
+          edges: 0,
+          tests: 0,
+          indexedRev: null,
+          lastIndexedAt: null,
+          stale: true,
+          phase: 'idle',
+        },
+        memoryRepoMap: null,
+      },
+    });
+
+    await expect(page.locator('.memory-stage.mg-empty')).toBeVisible();
+    await expect(page.locator('.mg-svg')).toHaveCount(0);
+    await expect(page.locator('.mg-empty')).toContainText('Todavía no hay nada indexado');
+    await expect(page.getByText('Índice completo')).toHaveCount(0);
+    await expect(page.locator('.mg-empty').getByRole('button', { name: /Indexar ahora/ })).toBeVisible();
+  });
+
+  test('la cabecera del estado no desborda con «Desactualizado» y «Cambios sin indexar»', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await openMemory(page, { fixtures: { memoryStatus: { stale: true, dirty: true } } });
+    const card = page.locator('.memory-status');
+    await expect(card.locator('.health-pill.warn')).toHaveCount(2);
+    const overflow = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    for (const pill of await card.locator('.health-pill').all()) {
+      const pillBox = (await pill.boundingBox())!;
+      const cardBox = (await card.boundingBox())!;
+      expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+    }
+  });
+
   test('en directo sigue al indexador y marca el módulo en el que entra', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await openMemory(page, {
