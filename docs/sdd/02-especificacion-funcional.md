@@ -868,3 +868,76 @@ Escenario: Clonar desde una cuenta conectada
   Entonces veo el progreso por fases y el repositorio se abre al terminar
 ```
 
+
+## F-24 · Repositorios en máquinas remotas por SSH — P1
+
+**Historia**: Como usuario que trabaja en servidores y máquinas de desarrollo remotas quiero dar de alta conexiones
+SSH, explorar sus carpetas, encontrar y clonar repositorios allí y abrir una terminal remota en cada uno, sin salir de
+Arka. Decisión técnica en [ADR-0010](../adr/0010-repositorios-remotos-por-ssh.md).
+
+### F-24.1 Conexiones SSH (wizard por pasos)
+- Pantalla **Inicio → Remotos SSH** con la lista de conexiones y un botón «Nueva conexión». También se llega desde el
+  modal «Añadir repositorio» (opción «Repositorio remoto (SSH)»).
+- Wizard: **Servidor** (nombre visible, host, puerto opcional, usuario opcional) → **Autenticación** (ssh-agent,
+  clave privada por ruta o alias de `~/.ssh/config`) → **Probar** (se ejecuta `ssh` en modo `BatchMode` y se muestra
+  sistema, versión de git y `$HOME` remoto, o el error clasificado: autenticación, host desconocido, clave de host
+  cambiada, inalcanzable) → **Resumen** y «Guardar». Editar reutiliza el mismo wizard.
+- Validación en dominio: host y usuario sin espacios ni `-` inicial (evita inyectar opciones de `ssh`), puerto
+  1–65535, ruta de clave no vacía. Se guarda en `ssh-connections.json` **sin secretos**: Arka no pide ni guarda
+  contraseñas ni passphrases (se usan ssh-agent y claves); la terminal remota es interactiva y es ahí donde `ssh`
+  pide lo que necesite.
+- Borrar una conexión es destructivo: diálogo con resumen (conexión y nº de repositorios remotos que se olvidarán)
+  y confirmación. No toca nada en el servidor.
+
+### F-24.2 Explorador de carpetas remoto
+- Navega directorios del host (empieza en `~`), con «subir», ruta editable, migas, carpetas ocultas opcionales y
+  marca de las carpetas que son repositorios git. Se usa para elegir la ruta de búsqueda y el destino del clonado.
+- El listado se obtiene con un único `ssh … <comando remoto>` cuyos argumentos variables van **entrecomillados para
+  POSIX sh** (comilla simple, `'\''`); `~` se traduce a `"$HOME"`. Las rutas deben ser absolutas (`/…`) o empezar
+  por `~` y no pueden contener saltos de línea ni NUL.
+
+### F-24.3 Buscar repositorios remotos
+- Busca carpetas con `.git` bajo una ruta remota con profundidad 1–6 (por defecto 3), sin entrar en carpetas ocultas
+  ni `node_modules`, con límite de seguridad de 500 resultados (avisa si se trunca).
+- Los seleccionados se **añaden a Repositorios** como repositorios remotos (`ssh-repositories.json`): aparecen en
+  Inicio → Repositorios y en Remotos SSH con la insignia de su conexión (`usuario@host`). Quitar uno solo lo olvida.
+
+### F-24.4 Clonar en remoto (por pasos)
+- Pasos: **Origen** (URL validada como en F-01.4) → **Destino** (conexión, carpeta remota con el explorador, nombre,
+  rama y clon superficial opcionales, vista previa del comando) → **Progreso** (fases de `git clone --progress`
+  reenviadas desde el remoto, cancelable). Al terminar, el repositorio se añade a los repositorios remotos.
+
+### F-24.5 Terminal remota
+- Cada repositorio remoto tiene «Abrir terminal»: abre una pestaña del panel de Terminal (F-18) con
+  `ssh -t <conexión> 'cd <ruta> && exec "$SHELL" -l'` sobre el PTY existente. Varias pestañas por repositorio,
+  cerrar/terminar como en F-18.
+- Cada repositorio remoto muestra rama actual y nº de cambios (`git -C <ruta> status --porcelain -b` por SSH).
+
+### Fuera de alcance (F-24, primera entrega)
+- Historial, commits, ramas, diff, worktrees, IA, memoria y GitHub sobre repositorios remotos (las pantallas de
+  repositorio siguen siendo locales). Contraseñas/passphrases gestionadas por Arka y reenvío de agente.
+- Gestionar `known_hosts`: la primera conexión acepta la clave del host (`StrictHostKeyChecking=accept-new`, TOFU);
+  una clave **cambiada** siempre se rechaza y se informa.
+- Windows: requiere el cliente OpenSSH en el `PATH`; shells remotos no POSIX (p. ej. `cmd.exe`) no son compatibles.
+
+```gherkin
+Escenario: Dar de alta una conexión con ssh-agent
+  Dado que relleno host "dev.example.com", usuario "ana" y autenticación "ssh-agent"
+  Cuando pulso "Probar conexión" y el servidor responde
+  Entonces veo el sistema remoto, la versión de git y el $HOME
+  Y al guardar la conexión aparece en la lista sin ningún secreto en disco
+
+Escenario: Host no válido
+  Dado que escribo "-oProxyCommand=evil" como host
+  Entonces el wizard muestra "Host no válido" y no ejecuta ssh
+
+Escenario: Buscar y añadir repositorios remotos
+  Dado una conexión y la carpeta remota "~/src" con 2 repositorios
+  Cuando busco repositorios con profundidad 3 y añado ambos
+  Entonces aparecen en Repositorios marcados con "ana@dev.example.com"
+
+Escenario: Abrir una terminal remota
+  Dado un repositorio remoto "~/src/api" en la conexión "dev"
+  Cuando pulso "Abrir terminal"
+  Entonces se abre una pestaña de terminal que ejecuta ssh -t y entra en "~/src/api"
+```

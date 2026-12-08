@@ -42,6 +42,7 @@ con un núcleo hexagonal (puertos y adaptadores) y la interfaz en **Leptos** com
 | `assistant` | IA multi-proveedor | `AiProviderConfig`, `PromptBuilder`, `CommitSuggestion` |
 | `forge` | GitHub vía `gh`: PRs, issues, repos remotos | `PullRequestDraft`, `PullRequest`, `Issue` |
 | `settings` | Preferencias de la app | `AppSettings` |
+| `ssh` | Conexiones SSH y repositorios en máquinas remotas (F-24, ADR-0010) | `SshConnection`, `SshHost`, `RemotePath`, `SshRepositories` |
 
 Relaciones (context map):
 - `insights` es **downstream** de `version-control` (consume `CommitSummary` vía query, *conformist*).
@@ -95,6 +96,7 @@ UI ◀── JSON tipado (o ErrorDto {code, message}) ── refresco de queries
 | `SecretStore` | assistant | `KeyringSecretStore` (llavero del sistema) |
 | `ForgeGateway` | forge | `GhCliForge` |
 | `SettingsStore` | settings | `JsonSettingsStore` |
+| `SshGateway` (F-24) | ssh | `SshCli` (cliente `ssh` del sistema, comando remoto entrecomillado POSIX) |
 
 ## Estructura de carpetas
 
