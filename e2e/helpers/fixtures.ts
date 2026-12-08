@@ -772,6 +772,25 @@ export const undoPlan = {
   warnings: ['dirty-tree'],
 };
 
+/** F-25.3: diff de HEAD a una entrada del reflog. */
+export const refDiff = {
+  target: historyRows[1].hash,
+  patch:
+    'diff --git a/README.md b/README.md\nindex 1111111..2222222 100644\n--- a/README.md\n+++ b/README.md\n@@ -1,2 +1,3 @@\n # Arka Git\n+Línea recuperada del reflog\n',
+  truncated: false,
+};
+
+/** F-25.4: commits que ya no alcanza ninguna referencia. */
+export const lostCommits = [
+  {
+    hash: 'f00dbabe00000000000000000000000000000001',
+    shortHash: 'f00dbab',
+    summary: 'wip: experimento perdido',
+    authorName: 'Ana García',
+    date: '2026-12-08T08:00:00+01:00',
+  },
+];
+
 /** F-26: submódulos del repositorio principal. */
 export const submodules = [
   {
@@ -857,6 +876,8 @@ export const fixtures = {
   memoryRepoMap,
   reflog,
   undoPlan: undoPlan as Record<string, unknown>,
+  refDiff: refDiff as Record<string, unknown>,
+  lostCommits: lostCommits as Array<Record<string, unknown>>,
   submodules: submodules as Array<Record<string, unknown>>,
   lfsStatus: lfsStatus as Record<string, unknown>,
   ignorePreview: ignorePreview as Record<string, unknown>,

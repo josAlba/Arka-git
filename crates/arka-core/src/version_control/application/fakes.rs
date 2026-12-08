@@ -1001,6 +1001,10 @@ pub struct FakeRefs {
     pub pending: Mutex<Option<(String, String)>>,
     pub snapshots: Mutex<u32>,
     pub calls: Mutex<Vec<String>>,
+    /// F-25.3: diff que devuelve `diff_to`.
+    pub diff: Mutex<String>,
+    /// F-25.4: commits perdidos que devuelve `lost_commits`.
+    pub lost: Mutex<Vec<crate::version_control::domain::UnreachableCommit>>,
 }
 
 impl FakeRefs {
@@ -1089,6 +1093,23 @@ impl super::ports::RefGateway for FakeRefs {
             .lock()
             .unwrap()
             .push(format!("branch-f:{branch}:{target}"));
+        Ok(())
+    }
+    async fn diff_to(&self, _repo: &str, target: &str, own_changes: bool) -> AppResult<String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("diff:{target}:{own_changes}"));
+        Ok(self.diff.lock().unwrap().clone())
+    }
+    async fn lost_commits(
+        &self,
+        _repo: &str,
+    ) -> AppResult<Vec<crate::version_control::domain::UnreachableCommit>> {
+        Ok(self.lost.lock().unwrap().clone())
+    }
+    async fn expire_reflog(&self, _repo: &str, expire: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("expire:{expire}"));
         Ok(())
     }
 }

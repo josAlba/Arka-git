@@ -11502,3 +11502,77 @@ kbd {
   font-size: var(--font-sm);
   overflow-wrap: anywhere;
 }
+
+/* ───────── F-25.3–F-25.6 · Reflog: diff, commits perdidos, aviso y limpieza (#199) ───────── */
+.toast-action {
+  margin-top: var(--space-2);
+}
+.reflog-subtitle {
+  margin: 0;
+  font-size: var(--font-lg);
+}
+.reflog-lost {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.reflog-lost-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.reflog-lost-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 2px var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+}
+.reflog-lost-row:last-child {
+  border-bottom: 0;
+}
+.reflog-lost-row:hover,
+.reflog-lost-row:focus-within {
+  background: var(--bg-hover);
+}
+.reflog-lost-empty {
+  font-size: var(--font-sm);
+}
+.reflog-diff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 70vh;
+  overflow: auto;
+}
+.reflog-diff > p {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.reflog-expire {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.reflog-expire p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.reflog-expire-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+}
+.reflog-expire-card h3,
+.reflog-expire-card p {
+  margin: 0;
+}

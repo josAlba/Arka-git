@@ -8,6 +8,7 @@ pub mod optimize;
 pub mod pick_revert;
 pub mod profile_setup;
 pub mod rebase;
+pub mod reflog_expire;
 pub mod remote;
 pub mod reset;
 pub mod ssh_clone;

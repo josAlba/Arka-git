@@ -1049,6 +1049,36 @@ de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente 
 - **Fuera de alcance**: operaciones hechas fuera de Arka (terminal, otros clientes) y rebase/merge que terminan tras
   resolver conflictos con «Continuar» no entran en el diario; para ellas está el Reflog. «Rehacer» no existe.
 
+### F-25.3 Diff de una entrada y copiar el hash (#199)
+- Cada entrada del Reflog tiene **Ver cambios respecto a HEAD** (`vc.refDiff`, `git diff HEAD <entrada>`: lo que
+  cambiaría al restaurar) y **Copiar hash** (portapapeles, con aviso). El diff se muestra en el visor de diffs, en
+  solo lectura; si supera 400 KB se recorta por línea y se avisa (`truncate_patch`, puro en `arka-core`).
+- El destino se valida (`reflog.invalid-target`: vacío, con espacios, `..` o con aspecto de opción).
+
+### F-25.4 Commits perdidos (#199)
+- Sección **Commits perdidos** en la vista Reflog con el botón «Buscar commits perdidos» (no se lanza sola: `fsck`
+  puede tardar). Usa `git fsck --no-reflogs --no-progress` y lista los `dangling commit` con `git show -s`: un commit
+  que solo sostiene el reflog (p. ej. tras un `reset --hard`) cuenta como perdido. Más recientes primero, sin
+  duplicados y 100 como máximo (`lost_commits`, puro).
+- Por commit: **Inspeccionar** (`git show`, sus propios cambios), **Copiar hash** y **Recuperar creando una rama**
+  (diálogo de nueva rama con «Cambiar a la rama» desactivado: no mueve HEAD).
+- No se usa `git fsck --lost-found`: escribe en `.git/lost-found` y la consulta no debe mutar nada.
+
+### F-25.5 Limpiar el reflog (#199)
+- Solo desde **Ajustes → Avanzado** («Limpiar el reflog…»): repositorio abierto y antigüedad (todas, 30, 90 o 180
+  días). Wizard de 2 pasos: resumen con el comando (`git reflog expire --expire=<e> --expire-unreachable=<e> --all`)
+  y aviso de que no se puede deshacer; después, **confirmación escrita** con el nombre de la carpeta del repositorio.
+- El handler vuelve a comprobar la confirmación (`reflog.confirm-mismatch`) y la antigüedad (0–3650,
+  `reflog.invalid-days`) antes de ejecutar nada.
+
+### F-25.6 Aviso tras operaciones que reescriben historia (#199)
+- Tras un `reset --hard`, un rebase terminado (sin conflictos pendientes) o un force push, aparece un aviso no
+  bloqueante «Puedes deshacerlo desde Reflog» con el botón **Abrir Reflog** (`format::offers_reflog_hint`).
+- **Auditoría (F-15)**: todos los comandos de F-25 pasan por `GitRunner`, que registra cada invocación en la
+  auditoría de comandos; no hay un registro aparte.
+- **Fuera de alcance (#199)**: abrir el Reflog desde la paleta F-53 (sí está «Deshacer») y el reflog de otras
+  referencias que no sean HEAD en la UI (el mensaje `vc.reflog` ya admite `ref`).
+
 ```gherkin
 Escenario: Deshacer un commit
   Dado que hice un commit desde Arka

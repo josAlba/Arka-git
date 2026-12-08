@@ -197,6 +197,7 @@ pub fn RebaseWizard(
         let repo = path.get_value();
         let base = upstream.get_untracked();
         let plan = to_plan(&rows.get_untracked(), Some(&drafts.get_untracked()));
+        let hint_repo = repo.clone();
         spawn(async move {
             match call(Rebase {
                 repo,
@@ -205,7 +206,14 @@ pub fn RebaseWizard(
             })
             .await
             {
-                Ok(out) => finish(&store, out, &base, &on_done, &on_close),
+                Ok(out) => {
+                    if crate::format::offers_reflog_hint(crate::format::HistoryRewrite::Rebase {
+                        in_progress: out.in_progress,
+                    }) {
+                        store.undo_hint(&hint_repo);
+                    }
+                    finish(&store, out, &base, &on_done, &on_close)
+                }
                 Err(e) => store.report(&e, &t("wizard.rebase_failed")),
             }
             busy.try_set(false);

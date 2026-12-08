@@ -395,10 +395,27 @@ pub fn Toasts() -> impl IntoView {
                 key=|t| t.id
                 children=move |t| {
                     let id = t.id;
+                    let action = t.action.map(|a| {
+                        let label = a.label.clone();
+                        view! {
+                            <button
+                                class="btn sm toast-action"
+                                type="button"
+                                on:click=move |e| {
+                                    e.stop_propagation();
+                                    store.open_repo_view(&a.repo, a.view);
+                                    store.dismiss(id);
+                                }
+                            >
+                                {label}
+                            </button>
+                        }
+                    });
                     view! {
                         <div class=format!("toast {}", t.kind.class()) on:click=move |_| store.dismiss(id)>
                             <strong>{t.title}</strong>
                             {t.message.map(|m| view! { <span class="muted">{m}</span> })}
+                            {action}
                         </div>
                     }
                 }

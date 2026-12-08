@@ -520,6 +520,15 @@ pub trait RefGateway: Send + Sync {
     async fn reset_to(&self, repo: &str, target: &str, mode: RestoreMode) -> AppResult<()>;
     /// `git branch -f <branch> <target>` para una rama que no es la actual.
     async fn move_branch(&self, repo: &str, branch: &str, target: &str) -> AppResult<()>;
+    /// F-25.3: `git diff HEAD <target>` (o `git show <target>` con `own_changes`).
+    async fn diff_to(&self, repo: &str, target: &str, own_changes: bool) -> AppResult<String>;
+    /// F-25.4: commits colgantes según `git fsck --no-reflogs` (no alcanzables desde refs).
+    async fn lost_commits(
+        &self,
+        repo: &str,
+    ) -> AppResult<Vec<crate::version_control::domain::UnreachableCommit>>;
+    /// F-25.5: `git reflog expire --expire=<e> --expire-unreachable=<e> --all`.
+    async fn expire_reflog(&self, repo: &str, expire: &str) -> AppResult<()>;
 }
 
 /// F-26.1: submódulos (lectura y acciones `update`/`sync`).

@@ -336,7 +336,14 @@ export async function installTauriMock(
             return data.undoPlan;
           case 'vc.undo':
           case 'vc.restoreRef':
+          case 'vc.reflog.expire':
             return null;
+          case 'vc.refDiff':
+            return { ...data.refDiff, target: payload.target };
+          case 'vc.lostCommits':
+            return data.lostCommits;
+          case 'vc.reset':
+            return { inProgress: false, conflictedFiles: [], message: 'HEAD movido' };
           case 'vc.submodules':
             return data.submodules;
           case 'vc.lfs.status':

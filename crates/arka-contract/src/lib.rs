@@ -2481,6 +2481,49 @@ pub struct RestoreRef {
 }
 message!(RestoreRef, "vc.restoreRef", Command, ());
 
+/// F-25.3: diff de una entrada del reflog o de un commit perdido.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefDiffDto {
+    pub target: String,
+    /// Diff unificado (`git diff HEAD <target>` o `git show <target>`).
+    pub patch: String,
+    /// El diff era más largo y se ha recortado.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// F-25.3: diff entre el estado actual (HEAD) y `target`, o solo los cambios del propio commit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRefDiff {
+    pub repo: String,
+    pub target: String,
+    /// `true` = cambios que introduce el commit (`git show`); `false` = de HEAD a `target`.
+    #[serde(default)]
+    pub own_changes: bool,
+}
+message!(VcRefDiff, "vc.refDiff", Query, RefDiffDto);
+
+/// F-25.4: commits que ya no alcanza ninguna rama ni tag (`git fsck`), más recientes primero.
+/// Reutiliza `LostCommitDto` (F-08).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcLostCommits {
+    pub repo: String,
+}
+message!(VcLostCommits, "vc.lostCommits", Query, Vec<LostCommitDto>);
+
+/// F-25.5: `git reflog expire --all` con la antigüedad indicada (`0` = todo).
+///
+/// `confirm` debe ser el nombre de la carpeta del repositorio (confirmación escrita).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExpireReflog {
+    pub repo: String,
+    pub days: u32,
+    pub confirm: String,
+}
+message!(ExpireReflog, "vc.reflog.expire", Command, ());
+
 /// F-25.2: operación de historia hecha desde Arka y registrada en el diario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -5219,6 +5262,9 @@ mod tests {
             // F-25
             VcReflog::TYPE,
             RestoreRef::TYPE,
+            VcRefDiff::TYPE,
+            VcLostCommits::TYPE,
+            ExpireReflog::TYPE,
             VcUndoPreview::TYPE,
             UndoLastOperation::TYPE,
             // F-26
@@ -5275,6 +5321,27 @@ mod tests {
             serde_json::to_value(ReflogActionDto::CherryPick).unwrap(),
             "cherry-pick"
         );
+    }
+
+    #[test]
+    fn f_25_diff_perdidos_y_limpieza_serializan_en_camel_case() {
+        let q: VcRefDiff = serde_json::from_str(r#"{"repo":"/r","target":"abc"}"#).unwrap();
+        assert!(!q.own_changes);
+        let q: VcRefDiff =
+            serde_json::from_str(r#"{"repo":"/r","target":"abc","ownChanges":true}"#).unwrap();
+        assert!(q.own_changes);
+        let lost = LostCommitDto {
+            hash: "abcdef0".into(),
+            short_hash: "abcdef0".into(),
+            summary: "wip".into(),
+            author_name: "Ana".into(),
+            date: "2026-12-08T10:00:00+01:00".into(),
+        };
+        assert_eq!(serde_json::to_value(&lost).unwrap()["shortHash"], "abcdef0");
+        let e: ExpireReflog =
+            serde_json::from_str(r#"{"repo":"/r","days":30,"confirm":"r"}"#).unwrap();
+        assert_eq!(e.days, 30);
+        assert_eq!(ExpireReflog::TYPE, "vc.reflog.expire");
     }
 
     #[test]

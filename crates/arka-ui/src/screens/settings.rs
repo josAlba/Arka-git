@@ -23,6 +23,8 @@ enum Section {
     Ai,
     Profiles,
     Integrations,
+    /// F-25.5: operaciones avanzadas (limpieza del reflog).
+    Advanced,
 }
 
 #[component]
@@ -1284,6 +1286,98 @@ fn Profiles() -> impl IntoView {
     }
 }
 
+/// F-25.5: Ajustes avanzados. La limpieza del reflog vive aquí (y no en la vista Reflog) para
+/// que no se pulse por accidente; siempre pasa por un wizard con confirmación escrita.
+#[component]
+fn AdvancedSection() -> impl IntoView {
+    let store = Store::get();
+    let repos = move || store.open_repos.get();
+    let repo = RwSignal::new(None::<String>);
+    let selected = move || {
+        let list = repos();
+        repo.get()
+            .filter(|r| list.contains(r))
+            .or_else(|| list.first().cloned())
+    };
+    let days = RwSignal::new(90u32);
+    let wizard = RwSignal::new(false);
+    view! {
+        <div class="col settings-advanced" style="gap: 18px">
+            <h2>{move || t("settings.advanced")}</h2>
+            <p class="muted" style="margin: 0">{move || t("settings.advanced_intro")}</p>
+            <section class="settings-card reflog-expire-card" aria-labelledby="reflog-expire-title">
+                <h3 id="reflog-expire-title">{move || t("reflog.expire_title")}</h3>
+                <p class="muted">{move || t("reflog.expire_intro")}</p>
+                <Show
+                    when=move || !repos().is_empty()
+                    fallback=move || view! { <Callout kind="info">{move || t("reflog.expire_no_repo")}</Callout> }
+                >
+                    <Field label=move || t("reflog.expire_repo_label")>
+                        <select
+                            class="select reflog-expire-repo"
+                            aria-label=move || t("reflog.expire_repo_label")
+                            on:change=move |e| repo.set(Some(event_target_value(&e)))
+                        >
+                            {move || {
+                                repos()
+                                    .into_iter()
+                                    .map(|p| {
+                                        let is_selected = selected().as_deref() == Some(p.as_str());
+                                        view! { <option value=p.clone() selected=is_selected>{p.clone()}</option> }
+                                    })
+                                    .collect_view()
+                            }}
+                        </select>
+                    </Field>
+                    <Field label=move || t("reflog.expire_days")>
+                        <select
+                            class="select reflog-expire-days"
+                            aria-label=move || t("reflog.expire_days")
+                            on:change=move |e| days.set(event_target_value(&e).parse().unwrap_or(90))
+                        >
+                            {[0u32, 30, 90, 180]
+                                .into_iter()
+                                .map(|d| {
+                                    let label = if d == 0 {
+                                        t("reflog.expire_days_all")
+                                    } else {
+                                        tf("reflog.expire_days_n", &[("days", d.to_string())])
+                                    };
+                                    view! { <option value=d.to_string() selected=move || days.get() == d>{label}</option> }
+                                })
+                                .collect_view()}
+                        </select>
+                    </Field>
+                    <div>
+                        <button
+                            class="btn danger reflog-expire-open"
+                            disabled=move || selected().is_none()
+                            on:click=move |_| wizard.set(true)
+                        >
+                            <Icon name="history" />
+                            {move || format!(" {}", t("reflog.expire_open"))}
+                        </button>
+                    </div>
+                </Show>
+            </section>
+            {move || {
+                (wizard.get())
+                    .then(selected)
+                    .flatten()
+                    .map(|r| {
+                        view! {
+                            <super::wizards::reflog_expire::ReflogExpireWizard
+                                repo=r
+                                days=days.get_untracked()
+                                on_close=move |()| wizard.set(false)
+                            />
+                        }
+                    })
+            }}
+        </div>
+    }
+}
+
 #[component]
 pub fn Settings() -> impl IntoView {
     let store = Store::get();
@@ -1295,6 +1389,7 @@ pub fn Settings() -> impl IntoView {
                 "ai" => Section::Ai,
                 "profiles" => Section::Profiles,
                 "integrations" => Section::Integrations,
+                "advanced" => Section::Advanced,
                 _ => Section::General,
             });
             store.settings_target.set(None);
@@ -1306,6 +1401,7 @@ pub fn Settings() -> impl IntoView {
         (Section::Ai, "sparkle"),
         (Section::Profiles, "user"),
         (Section::Integrations, "plug"),
+        (Section::Advanced, "warn"),
     ];
     view! {
         <div class="settings">
@@ -1327,6 +1423,7 @@ pub fn Settings() -> impl IntoView {
                                     Section::Ai => t("settings.ai"),
                                     Section::Profiles => t("settings.profiles"),
                                     Section::Integrations => t("settings.integrations"),
+                                    Section::Advanced => t("settings.advanced"),
                                 }}
                             </button>
                         }
@@ -1340,6 +1437,7 @@ pub fn Settings() -> impl IntoView {
                     Section::Ai => view! { <AiSection /> }.into_any(),
                     Section::Profiles => view! { <Profiles /> }.into_any(),
                     Section::Integrations => view! { <IntegrationsSection /> }.into_any(),
+                    Section::Advanced => view! { <AdvancedSection /> }.into_any(),
                 }}
             </div>
         </div>

@@ -245,6 +245,9 @@ fn bus() -> Bus {
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
+        .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
+        .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
+        .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
         .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
             refs.clone(),
             wt.clone(),
@@ -545,7 +548,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 208 - app_only.len());
+    assert_eq!(registered.len(), 211 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

@@ -8477,6 +8477,164 @@ pub const DICT: &[Entry] = &[
         "Repositorio clonado en el servidor",
         "Repository cloned on the server"
     ),
+    // ─────────── F-25.3–F-25.6 · Reflog: diff, perdidos, aviso y limpieza (#199) ───────────
+    entry!(
+        "reflog.view_diff",
+        "Ver cambios respecto a HEAD",
+        "View changes against HEAD"
+    ),
+    entry!("reflog.copy_hash", "Copiar hash", "Copy hash"),
+    entry!(
+        "reflog.hash_copied",
+        "Hash copiado: {hash}",
+        "Hash copied: {hash}"
+    ),
+    entry!(
+        "reflog.diff_title",
+        "De HEAD a {target}",
+        "From HEAD to {target}"
+    ),
+    entry!(
+        "reflog.diff_own_title",
+        "Cambios del commit {target}",
+        "Changes in commit {target}"
+    ),
+    entry!(
+        "reflog.diff_hint",
+        "Lo que cambiaría si restauras a esta entrada (git diff HEAD <entrada>). No se modifica nada.",
+        "What would change if you restore to this entry (git diff HEAD <entry>). Nothing is modified."
+    ),
+    entry!(
+        "reflog.diff_own_hint",
+        "Cambios que introduce este commit perdido (git show). No se modifica nada.",
+        "Changes introduced by this lost commit (git show). Nothing is modified."
+    ),
+    entry!(
+        "reflog.diff_truncated",
+        "El diff es muy grande y se muestra recortado.",
+        "The diff is very large and is shown truncated."
+    ),
+    entry!(
+        "reflog.diff_empty",
+        "Sin diferencias con HEAD",
+        "No differences with HEAD"
+    ),
+    entry!("reflog.lost_title", "Commits perdidos", "Lost commits"),
+    entry!(
+        "reflog.lost_hint",
+        "Busca commits que ya no alcanza ninguna rama ni tag (git fsck --no-reflogs). Puede tardar en repositorios grandes.",
+        "Look for commits no branch or tag reaches anymore (git fsck --no-reflogs). It may take a while on large repositories."
+    ),
+    entry!(
+        "reflog.lost_search",
+        "Buscar commits perdidos",
+        "Find lost commits"
+    ),
+    entry!(
+        "reflog.lost_empty",
+        "No hay commits perdidos.",
+        "There are no lost commits."
+    ),
+    entry!(
+        "reflog.lost_inspect",
+        "Inspeccionar el commit",
+        "Inspect the commit"
+    ),
+    entry!(
+        "reflog.lost_recover",
+        "Recuperar creando una rama",
+        "Recover by creating a branch"
+    ),
+    entry!(
+        "reflog.lost_failed",
+        "No se pudieron buscar los commits perdidos",
+        "Could not look for lost commits"
+    ),
+    entry!(
+        "reflog.hint_title",
+        "Puedes deshacerlo desde Reflog",
+        "You can undo this from Reflog"
+    ),
+    entry!("reflog.hint_open", "Abrir Reflog", "Open Reflog"),
+    entry!("settings.advanced", "Avanzado", "Advanced"),
+    entry!(
+        "settings.advanced_intro",
+        "Operaciones poco habituales que borran información. Cada una pide confirmación escrita.",
+        "Uncommon operations that delete information. Each one asks for a typed confirmation."
+    ),
+    entry!(
+        "reflog.expire_title",
+        "Limpiar el reflog",
+        "Clean up the reflog"
+    ),
+    entry!(
+        "reflog.expire_intro",
+        "Borra entradas antiguas del reflog de todas las referencias (git reflog expire). Después no podrás recuperar desde Reflog lo que quede fuera.",
+        "Deletes old reflog entries of every reference (git reflog expire). Afterwards you cannot recover from Reflog what falls outside."
+    ),
+    entry!(
+        "reflog.expire_no_repo",
+        "Abre un repositorio para poder limpiar su reflog.",
+        "Open a repository to clean up its reflog."
+    ),
+    entry!("reflog.expire_repo_label", "Repositorio", "Repository"),
+    entry!(
+        "reflog.expire_days",
+        "Entradas a borrar",
+        "Entries to delete"
+    ),
+    entry!("reflog.expire_days_all", "Todas", "All"),
+    entry!(
+        "reflog.expire_days_n",
+        "Más antiguas de {days} días",
+        "Older than {days} days"
+    ),
+    entry!(
+        "reflog.expire_open",
+        "Limpiar el reflog…",
+        "Clean up the reflog…"
+    ),
+    entry!(
+        "reflog.expire_repo",
+        "Repositorio: {repo}",
+        "Repository: {repo}"
+    ),
+    entry!(
+        "reflog.expire_all",
+        "Se borrarán todas las entradas del reflog.",
+        "Every reflog entry will be deleted."
+    ),
+    entry!(
+        "reflog.expire_older",
+        "Se borrarán las entradas de más de {days} días.",
+        "Entries older than {days} days will be deleted."
+    ),
+    entry!(
+        "reflog.expire_warning",
+        "No se puede deshacer: los commits que solo sostenía el reflog podrán desaparecer en la próxima recolección de basura.",
+        "This cannot be undone: commits only the reflog kept may disappear on the next garbage collection."
+    ),
+    entry!(
+        "reflog.expire_type",
+        "Escribe «{name}» para confirmar.",
+        "Type “{name}” to confirm."
+    ),
+    entry!(
+        "reflog.expire_type_label",
+        "Nombre del repositorio",
+        "Repository name"
+    ),
+    entry!(
+        "reflog.expire_confirm",
+        "Limpiar el reflog",
+        "Clean up the reflog"
+    ),
+    entry!("reflog.expire_done", "Reflog limpiado", "Reflog cleaned up"),
+    entry!(
+        "reflog.expire_failed",
+        "No se pudo limpiar el reflog",
+        "Could not clean up the reflog"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

@@ -109,6 +109,16 @@ pub struct Toast {
     pub kind: ToastKind,
     pub title: String,
     pub message: Option<String>,
+    /// F-25.6: enlace opcional del aviso (abre una vista de un repositorio).
+    pub action: Option<ToastAction>,
+}
+
+/// F-25.6: enlace de un aviso no bloqueante hacia una vista del repositorio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToastAction {
+    pub label: String,
+    pub repo: String,
+    pub view: RepoView,
 }
 
 /// Estado por repositorio, vivo mientras la app (no ligado al ciclo de vida de la pantalla).
@@ -737,19 +747,50 @@ impl Store {
     }
 
     pub fn toast(&self, kind: ToastKind, title: impl Into<String>, message: Option<String>) {
+        self.push_toast(kind, title.into(), message, None);
+    }
+
+    fn push_toast(
+        &self,
+        kind: ToastKind,
+        title: String,
+        message: Option<String>,
+        action: Option<ToastAction>,
+    ) {
         let id = self.toast_seq.with_value(|n| n + 1);
         self.toast_seq.set_value(id);
+        // Un aviso con enlace dura más: hay que tener tiempo de pulsarlo.
+        let ms = if kind == ToastKind::Error || action.is_some() {
+            8000
+        } else {
+            4000
+        };
         self.toasts.update(|t| {
             t.push(Toast {
                 id,
                 kind,
-                title: title.into(),
+                title,
                 message,
+                action,
             })
         });
         let store = *self;
-        let ms = if kind == ToastKind::Error { 8000 } else { 4000 };
         set_timeout(move || store.dismiss(id), Duration::from_millis(ms));
+    }
+
+    /// F-25.6: aviso no bloqueante tras una operación que reescribe historia
+    /// (`reset --hard`, rebase, force push) con enlace a la vista Reflog.
+    pub fn undo_hint(&self, repo: &str) {
+        self.push_toast(
+            ToastKind::Info,
+            crate::i18n::t("reflog.hint_title"),
+            None,
+            Some(ToastAction {
+                label: crate::i18n::t("reflog.hint_open"),
+                repo: repo.to_string(),
+                view: RepoView::Reflog,
+            }),
+        );
     }
 
     pub fn success(&self, title: impl Into<String>, message: Option<String>) {

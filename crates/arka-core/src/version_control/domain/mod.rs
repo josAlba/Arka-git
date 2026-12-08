@@ -53,7 +53,10 @@ pub use maintenance_status::{
     MaintenanceStatus, MaintenanceTask, parse_maintenance_tasks, repo_is_registered,
     supports_maintenance,
 };
-pub use reflog::ReflogEntry;
+pub use reflog::{
+    REF_DIFF_MAX_BYTES, ReflogEntry, UnreachableCommit, check_expire_confirmation, lost_commits,
+    reflog_expire_arg, repo_folder_name, truncate_patch,
+};
 pub use refs::decorate_refs;
 pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_health::{StaleRemoteBranch, parse_remote_prune};

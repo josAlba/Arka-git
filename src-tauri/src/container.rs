@@ -378,6 +378,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs))
         // F-25: reflog, restaurar referencias y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
+        .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
+        .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
+        .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
         .register::<RestoreRef, _>(journaled.wrap(vc::RestoreRefHandler::new(
             refs.clone(),
             working_tree.clone(),

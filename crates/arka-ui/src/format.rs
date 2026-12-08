@@ -294,6 +294,38 @@ pub fn has_folder(path: &str) -> bool {
     path.ends_with('/') || path.contains('/')
 }
 
+/// F-25.6: operación terminada que puede «perder» commits a ojos del usuario.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryRewrite {
+    Reset {
+        hard: bool,
+    },
+    /// `in_progress`: el rebase se detuvo por conflictos y aún no ha terminado.
+    Rebase {
+        in_progress: bool,
+    },
+    ForcePush,
+}
+
+/// F-25.6: ¿mostrar el aviso «Puedes deshacerlo desde Reflog»?
+pub fn offers_reflog_hint(op: HistoryRewrite) -> bool {
+    match op {
+        HistoryRewrite::Reset { hard } => hard,
+        HistoryRewrite::Rebase { in_progress } => !in_progress,
+        HistoryRewrite::ForcePush => true,
+    }
+}
+
+/// F-25.5: comando equivalente a la limpieza del reflog, para la vista previa.
+pub fn reflog_expire_command(days: u32) -> String {
+    let expire = if days == 0 {
+        "now".to_string()
+    } else {
+        format!("{days}.days.ago")
+    };
+    format!("git reflog expire --expire={expire} --expire-unreachable={expire} --all")
+}
+
 /// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
 pub fn terminal_title(branch: &str, shell: &str) -> String {
     format!("{branch} · {shell}")
@@ -874,6 +906,31 @@ mod head_anchor_tests {
             location: None,
             is_current: false,
         }
+    }
+
+    #[test]
+    fn f_25_6_el_aviso_de_reflog_solo_tras_operaciones_que_reescriben() {
+        assert!(offers_reflog_hint(HistoryRewrite::Reset { hard: true }));
+        assert!(!offers_reflog_hint(HistoryRewrite::Reset { hard: false }));
+        assert!(offers_reflog_hint(HistoryRewrite::Rebase {
+            in_progress: false
+        }));
+        assert!(!offers_reflog_hint(HistoryRewrite::Rebase {
+            in_progress: true
+        }));
+        assert!(offers_reflog_hint(HistoryRewrite::ForcePush));
+    }
+
+    #[test]
+    fn f_25_5_comando_de_limpieza_del_reflog() {
+        assert_eq!(
+            reflog_expire_command(0),
+            "git reflog expire --expire=now --expire-unreachable=now --all"
+        );
+        assert_eq!(
+            reflog_expire_command(90),
+            "git reflog expire --expire=90.days.ago --expire-unreachable=90.days.ago --all"
+        );
     }
 
     #[test]
