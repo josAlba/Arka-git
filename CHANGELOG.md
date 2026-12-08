@@ -2,6 +2,35 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [SemVer](https://semver.org/lang/es/).
 
+## [0.11.0] - 2026-12-08
+
+### Añadido
+
+- **Arrastrar ramas en el grafo** (F-02.6): arrastra la etiqueta de una rama de la columna «Rama / Tag» y suéltala
+  sobre otra rama o commit para abrir un menú con fast-forward, merge, rebase y reset, como en los clientes de
+  escritorio. Las opciones que necesitan otra rama en checkout aparecen deshabilitadas con la indicación; cada una
+  abre su wizard ya rellenado y nada se ejecuta sin confirmar.
+- **Grafo animado de la memoria** (F-21.4): la pestaña Memoria muestra en el centro cómo se construye el índice, por
+  carriles (orquestar, escanear, extraer, enlazar, tests y publicar), con nodos que se encienden al trabajar, aristas
+  que se dibujan y una línea de tiempo con reproducir, velocidad y arrastre. Mientras se indexa va en directo, con
+  el progreso real y el módulo en el que entra el indexador; en reposo repite la última indexación. Pulsar un símbolo
+  central abre su detalle.
+
+### Cambiado
+
+- **Grupos en la barra de filtros de Repositorios** (F-19.2): la tarjeta lateral de grupos desaparece; Favoritos, cada
+  grupo y «Sin grupo» son chips junto a «Todos / Con cambios / Por detrás», con contador y botón «Nuevo grupo». Las
+  tarjetas se siguen arrastrando sobre el chip de un grupo, y la rejilla gana todo el ancho.
+- **Pestaña Memoria a todo el ancho** (F-21.4): grafo en el centro y una columna derecha con el estado, las acciones
+  y las pestañas Actividad, Símbolos, Mapa y MCP, en lugar de tarjetas apiladas.
+- **Terminal al primer clic** (F-18.1): el botón Terminal de un repositorio abre ya una sesión en el worktree activo,
+  sin tener que pulsar «+» dentro del panel.
+
+### Corregido
+
+- El nodo de «Cambios sin commit» del Historial queda alineado con el carril de HEAD (un hueco de 8 px lo
+  desplazaba) y su línea discontinua llega hasta HEAD aunque quede por debajo de la parte visible.
+
 ## [0.10.0] - 2026-12-08
 
 ### Añadido

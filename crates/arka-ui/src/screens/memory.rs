@@ -17,8 +17,29 @@ use crate::format::format_size;
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::memory_graph;
 use crate::store::Store;
 use crate::util::{format_date, spawn, use_async};
+
+use super::memory_stage::{MemoryFeed, MemoryStage, Timeline, drive};
+
+/// Pestañas de la columna derecha.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AsideTab {
+    Activity,
+    Symbols,
+    Map,
+    Mcp,
+}
+
+/// Nombre corto del repositorio (última parte de la ruta).
+fn repo_name(path: &str) -> String {
+    path.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .to_string()
+}
 
 /// Lanza un command y refresca lo que indique `on_ok`, con toast de éxito y error.
 fn run_command<M, F>(
@@ -301,6 +322,27 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
     let action_busy = RwSignal::new(None::<&'static str>);
     let mcp_busy = RwSignal::new(None::<&'static str>);
 
+    // ───────── Escenario animado ─────────
+    let status_signal = Signal::derive(move || status.data.get());
+    let graph = Memo::new(move |_| {
+        let current = status.data.get().unwrap_or_default();
+        repo_map
+            .data
+            .with(|map| memory_graph::build(&current, map.as_ref(), &repo_name(&path.get_value())))
+    });
+    let timeline = Timeline::new();
+    drive(timeline, status_signal);
+    let aside_tab = RwSignal::new(AsideTab::Activity);
+    // Al terminar una indexación el repo map cambia: recárgalo para que el grafo crezca.
+    let running = Memo::new(move |_| status.data.with(|s| s.as_ref().is_some_and(|s| s.running)));
+    Effect::new(move |previous: Option<bool>| {
+        let now = running.get();
+        if previous == Some(true) && !now {
+            repo_map.reload();
+        }
+        now
+    });
+
     // La indexación corre en segundo plano: refresca mientras haya trabajo.
     Effect::new(move |_| {
         let handle = set_interval_with_handle(
@@ -309,7 +351,8 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     status.reload();
                 }
             },
-            Duration::from_millis(2000),
+            // Refresco ágil para que el escenario siga al indexador en directo.
+            Duration::from_millis(700),
         )
         .ok();
         on_cleanup(move || {
@@ -382,6 +425,11 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
             detail_busy.try_set(false);
         });
     };
+
+    let select_symbol = Callback::new(move |id: String| {
+        aside_tab.set(AsideTab::Symbols);
+        open_symbol(id);
+    });
 
     // ───────── Diagnóstico y evaluación ─────────
     let doctor = RwSignal::new(None::<MemoryDoctorDto>);
@@ -491,6 +539,50 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
     let revoke = RwSignal::new(None::<String>);
     let revoke_close = Callback::new(move |()| revoke.set(None));
 
+    // Cifras grandes de la cabecera (como el resumen de un escaneo).
+    let summary = move || {
+        let s = status.data.get()?;
+        let phase_class = match s.phase {
+            MemoryPhaseDto::Error => "memory-figure phase danger",
+            MemoryPhaseDto::Paused | MemoryPhaseDto::Disabled => "memory-figure phase warn",
+            _ if s.running => "memory-figure phase live",
+            _ => "memory-figure phase",
+        };
+        Some(view! {
+            <div class="memory-figures">
+                <div class=phase_class>
+                    <strong>{phase_label(s.phase)}</strong>
+                    <span>
+                        {s.last_indexed_at
+                            .as_deref()
+                            .map(format_date)
+                            .unwrap_or_else(|| t("memory.never"))}
+                    </span>
+                </div>
+                <div class="memory-figure">
+                    <strong>{s.files}</strong>
+                    <span>{move || t("memory.files")}</span>
+                </div>
+                <div class="memory-figure">
+                    <strong>{s.symbols}</strong>
+                    <span>{move || t("memory.symbols")}</span>
+                </div>
+                <div class="memory-figure">
+                    <strong>{s.edges}</strong>
+                    <span>{move || t("memory.edges")}</span>
+                </div>
+                <div class="memory-figure">
+                    <strong>{s.tests}</strong>
+                    <span>{move || t("memory.tests")}</span>
+                </div>
+                <div class="memory-figure">
+                    <strong>{format_size(s.size_bytes)}</strong>
+                    <span>{move || t("memory.size")}</span>
+                </div>
+            </div>
+        })
+    };
+
     let status_card = move || {
         if let Some(e) = status.error.get() {
             return view! {
@@ -514,8 +606,15 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         };
         let indexed = s.indexed_rev.is_some();
         let paused = s.phase == MemoryPhaseDto::Paused;
+        let progress = if s.running {
+            s.progress.unwrap_or(0)
+        } else if indexed {
+            100
+        } else {
+            0
+        };
         view! {
-            <section class="health-card health-card-wide" aria-label=move || t("memory.status")>
+            <section class="health-card memory-status" aria-label=move || t("memory.status")>
                 <div class="row">
                     <h3>
                         <Icon name="memory" /> {move || t("memory.status")}
@@ -536,60 +635,48 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                 <div class="health-stat">
                     <span class="muted">{move || t("memory.phase")}</span>
                     <span>
-                        {phase_label(s.phase)}
-                        {s.progress
-                            .map(|value| {
-                                view! {
-                                    " · "
-                                    {tf("memory.progress", &[("n", value.to_string())])}
-                                }
-                            })}
+                        {phase_label(s.phase)} " · "
+                        {tf("memory.progress", &[("n", progress.to_string())])}
                     </span>
                 </div>
-                {s.progress
-                    .map(|value| {
+                <div
+                    class=if s.running { "memory-progress live" } else { "memory-progress" }
+                    role="progressbar"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow=progress.to_string()
+                >
+                    <span style=format!("width: {progress}%")></span>
+                </div>
+                {s.running
+                    .then(|| s.message.clone())
+                    .flatten()
+                    .map(|message| {
                         view! {
-                            <div class="memory-progress" aria-hidden="true">
-                                <span style=format!("width: {value}%")></span>
+                            <div class="memory-current">
+                                <span class="spinner"></span>
+                                <span class="mono ellipsis">{message}</span>
                             </div>
                         }
                     })}
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.indexed_rev")}</span>
-                    <span class="mono">{short_rev(s.indexed_rev.clone())}</span>
-                </div>
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.head_rev")}</span>
-                    <span class="mono">{short_rev(s.head_rev.clone())}</span>
-                </div>
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.files")}</span>
-                    <strong>{s.files}</strong>
-                </div>
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.symbols")}</span>
-                    <strong>{s.symbols}</strong>
-                </div>
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.edges")}</span>
-                    <strong>{s.edges}</strong>
-                </div>
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.tests")}</span>
-                    <strong>{s.tests}</strong>
-                </div>
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.size")}</span>
-                    <strong>{format_size(s.size_bytes)}</strong>
-                </div>
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.last_indexed")}</span>
-                    <span>
-                        {s.last_indexed_at
-                            .as_deref()
-                            .map(format_date)
-                            .unwrap_or_else(|| t("memory.never"))}
-                    </span>
+                <div class="memory-revs">
+                    <div class="health-stat">
+                        <span class="muted">{move || t("memory.indexed_rev")}</span>
+                        <span class="mono">{short_rev(s.indexed_rev.clone())}</span>
+                    </div>
+                    <div class="health-stat">
+                        <span class="muted">{move || t("memory.head_rev")}</span>
+                        <span class="mono">{short_rev(s.head_rev.clone())}</span>
+                    </div>
+                    <div class="health-stat">
+                        <span class="muted">{move || t("memory.last_indexed")}</span>
+                        <span>
+                            {s.last_indexed_at
+                                .as_deref()
+                                .map(format_date)
+                                .unwrap_or_else(|| t("memory.never"))}
+                        </span>
+                    </div>
                 </div>
 
                 {(!s.enabled)
@@ -620,36 +707,43 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                             </Callout>
                         }
                     })}
+            </section>
 
-                <div class="health-actions">
-                    <button
-                        class="btn sm primary"
-                        disabled=move || action_busy.get().is_some() || !s.enabled
-                        on:click=move |_| {
-                            run_command(
-                                MemoryIndexNow {
-                                    repo: path.get_value(),
-                                    incremental: indexed,
-                                },
-                                "index",
-                                action_busy,
-                                store,
-                                t("memory.index_started"),
-                                t("memory.index_failed"),
-                                move |()| {
-                                    status.reload();
-                                    repo_map.reload();
-                                },
-                            );
-                        }
-                    >
-                        <Icon name="refresh" />
-                        {if indexed {
-                            t("memory.reindex")
-                        } else {
-                            t("memory.create")
-                        }}
-                    </button>
+            <section class="health-card memory-actions" aria-label=move || t("memory.actions")>
+                <h3>
+                    <Icon name="sparkle" /> {move || t("memory.actions")}
+                </h3>
+                <button
+                    class="btn primary memory-action"
+                    disabled=move || action_busy.get().is_some() || !s.enabled || s.running
+                    on:click=move |_| {
+                        timeline.t.set(0.0);
+                        run_command(
+                            MemoryIndexNow {
+                                repo: path.get_value(),
+                                incremental: indexed,
+                            },
+                            "index",
+                            action_busy,
+                            store,
+                            t("memory.index_started"),
+                            t("memory.index_failed"),
+                            move |()| {
+                                status.reload();
+                                repo_map.reload();
+                            },
+                        );
+                    }
+                >
+                    <Icon name="refresh" />
+                    <span class="memory-action-text">
+                        <strong>
+                            {if indexed { t("memory.reindex") } else { t("memory.create") }}
+                        </strong>
+                        <span>{move || t("memory.reindex_hint")}</span>
+                    </span>
+                </button>
+                <div class="memory-action-grid">
                     {if paused {
                         view! {
                             <button
@@ -667,7 +761,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                                     );
                                 }
                             >
-                                {move || t("memory.resume")}
+                                <Icon name="play" /> {move || t("memory.resume")}
                             </button>
                         }
                             .into_any()
@@ -688,7 +782,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                                     );
                                 }
                             >
-                                {move || t("memory.pause")}
+                                <Icon name="pause" /> {move || t("memory.pause")}
                             </button>
                         }
                             .into_any()
@@ -741,7 +835,8 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                         }}
                         {move || t("memory.eval")}
                     </button>
-                    <div class="grow"></div>
+                </div>
+                <div class="memory-danger-zone">
                     {s.enabled
                         .then(|| {
                             view! {
@@ -767,6 +862,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                                 </button>
                             }
                         })}
+                    <div class="grow"></div>
                     <button class="btn sm danger" on:click=move |_| open_delete()>
                         {move || t("memory.delete")}
                     </button>
@@ -778,10 +874,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
 
     let search_card = move || {
         view! {
-            <section class="health-card" aria-label=move || t("memory.search_title")>
-                <h3>
-                    <Icon name="search" /> {move || t("memory.search_title")}
-                </h3>
+            <div class="memory-search-box" aria-label=move || t("memory.search_title")>
                 <form
                     class="memory-search"
                     on:submit=move |e| {
@@ -886,7 +979,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     }
                         .into_any()
                 }}
-            </section>
+            </div>
         }
     };
 
@@ -1461,60 +1554,101 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         .into_any()
     };
 
+    let tab_button = move |tab: AsideTab, icon: &'static str, label: fn() -> String| {
+        view! {
+            <button
+                class=move || if aside_tab.get() == tab { "memory-tab active" } else { "memory-tab" }
+                role="tab"
+                aria-selected=move || (aside_tab.get() == tab).to_string()
+                on:click=move |_| aside_tab.set(tab)
+            >
+                <Icon name=icon /> {move || label()}
+            </button>
+        }
+    };
+
     view! {
         <div class="health-view memory-view">
-            <div class="health-head">
-                <div>
+            <div class="memory-head">
+                <div class="memory-title">
                     <h2>
                         <Icon name="memory" /> {move || t("memory.title")}
                     </h2>
                     <p class="muted">{move || t("memory.subtitle")}</p>
                 </div>
-                <div class="health-actions">
-                    <button
-                        class="btn sm"
-                        on:click=move |_| {
-                            status.reload();
-                            repo_map.reload();
-                            mcp.reload();
-                        }
-                        aria-label=move || t("memory.refresh")
-                    >
-                        <Icon name="refresh" /> {move || t("common.refresh")}
-                    </button>
-                </div>
+                {summary}
+                <button
+                    class="btn sm"
+                    on:click=move |_| {
+                        status.reload();
+                        repo_map.reload();
+                        mcp.reload();
+                    }
+                    aria-label=move || t("memory.refresh")
+                >
+                    <Icon name="refresh" /> {move || t("common.refresh")}
+                </button>
             </div>
 
-            {status_card}
+            <div class="memory-body">
+                <MemoryStage
+                    graph=graph
+                    timeline=timeline
+                    status=status_signal
+                    on_select=select_symbol
+                />
 
-            <div class="memory-layout">
-                {search_card}
-                <section class="health-card" aria-label=move || t("memory.detail")>
-                    <h3>
-                        <Icon name="file" /> {move || t("memory.detail")}
-                    </h3>
-                    {detail_card}
-                </section>
+                <aside class="memory-aside">
+                    {status_card}
+                    {doctor_card}
+                    {eval_card}
+
+                    <section class="health-card memory-tabs-card">
+                        <div class="memory-tabs" role="tablist">
+                            {tab_button(AsideTab::Activity, "chart", || t("memory.tab_activity"))}
+                            {tab_button(AsideTab::Symbols, "search", || t("memory.tab_symbols"))}
+                            {tab_button(AsideTab::Map, "layers", || t("memory.tab_map"))}
+                            {tab_button(AsideTab::Mcp, "cloud", || t("memory.tab_mcp"))}
+                        </div>
+                        {move || match aside_tab.get() {
+                            AsideTab::Activity => {
+                                view! {
+                                    <MemoryFeed graph=graph timeline=timeline on_select=select_symbol />
+                                }
+                                    .into_any()
+                            }
+                            AsideTab::Symbols => {
+                                view! {
+                                    {search_card}
+                                    <div class="memory-section">
+                                        <span class="muted">{move || t("memory.detail")}</span>
+                                        {detail_card}
+                                    </div>
+                                }
+                                    .into_any()
+                            }
+                            AsideTab::Map => {
+                                view! {
+                                    <div class="memory-panel" role="tabpanel" aria-label=move || t("memory.repo_map")>
+                                        <p class="muted health-hint">{move || t("memory.repo_map_hint")}</p>
+                                        {map_card}
+                                    </div>
+                                }
+                                    .into_any()
+                            }
+                            AsideTab::Mcp => {
+                                view! {
+                                    <div class="memory-panel" role="tabpanel" aria-label=move || t("memory.mcp_title")>
+                                        <p class="muted health-hint">{move || t("memory.mcp_subtitle")}</p>
+                                        {mcp_card}
+                                    </div>
+                                }
+                                    .into_any()
+                            }
+                        }}
+                    </section>
+                </aside>
             </div>
-
-            <section class="health-card health-card-wide" aria-label=move || t("memory.repo_map")>
-                <h3>
-                    <Icon name="layers" /> {move || t("memory.repo_map")}
-                </h3>
-                <p class="muted health-hint">{move || t("memory.repo_map_hint")}</p>
-                {map_card}
-            </section>
-
-            {doctor_card}
-            {eval_card}
-
-            <section class="health-card health-card-wide" aria-label=move || t("memory.mcp_title")>
-                <h3>
-                    <Icon name="cloud" /> {move || t("memory.mcp_title")}
-                </h3>
-                <p class="muted health-hint">{move || t("memory.mcp_subtitle")}</p>
-                {mcp_card}
-            </section>
 
             {move || {
                 delete_open

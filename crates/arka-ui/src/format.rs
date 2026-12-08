@@ -491,9 +491,41 @@ pub fn head_anchor(rows: &[GraphRowDto]) -> Option<(usize, u32, i64)> {
         .map(|i| (i, rows[i].lane, i64::from(rows[i].color)))
 }
 
+/// Dónde termina, dentro del tramo virtualizado `[first, last)`, la línea discontinua que
+/// une la fila WIP con el nodo de HEAD. Si HEAD queda por debajo del tramo, la línea lo
+/// cruza entero; si quedó por encima (se ha hecho scroll más allá), no se pinta.
+pub fn wip_connector_end(head_idx: usize, first: usize, last: usize, row: f64) -> Option<f64> {
+    if head_idx < first {
+        return None;
+    }
+    if head_idx < last {
+        Some((head_idx - first) as f64 * row + row / 2.0)
+    } else {
+        Some((last - first) as f64 * row)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_linea_wip_llega_al_centro_del_nodo_de_head_visible() {
+        // HEAD en la primera fila: la línea baja hasta su centro.
+        assert_eq!(wip_connector_end(0, 0, 20, 30.0), Some(15.0));
+        // Con scroll, la coordenada es relativa al tramo pintado.
+        assert_eq!(wip_connector_end(12, 10, 30, 30.0), Some(75.0));
+    }
+
+    #[test]
+    fn la_linea_wip_cruza_el_tramo_si_head_queda_por_debajo() {
+        assert_eq!(wip_connector_end(50, 0, 20, 30.0), Some(600.0));
+    }
+
+    #[test]
+    fn sin_linea_wip_si_head_quedo_por_encima_del_tramo() {
+        assert_eq!(wip_connector_end(3, 10, 30, 30.0), None);
+    }
 
     #[test]
     fn tiempo_relativo_en_espanol() {

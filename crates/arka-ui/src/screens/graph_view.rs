@@ -1,11 +1,12 @@
 use arka_contract::{
     Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
-    GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergesFilter,
-    SettingsPatch, StatusDto, UpdateSettings, VcAuthors, VcBranches, VcCommitDetail,
-    VcCommitFileDiff, VcHistory,
+    GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergeStrategyDto,
+    MergesFilter, RefKind, SettingsPatch, StatusDto, UpdateSettings, VcAuthors, VcBranches,
+    VcCommitDetail, VcCommitFileDiff, VcHistory,
 };
 use leptos::prelude::*;
 
+use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::diff_view::DiffView;
@@ -19,7 +20,9 @@ use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
+use crate::screens::wizards::merge::MergeWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
+use crate::screens::wizards::rebase::RebaseWizard;
 use crate::screens::wizards::reset::ResetWizard;
 use crate::store::{RepoView, Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
@@ -774,6 +777,10 @@ pub fn GraphView(
     let pick_commit = RwSignal::new(None::<String>);
     let revert_commit = RwSignal::new(None::<String>);
     let reset_commit = RwSignal::new(None::<String>);
+    // F-02.6: menú al soltar una rama sobre otra y los wizards que abre.
+    let drop_menu = RwSignal::new(None::<(DragRef, DropTarget, f64, f64)>);
+    let merge_job = RwSignal::new(None::<(String, String, MergeStrategyDto)>);
+    let rebase_onto = RwSignal::new(None::<String>);
     // #94: fila WIP y panel derecho plegable (se conserva el commit seleccionado).
     let wip_selected = RwSignal::new(false);
     // #173: visibilidad y ancho del panel derecho, compartidos y recordados entre sesiones.
@@ -1151,6 +1158,10 @@ pub fn GraphView(
                             wip_selected.set(false);
                             ctx_menu.set(Some((h, x, y)));
                         }
+                        on_ref_drop=move |drop: (DragRef, DropTarget, f64, f64)| {
+                            ctx_menu.set(None);
+                            drop_menu.set(Some(drop));
+                        }
                         on_end_reached=move |()| {
                             if has_more.get_untracked() && !loading_more.get_value() {
                                 loading_more.set_value(true);
@@ -1287,6 +1298,130 @@ pub fn GraphView(
                                         {move || t("graph.reset")}
                                     </button>
                                 </div>
+                            }
+                        })
+                }}
+                {move || {
+                    drop_menu
+                        .get()
+                        .map(|(source, target, x, y)| {
+                            let current = rows.with_untracked(|rows| {
+                                rows.iter()
+                                    .flat_map(|r| r.refs.iter())
+                                    .find(|rf| rf.is_current && rf.kind == RefKind::Local)
+                                    .map(|rf| rf.name.clone())
+                            });
+                            let short = |s: &str| {
+                                if s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+                                    s[..7].to_string()
+                                } else {
+                                    s.to_string()
+                                }
+                            };
+                            let items = drop_options(&source, &target, current.as_deref())
+                                .into_iter()
+                                .map(|opt| {
+                                    let enabled = opt.enabled();
+                                    let hint = opt
+                                        .needs_checkout
+                                        .as_ref()
+                                        .map(|b| tf("graph.drop_needs_checkout", &[("branch", b.clone())]));
+                                    let (label, danger) = match &opt.op {
+                                        DropOp::FastForward { branch, to } => (
+                                            tf("graph.drop_ff", &[("branch", branch.clone()), ("to", to.clone())]),
+                                            false,
+                                        ),
+                                        DropOp::Merge { source, into } => (
+                                            tf("graph.drop_merge", &[("source", source.clone()), ("into", into.clone())]),
+                                            false,
+                                        ),
+                                        DropOp::Rebase { branch, onto } => (
+                                            tf("graph.drop_rebase", &[("branch", branch.clone()), ("onto", short(onto))]),
+                                            false,
+                                        ),
+                                        DropOp::Reset { branch, .. } => (
+                                            tf("graph.drop_reset", &[("branch", branch.clone())]),
+                                            true,
+                                        ),
+                                    };
+                                    let op = opt.op.clone();
+                                    let title = hint.clone().unwrap_or_default();
+                                    let class = match (danger, enabled) {
+                                        (true, true) => "ctx-item danger",
+                                        (_, false) => "ctx-item disabled",
+                                        _ => "ctx-item",
+                                    };
+                                    view! {
+                                        <button
+                                            class=class
+                                            role="menuitem"
+                                            disabled=!enabled
+                                            title=title
+                                            on:click=move |_| {
+                                                drop_menu.set(None);
+                                                match op.clone() {
+                                                    DropOp::FastForward { branch, to } => {
+                                                        merge_job.set(Some((to, branch, MergeStrategyDto::FfOnly)));
+                                                    }
+                                                    DropOp::Merge { source, into } => {
+                                                        merge_job.set(Some((source, into, MergeStrategyDto::NoFf)));
+                                                    }
+                                                    DropOp::Rebase { onto, .. } => rebase_onto.set(Some(onto)),
+                                                    DropOp::Reset { to, .. } => reset_commit.set(Some(to)),
+                                                }
+                                            }
+                                        >
+                                            <span class="ctx-label">{label}</span>
+                                            {hint.map(|h| view! { <span class="ctx-hint">{h}</span> })}
+                                        </button>
+                                    }
+                                })
+                                .collect_view();
+                            view! {
+                                <div class="ctx-backdrop" on:click=move |_| drop_menu.set(None)></div>
+                                <div
+                                    class="ctx-menu drop-menu"
+                                    style=format!("left: {x}px; top: {y}px")
+                                    role="menu"
+                                    aria-label=move || t("graph.drop_menu_aria")
+                                    on:keydown=move |e: web_sys::KeyboardEvent| {
+                                        if e.key() == "Escape" {
+                                            drop_menu.set(None);
+                                        }
+                                    }
+                                >
+                                    {items}
+                                </div>
+                            }
+                        })
+                }}
+                {move || {
+                    merge_job
+                        .get()
+                        .map(|(source, target, strategy)| {
+                            view! {
+                                <MergeWizard
+                                    repo=path.get_value()
+                                    source=source
+                                    target=target
+                                    strategy=strategy
+                                    on_close=move |()| merge_job.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    rebase_onto
+                        .get()
+                        .map(|onto| {
+                            view! {
+                                <RebaseWizard
+                                    repo=path.get_value()
+                                    upstream=onto
+                                    on_close=move |()| rebase_onto.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
                             }
                         })
                 }}

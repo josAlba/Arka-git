@@ -46,7 +46,7 @@ test.describe('F-54 E2E · Proyectos', () => {
     await expect(page.locator('.project-card')).toHaveCount(2);
     await expect(projectCard(page, 'documentacion')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Todos', exact: true }).click();
+    await page.getByRole('button', { name: /^Todos \d+$/ }).click();
     await expect(page.locator('.project-card')).toHaveCount(4);
   });
 });

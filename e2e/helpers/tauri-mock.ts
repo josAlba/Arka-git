@@ -267,8 +267,11 @@ export async function installTauriMock(
               lastIndexedAt: null,
               mcpEnabled: true,
               mcpPort: 47615,
+              ...(data.memoryStatus as Record<string, unknown>),
             };
           }
+          case 'memory.repoMap':
+            return { ...(data.memoryRepoMap as Record<string, unknown>), repo: payload.repo };
           case 'gh.status':
             return data.ghStatus;
           case 'gh.owners':
@@ -375,6 +378,13 @@ export async function installTauriMock(
       ): Promise<unknown> => {
         const type = String(args.messageType ?? '');
         calls.push({ command, type, payload: args.payload });
+        // F-18: el PTY no existe en el navegador; basta con una sesión simulada.
+        if (command === 'terminal_open') {
+          return { id: `pty-${calls.length}`, title: `${String(args.cwd ?? '')} · bash` };
+        }
+        if (command.startsWith('terminal_')) {
+          return null;
+        }
         // El backend devuelve errores como rechazo del Promise.
         const rejection = rejected[type];
         if (rejection) {
