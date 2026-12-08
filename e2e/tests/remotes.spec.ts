@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { projectCard } from '../helpers/app';
+import { projectCard, showRepositories } from '../helpers/app';
 import { fixtures } from '../helpers/fixtures';
 import { installTauriMock, type TauriMockOptions } from '../helpers/tauri-mock';
 
 async function openMainRepo(page: Page, options: TauriMockOptions = {}) {
   await installTauriMock(page, options);
   await page.goto('/');
-  await expect(page.locator('.projects')).toBeVisible();
+  await showRepositories(page);
   await expect(page.locator('.project-card')).toHaveCount(fixtures.recents.length);
   await projectCard(page, 'arka-git')
     .getByRole('button', { name: 'Abrir proyecto' })

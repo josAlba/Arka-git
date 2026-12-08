@@ -1981,7 +1981,13 @@ mod tests {
             .expect("timeout");
         stream.write_all(request.as_bytes()).expect("escribir");
         let mut response = Vec::new();
-        stream.read_to_end(&mut response).expect("leer");
+        // macOS puede entregar el cierre del servidor como RST tras la respuesta completa.
+        if let Err(e) = stream.read_to_end(&mut response) {
+            assert!(
+                e.kind() == std::io::ErrorKind::ConnectionReset && !response.is_empty(),
+                "leer: {e:?}"
+            );
+        }
         let text = String::from_utf8_lossy(&response).to_string();
         let (head, body) = text.split_once("\r\n\r\n").expect("respuesta HTTP");
         let status = head

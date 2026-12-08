@@ -424,6 +424,15 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
 - **F-19.5** "Fetch de todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).
 - **F-19.6** "Escanear carpeta…": busca repos git en una carpeta (profundidad configurable) y permite añadirlos en bloque.
 - **F-19.7** El estado de las tarjetas se calcula de forma perezosa (solo tarjetas visibles) y en paralelo limitado (máx. 4 procesos git).
+- **F-19.8** **Inicio (dashboard)**: pantalla de arranque con barra lateral (Inicio, Repositorios, Pull Requests,
+  Issues, Asistente IA, favoritos, estado del MCP y modelo de IA), hero con accesos a memoria, cambios, revisión IA y
+  contexto de bugs, métricas (repos, PRs, issues, con cambios, en revisión), tabla de repositorios con filtros
+  (todos, favoritos, con cambios, inactivos ≥ 30 días sin commits) y menú de acciones, actividad reciente, PRs,
+  tareas sugeridas a partir del estado real (revisar PR, pull, commit, push, indexar memoria) y cobertura de memoria.
+  Las PRs/issues se consultan con `gh` en los 8 repos más relevantes (favoritos primero). La vista de tarjetas de
+  F-19.1 pasa a la sección "Repositorios". Animaciones suaves que respetan `prefers-reduced-motion`.
+- **F-19.9** Barra superior con buscador (abre la paleta F-53, `Ctrl/⌘+K`) y botón de terminal: con un repositorio
+  activo despliega su terminal integrada (F-18); en Inicio deja elegir repositorio (integrada o del sistema).
 ```gherkin
 Escenario: Filtrar proyectos con cambios
   Dado 5 proyectos, 2 de ellos con cambios sin commit
@@ -810,3 +819,35 @@ Escenario: Solo lectura
   Dado el agente en ejecución
   Entonces no puede escribir archivos, cambiar ramas, hacer commit/push ni ejecutar shell
 ```
+
+## F-23 · Integraciones con forjas (GitHub, GitLab, Bitbucket) — P1
+
+**Historia**: Como usuario quiero conectar mis cuentas de GitHub, GitLab y Bitbucket desde Ajustes para buscar mis
+repositorios, clonarlos y hacer fetch/pull/push sin configurar credenciales a mano.
+
+### F-23.1 Cuentas conectadas en Ajustes → Integraciones
+- Conectar con token personal (GitHub PAT, GitLab PAT con host propio opcional, Bitbucket usuario + app password/API token).
+- Al conectar se verifica el token contra la API de la forja y se muestra usuario, avatar y host.
+- El token se guarda **solo en el llavero del sistema**; el JSON de cuentas no contiene secretos. Desconectar borra ambos.
+- GitHub CLI (`gh`) aparece como integración si está autenticado.
+
+### F-23.2 Credenciales para git sobre HTTPS
+- En clone/fetch/pull/push, si hay una cuenta conectada para el host del remoto, git recibe las credenciales por
+  variables de entorno del proceso (`credential.<host>.helper`), nunca en la URL, los argumentos ni la auditoría.
+
+### F-23.3 Wizard de clonado por pasos
+- Pasos: cuenta (`gh`, cuentas conectadas o URL manual) → buscar repositorio (propios y, con ≥ 3 caracteres, públicos)
+  → destino (carpeta, nombre, rama y clon superficial) → clonado con barra de progreso por fases y cancelación.
+
+```gherkin
+Escenario: Conectar GitLab con host propio
+  Dado un token válido de https://git.empresa.com
+  Cuando lo conecto en Integraciones
+  Entonces veo la cuenta con su usuario y el token queda en el llavero
+
+Escenario: Clonar desde una cuenta conectada
+  Dado una cuenta de Bitbucket conectada
+  Cuando busco "api" en el wizard de clonado, elijo un destino y clono
+  Entonces veo el progreso por fases y el repositorio se abre al terminar
+```
+
