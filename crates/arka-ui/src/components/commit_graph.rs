@@ -10,7 +10,8 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::Closure;
 
 use super::ui::Avatar;
-use crate::format::{basename, head_anchor, lane_color, worktree_color};
+use crate::branch_drop::{DragRef, DropTarget, drop_options};
+use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
 use crate::gravatar::{
     avatar_cache_key, graph_node_avatar_size, graph_node_avatar_visible, gravatar_url,
 };
@@ -181,6 +182,30 @@ fn ColumnResizer(
     }
 }
 
+/// F-02.6: píxeles que hay que mover el puntero para que el clic pase a ser arrastre.
+const DRAG_THRESHOLD: f64 = 4.0;
+
+/// F-02.6: estado del arrastre de una etiqueta de rama.
+#[derive(Debug, Clone, PartialEq)]
+struct RefDrag {
+    source: DragRef,
+    color: String,
+    start: (f64, f64),
+    pos: (f64, f64),
+    active: bool,
+    over: Option<DropTarget>,
+}
+
+/// F-02.6: fila del grafo bajo el puntero (`data-hash` / `data-branch` de `.graph-row`).
+fn drop_target_at(x: f64, y: f64) -> Option<DropTarget> {
+    let doc = web_sys::window()?.document()?;
+    let el = doc.element_from_point(x as f32, y as f32)?;
+    let row = el.closest(".graph-row[data-hash]").ok()??;
+    let hash = row.get_attribute("data-hash")?;
+    let branch = row.get_attribute("data-branch").filter(|b| !b.is_empty());
+    Some(DropTarget { hash, branch })
+}
+
 /// Grafo virtualizado (F-02.1): una capa SVG para el tramo visible + filas HTML.
 #[component]
 pub fn CommitGraph(
@@ -206,7 +231,20 @@ pub fn CommitGraph(
     wip: Option<Signal<Option<WipInfo>>>,
     #[prop(optional, into)] wip_selected: Option<Signal<bool>>,
     #[prop(optional, into)] on_wip: Option<Callback<()>>,
+    /// F-02.6: una rama se ha soltado sobre otra fila (origen, destino y posición del puntero).
+    #[prop(optional, into)]
+    on_ref_drop: Option<Callback<(DragRef, DropTarget, f64, f64)>>,
 ) -> impl IntoView {
+    let ref_drag = RwSignal::new(None::<RefDrag>);
+    // Tras soltar, el navegador emite un `click` que no debe abrir el commit de origen.
+    let swallow_click = StoredValue::new(false);
+    let drop_hash = Memo::new(move |_| {
+        ref_drag.with(|d| {
+            d.as_ref()
+                .filter(|d| d.active)
+                .and_then(|d| d.over.as_ref().map(|o| o.hash.clone()))
+        })
+    });
     let wip = wip.unwrap_or_else(|| Signal::derive(|| None));
     let wip_selected = wip_selected.unwrap_or_else(|| Signal::derive(|| false));
     let head = Memo::new(move |_| rows.with(|rows| head_anchor(rows)));
@@ -455,10 +493,8 @@ pub fn CommitGraph(
             let mut wip_line = None;
             if wip.with(Option::is_some)
                 && let Some((idx, lane, color)) = head.get()
-                && idx >= first
-                && idx < last
+                && let Some(y_end) = wip_connector_end(idx, first, last, ROW)
             {
-                let y_end = (idx - first) as f64 * ROW + ROW / 2.0;
                 let cx = x(lane);
                 wip_line = Some(view! {
                     <path
@@ -752,8 +788,35 @@ pub fn CommitGraph(
         })
     };
 
+    // F-02.6: copia de la etiqueta que sigue al puntero mientras se arrastra.
+    let ghost = move || {
+        ref_drag.with(|d| {
+            let d = d.as_ref().filter(|d| d.active)?;
+            let valid = d
+                .over
+                .as_ref()
+                .is_some_and(|t| !drop_options(&d.source, t, None).is_empty());
+            Some(view! {
+                <div
+                    class=if valid { "graph-ref-ghost valid" } else { "graph-ref-ghost" }
+                    style=format!(
+                        "left: {}px; top: {}px; color: {c}; border-color: {c}",
+                        d.pos.0 + 8.0,
+                        d.pos.1 - 12.0,
+                        c = d.color,
+                    )
+                    aria-hidden="true"
+                >
+                    {d.source.name.clone()}
+                    {valid.then(|| view! { <span class="graph-ref-ghost-plus">"+"</span> })}
+                </div>
+            })
+        })
+    };
+
     view! {
-        <div class="commit-graph">
+        <div class="commit-graph" class:ref-dragging=move || drop_hash.with(Option::is_some) || ref_drag.with(|d| d.as_ref().is_some_and(|d| d.active))>
+            {ghost}
             {header}
             {wip_row}
             <div
@@ -859,9 +922,30 @@ pub fn CommitGraph(
                                 )
                             };
                             let refs_color = color.clone();
+                            let row_hash = r.hash.clone();
+                            let row_branch = r
+                                .refs
+                                .iter()
+                                .find(|rf| rf.kind == RefKind::Local)
+                                .map(|rf| rf.name.clone())
+                                .unwrap_or_default();
+                            // F-02.6: la rama que se arrastra desde esta fila (local antes que remota).
+                            let drag_source = r
+                                .refs
+                                .iter()
+                                .find(|rf| rf.kind == RefKind::Local)
+                                .or_else(|| r.refs.iter().find(|rf| rf.kind == RefKind::Remote))
+                                .map(|rf| DragRef {
+                                    name: rf.name.clone(),
+                                    hash: r.hash.clone(),
+                                    remote: rf.kind == RefKind::Remote,
+                                });
+                            let drag_color = color.clone();
                             view! {
                                 <div
                                     id=row_id
+                                    data-hash=row_hash.clone()
+                                    data-branch=row_branch.clone()
                                     role="option"
                                     aria-selected=move || {
                                         if selected.with(|s| s.as_deref() == Some(hash_aria.as_str())) {
@@ -872,10 +956,12 @@ pub fn CommitGraph(
                                     }
                                     class=move || {
                                         let sel = selected.with(|s| s.as_deref() == Some(hash_sel.as_str()));
+                                        let target = drop_hash.with(|h| h.as_deref() == Some(hash_sel.as_str()));
                                         format!(
-                                            "graph-row {} {}",
+                                            "graph-row {} {} {}",
                                             if sel { "selected" } else { "" },
                                             if remote_only { "remote-only" } else { "" },
+                                            if target { "drop-target" } else { "" },
                                         )
                                     }
                                     style=move || {
@@ -934,11 +1020,93 @@ pub fn CommitGraph(
                                                 .collect::<Vec<_>>()
                                                 .join(", ");
                                             let first = chips.into_iter().next();
+                                            let source = drag_source.clone();
+                                            let color = drag_color.clone();
+                                            let draggable = source.is_some() && on_ref_drop.is_some();
+                                            let start = move |e: web_sys::PointerEvent| {
+                                                if e.button() != 0 {
+                                                    return;
+                                                }
+                                                let Some(source) = source.clone() else { return };
+                                                if on_ref_drop.is_none() {
+                                                    return;
+                                                }
+                                                if let Some(el) = e
+                                                    .current_target()
+                                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                                {
+                                                    let _ = el.set_pointer_capture(e.pointer_id());
+                                                }
+                                                let p = (f64::from(e.client_x()), f64::from(e.client_y()));
+                                                ref_drag.set(Some(RefDrag {
+                                                    source,
+                                                    color: color.clone(),
+                                                    start: p,
+                                                    pos: p,
+                                                    active: false,
+                                                    over: None,
+                                                }));
+                                            };
+                                            let drag_move = move |e: web_sys::PointerEvent| {
+                                                if ref_drag.with_untracked(Option::is_none) {
+                                                    return;
+                                                }
+                                                let p = (f64::from(e.client_x()), f64::from(e.client_y()));
+                                                ref_drag.update(|d| {
+                                                    let Some(d) = d else { return };
+                                                    d.pos = p;
+                                                    if !d.active
+                                                        && (p.0 - d.start.0).hypot(p.1 - d.start.1) >= DRAG_THRESHOLD
+                                                    {
+                                                        d.active = true;
+                                                    }
+                                                    if d.active {
+                                                        d.over = drop_target_at(p.0, p.1);
+                                                    }
+                                                });
+                                            };
+                                            let finish = move |e: web_sys::PointerEvent, commit: bool| {
+                                                if let Some(el) = e
+                                                    .current_target()
+                                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                                {
+                                                    let _ = el.release_pointer_capture(e.pointer_id());
+                                                }
+                                                let Some(d) = ref_drag.get_untracked() else { return };
+                                                ref_drag.set(None);
+                                                if !d.active {
+                                                    return;
+                                                }
+                                                swallow_click.set_value(true);
+                                                if !commit {
+                                                    return;
+                                                }
+                                                if let (Some(target), Some(cb)) = (d.over, on_ref_drop)
+                                                    && !drop_options(&d.source, &target, None).is_empty()
+                                                {
+                                                    cb.run((d.source, target, d.pos.0, d.pos.1));
+                                                }
+                                            };
                                             view! {
                                                 <div
-                                                    class="graph-refs-cell"
+                                                    class=if draggable { "graph-refs-cell draggable" } else { "graph-refs-cell" }
                                                     style=format!("width: {w}px")
-                                                    title=all
+                                                    title=if draggable {
+                                                        format!("{all}\n{}", t("graph.drag_ref_hint"))
+                                                    } else {
+                                                        all
+                                                    }
+                                                    on:pointerdown=start
+                                                    on:pointermove=drag_move
+                                                    on:pointerup=move |e| finish(e, true)
+                                                    on:pointercancel=move |e| finish(e, false)
+                                                    on:click=move |e: web_sys::MouseEvent| {
+                                                        if swallow_click.get_value() {
+                                                            swallow_click.set_value(false);
+                                                            e.stop_propagation();
+                                                            e.prevent_default();
+                                                        }
+                                                    }
                                                 >
                                                     {first}
                                                     {(total > 1).then(|| view! {

@@ -143,6 +143,21 @@ plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo m
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
 
+### F-02.6 Arrastrar ramas en el grafo
+Como en los clientes de escritorio, la etiqueta de una rama de la columna «Rama / Tag» se puede arrastrar y soltar
+sobre otra fila del Historial.
+- **Gesto:** se arrastra la rama local de la fila (o la remota si no hay local) tras moverse 4 px; una copia de la
+  etiqueta sigue al puntero, la fila destino se resalta y un `+` indica que soltar ahí tiene acciones. Soltar sobre
+  la propia rama o fuera de una fila no hace nada; el clic que sigue al soltar no abre el commit de origen.
+- **Menú al soltar** (origen `S`, destino `T`): `Fast-forward de T a S`, `Merge de S en T`, `Rebase de S sobre T` y
+  `Reset de S a este commit`. Sobre un commit sin rama solo rebase y reset. Una rama remota solo se integra.
+- **Rama actual:** git integra en la rama en checkout, así que fast-forward/merge requieren estar en `T` y
+  rebase/reset estar en `S`; el resto aparece deshabilitado con «Haz checkout de X primero».
+- **Confirmación:** cada opción abre el wizard correspondiente (merge con estrategia `--ff-only` o `--no-ff`,
+  rebase interactivo con la base precargada, reset) con resumen y confirmación; nada se ejecuta al soltar.
+- **WIP:** el nodo de «Cambios sin commit» se pinta en la x exacta del carril de HEAD y su línea discontinua
+  continúa hasta el nodo de HEAD aunque quede por debajo del tramo visible.
+
 ### F-02.5 Grafo inmersivo estilo metro (#173)
 Vista de exploración en un modal, sin sustituir el Historial.
 - **Entrada:** botón «Expandir grafo» en el Historial, atajo `G` con el Historial visible y comando de la paleta
@@ -393,7 +408,9 @@ Escenario: Optimizar muestra el ahorro
 servidores o comandos en cada rama en paralelo.
 
 - **F-18.1** Panel inferior "Terminal" (plegable, `Ctrl/Cmd+J`) con **pestañas de terminal**; cada pestaña está ligada
-  a un worktree y muestra su rama como título (`feature/login · zsh`).
+  a un worktree y muestra su rama como título (`feature/login · zsh`). Al desplegar el panel dentro de un repositorio
+  se abre directamente una terminal en el worktree activo si aún no tiene ninguna; plegar y desplegar no duplica
+  sesiones y cerrar la última pestaña con el panel abierto no abre otra.
 - **F-18.2** Botón "＞_" en cada sub-pestaña de worktree y en el menú contextual: "Abrir terminal aquí" → nueva
   pestaña de terminal con `cwd` = ruta del worktree.
 - **F-18.3** Al cambiar de worktree, el panel filtra/resalta las terminales de ese worktree (opción "mostrar todas").
@@ -418,7 +435,9 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
   último commit (mensaje + fecha relativa), **mini-mapa de actividad** de las últimas 12 semanas y, si hay `gh`,
   nº de PRs/issues abiertas.
 - **F-19.2** **Grupos** (p. ej. "Trabajo", "Personal", "OSS"): crear, renombrar, borrar, arrastrar tarjetas entre
-  grupos; un repo pertenece a 0..1 grupo. Favoritos arriba.
+  grupos; un repo pertenece a 0..1 grupo. Favoritos arriba. Favoritos, cada grupo y «Sin grupo» son chips de la
+  barra de filtros (junto a «Todos», «Con cambios»…, con su contador), con «+ Nuevo grupo» al final; se suelta una
+  tarjeta sobre un chip para moverla y el chip muestra renombrar/borrar al pasar el ratón. «Todos» quita grupo y filtros.
 - **F-19.3** Búsqueda por nombre/ruta y filtros rápidos: "con cambios", "por detrás del remoto", "con PRs abiertas".
 - **F-19.4** Acciones rápidas por tarjeta: abrir, fetch, pull, abrir terminal, abrir en el explorador, optimizar, quitar.
 - **F-19.5** "Fetch de todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).
@@ -569,6 +588,14 @@ todo lo externo es un puerto con implementación nula; sin secretos (deny-list a
 - La pestaña se llama «Memoria» y va justo antes de «Salud». El grafo es una vista secundaria: SVG no escala a
   5–8k nodos; layout en Rust persistido por revisión, pintado en canvas y LOD comunidad → módulo → archivo →
   símbolo.
+- La pestaña ocupa todo el ancho: en el centro, un **grafo animado de la indexación** por carriles (orquestar →
+  escanear → extraer → enlazar → tests → publicar) con nodos acotados (módulos, una muestra de símbolos, símbolos
+  centrales, tests, instantánea y MCP), recuento real `hecho / total` por carril y línea de tiempo con reproducir,
+  pausar, velocidad (1×/2×/4×), arrastre y marcas de los hitos. En directo sigue la fase y el progreso del indexador
+  y resalta el módulo del archivo que se está indexando; en reposo repite la última indexación. A la derecha, el
+  estado, las acciones y las pestañas Actividad (hitos sincronizados con la línea de tiempo), Símbolos, Mapa y MCP.
+  Pulsar un símbolo central del grafo abre su detalle. Respeta `prefers-reduced-motion` (grafo completo, sin
+  animación).
 
 ### F-21.5 Servidor MCP: herramientas y recursos del contexto — #135
 

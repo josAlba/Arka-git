@@ -1246,7 +1246,9 @@ pub fn Projects() -> impl IntoView {
             .data
             .with(|r| r.as_ref().is_some_and(|r| !r.is_empty()))
     };
-    let filters_active = move || !search.get().trim().is_empty() || quick.get().is_some();
+    let filters_active = move || {
+        !search.get().trim().is_empty() || quick.get().is_some() || scope.get() != Scope::All
+    };
     let pull_rebase = move || {
         settings.data.with(|s| {
             s.as_ref()
@@ -1287,22 +1289,27 @@ pub fn Projects() -> impl IntoView {
         drag_path.set(None);
     };
 
-    let scope_button = move |target: Scope,
-                             icon: &'static str,
-                             label: &'static str,
-                             count: Memo<usize>| {
+    // Grupos como chips de la barra de filtros: clic filtra (otro clic lo quita) y se puede
+    // soltar una tarjeta encima para moverla de grupo.
+    let scope_chip = move |target: Scope,
+                           icon: &'static str,
+                           label: &'static str,
+                           count: Memo<usize>| {
         let current_class = target.clone();
         let current_aria = target.clone();
         view! {
             <button
                 class=move || {
-                    if scope.get() == current_class { "group-item current" } else { "group-item" }
+                    if scope.get() == current_class { "filter-chip scope-chip active" } else { "filter-chip scope-chip" }
                 }
-                on:click=move |_| scope.set(target.clone())
+                on:click=move |_| {
+                    let next = if scope.get_untracked() == target { Scope::All } else { target.clone() };
+                    scope.set(next);
+                }
                 aria-pressed=move || (scope.get() == current_aria).to_string()
             >
-                <span class="icon"><Icon name=icon /></span>
-                <span class="grow ellipsis">{label}</span>
+                <Icon name=icon />
+                {label}
                 <span class="group-count">{move || count.get()}</span>
             </button>
         }
@@ -1460,142 +1467,6 @@ pub fn Projects() -> impl IntoView {
                 aria-hidden=move || github.get().to_string()
                 inert=move || github.get().then_some("")
             >
-                <aside class="project-groups" aria-label=move || t("projects.groups_aria")>
-                    <div class="group-head">
-                        <span>{move || t("projects.groups")}</span>
-                        <button
-                            class="icon-btn"
-                            title=move || t("projects.group_new")
-                            aria-label=move || t("projects.group_new")
-                            on:click=move |_| editing_group.set(Some(None))
-                        >
-                            <Icon name="plus" />
-                        </button>
-                    </div>
-                    {scope_button(Scope::All, "layers", ts("projects.quick_all"), Memo::new(move |_| count_all()))}
-                    {scope_button(Scope::Favorites, "star", ts("projects.favorites"), Memo::new(move |_| count_favorites()))}
-                    {move || {
-                        groups_dto()
-                            .groups
-                            .into_iter()
-                            .map(|group| {
-                                let id = group.id.clone();
-                                let target = DropTarget::Group(id.clone());
-                                let target_class = target.clone();
-                                let target_drop = target.clone();
-                                let target_leave = target.clone();
-                                let group_scope = Scope::Group(id.clone());
-                                let current_class = group_scope.clone();
-                                let current_aria = group_scope.clone();
-                                let count_id = id.clone();
-                                let edit = group.clone();
-                                let delete = group.clone();
-                                view! {
-                                    <div
-                                        class=move || {
-                                            let mut classes = String::from("group-item project-group");
-                                            if scope.get() == current_class {
-                                                classes.push_str(" current");
-                                            }
-                                            if drag_over.get().as_ref() == Some(&target_class) {
-                                                classes.push_str(" drop-target");
-                                            }
-                                            classes
-                                        }
-                                        on:dragover=move |e| {
-                                            e.prevent_default();
-                                            if let Some(dt) = e.data_transfer() {
-                                                dt.set_drop_effect("move");
-                                            }
-                                            drag_over.set(Some(target_drop.clone()));
-                                        }
-                                        on:dragleave=move |_| {
-                                            if drag_over.get_untracked().as_ref() == Some(&target_leave) {
-                                                drag_over.set(None);
-                                            }
-                                        }
-                                        on:drop=move |e| group_drop(target.clone(), &e)
-                                    >
-                                        <button
-                                            class="group-main"
-                                            on:click=move |_| scope.set(group_scope.clone())
-                                            aria-pressed=move || (scope.get() == current_aria).to_string()
-                                        >
-                                            <span class="icon"><Icon name="layers" /></span>
-                                            <span class="grow ellipsis">{group.name.clone()}</span>
-                                            <span class="group-count">{move || count_group(count_id.clone())}</span>
-                                        </button>
-                                        <span class="group-actions">
-                                            <button
-                                                class="icon-btn"
-                                                title=move || t("projects.group_rename")
-                                                aria-label=move || t("projects.group_rename")
-                                                on:click=move |e| {
-                                                    e.stop_propagation();
-                                                    editing_group.set(Some(Some(edit.clone())));
-                                                }
-                                            >
-                                                <Icon name="pencil" />
-                                            </button>
-                                            <button
-                                                class="icon-btn danger"
-                                                title=move || t("projects.group_delete")
-                                                aria-label=move || t("projects.group_delete")
-                                                on:click=move |e| {
-                                                    e.stop_propagation();
-                                                    deleting_group.set(Some(delete.clone()));
-                                                }
-                                            >
-                                                <Icon name="close" />
-                                            </button>
-                                        </span>
-                                    </div>
-                                }
-                            })
-                            .collect_view()
-                    }}
-                    <div
-                        class=move || {
-                            if drag_over.get() == Some(DropTarget::Ungrouped) {
-                                "group-item ungrouped drop-target"
-                            } else {
-                                "group-item ungrouped"
-                            }
-                        }
-                        on:dragover=move |e| {
-                            e.prevent_default();
-                            if let Some(dt) = e.data_transfer() {
-                                dt.set_drop_effect("move");
-                            }
-                            drag_over.set(Some(DropTarget::Ungrouped));
-                        }
-                        on:dragleave=move |_| {
-                            if drag_over.get_untracked() == Some(DropTarget::Ungrouped) {
-                                drag_over.set(None);
-                            }
-                        }
-                        on:drop=move |e| group_drop(DropTarget::Ungrouped, &e)
-                    >
-                        <button
-                            class=move || {
-                                if scope.get() == Scope::Ungrouped {
-                                    "group-main current"
-                                } else {
-                                    "group-main"
-                                }
-                            }
-                            on:click=move |_| scope.set(Scope::Ungrouped)
-                        >
-                            <span class="icon"><Icon name="swap" /></span>
-                            <span class="grow ellipsis">{move || t("projects.ungrouped")}</span>
-                            <span class="group-count">{move || count_ungrouped()}</span>
-                        </button>
-                    </div>
-                    <p class="group-hint">
-                        {move || t("projects.group_hint")}
-                    </p>
-                </aside>
-
                 <section class="projects-main">
                     <div class="project-filters">
                         <label class="project-search">
@@ -1620,12 +1491,20 @@ pub fn Projects() -> impl IntoView {
                         <div class="filter-chips" role="group" aria-label=move || t("projects.quick_filters_aria")>
                             <button
                                 class=move || {
-                                    if quick.get().is_none() { "filter-chip active" } else { "filter-chip" }
+                                    if quick.get().is_none() && scope.get() == Scope::All {
+                                        "filter-chip active"
+                                    } else {
+                                        "filter-chip"
+                                    }
                                 }
-                                aria-pressed=move || (quick.get().is_none()).to_string()
-                                on:click=move |_| quick.set(None)
+                                aria-pressed=move || (quick.get().is_none() && scope.get() == Scope::All).to_string()
+                                on:click=move |_| {
+                                    quick.set(None);
+                                    scope.set(Scope::All);
+                                }
                             >
                                 {move || t("projects.quick_all")}
+                                <span class="group-count">{move || count_all()}</span>
                             </button>
                             <button
                                 class=move || {
@@ -1680,6 +1559,145 @@ pub fn Projects() -> impl IntoView {
                                 {move || t("projects.with_prs")}
                             </button>
                         </div>
+                        <div
+                            class="filter-chips group-chips"
+                            role="group"
+                            aria-label=move || t("projects.groups_aria")
+                            title=move || t("projects.group_hint")
+                        >
+                            <span class="chips-sep" aria-hidden="true"></span>
+                            {scope_chip(Scope::Favorites, "star", ts("projects.favorites"), Memo::new(move |_| count_favorites()))}
+                            {move || {
+                                groups_dto()
+                                    .groups
+                                    .into_iter()
+                                    .map(|group| {
+                                        let id = group.id.clone();
+                                        let target = DropTarget::Group(id.clone());
+                                        let target_class = target.clone();
+                                        let target_drop = target.clone();
+                                        let target_leave = target.clone();
+                                        let group_scope = Scope::Group(id.clone());
+                                        let toggle_scope = group_scope.clone();
+                                        let current_class = group_scope.clone();
+                                        let current_aria = group_scope.clone();
+                                        let count_id = id.clone();
+                                        let edit = group.clone();
+                                        let delete = group.clone();
+                                        view! {
+                                            <div
+                                                class=move || {
+                                                    let mut classes = String::from("filter-chip group-chip");
+                                                    if scope.get() == current_class {
+                                                        classes.push_str(" active");
+                                                    }
+                                                    if drag_over.get().as_ref() == Some(&target_class) {
+                                                        classes.push_str(" drop-target");
+                                                    }
+                                                    classes
+                                                }
+                                                on:dragover=move |e| {
+                                                    e.prevent_default();
+                                                    if let Some(dt) = e.data_transfer() {
+                                                        dt.set_drop_effect("move");
+                                                    }
+                                                    drag_over.set(Some(target_drop.clone()));
+                                                }
+                                                on:dragleave=move |_| {
+                                                    if drag_over.get_untracked().as_ref() == Some(&target_leave) {
+                                                        drag_over.set(None);
+                                                    }
+                                                }
+                                                on:drop=move |e| group_drop(target.clone(), &e)
+                                            >
+                                                <button
+                                                    class="group-chip-main"
+                                                    on:click=move |_| {
+                                                        let next = if scope.get_untracked() == toggle_scope {
+                                                            Scope::All
+                                                        } else {
+                                                            group_scope.clone()
+                                                        };
+                                                        scope.set(next);
+                                                    }
+                                                    aria-pressed=move || (scope.get() == current_aria).to_string()
+                                                >
+                                                    <Icon name="layers" />
+                                                    <span class="ellipsis">{group.name.clone()}</span>
+                                                    <span class="group-count">{move || count_group(count_id.clone())}</span>
+                                                </button>
+                                                <span class="group-actions">
+                                                    <button
+                                                        class="icon-btn"
+                                                        title=move || t("projects.group_rename")
+                                                        aria-label=move || t("projects.group_rename")
+                                                        on:click=move |e| {
+                                                            e.stop_propagation();
+                                                            editing_group.set(Some(Some(edit.clone())));
+                                                        }
+                                                    >
+                                                        <Icon name="pencil" />
+                                                    </button>
+                                                    <button
+                                                        class="icon-btn danger"
+                                                        title=move || t("projects.group_delete")
+                                                        aria-label=move || t("projects.group_delete")
+                                                        on:click=move |e| {
+                                                            e.stop_propagation();
+                                                            deleting_group.set(Some(delete.clone()));
+                                                        }
+                                                    >
+                                                        <Icon name="close" />
+                                                    </button>
+                                                </span>
+                                            </div>
+                                        }
+                                    })
+                                    .collect_view()
+                            }}
+                            <button
+                                class=move || {
+                                    let mut classes = String::from("filter-chip scope-chip");
+                                    if scope.get() == Scope::Ungrouped {
+                                        classes.push_str(" active");
+                                    }
+                                    if drag_over.get() == Some(DropTarget::Ungrouped) {
+                                        classes.push_str(" drop-target");
+                                    }
+                                    classes
+                                }
+                                aria-pressed=move || (scope.get() == Scope::Ungrouped).to_string()
+                                on:click=move |_| {
+                                    let next = if scope.get_untracked() == Scope::Ungrouped { Scope::All } else { Scope::Ungrouped };
+                                    scope.set(next);
+                                }
+                                on:dragover=move |e| {
+                                    e.prevent_default();
+                                    if let Some(dt) = e.data_transfer() {
+                                        dt.set_drop_effect("move");
+                                    }
+                                    drag_over.set(Some(DropTarget::Ungrouped));
+                                }
+                                on:dragleave=move |_| {
+                                    if drag_over.get_untracked() == Some(DropTarget::Ungrouped) {
+                                        drag_over.set(None);
+                                    }
+                                }
+                                on:drop=move |e| group_drop(DropTarget::Ungrouped, &e)
+                            >
+                                <Icon name="swap" />
+                                {move || t("projects.ungrouped")}
+                                <span class="group-count">{move || count_ungrouped()}</span>
+                            </button>
+                            <button
+                                class="filter-chip add-group-chip"
+                                title=move || t("projects.group_hint")
+                                on:click=move |_| editing_group.set(Some(None))
+                            >
+                                <Icon name="plus" />
+                                {move || t("projects.group_new")}
+                            </button>
+                        </div>
                         <span class="result-count muted">
                             {move || tp("projects.count_one", "projects.count_many", list().len())}
                         </span>
@@ -1689,6 +1707,7 @@ pub fn Projects() -> impl IntoView {
                                 on:click=move |_| {
                                     search.set(String::new());
                                     quick.set(None);
+                                    scope.set(Scope::All);
                                 }
                             >
                                 {move || t("graph.clear_filters")}
