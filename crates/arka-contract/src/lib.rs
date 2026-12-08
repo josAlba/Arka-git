@@ -3480,6 +3480,13 @@ message!(
     ()
 );
 
+/// F-12.1: borra la clave del proveedor del llavero. Si era el activo, pasa a otro configurado (o a ninguno).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveProviderKey {
+    pub kind: AiProviderKind,
+}
+message!(RemoveProviderKey, "assistant.removeKey", Command, ());
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TestConnection {
     pub kind: AiProviderKind,
@@ -5193,6 +5200,7 @@ mod tests {
             ChatHistorySave::TYPE,
             ChatHistoryDelete::TYPE,
             ConfigureProvider::TYPE,
+            RemoveProviderKey::TYPE,
             UpdateAiPreferences::TYPE,
             TestConnection::TYPE,
             GhStatus::TYPE,

@@ -471,6 +471,10 @@ fn bus() -> Bus {
             ai_store.clone(),
             secrets.clone(),
         ))
+        .register::<RemoveProviderKey, _>(assistant::RemoveProviderKeyHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
         .register::<UpdateAiPreferences, _>(assistant::UpdateAiPreferencesHandler::new(
             ai_store.clone(),
         ))
@@ -545,7 +549,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 208 - app_only.len());
+    assert_eq!(registered.len(), 209 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

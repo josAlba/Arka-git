@@ -250,6 +250,34 @@ export async function installTauriMock(
             return data.activity;
           case 'assistant.settings':
             return data.aiSettings;
+          case 'assistant.configure': {
+            // F-12.1: misma semántica que el handler (la clave nunca vuelve a la UI, solo `configured`)
+            const ai = data.aiSettings as { activeProvider: string | null; providers: Array<Record<string, unknown>> };
+            const p = ai.providers.find((x) => x.kind === payload.kind);
+            if (p) {
+              p.model = payload.model;
+              if (payload.apiKey) p.configured = true;
+            }
+            if (payload.activate || ai.activeProvider === null) ai.activeProvider = String(payload.kind);
+            return null;
+          }
+          case 'assistant.removeKey': {
+            const ai = data.aiSettings as { activeProvider: string | null; providers: Array<Record<string, unknown>> };
+            const p = ai.providers.find((x) => x.kind === payload.kind);
+            if (p) p.configured = false;
+            if (ai.activeProvider === payload.kind) {
+              const next = ai.providers.find((x) => x.configured);
+              ai.activeProvider = next ? String(next.kind) : null;
+            }
+            return null;
+          }
+          case 'assistant.models':
+            return [
+              { id: 'openrouter/free', name: 'Free router' },
+              { id: 'anthropic/claude-opus-5.5', name: 'Claude Opus 5.5' },
+            ];
+          case 'assistant.testConnection':
+            return { latencyMs: 42 };
           case 'assistant.prompts':
             return data.chatPrompts;
           case 'assistant.history':

@@ -4,6 +4,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::ai_setup::wizard_start;
 use crate::components::ui::{Callout, Field, Wizard};
 use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
@@ -31,14 +32,18 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
     let search = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let test = RwSignal::new(None::<(bool, String)>);
+    // Editar un proveedor no lo activa si ya hay otro activo (F-12.1).
+    let activate = RwSignal::new(true);
+    let edit = store.ai_wizard_edit.get_untracked();
 
     spawn(async move {
         match call(AiSettings).await {
             Ok(s) => {
-                if let Some(k) = s.active_provider {
-                    kind.try_set(k);
-                }
+                let start = wizard_start(&s, edit);
+                kind.try_set(start.kind);
+                activate.try_set(start.activate);
                 settings.try_set(Some(s));
+                step.try_set(start.step);
             }
             Err(e) => store.report(&e, &t("common.error")),
         }
@@ -76,7 +81,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 kind: k,
                 model: model_id,
                 api_key,
-                activate: true,
+                activate: activate.get_untracked(),
             })
             .await
             {
@@ -105,7 +110,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 kind: k,
                 model: m,
                 api_key: None,
-                activate: true,
+                activate: activate.get_untracked(),
             })
             .await
             {
@@ -149,7 +154,10 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 let pk = p.kind;
                 view! {
                     <label class=move || if kind.get() == pk { "choice selected" } else { "choice" }>
-                        <input type="radio" name="provider" prop:checked=move || kind.get() == pk on:change=move |_| kind.set(pk) />
+                        <input type="radio" name="provider" prop:checked=move || kind.get() == pk on:change=move |_| {
+                            kind.set(pk);
+                            activate.set(true);
+                        } />
                         <div class="grow">
                             <div class="row">
                                 <strong>{p.label.clone()}</strong>

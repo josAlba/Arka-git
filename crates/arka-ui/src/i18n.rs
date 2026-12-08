@@ -1831,6 +1831,35 @@ pub const DICT: &[Entry] = &[
         "Not configured"
     ),
     entry!("settings.ai_model", "Modelo: {model}", "Model: {model}"),
+    entry!("settings.ai_edit", "Editar", "Edit"),
+    entry!(
+        "settings.ai_edit_aria",
+        "Editar {provider}",
+        "Edit {provider}"
+    ),
+    entry!("settings.ai_connect_one", "Conectar", "Connect"),
+    entry!(
+        "settings.ai_connect_aria",
+        "Conectar {provider}",
+        "Connect {provider}"
+    ),
+    entry!("settings.ai_activate", "Activar", "Activate"),
+    entry!("settings.ai_remove_key", "Quitar clave", "Remove key"),
+    entry!(
+        "settings.ai_remove_key_title",
+        "Quitar la clave API",
+        "Remove the API key"
+    ),
+    entry!(
+        "settings.ai_remove_key_warning",
+        "Se borrará del llavero del sistema la clave de {provider}. Para volver a usarlo tendrás que introducirla de nuevo.",
+        "The {provider} key will be deleted from the system keychain. You will need to enter it again to use it."
+    ),
+    entry!(
+        "settings.ai_key_removed",
+        "Clave de {provider} eliminada",
+        "{provider} key removed"
+    ),
     entry!("settings.ai_model_label", "Modelo", "Model"),
     entry!(
         "settings.ai_language",

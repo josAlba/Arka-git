@@ -4017,6 +4017,16 @@ kbd {
   border-radius: var(--radius-md);
   background: var(--bg-1);
 }
+.provider-card.clickable {
+  cursor: pointer;
+}
+.provider-card.clickable:hover {
+  border-color: var(--accent);
+}
+.provider-card .provider-actions {
+  gap: 6px;
+  flex-shrink: 0;
+}
 .profile-card {
   display: flex;
   gap: 12px;

@@ -11,8 +11,8 @@ use arka_contract::{
     ConfigureProvider, ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto,
     ContextIntentDto, ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage,
     GeneratePullRequest, LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto,
-    RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
-    TestConnection, UpdateAiPreferences,
+    RemoveProviderKey, RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt,
+    SuggestConflictResolution, TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
@@ -1636,6 +1636,41 @@ impl Handler<ConfigureProvider> for ConfigureProviderHandler {
     }
 }
 
+/// F-12.1: quitar la clave de un proveedor; si era el activo, se activa otro con clave (o ninguno).
+pub struct RemoveProviderKeyHandler {
+    store: Arc<AiSettingsStore>,
+    secrets: Arc<dyn SecretStore>,
+}
+
+impl RemoveProviderKeyHandler {
+    pub fn new(store: Arc<AiSettingsStore>, secrets: Arc<dyn SecretStore>) -> Self {
+        Self { store, secrets }
+    }
+}
+
+#[async_trait]
+impl Handler<RemoveProviderKey> for RemoveProviderKeyHandler {
+    async fn handle(&self, p: RemoveProviderKey, _ctx: &Ctx) -> AppResult<()> {
+        self.secrets.delete(&secret_key(p.kind)).await?;
+        let mut s = self.store.load().await?;
+        if s.active_provider == Some(p.kind) {
+            let mut next = None;
+            for info in providers().filter(|i| i.kind != p.kind) {
+                if stored_key(self.secrets.as_ref(), info.kind)
+                    .await?
+                    .is_some()
+                {
+                    next = Some(info.kind);
+                    break;
+                }
+            }
+            s.active_provider = next;
+            self.store.save(&s).await?;
+        }
+        Ok(())
+    }
+}
+
 /// F-12.2: idioma y Conventional Commits para los mensajes generados.
 pub struct UpdateAiPreferencesHandler {
     store: Arc<AiSettingsStore>,
@@ -2918,6 +2953,62 @@ mod tests {
             .code,
             "ai.invalid-key"
         );
+    }
+
+    #[test]
+    fn f_12_1_quitar_clave_borra_el_llavero_y_cambia_de_proveedor_activo() {
+        let s = setup();
+        s.configure("openrouter/free", Some(KEY), true).unwrap();
+        run(
+            &ConfigureProviderHandler::new(s.store.clone(), s.secrets.clone()),
+            ConfigureProvider {
+                kind: AiProviderKind::Openai,
+                model: "gpt-5".into(),
+                api_key: Some("sk-xxxxxxxxxxxxxxxx".into()),
+                activate: false,
+            },
+        )
+        .unwrap();
+        let remove = RemoveProviderKeyHandler::new(s.store.clone(), s.secrets.clone());
+        let settings = || {
+            run(
+                &AiSettingsQueryHandler::new(s.store.clone(), s.secrets.clone()),
+                AiSettings,
+            )
+            .unwrap()
+        };
+        let configured = |d: &AiSettingsDto, k| {
+            d.providers
+                .iter()
+                .find(|p| p.kind == k)
+                .is_some_and(|p| p.configured)
+        };
+
+        run(
+            &remove,
+            RemoveProviderKey {
+                kind: AiProviderKind::Openrouter,
+            },
+        )
+        .unwrap();
+        let d = settings();
+        assert!(!configured(&d, AiProviderKind::Openrouter));
+        assert!(configured(&d, AiProviderKind::Openai));
+        assert_eq!(
+            d.active_provider,
+            Some(AiProviderKind::Openai),
+            "el activo pasa al otro configurado"
+        );
+
+        // quitar una clave que no es la activa no cambia el activo; sin ninguna, no queda activo
+        run(
+            &remove,
+            RemoveProviderKey {
+                kind: AiProviderKind::Openai,
+            },
+        )
+        .unwrap();
+        assert_eq!(settings().active_provider, None);
     }
 
     #[test]
