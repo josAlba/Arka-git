@@ -10,7 +10,7 @@ use leptos::prelude::*;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::memory_graph::{
-    self, GUTTER, GraphNode, Lane, MemoryGraph, NodeKind, NodeState, RIGHT_PAD, WIDTH,
+    self, GUTTER, GraphNode, Lane, MemoryGraph, NodeKind, NodeState, RIGHT_PAD, Viewport, WIDTH,
 };
 
 /// Paso del reloj de animación.
@@ -178,6 +178,30 @@ fn caption(node: &GraphNode, stagger: bool) -> Option<AnyView> {
     )
 }
 
+/// Tamaño en píxeles del dibujo dentro del SVG (`meet` deja bandas a los lados).
+fn content_size(e: &web_sys::MouseEvent, view: Viewport) -> Option<(f64, f64)> {
+    use wasm_bindgen::JsCast;
+    let el = e.current_target()?.dyn_into::<web_sys::Element>().ok()?;
+    let rect = el.get_bounding_client_rect();
+    let (vw, vh) = view.size();
+    let scale = (rect.width() / vw).min(rect.height() / vh);
+    (scale > 0.0).then_some((vw * scale, vh * scale))
+}
+
+/// Posición del cursor como fracción (0..=1) del dibujo visible.
+fn canvas_fraction(e: &web_sys::MouseEvent, view: Viewport) -> Option<(f64, f64)> {
+    use wasm_bindgen::JsCast;
+    let el = e.current_target()?.dyn_into::<web_sys::Element>().ok()?;
+    let rect = el.get_bounding_client_rect();
+    let (w, h) = content_size(e, view)?;
+    let left = rect.left() + (rect.width() - w) / 2.0;
+    let top = rect.top() + (rect.height() - h) / 2.0;
+    Some((
+        ((f64::from(e.client_x()) - left) / w).clamp(0.0, 1.0),
+        ((f64::from(e.client_y()) - top) / h).clamp(0.0, 1.0),
+    ))
+}
+
 #[component]
 pub fn MemoryStage(
     graph: Memo<MemoryGraph>,
@@ -193,6 +217,18 @@ pub fn MemoryStage(
 ) -> impl IntoView {
     let t_sig = timeline.t;
     let selected = RwSignal::new(None::<usize>);
+    // Zoom y desplazamiento del lienzo, y modo «en grande» (modal a pantalla completa).
+    let viewport = RwSignal::new(Viewport::default());
+    let expanded = RwSignal::new(false);
+    // Último punto del arrastre y si hubo movimiento (para no tomarlo como clic en un nodo).
+    let drag = StoredValue::new(None::<(f64, f64)>);
+    let dragged = StoredValue::new(false);
+    let escape = window_event_listener(leptos::ev::keydown, move |e: web_sys::KeyboardEvent| {
+        if e.key() == "Escape" && expanded.get_untracked() {
+            expanded.set(false);
+        }
+    });
+    on_cleanup(move || escape.remove());
     let running = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(|s| s.running)));
     let current_file = Memo::new(move |_| {
         status.with(|s| {
@@ -210,7 +246,6 @@ pub fn MemoryStage(
         let t = t_sig.get();
         (t < 1.0).then(|| memory_graph::current_lane(t))
     });
-    let height = memory_graph::height();
 
     let toggle = move |_| {
         if running.get_untracked() {
@@ -360,6 +395,9 @@ pub fn MemoryStage(
                     class
                 };
                 let activate = move || {
+                    if dragged.get_value() {
+                        return;
+                    }
                     if let Some(id) = symbol.clone() {
                         selected.set(Some(i));
                         on_select.run(id);
@@ -485,7 +523,13 @@ pub fn MemoryStage(
 
     view! {
         <Show when=move || !empty.get() fallback=empty_view>
-        <section class="memory-stage" aria-label=move || t("memory.stage_title")>
+        {move || expanded.get().then(|| view! { <div class="mg-backdrop" on:click=move |_| expanded.set(false)></div> })}
+        <section
+            class=move || { if expanded.get() { "memory-stage expanded" } else { "memory-stage" } }
+            aria-label=move || t("memory.stage_title")
+            role=move || expanded.get().then_some("dialog")
+            aria-modal=move || expanded.get().then_some("true")
+        >
             <div class="mg-bar">
                 <button
                     class="btn sm icon-only"
@@ -613,12 +657,89 @@ pub fn MemoryStage(
             </div>
 
             <div class="mg-canvas">
+                <div class="mg-zoom" role="toolbar" aria-label=move || t("memory.zoom")>
+                    <button
+                        class="btn sm icon-only"
+                        on:click=move |_| viewport.update(|v| *v = v.zoom_at(1.4, 0.5, 0.5))
+                        disabled=move || { viewport.get().zoom >= memory_graph::MAX_ZOOM }
+                        aria-label=move || t("memory.zoom_in")
+                        title=move || t("memory.zoom_in")
+                    >
+                        <Icon name="plus" />
+                    </button>
+                    <button
+                        class="btn sm icon-only"
+                        on:click=move |_| viewport.update(|v| *v = v.zoom_at(1.0 / 1.4, 0.5, 0.5))
+                        disabled=move || { viewport.get().zoom <= 1.0 }
+                        aria-label=move || t("memory.zoom_out")
+                        title=move || t("memory.zoom_out")
+                    >
+                        <Icon name="minus" />
+                    </button>
+                    <button
+                        class="btn sm mg-zoom-level"
+                        on:click=move |_| viewport.set(Viewport::default())
+                        aria-label=move || t("memory.zoom_fit")
+                        title=move || t("memory.zoom_fit")
+                    >
+                        {move || format!("{:.0} %", viewport.get().zoom * 100.0)}
+                    </button>
+                    <button
+                        class="btn sm icon-only mg-expand"
+                        on:click=move |_| expanded.update(|e| *e = !*e)
+                        aria-pressed=move || expanded.get().to_string()
+                        aria-label=move || { if expanded.get() { t("memory.collapse") } else { t("memory.expand") } }
+                        title=move || { if expanded.get() { t("memory.collapse") } else { t("memory.expand") } }
+                    >
+                        {move || {
+                            if expanded.get() {
+                                view! { <Icon name="fullscreen-exit" /> }.into_any()
+                            } else {
+                                view! { <Icon name="fullscreen" /> }.into_any()
+                            }
+                        }}
+                    </button>
+                </div>
                 <svg
-                    class="mg-svg"
-                    viewBox=format!("0 0 {WIDTH} {height}")
-                    preserveAspectRatio="xMidYMin meet"
+                    class=move || { if viewport.get().zoom > 1.0 { "mg-svg zoomed" } else { "mg-svg" } }
+                    viewBox=move || viewport.get().view_box()
+                    preserveAspectRatio="xMidYMid meet"
                     role="img"
                     aria-label=move || t("memory.stage_title")
+                    on:wheel=move |e: web_sys::WheelEvent| {
+                        let Some((fx, fy)) = canvas_fraction(&e, viewport.get_untracked()) else {
+                            return;
+                        };
+                        e.prevent_default();
+                        let factor = (-e.delta_y() * 0.0015).exp();
+                        viewport.update(|v| *v = v.zoom_at(factor, fx, fy));
+                    }
+                    on:pointerdown=move |e: web_sys::PointerEvent| {
+                        if e.button() == 0 {
+                            drag.set_value(Some((f64::from(e.client_x()), f64::from(e.client_y()))));
+                            dragged.set_value(false);
+                        }
+                    }
+                    on:pointermove=move |e: web_sys::PointerEvent| {
+                        let Some((lx, ly)) = drag.get_value() else {
+                            return;
+                        };
+                        let (cx, cy) = (f64::from(e.client_x()), f64::from(e.client_y()));
+                        if !dragged.get_value() && (cx - lx).hypot(cy - ly) < 4.0 {
+                            return;
+                        }
+                        dragged.set_value(true);
+                        if let Some((w, h)) = content_size(&e, viewport.get_untracked()) {
+                            viewport.update(|v| *v = v.pan_by((cx - lx) / w, (cy - ly) / h));
+                        }
+                        drag.set_value(Some((cx, cy)));
+                    }
+                    on:pointerup=move |_| drag.set_value(None)
+                    on:pointerleave=move |_| {
+                        drag.set_value(None);
+                        dragged.set_value(false);
+                    }
+                    on:dblclick=move |_| viewport.set(Viewport::default())
                 >
                     <g class="mg-lanes">{lanes}</g>
                     <g class="mg-links">{links}</g>

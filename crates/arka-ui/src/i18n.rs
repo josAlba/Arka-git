@@ -5728,6 +5728,20 @@ pub const DICT: &[Entry] = &[
         "Index the repository to see its modules, central symbols, entry points and tests."
     ),
     entry!("memory.index_now", "Indexar ahora", "Index now"),
+    entry!("memory.zoom", "Zoom del grafo", "Graph zoom"),
+    entry!("memory.zoom_in", "Acercar", "Zoom in"),
+    entry!("memory.zoom_out", "Alejar", "Zoom out"),
+    entry!(
+        "memory.zoom_fit",
+        "Encajar todo el grafo (doble clic)",
+        "Fit the whole graph (double-click)"
+    ),
+    entry!("memory.expand", "Ver en grande", "View full screen"),
+    entry!(
+        "memory.collapse",
+        "Salir de pantalla completa (Esc)",
+        "Exit full screen (Esc)"
+    ),
     entry!("memory.graph_indexing", "Indexando…", "Indexing…"),
     entry!(
         "memory.graph_indexing_hint",

@@ -107,6 +107,39 @@ test.describe('Memoria del repositorio', () => {
     }
   });
 
+  test('el grafo se acerca, se mueve y se abre en grande', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openMemory(page);
+
+    const svg = page.locator('.mg-svg');
+    const initial = await svg.getAttribute('viewBox');
+    await page.getByRole('button', { name: 'Acercar' }).click();
+    await expect(page.locator('.mg-zoom-level')).toHaveText('140 %');
+    await expect(svg).not.toHaveAttribute('viewBox', initial!);
+
+    // Arrastrar desplaza el encuadre.
+    const zoomed = await svg.getAttribute('viewBox');
+    const box = (await svg.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 40, { steps: 6 });
+    await page.mouse.up();
+    await expect(svg).not.toHaveAttribute('viewBox', zoomed!);
+
+    // Encajar vuelve a mostrarlo todo.
+    await page.locator('.mg-zoom-level').click();
+    await expect(svg).toHaveAttribute('viewBox', initial!);
+
+    await page.getByRole('button', { name: 'Ver en grande' }).click();
+    const stage = page.locator('.memory-stage.expanded');
+    await expect(stage).toBeVisible();
+    const big = (await stage.boundingBox())!;
+    expect(big.width).toBeGreaterThan(1100);
+    await page.keyboard.press('Escape');
+    await expect(stage).toHaveCount(0);
+  });
+
   test('sin nada indexado no hay grafo sino la acción para indexar', async ({ page }) => {
     await page.setViewportSize({ width: 1180, height: 900 });
     await openMemory(page, {

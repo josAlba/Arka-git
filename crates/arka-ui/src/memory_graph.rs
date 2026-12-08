@@ -648,6 +648,76 @@ pub fn clock(t: f64) -> String {
     format!("{:02}:{:02}", secs / 60, secs % 60)
 }
 
+/// Encuadre del lienzo: zoom (1 = todo el grafo) y esquina superior izquierda visible.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewport {
+    pub zoom: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Zoom máximo del lienzo.
+pub const MAX_ZOOM: f64 = 8.0;
+
+impl Default for Viewport {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            x: 0.0,
+            y: 0.0,
+        }
+    }
+}
+
+impl Viewport {
+    /// Ancho y alto del mundo visibles con este zoom.
+    pub fn size(self) -> (f64, f64) {
+        (WIDTH / self.zoom, height() / self.zoom)
+    }
+
+    /// Atributo `viewBox` del SVG.
+    pub fn view_box(self) -> String {
+        let (w, h) = self.size();
+        format!("{:.2} {:.2} {:.2} {:.2}", self.x, self.y, w, h)
+    }
+
+    /// Mantiene el encuadre dentro del mundo.
+    fn clamped(self) -> Self {
+        let zoom = self.zoom.clamp(1.0, MAX_ZOOM);
+        let (w, h) = (WIDTH / zoom, height() / zoom);
+        Self {
+            zoom,
+            x: self.x.clamp(0.0, WIDTH - w),
+            y: self.y.clamp(0.0, height() - h),
+        }
+    }
+
+    /// Zoom por `factor` dejando fijo el punto bajo el cursor (`fx`, `fy` en 0..=1 del lienzo).
+    pub fn zoom_at(self, factor: f64, fx: f64, fy: f64) -> Self {
+        let (w, h) = self.size();
+        let (px, py) = (self.x + fx * w, self.y + fy * h);
+        let zoom = (self.zoom * factor).clamp(1.0, MAX_ZOOM);
+        let (nw, nh) = (WIDTH / zoom, height() / zoom);
+        Self {
+            zoom,
+            x: px - fx * nw,
+            y: py - fy * nh,
+        }
+        .clamped()
+    }
+
+    /// Desplaza el encuadre una fracción (`dx`, `dy`) del lienzo visible (arrastre).
+    pub fn pan_by(self, dx: f64, dy: f64) -> Self {
+        let (w, h) = self.size();
+        Self {
+            x: self.x - dx * w,
+            y: self.y - dy * h,
+            ..self
+        }
+        .clamped()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -992,5 +1062,41 @@ mod tests {
         assert!(link_path(&g, vertical).starts_with('M') && link_path(&g, vertical).contains('C'));
         assert_eq!(clock(0.0), "00:00");
         assert_eq!(clock(1.0), format!("00:{:02}", REPLAY_SECONDS as u64));
+    }
+
+    #[test]
+    fn el_encuadre_inicial_muestra_todo_el_grafo() {
+        let v = Viewport::default();
+        assert_eq!(
+            v.view_box(),
+            format!("0.00 0.00 {WIDTH:.2} {:.2}", height())
+        );
+    }
+
+    #[test]
+    fn el_zoom_deja_fijo_el_punto_bajo_el_cursor_y_se_acota() {
+        let v = Viewport::default().zoom_at(2.0, 0.25, 0.5);
+        assert_eq!(v.zoom, 2.0);
+        // El punto que estaba al 25 % del ancho sigue al 25 % tras el zoom.
+        let (w, _) = v.size();
+        assert!((v.x + 0.25 * w - 0.25 * WIDTH).abs() < 1e-9);
+        assert_eq!(
+            Viewport::default().zoom_at(0.5, 0.5, 0.5),
+            Viewport::default()
+        );
+        assert_eq!(Viewport::default().zoom_at(100.0, 0.5, 0.5).zoom, MAX_ZOOM);
+    }
+
+    #[test]
+    fn arrastrar_mueve_el_encuadre_sin_salirse_del_mundo() {
+        let v = Viewport::default().zoom_at(4.0, 0.5, 0.5);
+        let moved = v.pan_by(0.1, 0.0);
+        let (w, _) = v.size();
+        assert!((moved.x - (v.x - 0.1 * w)).abs() < 1e-9);
+        let far = v.pan_by(-100.0, -100.0);
+        let (w, h) = far.size();
+        assert!((far.x - (WIDTH - w)).abs() < 1e-9 && (far.y - (height() - h)).abs() < 1e-9);
+        // Sin zoom no hay a dónde moverse.
+        assert_eq!(Viewport::default().pan_by(0.3, 0.3), Viewport::default());
     }
 }
