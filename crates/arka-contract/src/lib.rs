@@ -27,6 +27,35 @@ pub trait Message: Serialize + DeserializeOwned + Send + 'static {
 pub struct ErrorDto {
     pub code: String,
     pub message: String,
+    /// F-29.2: un hook de git hizo fallar la operación (salida y código para el panel de detalle).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<Box<HookFailureDto>>,
+}
+
+impl ErrorDto {
+    /// Error sin detalle de hook.
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            hook: None,
+        }
+    }
+}
+
+/// F-29.2: hook que falló durante una operación de git (commit, push, checkout…).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookFailureDto {
+    pub hook: String,
+    pub exit_code: i32,
+    /// Salida de la operación (git redirige la de los hooks de commit a stderr).
+    #[serde(default)]
+    pub stdout: String,
+    #[serde(default)]
+    pub stderr: String,
+    #[serde(default)]
+    pub duration_ms: u64,
 }
 
 macro_rules! message {
@@ -121,6 +150,12 @@ pub struct AppSettingsDto {
     /// F-28: notificaciones del sistema cuando la ventana no tiene el foco (activadas por defecto).
     #[serde(default = "default_notifications_enabled")]
     pub notifications_enabled: bool,
+    /// F-31: badges de firma en el Historial (activados por defecto).
+    #[serde(default = "default_signature_badges")]
+    pub signature_badges: bool,
+    /// F-31: `GNUPGHOME` con el que se verifican las firmas GPG; `None` = el del entorno.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gnupg_home: Option<String>,
 }
 
 /// F-02.5 (#173): disposición del grafo inmersivo.
@@ -303,6 +338,13 @@ fn default_notifications_enabled() -> bool {
     DEFAULT_NOTIFICATIONS_ENABLED
 }
 
+/// F-31: los badges de firma del Historial vienen activados.
+pub const DEFAULT_SIGNATURE_BADGES: bool = true;
+
+fn default_signature_badges() -> bool {
+    DEFAULT_SIGNATURE_BADGES
+}
+
 /// F-13.1: `gh` del `PATH` mientras el usuario no indique otra ruta en Ajustes.
 pub const DEFAULT_GH_PATH: &str = "gh";
 
@@ -327,6 +369,8 @@ impl Default for AppSettingsDto {
             graph_columns: GraphColumnsDto::default(),
             graph_focus: GraphFocusSettingsDto::default(),
             notifications_enabled: DEFAULT_NOTIFICATIONS_ENABLED,
+            signature_badges: DEFAULT_SIGNATURE_BADGES,
+            gnupg_home: None,
         }
     }
 }
@@ -400,6 +444,16 @@ pub struct SettingsPatch {
     /// F-28: activa o desactiva las notificaciones del sistema; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notifications_enabled: Option<bool>,
+    /// F-31: muestra u oculta los badges de firma; si falta, se conserva el valor guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_badges: Option<bool>,
+    /// F-31: `Some(None)` o vacío vuelve al `GNUPGHOME` del entorno.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "double_option"
+    )]
+    pub gnupg_home: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -2751,6 +2805,371 @@ pub struct IgnorePath {
     pub untrack: bool,
 }
 message!(IgnorePath, "vc.ignore.add", Command, ());
+
+// ───────────────────────────── Hooks de git (F-29) ─────────────────────────────
+
+/// F-29.1: herramienta que gestiona un hook (detectada por `core.hooksPath`, archivos o contenido).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HookManagerDto {
+    Husky,
+    Lefthook,
+    PreCommit,
+    /// Instalado por Arka (hook de ejemplo).
+    Arka,
+}
+
+/// F-29.1: última ejecución conocida de un hook (a mano o al fallar una operación).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookRunDto {
+    pub hook: String,
+    pub exit_code: i32,
+    #[serde(default)]
+    pub stdout: String,
+    #[serde(default)]
+    pub stderr: String,
+    #[serde(default)]
+    pub duration_ms: u64,
+    /// `true` = `git hook run`; `false` = script ejecutado directamente (git < 2.36).
+    #[serde(default)]
+    pub via_git: bool,
+    /// Instante RFC 3339.
+    #[serde(default)]
+    pub at: String,
+}
+
+/// F-29.1: un hook del repositorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookDto {
+    pub name: String,
+    /// Ruta absoluta del archivo (la del renombrado `.disabled` si está inactivo).
+    pub path: String,
+    /// Tiene su nombre canónico (no está desactivado con `.disabled`).
+    pub active: bool,
+    /// Tiene permiso de ejecución (git ignora los hooks no ejecutables).
+    pub executable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager: Option<HookManagerDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run: Option<HookRunDto>,
+}
+
+/// F-29.1: hooks del repositorio y dónde los busca git.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HooksDto {
+    /// Carpeta efectiva de hooks (`.git/hooks` o `core.hooksPath`).
+    pub dir: String,
+    /// Valor de `core.hooksPath` si está configurado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks_path: Option<String>,
+    /// Herramientas detectadas en el repositorio.
+    #[serde(default)]
+    pub managers: Vec<HookManagerDto>,
+    pub hooks: Vec<HookDto>,
+    /// git ≥ 2.36: «Ejecutar ahora» usa `git hook run`.
+    #[serde(default)]
+    pub git_hook_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcHooks {
+    pub repo: String,
+}
+message!(VcHooks, "vc.hooks", Query, HooksDto);
+
+/// F-29.3: contenido de un hook en solo lectura.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookContentDto {
+    pub name: String,
+    pub path: String,
+    pub content: String,
+    /// El archivo era mayor que el límite y se muestra recortado.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcHookContent {
+    pub repo: String,
+    pub name: String,
+}
+message!(VcHookContent, "vc.hooks.content", Query, HookContentDto);
+
+/// F-29.3: activa o desactiva un hook renombrándolo (`<hook>` ↔ `<hook>.disabled`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetHookEnabled {
+    pub repo: String,
+    pub name: String,
+    pub enabled: bool,
+}
+message!(SetHookEnabled, "vc.hooks.setEnabled", Command, ());
+
+/// F-29.3: ejecuta un hook a mano (sin lanzar la operación git que lo contiene).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunHook {
+    pub repo: String,
+    pub name: String,
+    /// Mensaje de prueba para `commit-msg` / `prepare-commit-msg` (se pasa en un archivo temporal).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+message!(RunHook, "vc.hooks.run", Command, HookRunDto);
+
+/// F-29.3: instala el hook de ejemplo de Arka (`commit-msg` con Conventional Commits) sin pisar nada.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstallSampleHook {
+    pub repo: String,
+}
+message!(InstallSampleHook, "vc.hooks.installSample", Command, ());
+// ───────────────────────────── Firmas de commits y tags (F-31) ─────────────────────────────
+
+/// F-31: resultado de la verificación (`%G?` de git: G, B, U, X, Y, R, E, N).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SignatureStatusDto {
+    /// `G`: firma válida de una clave de confianza.
+    Good,
+    /// `B`: firma incorrecta (contenido manipulado o firma rota).
+    Bad,
+    /// `U`: firma válida, pero la clave no es de confianza o no está en `allowed_signers`.
+    Untrusted,
+    /// `X`: firma válida que ha caducado.
+    ExpiredSignature,
+    /// `Y`: firma válida hecha con una clave caducada.
+    ExpiredKey,
+    /// `R`: firma válida hecha con una clave revocada.
+    RevokedKey,
+    /// `E`: no se puede comprobar (normalmente falta la clave pública).
+    CannotCheck,
+    /// `N`: sin firma.
+    Unsigned,
+}
+
+/// F-31: gravedad para la UI (badge verde, ámbar, rojo o sin badge).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SignatureLevelDto {
+    Verified,
+    Unverified,
+    Invalid,
+    Unsigned,
+}
+
+/// F-31: formato de la firma.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SignatureKindDto {
+    Gpg,
+    Ssh,
+    X509,
+}
+
+/// F-31: firma de un commit o tag ya interpretada por el dominio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureDto {
+    pub status: SignatureStatusDto,
+    pub level: SignatureLevelDto,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<SignatureKindDto>,
+    /// Firmante (`%GS`: UID de GPG o principal de SSH).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signer: Option<String>,
+    /// Clave usada (`%GK`: id de GPG o huella `SHA256:` de SSH).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Huella de la clave (`%GF`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+    /// Huella de la clave primaria (`%GP`), si la firma es de una subclave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_fingerprint: Option<String>,
+    /// Nivel de confianza (`%GT`: ultimate, fully, marginal, undefined, never).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
+    /// Fecha de la firma (ISO 8601), solo con verificación completa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    /// Explicación del resultado en lenguaje llano.
+    pub explanation: String,
+}
+
+/// F-31: firma de un commit del lote pedido.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitSignatureDto {
+    pub hash: String,
+    pub signature: SignatureDto,
+}
+
+/// F-31: firma de un tag anotado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagSignatureDto {
+    pub name: String,
+    pub signature: SignatureDto,
+}
+
+/// F-31: clave de confianza conocida (solo lectura).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustedKeyDto {
+    pub kind: SignatureKindDto,
+    /// Huella (GPG) o tipo y final de la clave pública (SSH).
+    pub id: String,
+    /// UIDs (GPG) o principales (SSH).
+    #[serde(default)]
+    pub user_ids: Vec<String>,
+    /// Validez/confianza de GPG (`ultimate`, `full`…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validity: Option<String>,
+    /// Caducidad (ISO 8601), si la tiene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
+}
+
+/// F-31: claves de confianza del llavero GPG y de `gpg.ssh.allowedSignersFile`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustedKeysDto {
+    /// `GNUPGHOME` efectivo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gnupg_home: Option<String>,
+    /// `gpg` está instalado.
+    pub gpg_available: bool,
+    #[serde(default)]
+    pub gpg_keys: Vec<TrustedKeyDto>,
+    /// Ruta configurada en `gpg.ssh.allowedSignersFile`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_signers_file: Option<String>,
+    #[serde(default)]
+    pub ssh_keys: Vec<TrustedKeyDto>,
+}
+
+/// F-31.2: estado de firma de un lote de commits (los visibles del grafo).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcCommitSignatures {
+    pub repo: String,
+    pub hashes: Vec<String>,
+}
+message!(
+    VcCommitSignatures,
+    "vc.signatures",
+    Query,
+    Vec<CommitSignatureDto>
+);
+
+/// F-31.3: verificación completa de un commit (`git verify-commit`), con fecha de firma.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcCommitSignature {
+    pub repo: String,
+    pub hash: String,
+}
+message!(VcCommitSignature, "vc.commitSignature", Query, SignatureDto);
+
+/// F-31.4: firma de los tags anotados (`git verify-tag`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcTagSignatures {
+    pub repo: String,
+}
+message!(
+    VcTagSignatures,
+    "vc.tagSignatures",
+    Query,
+    Vec<TagSignatureDto>
+);
+
+/// F-31.5: claves de confianza conocidas (llavero GPG y `allowed_signers`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VcTrustedKeys {
+    /// Repositorio cuya configuración local se tiene en cuenta (opcional).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+}
+message!(VcTrustedKeys, "vc.trustedKeys", Query, TrustedKeysDto);
+
+// ───────────────────────────── Comparar refs (F-30) ─────────────────────────────
+
+/// F-30: relación entre la ref «base» y la «comparada».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompareStateDto {
+    /// Apuntan al mismo commit.
+    Identical,
+    /// La base es ancestro de la comparada: `merge --ff-only` de la comparada en la base funciona.
+    FastForward,
+    /// La comparada ya está contenida en la base (solo la base tiene commits propios).
+    Behind,
+    /// Las dos tienen commits que la otra no tiene.
+    Diverged,
+}
+
+/// F-30: commit exclusivo de uno de los lados.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    pub author_email: String,
+    /// ISO 8601.
+    pub date: String,
+    /// Rutas que tocó el commit (para filtrar el diff por autor).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// F-30: resumen de la comparación y diff agregado (`base...comparada`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefsComparisonDto {
+    pub base: String,
+    pub compared: String,
+    pub base_hash: String,
+    pub compared_hash: String,
+    /// `None` si las historias no tienen ancestro común.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_base: Option<String>,
+    /// Commits de la comparada que no están en la base.
+    pub ahead: u32,
+    /// Commits de la base que no están en la comparada.
+    pub behind: u32,
+    pub state: CompareStateDto,
+    pub ahead_commits: Vec<CompareCommitDto>,
+    pub behind_commits: Vec<CompareCommitDto>,
+    /// Diff agregado desde el merge base hasta la comparada.
+    pub files: Vec<CommitFileDto>,
+    /// Rutas que cambió la base desde el merge base («cambiados en ambos lados»).
+    #[serde(default)]
+    pub base_paths: Vec<String>,
+    /// Las listas de commits se recortaron al límite.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// F-30: compara dos ramas, tags o commits.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcCompareRefs {
+    pub repo: String,
+    pub base: String,
+    pub compared: String,
+}
+message!(VcCompareRefs, "vc.compareRefs", Query, RefsComparisonDto);
+
+/// F-30: diff unificado de un archivo en la comparación (`git diff base...comparada -- ruta`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcCompareFileDiff {
+    pub repo: String,
+    pub base: String,
+    pub compared: String,
+    pub path: String,
+}
+message!(VcCompareFileDiff, "vc.compareFileDiff", Query, String);
 
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
@@ -5229,6 +5648,19 @@ mod tests {
             LfsPull::TYPE,
             VcIgnorePreview::TYPE,
             IgnorePath::TYPE,
+            VcHooks::TYPE,
+            VcHookContent::TYPE,
+            SetHookEnabled::TYPE,
+            RunHook::TYPE,
+            InstallSampleHook::TYPE,
+            // F-31
+            VcCommitSignatures::TYPE,
+            VcCommitSignature::TYPE,
+            VcTagSignatures::TYPE,
+            VcTrustedKeys::TYPE,
+            // F-30
+            VcCompareRefs::TYPE,
+            VcCompareFileDiff::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
@@ -5278,6 +5710,49 @@ mod tests {
     }
 
     #[test]
+    fn f_30_comparar_refs_serializa_en_camel_case() {
+        let q: VcCompareRefs =
+            serde_json::from_str(r#"{"repo":"/r","base":"main","compared":"feature/x"}"#).unwrap();
+        assert_eq!(q.compared, "feature/x");
+        assert_eq!(VcCompareRefs::TYPE, "vc.compareRefs");
+        assert_eq!(VcCompareFileDiff::TYPE, "vc.compareFileDiff");
+        let dto = RefsComparisonDto {
+            base: "main".into(),
+            compared: "feature/x".into(),
+            base_hash: "a".into(),
+            compared_hash: "b".into(),
+            merge_base: Some("c".into()),
+            ahead: 2,
+            behind: 1,
+            state: CompareStateDto::FastForward,
+            ahead_commits: vec![],
+            behind_commits: vec![],
+            files: vec![],
+            base_paths: vec!["src/a.rs".into()],
+            truncated: false,
+        };
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["state"], "fast-forward");
+        assert_eq!(json["mergeBase"], "c");
+        assert_eq!(json["basePaths"][0], "src/a.rs");
+        assert_eq!(json["aheadCommits"], serde_json::json!([]));
+        assert_eq!(
+            serde_json::to_value(CompareStateDto::Diverged).unwrap(),
+            "diverged"
+        );
+        let commit = CompareCommitDto {
+            hash: "h".into(),
+            short_hash: "h".into(),
+            summary: "s".into(),
+            author_name: "Ana".into(),
+            author_email: "ana@x".into(),
+            date: "2026-01-01T00:00:00+00:00".into(),
+            files: vec!["a.rs".into()],
+        };
+        assert_eq!(serde_json::to_value(&commit).unwrap()["authorName"], "Ana");
+    }
+
+    #[test]
     fn f_27_ignorar_serializa_en_camel_case() {
         let preview = IgnorePreviewDto {
             pattern: "*.log".into(),
@@ -5296,6 +5771,54 @@ mod tests {
         assert_eq!(add.kind, IgnoreKindDto::Extension);
         assert_eq!(add.target, IgnoreTargetDto::Exclude);
         assert!(!add.untrack);
+    }
+
+    #[test]
+    fn f_29_hooks_serializan_en_camel_case_y_el_error_es_compatible() {
+        // Un error sin hook (versión anterior o error normal) sigue siendo válido y no lo serializa.
+        let e: ErrorDto = serde_json::from_str(r#"{"code":"git.failed","message":"x"}"#).unwrap();
+        assert!(e.hook.is_none());
+        assert!(serde_json::to_value(&e).unwrap().get("hook").is_none());
+        let e = ErrorDto {
+            code: "git.hook-failed".into(),
+            message: "pre-commit".into(),
+            hook: Some(Box::new(HookFailureDto {
+                hook: "pre-commit".into(),
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: "lint".into(),
+                duration_ms: 12,
+            })),
+        };
+        let json = serde_json::to_value(&e).unwrap();
+        assert_eq!(json["hook"]["exitCode"], 1);
+        assert_eq!(json["hook"]["durationMs"], 12);
+        let hook = HookDto {
+            name: "pre-commit".into(),
+            path: "/r/.git/hooks/pre-commit".into(),
+            active: true,
+            executable: false,
+            manager: Some(HookManagerDto::PreCommit),
+            last_run: None,
+        };
+        let json = serde_json::to_value(&hook).unwrap();
+        assert_eq!(json["manager"], "pre-commit");
+        assert!(json.get("lastRun").is_none());
+        let hooks: HooksDto =
+            serde_json::from_str(r#"{"dir":"/r/.git/hooks","hooks":[]}"#).unwrap();
+        assert!(!hooks.git_hook_run && hooks.hooks_path.is_none() && hooks.managers.is_empty());
+        let run: RunHook = serde_json::from_str(r#"{"repo":"/r","name":"commit-msg"}"#).unwrap();
+        assert!(run.message.is_none());
+        let out = HookRunDto {
+            hook: "commit-msg".into(),
+            exit_code: 0,
+            stdout: "ok".into(),
+            stderr: String::new(),
+            duration_ms: 5,
+            via_git: true,
+            at: "2026-12-08T10:00:00Z".into(),
+        };
+        assert_eq!(serde_json::to_value(&out).unwrap()["viaGit"], true);
     }
 
     #[test]
@@ -5541,6 +6064,59 @@ mod tests {
     }
 
     #[test]
+    fn f_31_ajustes_de_firmas_activados_por_defecto_y_compatibles() {
+        let d = AppSettingsDto::default();
+        assert!(d.signature_badges);
+        assert_eq!(d.gnupg_home, None);
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert!(legacy.signature_badges);
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"signatureBadges":false,"gnupgHome":null}"#).unwrap();
+        assert_eq!(patch.signature_badges, Some(false));
+        assert_eq!(patch.gnupg_home, Some(None));
+        let set: SettingsPatch = serde_json::from_str(r#"{"gnupgHome":"/k"}"#).unwrap();
+        assert_eq!(set.gnupg_home, Some(Some("/k".into())));
+    }
+
+    #[test]
+    fn f_31_firmas_serializan_en_camel_case_y_kebab_case() {
+        let sig = SignatureDto {
+            status: SignatureStatusDto::ExpiredKey,
+            level: SignatureLevelDto::Unverified,
+            kind: Some(SignatureKindDto::Gpg),
+            signer: Some("Ana <ana@x>".into()),
+            key: Some("ABCD".into()),
+            fingerprint: None,
+            primary_fingerprint: None,
+            trust: None,
+            date: None,
+            explanation: "x".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&sig).unwrap(),
+            serde_json::json!({
+                "status": "expired-key",
+                "level": "unverified",
+                "kind": "gpg",
+                "signer": "Ana <ana@x>",
+                "key": "ABCD",
+                "explanation": "x"
+            })
+        );
+        let q: VcCommitSignatures =
+            serde_json::from_str(r#"{"repo":"/r","hashes":["abc1234"]}"#).unwrap();
+        assert_eq!(q.hashes, vec!["abc1234"]);
+        let keys = TrustedKeysDto::default();
+        assert_eq!(
+            serde_json::to_value(&keys).unwrap(),
+            serde_json::json!({"gpgAvailable": false, "gpgKeys": [], "sshKeys": []})
+        );
+    }
+
+    #[test]
     fn f_28_las_notificaciones_vienen_activadas_y_son_compatibles() {
         assert!(AppSettingsDto::default().notifications_enabled);
         let json = serde_json::to_value(AppSettingsDto::default()).unwrap();
@@ -5628,7 +6204,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true,"signatureBadges":true}"#
         );
 
         let patch: SettingsPatch =

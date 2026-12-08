@@ -7,7 +7,7 @@ type Fixtures = typeof defaultFixtures;
 export interface TauriMockOptions {
   fixtures?: Partial<Fixtures>;
   /** Mensajes que deben rechazarse con `{ code, message }`. */
-  reject?: Record<string, { code: string; message: string }>;
+  reject?: Record<string, { code: string; message: string; hook?: Record<string, unknown> }>;
 }
 
 /**
@@ -339,15 +339,53 @@ export async function installTauriMock(
             return null;
           case 'vc.submodules':
             return data.submodules;
+          case 'vc.signatures': {
+            const sigs = data.signatures as Record<string, unknown>;
+            return ((payload.hashes ?? []) as string[]).map((hash) => ({
+              hash,
+              signature: sigs[hash] ?? data.unsignedSignature,
+            }));
+          }
+          case 'vc.commitSignature':
+            return (
+              (data.signatures as Record<string, unknown>)[String(payload.hash ?? '')] ??
+              data.unsignedSignature
+            );
+          case 'vc.tagSignatures':
+            return data.tagSignatures;
+          case 'vc.trustedKeys':
+            return data.trustedKeys;
           case 'vc.lfs.status':
             return data.lfsStatus;
           case 'vc.ignore.preview':
             return data.ignorePreview;
+          case 'vc.compareRefs':
+            return {
+              ...data.compareRefs,
+              base: payload.base ?? data.compareRefs.base,
+              compared: payload.compared ?? data.compareRefs.compared,
+            };
+          case 'vc.compareFileDiff':
+            return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
           case 'vc.ignore.add':
             return null;
           case 'vc.submodules.update':
           case 'vc.submodules.sync':
           case 'vc.lfs.pull':
+            return null;
+          case 'vc.hooks':
+            return data.hooks;
+          case 'vc.hooks.content':
+            return {
+              name: payload.name,
+              path: `${(data.hooks as Record<string, unknown>).dir}/${payload.name}`,
+              content: `#!/bin/sh\n# hook ${payload.name}\nexit 0\n`,
+              truncated: false,
+            };
+          case 'vc.hooks.run':
+            return { ...data.hookRun, hook: payload.name };
+          case 'vc.hooks.setEnabled':
+          case 'vc.hooks.installSample':
             return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':

@@ -278,6 +278,56 @@ pub fn should_notify(enabled: bool, focused: bool) -> bool {
     enabled && !focused
 }
 
+/// F-31: icono de Lucide del badge de firma.
+pub fn signature_icon(level: arka_contract::SignatureLevelDto) -> &'static str {
+    use arka_contract::SignatureLevelDto::*;
+    match level {
+        Verified => "shield-check",
+        Invalid => "shield-x",
+        Unverified | Unsigned => "shield-alert",
+    }
+}
+
+/// F-31: clases CSS del badge de firma (estables para E2E).
+pub fn signature_class(level: arka_contract::SignatureLevelDto) -> &'static str {
+    use arka_contract::SignatureLevelDto::*;
+    match level {
+        Verified => "sig-badge sig-verified",
+        Unverified => "sig-badge sig-unverified",
+        Invalid => "sig-badge sig-invalid",
+        Unsigned => "sig-badge sig-unsigned",
+    }
+}
+
+/// F-31: hashes visibles aún no pedidos, en lotes de `size` (en orden de pantalla).
+pub fn signature_batches(
+    visible: &[String],
+    known: &std::collections::HashSet<String>,
+    size: usize,
+) -> Vec<Vec<String>> {
+    let missing: Vec<String> = visible
+        .iter()
+        .filter(|h| !known.contains(*h))
+        .cloned()
+        .collect();
+    missing
+        .chunks(size.max(1))
+        .map(<[String]>::to_vec)
+        .collect()
+}
+
+/// F-31: huella hexadecimal en grupos de cuatro; las huellas `SHA256:` de SSH se dejan igual.
+pub fn group_fingerprint(raw: &str) -> String {
+    if !raw.chars().all(|c| c.is_ascii_hexdigit()) {
+        return raw.to_string();
+    }
+    raw.as_bytes()
+        .chunks(4)
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// F-27: extensión del archivo para «Ignorar todos los *.ext» (`None` en carpetas,
 /// archivos sin punto u ocultos sin extensión como `.env`).
 pub fn file_extension(path: &str) -> Option<&str> {
@@ -526,9 +576,125 @@ pub fn wip_connector_end(head_idx: usize, first: usize, last: usize, row: f64) -
     }
 }
 
+/// F-29.4: hooks activos y ejecutables que correrán al hacer commit (`pre-commit`, `commit-msg`).
+pub fn commit_form_hooks(hooks: &[arka_contract::HookDto]) -> Vec<&'static str> {
+    ["pre-commit", "commit-msg"]
+        .into_iter()
+        .filter(|name| {
+            hooks
+                .iter()
+                .any(|h| h.name == *name && h.active && h.executable)
+        })
+        .collect()
+}
+
+/// F-29.2: salida combinada de un hook (stdout y luego stderr) y sus últimas `max` líneas.
+/// Devuelve el texto y si se ha recortado.
+pub fn hook_output(stdout: &str, stderr: &str, max: usize) -> (String, bool) {
+    let lines: Vec<&str> = [stdout.trim_end(), stderr.trim_end()]
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .flat_map(str::lines)
+        .collect();
+    let cut = lines.len() > max;
+    let tail = &lines[lines.len().saturating_sub(max)..];
+    (tail.join("\n"), cut)
+}
+
+/// Duración legible de una ejecución (`850 ms`, `1.5 s`, `2 min 5 s`).
+pub fn format_duration_ms(ms: u64) -> String {
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else if ms < 60_000 {
+        let tenths = ms / 100;
+        format!("{}.{} s", tenths / 10, tenths % 10)
+    } else {
+        let secs = ms / 1000;
+        format!("{} min {} s", secs / 60, secs % 60)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hook(name: &str, active: bool, executable: bool) -> arka_contract::HookDto {
+        arka_contract::HookDto {
+            name: name.into(),
+            path: format!("/r/.git/hooks/{name}"),
+            active,
+            executable,
+            manager: None,
+            last_run: None,
+        }
+    }
+
+    #[test]
+    fn f_29_el_formulario_avisa_solo_de_pre_commit_y_commit_msg_que_se_ejecutaran() {
+        let hooks = vec![
+            hook("commit-msg", true, true),
+            hook("pre-push", true, true),
+            hook("pre-commit", false, true),
+        ];
+        assert_eq!(commit_form_hooks(&hooks), vec!["commit-msg"]);
+        let hooks = vec![
+            hook("pre-commit", true, false),
+            hook("commit-msg", true, true),
+            hook("pre-commit", true, true),
+        ];
+        assert_eq!(commit_form_hooks(&hooks), vec!["pre-commit", "commit-msg"]);
+        assert!(commit_form_hooks(&[]).is_empty());
+    }
+
+    #[test]
+    fn f_29_la_salida_del_hook_se_resume_con_las_ultimas_lineas() {
+        let (text, cut) = hook_output("a\nb\n", "c\nd\ne\n", 3);
+        assert_eq!(text, "c\nd\ne");
+        assert!(cut);
+        let (text, cut) = hook_output("", "solo\n", 3);
+        assert_eq!(text, "solo");
+        assert!(!cut);
+        assert_eq!(hook_output("", "  \n", 3).0, "");
+        assert_eq!(format_duration_ms(850), "850 ms");
+        assert_eq!(format_duration_ms(1500), "1.5 s");
+        assert_eq!(format_duration_ms(125_000), "2 min 5 s");
+    }
+
+    #[test]
+    fn f_31_icono_y_clase_del_badge_segun_la_gravedad() {
+        use arka_contract::SignatureLevelDto::*;
+        assert_eq!(signature_icon(Verified), "shield-check");
+        assert_eq!(signature_icon(Unverified), "shield-alert");
+        assert_eq!(signature_icon(Invalid), "shield-x");
+        assert_eq!(signature_class(Verified), "sig-badge sig-verified");
+        assert_eq!(signature_class(Invalid), "sig-badge sig-invalid");
+        assert_eq!(signature_class(Unsigned), "sig-badge sig-unsigned");
+    }
+
+    #[test]
+    fn f_31_pide_solo_los_hashes_nuevos_en_lotes() {
+        let visible: Vec<String> = (0..7).map(|i| format!("h{i}")).collect();
+        let known: std::collections::HashSet<String> =
+            ["h1".to_string(), "h4".to_string()].into_iter().collect();
+        assert_eq!(
+            signature_batches(&visible, &known, 2),
+            vec![
+                vec!["h0".to_string(), "h2".to_string()],
+                vec!["h3".to_string(), "h5".to_string()],
+                vec!["h6".to_string()],
+            ]
+        );
+        assert!(signature_batches(&[], &known, 2).is_empty());
+    }
+
+    #[test]
+    fn f_31_huella_agrupada_de_cuatro_en_cuatro() {
+        assert_eq!(
+            group_fingerprint("EFA12710B1E067127B8E"),
+            "EFA1 2710 B1E0 6712 7B8E"
+        );
+        assert_eq!(group_fingerprint("SHA256:abc"), "SHA256:abc");
+    }
 
     #[test]
     fn f_28_solo_se_notifica_sin_foco_y_con_el_ajuste_activo() {

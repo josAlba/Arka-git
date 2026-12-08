@@ -3,12 +3,14 @@
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;
+pub mod compare;
 pub mod conflict;
 pub mod diff_selection;
 pub mod file_history;
 pub mod fsck_report;
 pub mod graph_layout;
 pub mod history_filter;
+pub mod hooks;
 pub mod ignore;
 pub mod integration;
 pub mod maintenance_status;
@@ -18,6 +20,7 @@ pub mod remote;
 pub mod repository_health;
 pub mod repository_size;
 pub mod repository_size_history;
+pub mod signature;
 pub mod stash;
 pub mod submodule;
 pub mod tag;
@@ -30,6 +33,10 @@ pub mod worktree_location;
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
 pub use commit_message::{CommitMessage, CommitMessageWarning, ConventionalHeader};
+pub use compare::{
+    COMPARE_COMMIT_LIMIT, COMPARE_LOG_FORMAT, CompareLog, ComparisonParts, build_comparison,
+    compare_state, parse_compare_log, parse_left_right_count, parse_merge_base,
+};
 pub use conflict::{
     BlockResolution, ConflictBlock, ConflictChoice, ConflictFile, ConflictMarkerKind,
     ConflictSegment,
@@ -45,6 +52,11 @@ pub use file_history::{
 pub use fsck_report::{FsckFinding, FsckFindingKind, FsckReport};
 pub use graph_layout::{GraphCommitInput, GraphLayout, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
+pub use hooks::{
+    DEFAULT_TEST_MESSAGE, DISABLED_SUFFIX, HookFile, HookSnapshot, KNOWN_HOOKS,
+    SAMPLE_COMMIT_MSG_HOOK, SAMPLE_HOOK, build_hooks, classify_hook_file, detect_manager,
+    find_hook_file, parse_git_version, supports_hook_run, takes_message, validate_hook_name,
+};
 pub use ignore::{IgnoreKind, append_rule, escape_segment, has_rule, ignore_pattern};
 pub use integration::{
     MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,
@@ -59,6 +71,10 @@ pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_health::{StaleRemoteBranch, parse_remote_prune};
 pub use repository_size::{RepositorySize, SizeSavings};
 pub use repository_size_history::{RepositorySizeHistory, SIZE_HISTORY_RETENTION_DAYS, SizeSample};
+pub use signature::{
+    SIGNATURE_LOG_FORMAT, Signature, SignatureStatus, parse_allowed_signers, parse_gpg_keys,
+    parse_signature_log, parse_verify_output,
+};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{
     SubmoduleConfig, SubmoduleLine, SubmoduleSnapshot, build_submodules, classify_submodule,

@@ -246,7 +246,7 @@ Escenario: Commit con resumen vacío
 - Un clic en una rama local o remota filtra el historial, selecciona su commit `head`, abre el panel derecho y
   desplaza el grafo hasta él (#156); el doble clic sigue haciendo checkout.
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
-  establecer upstream, comparar dos ramas.
+  establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
 
 ## F-06 · Integración de ramas — P1
@@ -1192,4 +1192,217 @@ Escenario: Desactivadas
   Dado que desactivé «Notificaciones del sistema» en Ajustes
   Cuando termina un clonado sin foco
   Entonces no se envía ninguna notificación
+```
+
+## F-29 · Hooks de git visibles y gestionables — P2
+
+**Objetivo**: que un commit, un push o un checkout que falla por un hook no sea un error opaco. El usuario ve qué
+hook se ejecutó, su salida y su código, y lo gestiona sin abrir la terminal. Relacionado con F-04 (Commit) y F-15
+(Auditoría). Issue #201.
+
+### F-29.1 Vista «Hooks»
+
+- Pestaña «Hooks» del repositorio con cada hook: nombre, ruta, activo/desactivado, ejecutable y última salida
+  conocida (código y hace cuánto; clic para verla).
+- Carpeta efectiva: `core.hooksPath` si está configurado (relativo a la raíz del árbol, admite `~/`) o la de
+  `git rev-parse --git-path hooks` (compartida por los worktrees). Se muestran la carpeta y `core.hooksPath`.
+- Solo cuentan los nombres que reconoce git (`man githooks`); los `.sample` se ignoran. `<hook>.disabled` es un hook
+  desactivado por Arka. Si conviven ambos, manda el activo.
+- Gestores detectados por contenido del script, `core.hooksPath` y archivos de la raíz: **husky** (`.husky`),
+  **lefthook** (`lefthook.yml` y variantes), **pre-commit** (`.pre-commit-config.yaml`) y **Arka** (hook de ejemplo).
+- La última salida conocida vive en memoria durante la sesión: la de «Ejecutar ahora» y la de cada operación que
+  falla por un hook.
+- Lógica pura en `arka-core` (`build_hooks`, `classify_hook_file`, `detect_manager`, `supports_hook_run`); E/S en
+  `arka-infra` (`GitHooks`, `HookRunLog`).
+
+### F-29.2 Salida del hook cuando falla una operación
+
+- En las operaciones que ejecutan hooks (`commit`, `push`, `checkout`/`switch`, `merge`, `pull`, `am`), `GitRunner`
+  activa trace2 (`GIT_TRACE2_EVENT`) hacia un archivo temporal privado (creado nuevo, `0600`, se borra al terminar).
+  Los eventos `child_start` con `child_class: "hook"` y su `child_exit` identifican el hook, su código y su duración.
+- Si la operación falla por un hook, el error es `git.hook-failed` y lleva `hook: { hook, exitCode, stdout, stderr,
+  durationMs }` (`ErrorDto.hook` y `DomainError.hook`, opcional y compatible con los errores anteriores).
+- La UI abre un panel de detalle con el hook, el código, la duración y las últimas 12 líneas de la salida, con
+  «Ver salida completa» (stdout y stderr por separado), «Copiar salida» y **«Reintentar»** (commit, push/publicar y
+  cambio de rama). **Nunca se salta un hook**: no se usa `--no-verify` ni se reintenta solo.
+
+### F-29.3 Acciones (siempre con confirmación)
+
+- **Activar / desactivar**: wizard con el renombrado `<hook>` ↔ `<hook>.disabled`; reversible desde la misma vista.
+  No pisa un `.disabled` existente (`hook.exists`).
+- **Ver contenido** en solo lectura (hasta 256 KiB, se avisa si se recorta) y **copiar la ruta**.
+- **Ejecutar ahora**: wizard que muestra el comando y, al confirmar, ejecuta solo el hook (sin la operación git que lo
+  contiene) y enseña salida, código y duración. Con git ≥ 2.36 usa `git hook run <hook> [-- <archivo>]`; con versiones
+  anteriores ejecuta el script directamente desde la raíz del árbol con args en array. `commit-msg`,
+  `prepare-commit-msg` y `applypatch-msg` reciben un mensaje de prueba editable en un archivo temporal dentro de
+  `.git`. Un hook desactivado (`hook.disabled`) o sin permiso de ejecución (`hook.not-executable`) no se ejecuta.
+- **Instalar el hook de ejemplo de Arka**: `commit-msg` POSIX que valida Conventional Commits (deja pasar `Merge`,
+  `Revert`, `fixup!`, `squash!` y `amend!`). Se crea con `create_new` y permiso de ejecución; si ya hay un
+  `commit-msg` activo o desactivado, no se toca (`hook.exists`).
+
+### F-29.4 Aviso en el formulario de commit
+
+- Si `pre-commit` o `commit-msg` están activos y son ejecutables, el formulario de commit avisa de que se ejecutarán,
+  con un acceso a la vista «Hooks».
+
+### Fuera de alcance (F-29)
+
+- Editor de scripts con resaltado (se abre el editor externo), ejecutar hooks sin que el usuario lo pida, hooks del
+  servidor remoto, persistir la última salida entre sesiones y el «Reintentar» en los cambios de rama del grafo y de
+  la paleta (allí se muestra el panel sin reintento).
+
+```gherkin
+Escenario: pre-commit que falla
+  Dado un pre-commit que sale con código 1 y escribe "lint: 2 errores"
+  Cuando hago commit
+  Entonces el commit no se crea
+  Y veo el panel "El hook pre-commit ha fallado" con "Código de salida 1" y su salida
+  Y puedo «Reintentar» el mismo commit
+
+Escenario: Desactivar y reactivar
+  Dado un pre-commit activo
+  Cuando lo desactivo y confirmo
+  Entonces se renombra a pre-commit.disabled y aparece como desactivado
+  Y puedo reactivarlo desde la misma vista
+
+Escenario: Ejecutar ahora
+  Dado un pre-commit ejecutable
+  Cuando elijo «Ejecutar ahora» y confirmo
+  Entonces veo su salida, su código y su duración y no se lanza ningún commit
+
+Escenario: Hook de ejemplo
+  Dado un repositorio sin commit-msg
+  Cuando instalo el hook de ejemplo y confirmo
+  Entonces se crea commit-msg ejecutable
+  Y si ya existía uno, no se sobrescribe
+```
+
+## F-30 · Comparar dos ramas, tags o refs — P1
+
+**Objetivo**: ver qué commits tiene una ref y no la otra, su merge base y el diff agregado sin pasar por el chat de
+IA. Concreta el «comparar dos ramas» de F-05 con una vista propia (#203).
+
+### F-30.1 Vista «Comparar»
+- Nueva pestaña **Comparar** del repositorio con dos selectores, **Base** y **Comparada**, que aceptan ramas locales,
+  remotas, tags o un hash (autocompletado con ramas y tags) y un botón para intercambiarlas. Las últimas 6
+  comparaciones de cada repositorio se guardan en `localStorage` y aparecen como **Recientes**.
+- Al abrirla sin petición compara la rama actual con `main` (o `master`/`develop`).
+- **Resumen**: estado, `↑ahead ↓behind`, merge base (clic → detalle del commit) y acciones. Estados:
+  - **Iguales**: apuntan al mismo commit;
+  - **Fast-forward posible**: la base es ancestro de la comparada (`behind = 0`);
+  - **Ya integrada en la base**: la comparada es ancestro de la base (`ahead = 0`);
+  - **Divergidas**: cada lado tiene commits propios (también sin ancestro común).
+- **Commits exclusivos** de cada lado («Solo en …») con hash, mensaje, autor y fecha relativa; un clic abre el
+  detalle del commit en el Historial (`reveal_commit`, #156). Se listan como mucho 500 por lado (aviso si hay más).
+- **Diff agregado** desde el merge base hasta la comparada (`git diff <merge-base> <comparada>`, lo mismo que
+  `base...comparada`) con el **árbol de archivos y el visor de diff del detalle de commit** (estado A/M/D/R y `+/−`).
+  Sin ancestro común se compara directamente con la punta de la base.
+- **Filtros**: por ruta (el filtro del árbol, que también acota los commits a los que tocan esa ruta), por autor (de
+  los commits exclusivos; los archivos se limitan a los que tocó ese autor en la comparada) y **«Solo archivos
+  cambiados en ambos lados»** (archivos que también cambió la base desde el merge base, candidatos a conflicto).
+
+### F-30.2 Acciones
+- **Crear PR** (solo con `gh` instalado y autenticado, F-13.3): abre el wizard de PR con base y head precargados.
+  `origin/x` se traduce a la rama local `x`; tags y hashes no ofrecen PR.
+- **Preguntar al asistente**: abre el panel del asistente con el adjunto `Rama base...comparada` (F-12.7).
+- **Merge…** con el wizard de F-06 precargado: fast-forward → la comparada en la base con `--ff-only` (el botón dice
+  «Merge --ff-only…»); ya integrada → la base en la comparada con `--ff-only`; divergidas → la comparada en la base
+  con `--no-ff`. Con «Iguales» no se ofrece.
+- **Rebase…** con el wizard de F-06 y la base como upstream.
+
+### F-30.3 Entradas
+- **«Comparar con…»** en el menú contextual (clic derecho) de cada rama local y remota de la barra lateral: la
+  rama es la comparada y la base es la por defecto (si coincide, la rama actual).
+- Comando de la paleta (F-53) **«Comparar ramas, tags o commits»**.
+
+### F-30.4 Contrato y arquitectura
+- Queries `vc.compareRefs` (`VcCompareRefs { repo, base, compared }` → `RefsComparisonDto`) y `vc.compareFileDiff`
+  (`VcCompareFileDiff { repo, base, compared, path }` → diff unificado). Errores: `compare.invalid-ref` (vacía,
+  espacios, empieza por `-` o contiene `..`), `compare.unknown-ref` y `compare.invalid-path`.
+- La lógica es pura en `arka-core` (`version_control::domain::compare`): recuento de
+  `git rev-list --left-right --count base...comparada`, `git merge-base`, `git log --left-right --name-only` y el
+  estado. El adaptador `GitRefCompare` (`arka-infra`) solo ejecuta git con argumentos en array y se prueba contra
+  repositorios temporales.
+- **Fuera de alcance**: revisión con comentarios (#191) y comparar tres o más refs.
+
+```gherkin
+Escenario: Rama divergida
+  Dado main y feature/x con commits propios desde su ancestro común
+  Cuando comparo base main con feature/x
+  Entonces veo «Divergidas», el merge base y solo los commits y archivos de cada lado
+
+Escenario: Fast-forward
+  Dado que main es ancestro de feature/x
+  Cuando los comparo
+  Entonces veo «Fast-forward posible» y «Merge --ff-only…» abre el wizard con esa estrategia
+
+Escenario: Filtro de ruta
+  Dado una comparación con archivos en src/ y docs/
+  Cuando escribo "docs" en el filtro
+  Entonces el árbol y las listas de commits solo muestran lo que toca docs/
+```
+
+## F-31 · Verificación de firmas GPG/SSH en commits y tags — P2
+
+**Objetivo**: cerrar el ciclo de la firma. Si Arka permite firmar (F-04.4, con la identidad de F-20), también debe
+verificar y mostrar el resultado de las firmas de commits y tags, incluidos los que llegan del remoto.
+Relacionada con F-04.4 (firma al commitear), F-10 (tags) y F-20 (perfiles). Issue #205.
+
+- **F-31.1 · Modelo**: el estado es el de `%G?` de git (`G` verificada, `B` inválida, `U` no confiable, `X` firma
+  caducada, `Y` clave caducada, `R` clave revocada, `E` no se puede comprobar / clave desconocida, `N` sin firma),
+  con `%GS` (firmante), `%GK` (clave), `%GF`/`%GP` (huella y huella primaria) y `%GT` (confianza). El dominio
+  (`arka-core`, sin E/S) lo traduce a una gravedad (`verified`, `unverified`, `invalid`, `unsigned`) y a una
+  explicación, e interpreta también las líneas `[GNUPG:]` y el texto de `ssh-keygen` de `git verify-commit --raw` /
+  `git verify-tag --raw` (de ahí sale la fecha de la firma).
+- **F-31.2 · Grafo**: badge discreto (icono de escudo) para firma verificada; estado distinto en ámbar para firma
+  correcta de clave no confiable, caducada, revocada o desconocida, y en rojo para firma inválida. Sin firma, sin
+  badge. **La verificación nunca bloquea el render**: `%G?` no va en el `git log` del grafo (cada commit firmado lanza
+  `gpg`/`ssh-keygen`, ~15 ms; 100 commits firmados pasan de ~13 ms a ~1,7 s). La UI pide en segundo plano solo los
+  commits visibles, en lotes de 40 (`vc.signatures`, un `git log --no-walk` por lote), y no repite hashes ya pedidos.
+  Los commits sin firma no lanzan ningún proceso de verificación (git solo invoca a GPG/SSH si hay firma).
+- **Caché**: por hash (y por id del objeto tag) en el backend, compartida por las consultas. Se invalida al cambiar la
+  configuración de confianza: un token con toda la configuración `gpg.*`, el `GNUPGHOME` efectivo y la fecha de
+  modificación del llavero (`pubring.kbx`, `pubring.gpg`, `trustdb.gpg`) y de `gpg.ssh.allowedSignersFile`.
+- **F-31.3 · Detalle del commit**: sección «Firma» con estado, tipo (GPG/SSH), firmante, clave, huella, confianza,
+  fecha de la firma y explicación (`vc.commitSignature`, bajo demanda; un commit sin firma no muestra la sección ni
+  lanza `verify-commit`).
+- **F-31.4 · Tags**: la barra lateral indica con el mismo badge si cada tag anotado está firmado y en qué estado
+  (`vc.tagSignatures`: `for-each-ref` detecta la firma y solo se lanza `verify-tag` para los firmados). Al pulsar el
+  badge se abre el detalle de la firma del tag.
+- **F-31.5 · Ajustes → Firmas**: «Mostrar badges de firma en el historial» (activado por defecto;
+  `AppSettingsDto.signature_badges`, último campo con `#[serde(default)]`), carpeta de GnuPG (`gnupg_home`; vacío =
+  la del entorno) y lista **de solo lectura** de las claves de confianza: `gpg --list-keys --with-colons` con ese
+  `GNUPGHOME` y las entradas de `gpg.ssh.allowedSignersFile` (`vc.trustedKeys`).
+- **Tests sin red**: dominio con salidas reales de git/gpg/ssh-keygen; integración con claves generadas en un
+  `GNUPGHOME` temporal (`gpg --batch --quick-gen-key`, sin passphrase) y con `ssh-keygen` y un `allowed_signers`
+  temporal (commit válido, manipulado, de clave desconocida o fuera de `allowed_signers`, sin firma y tag firmado).
+  Si `gpg` o `ssh-keygen` no están instalados, esos tests se saltan con un aviso.
+- **Fuera de alcance**: crear o gestionar claves (se hace con `gpg`/`ssh-keygen`), firmar tags desde la UI y descargar
+  claves de un keyserver.
+
+```gherkin
+Escenario: Commit firmado y válido
+  Dado un commit firmado con una clave de confianza
+  Cuando aparece en el historial
+  Entonces veo un badge «Firma verificada» y en el detalle el firmante y la huella
+
+Escenario: Commit manipulado
+  Dado un commit cuya firma no coincide con su contenido
+  Cuando aparece en el historial
+  Entonces veo el badge rojo «Firma inválida» y la explicación en el detalle
+
+Escenario: Commit sin firma
+  Dado un commit sin firma
+  Cuando aparece en el historial
+  Entonces no hay badge y no se lanza ningún proceso de verificación
+
+Escenario: Tag firmado
+  Dado un tag anotado firmado
+  Cuando abro la sección Tags
+  Entonces veo su estado de firma y, al pulsarlo, el firmante, la huella y la fecha
+
+Escenario: Cambia la configuración de confianza
+  Dado que cambio GNUPGHOME o allowed_signers
+  Cuando vuelvo a ver el historial
+  Entonces las firmas se verifican de nuevo con la nueva configuración
 ```

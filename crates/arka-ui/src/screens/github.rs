@@ -349,21 +349,25 @@ pub(crate) fn GhStatusCard(
 // ─────────────── Crear PR (F-13.3) ───────────────
 
 #[component]
-fn CreatePullRequestWizard(
+pub(crate) fn CreatePullRequestWizard(
     repo: String,
     #[prop(into)] branches: Signal<Option<BranchesDto>>,
     /// F-12.9: propuesta del asistente para el título/cuerpo.
     #[prop(optional, into)]
     initial_title: Option<String>,
     #[prop(optional, into)] initial_body: Option<String>,
+    /// F-30: ramas precargadas desde la vista «Comparar».
+    #[prop(optional, into)]
+    initial_base: Option<String>,
+    #[prop(optional, into)] initial_head: Option<String>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
     let step = RwSignal::new(0usize);
-    let base = RwSignal::new(String::new());
-    let head = RwSignal::new(String::new());
+    let base = RwSignal::new(initial_base.unwrap_or_default());
+    let head = RwSignal::new(initial_head.unwrap_or_default());
     let title = RwSignal::new(initial_title.unwrap_or_default());
     let body = RwSignal::new(initial_body.unwrap_or_default());
     let draft = RwSignal::new(false);

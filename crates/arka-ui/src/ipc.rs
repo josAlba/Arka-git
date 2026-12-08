@@ -17,10 +17,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
 fn err(code: &str, message: impl Into<String>) -> ErrorDto {
-    ErrorDto {
-        code: code.into(),
-        message: message.into(),
-    }
+    ErrorDto::new(code, message)
 }
 
 /// Convierte un rechazo de JS en `ErrorDto` (acepta `{ code, message }`, `Error` o texto).
