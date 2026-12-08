@@ -1,7 +1,7 @@
 //! Claude por HTTP directo (Messages API con streaming SSE y thinking adaptativo).
 
 use arka_contract::{AiModelDto, AiProviderKind};
-use arka_core::assistant::application::ports::{AiCompletionPort, CompletionRequest};
+use arka_core::assistant::application::ports::{AiCompletionPort, Completed, CompletionRequest};
 use arka_core::shared::{AppResult, Ctx, DomainError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -114,6 +114,17 @@ impl AiCompletionPort for AnthropicProvider {
         api_key: &str,
         ctx: &Ctx,
     ) -> AppResult<String> {
+        self.complete_reporting(req, api_key, ctx)
+            .await
+            .map(|c| c.text)
+    }
+
+    async fn complete_reporting(
+        &self,
+        req: CompletionRequest,
+        api_key: &str,
+        ctx: &Ctx,
+    ) -> AppResult<Completed> {
         let mut http = self
             .request(reqwest::Method::POST, "/v1/messages", api_key)
             .header("content-type", "application/json")
@@ -125,6 +136,7 @@ impl AiCompletionPort for AnthropicProvider {
         let resp = send(ctx, http, LABEL).await?;
         let mut text = String::new();
         let mut stop_reason: Option<String> = None;
+        let mut model: Option<String> = None;
         for_each_sse(ctx, resp, LABEL, |data| {
             let Ok(event) = serde_json::from_str::<Value>(data) else {
                 return Ok(false);
@@ -139,6 +151,14 @@ impl AiCompletionPort for AnthropicProvider {
                         text.push_str(t);
                         ctx.emit(t);
                     }
+                }
+                Some("message_start") => {
+                    // modelo que responde de verdad (con fallback de servidor puede no ser el pedido)
+                    model = event
+                        .pointer("/message/model")
+                        .and_then(Value::as_str)
+                        .filter(|m| !m.is_empty())
+                        .map(str::to_string);
                 }
                 Some("message_delta") => {
                     if let Some(r) = event.pointer("/delta/stop_reason").and_then(Value::as_str) {
@@ -170,7 +190,7 @@ impl AiCompletionPort for AnthropicProvider {
                 "Claude no devolvió texto",
             ));
         }
-        Ok(text)
+        Ok(Completed { text, model })
     }
 
     async fn list_models(&self, api_key: &str) -> AppResult<Vec<AiModelDto>> {

@@ -1,7 +1,7 @@
 //! Proveedores con API compatible con OpenAI (Chat Completions): OpenRouter y OpenAI.
 
 use arka_contract::{AiModelDto, AiProviderKind, ChatRole};
-use arka_core::assistant::application::ports::{AiCompletionPort, CompletionRequest};
+use arka_core::assistant::application::ports::{AiCompletionPort, Completed, CompletionRequest};
 use arka_core::shared::{AppResult, Ctx, DomainError};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -157,6 +157,8 @@ pub(crate) struct ChatStream {
     text: String,
     reasoning: bool,
     finish: Option<String>,
+    /// Modelo que informa cada fragmento (`model`): el concreto si el modelo pedido es un router.
+    model: Option<String>,
 }
 
 impl ChatStream {
@@ -165,6 +167,11 @@ impl ChatStream {
         if chunk.get("error").is_some() {
             // error a mitad del stream (OpenRouter): `{"error": {"code": 429, "message": …}}`
             return Err(embedded_error(chunk, provider));
+        }
+        if let Some(m) = chunk.get("model").and_then(Value::as_str)
+            && !m.is_empty()
+        {
+            self.model = Some(m.to_string());
         }
         let Some(choice) = chunk.pointer("/choices/0") else {
             return Ok(None);
@@ -185,6 +192,10 @@ impl ChatStream {
             self.finish = Some(f.to_string());
         }
         Ok(piece)
+    }
+
+    pub(crate) fn model(&self) -> Option<&str> {
+        self.model.as_deref()
     }
 
     /// Texto final o un error con código estable que explica por qué no hay texto.
@@ -233,6 +244,17 @@ impl AiCompletionPort for OpenAiCompatibleProvider {
         api_key: &str,
         ctx: &Ctx,
     ) -> AppResult<String> {
+        self.complete_reporting(req, api_key, ctx)
+            .await
+            .map(|c| c.text)
+    }
+
+    async fn complete_reporting(
+        &self,
+        req: CompletionRequest,
+        api_key: &str,
+        ctx: &Ctx,
+    ) -> AppResult<Completed> {
         let http = self
             .request(reqwest::Method::POST, "/chat/completions", api_key)
             .header("accept", "text/event-stream")
@@ -252,7 +274,11 @@ impl AiCompletionPort for OpenAiCompatibleProvider {
             Ok(false)
         })
         .await?;
-        stream.finish(self.label)
+        let model = stream.model().map(str::to_string);
+        Ok(Completed {
+            text: stream.finish(self.label)?,
+            model,
+        })
     }
 
     async fn list_models(&self, api_key: &str) -> AppResult<Vec<AiModelDto>> {
@@ -329,6 +355,20 @@ mod tests {
         ]);
         assert_eq!(emitted, vec!["po", "ng"]);
         assert_eq!(r.unwrap(), "pong");
+    }
+
+    #[test]
+    fn recuerda_el_modelo_concreto_que_informa_el_router() {
+        let mut s = ChatStream::default();
+        s.push(
+            &json!({"model": "google/gemma-3-27b-it:free", "choices": [{"delta": {"content": "hola"}}]}),
+            "OpenRouter",
+        )
+        .unwrap();
+        s.push(&end("stop"), "OpenRouter").unwrap();
+        assert_eq!(s.model(), Some("google/gemma-3-27b-it:free"));
+        assert_eq!(s.finish("OpenRouter").unwrap(), "hola");
+        assert_eq!(ChatStream::default().model(), None);
     }
 
     #[test]

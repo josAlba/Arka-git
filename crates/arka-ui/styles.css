@@ -6331,6 +6331,27 @@ kbd {
   font-size: 11px;
   color: var(--fg-2);
 }
+.assistant-provider {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+.assistant-provider:hover,
+.assistant-provider:focus-visible {
+  text-decoration: underline;
+}
+.assistant-model {
+  margin-left: 6px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
 .assistant-head .icon-btn {
   width: 28px;
   height: 28px;

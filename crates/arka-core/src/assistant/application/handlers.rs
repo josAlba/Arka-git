@@ -7,12 +7,12 @@ use arka_contract::{
     AiProviderKind, AiSettings, AiSettingsDto, Chat, ChatAttachmentDto, ChatAttachmentKind,
     ChatAttachmentPreviewDto, ChatContextPreview, ChatConversationDto, ChatConversationSummaryDto,
     ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatPreviewDto,
-    ChatPromptDto, ChatPrompts, ChatPromptsDto, ChatRole, CommitSuggestionDto, ConfidenceDto,
-    ConfigureProvider, ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto,
-    ContextIntentDto, ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage,
-    GeneratePullRequest, LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto,
-    RemoveProviderKey, RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt,
-    SuggestConflictResolution, TestConnection, UpdateAiPreferences,
+    ChatPromptDto, ChatPrompts, ChatPromptsDto, ChatReplyDto, ChatRole, CommitSuggestionDto,
+    ConfidenceDto, ConfigureProvider, ConflictConfidenceDto, ConflictFileSuggestionDto,
+    ConflictSuggestionDto, ContextIntentDto, ContextScopeDto, DeleteChatPrompt, ExplainCommit,
+    GenerateCommitMessage, GeneratePullRequest, LatencyDto, ListModels, MemoryRepoMap,
+    PullRequestSuggestionDto, RemoveProviderKey, RenderChatPrompt, ResolveAllConflicts,
+    SaveChatPrompt, SuggestConflictResolution, TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
@@ -136,6 +136,30 @@ impl Completion {
             max_tokens: prompt.max_tokens,
         };
         active.port.complete(req, &active.key, ctx).await
+    }
+
+    /// #222: como `run`, devolviendo también el modelo que respondió (el informado por el proveedor o,
+    /// si no lo dice, el configurado).
+    pub async fn run_reporting(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<ChatReplyDto> {
+        let active = self.active().await?;
+        let configured = active.model.clone();
+        let req = CompletionRequest {
+            model: active.model,
+            system: prompt.system,
+            messages: prompt.messages,
+            max_tokens: prompt.max_tokens,
+        };
+        let done = active
+            .port
+            .complete_reporting(req, &active.key, ctx)
+            .await?;
+        Ok(ChatReplyDto {
+            text: done.text,
+            model: done
+                .model
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or(configured),
+        })
     }
 
     async fn active(&self) -> AppResult<ActiveProvider> {
@@ -658,7 +682,7 @@ impl ChatHandler {
 
 #[async_trait]
 impl Handler<Chat> for ChatHandler {
-    async fn handle(&self, p: Chat, ctx: &Ctx) -> AppResult<String> {
+    async fn handle(&self, p: Chat, ctx: &Ctx) -> AppResult<ChatReplyDto> {
         if p.messages.last().is_none_or(|m| m.role != ChatRole::User) {
             return fail("ai.invalid-chat", "Escribe un mensaje");
         }
@@ -686,7 +710,7 @@ impl Handler<Chat> for ChatHandler {
             })
             .collect();
         self.completion
-            .run(
+            .run_reporting(
                 PromptBuilder::chat(repo_name(p.repo.as_deref()), messages, &attachments),
                 ctx,
             )
@@ -1929,6 +1953,7 @@ mod tests {
                 messages: vec![ChatMessageDto {
                     role: ChatRole::User,
                     content: "¿De qué trata este proyecto?".into(),
+                    model: None,
                 }],
                 attachments: vec![],
             },
@@ -2064,7 +2089,7 @@ mod tests {
             );
             run(&h, msg)
         }
-        fn chat(&self, msg: Chat) -> AppResult<String> {
+        fn chat(&self, msg: Chat) -> AppResult<ChatReplyDto> {
             run(
                 &ChatHandler::new(
                     self.store.clone(),
@@ -2155,6 +2180,7 @@ mod tests {
         ChatMessageDto {
             role: ChatRole::User,
             content: content.into(),
+            model: None,
         }
     }
 
@@ -2608,6 +2634,29 @@ mod tests {
     }
 
     #[test]
+    fn f_12_7_chat_informa_del_modelo_que_respondio() {
+        // #222: `openrouter/free` enruta a un modelo concreto; la respuesta dice cuál.
+        let mut ai = FakeAi::new(Ok("hola".into()));
+        ai.reported_model = Some("google/gemma-3-27b-it:free".into());
+        let s = setup_with(ai, FakeSource::default());
+        s.configure("openrouter/free", Some(KEY), true).unwrap();
+        let reply = s
+            .chat(Chat {
+                repo: Some("/r".into()),
+                messages: vec![user("hola")],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert_eq!(
+            reply,
+            ChatReplyDto {
+                text: "hola".into(),
+                model: "google/gemma-3-27b-it:free".into()
+            }
+        );
+    }
+
+    #[test]
     fn f_12_7_chat_adjunta_contexto_del_repo() {
         let s = setup();
         s.configure("m", Some(KEY), true).unwrap();
@@ -2616,7 +2665,14 @@ mod tests {
             messages: vec![user("Explica")],
             attachments: vec![attachment(ChatAttachmentKind::Unstaged, None)],
         };
-        assert_eq!(s.chat(msg).unwrap(), "feat(ui): añade botón\n\n- Detalle");
+        assert_eq!(
+            s.chat(msg).unwrap(),
+            ChatReplyDto {
+                text: "feat(ui): añade botón\n\n- Detalle".into(),
+                model: "m".into()
+            },
+            "sin modelo informado, el configurado"
+        );
         let req = s.ai.requests()[0].0.clone();
         assert!(req.messages[0].content.contains("Cambios sin preparar"));
         assert!(req.system.contains("arka"));
@@ -2638,6 +2694,7 @@ mod tests {
             messages: vec![ChatMessageDto {
                 role: ChatRole::Assistant,
                 content: "x".into(),
+                model: None,
             }],
             attachments: vec![],
         };
@@ -2651,7 +2708,7 @@ mod tests {
                 attachment(ChatAttachmentKind::File, Some("a.ts")),
             ],
         };
-        assert_eq!(s.chat(msg).unwrap(), "ok");
+        assert_eq!(s.chat(msg).unwrap().text, "ok");
         assert_eq!(
             *s.source.calls.lock().unwrap(),
             [
@@ -2925,6 +2982,7 @@ mod tests {
                     ChatMessageDto {
                         role: ChatRole::Assistant,
                         content: "Cambia el login".into(),
+                        model: None,
                     },
                 ],
                 attachments: vec![],

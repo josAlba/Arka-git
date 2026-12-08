@@ -156,13 +156,16 @@ fn sse(events: &[Value]) -> String {
     events.iter().map(|e| format!("data: {e}\n\n")).collect()
 }
 
+/// Modelo que el proveedor dice haber usado (p. ej. el concreto tras `openrouter/free`).
+const SERVED_MODEL: &str = "served/model-1";
+
 impl Dialect {
     fn text_stream(self, parts: &[&str], end: &str) -> String {
         match self {
             Dialect::OpenAi => {
                 let mut ev: Vec<Value> = parts
                     .iter()
-                    .map(|p| json!({"choices": [{"delta": {"content": p}, "finish_reason": null}]}))
+                    .map(|p| json!({"model": SERVED_MODEL, "choices": [{"delta": {"content": p}, "finish_reason": null}]}))
                     .collect();
                 ev.push(json!({"choices": [{"delta": {}, "finish_reason": end}]}));
                 // comentario de keep-alive de OpenRouter: debe ignorarse
@@ -170,7 +173,7 @@ impl Dialect {
             }
             Dialect::Anthropic => {
                 let mut ev = vec![
-                    json!({"type": "message_start", "message": {"id": "msg_1", "content": []}}),
+                    json!({"type": "message_start", "message": {"id": "msg_1", "model": SERVED_MODEL, "content": []}}),
                     json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}}),
                     json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "pienso…"}}),
                     json!({"type": "content_block_stop", "index": 0}),
@@ -312,6 +315,18 @@ async fn ai_completion_contract(name: &str, kind: AiProviderKind, dialect: Diale
         *chunks.lock().unwrap(),
         vec!["Hola", " mundo"],
         "{name}: no emite thinking ni metadatos"
+    );
+
+    // #222: informa del modelo que respondió
+    let srv = server(dialect, Mode::Ok).await;
+    let done = make(&srv.base)
+        .complete_reporting(request("m", 100), "key", &Ctx::default())
+        .await
+        .expect(name);
+    assert_eq!(
+        (done.text.as_str(), done.model.as_deref()),
+        ("Hola mundo", Some(SERVED_MODEL)),
+        "{name}"
     );
 
     // errores HTTP → códigos estables

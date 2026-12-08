@@ -15,6 +15,7 @@ use arka_contract::{
 use leptos::html::Div;
 use leptos::prelude::*;
 
+use crate::ai_setup::active_provider_label;
 use crate::chat::{
     ChatCommand, ChatSegment, CommandKind, ComposerKey, chat_user, commands_in_block,
     commit_proposal, composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
@@ -168,6 +169,9 @@ fn Bubble(
     /// Identidad git del usuario para su avatar (Gravatar o iniciales).
     #[prop(default = None)]
     me: Option<(String, Option<String>)>,
+    /// #222: modelo que generó la respuesta.
+    #[prop(default = None)]
+    model: Option<String>,
 ) -> impl IntoView {
     let user = role == ChatRole::User;
     let avatar = if user {
@@ -180,7 +184,16 @@ fn Bubble(
         <div class=if user { "assistant-msg user" } else { "assistant-msg" }>
             {avatar}
             <div class="assistant-bubble">
-                <div class="assistant-author">{if user { t("assistant.you") } else { t("assistant.arka") }}</div>
+                <div class="assistant-author">
+                    {if user { t("assistant.you") } else { t("assistant.arka") }}
+                    {(!user)
+                        .then_some(model)
+                        .flatten()
+                        .map(|m| {
+                            let title = tf("assistant.answered_by", &[("model", m.clone())]);
+                            view! { <span class="assistant-model mono" title=title>{m}</span> }
+                        })}
+                </div>
                 <MessageContent text=content on_action=on_action />
                 {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
             </div>
@@ -682,6 +695,8 @@ pub fn AssistantPanel(
     let prompts_open = RwSignal::new(false);
     let attach_open = RwSignal::new(false);
     let ai_ready = RwSignal::new(None::<bool>);
+    // #222: «Proveedor · modelo» activo en la cabecera.
+    let provider_label = RwSignal::new(None::<String>);
     // #130: anillo de contexto. La ventana se estima por familia de modelo; el uso incluye
     // conversación, borrador y adjuntos automáticos (memoria) vía la vista previa.
     let context_limit = RwSignal::new(128_000u64);
@@ -744,6 +759,7 @@ pub fn AssistantPanel(
                     .unwrap_or_default();
                 context_limit.try_set(context_limit_for_model(&model));
                 ai_ready.try_set(Some(ready));
+                provider_label.try_set(active_provider_label(&settings));
             }
             if let Ok(list) = call(ChatHistoryList { repo }).await {
                 history.try_set(list);
@@ -841,6 +857,7 @@ pub fn AssistantPanel(
         next.push(ChatMessageDto {
             role: ChatRole::User,
             content,
+            model: None,
         });
         let atts = attachments.get_untracked();
         messages.set(next.clone());
@@ -873,15 +890,17 @@ pub fn AssistantPanel(
                 Ok(reply) => {
                     let partial = streaming.get_untracked().unwrap_or_default();
                     streaming.set(None);
-                    let reply = if reply.trim().is_empty() {
+                    let text = if reply.text.trim().is_empty() {
                         partial
                     } else {
-                        reply
+                        reply.text
                     };
                     let mut all = next.clone();
                     all.push(ChatMessageDto {
                         role: ChatRole::Assistant,
-                        content: reply,
+                        content: text,
+                        // #222: el modelo que respondió (el concreto si se pidió un router)
+                        model: Some(reply.model).filter(|m| !m.is_empty()),
                     });
                     messages.set(all.clone());
                     persist.run((all, atts));
@@ -915,6 +934,7 @@ pub fn AssistantPanel(
         next.push(ChatMessageDto {
             role: ChatRole::User,
             content: task.clone(),
+            model: None,
         });
         let atts = attachments.get_untracked();
         messages.set(next.clone());
@@ -942,6 +962,7 @@ pub fn AssistantPanel(
                     all.push(ChatMessageDto {
                         role: ChatRole::Assistant,
                         content: result.answer,
+                        model: None,
                     });
                     messages.set(all.clone());
                     persist.run((all, atts));
@@ -1213,6 +1234,23 @@ pub fn AssistantPanel(
                 <div class="grow">
                     <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
                     <div class="assistant-head-sub ellipsis">{repo_label.clone()}</div>
+                    {move || {
+                        provider_label
+                            .get()
+                            .map(|label| {
+                                view! {
+                                    <button
+                                        class="assistant-provider ellipsis"
+                                        title=move || t("assistant.provider_settings")
+                                        on:click=move |_| store.open_settings("ai")
+                                    >
+                                        <Icon name="sparkle" />
+                                        " "
+                                        {label}
+                                    </button>
+                                }
+                            })
+                    }}
                 </div>
                 <button
                     class="icon-btn"
@@ -1287,7 +1325,7 @@ pub fn AssistantPanel(
                         .into_iter()
                         .map(|m| {
                             view! {
-                                <Bubble role=m.role content=m.content on_action=on_action me=me.get() />
+                                <Bubble role=m.role content=m.content model=m.model on_action=on_action me=me.get() />
                             }
                         })
                         .collect_view()

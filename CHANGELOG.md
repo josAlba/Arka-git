@@ -4,6 +4,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Proveedor y modelo visibles en el chat del asistente** (F-12.7): la cabecera muestra «Proveedor · modelo»
+  (p. ej. «OpenRouter · openrouter/free») con acceso directo a Ajustes → IA, y cada respuesta indica el modelo que la
+  generó: el que informa el proveedor (el modelo concreto al que enruta `openrouter/free`, o el real tras el fallback
+  de servidor de Anthropic) o, si no lo informa, el configurado. `assistant.chat` devuelve ahora `ChatReplyDto`
+  (`text`, `model`) y el modelo se guarda con el mensaje en el historial.
+
 ### Corregido
 
 - **Respuesta final de la investigación como Markdown** (F-22.1): al terminar, el chat podía mostrar el JSON crudo

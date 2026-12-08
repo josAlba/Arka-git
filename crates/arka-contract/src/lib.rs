@@ -3155,6 +3155,17 @@ pub enum ChatRole {
 pub struct ChatMessageDto {
     pub role: ChatRole,
     pub content: String,
+    /// #222: modelo que generó la respuesta (solo en mensajes del asistente).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// #222: respuesta del chat y modelo que la generó (el que informa el proveedor, p. ej. el modelo concreto
+/// al que enruta `openrouter/free`, o el configurado si no lo informa).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatReplyDto {
+    pub text: String,
+    pub model: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3453,7 +3464,7 @@ pub struct Chat {
     #[serde(default)]
     pub attachments: Vec<ChatAttachmentDto>,
 }
-message!(Chat, "assistant.chat", Query, String);
+message!(Chat, "assistant.chat", Query, ChatReplyDto);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

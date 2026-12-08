@@ -59,6 +59,17 @@ pub fn card_actions(settings: &AiSettingsDto, kind: AiProviderKind) -> CardActio
     }
 }
 
+/// #222: «Proveedor · modelo» del proveedor activo para la cabecera del chat (`None` si no hay ninguno listo).
+pub fn active_provider_label(settings: &AiSettingsDto) -> Option<String> {
+    let kind = settings.active_provider?;
+    let p = settings
+        .providers
+        .iter()
+        .find(|p| p.kind == kind && p.configured)?;
+    let model = p.model.as_deref().unwrap_or(&p.default_model);
+    Some(format!("{} · {model}", p.label))
+}
+
 #[cfg(test)]
 mod tests {
     use arka_contract::{AiProviderInfoDto, Language};
@@ -136,6 +147,22 @@ mod tests {
         // sin activo, el que se edita pasa a serlo
         let s = settings(None, &[AiProviderKind::Openai]);
         assert!(wizard_start(&s, Some(AiProviderKind::Openai)).activate);
+    }
+
+    #[test]
+    fn f_12_7_cabecera_del_chat_con_proveedor_y_modelo_activos() {
+        let s = settings(
+            Some(AiProviderKind::Openrouter),
+            &[AiProviderKind::Openrouter],
+        );
+        assert_eq!(
+            active_provider_label(&s).as_deref(),
+            Some("Openrouter · openrouter/free")
+        );
+        assert_eq!(active_provider_label(&settings(None, &[])), None);
+        // activo pero sin clave: no se presume que esté listo
+        let s = settings(Some(AiProviderKind::Openai), &[]);
+        assert_eq!(active_provider_label(&s), None);
     }
 
     #[test]
