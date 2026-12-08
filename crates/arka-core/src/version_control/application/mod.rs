@@ -1,3 +1,4 @@
+pub mod compare;
 pub mod conflicts;
 #[cfg(test)]
 pub mod fakes;
@@ -11,6 +12,7 @@ pub mod submodules;
 pub mod undo;
 pub mod worktrees;
 
+pub use compare::*;
 pub use conflicts::*;
 pub use handlers::*;
 pub use ignore::*;

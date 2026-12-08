@@ -34,10 +34,10 @@ use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
     GitConflict, GitHistoryReader, GitIdentityConfig, GitIgnoreFiles, GitIntegration, GitLfs,
-    GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
-    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes, GitSubmodules, GitTags,
-    GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
-    SshCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
+    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes,
+    GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore,
+    OpenAiCompatibleProvider, SshCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -115,6 +115,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let lfs = Arc::new(GitLfs::new(git.clone()));
     // F-27: reglas de ignorado.
     let ignore = Arc::new(GitIgnoreFiles::new(git.clone()));
+    // F-30: comparar ramas, tags o commits.
+    let compare = Arc::new(GitRefCompare::new(git.clone()));
     let journal = Arc::new(JsonDocumentStore::new(
         data("operation-journal.json"),
         arka_core::version_control::domain::OperationJournal::default(),
@@ -370,6 +372,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         // F-27: ignorar desde Cambios
         .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(ignore.clone()))
         .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore))
+        // F-30: comparar refs
+        .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(compare.clone()))
+        .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare))
         // F-26: submódulos y Git LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
         .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))

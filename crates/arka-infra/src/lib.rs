@@ -28,9 +28,9 @@ pub use binary::resolve_program;
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
     GitBranches, GitConflict, GitHistoryReader, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
-    GitLfs, GitOptions, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
-    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes,
-    GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, map_git_error,
+    GitLfs, GitOptions, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
+    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
+    GitRunner, GitStashes, GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, map_git_error,
 };
 pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};

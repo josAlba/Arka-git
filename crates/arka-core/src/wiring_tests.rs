@@ -34,9 +34,9 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIgnore, FakeIntegration,
-    FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes, FakeSubmodules,
-    FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeIgnore,
+    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes,
+    FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -242,6 +242,13 @@ fn bus() -> Bus {
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        // F-30: comparar refs
+        .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(Arc::new(
+            FakeCompare::default(),
+        )))
+        .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(Arc::new(
+            FakeCompare::default(),
+        )))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
@@ -545,7 +552,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 208 - app_only.len());
+    assert_eq!(registered.len(), 210 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

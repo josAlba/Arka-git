@@ -1230,3 +1230,72 @@ impl super::ports::IgnoreGateway for FakeIgnore {
         Ok(())
     }
 }
+
+/// F-30: comparación de refs en memoria.
+#[derive(Default)]
+pub struct FakeCompare {
+    /// Ref → hash; las que no están fallan con `compare.unknown-ref`.
+    pub refs: HashMap<String, String>,
+    pub counts: String,
+    pub merge_base: String,
+    pub log: String,
+    pub files: Vec<arka_contract::CommitFileDto>,
+    pub base_paths: Vec<String>,
+    pub diff: String,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeCompare {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: String) {
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl super::ports::RefCompareGateway for FakeCompare {
+    async fn resolve(&self, _repo: &str, reference: &str) -> AppResult<String> {
+        match self.refs.get(reference) {
+            Some(hash) => Ok(hash.clone()),
+            None => fail("compare.unknown-ref", format!("No existe {reference}")),
+        }
+    }
+    async fn left_right_count(&self, _repo: &str, base: &str, compared: &str) -> AppResult<String> {
+        self.record(format!("count:{base}...{compared}"));
+        Ok(self.counts.clone())
+    }
+    async fn merge_base(&self, _repo: &str, base: &str, compared: &str) -> AppResult<String> {
+        self.record(format!("merge-base:{base} {compared}"));
+        Ok(self.merge_base.clone())
+    }
+    async fn exclusive_log(
+        &self,
+        _repo: &str,
+        base: &str,
+        compared: &str,
+        limit: usize,
+    ) -> AppResult<String> {
+        self.record(format!("log:{base}...{compared}:{limit}"));
+        Ok(self.log.clone())
+    }
+    async fn changed_files(
+        &self,
+        _repo: &str,
+        from: &str,
+        to: &str,
+    ) -> AppResult<Vec<arka_contract::CommitFileDto>> {
+        self.record(format!("files:{from}..{to}"));
+        Ok(self.files.clone())
+    }
+    async fn changed_paths(&self, _repo: &str, from: &str, to: &str) -> AppResult<Vec<String>> {
+        self.record(format!("paths:{from}..{to}"));
+        Ok(self.base_paths.clone())
+    }
+    async fn file_diff(&self, _repo: &str, from: &str, to: &str, path: &str) -> AppResult<String> {
+        self.record(format!("diff:{from}..{to}:{path}"));
+        Ok(self.diff.clone())
+    }
+}

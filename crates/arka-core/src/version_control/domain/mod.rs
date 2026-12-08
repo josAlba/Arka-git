@@ -3,6 +3,7 @@
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;
+pub mod compare;
 pub mod conflict;
 pub mod diff_selection;
 pub mod file_history;
@@ -30,6 +31,10 @@ pub mod worktree_location;
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
 pub use commit_message::{CommitMessage, CommitMessageWarning, ConventionalHeader};
+pub use compare::{
+    COMPARE_COMMIT_LIMIT, COMPARE_LOG_FORMAT, CompareLog, ComparisonParts, build_comparison,
+    compare_state, parse_compare_log, parse_left_right_count, parse_merge_base,
+};
 pub use conflict::{
     BlockResolution, ConflictBlock, ConflictChoice, ConflictFile, ConflictMarkerKind,
     ConflictSegment,
