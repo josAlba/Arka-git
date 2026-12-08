@@ -1439,8 +1439,11 @@ select {
   padding: 16px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--hl-card-bg);
+  background: var(--hl-card-bg, var(--bg-1));
   min-width: 0;
+}
+/* Solo en el dashboard de Salud: Memoria reutiliza .health-card en su columna y no debe recortarse. */
+.health-view:not(.memory-view) .health-card {
   overflow: hidden;
   animation: health-card-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   animation-delay: calc(var(--i, 0) * 70ms);
