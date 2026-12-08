@@ -7824,6 +7824,119 @@ pub const DICT: &[Entry] = &[
         "No se pudo restaurar",
         "Could not restore"
     ),
+    // ─────────── F-26 · Submódulos y Git LFS ───────────
+    entry!("repo.submodules", "Submódulos", "Submodules"),
+    entry!("submodules.title", "Submódulos", "Submodules"),
+    entry!(
+        "submodules.loading",
+        "Cargando submódulos…",
+        "Loading submodules…"
+    ),
+    entry!(
+        "submodules.empty",
+        "Este repositorio no tiene submódulos.",
+        "This repository has no submodules."
+    ),
+    entry!(
+        "submodules.state_uninitialized",
+        "Sin inicializar",
+        "Not initialized"
+    ),
+    entry!("submodules.state_up_to_date", "Al día", "Up to date"),
+    entry!("submodules.state_modified", "Con cambios", "Modified"),
+    entry!(
+        "submodules.state_commit_differs",
+        "Otro commit",
+        "Different commit"
+    ),
+    entry!("submodules.state_conflict", "En conflicto", "In conflict"),
+    entry!(
+        "submodules.commits_hint",
+        "Commit esperado por el repositorio / commit actual del submódulo",
+        "Commit expected by the repository / current submodule commit"
+    ),
+    entry!(
+        "submodules.update_one",
+        "Inicializar y actualizar este submódulo",
+        "Initialize and update this submodule"
+    ),
+    entry!(
+        "submodules.sync_one",
+        "Sincronizar la URL desde .gitmodules",
+        "Sync the URL from .gitmodules"
+    ),
+    entry!(
+        "submodules.open",
+        "Abrir el submódulo como repositorio",
+        "Open the submodule as a repository"
+    ),
+    entry!("submodules.update_all", "Actualizar todos", "Update all"),
+    entry!("submodules.sync_all", "Sincronizar URLs", "Sync URLs"),
+    entry!(
+        "submodules.updated",
+        "Submódulos actualizados",
+        "Submodules updated"
+    ),
+    entry!(
+        "submodules.update_failed",
+        "No se pudieron actualizar los submódulos",
+        "Could not update the submodules"
+    ),
+    entry!("submodules.synced", "URLs sincronizadas", "URLs synced"),
+    entry!(
+        "submodules.sync_failed",
+        "No se pudieron sincronizar las URLs",
+        "Could not sync the URLs"
+    ),
+    entry!("submodules.badge", "submódulo", "submodule"),
+    entry!(
+        "submodules.change_commit",
+        "El submódulo apunta a otro commit",
+        "The submodule points to another commit"
+    ),
+    entry!(
+        "submodules.change_modified",
+        "El submódulo tiene cambios sin guardar",
+        "The submodule has uncommitted changes"
+    ),
+    entry!(
+        "submodules.change_untracked",
+        "El submódulo tiene archivos sin seguimiento",
+        "The submodule has untracked files"
+    ),
+    entry!("lfs.title", "Git LFS", "Git LFS"),
+    entry!("lfs.loading", "Comprobando Git LFS…", "Checking Git LFS…"),
+    entry!(
+        "lfs.not_used",
+        "Este repositorio no usa Git LFS.",
+        "This repository does not use Git LFS."
+    ),
+    entry!("lfs.missing_title", "Falta git-lfs.", "git-lfs is missing."),
+    entry!(
+        "lfs.missing_hint",
+        "El repositorio usa Git LFS pero la herramienta no está instalada: verás punteros en lugar de los archivos. Instálala desde git-lfs.com.",
+        "The repository uses Git LFS but the tool is not installed: you will see pointers instead of the files. Install it from git-lfs.com."
+    ),
+    entry!("lfs.patterns", "Patrones:", "Patterns:"),
+    entry!("lfs.pull", "Descargar archivos", "Download files"),
+    entry!("lfs.pull_hint", "Ejecuta git lfs pull", "Runs git lfs pull"),
+    entry!(
+        "lfs.pulled",
+        "Archivos LFS descargados",
+        "LFS files downloaded"
+    ),
+    entry!(
+        "lfs.pull_failed",
+        "No se pudieron descargar los archivos LFS",
+        "Could not download the LFS files"
+    ),
+    entry!(
+        "lfs.pointers",
+        "{n} archivos son solo punteros: descárgalos para usarlos.",
+        "{n} files are pointers only: download them to use them."
+    ),
+    entry!("lfs.downloaded", "descargado", "downloaded"),
+    entry!("lfs.pointer", "puntero", "pointer"),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

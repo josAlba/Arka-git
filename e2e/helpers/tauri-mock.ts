@@ -319,6 +319,14 @@ export async function installTauriMock(
           case 'vc.undo':
           case 'vc.restoreRef':
             return null;
+          case 'vc.submodules':
+            return data.submodules;
+          case 'vc.lfs.status':
+            return data.lfsStatus;
+          case 'vc.submodules.update':
+          case 'vc.submodules.sync':
+          case 'vc.lfs.pull':
+            return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':

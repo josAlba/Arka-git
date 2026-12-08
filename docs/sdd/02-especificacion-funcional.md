@@ -936,3 +936,46 @@ Escenario: Recuperar una rama borrada
   Cuando confirmo «Deshacer»
   Entonces feature/x vuelve a existir en su último commit
 ```
+
+## F-26 · Submódulos y Git LFS — P2
+
+**Objetivo**: que los repositorios con submódulos o con archivos en Git LFS se entiendan y se pongan al día sin ir a
+la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`.
+
+### F-26.1 Submódulos
+- Nueva pestaña **Submódulos** del repositorio con cada submódulo: ruta, URL (de `.gitmodules`), commit esperado por
+  el repositorio, commit actual y estado: *sin inicializar*, *al día*, *con cambios*, *otro commit* o *en conflicto*.
+  Se calcula en `arka-core` (`build_submodules`) a partir de `git submodule status [--cached] --recursive`,
+  `git config -f .gitmodules` y `git status --porcelain=v2`.
+- Acciones por submódulo y para todos: **Actualizar** (`git submodule update --init --recursive [-- <ruta>]`, con
+  progreso), **Sincronizar URL** (`git submodule sync --recursive [-- <ruta>]`) y **Abrir** el submódulo como
+  repositorio en Arka (deshabilitado si no está inicializado). Las rutas se validan (`submodule.invalid-path`).
+- En **Cambios**, una entrada que es un submódulo (`S...` en porcelain v2, `StatusDto.submodules`) se marca con la
+  insignia «submódulo» y un texto que dice si apunta a otro commit, tiene cambios o archivos sin seguimiento.
+
+### F-26.2 Git LFS
+- Detecta `filter=lfs` en el `.gitattributes` raíz (patrones listados) y si `git-lfs` está instalado
+  (`git lfs version`). Si el repositorio usa LFS y falta la herramienta, la pestaña muestra un aviso.
+- Lista `git lfs ls-files` marcando los archivos que son **solo puntero** y cuántos faltan por descargar.
+- **Descargar archivos** ejecuta `git lfs pull` con progreso; sin `git-lfs` falla con `lfs.not-installed` y el botón
+  aparece deshabilitado.
+- **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs track`/`migrate`, bloqueos LFS y la instalación de
+  `git-lfs`; tampoco se añaden ni eliminan submódulos desde Arka.
+
+```gherkin
+Escenario: Submódulo sin inicializar
+  Dado un repositorio con un submódulo que nunca se inicializó
+  Cuando abro la pestaña Submódulos
+  Entonces lo veo como «Sin inicializar» y no puedo abrirlo
+  Y al pulsar «Actualizar» se ejecuta git submodule update --init --recursive
+
+Escenario: Submódulo modificado en Cambios
+  Dado que edité un archivo dentro de un submódulo
+  Cuando abro Cambios
+  Entonces su ruta aparece con la insignia «submódulo» y no como un archivo normal
+
+Escenario: Falta git-lfs
+  Dado un repositorio con filter=lfs en .gitattributes y sin git-lfs instalado
+  Cuando abro la pestaña Submódulos
+  Entonces veo el aviso «Falta git-lfs» y «Descargar archivos» está deshabilitado
+```

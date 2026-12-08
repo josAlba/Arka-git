@@ -31,10 +31,10 @@ use arka_infra::mcp::McpServer;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
-    GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitRefs, GitRemotes,
+    GitConflict, GitHistoryReader, GitIdentityConfig, GitIntegration, GitLfs, GitRefs, GitRemotes,
     GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
-    GitRepositoryScanner, GitRunner, GitStashes, GitTags, GitWorkingTree, GitWorktrees,
-    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
+    GitRepositoryScanner, GitRunner, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
+    GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SystemClock,
     SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
@@ -98,6 +98,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let conflict = Arc::new(GitConflict::new(git.clone()));
     // F-25: referencias y diario de operaciones hechas desde Arka (para «Deshacer»).
     let refs = Arc::new(GitRefs::new(git.clone()));
+    // F-26: submódulos y Git LFS.
+    let submodules = Arc::new(GitSubmodules::new(git.clone()));
+    let lfs = Arc::new(GitLfs::new(git.clone()));
     let journal = Arc::new(JsonDocumentStore::new(
         data("operation-journal.json"),
         arka_core::version_control::domain::OperationJournal::default(),
@@ -335,6 +338,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Checkout, _>(journaled.wrap(vc::CheckoutHandler::new(branches.clone())))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
         .register::<DeleteBranch, _>(journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())))
+        // F-26: submódulos y Git LFS
+        .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
+        .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))
+        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules))
+        .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
+        .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs))
         // F-25: reflog, restaurar referencias y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(journaled.wrap(vc::RestoreRefHandler::new(

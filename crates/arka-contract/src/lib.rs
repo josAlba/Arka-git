@@ -921,6 +921,22 @@ pub struct StatusDto {
     pub conflicted: Vec<FileChangeDto>,
     pub operation: Option<RepoOperation>,
     pub can_commit: bool,
+    /// F-26.1: entradas que son submódulos con cambios (para no pintarlas como archivos).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<SubmoduleChangeDto>,
+}
+
+/// F-26.1: cambio de un submódulo según `git status --porcelain=v2` (campo `S<c><m><u>`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleChangeDto {
+    pub path: String,
+    /// El commit del submódulo no es el registrado en el repositorio.
+    pub commit_changed: bool,
+    /// Hay cambios con seguimiento dentro del submódulo.
+    pub modified: bool,
+    /// Hay archivos sin seguimiento dentro del submódulo.
+    pub untracked: bool,
 }
 
 /// Tamaño del repositorio según `git count-objects -v` (F-17.1).
@@ -2498,6 +2514,101 @@ pub struct UndoLastOperation {
     pub entry_id: u64,
 }
 message!(UndoLastOperation, "vc.undo", Command, ());
+
+// ───────────────────────────── Submódulos y Git LFS (F-26) ─────────────────────────────
+
+/// F-26.1: estado de un submódulo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SubmoduleStateDto {
+    Uninitialized,
+    UpToDate,
+    /// Cambios dentro del submódulo (archivos modificados o sin seguimiento).
+    Modified,
+    /// El commit actual no es el que espera el repositorio.
+    CommitDiffers,
+    Conflict,
+}
+
+/// F-26.1: submódulo con su URL, commit esperado y actual.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleDto {
+    pub name: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Commit registrado en el repositorio (índice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_commit: Option<String>,
+    /// Commit en el que está el submódulo; `None` si no está inicializado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_commit: Option<String>,
+    pub state: SubmoduleStateDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcSubmodules {
+    pub repo: String,
+}
+message!(VcSubmodules, "vc.submodules", Query, Vec<SubmoduleDto>);
+
+/// F-26.1: `git submodule update --init --recursive [-- <ruta>]` (streaming de progreso).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateSubmodules {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+message!(UpdateSubmodules, "vc.submodules.update", Command, ());
+
+/// F-26.1: `git submodule sync --recursive [-- <ruta>]` (copia la URL de `.gitmodules`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncSubmodules {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+message!(SyncSubmodules, "vc.submodules.sync", Command, ());
+
+/// F-26.2: archivo rastreado por LFS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsFileDto {
+    pub path: String,
+    pub oid: String,
+    /// `false` = en el árbol solo está el puntero (falta `git lfs pull`).
+    pub downloaded: bool,
+}
+
+/// F-26.2: uso de Git LFS en el repositorio.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsStatusDto {
+    /// `.gitattributes` declara `filter=lfs`.
+    pub uses_lfs: bool,
+    /// `git lfs` está disponible.
+    pub installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    #[serde(default)]
+    pub files: Vec<LfsFileDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcLfsStatus {
+    pub repo: String,
+}
+message!(VcLfsStatus, "vc.lfs.status", Query, LfsStatusDto);
+
+/// F-26.2: `git lfs pull` (streaming de progreso).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LfsPull {
+    pub repo: String,
+}
+message!(LfsPull, "vc.lfs.pull", Command, ());
 
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
@@ -4720,6 +4831,12 @@ mod tests {
             RestoreRef::TYPE,
             VcUndoPreview::TYPE,
             UndoLastOperation::TYPE,
+            // F-26
+            VcSubmodules::TYPE,
+            UpdateSubmodules::TYPE,
+            SyncSubmodules::TYPE,
+            VcLfsStatus::TYPE,
+            LfsPull::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
@@ -4766,6 +4883,32 @@ mod tests {
             serde_json::to_value(ReflogActionDto::CherryPick).unwrap(),
             "cherry-pick"
         );
+    }
+
+    #[test]
+    fn f_26_submodulos_y_lfs_serializan_en_camel_case() {
+        let sub = SubmoduleDto {
+            name: "vendor/lib".into(),
+            path: "vendor/lib".into(),
+            url: None,
+            expected_commit: Some("abc".into()),
+            current_commit: None,
+            state: SubmoduleStateDto::CommitDiffers,
+        };
+        let json = serde_json::to_value(&sub).unwrap();
+        assert_eq!(json["state"], "commit-differs");
+        assert_eq!(json["expectedCommit"], "abc");
+        assert!(json.get("url").is_none());
+        let lfs: LfsStatusDto =
+            serde_json::from_str(r#"{"usesLfs":true,"installed":false}"#).unwrap();
+        assert!(lfs.uses_lfs && lfs.files.is_empty());
+        // Un `StatusDto` sin submódulos (versión anterior) sigue siendo válido.
+        let status: StatusDto = serde_json::from_str(
+            r#"{"branch":"main","detached":false,"head":null,"upstream":null,"ahead":0,"behind":0,
+                "staged":[],"unstaged":[],"conflicted":[],"operation":null,"canCommit":false}"#,
+        )
+        .unwrap();
+        assert!(status.submodules.is_empty());
     }
 
     #[test]

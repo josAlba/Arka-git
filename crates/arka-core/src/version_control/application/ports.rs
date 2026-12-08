@@ -38,6 +38,8 @@ pub struct RepoStatus {
     pub behind: u32,
     pub files: Vec<FileChangeDto>,
     pub operation: Option<RepoOperation>,
+    /// F-26.1: entradas que son submódulos con cambios.
+    pub submodules: Vec<arka_contract::SubmoduleChangeDto>,
 }
 
 /// Fecha de commit ya en la zona horaria local (`AAAA-MM-DD`) con su autor.
@@ -511,6 +513,36 @@ pub trait RefGateway: Send + Sync {
     async fn reset_to(&self, repo: &str, target: &str, mode: RestoreMode) -> AppResult<()>;
     /// `git branch -f <branch> <target>` para una rama que no es la actual.
     async fn move_branch(&self, repo: &str, branch: &str, target: &str) -> AppResult<()>;
+}
+
+/// F-26.1: submódulos (lectura y acciones `update`/`sync`).
+#[async_trait]
+pub trait SubmoduleGateway: Send + Sync {
+    async fn snapshot(
+        &self,
+        repo: &str,
+    ) -> AppResult<crate::version_control::domain::SubmoduleSnapshot>;
+    /// `git submodule update --init --recursive [-- <ruta>]`.
+    async fn update(
+        &self,
+        repo: &str,
+        path: Option<&str>,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
+    /// `git submodule sync --recursive [-- <ruta>]`.
+    async fn sync(&self, repo: &str, path: Option<&str>) -> AppResult<()>;
+}
+
+/// F-26.2: Git LFS (solo estado y acciones; no se reimplementa LFS).
+#[async_trait]
+pub trait LfsGateway: Send + Sync {
+    /// Contenido de `.gitattributes` en la raíz (vacío si no existe).
+    async fn gitattributes(&self, repo: &str) -> AppResult<String>;
+    /// `git lfs version`; `None` si `git-lfs` no está instalado.
+    async fn version(&self, repo: &str) -> Option<String>;
+    /// `git lfs ls-files`: archivos rastreados y si están descargados.
+    async fn files(&self, repo: &str) -> AppResult<Vec<arka_contract::LfsFileDto>>;
+    async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

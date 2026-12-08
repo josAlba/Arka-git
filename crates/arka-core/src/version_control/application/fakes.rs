@@ -1081,3 +1081,77 @@ impl super::ports::RefGateway for FakeRefs {
         Ok(())
     }
 }
+
+/// F-26: submódulos en memoria.
+#[derive(Default)]
+pub struct FakeSubmodules {
+    pub snapshot: crate::version_control::domain::SubmoduleSnapshot,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeSubmodules {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::SubmoduleGateway for FakeSubmodules {
+    async fn snapshot(
+        &self,
+        _repo: &str,
+    ) -> AppResult<crate::version_control::domain::SubmoduleSnapshot> {
+        Ok(self.snapshot.clone())
+    }
+    async fn update(
+        &self,
+        _repo: &str,
+        path: Option<&str>,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("update:{}", path.unwrap_or("*")));
+        Ok(())
+    }
+    async fn sync(&self, _repo: &str, path: Option<&str>) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("sync:{}", path.unwrap_or("*")));
+        Ok(())
+    }
+}
+
+/// F-26: Git LFS en memoria (`version: None` = no instalado).
+#[derive(Default)]
+pub struct FakeLfs {
+    pub attributes: String,
+    pub version: Option<String>,
+    pub files: Vec<arka_contract::LfsFileDto>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeLfs {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::LfsGateway for FakeLfs {
+    async fn gitattributes(&self, _repo: &str) -> AppResult<String> {
+        Ok(self.attributes.clone())
+    }
+    async fn version(&self, _repo: &str) -> Option<String> {
+        self.version.clone()
+    }
+    async fn files(&self, _repo: &str) -> AppResult<Vec<arka_contract::LfsFileDto>> {
+        Ok(self.files.clone())
+    }
+    async fn pull(&self, _repo: &str, _progress: Option<Progress>) -> AppResult<()> {
+        self.calls.lock().unwrap().push("pull".into());
+        Ok(())
+    }
+}

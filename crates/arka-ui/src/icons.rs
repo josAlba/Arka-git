@@ -68,6 +68,7 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "commit" => include_str!("icons/commit.svg"),
         "undo" => include_str!("icons/undo.svg"),
         "history" => include_str!("icons/history.svg"),
+        "package" => include_str!("icons/package.svg"),
         _ => panic!("unknown icon name: {name}"),
     };
     view! {

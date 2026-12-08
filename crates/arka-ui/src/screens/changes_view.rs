@@ -6,12 +6,13 @@ use arka_contract::{
     ConflictFileDto, ConflictFileSuggestionDto, ConflictSuggestionDto, CurrentIdentity,
     CurrentIdentityDto, DiffApplyModeDto, DiffLineKindDto, Discard, FileChangeDto, FileDiffDto,
     FileState, GenerateCommitMessage, HunkSelectionDto, IdentityProfileDto, IdentityScope,
-    ListProfiles, ResolveAllConflicts, SigningFormat, Stage, StatusDto, Unstage, VcConflictFile,
-    VcFileDiff,
+    ListProfiles, ResolveAllConflicts, SigningFormat, Stage, StatusDto, SubmoduleChangeDto,
+    Unstage, VcConflictFile, VcFileDiff,
 };
 use leptos::html::Input;
 use leptos::prelude::*;
 
+use super::submodules::change_label;
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
@@ -121,6 +122,9 @@ fn FileList(
     #[prop(into)] on_action: Callback<Vec<String>>,
     #[prop(into)] action_label: Signal<String>,
     #[prop(optional, into)] on_discard: Option<Callback<Vec<String>>>,
+    /// F-26.1: entradas que son submódulos, para mostrarlas como tales.
+    #[prop(into)]
+    submodules: Signal<Vec<SubmoduleChangeDto>>,
 ) -> impl IntoView {
     let all = move || files.with(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     view! {
@@ -156,11 +160,19 @@ fn FileList(
                 children=move |f| {
                     let st = file_state_str(if staged { f.index } else { f.worktree });
                     let (p1, p2, p3, p4) = (f.path.clone(), f.path.clone(), f.path.clone(), f.path.clone());
+                    let submodule = submodules
+                        .with_untracked(|s| s.iter().find(|c| c.path == f.path).cloned());
+                    let is_submodule = submodule.is_some();
                     view! {
                         <div
                             class=move || {
                                 let selected = sel.with(|s| s.as_ref().is_some_and(|(p, s)| *p == p1 && *s == staged));
-                                if selected { "file-row selected" } else { "file-row " }
+                                match (selected, is_submodule) {
+                                    (true, true) => "file-row selected submodule",
+                                    (true, false) => "file-row selected",
+                                    (false, true) => "file-row submodule",
+                                    (false, false) => "file-row ",
+                                }
                             }
                             on:click=move |_| sel.set(Some((p2.clone(), staged)))
                         >
@@ -168,6 +180,15 @@ fn FileList(
                             <span class="grow ellipsis mono" style="font-size: 12px" title=f.path.clone()>
                                 {f.path.clone()}
                             </span>
+                            {submodule
+                                .map(|c| {
+                                    view! {
+                                        <span class="badge submodule-badge" title=change_label(&c)>
+                                            <Icon name="package" />
+                                            {move || format!(" {}", t("submodules.badge"))}
+                                        </span>
+                                    }
+                                })}
                             {on_discard
                                 .map(|d| {
                                     view! {
@@ -860,6 +881,9 @@ pub fn ChangesView(
     let unstaged = list_of(|s| &s.unstaged);
     let staged = list_of(|s| &s.staged);
     let has_status = move || status.with(Option::is_some);
+    let submodules = Signal::derive(move || {
+        status.with(|s| s.as_ref().map(|s| s.submodules.clone()).unwrap_or_default())
+    });
     let conflict_selected = move || sel.with(|s| s.as_ref().is_some_and(|(p, _)| is_conflicted(p)));
     let selected_path =
         move || sel.with(|s| s.as_ref().map(|(p, _)| p.clone()).unwrap_or_default());
@@ -916,7 +940,8 @@ pub fn ChangesView(
                             sel=sel
                             on_action=open_conflict
                             action_label=move || t("changes.open_all")
-                        />
+                            submodules=submodules
+                    />
                     </Show>
                     <FileList
                         title=move || t("changes.unstaged")
@@ -926,6 +951,7 @@ pub fn ChangesView(
                         on_action=move |p| act(true, p)
                         action_label=move || t("changes.stage_all")
                         on_discard=move |p| discard.set(Some(p))
+                        submodules=submodules
                     />
                     <FileList
                         title=move || t("changes.staged")
@@ -934,6 +960,7 @@ pub fn ChangesView(
                         sel=sel
                         on_action=move |p| act(false, p)
                         action_label=move || t("changes.unstage_all")
+                        submodules=submodules
                     />
                     <div class="commit-box">
                         <IdentityChip repo=path.get_value() />

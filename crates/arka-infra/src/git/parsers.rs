@@ -1,6 +1,8 @@
 //! Parsers de formatos estables de git (`--format` con `%x1f`/`%x1e`, `--porcelain=v2 -z`, `-z`).
 
-use arka_contract::{BranchDto, BranchKind, CommitFileDto, FileChangeDto, FileState, TagDto};
+use arka_contract::{
+    BranchDto, BranchKind, CommitFileDto, FileChangeDto, FileState, SubmoduleChangeDto, TagDto,
+};
 use arka_core::version_control::application::ports::{LogEntry, RepoStatus};
 
 /// Formato de `git log` para [`parse_log`].
@@ -116,6 +118,23 @@ pub fn parse_status_v2(stdout: &str) -> RepoStatus {
         let parts: Vec<&str> = t.split(' ').collect();
         let mut code = parts.get(1).copied().unwrap_or_default().chars();
         let (x, y) = (code.next(), code.next());
+        // F-26.1: el tercer campo es `N...` o `S<c><m><u>` si la entrada es un submódulo.
+        if matches!(t.as_bytes()[0], b'1' | b'2')
+            && let Some(sub) = parts.get(2).and_then(|s| s.strip_prefix('S'))
+        {
+            let flags: Vec<char> = sub.chars().collect();
+            let path = if t.as_bytes()[0] == b'1' {
+                tail(&parts, 8)
+            } else {
+                tail(&parts, 9)
+            };
+            r.submodules.push(SubmoduleChangeDto {
+                path,
+                commit_changed: flags.first() == Some(&'C'),
+                modified: flags.get(1) == Some(&'M'),
+                untracked: flags.get(2) == Some(&'U'),
+            });
+        }
         match t.as_bytes()[0] {
             b'?' => r.files.push(FileChangeDto {
                 path: t.get(2..).unwrap_or_default().to_string(),
@@ -294,6 +313,32 @@ pub fn parse_commit_files(name_status: &str, numstat: &str) -> Vec<CommitFileDto
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_26_status_marca_las_entradas_que_son_submodulos() {
+        let out = "1 .M S.M. 160000 160000 160000 aaa bbb vendor/lib\0\
+                   1 M. SC.. 160000 160000 160000 aaa ccc docs/theme\0\
+                   1 .M N... 100644 100644 100644 aaa bbb README.md\0";
+        let s = parse_status_v2(out);
+        assert_eq!(s.files.len(), 3);
+        assert_eq!(
+            s.submodules,
+            vec![
+                SubmoduleChangeDto {
+                    path: "vendor/lib".into(),
+                    commit_changed: false,
+                    modified: true,
+                    untracked: false,
+                },
+                SubmoduleChangeDto {
+                    path: "docs/theme".into(),
+                    commit_changed: true,
+                    modified: false,
+                    untracked: false,
+                },
+            ]
+        );
+    }
 
     fn fc(
         path: &str,

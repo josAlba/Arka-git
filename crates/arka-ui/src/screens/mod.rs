@@ -15,5 +15,6 @@ pub mod remotes;
 pub mod repo;
 pub mod settings;
 pub mod stash_tags;
+pub mod submodules;
 pub mod wizards;
 pub mod worktrees;

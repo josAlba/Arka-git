@@ -47,6 +47,8 @@ pub enum RepoView {
     Health,
     /// F-25: reflog con restauración y «Deshacer».
     Reflog,
+    /// F-26: submódulos y Git LFS.
+    Submodules,
 }
 
 /// F-53: órdenes que la paleta envía a la pantalla del repositorio.

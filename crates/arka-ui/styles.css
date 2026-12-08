@@ -10503,3 +10503,131 @@ kbd {
 .undo-hash.target {
   color: var(--ok);
 }
+
+/* ─────────── F-26 · Submódulos y Git LFS ─────────── */
+.submodules-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  height: 100%;
+  overflow: auto;
+}
+.submodules-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.submodules-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.submodules-head h2 {
+  margin: 0;
+  font-size: var(--font-xl);
+}
+.submodules-empty,
+.submodules-progress {
+  padding: var(--space-2) 0;
+  font-size: var(--font-sm);
+}
+.submodule-list,
+.lfs-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.submodule-list:empty,
+.lfs-files:empty {
+  display: none;
+}
+.submodule-row,
+.lfs-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 4px var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+}
+.submodule-row:last-child,
+.lfs-file:last-child {
+  border-bottom: 0;
+}
+.submodule-row:hover,
+.submodule-row:focus-within {
+  background: var(--bg-hover);
+}
+.submodule-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.submodule-main .muted {
+  font-size: var(--font-xs);
+}
+.submodule-commits {
+  font-size: var(--font-xs);
+  color: var(--fg-1);
+  white-space: nowrap;
+}
+.submodule-state {
+  min-width: 96px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: var(--font-xs);
+  text-align: center;
+  color: var(--fg-1);
+}
+.submodule-state.ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.submodule-state.modified,
+.submodule-state.differs {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+.submodule-state.conflict {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+.submodule-actions {
+  display: flex;
+  gap: 2px;
+}
+.lfs-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--font-sm);
+}
+.lfs-pattern {
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  font-size: var(--font-xs);
+}
+.lfs-version {
+  font-size: var(--font-xs);
+}
+.lfs-file.pointer .badge {
+  color: var(--warn);
+}
+.file-row .submodule-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--font-xs);
+}
+.file-row .submodule-badge .icon svg {
+  width: 12px;
+  height: 12px;
+}

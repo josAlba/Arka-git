@@ -17,6 +17,7 @@ pub mod remote;
 pub mod repository_health;
 pub mod repository_size;
 pub mod stash;
+pub mod submodule;
 pub mod tag;
 pub mod undo;
 pub mod working_tree_status;
@@ -55,6 +56,10 @@ pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_health::{StaleRemoteBranch, parse_remote_prune};
 pub use repository_size::{RepositorySize, SizeSavings};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
+pub use submodule::{
+    SubmoduleConfig, SubmoduleLine, SubmoduleSnapshot, build_submodules, classify_submodule,
+    lfs_patterns, lfs_status,
+};
 pub use tag::{TagEntry, TagName, parse_tag_list};
 pub use undo::{
     JournalEntry, JournalOperation, OperationJournal, RefSnapshot, UndoAction, UndoPlan, WorkState,

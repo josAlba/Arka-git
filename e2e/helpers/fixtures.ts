@@ -726,6 +726,38 @@ export const undoPlan = {
   warnings: ['dirty-tree'],
 };
 
+/** F-26: submódulos del repositorio principal. */
+export const submodules = [
+  {
+    name: 'vendor/lib',
+    path: 'vendor/lib',
+    url: 'https://github.com/arka/lib.git',
+    expectedCommit: historyRows[1].hash,
+    currentCommit: historyRows[1].hash,
+    state: 'up-to-date',
+  },
+  {
+    name: 'docs/theme',
+    path: 'docs/theme',
+    url: 'git@github.com:arka/theme.git',
+    expectedCommit: historyRows[2].hash,
+    currentCommit: null,
+    state: 'uninitialized',
+  },
+];
+
+/** F-26: estado de Git LFS (el repo lo usa pero falta la herramienta). */
+export const lfsStatus = {
+  usesLfs: true,
+  installed: false,
+  version: null as string | null,
+  patterns: ['*.psd', 'video/**'],
+  files: [
+    { path: 'assets/logo.psd', oid: '4d7a214614', downloaded: true },
+    { path: 'video/intro.mp4', oid: '9e2f001ab3', downloaded: false },
+  ],
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -766,4 +798,6 @@ export const fixtures = {
   memoryRepoMap,
   reflog,
   undoPlan: undoPlan as Record<string, unknown>,
+  submodules: submodules as Array<Record<string, unknown>>,
+  lfsStatus: lfsStatus as Record<string, unknown>,
 };

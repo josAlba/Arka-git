@@ -19,6 +19,7 @@ use super::remotes::RemoteManager;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
 };
+use super::submodules::RepoSubmodulesView;
 use super::wizards::force_push::ForcePushWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
@@ -1426,6 +1427,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     {view_tab(RepoView::Memory, "memory", Signal::derive(|| t("repo.memory")))}
                     {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
                     {view_tab(RepoView::Reflog, "history", Signal::derive(|| t("repo.reflog")))}
+                    {view_tab(RepoView::Submodules, "package", Signal::derive(|| t("repo.submodules")))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
@@ -1462,6 +1464,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                         RepoView::Reflog => {
                             view! { <RepoReflogView repo=current() on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Submodules => {
+                            view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
+                                .into_any()
                         }
                     }}
                 </div>

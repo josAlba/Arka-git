@@ -11,6 +11,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   «Deshacer» (también en la paleta) usa un diario de las operaciones hechas desde Arka para revertir la última
   (commit, amend, reset, rebase, merge, checkout o borrado de rama) con un wizard que enseña el comando, avisa de
   los cambios sin commit y bloquea si no es seguro. Nunca usa `--hard`.
+- **Submódulos y Git LFS** (F-26): nueva pestaña Submódulos con la ruta, la URL, el commit esperado y el actual y el
+  estado de cada submódulo, con «Actualizar» (`update --init --recursive`), «Sincronizar URL» y «Abrir» como
+  repositorio. En Cambios, los submódulos modificados llevan su insignia. Si el repositorio usa Git LFS, la pestaña
+  lista los archivos que son solo puntero, avisa si falta `git-lfs` y ofrece «Descargar archivos» (`git lfs pull`).
 
 ## [0.11.0] - 2026-12-08
 
