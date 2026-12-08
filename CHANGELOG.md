@@ -34,6 +34,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 ### Corregido
 
 - Las etiquetas de los adjuntos del asistente (commit, rama y archivo) mostraban `{ref}` en lugar de la referencia.
+- **Memoria** (F-21.4, #216):
+  - el grafo de indexación solo dibuja lo que hay en el índice: módulos del repo map, símbolos centrales y puntos de entrada, y tests reales, sin relleno ni arcos inventados;
+  - sin nada indexado muestra un estado vacío con «Indexar ahora» en lugar de un grafo y de «Índice completo»;
+  - todo nodo se puede seleccionar con ratón o teclado: un módulo abre el Mapa y un símbolo, concentrador o test abre su detalle;
+  - los rombos salen centrados y ningún nodo se sale del carril;
+  - las píldoras «Desactualizado» y «Cambios sin indexar» ya no desbordan la tarjeta de estado.
+  - el grafo ya no se sale del lienzo; se puede hacer zoom (rueda o botones), moverse arrastrando, encajarlo todo con doble clic y verlo en grande en un modal a pantalla completa (Esc para cerrar).
 
 ## [0.12.0] - 2026-12-08
 

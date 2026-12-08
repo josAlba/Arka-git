@@ -5718,9 +5718,50 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("memory.stage_done", "Índice completo", "Index complete"),
     entry!(
+        "memory.graph_empty",
+        "Todavía no hay nada indexado",
+        "Nothing has been indexed yet"
+    ),
+    entry!(
+        "memory.graph_empty_hint",
+        "Indexa el repositorio para ver sus módulos, símbolos centrales, puntos de entrada y tests.",
+        "Index the repository to see its modules, central symbols, entry points and tests."
+    ),
+    entry!("memory.index_now", "Indexar ahora", "Index now"),
+    entry!("memory.zoom", "Zoom del grafo", "Graph zoom"),
+    entry!("memory.zoom_in", "Acercar", "Zoom in"),
+    entry!("memory.zoom_out", "Alejar", "Zoom out"),
+    entry!(
+        "memory.zoom_fit",
+        "Encajar todo el grafo (doble clic)",
+        "Fit the whole graph (double-click)"
+    ),
+    entry!("memory.expand", "Ver en grande", "View full screen"),
+    entry!(
+        "memory.collapse",
+        "Salir de pantalla completa (Esc)",
+        "Exit full screen (Esc)"
+    ),
+    entry!("memory.graph_indexing", "Indexando…", "Indexing…"),
+    entry!(
+        "memory.graph_indexing_hint",
+        "El grafo aparecerá con lo que de verdad se haya indexado en cuanto termine.",
+        "The graph will show what was actually indexed as soon as it finishes."
+    ),
+    entry!(
+        "memory.graph_loading",
+        "Cargando el mapa del repositorio…",
+        "Loading the repository map…"
+    ),
+    entry!(
+        "memory.graph_loading_hint",
+        "El índice existe; falta leer su repo map para dibujarlo.",
+        "The index exists; its repo map is still being read."
+    ),
+    entry!(
         "memory.stage_hint",
-        "Pulsa reproducir para ver cómo se construyó, o un símbolo para ver su detalle.",
-        "Press play to see how it was built, or click a symbol to see its details."
+        "Pulsa reproducir para ver cómo se construyó, un símbolo para ver su detalle o un módulo para verlo en el mapa.",
+        "Press play to see how it was built, click a symbol for its details or a module to see it in the map."
     ),
     entry!("memory.feed_of", "de {n} hitos", "of {n} milestones"),
     entry!(
