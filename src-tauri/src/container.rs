@@ -35,9 +35,9 @@ use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
     GitConflict, GitHistoryReader, GitIdentityConfig, GitIgnoreFiles, GitIntegration, GitLfs,
     GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector,
-    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes, GitSubmodules, GitTags,
-    GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
-    SshCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitSignatures, GitStashes,
+    GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, JsonDocumentStore, KeyringSecretStore,
+    OpenAiCompatibleProvider, SshCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -115,6 +115,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let lfs = Arc::new(GitLfs::new(git.clone()));
     // F-27: reglas de ignorado.
     let ignore = Arc::new(GitIgnoreFiles::new(git.clone()));
+    // F-31: verificación de firmas en segundo plano, con caché por hash compartida.
+    let signatures = Arc::new(GitSignatures::new(git.clone()));
+    let signature_cache = Arc::new(vc::SignatureCache::default());
     let journal = Arc::new(JsonDocumentStore::new(
         data("operation-journal.json"),
         arka_core::version_control::domain::OperationJournal::default(),
@@ -376,6 +379,26 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs))
+        // F-31: verificación de firmas GPG/SSH
+        .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
+            signatures.clone(),
+            settings_store.clone(),
+            signature_cache.clone(),
+        ))
+        .register::<VcCommitSignature, _>(vc::CommitSignatureQueryHandler::new(
+            signatures.clone(),
+            settings_store.clone(),
+            signature_cache.clone(),
+        ))
+        .register::<VcTagSignatures, _>(vc::TagSignaturesQueryHandler::new(
+            signatures.clone(),
+            settings_store.clone(),
+            signature_cache,
+        ))
+        .register::<VcTrustedKeys, _>(vc::TrustedKeysQueryHandler::new(
+            signatures,
+            settings_store.clone(),
+        ))
         // F-25: reflog, restaurar referencias y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(journaled.wrap(vc::RestoreRefHandler::new(
