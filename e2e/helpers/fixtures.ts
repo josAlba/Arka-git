@@ -607,6 +607,42 @@ export const maintenance = {
   ],
 };
 
+/** F-23: cuentas conectadas en Integraciones (el token nunca llega a la UI). */
+export const forgeAccounts = [
+  {
+    id: 'gitlab:gitlab.com:ana-e2e',
+    kind: 'gitlab',
+    host: 'gitlab.com',
+    login: 'ana-e2e',
+    name: 'Ana E2E',
+  },
+];
+
+export const forgeRepositories = [
+  {
+    name: 'infra',
+    nameWithOwner: 'ana-e2e/infra',
+    owner: 'ana-e2e',
+    description: 'Terraform y pipelines de la plataforma',
+    url: 'https://gitlab.com/ana-e2e/infra',
+    cloneUrl: 'https://gitlab.com/ana-e2e/infra.git',
+    isPrivate: true,
+    updatedAt: '2026-12-03T10:00:00Z',
+    language: 'HCL',
+  },
+  {
+    name: 'design-system',
+    nameWithOwner: 'acme/design-system',
+    owner: 'acme',
+    description: 'Componentes compartidos',
+    url: 'https://gitlab.com/acme/design-system',
+    cloneUrl: 'https://gitlab.com/acme/design-system.git',
+    isPrivate: false,
+    updatedAt: '2026-11-28T10:00:00Z',
+    language: 'TypeScript',
+  },
+];
+
 export const fixtures = {
   recents,
   snapshots,
@@ -630,6 +666,10 @@ export const fixtures = {
   ghStatus,
   ghOwners,
   ghRepositories,
+  forgeAccounts,
+  forgeRepositories,
+  /** Pausa (ms) entre líneas de progreso simuladas de `workspace.clone`. */
+  cloneStepMs: 0,
   ghNotifications,
   ghPullRequests,
   ghIssues,

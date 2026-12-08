@@ -7269,7 +7269,6 @@ pub const DICT: &[Entry] = &[
     entry!("wizard.step_api_key", "Clave API", "API key"),
     entry!("wizard.step_model", "Modelo", "Model"),
     entry!("wizard.step_test", "Probar", "Test"),
-    entry!("wizard.step_origin", "Origen", "Source"),
     entry!("wizard.step_destination", "Destino", "Destination"),
     entry!("wizard.step_progress", "Progreso", "Progress"),
     entry!("wizard.step_data", "Datos", "Data"),
@@ -7295,6 +7294,219 @@ pub const DICT: &[Entry] = &[
         "wizard.force_push_action",
         "Force push con lease",
         "Force push with lease"
+    ),
+    entry!("settings.integrations", "Integraciones", "Integrations"),
+    entry!(
+        "integrations.intro",
+        "Conecta tus cuentas de GitHub, GitLab y Bitbucket para buscar repositorios y clonar, traer y subir cambios por HTTPS sin volver a escribir credenciales.",
+        "Connect your GitHub, GitLab and Bitbucket accounts to search repositories and clone, fetch and push over HTTPS without typing credentials again."
+    ),
+    entry!(
+        "integrations.github_hint",
+        "github.com o GitHub Enterprise con un token personal (classic o fine-grained).",
+        "github.com or GitHub Enterprise with a personal access token (classic or fine-grained)."
+    ),
+    entry!(
+        "integrations.gitlab_hint",
+        "gitlab.com o tu instancia autogestionada con un token de acceso personal.",
+        "gitlab.com or your self-managed instance with a personal access token."
+    ),
+    entry!(
+        "integrations.bitbucket_hint",
+        "Bitbucket Cloud con tu email de Atlassian y un API token.",
+        "Bitbucket Cloud with your Atlassian email and an API token."
+    ),
+    entry!(
+        "integrations.gh_hint",
+        "Si tienes sesión en gh, Arka la usa para listar y clonar tus repos de GitHub.",
+        "If you are signed in to gh, Arka uses it to list and clone your GitHub repos."
+    ),
+    entry!(
+        "integrations.gh_ready",
+        "Sesión iniciada como {user}",
+        "Signed in as {user}"
+    ),
+    entry!(
+        "integrations.gh_login",
+        "Instalado, sin sesión (gh auth login)",
+        "Installed, not signed in (gh auth login)"
+    ),
+    entry!("integrations.gh_missing", "No instalado", "Not installed"),
+    entry!(
+        "integrations.connected_n",
+        "Conectadas: {n}",
+        "Connected: {n}"
+    ),
+    entry!("integrations.connect", "Conectar", "Connect"),
+    entry!(
+        "integrations.connect_aria",
+        "Conectar cuenta de {forge}",
+        "Connect {forge} account"
+    ),
+    entry!(
+        "integrations.connect_title",
+        "Conectar {forge}",
+        "Connect {forge}"
+    ),
+    entry!(
+        "integrations.connected",
+        "Cuenta de {forge} conectada",
+        "{forge} account connected"
+    ),
+    entry!(
+        "integrations.accounts",
+        "Cuentas conectadas",
+        "Connected accounts"
+    ),
+    entry!(
+        "integrations.none",
+        "Aún no hay cuentas conectadas.",
+        "No accounts connected yet."
+    ),
+    entry!("integrations.disconnect", "Desconectar", "Disconnect"),
+    entry!(
+        "integrations.disconnect_aria",
+        "Desconectar {account}",
+        "Disconnect {account}"
+    ),
+    entry!(
+        "integrations.disconnect_title",
+        "Desconectar cuenta",
+        "Disconnect account"
+    ),
+    entry!(
+        "integrations.disconnect_warning",
+        "Se borrará el token de {account} del llavero del sistema. Los repositorios clonados no se tocan, pero git dejará de usar estas credenciales.",
+        "The token for {account} will be removed from the system keychain. Cloned repositories are untouched, but git will stop using these credentials."
+    ),
+    entry!(
+        "integrations.disconnected",
+        "Cuenta desconectada",
+        "Account disconnected"
+    ),
+    entry!(
+        "integrations.security",
+        "Los tokens se guardan solo en el llavero del sistema y git los recibe por entorno, nunca en la URL ni en el historial.",
+        "Tokens are stored only in the system keychain and git receives them via the environment, never in the URL or in history."
+    ),
+    entry!("integrations.verifying", "Verificando…", "Verifying…"),
+    entry!("integrations.host", "Servidor", "Server"),
+    entry!(
+        "integrations.host_help",
+        "Déjalo vacío para el servicio público; rellénalo para GitHub Enterprise o GitLab autogestionado.",
+        "Leave empty for the public service; fill it in for GitHub Enterprise or self-managed GitLab."
+    ),
+    entry!(
+        "integrations.email",
+        "Email de Atlassian",
+        "Atlassian email"
+    ),
+    entry!(
+        "integrations.email_help",
+        "El email con el que entras en Bitbucket.",
+        "The email you use to sign in to Bitbucket."
+    ),
+    entry!("integrations.token", "Token de acceso", "Access token"),
+    entry!(
+        "integrations.token_help_github",
+        "Permisos: repo y read:org (o acceso de lectura/escritura a contenidos en fine-grained).",
+        "Scopes: repo and read:org (or read/write contents access for fine-grained)."
+    ),
+    entry!(
+        "integrations.token_help_gitlab",
+        "Permisos: read_api, read_repository y write_repository.",
+        "Scopes: read_api, read_repository and write_repository."
+    ),
+    entry!(
+        "integrations.token_help_bitbucket",
+        "API token con permisos de lectura de cuenta y lectura/escritura de repositorios.",
+        "API token with account read and repository read/write scopes."
+    ),
+    entry!(
+        "integrations.create_token",
+        "Crear token en el navegador",
+        "Create token in the browser"
+    ),
+    entry!("clone.step_account", "Cuenta", "Account"),
+    entry!("clone.step_repository", "Repositorio", "Repository"),
+    entry!(
+        "clone.source_aria",
+        "Origen de los repositorios",
+        "Repository source"
+    ),
+    entry!(
+        "clone.gh_as",
+        "Tus repos y organizaciones como {user}",
+        "Your repos and organizations as {user}"
+    ),
+    entry!(
+        "clone.gh_unavailable",
+        "Sin sesión en gh",
+        "Not signed in to gh"
+    ),
+    entry!("clone.manual", "URL manual", "Manual URL"),
+    entry!(
+        "clone.manual_hint",
+        "Pega cualquier URL HTTPS o SSH",
+        "Paste any HTTPS or SSH URL"
+    ),
+    entry!(
+        "clone.manage_accounts",
+        "Gestionar cuentas en Integraciones",
+        "Manage accounts in Integrations"
+    ),
+    entry!(
+        "clone.search_in",
+        "Buscar repositorios en {forge}",
+        "Search repositories on {forge}"
+    ),
+    entry!(
+        "clone.search_aria",
+        "Buscar repositorio",
+        "Search repository"
+    ),
+    entry!(
+        "clone.search_hint",
+        "Primero los tuyos; con 3 letras o más también busca públicos.",
+        "Yours first; with 3 or more letters public ones are searched too."
+    ),
+    entry!(
+        "clone.no_results",
+        "No hay repositorios que coincidan.",
+        "No matching repositories."
+    ),
+    entry!("clone.use_ssh", "Clonar por SSH", "Clone over SSH"),
+    entry!("clone.failed", "El clonado ha fallado", "Clone failed"),
+    entry!("clone.retry", "Reintentar", "Retry"),
+    entry!(
+        "clone.phase_connecting",
+        "Conectando con el servidor…",
+        "Connecting to the server…"
+    ),
+    entry!(
+        "clone.phase_counting",
+        "Contando objetos…",
+        "Counting objects…"
+    ),
+    entry!(
+        "clone.phase_compressing",
+        "Comprimiendo objetos…",
+        "Compressing objects…"
+    ),
+    entry!(
+        "clone.phase_receiving",
+        "Recibiendo objetos…",
+        "Receiving objects…"
+    ),
+    entry!(
+        "clone.phase_resolving",
+        "Resolviendo deltas…",
+        "Resolving deltas…"
+    ),
+    entry!(
+        "clone.phase_checkout",
+        "Preparando archivos…",
+        "Checking out files…"
     ),
 ];
 

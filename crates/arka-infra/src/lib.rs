@@ -9,6 +9,7 @@ pub mod audit;
 pub mod binary;
 pub mod engram;
 pub mod env;
+pub mod forge;
 pub mod git;
 pub mod git_history;
 pub mod github;

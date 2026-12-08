@@ -819,3 +819,35 @@ Escenario: Solo lectura
   Dado el agente en ejecución
   Entonces no puede escribir archivos, cambiar ramas, hacer commit/push ni ejecutar shell
 ```
+
+## F-23 · Integraciones con forjas (GitHub, GitLab, Bitbucket) — P1
+
+**Historia**: Como usuario quiero conectar mis cuentas de GitHub, GitLab y Bitbucket desde Ajustes para buscar mis
+repositorios, clonarlos y hacer fetch/pull/push sin configurar credenciales a mano.
+
+### F-23.1 Cuentas conectadas en Ajustes → Integraciones
+- Conectar con token personal (GitHub PAT, GitLab PAT con host propio opcional, Bitbucket usuario + app password/API token).
+- Al conectar se verifica el token contra la API de la forja y se muestra usuario, avatar y host.
+- El token se guarda **solo en el llavero del sistema**; el JSON de cuentas no contiene secretos. Desconectar borra ambos.
+- GitHub CLI (`gh`) aparece como integración si está autenticado.
+
+### F-23.2 Credenciales para git sobre HTTPS
+- En clone/fetch/pull/push, si hay una cuenta conectada para el host del remoto, git recibe las credenciales por
+  variables de entorno del proceso (`credential.<host>.helper`), nunca en la URL, los argumentos ni la auditoría.
+
+### F-23.3 Wizard de clonado por pasos
+- Pasos: cuenta (`gh`, cuentas conectadas o URL manual) → buscar repositorio (propios y, con ≥ 3 caracteres, públicos)
+  → destino (carpeta, nombre, rama y clon superficial) → clonado con barra de progreso por fases y cancelación.
+
+```gherkin
+Escenario: Conectar GitLab con host propio
+  Dado un token válido de https://git.empresa.com
+  Cuando lo conecto en Integraciones
+  Entonces veo la cuenta con su usuario y el token queda en el llavero
+
+Escenario: Clonar desde una cuenta conectada
+  Dado una cuenta de Bitbucket conectada
+  Cuando busco "api" en el wizard de clonado, elijo un destino y clono
+  Entonces veo el progreso por fases y el repositorio se abre al terminar
+```
+

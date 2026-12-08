@@ -18,6 +18,8 @@ use crate::identity::application as identity;
 use crate::identity::application::fakes::{FakeGitIdentity, SeqIds};
 use crate::identity::domain::ProfilesSnapshot;
 use crate::insights::application as insights;
+use crate::integrations::application as forge;
+use crate::integrations::application::fakes::FakeForgeApi;
 use crate::memory::application as memory;
 use crate::memory::application::fakes::{
     FakeFacade, FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher,
@@ -68,6 +70,8 @@ fn bus() -> Bus {
     let chat_history = Arc::new(InMemoryDocumentStore::new(ChatHistoryState::default()));
     let chat_ids = Arc::new(SeqChatIds::default());
     let secrets = Arc::new(MemorySecrets::default());
+    let forge_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
+    let forge_api = Arc::new(FakeForgeApi::with_user("ana"));
     let registry = Arc::new(AiProviderRegistry::new(vec![Arc::new(FakeAi::default())]));
     let source = Arc::new(FakeSource::default());
     let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
@@ -355,6 +359,21 @@ fn bus() -> Bus {
             clock.clone(),
         ))
         .register::<ChatHistoryDelete, _>(assistant::DeleteChatHistoryHandler::new(chat_history))
+        .register::<ForgeAccounts, _>(forge::ForgeAccountsHandler::new(forge_store.clone()))
+        .register::<ConnectForge, _>(forge::ConnectForgeHandler::new(
+            forge_store.clone(),
+            secrets.clone(),
+            forge_api.clone(),
+        ))
+        .register::<DisconnectForge, _>(forge::DisconnectForgeHandler::new(
+            forge_store.clone(),
+            secrets.clone(),
+        ))
+        .register::<ForgeRepositories, _>(forge::ForgeRepositoriesHandler::new(
+            forge_store.clone(),
+            secrets.clone(),
+            forge_api.clone(),
+        ))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
             ai_store.clone(),
             secrets.clone(),
@@ -432,7 +451,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenAssistantWindow::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 179 - app_only.len());
+    assert_eq!(registered.len(), 183 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
