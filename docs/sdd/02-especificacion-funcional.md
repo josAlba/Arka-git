@@ -408,7 +408,9 @@ Escenario: Optimizar muestra el ahorro
 servidores o comandos en cada rama en paralelo.
 
 - **F-18.1** Panel inferior "Terminal" (plegable, `Ctrl/Cmd+J`) con **pestañas de terminal**; cada pestaña está ligada
-  a un worktree y muestra su rama como título (`feature/login · zsh`).
+  a un worktree y muestra su rama como título (`feature/login · zsh`). Al desplegar el panel dentro de un repositorio
+  se abre directamente una terminal en el worktree activo si aún no tiene ninguna; plegar y desplegar no duplica
+  sesiones y cerrar la última pestaña con el panel abierto no abre otra.
 - **F-18.2** Botón "＞_" en cada sub-pestaña de worktree y en el menú contextual: "Abrir terminal aquí" → nueva
   pestaña de terminal con `cwd` = ruta del worktree.
 - **F-18.3** Al cambiar de worktree, el panel filtra/resalta las terminales de ese worktree (opción "mostrar todas").
@@ -586,6 +588,14 @@ todo lo externo es un puerto con implementación nula; sin secretos (deny-list a
 - La pestaña se llama «Memoria» y va justo antes de «Salud». El grafo es una vista secundaria: SVG no escala a
   5–8k nodos; layout en Rust persistido por revisión, pintado en canvas y LOD comunidad → módulo → archivo →
   símbolo.
+- La pestaña ocupa todo el ancho: en el centro, un **grafo animado de la indexación** por carriles (orquestar →
+  escanear → extraer → enlazar → tests → publicar) con nodos acotados (módulos, una muestra de símbolos, símbolos
+  centrales, tests, instantánea y MCP), recuento real `hecho / total` por carril y línea de tiempo con reproducir,
+  pausar, velocidad (1×/2×/4×), arrastre y marcas de los hitos. En directo sigue la fase y el progreso del indexador
+  y resalta el módulo del archivo que se está indexando; en reposo repite la última indexación. A la derecha, el
+  estado, las acciones y las pestañas Actividad (hitos sincronizados con la línea de tiempo), Símbolos, Mapa y MCP.
+  Pulsar un símbolo central del grafo abre su detalle. Respeta `prefers-reduced-motion` (grafo completo, sin
+  animación).
 
 ### F-21.5 Servidor MCP: herramientas y recursos del contexto — #135
 

@@ -5496,6 +5496,84 @@ pub const DICT: &[Entry] = &[
         "El cliente dejará de poder consultar el índice hasta que se autorice de nuevo.",
         "The client will no longer be able to query the index until authorized again."
     ),
+    // Escenario animado de la memoria.
+    entry!("memory.lane.orchestrate", "Orquestar", "Orchestrate"),
+    entry!("memory.lane.scan", "Escanear", "Scan"),
+    entry!("memory.lane.extract", "Extraer", "Extract"),
+    entry!("memory.lane.link", "Enlazar", "Link"),
+    entry!("memory.lane.test", "Tests", "Tests"),
+    entry!("memory.lane.persist", "Publicar", "Publish"),
+    entry!("memory.kind.root", "Repositorio", "Repository"),
+    entry!("memory.kind.module", "Módulo", "Module"),
+    entry!("memory.kind.symbol", "Símbolo", "Symbol"),
+    entry!("memory.kind.hub", "Símbolo central", "Central symbol"),
+    entry!("memory.kind.test", "Test", "Test"),
+    entry!("memory.kind.store", "Instantánea", "Snapshot"),
+    entry!("memory.kind.mcp", "Servidor MCP", "MCP server"),
+    entry!(
+        "memory.stage_title",
+        "Grafo animado de la indexación",
+        "Animated indexing graph"
+    ),
+    entry!(
+        "memory.stage_counters",
+        "{active} activos · {done} hechos · {edges} aristas",
+        "{active} active · {done} done · {edges} edges"
+    ),
+    entry!(
+        "memory.play_replay",
+        "Reproducir indexación",
+        "Play indexing"
+    ),
+    entry!(
+        "memory.pause_replay",
+        "Pausar reproducción",
+        "Pause playback"
+    ),
+    entry!(
+        "memory.restart_replay",
+        "Repetir desde el principio",
+        "Replay from the start"
+    ),
+    entry!(
+        "memory.timeline",
+        "Línea de tiempo de la indexación",
+        "Indexing timeline"
+    ),
+    entry!(
+        "memory.speed",
+        "Velocidad de reproducción",
+        "Playback speed"
+    ),
+    entry!("memory.live", "En directo", "Live"),
+    entry!("memory.entering", "Indexando", "Indexing"),
+    entry!(
+        "memory.replaying",
+        "reproducción de la última indexación",
+        "replay of the last indexing run"
+    ),
+    entry!("memory.stage_done", "Índice completo", "Index complete"),
+    entry!(
+        "memory.stage_hint",
+        "Pulsa reproducir para ver cómo se construyó, o un símbolo para ver su detalle.",
+        "Press play to see how it was built, or click a symbol to see its details."
+    ),
+    entry!("memory.feed_of", "de {n} hitos", "of {n} milestones"),
+    entry!(
+        "memory.feed_waiting",
+        "Esperando a que empiece la indexación…",
+        "Waiting for indexing to start…"
+    ),
+    entry!("memory.actions", "Acciones", "Actions"),
+    entry!(
+        "memory.reindex_hint",
+        "Recorre el repositorio y actualiza el índice",
+        "Walk the repository and refresh the index"
+    ),
+    entry!("memory.tab_activity", "Actividad", "Activity"),
+    entry!("memory.tab_symbols", "Símbolos", "Symbols"),
+    entry!("memory.tab_map", "Mapa", "Map"),
+    entry!("memory.tab_mcp", "MCP", "MCP"),
     entry!("memory.mcp_revoked", "Cliente revocado", "Client revoked"),
     entry!(
         "memory.mcp_revoke_failed",
