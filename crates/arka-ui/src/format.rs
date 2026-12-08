@@ -273,6 +273,27 @@ pub fn join_target(parent: &str, name: &str) -> String {
     format!("{trimmed}{sep}{name}")
 }
 
+/// F-28: se notifica solo con el ajuste activo y la ventana sin foco.
+pub fn should_notify(enabled: bool, focused: bool) -> bool {
+    enabled && !focused
+}
+
+/// F-27: extensión del archivo para «Ignorar todos los *.ext» (`None` en carpetas,
+/// archivos sin punto u ocultos sin extensión como `.env`).
+pub fn file_extension(path: &str) -> Option<&str> {
+    if path.ends_with('/') {
+        return None;
+    }
+    let name = path.rsplit('/').next()?;
+    let (stem, ext) = name.rsplit_once('.')?;
+    (!stem.is_empty() && !ext.is_empty()).then_some(ext)
+}
+
+/// F-27: ¿la ruta está dentro de una carpeta (para «Ignorar la carpeta»)?
+pub fn has_folder(path: &str) -> bool {
+    path.ends_with('/') || path.contains('/')
+}
+
 /// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
 pub fn terminal_title(branch: &str, shell: &str) -> String {
     format!("{branch} · {shell}")
@@ -508,6 +529,31 @@ pub fn wip_connector_end(head_idx: usize, first: usize, last: usize, row: f64) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_28_solo_se_notifica_sin_foco_y_con_el_ajuste_activo() {
+        assert!(should_notify(true, false));
+        assert!(!should_notify(true, true));
+        assert!(!should_notify(false, false));
+    }
+
+    #[test]
+    fn f_27_opciones_de_ignorar_segun_la_ruta() {
+        assert_eq!(file_extension("logs/app.log"), Some("log"));
+        assert_eq!(file_extension("a/b.tar.gz"), Some("gz"));
+        assert_eq!(file_extension(".env"), None);
+        assert_eq!(file_extension("Makefile"), None);
+        assert_eq!(file_extension("build/"), None);
+        assert!(has_folder("logs/app.log"));
+        assert!(has_folder("build/"));
+        assert!(!has_folder("README.md"));
+    }
+
+    #[test]
+    fn f_26_la_ruta_del_submodulo_se_une_al_repo() {
+        assert_eq!(join_target("/r/app/", "vendor/lib"), "/r/app/vendor/lib");
+        assert_eq!(join_target("/r/app", "vendor"), "/r/app/vendor");
+    }
 
     #[test]
     fn la_linea_wip_llega_al_centro_del_nodo_de_head_visible() {

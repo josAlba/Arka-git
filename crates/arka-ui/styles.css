@@ -11219,3 +11219,286 @@ kbd {
     max-width: none;
   }
 }
+
+/* ─────────── F-25 · Reflog y deshacer ─────────── */
+.reflog-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  height: 100%;
+  overflow: auto;
+}
+.reflog-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.reflog-title {
+  margin: 0;
+  font-size: var(--font-xl);
+}
+.reflog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.reflog-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 2px var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+}
+.reflog-row:last-child {
+  border-bottom: 0;
+}
+.reflog-row:hover,
+.reflog-row:focus-within {
+  background: var(--bg-hover);
+}
+.reflog-selector {
+  min-width: 72px;
+  font-size: var(--font-xs);
+}
+.reflog-hash {
+  color: var(--accent);
+  min-width: 64px;
+}
+.reflog-action {
+  min-width: 84px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: var(--font-xs);
+  text-align: center;
+  color: var(--fg-1);
+}
+.reflog-action.commit {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.reflog-action.checkout {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.reflog-action.reset {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+.reflog-action.rebase {
+  color: var(--accent-2);
+  border-color: color-mix(in srgb, var(--accent-2) 45%, transparent);
+}
+.reflog-action.merge {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+.reflog-message {
+  min-width: 0;
+}
+.reflog-date {
+  white-space: nowrap;
+  font-size: var(--font-xs);
+}
+.reflog-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0.55;
+}
+.reflog-row:hover .reflog-actions,
+.reflog-row:focus-within .reflog-actions {
+  opacity: 1;
+}
+.undo-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.undo-entry,
+.undo-action {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.undo-refs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-sm);
+}
+.undo-hash {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-3);
+}
+.undo-hash.target {
+  color: var(--ok);
+}
+
+/* ─────────── F-26 · Submódulos y Git LFS ─────────── */
+.submodules-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  height: 100%;
+  overflow: auto;
+}
+.submodules-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.submodules-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.submodules-head h2 {
+  margin: 0;
+  font-size: var(--font-xl);
+}
+.submodules-empty,
+.submodules-progress {
+  padding: var(--space-2) 0;
+  font-size: var(--font-sm);
+}
+.submodule-list,
+.lfs-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.submodule-list:empty,
+.lfs-files:empty {
+  display: none;
+}
+.submodule-row,
+.lfs-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 4px var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+}
+.submodule-row:last-child,
+.lfs-file:last-child {
+  border-bottom: 0;
+}
+.submodule-row:hover,
+.submodule-row:focus-within {
+  background: var(--bg-hover);
+}
+.submodule-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.submodule-main .muted {
+  font-size: var(--font-xs);
+}
+.submodule-commits {
+  font-size: var(--font-xs);
+  color: var(--fg-1);
+  white-space: nowrap;
+}
+.submodule-state {
+  min-width: 96px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: var(--font-xs);
+  text-align: center;
+  color: var(--fg-1);
+}
+.submodule-state.ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.submodule-state.modified,
+.submodule-state.differs {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+.submodule-state.conflict {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+.submodule-actions {
+  display: flex;
+  gap: 2px;
+}
+.lfs-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--font-sm);
+}
+.lfs-pattern {
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  font-size: var(--font-xs);
+}
+.lfs-version {
+  font-size: var(--font-xs);
+}
+.lfs-file.pointer .badge {
+  color: var(--warn);
+}
+.file-row .submodule-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--font-xs);
+}
+.file-row .submodule-badge .icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ─────────── F-27 · Ignorar desde Cambios ─────────── */
+.file-row .ignore-menu-btn {
+  opacity: 0;
+}
+.file-row:hover .ignore-menu-btn,
+.file-row:focus-within .ignore-menu-btn,
+.file-row.selected .ignore-menu-btn {
+  opacity: 1;
+}
+.ignore-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ignore-target {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-sm);
+}
+.ignore-file {
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  font-size: var(--font-xs);
+}
+.ignore-path,
+.ignore-untrack-hint {
+  margin: 0;
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+}

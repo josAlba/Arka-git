@@ -534,6 +534,7 @@ impl Handler<VcStatus> for StatusQueryHandler {
             conflicted: status.conflicted(),
             operation: s.operation,
             can_commit: status.can_commit(false),
+            submodules: s.submodules,
         })
     }
 }

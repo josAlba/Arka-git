@@ -9,15 +9,19 @@ pub mod file_history;
 pub mod fsck_report;
 pub mod graph_layout;
 pub mod history_filter;
+pub mod ignore;
 pub mod integration;
 pub mod maintenance_status;
+pub mod reflog;
 pub mod refs;
 pub mod remote;
 pub mod repository_health;
 pub mod repository_size;
 pub mod repository_size_history;
 pub mod stash;
+pub mod submodule;
 pub mod tag;
+pub mod undo;
 pub mod working_tree_status;
 pub mod worktree;
 pub mod worktree_color;
@@ -41,6 +45,7 @@ pub use file_history::{
 pub use fsck_report::{FsckFinding, FsckFindingKind, FsckReport};
 pub use graph_layout::{GraphCommitInput, GraphLayout, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
+pub use ignore::{IgnoreKind, append_rule, escape_segment, has_rule, ignore_pattern};
 pub use integration::{
     MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,
 };
@@ -48,13 +53,22 @@ pub use maintenance_status::{
     MaintenanceStatus, MaintenanceTask, parse_maintenance_tasks, repo_is_registered,
     supports_maintenance,
 };
+pub use reflog::ReflogEntry;
 pub use refs::decorate_refs;
 pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_health::{StaleRemoteBranch, parse_remote_prune};
 pub use repository_size::{RepositorySize, SizeSavings};
 pub use repository_size_history::{RepositorySizeHistory, SIZE_HISTORY_RETENTION_DAYS, SizeSample};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
+pub use submodule::{
+    SubmoduleConfig, SubmoduleLine, SubmoduleSnapshot, build_submodules, classify_submodule,
+    lfs_patterns, lfs_status,
+};
 pub use tag::{TagEntry, TagName, parse_tag_list};
+pub use undo::{
+    JournalEntry, JournalOperation, OperationJournal, RefSnapshot, UndoAction, UndoPlan, WorkState,
+    plan_undo,
+};
 pub use working_tree_status::WorkingTreeStatus;
 pub use worktree::{
     Worktree, WorktreePathState, WorktreeSet, ensure_destination, validate_worktree_path,

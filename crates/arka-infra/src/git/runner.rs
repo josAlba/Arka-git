@@ -73,6 +73,9 @@ pub fn is_network_command(args: &[String]) -> bool {
     match args.first().map(String::as_str) {
         Some("clone" | "fetch" | "pull" | "push" | "ls-remote") => true,
         Some("remote") => matches!(args.get(1).map(String::as_str), Some("prune" | "update")),
+        // F-26: clonar/actualizar submódulos y descargar objetos LFS también van a la red.
+        Some("submodule") => matches!(args.get(1).map(String::as_str), Some("update")),
+        Some("lfs") => matches!(args.get(1).map(String::as_str), Some("pull" | "fetch")),
         _ => false,
     }
 }

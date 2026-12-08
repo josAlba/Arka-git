@@ -7810,6 +7810,404 @@ pub const DICT: &[Entry] = &[
         "Preparando archivos…",
         "Checking out files…"
     ),
+    // ─────────── F-25 · Reflog y deshacer ───────────
+    entry!("repo.reflog", "Reflog", "Reflog"),
+    entry!(
+        "commands.undo",
+        "Deshacer la última acción",
+        "Undo last action"
+    ),
+    entry!("commands.reflog", "Ir a Reflog", "Go to Reflog"),
+    entry!("undo.button", "Deshacer", "Undo"),
+    entry!(
+        "undo.hint",
+        "Deshacer la última operación hecha desde Arka (reset, rebase, merge, commit, checkout o borrado de rama)",
+        "Undo the last operation made from Arka (reset, rebase, merge, commit, checkout or branch deletion)"
+    ),
+    entry!(
+        "undo.title",
+        "Deshacer la última acción",
+        "Undo the last action"
+    ),
+    entry!("undo.confirm", "Deshacer", "Undo"),
+    entry!(
+        "undo.loading",
+        "Buscando la última operación…",
+        "Looking for the last operation…"
+    ),
+    entry!("undo.done", "Operación deshecha", "Operation undone"),
+    entry!("undo.failed", "No se pudo deshacer", "Could not undo"),
+    entry!("undo.op_commit", "Commit", "Commit"),
+    entry!("undo.op_amend", "Commit (amend)", "Commit (amend)"),
+    entry!("undo.op_reset", "Reset", "Reset"),
+    entry!("undo.op_rebase", "Rebase", "Rebase"),
+    entry!("undo.op_merge", "Merge", "Merge"),
+    entry!("undo.op_checkout", "Checkout", "Checkout"),
+    entry!("undo.op_delete_branch", "Rama borrada", "Deleted branch"),
+    entry!("undo.op_restore", "Restauración", "Restore"),
+    entry!(
+        "undo.action_reset_soft",
+        "Volver al commit anterior conservando los cambios preparados",
+        "Go back to the previous commit keeping the staged changes"
+    ),
+    entry!(
+        "undo.action_reset_keep",
+        "Volver HEAD a su posición anterior conservando los cambios locales",
+        "Move HEAD back keeping local changes"
+    ),
+    entry!(
+        "undo.action_checkout",
+        "Volver a la rama o commit anterior",
+        "Go back to the previous branch or commit"
+    ),
+    entry!(
+        "undo.action_recreate_branch",
+        "Recrear la rama en su último commit",
+        "Recreate the branch at its last commit"
+    ),
+    entry!(
+        "undo.action_move_branch",
+        "Devolver la rama a su commit anterior",
+        "Move the branch back to its previous commit"
+    ),
+    entry!(
+        "undo.blocked_nothing",
+        "No hay ninguna operación de Arka que deshacer en este repositorio.",
+        "There is no Arka operation to undo in this repository."
+    ),
+    entry!(
+        "undo.blocked_in_progress",
+        "Hay una operación en curso (merge, rebase…). Contínuala o abórtala antes de deshacer.",
+        "An operation is in progress (merge, rebase…). Continue or abort it before undoing."
+    ),
+    entry!(
+        "undo.blocked_conflicts",
+        "Hay conflictos sin resolver. Resuélvelos o aborta antes de deshacer.",
+        "There are unresolved conflicts. Resolve them or abort before undoing."
+    ),
+    entry!(
+        "undo.blocked_head_moved",
+        "El repositorio ha cambiado después de esa operación. Usa el Reflog para elegir a qué punto volver.",
+        "The repository changed after that operation. Use the Reflog to pick where to go back to."
+    ),
+    entry!(
+        "undo.blocked_branch_exists",
+        "Ya existe una rama con ese nombre: no se puede recrear.",
+        "A branch with that name already exists: it cannot be recreated."
+    ),
+    entry!(
+        "undo.blocked_initial_commit",
+        "El primer commit del repositorio no se puede deshacer.",
+        "The first commit of the repository cannot be undone."
+    ),
+    entry!(
+        "undo.warning_dirty",
+        "Tienes cambios sin commit. Se usa --keep: se conservan y git cancela la operación si chocaran con los archivos que cambian.",
+        "You have uncommitted changes. --keep is used: they are kept and git cancels the operation if they would clash with the files that change."
+    ),
+    entry!(
+        "undo.warning_branch_switch",
+        "El merge cambió de rama antes de integrar. Deshacer devuelve la rama destino, pero te deja en ella.",
+        "The merge switched branches before integrating. Undo moves the target branch back but keeps you on it."
+    ),
+    entry!("reflog.title", "Reflog", "Reflog"),
+    entry!(
+        "reflog.subtitle",
+        "Cada movimiento de HEAD: desde aquí puedes volver a cualquier punto o crear una rama en él.",
+        "Every HEAD movement: go back to any point or create a branch on it."
+    ),
+    entry!("reflog.loading", "Cargando reflog…", "Loading reflog…"),
+    entry!(
+        "reflog.empty",
+        "El reflog está vacío",
+        "The reflog is empty"
+    ),
+    entry!(
+        "reflog.row_label",
+        "{selector}: {action}",
+        "{selector}: {action}"
+    ),
+    entry!(
+        "reflog.restore",
+        "Restaurar a esta entrada",
+        "Restore to this entry"
+    ),
+    entry!(
+        "reflog.create_branch",
+        "Crear una rama aquí",
+        "Create a branch here"
+    ),
+    entry!("reflog.action_commit", "commit", "commit"),
+    entry!("reflog.action_amend", "amend", "amend"),
+    entry!("reflog.action_checkout", "checkout", "checkout"),
+    entry!("reflog.action_reset", "reset", "reset"),
+    entry!("reflog.action_rebase", "rebase", "rebase"),
+    entry!("reflog.action_merge", "merge", "merge"),
+    entry!("reflog.action_pull", "pull", "pull"),
+    entry!("reflog.action_cherry_pick", "cherry-pick", "cherry-pick"),
+    entry!("reflog.action_revert", "revert", "revert"),
+    entry!("reflog.action_branch", "rama", "branch"),
+    entry!("reflog.action_clone", "clone", "clone"),
+    entry!("reflog.action_other", "otro", "other"),
+    entry!(
+        "reflog.restore_title",
+        "Restaurar a una entrada del reflog",
+        "Restore to a reflog entry"
+    ),
+    entry!("reflog.restore_what", "Qué mover", "What to move"),
+    entry!(
+        "reflog.restore_what_help",
+        "HEAD (tu rama actual) o cualquier otra rama local.",
+        "HEAD (your current branch) or any other local branch."
+    ),
+    entry!("reflog.restore_head", "HEAD · {branch}", "HEAD · {branch}"),
+    entry!("reflog.restore_branch", "Rama {branch}", "Branch {branch}"),
+    entry!(
+        "reflog.restore_keep_hint",
+        "Se usa reset --keep: los commits posteriores siguen en el reflog y tus cambios locales se conservan.",
+        "reset --keep is used: later commits stay in the reflog and your local changes are kept."
+    ),
+    entry!(
+        "reflog.restore_branch_hint",
+        "La rama apuntará a este commit; HEAD y tu árbol de trabajo no cambian.",
+        "The branch will point to this commit; HEAD and your working tree do not change."
+    ),
+    entry!(
+        "reflog.restore_undo_hint",
+        "Podrás deshacerlo con «Deshacer».",
+        "You can undo it with “Undo”."
+    ),
+    entry!("reflog.restore_confirm", "Restaurar", "Restore"),
+    entry!(
+        "reflog.restored",
+        "Restaurado a {hash}",
+        "Restored to {hash}"
+    ),
+    entry!(
+        "reflog.restore_failed",
+        "No se pudo restaurar",
+        "Could not restore"
+    ),
+    // ─────────── F-26 · Submódulos y Git LFS ───────────
+    entry!("repo.submodules", "Submódulos", "Submodules"),
+    entry!("submodules.title", "Submódulos", "Submodules"),
+    entry!(
+        "submodules.loading",
+        "Cargando submódulos…",
+        "Loading submodules…"
+    ),
+    entry!(
+        "submodules.empty",
+        "Este repositorio no tiene submódulos.",
+        "This repository has no submodules."
+    ),
+    entry!(
+        "submodules.state_uninitialized",
+        "Sin inicializar",
+        "Not initialized"
+    ),
+    entry!("submodules.state_up_to_date", "Al día", "Up to date"),
+    entry!("submodules.state_modified", "Con cambios", "Modified"),
+    entry!(
+        "submodules.state_commit_differs",
+        "Otro commit",
+        "Different commit"
+    ),
+    entry!("submodules.state_conflict", "En conflicto", "In conflict"),
+    entry!(
+        "submodules.commits_hint",
+        "Commit esperado por el repositorio / commit actual del submódulo",
+        "Commit expected by the repository / current submodule commit"
+    ),
+    entry!(
+        "submodules.update_one",
+        "Inicializar y actualizar este submódulo",
+        "Initialize and update this submodule"
+    ),
+    entry!(
+        "submodules.sync_one",
+        "Sincronizar la URL desde .gitmodules",
+        "Sync the URL from .gitmodules"
+    ),
+    entry!(
+        "submodules.open",
+        "Abrir el submódulo como repositorio",
+        "Open the submodule as a repository"
+    ),
+    entry!("submodules.update_all", "Actualizar todos", "Update all"),
+    entry!("submodules.sync_all", "Sincronizar URLs", "Sync URLs"),
+    entry!(
+        "submodules.updated",
+        "Submódulos actualizados",
+        "Submodules updated"
+    ),
+    entry!(
+        "submodules.update_failed",
+        "No se pudieron actualizar los submódulos",
+        "Could not update the submodules"
+    ),
+    entry!("submodules.synced", "URLs sincronizadas", "URLs synced"),
+    entry!(
+        "submodules.sync_failed",
+        "No se pudieron sincronizar las URLs",
+        "Could not sync the URLs"
+    ),
+    entry!("submodules.badge", "submódulo", "submodule"),
+    entry!(
+        "submodules.change_commit",
+        "El submódulo apunta a otro commit",
+        "The submodule points to another commit"
+    ),
+    entry!(
+        "submodules.change_modified",
+        "El submódulo tiene cambios sin guardar",
+        "The submodule has uncommitted changes"
+    ),
+    entry!(
+        "submodules.change_untracked",
+        "El submódulo tiene archivos sin seguimiento",
+        "The submodule has untracked files"
+    ),
+    entry!("lfs.title", "Git LFS", "Git LFS"),
+    entry!("lfs.loading", "Comprobando Git LFS…", "Checking Git LFS…"),
+    entry!(
+        "lfs.not_used",
+        "Este repositorio no usa Git LFS.",
+        "This repository does not use Git LFS."
+    ),
+    entry!("lfs.missing_title", "Falta git-lfs.", "git-lfs is missing."),
+    entry!(
+        "lfs.missing_hint",
+        "El repositorio usa Git LFS pero la herramienta no está instalada: verás punteros en lugar de los archivos. Instálala desde git-lfs.com.",
+        "The repository uses Git LFS but the tool is not installed: you will see pointers instead of the files. Install it from git-lfs.com."
+    ),
+    entry!("lfs.patterns", "Patrones:", "Patterns:"),
+    entry!("lfs.pull", "Descargar archivos", "Download files"),
+    entry!("lfs.pull_hint", "Ejecuta git lfs pull", "Runs git lfs pull"),
+    entry!(
+        "lfs.pulled",
+        "Archivos LFS descargados",
+        "LFS files downloaded"
+    ),
+    entry!(
+        "lfs.pull_failed",
+        "No se pudieron descargar los archivos LFS",
+        "Could not download the LFS files"
+    ),
+    entry!(
+        "lfs.pointers",
+        "{n} archivos son solo punteros: descárgalos para usarlos.",
+        "{n} files are pointers only: download them to use them."
+    ),
+    entry!("lfs.downloaded", "descargado", "downloaded"),
+    entry!("lfs.pointer", "puntero", "pointer"),
+    // ─────────── F-27 · Ignorar desde Cambios ───────────
+    entry!("ignore.menu", "Ignorar…", "Ignore…"),
+    entry!("ignore.menu_aria", "Ignorar {path}", "Ignore {path}"),
+    entry!(
+        "ignore.menu_file",
+        "Ignorar este archivo",
+        "Ignore this file"
+    ),
+    entry!(
+        "ignore.menu_extension",
+        "Ignorar todos los *.{ext}",
+        "Ignore all *.{ext} files"
+    ),
+    entry!(
+        "ignore.menu_folder",
+        "Ignorar la carpeta",
+        "Ignore the folder"
+    ),
+    entry!(
+        "ignore.menu_exclude",
+        "Excluir solo en local",
+        "Exclude locally only"
+    ),
+    entry!("ignore.title_file", "Ignorar el archivo", "Ignore the file"),
+    entry!(
+        "ignore.title_extension",
+        "Ignorar por extensión",
+        "Ignore by extension"
+    ),
+    entry!(
+        "ignore.title_folder",
+        "Ignorar la carpeta",
+        "Ignore the folder"
+    ),
+    entry!(
+        "ignore.title_exclude",
+        "Excluir solo en este clon",
+        "Exclude in this clone only"
+    ),
+    entry!("ignore.for_path", "Archivo: {path}", "File: {path}"),
+    entry!(
+        "ignore.loading",
+        "Preparando la regla…",
+        "Preparing the rule…"
+    ),
+    entry!("ignore.target", "Se añadirá a", "Will be added to"),
+    entry!("ignore.line", "Línea:", "Line:"),
+    entry!(
+        "ignore.already_present",
+        "La regla ya está en el archivo: no se añadirá de nuevo.",
+        "The rule is already in the file: it will not be added again."
+    ),
+    entry!(
+        "ignore.tracked",
+        "Git ya sigue esta ruta: la regla no la ignorará hasta que dejes de seguirla.",
+        "Git already tracks this path: the rule will not ignore it until you stop tracking it."
+    ),
+    entry!(
+        "ignore.untrack",
+        "Dejar de seguirla (git rm --cached)",
+        "Stop tracking it (git rm --cached)"
+    ),
+    entry!(
+        "ignore.untrack_hint",
+        "Los archivos siguen en tu disco; el próximo commit los quitará del repositorio.",
+        "The files stay on disk; the next commit removes them from the repository."
+    ),
+    entry!("ignore.confirm", "Ignorar", "Ignore"),
+    entry!(
+        "ignore.confirm_untrack",
+        "Ignorar y dejar de seguir",
+        "Ignore and untrack"
+    ),
+    entry!("ignore.done", "Regla añadida", "Rule added"),
+    entry!(
+        "ignore.failed",
+        "No se pudo añadir la regla",
+        "Could not add the rule"
+    ),
+    // ─────────── F-28 · Notificaciones del sistema ───────────
+    entry!(
+        "settings.notifications",
+        "Notificaciones del sistema",
+        "System notifications"
+    ),
+    entry!(
+        "settings.notifications_help",
+        "Avisa cuando Arka no está en primer plano: clonado terminado, fallos de fetch, pull o push, conflictos o fin de merge y rebase, e indexación de la Memoria.",
+        "Alerts you when Arka is in the background: clone finished, fetch, pull or push failures, merge and rebase conflicts or completion, and Memory indexing."
+    ),
+    entry!(
+        "notify.clone_failed",
+        "El clonado ha fallado",
+        "Clone failed"
+    ),
+    entry!("notify.remote_failed", "{op} ha fallado", "{op} failed"),
+    entry!(
+        "repo.autofetch_op",
+        "El fetch automático",
+        "Automatic fetch"
+    ),
+    entry!("notify.merge_done", "Merge completado", "Merge completed"),
+    entry!(
+        "notify.memory_indexed",
+        "Memoria indexada",
+        "Memory indexed"
+    ),
     // ─────────── Remotos SSH (F-24) ───────────
     entry!("ssh.nav", "Remotos SSH", "SSH remotes"),
     entry!("ssh.title", "Remotos SSH", "SSH remotes"),

@@ -14,15 +14,18 @@ use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
 use super::memory::RepoMemoryView;
+use super::reflog::RepoReflogView;
 use super::remotes::RemoteManager;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
 };
+use super::submodules::RepoSubmodulesView;
 use super::wizards::force_push::ForcePushWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
+use super::wizards::undo::UndoWizard;
 use crate::autofetch::{self, Blockers};
 use crate::components::audit_panel::AuditPanel;
 use crate::components::terminal_panel::TerminalPanel;
@@ -37,7 +40,7 @@ use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{spawn, use_async};
 
 #[component]
-fn NewBranchDialog(
+pub(crate) fn NewBranchDialog(
     repo: String,
     from: String,
     #[prop(into)] on_close: Callback<()>,
@@ -801,6 +804,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let pop_open = RwSignal::new(false);
     let base = StoredValue::new(repo.clone());
     let optimize_open = RwSignal::new(false);
+    // F-25.2: wizard de «Deshacer la última acción».
+    let undo_open = RwSignal::new(false);
     let force_push_open = RwSignal::new(false);
     let force_push_remote = RwSignal::new(None::<String>);
     let integrate_menu = RwSignal::new(false);
@@ -922,6 +927,11 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 Ok(()) => store.success(format!("{} completado", op.label()), None),
                 Err(e) => {
                     store.report(&e, &format!("{} ha fallado", op.label()));
+                    crate::notify::notify(
+                        store,
+                        tf("notify.remote_failed", &[("op", op.label().to_string())]),
+                        e.message.clone(),
+                    );
                     // F-08: si el push normal se rechaza por no ser avance rápido,
                     // ofrecemos el wizard de force push con lease.
                     if matches!(
@@ -958,11 +968,21 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             store.end_network(&tab);
             let at = js_sys::Date::now();
             now.try_set(at);
+            let notify_failure = result.is_err()
+                && fetch_state.with_untracked(autofetch::FetchState::should_notify_failure);
             fetch_state.try_update(|s| match &result {
                 Ok(()) => s.succeeded(at),
                 // Sin toasts: el error queda en el tooltip del indicador.
                 Err(e) => s.failed(at, e.message.clone()),
             });
+            // F-28: con la ventana en segundo plano, el primer fallo seguido se avisa por el sistema.
+            if let (true, Err(e)) = (notify_failure, &result) {
+                crate::notify::notify(
+                    store,
+                    tf("notify.remote_failed", &[("op", t("repo.autofetch_op"))]),
+                    e.message.clone(),
+                );
+            }
             // Ahead/behind, ramas remotas e Historial se recargan con el mismo tick de siempre.
             if result.is_ok() {
                 reload.run(());
@@ -1050,6 +1070,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 }
             }
             RepoCommand::Optimize => optimize_open.set(true),
+            RepoCommand::Undo => undo_open.set(true),
         }
     });
 
@@ -1216,6 +1237,15 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             }
                         })
                 }}
+                <button
+                    class="tool undo-tool"
+                    disabled=move || busy.get().is_some()
+                    on:click=move |_| undo_open.set(true)
+                    title=move || t("undo.hint")
+                >
+                    <span class="ico"><Icon name="undo" /></span>
+                    {move || t("undo.button")}
+                </button>
                 <button
                     class="tool"
                     disabled=move || net_busy() || !has_remote()
@@ -1547,6 +1577,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
                     {view_tab(RepoView::Memory, "memory", Signal::derive(|| t("repo.memory")))}
                     {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
+                    {view_tab(RepoView::Reflog, "history", Signal::derive(|| t("repo.reflog")))}
+                    {view_tab(RepoView::Submodules, "package", Signal::derive(|| t("repo.submodules")))}
                 </div>
                 <div class="content">
                     {move || match state.view.get() {
@@ -1580,6 +1612,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                         RepoView::Health => {
                             view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Reflog => {
+                            view! { <RepoReflogView repo=current() on_changed=reload /> }.into_any()
+                        }
+                        RepoView::Submodules => {
+                            view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
+                                .into_any()
                         }
                     }}
                 </div>
@@ -1661,6 +1700,19 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             <OptimizeWizard
                                 repo=path.get_value()
                                 on_close=move |()| optimize_open.set(false)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                undo_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <UndoWizard
+                                repo=current()
+                                on_close=move |()| undo_open.set(false)
                                 on_done=reload
                             />
                         }

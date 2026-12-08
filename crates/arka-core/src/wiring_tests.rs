@@ -34,8 +34,9 @@ use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIntegration, FakeMaintenance,
-    FakePatch, FakeRemotes, FakeStashes, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIgnore, FakeIntegration,
+    FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes, FakeSubmodules,
+    FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -44,6 +45,10 @@ use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    let refs = Arc::new(FakeRefs::default());
+    let journal = Arc::new(InMemoryDocumentStore::new(
+        crate::version_control::domain::OperationJournal::default(),
+    ));
     let history = Arc::new(FakeHistory::new());
     let file_history = Arc::new(FakeFileHistory::default());
     let wt = Arc::new(FakeWorkingTree::new());
@@ -214,7 +219,43 @@ fn bus() -> Bus {
         .register::<Stage, _>(vc::StageHandler::new(wt.clone()))
         .register::<Unstage, _>(vc::UnstageHandler::new(wt.clone()))
         .register::<Discard, _>(vc::DiscardHandler::new(wt.clone()))
-        .register::<Commit, _>(vc::CommitHandler::new(wt.clone()))
+        .register::<Commit, _>(vc::JournaledHandler::new(
+            vc::CommitHandler::new(wt.clone()),
+            refs.clone(),
+            journal.clone(),
+            clock.clone(),
+        ))
+        // F-27: ignorar desde Cambios
+        .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(Arc::new(FakeIgnore::default())))
+        // F-26: submódulos y LFS
+        .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
+        .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        // F-25: reflog, restaurar y deshacer
+        .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
+        .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
+        .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
+            refs.clone(),
+            wt.clone(),
+            journal.clone(),
+        ))
+        .register::<UndoLastOperation, _>(vc::UndoLastOperationHandler::new(
+            refs.clone(),
+            wt.clone(),
+            branches.clone(),
+            journal.clone(),
+        ))
         .register::<Stash, _>(vc::StashHandler::new(wt.clone()))
         .register::<StashPop, _>(vc::StashPopHandler::new(stashes.clone()))
         .register::<VcStashes, _>(vc::StashesQueryHandler::new(stashes.clone()))
@@ -501,9 +542,10 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         ShowInFolder::TYPE,
         SaveMarkdown::TYPE,
         OpenAssistantWindow::TYPE,
+        NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 196 - app_only.len());
+    assert_eq!(registered.len(), 208 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

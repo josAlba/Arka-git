@@ -330,6 +330,25 @@ export async function installTauriMock(
             return { valid: true, error: null, warnings: [] };
           case 'vc.validateCommitMessage':
             return { valid: true, error: null, warnings: [] };
+          case 'vc.reflog':
+            return data.reflog;
+          case 'vc.undoPreview':
+            return data.undoPlan;
+          case 'vc.undo':
+          case 'vc.restoreRef':
+            return null;
+          case 'vc.submodules':
+            return data.submodules;
+          case 'vc.lfs.status':
+            return data.lfsStatus;
+          case 'vc.ignore.preview':
+            return data.ignorePreview;
+          case 'vc.ignore.add':
+            return null;
+          case 'vc.submodules.update':
+          case 'vc.submodules.sync':
+          case 'vc.lfs.pull':
+            return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':
@@ -447,6 +466,7 @@ export async function installTauriMock(
             return { branch: 'main', dirtyCount: 2, ahead: 1, behind: 0 };
           case 'workspace.clone':
             return { path: `${payload.parentDir}/${payload.directoryName}` };
+          case 'shell.notify':
           case 'shell.openExternal':
           case 'shell.showInFolder':
           case 'shell.openAssistantWindow':

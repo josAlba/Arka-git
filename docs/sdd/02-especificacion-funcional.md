@@ -302,7 +302,9 @@ Escenario: No se puede marcar resuelto con marcadores
   - Al terminar con éxito se recargan estado (ahead/behind), ramas remotas e Historial con el refresco habitual.
   - La barra del repositorio muestra un indicador discreto («Fetch hace 2 minutos», «Comprobando remotos…» con el
     icono de Fetch girando) y, si hay commits por traer, un aviso «↓3 en origin/main». Un fallo **no** abre modales
-    ni toasts: el indicador pasa a aviso y el tooltip muestra el error.
+    ni toasts: el indicador pasa a aviso y el tooltip muestra el error. Si la ventana no tiene el foco y las
+    notificaciones están activas (F-28), el **primer** fallo seguido se avisa por el sistema; mientras siga fallando
+    no se insiste, y tras un éxito vuelve a avisarse.
   - Fuera de alcance: el fetch automático de los repositorios de Proyectos/Inicio que no están abiertos (siguen con
     «Fetch de todos» manual y el refresco local de F-19.5, que no hace red).
 ```gherkin
@@ -1010,4 +1012,184 @@ Escenario: Abrir una terminal remota
   Dado un repositorio remoto "~/src/api" en la conexión "dev"
   Cuando pulso "Abrir terminal"
   Entonces se abre una pestaña de terminal que ejecuta ssh -t y entra en "~/src/api"
+```
+
+## F-25 · Reflog y «Deshacer la última acción» — P1
+
+**Historia**: Como usuario quiero recuperar el estado anterior a un reset, rebase, merge, commit, checkout o borrado
+de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente qué va a hacer antes de hacerlo.
+
+### F-25.1 Vista Reflog
+- Pestaña **Reflog** del repositorio: entradas de `git reflog` de HEAD (más reciente primero, 200 como máximo) con
+  selector `HEAD@{n}`, hash corto, acción (commit, amend, checkout, reset, rebase, merge, pull, cherry-pick, revert,
+  rama, clone u otro), mensaje y fecha relativa. El parser vive en `arka-infra` (`git/refs.rs`).
+- Por entrada: **Restaurar** (wizard de 2 pasos) y **Crear una rama aquí** (diálogo de nueva rama).
+- Restaurar HEAD usa `git reset --keep <hash>` (nunca `--hard`); restaurar otra rama local que no es la actual usa
+  `git branch -f <rama> <hash>`, sin tocar HEAD ni el árbol de trabajo. Con una operación en curso se rechaza.
+
+### F-25.2 Diario de operaciones y «Deshacer»
+- Las operaciones de historia lanzadas desde Arka (commit, amend, reset, rebase, merge, checkout, borrado de rama y
+  restauración F-25.1) se registran en un **diario** (`operation-journal.json`, `DocumentStore`) con la foto de las
+  referencias **antes y después**: rama actual, HEAD y, si aplica, la rama afectada (destino del merge, rama borrada,
+  rama restaurada). Solo se registra si la operación terminó y cambió alguna referencia. Máximo 200 entradas.
+- **Deshacer** (botón de la barra del repositorio, botón de la vista Reflog y comando de la paleta F-53 «Deshacer la
+  última acción») abre un wizard con la operación, el antes → después, el comando equivalente y los avisos.
+- La decisión es pura (`arka-core`, `plan_undo`):
+  - commit / amend → `git reset --soft <antes>` (los cambios vuelven al índice; nada se pierde);
+  - reset / rebase / merge / restaurar HEAD → `git reset --keep <antes>`;
+  - merge o restauración sobre una rama que no es la actual → `git branch -f <rama> <antes>`;
+  - checkout → `git checkout <rama o hash anterior>`;
+  - borrado de rama → `git branch <rama> <último hash>`.
+- **Bloqueos**: nada que deshacer, operación en curso, conflictos, HEAD/rama movidos después de la operación (se
+  sugiere el Reflog), la rama a recrear ya existe, o el primer commit del repositorio.
+- **Avisos**: cambios sin commit (se usa `--keep`: git cancela si chocarían) y merge que cambió de rama antes de
+  integrar (se deshace la rama destino, no el cambio de rama).
+- El comando recibe el `entryId` confirmado y falla con `undo.stale` si ya no es la última entrada. Una vez deshecha,
+  la entrada se marca y «Deshacer» pasa a la anterior.
+- **Fuera de alcance**: operaciones hechas fuera de Arka (terminal, otros clientes) y rebase/merge que terminan tras
+  resolver conflictos con «Continuar» no entran en el diario; para ellas está el Reflog. «Rehacer» no existe.
+
+```gherkin
+Escenario: Deshacer un commit
+  Dado que hice un commit desde Arka
+  Cuando pulso «Deshacer»
+  Entonces el wizard muestra "git reset --soft <hash anterior>"
+  Y al confirmar HEAD vuelve atrás con los cambios preparados
+
+Escenario: Deshacer con cambios sin commit
+  Dado un reset hecho desde Arka y cambios locales sin commit
+  Cuando abro «Deshacer»
+  Entonces veo el aviso de que se usará --keep y git cancelará si chocan
+
+Escenario: El repositorio cambió después
+  Dado un reset hecho desde Arka y un commit posterior hecho en la terminal
+  Cuando abro «Deshacer»
+  Entonces el wizard lo bloquea y sugiere usar el Reflog
+
+Escenario: Recuperar una rama borrada
+  Dado que borré la rama feature/x desde Arka
+  Cuando confirmo «Deshacer»
+  Entonces feature/x vuelve a existir en su último commit
+```
+
+## F-26 · Submódulos y Git LFS — P2
+
+**Objetivo**: que los repositorios con submódulos o con archivos en Git LFS se entiendan y se pongan al día sin ir a
+la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`.
+
+### F-26.1 Submódulos
+- Nueva pestaña **Submódulos** del repositorio con cada submódulo: ruta, URL (de `.gitmodules`), commit esperado por
+  el repositorio, commit actual y estado: *sin inicializar*, *al día*, *con cambios*, *otro commit* o *en conflicto*.
+  Se calcula en `arka-core` (`build_submodules`) a partir de `git submodule status [--cached] --recursive`,
+  `git config -f .gitmodules` y `git status --porcelain=v2`.
+- Acciones por submódulo y para todos: **Actualizar** (`git submodule update --init --recursive [-- <ruta>]`, con
+  progreso), **Sincronizar URL** (`git submodule sync --recursive [-- <ruta>]`) y **Abrir** el submódulo como
+  repositorio en Arka (deshabilitado si no está inicializado). Las rutas se validan (`submodule.invalid-path`).
+- En **Cambios**, una entrada que es un submódulo (`S...` en porcelain v2, `StatusDto.submodules`) se marca con la
+  insignia «submódulo» y un texto que dice si apunta a otro commit, tiene cambios o archivos sin seguimiento.
+
+### F-26.2 Git LFS
+- Detecta `filter=lfs` en el `.gitattributes` raíz (patrones listados) y si `git-lfs` está instalado
+  (`git lfs version`). Si el repositorio usa LFS y falta la herramienta, la pestaña muestra un aviso.
+- Lista `git lfs ls-files` marcando los archivos que son **solo puntero** y cuántos faltan por descargar.
+- **Descargar archivos** ejecuta `git lfs pull` con progreso; sin `git-lfs` falla con `lfs.not-installed` y el botón
+  aparece deshabilitado.
+- **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs track`/`migrate`, bloqueos LFS y la instalación de
+  `git-lfs`; tampoco se añaden ni eliminan submódulos desde Arka.
+
+```gherkin
+Escenario: Submódulo sin inicializar
+  Dado un repositorio con un submódulo que nunca se inicializó
+  Cuando abro la pestaña Submódulos
+  Entonces lo veo como «Sin inicializar» y no puedo abrirlo
+  Y al pulsar «Actualizar» se ejecuta git submodule update --init --recursive
+
+Escenario: Submódulo modificado en Cambios
+  Dado que edité un archivo dentro de un submódulo
+  Cuando abro Cambios
+  Entonces su ruta aparece con la insignia «submódulo» y no como un archivo normal
+
+Escenario: Falta git-lfs
+  Dado un repositorio con filter=lfs en .gitattributes y sin git-lfs instalado
+  Cuando abro la pestaña Submódulos
+  Entonces veo el aviso «Falta git-lfs» y «Descargar archivos» está deshabilitado
+```
+
+## F-27 · Ignorar desde Cambios — P2
+
+**Objetivo**: dejar de ver en Cambios archivos que no deben versionarse sin editar `.gitignore` a mano.
+
+- Cada fila de «Sin preparar» en Cambios tiene un menú **Ignorar…** (clic derecho o botón de la fila) con:
+  - **Ignorar este archivo** → `/ruta/al/archivo` en `.gitignore` (anclado a la raíz);
+  - **Ignorar todos los \*.ext** → `*.ext` en `.gitignore` (solo si el archivo tiene extensión; `.env` no cuenta);
+  - **Ignorar la carpeta** → `/carpeta/` en `.gitignore` (solo si el archivo está dentro de una carpeta);
+  - **Excluir solo en local** → `/ruta/al/archivo` en `.git/info/exclude` (la ruta la da
+    `git rev-parse --git-path info/exclude`, válido en worktrees); no se comparte con el equipo.
+- Un wizard muestra el **archivo destino** y la **línea** que se añadirá antes de confirmar.
+- La generación de la regla es pura (`arka-core`, `ignore_pattern`): escapa `*`, `?`, `[`, `]`, `\`, un `#` o `!`
+  inicial y los espacios finales; ancla con `/` las reglas de archivo y carpeta; rechaza rutas absolutas, con `..` o
+  que empiezan por `-` (`ignore.invalid-path`). Si la regla ya está en el archivo no se duplica y el wizard no deja
+  confirmar.
+- La escritura del archivo es E/S y va por `arka-infra` (`GitIgnoreFiles`): añade al final con salto de línea y crea
+  la carpeta si falta.
+- Si la ruta **ya tiene seguimiento** (`git ls-files`), el wizard avisa de que la regla no bastará y ofrece
+  «Dejar de seguirla» (`git rm --cached -r -- <ruta>`), con el comando a la vista y botón de peligro. Los archivos
+  siguen en disco.
+- **Fuera de alcance**: `.gitignore` de subcarpetas, quitar reglas existentes, reglas de negación (`!`) y el menú en
+  la lista de preparados o en el panel WIP del Historial.
+
+```gherkin
+Escenario: Ignorar por extensión
+  Dado un archivo sin seguimiento logs/app.log
+  Cuando elijo «Ignorar todos los *.log» y confirmo
+  Entonces .gitignore termina con "*.log" y el archivo desaparece de Cambios
+
+Escenario: Excluir solo en local
+  Dado un archivo sin seguimiento tmp/cache.bin
+  Cuando elijo «Excluir solo en local»
+  Entonces el wizard muestra ".git/info/exclude" y la línea "/tmp/cache.bin"
+
+Escenario: Archivo con seguimiento
+  Dado config/local.toml ya versionado
+  Cuando elijo «Ignorar este archivo»
+  Entonces el wizard avisa y ofrece "git rm --cached -r -- config/local.toml" con confirmación
+```
+
+## F-28 · Notificaciones del sistema — P2
+
+**Objetivo**: enterarse de que algo terminó o falló sin tener Arka delante.
+
+- Notificación nativa del sistema (`tauri-plugin-notification`) **solo si la ventana no tiene el foco**
+  (`document.hasFocus()`) y el ajuste está activo. Con la ventana delante basta el toast de siempre.
+- Eventos: clonado terminado o fallido, fetch / pull / push / publicar fallidos (barra del repositorio), merge y
+  rebase con conflictos o terminados (wizards), y fin de una indexación de la Memoria (pestaña Memoria abierta).
+- **Ajustes → General → «Notificaciones del sistema»**, activado por defecto. Se guarda en
+  `AppSettingsDto.notifications_enabled` (último campo, `#[serde(default = true)]`; los documentos antiguos cargan
+  activado) y `SettingsPatch.notifications_enabled` (ausente conserva el valor).
+- Servicio reutilizable en la UI: `notify::notify(store, título, cuerpo)` decide (`format::should_notify`, puro) y
+  envía el comando `shell.notify` (`NotifySystem { title, body }`). El backend lo atiende en `src-tauri/shell.rs`
+  (solo app), limpia caracteres de control y recorta título (80) y cuerpo (240). Los fallos se ignoran.
+- Seguridad: el plugin se invoca desde Rust, nunca desde la webview, así que **no se añade ningún permiso** a
+  `capabilities/default.json` (la webview no puede lanzar notificaciones arbitrarias) y la CSP no cambia (el canal
+  es el IPC existente).
+- En E2E el mock registra `shell.notify` en `window.__ARKA_E2E__.calls` y el foco se simula sobrescribiendo
+  `Document.prototype.hasFocus`.
+- **Fuera de alcance**: autofetch (el servicio queda listo para que lo llame), acciones dentro de la notificación,
+  agrupar avisos y notificar la indexación de la Memoria si su pestaña no está abierta.
+
+```gherkin
+Escenario: Push fallido en segundo plano
+  Dado que Arka no tiene el foco y las notificaciones están activadas
+  Cuando falla un push
+  Entonces recibo una notificación del sistema "Push ha fallado" con el error
+
+Escenario: Ventana en primer plano
+  Dado que Arka tiene el foco
+  Cuando falla un fetch
+  Entonces solo veo el toast, sin notificación del sistema
+
+Escenario: Desactivadas
+  Dado que desactivé «Notificaciones del sistema» en Ajustes
+  Cuando termina un clonado sin foco
+  Entonces no se envía ninguna notificación
 ```

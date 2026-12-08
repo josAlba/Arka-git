@@ -32,6 +32,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
     una terminal `ssh -t` en su carpeta dentro del panel de Terminal.
   - Usa el cliente `ssh` del sistema con argumentos en array, `BatchMode` y `StrictHostKeyChecking=accept-new`; las
     rutas y valores del comando remoto van entrecomillados para el shell del servidor.
+- **Reflog y «Deshacer la última acción»** (F-25): nueva pestaña Reflog con las entradas de HEAD, desde donde se
+  restaura HEAD (`reset --keep`) u otra rama (`branch -f`) o se crea una rama en cualquier punto. El botón
+  «Deshacer» (también en la paleta) usa un diario de las operaciones hechas desde Arka para revertir la última
+  (commit, amend, reset, rebase, merge, checkout o borrado de rama) con un wizard que enseña el comando, avisa de
+  los cambios sin commit y bloquea si no es seguro. Nunca usa `--hard`.
+- **Submódulos y Git LFS** (F-26): nueva pestaña Submódulos con la ruta, la URL, el commit esperado y el actual y el
+  estado de cada submódulo, con «Actualizar» (`update --init --recursive`), «Sincronizar URL» y «Abrir» como
+  repositorio. En Cambios, los submódulos modificados llevan su insignia. Si el repositorio usa Git LFS, la pestaña
+  lista los archivos que son solo puntero, avisa si falta `git-lfs` y ofrece «Descargar archivos» (`git lfs pull`).
+- **Ignorar desde Cambios** (F-27): clic derecho (o el botón «Ignorar…») sobre un archivo sin preparar para ignorar
+  ese archivo, todos los `*.ext` o su carpeta en `.gitignore`, o excluirlo solo en local (`.git/info/exclude`). El
+  wizard enseña la línea y el archivo destino antes de confirmar, no duplica reglas y, si el archivo ya está
+  versionado, ofrece `git rm --cached` con confirmación.
+- **Notificaciones del sistema** (F-28): si Arka no está en primer plano, avisa al terminar o fallar un clonado, al
+  fallar fetch, pull o push, cuando un merge o rebase termina o deja conflictos y al acabar de indexar la Memoria.
+  Se desactivan en Ajustes («Notificaciones del sistema», activado por defecto).
 
 ## [0.11.0] - 2026-12-08
 

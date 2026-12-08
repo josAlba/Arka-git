@@ -176,6 +176,22 @@ fn General() -> impl IntoView {
                 <p class="muted" style="margin: -10px 0 0">
                     {move || t("settings.gravatar_help")}
                 </p>
+                <div class="settings-notifications">
+                    <Toggle
+                        checked=d.notifications_enabled
+                        on_change=move |enabled| {
+                            store.notifications_enabled.set(enabled);
+                            update(SettingsPatch {
+                                notifications_enabled: Some(enabled),
+                                ..Default::default()
+                            });
+                        }
+                        label=move || t("settings.notifications")
+                    />
+                </div>
+                <p class="muted" style="margin: -10px 0 0">
+                    {move || t("settings.notifications_help")}
+                </p>
                 <Field
                     label=move || t("settings.auto_refresh")
                     help=move || t("settings.auto_refresh_help")

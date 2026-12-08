@@ -1,0 +1,320 @@
+//! F-25: reflog, diario de operaciones y «Deshacer» sobre git real en carpetas temporales.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use arka_contract::{
+    Commit, DeleteBranch, ReflogActionDto, RestoreRef, UndoActionDto, UndoLastOperation,
+    UndoWarningDto, VcReflog, VcUndoPreview,
+};
+use arka_core::shared::{Ctx, FixedClock, Handler, InMemoryDocumentStore};
+use arka_core::version_control::application::ports::RefGateway;
+use arka_core::version_control::application::{
+    CommitHandler, DeleteBranchHandler, JournaledHandler, ReflogQueryHandler, RestoreRefHandler,
+    UndoLastOperationHandler, UndoPreviewHandler,
+};
+use arka_core::version_control::domain::OperationJournal;
+use arka_infra::{GitBranches, GitRefs, GitRunner, GitWorkingTree};
+use tempfile::TempDir;
+
+fn canonical(p: &Path) -> PathBuf {
+    let c = std::fs::canonicalize(p).expect("canonicalize");
+    let s = c.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => c,
+    }
+}
+
+struct Sandbox {
+    _tmp: TempDir,
+    dir: PathBuf,
+    git: GitRunner,
+}
+
+impl Sandbox {
+    async fn new() -> Self {
+        let tmp = tempfile::Builder::new()
+            .prefix("arka-undo-")
+            .tempdir()
+            .expect("tempdir");
+        let base = canonical(tmp.path());
+        let global = base.join(".gitconfig-global");
+        std::fs::write(&global, "").expect("global config");
+        let git = GitRunner::new()
+            .with_env("GIT_CONFIG_GLOBAL", global.to_string_lossy())
+            .with_env("GIT_CONFIG_NOSYSTEM", "1")
+            .with_env("GIT_AUTHOR_NAME", "Test")
+            .with_env("GIT_AUTHOR_EMAIL", "t@x.com")
+            .with_env("GIT_COMMITTER_NAME", "Test")
+            .with_env("GIT_COMMITTER_EMAIL", "t@x.com");
+        let dir = base.join("w");
+        std::fs::create_dir(&dir).expect("workdir");
+        let sb = Self {
+            _tmp: tmp,
+            dir,
+            git,
+        };
+        sb.sh(&["init", "-q", "-b", "main"]).await;
+        sb.commit_file("a.txt", "uno\n", "inicial").await;
+        sb
+    }
+
+    fn root(&self) -> String {
+        self.dir.to_string_lossy().into_owned()
+    }
+
+    async fn sh(&self, args: &[&str]) -> String {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        match self.git.exec(&self.root(), &args).await {
+            Ok(out) => out.trim().to_string(),
+            Err(e) => panic!("git {}: {e}", args.join(" ")),
+        }
+    }
+
+    async fn commit_file(&self, file: &str, content: &str, message: &str) {
+        std::fs::write(self.dir.join(file), content).expect("write");
+        self.sh(&["add", "--", file]).await;
+        self.sh(&["commit", "-q", "-m", message]).await;
+    }
+
+    async fn head(&self) -> String {
+        self.sh(&["rev-parse", "HEAD"]).await
+    }
+}
+
+fn journal() -> Arc<InMemoryDocumentStore<OperationJournal>> {
+    Arc::new(InMemoryDocumentStore::new(OperationJournal::default()))
+}
+
+fn clock() -> Arc<FixedClock> {
+    Arc::new(FixedClock::at("2026-12-08T10:00:00Z"))
+}
+
+#[tokio::test]
+async fn f_25_el_reflog_real_se_lista_con_acciones() {
+    let sb = Sandbox::new().await;
+    sb.sh(&["checkout", "-q", "-b", "dev"]).await;
+    sb.commit_file("b.txt", "b\n", "feat: b").await;
+    sb.sh(&["checkout", "-q", "main"]).await;
+    let refs = Arc::new(GitRefs::new(sb.git.clone()));
+    let out = ReflogQueryHandler::new(refs)
+        .handle(
+            VcReflog {
+                repo: sb.root(),
+                reference: None,
+                limit: Some(10),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("reflog");
+    let actions: Vec<_> = out.iter().map(|e| e.action).collect();
+    assert_eq!(
+        actions,
+        vec![
+            ReflogActionDto::Checkout,
+            ReflogActionDto::Commit,
+            ReflogActionDto::Checkout,
+            ReflogActionDto::Commit
+        ]
+    );
+    assert_eq!(out[0].selector, "HEAD@{0}");
+    assert_eq!(out[1].message, "feat: b");
+    assert!(out[0].date.starts_with("20"), "{}", out[0].date);
+}
+
+#[tokio::test]
+async fn f_25_deshacer_un_commit_hecho_desde_arka_devuelve_los_cambios_al_indice() {
+    let sb = Sandbox::new().await;
+    let before = sb.head().await;
+    let refs = Arc::new(GitRefs::new(sb.git.clone()));
+    let wt = Arc::new(GitWorkingTree::new(sb.git.clone()));
+    let store = journal();
+    std::fs::write(sb.dir.join("a.txt"), "uno\ndos\n").unwrap();
+    sb.sh(&["add", "a.txt"]).await;
+    JournaledHandler::new(
+        CommitHandler::new(wt.clone()),
+        refs.clone(),
+        store.clone(),
+        clock(),
+    )
+    .handle(
+        Commit {
+            repo: sb.root(),
+            summary: "feat: dos".into(),
+            body: String::new(),
+            amend: false,
+        },
+        &Ctx::default(),
+    )
+    .await
+    .expect("commit");
+    assert_ne!(sb.head().await, before);
+
+    let plan = UndoPreviewHandler::new(refs.clone(), wt.clone(), store.clone())
+        .handle(VcUndoPreview { repo: sb.root() }, &Ctx::default())
+        .await
+        .expect("preview");
+    assert_eq!(plan.action, Some(UndoActionDto::ResetSoft));
+    let id = plan.entry.expect("entrada").id;
+
+    UndoLastOperationHandler::new(
+        refs.clone(),
+        wt.clone(),
+        Arc::new(GitBranches::new(sb.git.clone())),
+        store.clone(),
+    )
+    .handle(
+        UndoLastOperation {
+            repo: sb.root(),
+            entry_id: id,
+        },
+        &Ctx::default(),
+    )
+    .await
+    .expect("undo");
+    assert_eq!(sb.head().await, before);
+    // `--soft`: el cambio sigue preparado.
+    assert_eq!(sb.sh(&["diff", "--cached", "--name-only"]).await, "a.txt");
+}
+
+#[tokio::test]
+async fn f_25_deshacer_un_borrado_de_rama_la_recrea_en_su_ultimo_hash() {
+    let sb = Sandbox::new().await;
+    sb.sh(&["checkout", "-q", "-b", "feature/x"]).await;
+    sb.commit_file("x.txt", "x\n", "feat: x").await;
+    let tip = sb.head().await;
+    sb.sh(&["checkout", "-q", "main"]).await;
+    let refs = Arc::new(GitRefs::new(sb.git.clone()));
+    let wt = Arc::new(GitWorkingTree::new(sb.git.clone()));
+    let branches = Arc::new(GitBranches::new(sb.git.clone()));
+    let store = journal();
+    JournaledHandler::new(
+        DeleteBranchHandler::new(branches.clone()),
+        refs.clone(),
+        store.clone(),
+        clock(),
+    )
+    .handle(
+        DeleteBranch {
+            repo: sb.root(),
+            name: "feature/x".into(),
+            force: true,
+        },
+        &Ctx::default(),
+    )
+    .await
+    .expect("delete");
+    assert_eq!(
+        refs.snapshot(&sb.root(), Some("feature/x"))
+            .await
+            .unwrap()
+            .tracked,
+        None
+    );
+
+    let plan = UndoPreviewHandler::new(refs.clone(), wt.clone(), store.clone())
+        .handle(VcUndoPreview { repo: sb.root() }, &Ctx::default())
+        .await
+        .unwrap();
+    assert_eq!(plan.action, Some(UndoActionDto::RecreateBranch));
+    UndoLastOperationHandler::new(refs.clone(), wt, branches, store)
+        .handle(
+            UndoLastOperation {
+                repo: sb.root(),
+                entry_id: plan.entry.unwrap().id,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("undo");
+    assert_eq!(
+        refs.snapshot(&sb.root(), Some("feature/x"))
+            .await
+            .unwrap()
+            .tracked
+            .as_deref(),
+        Some(tip.as_str())
+    );
+}
+
+#[tokio::test]
+async fn f_25_restaurar_head_con_keep_conserva_cambios_locales_y_avisa_al_deshacer() {
+    let sb = Sandbox::new().await;
+    let first = sb.head().await;
+    sb.commit_file("b.txt", "b\n", "feat: b").await;
+    let second = sb.head().await;
+    let refs = Arc::new(GitRefs::new(sb.git.clone()));
+    let wt = Arc::new(GitWorkingTree::new(sb.git.clone()));
+    let store = journal();
+    // Cambio local en un archivo que no difiere entre ambos commits: `--keep` lo conserva.
+    std::fs::write(sb.dir.join("a.txt"), "uno\nlocal\n").unwrap();
+    JournaledHandler::new(
+        RestoreRefHandler::new(refs.clone(), wt.clone()),
+        refs.clone(),
+        store.clone(),
+        clock(),
+    )
+    .handle(
+        RestoreRef {
+            repo: sb.root(),
+            target: first.clone(),
+            branch: None,
+        },
+        &Ctx::default(),
+    )
+    .await
+    .expect("restore");
+    assert_eq!(sb.head().await, first);
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("a.txt")).unwrap(),
+        "uno\nlocal\n"
+    );
+
+    let plan = UndoPreviewHandler::new(refs.clone(), wt.clone(), store.clone())
+        .handle(VcUndoPreview { repo: sb.root() }, &Ctx::default())
+        .await
+        .unwrap();
+    assert_eq!(plan.action, Some(UndoActionDto::ResetKeep));
+    assert_eq!(plan.warnings, vec![UndoWarningDto::DirtyTree]);
+    UndoLastOperationHandler::new(refs, wt, Arc::new(GitBranches::new(sb.git.clone())), store)
+        .handle(
+            UndoLastOperation {
+                repo: sb.root(),
+                entry_id: plan.entry.unwrap().id,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("undo");
+    assert_eq!(sb.head().await, second);
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("a.txt")).unwrap(),
+        "uno\nlocal\n"
+    );
+}
+
+#[tokio::test]
+async fn f_25_restaurar_otra_rama_la_mueve_sin_tocar_head() {
+    let sb = Sandbox::new().await;
+    let first = sb.head().await;
+    sb.sh(&["branch", "dev"]).await;
+    sb.commit_file("b.txt", "b\n", "feat: b").await;
+    sb.sh(&["branch", "-f", "dev", "HEAD"]).await;
+    let head = sb.head().await;
+    let refs = Arc::new(GitRefs::new(sb.git.clone()));
+    RestoreRefHandler::new(refs.clone(), Arc::new(GitWorkingTree::new(sb.git.clone())))
+        .handle(
+            RestoreRef {
+                repo: sb.root(),
+                target: first.clone(),
+                branch: Some("dev".into()),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("restore dev");
+    assert_eq!(sb.head().await, head);
+    assert_eq!(sb.sh(&["rev-parse", "dev"]).await, first);
+}

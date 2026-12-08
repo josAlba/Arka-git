@@ -838,6 +838,7 @@ mod tests {
             )],
             operation: None,
             can_commit: true,
+            submodules: Vec::new(),
         };
         let groups = wip_groups(&status);
         assert_eq!(

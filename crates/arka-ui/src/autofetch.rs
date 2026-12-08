@@ -39,6 +39,12 @@ impl FetchState {
         self.last_attempt_ms = Some(now_ms);
         self.error = Some(message.into());
     }
+
+    /// F-08.1/F-28: un fallo del fetch automático se notifica solo si el intento anterior no
+    /// falló ya; si la red sigue caída no se insiste cada pocos minutos.
+    pub fn should_notify_failure(&self) -> bool {
+        self.error.is_none()
+    }
 }
 
 /// Lo que impide un fetch automático aunque haya pasado el intervalo.
@@ -117,6 +123,19 @@ mod tests {
     use super::*;
 
     const MIN: f64 = 60_000.0;
+
+    #[test]
+    fn f_08_1_solo_notifica_el_primer_fallo_seguido() {
+        let mut s = FetchState::default();
+        assert!(s.should_notify_failure(), "primer fallo");
+        s.failed(0.0, "sin red");
+        assert!(
+            !s.should_notify_failure(),
+            "el fallo se repite: no se insiste"
+        );
+        s.succeeded(MIN);
+        assert!(s.should_notify_failure(), "tras un éxito vuelve a avisar");
+    }
 
     #[test]
     fn f_08_1_toca_al_cumplirse_el_intervalo_desde_que_se_armo() {

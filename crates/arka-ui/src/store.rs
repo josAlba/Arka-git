@@ -4,8 +4,8 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use arka_contract::{
-    DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED, ErrorDto, HistoryFilterDto,
-    ProjectSnapshotDto, WorkspaceSnapshot,
+    DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED, DEFAULT_NOTIFICATIONS_ENABLED, ErrorDto,
+    HistoryFilterDto, ProjectSnapshotDto, WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -49,6 +49,10 @@ pub enum RepoView {
     Memory,
     /// F-17: salud, fsck y mantenimiento del repositorio.
     Health,
+    /// F-25: reflog con restauración y «Deshacer».
+    Reflog,
+    /// F-26: submódulos y Git LFS.
+    Submodules,
 }
 
 /// F-53: órdenes que la paleta envía a la pantalla del repositorio.
@@ -64,6 +68,8 @@ pub enum RepoCommand {
     Stash,
     StashPop,
     Optimize,
+    /// F-25.2: abre el wizard de «Deshacer la última acción».
+    Undo,
 }
 
 /// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.
@@ -270,6 +276,8 @@ pub struct Store {
     /// F-08.1: minutos entre fetch automáticos (`0` = desactivado). Se carga al arrancar y lo
     /// actualiza Ajustes; el temporizador del repositorio se rearma al cambiar.
     pub auto_fetch_minutes: RwSignal<u32>,
+    /// F-28: notificaciones del sistema activas.
+    pub notifications_enabled: RwSignal<bool>,
     /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
     pub settings_target: RwSignal<Option<String>>,
     /// #173: barra lateral de ramas y panel de detalle (visibles y anchos, en localStorage).
@@ -375,6 +383,7 @@ impl Store {
             shortcuts_open: RwSignal::new(false),
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
             auto_fetch_minutes: RwSignal::new(DEFAULT_AUTO_FETCH_MINUTES),
+            notifications_enabled: RwSignal::new(DEFAULT_NOTIFICATIONS_ENABLED),
             settings_target: RwSignal::new(None),
             sidebar_open: RwSignal::new(load_open(&panels::SIDEBAR)),
             sidebar_width: RwSignal::new(load_width(&panels::SIDEBAR)),

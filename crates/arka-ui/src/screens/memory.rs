@@ -339,6 +339,11 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         let now = running.get();
         if previous == Some(true) && !now {
             repo_map.reload();
+            crate::notify::notify(
+                store,
+                t("notify.memory_indexed"),
+                repo_name(&path.get_value()),
+            );
         }
         now
     });
