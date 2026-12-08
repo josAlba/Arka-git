@@ -562,7 +562,6 @@ pub const DICT: &[Entry] = &[
         "Search projects by name or path"
     ),
     entry!("projects.group_new", "Nuevo grupo", "New group"),
-    entry!("projects.groups", "Grupos", "Groups"),
     entry!("projects.favorites", "Favoritos", "Favorites"),
     entry!("projects.ungrouped", "Sin grupo", "Ungrouped"),
     entry!(

@@ -433,7 +433,9 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
   último commit (mensaje + fecha relativa), **mini-mapa de actividad** de las últimas 12 semanas y, si hay `gh`,
   nº de PRs/issues abiertas.
 - **F-19.2** **Grupos** (p. ej. "Trabajo", "Personal", "OSS"): crear, renombrar, borrar, arrastrar tarjetas entre
-  grupos; un repo pertenece a 0..1 grupo. Favoritos arriba.
+  grupos; un repo pertenece a 0..1 grupo. Favoritos arriba. Favoritos, cada grupo y «Sin grupo» son chips de la
+  barra de filtros (junto a «Todos», «Con cambios»…, con su contador), con «+ Nuevo grupo» al final; se suelta una
+  tarjeta sobre un chip para moverla y el chip muestra renombrar/borrar al pasar el ratón. «Todos» quita grupo y filtros.
 - **F-19.3** Búsqueda por nombre/ruta y filtros rápidos: "con cambios", "por detrás del remoto", "con PRs abiertas".
 - **F-19.4** Acciones rápidas por tarjeta: abrir, fetch, pull, abrir terminal, abrir en el explorador, optimizar, quitar.
 - **F-19.5** "Fetch de todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).

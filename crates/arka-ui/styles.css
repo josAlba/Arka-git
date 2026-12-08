@@ -3826,80 +3826,7 @@ kbd {
   height: 15px;
 }
 .projects-layout {
-  display: grid;
-  grid-template-columns: 218px minmax(0, 1fr);
-  gap: 22px;
-  align-items: start;
-}
-.project-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 8px;
-  background: var(--bg-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  position: sticky;
-  top: 0;
-}
-.group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 4px 6px 8px;
-  color: var(--fg-2);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.group-head .icon-btn {
-  width: 24px;
-  height: 22px;
-}
-.group-item,
-.group-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 30px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--fg-1);
-  cursor: pointer;
-  text-align: left;
-  transition:
-    background-color var(--transition),
-    border-color var(--transition),
-    color var(--transition);
-}
-.group-item:hover,
-.group-main:hover {
-  background: var(--bg-hover);
-  color: var(--fg-0);
-}
-.group-item.current,
-.group-main.current {
-  background: var(--bg-3);
-  color: var(--fg-0);
-  font-weight: 600;
-}
-.group-item.drop-target {
-  border-color: var(--accent);
-  background: rgba(122, 162, 247, 0.14);
-}
-.group-item .icon,
-.group-main .icon {
-  width: 14px;
-  height: 14px;
-  color: var(--fg-2);
-}
-.group-item.current .icon,
-.group-main.current .icon {
-  color: var(--accent);
+  display: block;
 }
 .group-count {
   min-width: 20px;
@@ -3912,40 +3839,60 @@ kbd {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.project-group {
-  padding: 0 3px 0 0;
-}
-.project-group .group-main {
-  padding-right: 2px;
-}
 .group-actions {
   display: none;
   align-items: center;
-  gap: 0;
   flex-shrink: 0;
 }
-.project-group:hover .group-actions,
-.project-group:focus-within .group-actions {
-  display: flex;
+.group-chip:hover .group-actions,
+.group-chip:focus-within .group-actions {
+  display: inline-flex;
 }
 .group-actions .icon-btn {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 .icon-btn.danger:hover {
   color: var(--danger);
 }
-.group-hint {
-  margin: 8px 6px 2px;
-  color: var(--fg-2);
-  font-size: 11px;
-  line-height: 1.4;
+/* Grupos como chips de la barra de filtros (sustituyen a la tarjeta lateral). */
+.chips-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--border);
 }
-.ungrouped {
-  margin-top: 2px;
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-  padding-top: 3px;
+.filter-chip .group-count {
+  margin-left: 1px;
+}
+.group-chip {
+  padding: 0 4px 0 0;
+  cursor: default;
+}
+.group-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  max-width: 220px;
+  padding: 0 4px 0 11px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.group-chip-main .icon {
+  width: 12px;
+  height: 12px;
+}
+.filter-chip.drop-target {
+  border-color: var(--accent);
+  background: rgba(122, 162, 247, 0.18);
+  color: var(--fg-0);
+}
+.add-group-chip {
+  border-style: dashed;
 }
 .projects-main {
   min-width: 0;
@@ -4240,26 +4187,6 @@ kbd {
   font-size: 10px;
 }
 @media (max-width: 860px) {
-  .projects-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .project-groups {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-  .group-head {
-    width: 100%;
-  }
-  .project-groups .group-item,
-  .project-groups .project-group {
-    width: auto;
-    flex: 0 1 auto;
-  }
-  .project-groups .group-hint {
-    display: none;
-  }
   .result-count {
     margin-left: 0;
   }

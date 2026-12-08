@@ -11,6 +11,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   escritorio. Las opciones que necesitan otra rama en checkout aparecen deshabilitadas con la indicación; cada una
   abre su wizard ya rellenado y nada se ejecuta sin confirmar.
 
+### Cambiado
+
+- **Grupos en la barra de filtros de Repositorios** (F-19.2): la tarjeta lateral de grupos desaparece; Favoritos, cada
+  grupo y «Sin grupo» son chips junto a «Todos / Con cambios / Por detrás», con contador y botón «Nuevo grupo». Las
+  tarjetas se siguen arrastrando sobre el chip de un grupo, y la rejilla gana todo el ancho.
+
 ### Corregido
 
 - El nodo de «Cambios sin commit» del Historial queda alineado con el carril de HEAD (un hueco de 8 px lo
