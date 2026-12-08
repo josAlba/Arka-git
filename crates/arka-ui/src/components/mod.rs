@@ -11,5 +11,6 @@ pub mod heatmap;
 pub mod hook_output;
 pub mod remote_explorer;
 pub mod shortcut_help;
+pub mod signature;
 pub mod terminal_panel;
 pub mod ui;

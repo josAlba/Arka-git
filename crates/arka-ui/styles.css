@@ -11714,3 +11714,119 @@ kbd {
   padding: 6px 10px;
   font-size: var(--font-sm);
 }
+
+/* ─────────── F-31 · Verificación de firmas ─────────── */
+.sig-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+  margin-right: 6px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--font-xs);
+  line-height: 16px;
+  color: var(--fg-2);
+}
+.sig-badge .icon,
+.sig-badge .icon svg {
+  width: 13px;
+  height: 13px;
+}
+button.sig-badge {
+  cursor: pointer;
+}
+button.sig-badge:hover,
+button.sig-badge:focus-visible {
+  border-color: currentColor;
+}
+.sig-verified {
+  color: var(--ok);
+}
+.sig-unverified {
+  color: var(--warn);
+}
+.sig-invalid {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.commit-signature {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sig-title {
+  font-size: var(--font-sm);
+}
+.sig-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.sig-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sig-explanation {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+}
+.sig-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--space-3);
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.sig-row {
+  display: contents;
+}
+.sig-row dt {
+  color: var(--fg-2);
+}
+.sig-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.trusted-keys-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.trusted-keys-group h3 {
+  margin: 0 0 4px;
+  font-size: var(--font-sm);
+}
+.trusted-keys-path {
+  margin: 0 0 6px;
+  font-size: var(--font-xs);
+  overflow-wrap: anywhere;
+}
+.trusted-keys {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.trusted-key {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  min-width: 0;
+}
+.trusted-key-meta {
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}

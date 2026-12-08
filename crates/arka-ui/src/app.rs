@@ -47,6 +47,7 @@ pub fn App() -> impl IntoView {
             store
                 .notifications_enabled
                 .set(settings.notifications_enabled);
+            store.signature_badges.set(settings.signature_badges);
         }
     });
 
@@ -686,6 +687,7 @@ pub fn DetachedAssistant(repo: String) -> impl IntoView {
             store
                 .notifications_enabled
                 .set(settings.notifications_enabled);
+            store.signature_badges.set(settings.signature_badges);
         }
     });
     let close_window = move |()| {

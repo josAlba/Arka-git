@@ -35,8 +35,8 @@ use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
-    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes,
-    FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures,
+    FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -84,6 +84,8 @@ fn bus() -> Bus {
     let registry = Arc::new(AiProviderRegistry::new(vec![Arc::new(FakeAi::default())]));
     let source = Arc::new(FakeSource::default());
     let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
+    let signatures = Arc::new(FakeSignatures::default());
+    let signature_cache = Arc::new(vc::SignatureCache::default());
     let github = Arc::new(FakeGitHub::ready());
     let audit_trail = Arc::new(FakeAuditTrail::default());
 
@@ -249,6 +251,25 @@ fn bus() -> Bus {
         .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
         .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
         .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
+        .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
+            signatures.clone(),
+            app_settings.clone(),
+            signature_cache.clone(),
+        ))
+        .register::<VcCommitSignature, _>(vc::CommitSignatureQueryHandler::new(
+            signatures.clone(),
+            app_settings.clone(),
+            signature_cache.clone(),
+        ))
+        .register::<VcTagSignatures, _>(vc::TagSignaturesQueryHandler::new(
+            signatures.clone(),
+            app_settings.clone(),
+            signature_cache,
+        ))
+        .register::<VcTrustedKeys, _>(vc::TrustedKeysQueryHandler::new(
+            signatures,
+            app_settings.clone(),
+        ))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
@@ -552,7 +573,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 213 - app_only.len());
+    assert_eq!(registered.len(), 217 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

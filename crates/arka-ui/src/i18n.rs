@@ -8673,6 +8673,152 @@ pub const DICT: &[Entry] = &[
         "Committing will run these hooks: {hooks}"
     ),
     entry!("changes.hooks_manage", "Ver hooks", "View hooks"),
+    // ─────────── F-31 · Verificación de firmas ───────────
+    entry!("signature.aria", "Firma", "Signature"),
+    entry!("signature.section", "Firma", "Signature"),
+    entry!("signature.good", "Firma verificada", "Verified signature"),
+    entry!("signature.bad", "Firma inválida", "Invalid signature"),
+    entry!(
+        "signature.untrusted",
+        "Firma no confiable",
+        "Untrusted signature"
+    ),
+    entry!(
+        "signature.expired_signature",
+        "Firma caducada",
+        "Expired signature"
+    ),
+    entry!("signature.expired_key", "Clave caducada", "Expired key"),
+    entry!("signature.revoked_key", "Clave revocada", "Revoked key"),
+    entry!("signature.cannot_check", "Clave desconocida", "Unknown key"),
+    entry!("signature.unsigned", "Sin firma", "Unsigned"),
+    entry!(
+        "signature.explain_good",
+        "La clave es de confianza en tu llavero GPG y el contenido no ha cambiado desde que se firmó.",
+        "The key is trusted in your GPG keyring and the content has not changed since it was signed."
+    ),
+    entry!(
+        "signature.explain_good_ssh",
+        "La clave SSH está en allowed_signers para este firmante y el contenido no ha cambiado.",
+        "The SSH key is in allowed_signers for this signer and the content has not changed."
+    ),
+    entry!(
+        "signature.explain_bad",
+        "El contenido no coincide con la firma: puede haber sido manipulado después de firmarse.",
+        "The content does not match the signature: it may have been tampered with after signing."
+    ),
+    entry!(
+        "signature.explain_untrusted",
+        "La firma es correcta, pero la clave no es de confianza en tu llavero GPG.",
+        "The signature is correct, but the key is not trusted in your GPG keyring."
+    ),
+    entry!(
+        "signature.explain_untrusted_ssh",
+        "La firma es correcta, pero la clave SSH no está en allowed_signers para este firmante.",
+        "The signature is correct, but the SSH key is not in allowed_signers for this signer."
+    ),
+    entry!(
+        "signature.explain_expired_signature",
+        "La firma es correcta, pero ha caducado.",
+        "The signature is correct, but it has expired."
+    ),
+    entry!(
+        "signature.explain_expired_key",
+        "La firma es correcta, pero se hizo con una clave que ya ha caducado.",
+        "The signature is correct, but it was made with a key that has expired."
+    ),
+    entry!(
+        "signature.explain_revoked_key",
+        "La firma es correcta, pero la clave ha sido revocada.",
+        "The signature is correct, but the key has been revoked."
+    ),
+    entry!(
+        "signature.explain_cannot_check",
+        "Falta la clave pública en tu llavero, así que no se puede comprobar. Arka no descarga claves de keyservers.",
+        "The public key is missing from your keyring, so it cannot be checked. Arka does not download keys from keyservers."
+    ),
+    entry!(
+        "signature.explain_cannot_check_ssh",
+        "No se puede comprobar: configura gpg.ssh.allowedSignersFile para verificar firmas SSH.",
+        "Cannot check: set gpg.ssh.allowedSignersFile to verify SSH signatures."
+    ),
+    entry!("signature.signer", "Firmante", "Signer"),
+    entry!("signature.key", "Clave", "Key"),
+    entry!("signature.fingerprint", "Huella", "Fingerprint"),
+    entry!("signature.trust", "Confianza", "Trust"),
+    entry!("signature.date", "Fecha de la firma", "Signed on"),
+    entry!(
+        "signature.tag_title",
+        "Firma del tag {name}",
+        "Signature of tag {name}"
+    ),
+    entry!("settings.signatures", "Firmas", "Signatures"),
+    entry!(
+        "settings.signatures_intro",
+        "Arka verifica en segundo plano las firmas GPG y SSH de los commits visibles y de los tags anotados.",
+        "Arka verifies the GPG and SSH signatures of visible commits and annotated tags in the background."
+    ),
+    entry!(
+        "settings.signature_badges",
+        "Mostrar badges de firma en el historial",
+        "Show signature badges in the history"
+    ),
+    entry!(
+        "settings.signature_badges_help",
+        "Verde: firma verificada. Ámbar: firma correcta de una clave no confiable, caducada, revocada o desconocida. Rojo: firma inválida. Sin badge: sin firma.",
+        "Green: verified signature. Amber: correct signature from an untrusted, expired, revoked or unknown key. Red: invalid signature. No badge: unsigned."
+    ),
+    entry!(
+        "settings.gnupg_home",
+        "Carpeta de GnuPG (GNUPGHOME)",
+        "GnuPG folder (GNUPGHOME)"
+    ),
+    entry!(
+        "settings.gnupg_home_help",
+        "Déjalo vacío para usar el de tu sistema. Al cambiarlo, las firmas se vuelven a verificar.",
+        "Leave it empty to use your system one. Changing it re-verifies the signatures."
+    ),
+    entry!(
+        "settings.trusted_keys",
+        "Claves de confianza conocidas",
+        "Known trusted keys"
+    ),
+    entry!(
+        "settings.trusted_keys_loading",
+        "Leyendo claves…",
+        "Reading keys…"
+    ),
+    entry!("settings.gpg_keys", "Llavero GPG", "GPG keyring"),
+    entry!(
+        "settings.ssh_keys",
+        "Firmantes SSH (allowed_signers)",
+        "SSH signers (allowed_signers)"
+    ),
+    entry!(
+        "settings.gpg_missing",
+        "gpg no está instalado: las firmas GPG no se pueden verificar.",
+        "gpg is not installed: GPG signatures cannot be verified."
+    ),
+    entry!(
+        "settings.gpg_no_keys",
+        "No hay claves en este llavero.",
+        "There are no keys in this keyring."
+    ),
+    entry!(
+        "settings.ssh_no_allowed",
+        "gpg.ssh.allowedSignersFile no está configurado.",
+        "gpg.ssh.allowedSignersFile is not set."
+    ),
+    entry!(
+        "settings.ssh_no_keys",
+        "El archivo allowed_signers no tiene firmantes.",
+        "The allowed_signers file has no signers."
+    ),
+    entry!(
+        "settings.signatures_note",
+        "La lista es de solo lectura: crea o importa claves con gpg o ssh-keygen y vuelve a cargarla.",
+        "This list is read-only: create or import keys with gpg or ssh-keygen and reload it."
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

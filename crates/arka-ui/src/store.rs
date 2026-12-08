@@ -4,8 +4,9 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use arka_contract::{
-    DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED, DEFAULT_NOTIFICATIONS_ENABLED, ErrorDto,
-    HistoryFilterDto, HookFailureDto, ProjectSnapshotDto, WorkspaceSnapshot,
+    DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED, DEFAULT_NOTIFICATIONS_ENABLED,
+    DEFAULT_SIGNATURE_BADGES, ErrorDto, HistoryFilterDto, HookFailureDto, ProjectSnapshotDto,
+    WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -290,6 +291,8 @@ pub struct Store {
     pub auto_fetch_minutes: RwSignal<u32>,
     /// F-28: notificaciones del sistema activas.
     pub notifications_enabled: RwSignal<bool>,
+    /// F-31: badges de firma en el Historial.
+    pub signature_badges: RwSignal<bool>,
     /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
     pub settings_target: RwSignal<Option<String>>,
     /// #173: barra lateral de ramas y panel de detalle (visibles y anchos, en localStorage).
@@ -398,6 +401,7 @@ impl Store {
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
             auto_fetch_minutes: RwSignal::new(DEFAULT_AUTO_FETCH_MINUTES),
             notifications_enabled: RwSignal::new(DEFAULT_NOTIFICATIONS_ENABLED),
+            signature_badges: RwSignal::new(DEFAULT_SIGNATURE_BADGES),
             settings_target: RwSignal::new(None),
             sidebar_open: RwSignal::new(load_open(&panels::SIDEBAR)),
             sidebar_width: RwSignal::new(load_width(&panels::SIDEBAR)),

@@ -10,6 +10,7 @@ pub mod parsers;
 pub mod refs;
 pub mod runner;
 pub mod scanner;
+pub mod signatures;
 pub mod submodules;
 pub mod templates;
 pub mod version_control;
@@ -25,6 +26,7 @@ pub use maintenance::GitRepositoryMaintenance;
 pub use refs::GitRefs;
 pub use runner::{CommandAudit, CommandRecord, GitOptions, GitRunner, map_git_error};
 pub use scanner::GitRepositoryScanner;
+pub use signatures::GitSignatures;
 pub use submodules::{GitLfs, GitSubmodules};
 pub use version_control::{
     GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitStashes, GitTags,
