@@ -64,15 +64,20 @@ fn branch_options(branches: Option<BranchesDto>, include_remote: bool) -> Vec<(S
 #[component]
 pub fn MergeWizard(
     repo: String,
+    /// F-02.6: valores precargados al soltar una rama sobre otra en el grafo.
+    #[prop(optional)]
+    source: Option<String>,
+    #[prop(optional)] target: Option<String>,
+    #[prop(optional)] strategy: Option<MergeStrategyDto>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
     let step = RwSignal::new(0usize);
-    let source = RwSignal::new(String::new());
-    let target = RwSignal::new(String::new());
-    let strategy = RwSignal::new(MergeStrategyDto::NoFf);
+    let source = RwSignal::new(source.unwrap_or_default());
+    let target = RwSignal::new(target.unwrap_or_default());
+    let strategy = RwSignal::new(strategy.unwrap_or(MergeStrategyDto::NoFf));
     let preview = RwSignal::new(None::<MergePreviewDto>);
     let preview_error = RwSignal::new(None::<String>);
     let loading = RwSignal::new(false);
