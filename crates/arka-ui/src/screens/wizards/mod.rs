@@ -11,6 +11,7 @@ pub mod rebase;
 pub mod reflog_expire;
 pub mod remote;
 pub mod reset;
+pub mod rules_editor;
 pub mod ssh_clone;
 pub mod ssh_connection;
 pub mod submodule;

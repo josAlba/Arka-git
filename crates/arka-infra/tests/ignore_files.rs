@@ -3,10 +3,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arka_contract::{IgnoreKindDto, IgnorePath, IgnoreTargetDto, VcIgnorePreview};
+use arka_contract::{
+    IgnoreKindDto, IgnorePath, IgnoreTargetDto, SaveRulesFile, UntrackPaths, VcIgnorePreview,
+    VcRulesFile, VcRulesPreview, VcTrackedIgnored,
+};
 use arka_core::shared::{Ctx, Handler};
 use arka_core::version_control::application::ports::WorkingTreeGateway;
-use arka_core::version_control::application::{IgnorePathHandler, IgnorePreviewQueryHandler};
+use arka_core::version_control::application::{
+    IgnorePathHandler, IgnorePreviewQueryHandler, RulesFileQueryHandler, RulesPreviewQueryHandler,
+    SaveRulesFileHandler, TrackedIgnoredQueryHandler, UntrackPathsHandler,
+};
 use arka_infra::{GitIgnoreFiles, GitRunner, GitWorkingTree};
 use tempfile::TempDir;
 
@@ -198,4 +204,147 @@ async fn f_27_un_archivo_con_seguimiento_se_deja_de_seguir_con_confirmacion() {
     assert!(Path::new(&sb.repo).join("config/local.toml").exists());
     let tracked = sb.sh(&["ls-files", "--", "config/local.toml"]).await;
     assert!(tracked.trim().is_empty());
+}
+
+#[tokio::test]
+async fn f_27_2_gitignore_de_carpeta_y_aviso_de_regla_existente() {
+    let sb = Sandbox::new().await;
+    sb.write("web/debug.log", "x");
+    sb.write("web/keep.log", "y");
+    IgnorePathHandler::new(sb.gw())
+        .handle(
+            add(
+                &sb.repo,
+                "web/debug.log",
+                IgnoreKindDto::Extension,
+                IgnoreTargetDto::FolderGitignore,
+            ),
+            &Ctx::default(),
+        )
+        .await
+        .expect("ignore en carpeta");
+    let folder = std::fs::read_to_string(Path::new(&sb.repo).join("web/.gitignore")).unwrap();
+    assert_eq!(folder, "*.log\n");
+    assert!(!Path::new(&sb.repo).join(".gitignore").exists());
+
+    let preview = IgnorePreviewQueryHandler::new(sb.gw())
+        .handle(
+            VcIgnorePreview {
+                repo: sb.repo.clone(),
+                path: "web/keep.log".into(),
+                kind: IgnoreKindDto::File,
+                target: IgnoreTargetDto::Gitignore,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("preview");
+    let rule = preview.ignored_by.expect("ya ignorado");
+    assert_eq!(rule.file, "web/.gitignore");
+    assert_eq!(rule.line, 1);
+    assert_eq!(rule.pattern, "*.log");
+
+    let none = IgnorePreviewQueryHandler::new(sb.gw())
+        .handle(
+            VcIgnorePreview {
+                repo: sb.repo.clone(),
+                path: "README.md".into(),
+                kind: IgnoreKindDto::File,
+                target: IgnoreTargetDto::Gitignore,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("preview");
+    assert_eq!(none.ignored_by, None);
+}
+
+#[tokio::test]
+async fn f_27_3_editor_guarda_el_texto_exacto_y_previsualiza_patrones() {
+    let sb = Sandbox::new().await;
+    sb.write("web/dist/app.js", "x");
+    sb.write("web/a.log", "y");
+    sb.write("raiz.log", "z");
+    let missing = RulesFileQueryHandler::new(sb.gw())
+        .handle(
+            VcRulesFile {
+                repo: sb.repo.clone(),
+                file: "web/.gitignore".into(),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("leer");
+    assert!(!missing.exists);
+
+    let text = "# web\n\n/dist/\n*.log   \n";
+    SaveRulesFileHandler::new(sb.gw())
+        .handle(
+            SaveRulesFile {
+                repo: sb.repo.clone(),
+                file: "web/.gitignore".into(),
+                content: text.into(),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("guardar");
+    let saved = std::fs::read_to_string(Path::new(&sb.repo).join("web/.gitignore")).unwrap();
+    assert_eq!(saved, text);
+
+    let preview = RulesPreviewQueryHandler::new(sb.gw())
+        .handle(
+            VcRulesPreview {
+                repo: sb.repo.clone(),
+                file: "web/.gitignore".into(),
+                content: text.into(),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("vista previa");
+    assert_eq!(preview.len(), 2);
+    assert_eq!(preview[0].line, 3);
+    assert_eq!(preview[0].matches, vec!["web/dist/app.js".to_string()]);
+    // `*.log` del .gitignore de web/ no alcanza a la raíz.
+    assert_eq!(preview[1].matches, vec!["web/a.log".to_string()]);
+}
+
+#[tokio::test]
+async fn f_27_4_detecta_y_deja_de_seguir_archivos_ignorados_con_seguimiento() {
+    let sb = Sandbox::new().await;
+    sb.write(".gitignore", "/config/\n");
+    let list = || TrackedIgnoredQueryHandler::new(sb.gw());
+    let found = list()
+        .handle(
+            VcTrackedIgnored {
+                repo: sb.repo.clone(),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("listar");
+    assert_eq!(found.paths, vec!["config/local.toml".to_string()]);
+
+    UntrackPathsHandler::new(sb.gw())
+        .handle(
+            UntrackPaths {
+                repo: sb.repo.clone(),
+                paths: found.paths,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("untrack");
+    assert!(Path::new(&sb.repo).join("config/local.toml").exists());
+    let left = list()
+        .handle(
+            VcTrackedIgnored {
+                repo: sb.repo.clone(),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("listar");
+    assert!(left.paths.is_empty());
 }

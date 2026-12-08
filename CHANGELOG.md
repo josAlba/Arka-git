@@ -17,6 +17,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   confirmación escrita, y actualizar su puntero al remoto viendo antes el rango de commits, siempre sin hacer commit.
   También se abre en la terminal integrada, y la insignia de Cambios y el diff de un commit con cambio de puntero
   enlazan a la pestaña Submódulos.
+- **Ignorar con más control** (F-27.2–F-27.5, #202): al ignorar se elige el `.gitignore` de la raíz o el de la
+  carpeta del archivo y se avisa si ya está ignorado y por qué regla (`git check-ignore -v`); nuevo editor de
+  `.gitignore`/`.gitattributes` que guarda exactamente lo escrito, resalta cada línea, muestra qué archivos casa
+  cada patrón y crea el archivo si falta; detecta archivos con seguimiento que ya se ignoran y ofrece
+  `git rm --cached` tras confirmar; enlace a la documentación de patrones.
 
 ## [0.12.0] - 2026-12-08
 

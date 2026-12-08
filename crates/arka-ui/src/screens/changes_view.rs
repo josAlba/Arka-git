@@ -14,6 +14,7 @@ use leptos::prelude::*;
 
 use super::submodules::change_label;
 use super::wizards::ignore::{IgnoreChoice, IgnoreWizard};
+use super::wizards::rules_editor::RulesEditor;
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
@@ -938,6 +939,8 @@ pub fn ChangesView(
     // F-27: menú «Ignorar…» y su wizard.
     let ignore_menu = RwSignal::new(None::<(String, f64, f64)>);
     let ignore_wizard = RwSignal::new(None::<(String, IgnoreChoice)>);
+    // F-27.3: editor de .gitignore / .gitattributes.
+    let rules_editor = RwSignal::new(false);
     let pick_ignore = move |path: String, kind: IgnoreKindDto, target: IgnoreTargetDto| {
         ignore_menu.set(None);
         ignore_wizard.set(Some((path, IgnoreChoice { kind, target })));
@@ -1009,6 +1012,17 @@ pub fn ChangesView(
                             submodules=submodules
                     />
                     </Show>
+                    <div class="changes-tools">
+                        <button
+                            type="button"
+                            class="btn ghost sm rules-edit-btn"
+                            title=move || t("rules.edit_hint")
+                            on:click=move |_| rules_editor.set(true)
+                        >
+                            <span class="icon"><Icon name="eye-off" /></span>
+                            {move || format!(" {}", t("rules.edit"))}
+                        </button>
+                    </div>
                     <FileList
                         title=move || t("changes.unstaged")
                         files=unstaged
@@ -1626,6 +1640,13 @@ pub fn ChangesView(
                             }
                         })
                 }}
+                <Show when=move || rules_editor.get()>
+                    <RulesEditor
+                        repo=path.get_value()
+                        on_close=move |()| rules_editor.set(false)
+                        on_changed=move |()| on_changed.run(())
+                    />
+                </Show>
             </div>
         </Show>
     }

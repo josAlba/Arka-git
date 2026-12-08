@@ -8833,6 +8833,110 @@ pub const DICT: &[Entry] = &[
         "Cambio de puntero de submódulo: {from} → {to}",
         "Submodule pointer change: {from} → {to}"
     ),
+    // ─────────── F-27.2–F-27.5 · Ignorar: carpeta, editor de reglas y seguimiento (#202) ───────────
+    entry!("ignore.scope", "Archivo .gitignore", ".gitignore file"),
+    entry!(
+        "ignore.scope_root",
+        "Raíz del repositorio",
+        "Repository root"
+    ),
+    entry!(
+        "ignore.scope_folder",
+        "Carpeta del archivo",
+        "File's folder"
+    ),
+    entry!(
+        "ignore.already_ignored",
+        "Ya está ignorado por «{pattern}» ({file}, línea {line}).",
+        "Already ignored by “{pattern}” ({file}, line {line})."
+    ),
+    entry!("rules.docs", "Formato de los patrones", "Pattern format"),
+    entry!("rules.edit", "Reglas de ignorado…", "Ignore rules…"),
+    entry!(
+        "rules.edit_hint",
+        "Editar .gitignore y .gitattributes",
+        "Edit .gitignore and .gitattributes"
+    ),
+    entry!("rules.title", "Editar {file}", "Edit {file}"),
+    entry!(
+        "rules.file",
+        "Archivo de reglas (relativo a la raíz)",
+        "Rules file (relative to the root)"
+    ),
+    entry!("rules.open", "Abrir", "Open"),
+    entry!(
+        "rules.new_file",
+        "El archivo no existe: se creará al guardar.",
+        "The file does not exist: it will be created on save."
+    ),
+    entry!("rules.content", "Contenido del archivo", "File contents"),
+    entry!("rules.highlight", "Reglas resaltadas", "Highlighted rules"),
+    entry!(
+        "rules.exact_hint",
+        "Se guarda exactamente lo escrito, con comentarios y líneas en blanco.",
+        "Saved exactly as written, comments and blank lines included."
+    ),
+    entry!("rules.preview", "Ver coincidencias", "Show matches"),
+    entry!(
+        "rules.preview_failed",
+        "No se pudo calcular la vista previa",
+        "Could not compute the preview"
+    ),
+    entry!("rules.matches", "{n} archivos", "{n} files"),
+    entry!("rules.save", "Guardar", "Save"),
+    entry!("rules.saved", "{file} guardado", "{file} saved"),
+    entry!(
+        "rules.save_failed",
+        "No se pudo guardar el archivo de reglas",
+        "Could not save the rules file"
+    ),
+    entry!(
+        "rules.tracked_title",
+        "Archivos con seguimiento que ya se ignoran",
+        "Tracked files that are now ignored"
+    ),
+    entry!(
+        "rules.tracked_none",
+        "Ningún archivo con seguimiento casa con las reglas.",
+        "No tracked file matches the rules."
+    ),
+    entry!(
+        "rules.tracked_found",
+        "{n} archivos siguen en el repositorio aunque las reglas los ignoran.",
+        "{n} files are still in the repository even though the rules ignore them."
+    ),
+    entry!(
+        "rules.tracked_more",
+        "…y más archivos que no se muestran.",
+        "…and more files not shown."
+    ),
+    entry!("rules.untrack", "Dejar de seguir…", "Stop tracking…"),
+    entry!(
+        "rules.untrack_title",
+        "Dejar de seguir archivos",
+        "Stop tracking files"
+    ),
+    entry!(
+        "rules.untrack_summary",
+        "Se quitarán {n} archivos del índice:",
+        "{n} files will be removed from the index:"
+    ),
+    entry!(
+        "rules.untrack_hint",
+        "Los archivos se quedan en disco. El cambio queda preparado en Cambios, sin commit.",
+        "The files stay on disk. The change is staged in Changes, without a commit."
+    ),
+    entry!("rules.untrack_confirm", "Dejar de seguir", "Stop tracking"),
+    entry!(
+        "rules.untracked",
+        "{n} archivos ya no tienen seguimiento",
+        "{n} files are no longer tracked"
+    ),
+    entry!(
+        "rules.untrack_failed",
+        "No se pudo dejar de seguir los archivos",
+        "Could not stop tracking the files"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

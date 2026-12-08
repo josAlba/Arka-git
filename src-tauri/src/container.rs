@@ -369,7 +369,13 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<DeleteBranch, _>(journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())))
         // F-27: ignorar desde Cambios
         .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(ignore.clone()))
-        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore))
+        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore.clone()))
+        // F-27.3/F-27.4: editor de reglas y archivos con seguimiento ignorados
+        .register::<VcRulesFile, _>(vc::RulesFileQueryHandler::new(ignore.clone()))
+        .register::<SaveRulesFile, _>(vc::SaveRulesFileHandler::new(ignore.clone()))
+        .register::<VcRulesPreview, _>(vc::RulesPreviewQueryHandler::new(ignore.clone()))
+        .register::<VcTrackedIgnored, _>(vc::TrackedIgnoredQueryHandler::new(ignore.clone()))
+        .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(ignore))
         // F-26: submódulos y Git LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
         .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))

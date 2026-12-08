@@ -326,6 +326,41 @@ pub fn reflog_expire_command(days: u32) -> String {
     format!("git reflog expire --expire={expire} --expire-unreachable={expire} --all")
 }
 
+/// F-27.3: clase CSS de una línea del editor de reglas (resaltado simple).
+///
+/// `attributes` indica un `.gitattributes` (la primera palabra es el patrón y el resto, atributos).
+pub fn rule_line_class(line: &str, attributes: bool) -> &'static str {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        "rule-blank"
+    } else if trimmed.starts_with('#') {
+        "rule-comment"
+    } else if attributes && trimmed.starts_with("[attr]") {
+        "rule-macro"
+    } else if !attributes && trimmed.starts_with('!') {
+        "rule-negation"
+    } else if attributes {
+        "rule-attr"
+    } else {
+        "rule-pattern"
+    }
+}
+
+/// F-27.3: ¿el archivo de reglas es un `.gitattributes`?
+pub fn is_gitattributes(file: &str) -> bool {
+    file.rsplit('/').next() == Some(".gitattributes")
+}
+
+/// F-27.4: comando que deja de seguir las rutas (resumen del asistente).
+pub fn untrack_command(paths: &[String]) -> String {
+    let mut out = String::from("git rm --cached -r --");
+    for p in paths {
+        out.push(' ');
+        out.push_str(p);
+    }
+    out
+}
+
 /// F-26.4: ruta propuesta para un submódulo a partir de su URL (`…/lib.git` → `lib`).
 pub fn default_submodule_path(url: &str) -> String {
     let trimmed = url.trim().trim_end_matches(['/', '\\']);
@@ -996,5 +1031,24 @@ mod head_anchor_tests {
         let rows = vec![row(2, 3, Vec::new()), row(0, 0, Vec::new())];
         assert_eq!(head_anchor(&rows), Some((0, 2, 3)));
         assert_eq!(head_anchor(&[]), None);
+    }
+    #[test]
+    fn f_27_3_resalta_cada_linea_de_reglas() {
+        assert_eq!(rule_line_class("", false), "rule-blank");
+        assert_eq!(rule_line_class("  # build", false), "rule-comment");
+        assert_eq!(rule_line_class("!keep.log", false), "rule-negation");
+        assert_eq!(rule_line_class("/target/", false), "rule-pattern");
+        assert_eq!(rule_line_class("*.psd filter=lfs", true), "rule-attr");
+        assert_eq!(rule_line_class("[attr]bin -diff", true), "rule-macro");
+        assert!(is_gitattributes("web/.gitattributes"));
+        assert!(!is_gitattributes(".gitignore"));
+    }
+
+    #[test]
+    fn f_27_4_comando_para_dejar_de_seguir() {
+        assert_eq!(
+            untrack_command(&["dist/app.js".into(), "a b.log".into()]),
+            "git rm --cached -r -- dist/app.js a b.log"
+        );
     }
 }

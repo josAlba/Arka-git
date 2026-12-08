@@ -45,7 +45,11 @@ pub use file_history::{
 pub use fsck_report::{FsckFinding, FsckFindingKind, FsckReport};
 pub use graph_layout::{GraphCommitInput, GraphLayout, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
-pub use ignore::{IgnoreKind, append_rule, escape_segment, has_rule, ignore_pattern};
+pub use ignore::{
+    IgnoreKind, IgnoreMatch, RULES_PREVIEW_MAX_MATCHES, RULES_PREVIEW_MAX_PATTERNS, RulePattern,
+    RulesFileKind, TRACKED_IGNORED_MAX, append_rule, escape_segment, folder_rule, has_rule,
+    ignore_pattern, rule_patterns, rules_dir, scoped_exclude, validate_rules_file,
+};
 pub use integration::{
     MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,
 };

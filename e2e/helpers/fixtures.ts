@@ -850,6 +850,23 @@ export const lfsStatus = {
   ],
 };
 
+/** F-27.3: archivos de reglas que existen (ruta → contenido exacto). */
+export const rulesFiles: Record<string, string> = {
+  '.gitignore': '# build\n/target/\n\n*.log\n!keep.log\n',
+};
+
+/** F-27.3: archivos que casa cada patrón en la vista previa del editor. */
+export const rulesMatches: Record<string, string[]> = {
+  '/target/': ['target/debug/arka'],
+  '*.log': ['logs/app.log', 'logs/old.log'],
+};
+
+/** F-27.4: archivos con seguimiento que las reglas ya ignoran. */
+export const trackedIgnored = {
+  paths: ['logs/old.log', 'target/stale.bin'],
+  more: false,
+};
+
 /** F-27: vista previa de «Ignorar» (la UI muestra lo que devuelve el backend). */
 export const ignorePreview = {
   pattern: '*.log',
@@ -913,4 +930,7 @@ export const fixtures = {
   existingPaths: ['src'] as string[],
   lfsStatus: lfsStatus as Record<string, unknown>,
   ignorePreview: ignorePreview as Record<string, unknown>,
+  rulesFiles: rulesFiles as Record<string, string>,
+  rulesMatches: rulesMatches as Record<string, string[]>,
+  trackedIgnored: trackedIgnored as Record<string, unknown>,
 };

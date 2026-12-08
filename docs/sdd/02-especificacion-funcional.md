@@ -1219,8 +1219,45 @@ Escenario: Falta git-lfs
 - Si la ruta **ya tiene seguimiento** (`git ls-files`), el wizard avisa de que la regla no bastará y ofrece
   «Dejar de seguirla» (`git rm --cached -r -- <ruta>`), con el comando a la vista y botón de peligro. Los archivos
   siguen en disco.
-- **Fuera de alcance**: `.gitignore` de subcarpetas, quitar reglas existentes, reglas de negación (`!`) y el menú en
-  la lista de preparados o en el panel WIP del Historial.
+- **Fuera de alcance**: el menú en la lista de preparados o en el panel WIP del Historial, y generar reglas de
+  negación (`!`) desde el menú (sí se pueden escribir en el editor de F-27.3).
+
+### F-27.2 Raíz o carpeta y «ya ignorado»
+- Con una ruta dentro de una carpeta, el wizard deja elegir **Raíz del repositorio** (`.gitignore`) o **Carpeta del
+  archivo** (`IgnoreTargetDto::FolderGitignore`): la regla va al `.gitignore` de la carpeta que contiene lo que se
+  ignora y se escribe relativa a ella (`/archivo`, `*.ext` o `/subcarpeta/`; `folder_rule` en `arka-core`). Si ese
+  `.gitignore` no existe, se crea. En la raíz no se ofrece la opción (es el mismo archivo).
+- La vista previa ejecuta `git check-ignore -v -z --no-index -- <ruta>` y, si una regla ya la ignora, avisa con la
+  regla, su archivo y su línea («Ya está ignorado por «\*.log» (logs/.gitignore, línea 2)»). Una regla de negación
+  (`!patrón`) no cuenta como ignorada.
+
+### F-27.3 Editor de `.gitignore` / `.gitattributes`
+- Botón **Reglas de ignorado…** en Cambios: abre un editor del `.gitignore` raíz con accesos a `.gitattributes` y
+  a cualquier otro `.gitignore`/`.gitattributes` del repositorio por ruta relativa (`ignore.invalid-rules-file` para
+  otras rutas, `..`, absolutas o dentro de `.git`).
+- **Guarda exactamente lo escrito** (`vc.rules.save`): comentarios, líneas en blanco y espacios incluidos. Si el
+  archivo no existe, lo avisa y lo **crea** al guardar (con su carpeta).
+- **Resaltado simple** por línea: comentario, patrón, negación (`!`), atributos y macros `[attr]` de
+  `.gitattributes`, con número de línea.
+- **Ver coincidencias** (`vc.rules.preview`, sobre el texto sin guardar) lista para cada patrón los archivos, con y
+  sin seguimiento, que casan: `git ls-files -z -c -o -i --exclude=<patrón> -- <carpeta>`. Los patrones con `/` se
+  anclan a la carpeta del archivo (`scoped_exclude`). Como mucho 200 patrones y 20 archivos por patrón (con «más»).
+  En `.gitattributes` el patrón es la primera palabra de la línea.
+
+### F-27.4 Archivos con seguimiento que ya se ignoran
+- El editor lista los archivos con seguimiento que las reglas actuales ignoran (`git ls-files -z -c -i
+  --exclude-standard`, hasta 500) y se recalcula al guardar. Se eligen con casillas y **Dejar de seguir…** abre un
+  wizard con la lista, el comando (`git rm --cached -r -- <rutas>`) y confirmación de peligro
+  (`vc.ignore.untrack`). Los archivos siguen en disco y no se hace commit.
+
+### F-27.5 Documentación de patrones
+- El wizard de ignorar y el editor enlazan a la documentación oficial («Formato de los patrones»:
+  `https://git-scm.com/docs/gitignore#_pattern_format`, o `gitattributes` en el editor de atributos), que se abre en
+  el navegador del sistema (`shell.openExternal`).
+- Todas las operaciones git de F-27 pasan por `GitRunner` y quedan en la auditoría (F-15).
+- **Fuera de alcance**: editar el `excludesFile` global, la vista previa de patrones de `.git/info/exclude` en el
+  editor (se sigue usando desde el menú) y el rendimiento con millones de archivos sin seguimiento bajo una carpeta
+  ignorada (la lista se recorta, pero git la recorre entera).
 
 ```gherkin
 Escenario: Ignorar por extensión
@@ -1237,6 +1274,21 @@ Escenario: Archivo con seguimiento
   Dado config/local.toml ya versionado
   Cuando elijo «Ignorar este archivo»
   Entonces el wizard avisa y ofrece "git rm --cached -r -- config/local.toml" con confirmación
+
+Escenario: Ignorar en el .gitignore de la carpeta
+  Dado un archivo sin seguimiento web/debug.log
+  Cuando elijo «Ignorar todos los *.log» y «Carpeta del archivo»
+  Entonces web/.gitignore termina con "*.log" y el .gitignore raíz no cambia
+
+Escenario: Editor que conserva el formato
+  Dado un .gitignore con comentarios y líneas en blanco
+  Cuando lo edito y guardo
+  Entonces el archivo contiene exactamente el texto escrito
+
+Escenario: Archivos con seguimiento ignorados
+  Dado config/local.toml versionado y la regla "/config/"
+  Cuando abro el editor de reglas
+  Entonces aparece en «Archivos con seguimiento que ya se ignoran» y puedo dejar de seguirlo tras confirmar
 ```
 
 ## F-28 · Notificaciones del sistema — P2

@@ -1254,6 +1254,14 @@ pub struct FakeIgnore {
     pub exclude: Mutex<String>,
     pub tracked: Vec<String>,
     pub calls: Mutex<Vec<String>>,
+    /// Archivos de reglas por ruta relativa (`web/.gitignore`, `.gitattributes`…).
+    pub files: Mutex<std::collections::HashMap<String, String>>,
+    /// Resultado de `check-ignore -v` por ruta.
+    pub ignored:
+        Mutex<std::collections::HashMap<String, crate::version_control::domain::IgnoreMatch>>,
+    /// Archivos que casan con cada patrón `--exclude`.
+    pub matches: Mutex<std::collections::HashMap<String, Vec<String>>>,
+    pub tracked_ignored: Vec<String>,
 }
 
 impl FakeIgnore {
@@ -1263,7 +1271,8 @@ impl FakeIgnore {
 
     fn slot(&self, target: arka_contract::IgnoreTargetDto) -> &Mutex<String> {
         match target {
-            arka_contract::IgnoreTargetDto::Gitignore => &self.gitignore,
+            arka_contract::IgnoreTargetDto::Gitignore
+            | arka_contract::IgnoreTargetDto::FolderGitignore => &self.gitignore,
             arka_contract::IgnoreTargetDto::Exclude => &self.exclude,
         }
     }
@@ -1277,7 +1286,8 @@ impl super::ports::IgnoreGateway for FakeIgnore {
         target: arka_contract::IgnoreTargetDto,
     ) -> AppResult<String> {
         Ok(match target {
-            arka_contract::IgnoreTargetDto::Gitignore => ".gitignore".into(),
+            arka_contract::IgnoreTargetDto::Gitignore
+            | arka_contract::IgnoreTargetDto::FolderGitignore => ".gitignore".into(),
             arka_contract::IgnoreTargetDto::Exclude => ".git/info/exclude".into(),
         })
     }
@@ -1307,6 +1317,56 @@ impl super::ports::IgnoreGateway for FakeIgnore {
     }
     async fn untrack(&self, _repo: &str, path: &str) -> AppResult<()> {
         self.calls.lock().unwrap().push(format!("untrack {path}"));
+        Ok(())
+    }
+    async fn read_file(&self, _repo: &str, file: &str) -> AppResult<Option<String>> {
+        Ok(self.files.lock().unwrap().get(file).cloned())
+    }
+    async fn write_file(&self, _repo: &str, file: &str, content: &str) -> AppResult<()> {
+        self.files
+            .lock()
+            .unwrap()
+            .insert(file.to_string(), content.to_string());
+        self.calls.lock().unwrap().push(format!("write {file}"));
+        Ok(())
+    }
+    async fn check_ignore(
+        &self,
+        _repo: &str,
+        path: &str,
+    ) -> AppResult<Option<crate::version_control::domain::IgnoreMatch>> {
+        Ok(self.ignored.lock().unwrap().get(path).cloned())
+    }
+    async fn matching_files(
+        &self,
+        _repo: &str,
+        dir: &str,
+        exclude: &str,
+        limit: usize,
+    ) -> AppResult<Vec<String>> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("match {dir}:{exclude}"));
+        Ok(self
+            .matches
+            .lock()
+            .unwrap()
+            .get(exclude)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .take(limit)
+            .collect())
+    }
+    async fn tracked_ignored(&self, _repo: &str, limit: usize) -> AppResult<Vec<String>> {
+        Ok(self.tracked_ignored.iter().take(limit).cloned().collect())
+    }
+    async fn untrack_paths(&self, _repo: &str, paths: &[String]) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("untrack {}", paths.join(" ")));
         Ok(())
     }
 }

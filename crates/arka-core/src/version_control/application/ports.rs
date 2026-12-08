@@ -630,6 +630,30 @@ pub trait IgnoreGateway: Send + Sync {
     async fn is_tracked(&self, repo: &str, path: &str) -> AppResult<bool>;
     /// `git rm --cached -r -- <ruta>`: deja de seguirla sin borrarla del disco.
     async fn untrack(&self, repo: &str, path: &str) -> AppResult<()>;
+    /// F-27.2/F-27.3: contenido de un archivo relativo a la raíz (`None` si no existe).
+    async fn read_file(&self, repo: &str, file: &str) -> AppResult<Option<String>>;
+    /// F-27.2/F-27.3: escribe el texto tal cual (crea el archivo y su carpeta si faltan).
+    async fn write_file(&self, repo: &str, file: &str, content: &str) -> AppResult<()>;
+    /// F-27.2: última regla que casa con la ruta (`git check-ignore -v --no-index`), si hay.
+    async fn check_ignore(
+        &self,
+        repo: &str,
+        path: &str,
+    ) -> AppResult<Option<crate::version_control::domain::IgnoreMatch>>;
+    /// F-27.3: archivos (con y sin seguimiento) bajo `dir` que casan con `exclude`
+    /// (`git ls-files -c -o -i --exclude=<patrón> -- <dir>`), como mucho `limit`.
+    async fn matching_files(
+        &self,
+        repo: &str,
+        dir: &str,
+        exclude: &str,
+        limit: usize,
+    ) -> AppResult<Vec<String>>;
+    /// F-27.4: archivos con seguimiento que las reglas ignoran (`git ls-files -ci
+    /// --exclude-standard`), como mucho `limit`.
+    async fn tracked_ignored(&self, repo: &str, limit: usize) -> AppResult<Vec<String>>;
+    /// F-27.4: `git rm --cached -r -q -- <rutas>`.
+    async fn untrack_paths(&self, repo: &str, paths: &[String]) -> AppResult<()>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

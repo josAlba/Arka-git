@@ -349,8 +349,43 @@ export async function installTauriMock(
             return data.submodules;
           case 'vc.lfs.status':
             return data.lfsStatus;
-          case 'vc.ignore.preview':
+          case 'vc.ignore.preview': {
+            // F-27.2: con el .gitignore de la carpeta, el archivo destino es el de su carpeta.
+            if (payload.target === 'folder-gitignore') {
+              const path = String(payload.path).replace(/\/$/, '');
+              const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+              return { ...data.ignorePreview, file: dir ? `${dir}/.gitignore` : '.gitignore' };
+            }
             return data.ignorePreview;
+          }
+          case 'vc.rules.file': {
+            const file = String(payload.file);
+            const files = data.rulesFiles as Record<string, string>;
+            return file in files
+              ? { file, content: files[file], exists: true }
+              : { file, content: '', exists: false };
+          }
+          case 'vc.rules.save':
+            (data.rulesFiles as Record<string, string>)[String(payload.file)] = String(
+              payload.content,
+            );
+            return null;
+          case 'vc.rules.preview': {
+            const matches = data.rulesMatches as Record<string, string[]>;
+            return String(payload.content)
+              .split('\n')
+              .map((line, i) => ({ line: i + 1, text: line.trim() }))
+              .filter((l) => l.text && !l.text.startsWith('#'))
+              .map((l) => {
+                const negated = l.text.startsWith('!');
+                const pattern = negated ? l.text.slice(1) : l.text;
+                return { line: l.line, pattern, negated, matches: matches[pattern] ?? [], more: false };
+              });
+          }
+          case 'vc.ignore.trackedIgnored':
+            return data.trackedIgnored;
+          case 'vc.ignore.untrack':
+            return null;
           case 'vc.ignore.add':
             return null;
           case 'vc.submodules.addPreview': {
