@@ -407,7 +407,10 @@ como si fueran pestañas, sin recordar comandos.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
 - **F-16.3** Eliminar worktree (wizard): muestra cambios sin commit que se perderían; opción "forzar" solo si hay
-  cambios y tras confirmación escrita del nombre; ofrece borrar también la rama si está mergeada.
+  cambios y tras confirmación escrita del nombre; ofrece borrar también la rama si está mergeada. Mientras borra,
+  el wizard muestra la fase en curso (cerrar terminales, comprobar cambios, borrar la carpeta, borrar la rama) y el
+  tiempo transcurrido; si borrar la carpeta pasa de 15 s, explica que git borra archivo a archivo y puede tardar
+  minutos con `vendor/`, `node_modules/` o builds.
 - **F-16.4** Bloquear/desbloquear (`lock`/`unlock`) con motivo, y "Limpiar huérfanos" (`git worktree prune`) mostrando qué se eliminará.
 - **F-16.6** **Color por worktree**: cada worktree recibe un color estable (paleta de 8, asignado por orden de
   creación y editable con un selector). El color se usa en: su sub-pestaña, el borde superior de la vista, sus pestañas

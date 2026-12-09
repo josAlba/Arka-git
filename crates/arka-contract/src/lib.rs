@@ -2068,6 +2068,16 @@ pub struct RemoveAllWorktrees {
 }
 message!(RemoveAllWorktrees, "vc.worktree.removeAll", Command, ());
 
+/// Fases que `RemoveWorktree` emite por streaming (F-16.3), para que la UI diga qué está haciendo:
+/// borrar una carpeta con `vendor/` o `node_modules/` puede tardar minutos.
+pub mod remove_worktree_phase {
+    pub const CHECK: &str = "phase:check";
+    pub const STATUS: &str = "phase:status";
+    pub const MERGED: &str = "phase:merged";
+    pub const REMOVE: &str = "phase:remove";
+    pub const BRANCH: &str = "phase:branch";
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockWorktree {
     pub repo: String,

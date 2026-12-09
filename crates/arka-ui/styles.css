@@ -16827,3 +16827,17 @@ button.sig-badge:focus-visible {
 .wip-commit-head {
   flex-wrap: wrap;
 }
+
+/* F-16.3: progreso al eliminar un worktree (fase actual + tiempo transcurrido). */
+.worktree-delete-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-2);
+}
+.worktree-delete-progress .mono {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
