@@ -79,7 +79,9 @@ test.describe('F-32 E2E · Ajustes → Claves SSH', () => {
     // Paso 3: resumen con el comando, sin la passphrase.
     await expect(wizard.locator('.summary')).toContainText('~/.ssh/id_ed25519_2');
     await expect(wizard.locator('.cmd-preview')).toContainText('ssh-keygen -t ed25519');
-    await expect(wizard.locator('.cmd-preview')).toContainText('***');
+    // F-32.5: con passphrase no hay `-N`; OpenSSH la pide por SSH_ASKPASS.
+    await expect(wizard.locator('.cmd-preview')).toContainText('SSH_ASKPASS=arka-git ssh-keygen');
+    await expect(wizard.locator('.cmd-preview')).not.toContainText('-N');
     await expect(page.locator('body')).not.toContainText(PASSPHRASE);
     await wizard.getByRole('button', { name: 'Generar', exact: true }).click();
 

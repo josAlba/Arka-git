@@ -34,6 +34,8 @@ export async function installTauriMock(
       // F-32: `~/.ssh` simulado (estado de la sesión: generar o cargar en el agente lo cambia).
       const sshKeyState = JSON.parse(JSON.stringify(data.sshKeys)) as {
         keys: Array<Record<string, unknown>>;
+        /** F-32.6: claves protegidas (nombre → passphrase); no forma parte del DTO real. */
+        protectedKeys?: Record<string, string>;
       } & Record<string, unknown>;
       // F-39: configuración de git simulada (escribir o borrar la cambia durante la sesión).
       type GitConfigEntry = Record<string, unknown> & { key: string; value: string; scope: string };
@@ -44,6 +46,8 @@ export async function installTauriMock(
         conflicts: Array<Record<string, unknown> & { key: string }>;
       } & Record<string, unknown>;
       const toolsState = JSON.parse(JSON.stringify(data.externalTools)) as Record<string, unknown>;
+      const sshProtected = sshKeyState.protectedKeys ?? {};
+      delete sshKeyState.protectedKeys;
       const sshPublicKey = (k: Record<string, unknown>) =>
         `${k.keyType === 'RSA' ? 'ssh-rsa' : 'ssh-ed25519'} AAAAC3NzaC1lZDI1NTE5AAAAIE2eFake${k.name}${k.comment ? ` ${k.comment}` : ''}`;
       const sshLabel = (c: Record<string, unknown>) =>
@@ -915,11 +919,48 @@ export async function installTauriMock(
             if (!key) throw { code: 'ssh-key.not-found', message: 'No existe la clave' };
             return sshPublicKey(key);
           }
-          case 'sshKeys.addToAgent':
+          case 'sshKeys.addToAgent': {
+            const expected = sshProtected[String(payload.name)];
+            if (expected !== undefined && !payload.passphrase) {
+              throw { code: 'ssh-key.passphrase-required', message: 'La clave tiene passphrase: escríbela para cargarla en el agente' };
+            }
+            if (expected !== undefined && payload.passphrase !== expected) {
+              throw { code: 'ssh-key.wrong-passphrase', message: 'La passphrase no es correcta para esta clave' };
+            }
             sshKeyState.keys = sshKeyState.keys.map((k) =>
               k.name === payload.name ? { ...k, loaded: true } : k,
             );
             return null;
+          }
+          case 'sshKeys.import': {
+            const path = String(payload.path ?? '').trim().replace(/\.pub$/, '');
+            const name = String(payload.name ?? '').trim() || path.split(/[\\/]/).pop() || '';
+            if (!path.startsWith('/')) {
+              throw { code: 'ssh-key.import-path', message: 'Indica la ruta absoluta de la clave privada que quieres importar' };
+            }
+            if (sshKeyState.keys.some((k) => k.name === name)) {
+              throw { code: 'ssh-key.exists', message: `Ya existe una clave con el nombre ${name}; elige otro` };
+            }
+            const key = {
+              name,
+              publicPath: `/home/ana/.ssh/${name}.pub`,
+              privatePath: `/home/ana/.ssh/${name}`,
+              keyType: 'ED25519',
+              bits: 256,
+              comment: 'importada@e2e.test',
+              fingerprint: `SHA256:e2eImported${name}`,
+              loaded: false,
+            };
+            sshKeyState.keys = [...sshKeyState.keys, key];
+            return key;
+          }
+          case 'sshKeys.delete': {
+            if (String(payload.confirmation ?? '').trim() !== payload.name) {
+              throw { code: 'ssh-key.confirmation-mismatch', message: `Escribe «${payload.name}» para confirmar el borrado` };
+            }
+            sshKeyState.keys = sshKeyState.keys.filter((k) => k.name !== payload.name);
+            return null;
+          }
           case 'sshKeys.test': {
             const host = ({ github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' } as Record<string, string>)[
               String(payload.forge)

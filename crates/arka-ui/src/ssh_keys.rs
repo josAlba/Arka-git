@@ -3,7 +3,7 @@
 //! La validación que manda está en el dominio (`arka-core::ssh::domain::keys`); aquí solo hay
 //! comprobaciones tempranas para deshabilitar botones y ayudas de presentación.
 
-use arka_contract::{SshKeyDto, SshKeyTestStatus};
+use arka_contract::{ForgeKind, SshKeyDto, SshKeyTestStatus};
 
 /// Igual que `KeyName` del dominio: un segmento `[A-Za-z0-9._@-]` sin `-`/`.` inicial ni `.pub`.
 pub fn key_name_looks_valid(raw: &str) -> bool {
@@ -67,9 +67,69 @@ pub fn key_kind_label(key: &SshKeyDto) -> String {
     }
 }
 
+/// F-32.9: página de claves SSH de la cuenta en cada forja.
+pub fn forge_keys_url(kind: ForgeKind) -> &'static str {
+    match kind {
+        ForgeKind::Github => "https://github.com/settings/keys",
+        ForgeKind::Gitlab => "https://gitlab.com/-/user_settings/ssh_keys",
+        ForgeKind::Bitbucket => "https://bitbucket.org/account/settings/ssh-keys/",
+    }
+}
+
+/// F-32.8: el botón de borrar solo se activa con el nombre exacto.
+pub fn deletion_confirmed(name: &str, typed: &str) -> bool {
+    !name.is_empty() && typed.trim() == name
+}
+
+/// F-32.7: nombre sugerido al importar: el del archivo, sin carpetas ni `.pub`.
+pub fn import_name_from_path(path: &str) -> String {
+    let path = path.trim();
+    let path = path.strip_suffix(".pub").unwrap_or(path);
+    path.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_32_9_pagina_de_claves_de_cada_forja() {
+        assert_eq!(
+            forge_keys_url(ForgeKind::Github),
+            "https://github.com/settings/keys"
+        );
+        assert_eq!(
+            forge_keys_url(ForgeKind::Gitlab),
+            "https://gitlab.com/-/user_settings/ssh_keys"
+        );
+        assert_eq!(
+            forge_keys_url(ForgeKind::Bitbucket),
+            "https://bitbucket.org/account/settings/ssh-keys/"
+        );
+    }
+
+    #[test]
+    fn f_32_8_confirmacion_escrita_del_borrado() {
+        assert!(deletion_confirmed("trabajo", "trabajo"));
+        assert!(deletion_confirmed("trabajo", " trabajo "));
+        assert!(!deletion_confirmed("trabajo", "Trabajo"));
+        assert!(!deletion_confirmed("trabajo", ""));
+        assert!(!deletion_confirmed("", ""));
+    }
+
+    #[test]
+    fn f_32_7_nombre_sugerido_al_importar() {
+        assert_eq!(
+            import_name_from_path("/home/ana/Descargas/trabajo"),
+            "trabajo"
+        );
+        assert_eq!(import_name_from_path(" /tmp/id_ed25519.pub "), "id_ed25519");
+        assert_eq!(import_name_from_path("C:\\Users\\ana\\id_rsa"), "id_rsa");
+        assert_eq!(import_name_from_path(""), "");
+    }
 
     #[test]
     fn f_32_2_nombre_de_clave_valido_como_en_el_dominio() {

@@ -16542,3 +16542,34 @@ button.sig-badge:focus-visible {
   font-size: var(--font-sm);
   color: var(--fg-1);
 }
+
+/* ─────────── F-32.6–F-32.9 · Claves SSH: passphrase, importar, borrar y forja (#235) ─────────── */
+.ssh-key-delete.btn.ghost.danger {
+  color: var(--danger);
+}
+.ssh-key-delete.btn.ghost.danger:hover:not(:disabled) {
+  background: var(--bg-3);
+}
+.ssh-keys-forges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-sm);
+}
+.ssh-keys-forge-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ssh-keys-forge-page .icon,
+.ssh-keys-forge-page svg {
+  flex: none;
+}
+.ssh-unlock .field input,
+.ssh-import-path {
+  width: 100%;
+}
+.ssh-delete-summary li {
+  overflow-wrap: anywhere;
+}

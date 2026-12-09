@@ -1704,8 +1704,8 @@ Bitbucket por SSH sin abrir una terminal. Relacionada con F-23 (Integraciones), 
 - Pasos: **Tipo y nombre** (Ed25519 por defecto, RSA 4096 opcional; nombre de archivo sugerido que no exista) →
   **Comentario y passphrase** (comentario = email global de git por defecto; passphrase opcional con confirmación) →
   **Resumen** (ruta, tipo, comentario y si lleva passphrase) y «Generar».
-- Se ejecuta `ssh-keygen -t <tipo> -C <comentario> -N <passphrase> -f <ruta> -q` con argumentos en array, nunca a
-  través de un shell. Si `~/.ssh` no existe se crea con permisos 0700; `ssh-keygen` deja la privada en 0600 y la
+- Se ejecuta `ssh-keygen -t <tipo> -C <comentario> -f <ruta> -q` con argumentos en array, nunca a través de un
+  shell; sin passphrase se añade `-N ""` y con passphrase esta llega por `SSH_ASKPASS` (F-32.5), nunca con `-N`. Si `~/.ssh` no existe se crea con permisos 0700; `ssh-keygen` deja la privada en 0600 y la
   pública en 0644.
 - **Nunca sobrescribe**: si existe la privada o la `.pub` con ese nombre, error `ssh-key.exists` y no se lanza
   `ssh-keygen`.
@@ -1739,8 +1739,8 @@ Bitbucket por SSH sin abrir una terminal. Relacionada con F-23 (Integraciones), 
   `ssh-keygen` real en un `HOME` temporal (se saltan si falta `ssh-keygen`).
 
 ### Fuera de alcance (F-32, primera entrega)
-- Importar o borrar claves, gestionar claves en la forja por API (salvo `gh ssh-key add`), pedir la passphrase para
-  `ssh-add`, certificados SSH y sustituir al agente del sistema.
+- Gestionar claves en la forja por API (salvo `gh ssh-key add`), certificados SSH y sustituir al agente del sistema.
+  Importar, borrar y pedir la passphrase para `ssh-add` llegaron después (F-32.6–F-32.8, #235).
 
 ```gherkin
 Escenario: Generar una clave Ed25519
@@ -1773,6 +1773,80 @@ Escenario: Subir la clave a GitHub
   Dado que gh está autenticado como "ana"
   Cuando elijo "Subir a GitHub", reviso el resumen y confirmo
   Entonces se ejecuta gh ssh-key add con la clave pública y el título indicado
+```
+
+### F-32.5 Passphrase fuera de la línea de órdenes (#235)
+- La passphrase nunca es un argumento de `ssh-keygen` ni de `ssh-add`: `/proc/<pid>/cmdline` es legible por cualquier
+  usuario local, mientras que `/proc/<pid>/environ` solo lo lee el mismo usuario (y root).
+- Mecanismo: OpenSSH (≥ 8.4) pide la passphrase al programa de `SSH_ASKPASS` cuando `SSH_ASKPASS_REQUIRE=force`,
+  también `ssh-keygen` al crear una clave sin `-N` (verificado con OpenSSH 10.2). El ayudante es **el propio binario de
+  Arka**: con `ARKA_ASKPASS=1` responde con `ARKA_ASKPASS_SECRET` y termina antes de abrir ninguna ventana
+  (`arka_infra::askpass`, llamado al principio de `main`). El secreto solo existe en el entorno del hijo.
+- El ayudante se niega (código 1) si no hay passphrase, si la pregunta es «Bad passphrase…» (evita el bucle de
+  reintentos de `ssh-add`) o si es una confirmación (`SSH_ASKPASS_PROMPT=confirm|none`).
+- Si el ayudante falla, `ssh-keygen` guarda la clave **sin cifrar** sin avisar. Por eso, tras generar con passphrase,
+  Arka comprueba con `ssh-keygen -y -P "" -f <privada>` que la passphrase vacía no la abre; si la abre, borra ambos
+  archivos y devuelve `ssh-key.askpass-failed`.
+- Sin ayudante disponible (no se conoce el ejecutable) no se genera ni se carga ninguna clave con passphrase:
+  `ssh-key.askpass-unavailable`.
+- **Riesgo residual**: el proceso hijo y el ayudante tienen el secreto en su entorno mientras viven (segundos), legible
+  por el mismo usuario o root, que ya podrían leer la memoria de Arka. OpenSSH anterior a 8.4 ignora
+  `SSH_ASKPASS_REQUIRE` (la comprobación anterior evita la clave sin cifrar). En Windows (Win32-OpenSSH) el binario de
+  la app es de subsistema gráfico; el mecanismo no se ha verificado allí y, si falla, se informa sin crear la clave.
+
+### F-32.6 Cargar en el agente una clave protegida
+- «Añadir al agente» prueba primero sin passphrase (`ssh-add` con el ayudante, que se niega al instante). Si la clave
+  está protegida (`ssh-key.passphrase-required`) se abre un diálogo con un campo de contraseña; al confirmar se envía
+  `sshKeys.addToAgent { name, passphrase }`.
+- Passphrase errónea → `ssh-key.wrong-passphrase`, aviso en el diálogo y campo vacío para reintentar. La passphrase
+  se borra del estado tras cada intento y al cerrar; no aparece en `Debug`, logs ni mensajes de error.
+- Dominio: `Passphrase::existing` acepta passphrases cortas (claves antiguas) pero no caracteres de control.
+
+### F-32.7 Importar una clave por ruta
+- Ajustes → Claves SSH → «Importar»: wizard **Origen** (ruta absoluta de la privada o de su `.pub`; nombre sugerido
+  = nombre del archivo, editable) → **Confirmar** (origen y destino `~/.ssh/<nombre>` 0600 / `.pub` 0644) →
+  `sshKeys.import { path, name }`.
+- Requisitos: ruta absoluta, la privada empieza por `-----BEGIN … PRIVATE KEY-----` (solo se mira la cabecera; nunca
+  se muestra) y ≤ 64 KB, la `.pub` al lado es una clave pública válida. Nunca sobrescribe (`ssh-key.exists`); los
+  archivos se crean con `create_new` y los permisos desde el primer byte; el original no se toca.
+- Errores: `ssh-key.import-path`, `ssh-key.import-invalid`, `ssh-key.import-failed`.
+
+### F-32.8 Borrar una clave con confirmación escrita
+- Botón de papelera en cada clave → wizard **Revisar** (rutas de la privada y la `.pub`, huella, si está en el agente)
+  → **Confirmar** escribiendo el nombre exacto de la clave → `sshKeys.delete { name, confirmation }`.
+- El dominio rechaza la orden si `confirmation` no coincide (`ssh-key.confirmation-mismatch`). Antes de borrar se
+  intenta `ssh-add -d <pub>` (sin agente no pasa nada); después se borran la privada y la `.pub`.
+
+### F-32.9 Página de claves de la forja
+- Fila «Claves en tu forja» con GitHub (`https://github.com/settings/keys`), GitLab
+  (`https://gitlab.com/-/user_settings/ssh_keys`) y Bitbucket (`https://bitbucket.org/account/settings/ssh-keys/`),
+  abiertas con `shell.openExternal` (solo https).
+
+### Contrato (F-32.5–F-32.9)
+- `sshKeys.addToAgent` gana `passphrase` (opcional, omitida si está vacía, redactada en `Debug`).
+- Nuevos `sshKeys.import` (Command → `SshKeyDto`) y `sshKeys.delete` (Command → `()`); `SshKeyGateway` gana
+  `import` y `delete`.
+
+### Aplazado (#235)
+- Detectar que falta la clave al añadir o clonar un remoto SSH y ofrecer generarla o cargarla.
+- Selector de archivo nativo para importar (hoy la ruta se escribe o se pega).
+
+```gherkin
+Escenario: Cargar una clave protegida en el agente
+  Dado una clave con passphrase que no está en ssh-agent
+  Cuando pulso "Añadir al agente"
+  Entonces Arka me pide la passphrase en un campo de contraseña
+  Y al escribirla la clave queda "En el agente" sin que la passphrase aparezca en la línea de órdenes
+
+Escenario: Importar una clave
+  Dado una clave en /home/ana/Descargas/trabajo con su .pub
+  Cuando la importo y confirmo el resumen
+  Entonces existen ~/.ssh/trabajo (0600) y ~/.ssh/trabajo.pub (0644) y el original sigue igual
+
+Escenario: Borrar una clave
+  Dado la clave "vieja"
+  Cuando la borro
+  Entonces solo se borra tras escribir "vieja" y deja de estar en el agente
 ```
 
 ---

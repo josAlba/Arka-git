@@ -16,6 +16,11 @@ use std::sync::Arc;
 use tauri::Manager;
 
 fn main() {
+    // F-32.5: ssh-keygen/ssh-add lanzan este mismo binario como `SSH_ASKPASS` para pedir la
+    // passphrase; responde y termina antes de abrir ninguna ventana.
+    if let Some(code) = arka_infra::askpass::run_if_requested() {
+        std::process::exit(code);
+    }
     // F-21.26: modo CLI de diagnóstico, sin arrancar la interfaz.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--doctor") {
