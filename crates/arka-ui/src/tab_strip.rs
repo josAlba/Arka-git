@@ -1,15 +1,12 @@
-//! #230: lógica pura de la barra de pestañas desplazable del repositorio.
+//! #230 / #256: lógica pura de la barra de pestañas del repositorio.
 //!
-//! La barra nunca parte una pestaña en dos líneas: si no caben todas, se desplaza en
-//! horizontal con indicadores de borde y botones. Aquí vive lo que no necesita el DOM:
-//! navegación con flechas (patrón ARIA *tabs*), qué bordes desbordan y cuánto desplazar
-//! para que la pestaña activa quede siempre a la vista.
+//! La barra nunca parte ni corta una pestaña: muestra las que caben en el ancho disponible
+//! y agrupa el resto en un menú «Más ▾», con la pestaña activa siempre a la vista. Aquí vive
+//! lo que no necesita el DOM: navegación con flechas (patrones ARIA *tabs* y *menu*) y el
+//! reparto entre pestañas visibles y desbordadas a partir de los anchos medidos.
 
-/// Margen (px) que se deja libre al revelar una pestaña: el ancho del botón de borde.
-pub const EDGE_PAD: f64 = 32.0;
-
-/// Tolerancia (px) de redondeo entre `scrollLeft` y los anchos fraccionarios.
-const EPSILON: f64 = 1.0;
+/// Tolerancia (px) de redondeo entre anchos fraccionarios.
+const EPSILON: f64 = 0.5;
 
 /// Índice de la pestaña destino para una tecla del patrón ARIA *tabs*.
 ///
@@ -29,39 +26,96 @@ pub fn key_target(key: &str, current: usize, len: usize) -> Option<usize> {
     }
 }
 
-/// Qué bordes tienen contenido oculto: `(izquierda, derecha)`.
-pub fn overflow_edges(scroll_left: f64, client_width: f64, scroll_width: f64) -> (bool, bool) {
-    let left = scroll_left > EPSILON;
-    let right = scroll_left + client_width < scroll_width - EPSILON;
-    (left, right)
-}
-
-/// Nuevo `scrollLeft` para que `[start, end)` (coordenadas del contenido) quede visible,
-/// dejando `pad` a cada lado para no quedar bajo los botones de borde.
-/// `None` si ya está a la vista y no hay que moverse.
-pub fn reveal_offset(
-    start: f64,
-    end: f64,
-    scroll_left: f64,
-    client_width: f64,
-    scroll_width: f64,
-    pad: f64,
-) -> Option<f64> {
-    let max = (scroll_width - client_width).max(0.0);
-    let target = if start - pad < scroll_left {
-        start - pad
-    } else if end + pad > scroll_left + client_width {
-        end + pad - client_width
-    } else {
+/// Elemento destino para una tecla del patrón ARIA *menu* (vertical).
+///
+/// `ArrowDown`/`ArrowUp` circulan (sin foco previo van al primero o al último);
+/// `Home`/`End` van a los extremos. Otras teclas devuelven `None`.
+pub fn menu_key_target(key: &str, current: Option<usize>, len: usize) -> Option<usize> {
+    if len == 0 {
         return None;
-    };
-    let target = target.clamp(0.0, max);
-    ((target - scroll_left).abs() > EPSILON).then_some(target)
+    }
+    let current = current.map(|c| c.min(len - 1));
+    match key {
+        "ArrowDown" => Some(current.map_or(0, |c| (c + 1) % len)),
+        "ArrowUp" => Some(current.map_or(len - 1, |c| (c + len - 1) % len)),
+        "Home" => Some(0),
+        "End" => Some(len - 1),
+        _ => None,
+    }
 }
 
-/// Desplazamiento de un clic en un botón de borde: casi una página, conservando contexto.
-pub fn page_step(client_width: f64) -> f64 {
-    (client_width * 0.75).max(80.0)
+/// Reparto de las pestañas entre la barra y el menú «Más».
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TabFit {
+    /// Índices visibles en la barra, en orden.
+    pub visible: Vec<usize>,
+    /// Índices que van al menú «Más», en orden.
+    pub overflow: Vec<usize>,
+}
+
+impl TabFit {
+    /// Todas a la vista (sin medir todavía o cuando caben).
+    pub fn all(len: usize) -> Self {
+        Self {
+            visible: (0..len).collect(),
+            overflow: Vec::new(),
+        }
+    }
+
+    pub fn is_overflowed(&self, i: usize) -> bool {
+        self.overflow.contains(&i)
+    }
+}
+
+/// Ancho que ocupan las pestañas `indices` puestas en fila con `gap` entre ellas.
+fn row_width(widths: &[f64], indices: &[usize], gap: f64) -> f64 {
+    let sum: f64 = indices.iter().map(|&i| widths[i]).sum();
+    sum + gap * indices.len().saturating_sub(1) as f64
+}
+
+/// Decide qué pestañas caben en la barra.
+///
+/// - `widths`: ancho de cada pestaña; `gap`: separación entre pestañas.
+/// - `available`: ancho útil de la barra para pestañas y botón «Más».
+/// - `more`: ancho del botón «Más» (con su separación), que solo se reserva si hace falta.
+/// - `active`: pestaña activa, que siempre queda visible. Si no cabía, sustituye a las
+///   últimas visibles hasta que entra.
+///
+/// Las pestañas se muestran enteras o no se muestran: nunca se cortan.
+pub fn fit_tabs(widths: &[f64], gap: f64, available: f64, more: f64, active: usize) -> TabFit {
+    let len = widths.len();
+    if len == 0 {
+        return TabFit::default();
+    }
+    let all: Vec<usize> = (0..len).collect();
+    if row_width(widths, &all, gap) <= available + EPSILON {
+        return TabFit::all(len);
+    }
+    let active = active.min(len - 1);
+    let budget = available - more;
+    let fits = |indices: &[usize]| row_width(widths, indices, gap) <= budget + EPSILON;
+
+    let mut visible: Vec<usize> = Vec::new();
+    for i in 0..len {
+        visible.push(i);
+        if !fits(&visible) {
+            visible.pop();
+            break;
+        }
+    }
+    if !visible.contains(&active) {
+        // La activa ocupa el sitio de las últimas visibles hasta que cabe.
+        loop {
+            visible.push(active);
+            if fits(&visible) || visible.len() == 1 {
+                break;
+            }
+            visible.pop();
+            visible.pop();
+        }
+    }
+    let overflow = all.into_iter().filter(|i| !visible.contains(i)).collect();
+    TabFit { visible, overflow }
 }
 
 #[cfg(test)]
@@ -95,56 +149,89 @@ mod tests {
     }
 
     #[test]
-    fn no_overflow_when_everything_fits() {
-        assert_eq!(overflow_edges(0.0, 800.0, 800.0), (false, false));
-        // Anchos fraccionarios: medio píxel no cuenta como desborde.
-        assert_eq!(overflow_edges(0.0, 799.6, 800.0), (false, false));
+    fn menu_arrows_cycle_vertically() {
+        assert_eq!(menu_key_target("ArrowDown", Some(0), 3), Some(1));
+        assert_eq!(menu_key_target("ArrowDown", Some(2), 3), Some(0));
+        assert_eq!(menu_key_target("ArrowUp", Some(0), 3), Some(2));
+        assert_eq!(menu_key_target("ArrowUp", Some(2), 3), Some(1));
     }
 
     #[test]
-    fn overflow_is_reported_per_edge() {
-        assert_eq!(overflow_edges(0.0, 500.0, 900.0), (false, true));
-        assert_eq!(overflow_edges(200.0, 500.0, 900.0), (true, true));
-        assert_eq!(overflow_edges(400.0, 500.0, 900.0), (true, false));
+    fn menu_without_focus_starts_at_the_matching_edge() {
+        assert_eq!(menu_key_target("ArrowDown", None, 3), Some(0));
+        assert_eq!(menu_key_target("ArrowUp", None, 3), Some(2));
     }
 
     #[test]
-    fn a_visible_tab_does_not_move_the_bar() {
-        assert_eq!(reveal_offset(100.0, 200.0, 0.0, 500.0, 900.0, 32.0), None);
+    fn menu_home_end_and_other_keys() {
+        assert_eq!(menu_key_target("Home", Some(2), 4), Some(0));
+        assert_eq!(menu_key_target("End", Some(0), 4), Some(3));
+        assert_eq!(menu_key_target("ArrowRight", Some(0), 4), None);
+        assert_eq!(menu_key_target("ArrowDown", None, 0), None);
     }
 
     #[test]
-    fn a_tab_hidden_on_the_right_is_revealed_with_padding() {
-        // Pestaña en [700, 800): el borde derecho + margen queda en el borde de la vista.
+    fn f_256_everything_fits_without_the_more_button() {
+        let fit = fit_tabs(&[100.0, 100.0, 100.0], 2.0, 304.0, 80.0, 0);
+        assert_eq!(fit, TabFit::all(3));
+        // Medio píxel de redondeo no manda una pestaña al menú.
         assert_eq!(
-            reveal_offset(700.0, 800.0, 0.0, 500.0, 1000.0, 32.0),
-            Some(332.0)
+            fit_tabs(&[100.0, 100.0], 2.0, 201.6, 80.0, 1),
+            TabFit::all(2)
         );
     }
 
     #[test]
-    fn a_tab_hidden_on_the_left_is_revealed_with_padding() {
-        assert_eq!(
-            reveal_offset(100.0, 180.0, 300.0, 500.0, 1000.0, 32.0),
-            Some(68.0)
-        );
+    fn f_256_the_tabs_that_do_not_fit_go_to_the_menu() {
+        // 5 × 100 + gaps no caben en 400; con «Más» (80) quedan 320 → 3 pestañas (304).
+        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 0);
+        assert_eq!(fit.visible, [0, 1, 2]);
+        assert_eq!(fit.overflow, [3, 4]);
     }
 
     #[test]
-    fn reveal_never_scrolls_past_the_content() {
-        assert_eq!(
-            reveal_offset(10.0, 80.0, 200.0, 500.0, 1000.0, 32.0),
-            Some(0.0)
-        );
-        assert_eq!(
-            reveal_offset(900.0, 1000.0, 0.0, 500.0, 1000.0, 32.0),
-            Some(500.0)
-        );
+    fn f_256_no_tab_is_cut_in_half() {
+        // Con 319 px tras reservar «Más», la tercera pestaña (hasta 304) cabe y la cuarta no.
+        let widths = [100.0; 4];
+        let fit = fit_tabs(&widths, 2.0, 399.0, 80.0, 0);
+        assert_eq!(fit.visible, [0, 1, 2]);
+        assert_eq!(fit.overflow, [3]);
+        let used = row_width(&widths, &fit.visible, 2.0) + 80.0;
+        assert!(used <= 399.0);
     }
 
     #[test]
-    fn page_step_keeps_some_context() {
-        assert_eq!(page_step(400.0), 300.0);
-        assert_eq!(page_step(50.0), 80.0);
+    fn f_256_an_overflowed_active_tab_replaces_the_last_visible() {
+        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 4);
+        assert_eq!(fit.visible, [0, 1, 4]);
+        assert_eq!(fit.overflow, [2, 3]);
+    }
+
+    #[test]
+    fn f_256_a_wide_active_tab_displaces_as_many_tabs_as_needed() {
+        // La activa (200) no cabe en el hueco de la última visible: salen dos.
+        let widths = [100.0, 100.0, 100.0, 100.0, 200.0];
+        let fit = fit_tabs(&widths, 2.0, 400.0, 80.0, 4);
+        assert_eq!(fit.visible, [0, 4]);
+        assert_eq!(fit.overflow, [1, 2, 3]);
+    }
+
+    #[test]
+    fn f_256_the_active_tab_stays_visible_even_without_room() {
+        let fit = fit_tabs(&[100.0, 100.0, 300.0], 2.0, 200.0, 80.0, 2);
+        assert_eq!(fit.visible, [2]);
+        assert_eq!(fit.overflow, [0, 1]);
+    }
+
+    #[test]
+    fn f_256_a_visible_active_tab_keeps_the_natural_order() {
+        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 1);
+        assert_eq!(fit.visible, [0, 1, 2]);
+        assert!(fit.is_overflowed(4) && !fit.is_overflowed(1));
+    }
+
+    #[test]
+    fn f_256_an_empty_bar_has_nothing_to_place() {
+        assert_eq!(fit_tabs(&[], 2.0, 400.0, 80.0, 0), TabFit::default());
     }
 }

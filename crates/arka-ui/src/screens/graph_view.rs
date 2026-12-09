@@ -1207,6 +1207,7 @@ pub fn GraphView(
                         {move || t("graph.list_aria")}
                     </p>
                     <CommitGraph
+                        saved_scroll=store.history_scroll(&path.get_value())
                         signatures=signatures
                         on_visible=on_visible
                         rows=rows

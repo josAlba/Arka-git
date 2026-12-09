@@ -3,14 +3,14 @@ import path from 'node:path';
 
 import { settings } from '../helpers/fixtures';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import type { TauriMockOptions } from '../helpers/tauri-mock';
 
 /** F-21.4: pestaña Memoria con el grafo animado de la indexación. */
 async function openMemory(page: Page, options: TauriMockOptions = {}) {
   await gotoProjects(page, options);
   await openMainRepo(page);
-  await page.getByRole('tab', { name: /Memoria/ }).click();
+  await openRepoTab(page, /Memoria/);
   await expect(page.locator('.memory-stage')).toBeVisible();
 }
 

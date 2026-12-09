@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { settings } from '../helpers/fixtures';
 import { findLayoutIssues } from '../helpers/layout';
 
@@ -63,8 +63,7 @@ for (const theme of THEMES) {
         await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
         await openMainRepo(page);
         for (const [name, label] of REPO_TABS) {
-          await page.getByRole('tab', { name: label }).click();
-          await expect(page.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+          await openRepoTab(page, label);
           await expectCleanLayout(page, name);
         }
       });
@@ -72,7 +71,7 @@ for (const theme of THEMES) {
       test('Salud: el estado del mantenimiento no pisa la frecuencia (#250)', async ({ page }) => {
         await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
         await openMainRepo(page);
-        await page.getByRole('tab', { name: /^Salud/ }).click();
+        await openRepoTab(page, /^Salud/);
         const card = page.locator('.health-card-maint');
         await expect(card.locator('.health-chip.ok')).toHaveText('Programado en este sistema');
         await expectCleanLayout(page, 'Salud', '.health-card-maint');

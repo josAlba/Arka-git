@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use arka_contract::{ErrorDto, MessageKind};
 use arka_core::shared::{Bus, Ctx};
 use serde_json::Value;
-use tauri::State;
 use tauri::ipc::Channel;
+use tauri::{AppHandle, State};
 
 use crate::terminal::TerminalSessions;
 
@@ -51,6 +51,7 @@ pub async fn dispatch(
 /// Query o command con streaming: los fragmentos (texto de la IA, progreso de git) llegan por `on_chunk`.
 #[tauri::command]
 pub async fn dispatch_stream(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     id: String,
     kind: MessageKind,
@@ -66,11 +67,14 @@ pub async fn dispatch_stream(
         .lock()
         .map_err(lock_error)?
         .insert(id.clone(), ctx.clone());
+    // F-42: la bandeja muestra cuántas operaciones hay en curso.
+    crate::background::refresh_status(&app);
     let result = state
         .bus
         .dispatch_json(kind, &message_type, payload, &ctx)
         .await;
     state.streams.lock().map_err(lock_error)?.remove(&id);
+    crate::background::refresh_status(&app);
     result.map_err(Into::into)
 }
 

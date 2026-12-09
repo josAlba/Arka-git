@@ -103,6 +103,10 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(enabled) = patch.check_updates_on_start {
         next.check_updates_on_start = enabled;
     }
+    // F-42: sin el campo se conserva el comportamiento al cerrar guardado.
+    if let Some(behavior) = patch.close_behavior {
+        next.close_behavior = behavior;
+    }
     Ok(next)
 }
 
@@ -510,5 +514,25 @@ mod tests {
         )
         .unwrap();
         assert!(on.check_updates_on_start);
+    }
+
+    #[test]
+    fn f_42_el_comportamiento_al_cerrar_se_mezcla_y_se_conserva() {
+        use arka_contract::CloseBehavior;
+        let quit = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                close_behavior: Some(CloseBehavior::Quit),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(quit.close_behavior, CloseBehavior::Quit);
+        let kept = apply_patch(&quit, SettingsPatch::default()).unwrap();
+        assert_eq!(
+            kept.close_behavior,
+            CloseBehavior::Quit,
+            "sin el campo se conserva"
+        );
     }
 }

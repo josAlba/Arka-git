@@ -4,9 +4,10 @@
 
 use std::sync::Arc;
 
-use arka_contract::{AppSettingsDto, GetSettings, UpdateSettings};
+use arka_contract::{AppSettingsDto, GetSettings, SetLaunchAtLogin, UpdateSettings};
 use async_trait::async_trait;
 
+use crate::settings::application::ports::AutostartPort;
 use crate::settings::domain::apply_patch;
 use crate::shared::{AppResult, Ctx, DocumentStore, Handler};
 
@@ -49,12 +50,35 @@ impl Handler<UpdateSettings> for UpdateSettingsHandler {
     }
 }
 
+/// F-42.8: «Arrancar con el sistema». Primero el SO; si falla, el ajuste no cambia.
+pub struct SetLaunchAtLoginHandler {
+    store: Arc<SettingsStore>,
+    autostart: Arc<dyn AutostartPort>,
+}
+
+impl SetLaunchAtLoginHandler {
+    pub fn new(store: Arc<SettingsStore>, autostart: Arc<dyn AutostartPort>) -> Self {
+        Self { store, autostart }
+    }
+}
+
+#[async_trait]
+impl Handler<SetLaunchAtLogin> for SetLaunchAtLoginHandler {
+    async fn handle(&self, p: SetLaunchAtLogin, _ctx: &Ctx) -> AppResult<()> {
+        self.autostart.set_enabled(p.enabled).await?;
+        let mut next = self.store.load().await?;
+        next.launch_at_login = p.enabled;
+        self.store.save(&next).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
     use arka_contract::{
-        AppSettingsDto, GetSettings, MessageKind, SettingsPatch, Theme, UpdateSettings,
+        AppSettingsDto, GetSettings, MessageKind, SetLaunchAtLogin, SettingsPatch, Theme,
+        UpdateSettings,
     };
     use futures::executor::block_on;
 
@@ -90,6 +114,72 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn f_42_el_comportamiento_al_cerrar_se_guarda_y_se_conserva() {
+        use arka_contract::CloseBehavior;
+        let s = store();
+        assert_eq!(
+            run(&GetSettingsHandler::new(s.clone()), GetSettings)
+                .unwrap()
+                .close_behavior,
+            CloseBehavior::Background
+        );
+        let patch = SettingsPatch {
+            close_behavior: Some(CloseBehavior::Quit),
+            ..Default::default()
+        };
+        run(
+            &UpdateSettingsHandler::new(s.clone()),
+            UpdateSettings { patch },
+        )
+        .unwrap();
+        let other = SettingsPatch {
+            theme: Some(Theme::Light),
+            ..Default::default()
+        };
+        run(
+            &UpdateSettingsHandler::new(s.clone()),
+            UpdateSettings { patch: other },
+        )
+        .unwrap();
+        assert_eq!(
+            run(&GetSettingsHandler::new(s), GetSettings)
+                .unwrap()
+                .close_behavior,
+            CloseBehavior::Quit,
+            "un patch sin el campo no lo toca"
+        );
+    }
+
+    #[test]
+    fn f_42_8_arrancar_con_el_sistema_registra_en_el_so_y_guarda_el_ajuste() {
+        use crate::settings::application::fakes::FakeAutostart;
+        let s = store();
+        let os = Arc::new(FakeAutostart::default());
+        let handler = SetLaunchAtLoginHandler::new(s.clone(), os.clone());
+        run(&handler, SetLaunchAtLogin { enabled: true }).unwrap();
+        assert!(block_on(s.load()).unwrap().launch_at_login);
+        run(&handler, SetLaunchAtLogin { enabled: false }).unwrap();
+        assert!(!block_on(s.load()).unwrap().launch_at_login);
+        assert_eq!(*os.calls.lock().unwrap(), vec![true, false]);
+    }
+
+    #[test]
+    fn f_42_8_si_el_so_falla_el_ajuste_no_cambia() {
+        use crate::settings::application::fakes::FakeAutostart;
+        use crate::shared::DomainError;
+        let s = store();
+        let os = Arc::new(FakeAutostart::default());
+        *os.error.lock().unwrap() = Some(DomainError::new("settings.autostart", "sin permisos"));
+        let e = run(
+            &SetLaunchAtLoginHandler::new(s.clone(), os),
+            SetLaunchAtLogin { enabled: true },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "settings.autostart");
+        assert!(!block_on(s.load()).unwrap().launch_at_login);
     }
 
     #[test]

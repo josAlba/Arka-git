@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { installTauriMock } from '../helpers/tauri-mock';
 import { REPO, lfsStatus, status } from '../helpers/fixtures';
 
@@ -36,7 +36,7 @@ async function calls(page: Page, type: string): Promise<E2ECall[]> {
 async function openDeps(page: Page, fixtures: Record<string, unknown>) {
   await gotoProjects(page, { fixtures });
   await openMainRepo(page);
-  await page.getByRole('tab', { name: 'Dependencias' }).click();
+  await openRepoTab(page, 'Dependencias');
   await expect(page.locator('.deps-view')).toBeVisible();
 }
 
@@ -140,7 +140,7 @@ test.describe('F-26.12–F-26.16 E2E · Git LFS (#206)', () => {
       },
     });
     await openMainRepo(page);
-    await page.getByRole('tab', { name: /^Cambios/ }).click();
+    await openRepoTab(page, /^Cambios/);
     const row = page.locator('.file-row', { hasText: 'assets/logo.psd' });
     await expect(row.locator('.lfs-badge')).toHaveText('LFS');
     await expect(page.locator('.file-row', { hasText: 'README.md' }).locator('.lfs-badge')).toHaveCount(0);

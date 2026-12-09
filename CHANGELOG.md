@@ -77,12 +77,32 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   (y la saca del agente); y una fila abre la página de claves SSH de GitHub, GitLab o Bitbucket. Detectar la clave que
   falta al añadir o clonar un remoto SSH queda para más adelante.
 
+- **Seguir en segundo plano y restaurar el estado** (F-42, #258): Arka tiene icono en la bandeja del sistema con
+  «Abrir Arka», el número de tareas en curso y «Salir». Con el nuevo ajuste «Al cerrar la ventana» (General) en
+  «Seguir en segundo plano», el valor por defecto, cerrar la ventana la oculta y el fetch automático, la indexación de
+  Memoria, el mantenimiento, las notificaciones y las terminales siguen funcionando; la primera vez lo explica una
+  notificación. «Salir» desde la bandeja o con Cmd/Ctrl+Q pide confirmación si hay operaciones en curso. Abrir Arka de
+  nuevo (o pulsar el Dock en macOS) muestra la ventana existente: nunca hay dos instancias. Al relanzar se restauran la
+  posición y el tamaño de la ventana, la pestaña activa, la vista y el worktree de cada repositorio, el commit
+  seleccionado y los filtros del Historial, el panel del asistente con su conversación y las terminales (en la misma
+  carpeta, con un shell nuevo). En Linux sin bandeja (sin StatusNotifier) se cae a «Salir» con un aviso.
+  Completado en #260: nueva opción «Arrancar con el sistema» (desactivada por defecto) que abre Arka oculto en la
+  bandeja al iniciar sesión (visible si no hay bandeja); también se restauran el desplazamiento del Historial y el
+  borrador del asistente; Cmd/Ctrl+Q aparece en la ayuda de atajos y los textos de la bandeja cambian de idioma al
+  momento.
+
 ### Corregido
 
 - **Tests de `gh` intermitentes bajo carga** (#257): los stubs de `gh` y `git` de `github::cli` fallaban a veces con
   «Text file busy» (`ETXTBSY`) porque otro hilo de la suite heredaba al hacer `fork` el descriptor con el que se
   acababa de escribir el script. Ahora el ejecutable lo crea `install` en su propio proceso, sin esperas ni
   reintentos.
+
+- **Pestañas del repositorio con 12 vistas** (#256): ya no se desplazan con flechas ni dejan «Historial» cortado. La
+  barra muestra las pestañas que caben enteras y agrupa el resto en un menú «Más ▾» al final; la pestaña activa
+  siempre se ve (si estaba en el menú, ocupa el sitio de la última visible). Se recalcula al cambiar el ancho de la
+  ventana o abrir el asistente. El menú se recorre con flechas, Inicio y Fin, y Escape lo cierra y devuelve el foco;
+  las flechas siguen recorriendo las doce pestañas.
 
 - **Auditoría visual de todas las pantallas** (#250): en Salud → Mantenimiento programado el chip de estado
   («Programado en este sistema») ya no se monta sobre la frecuencia; parte el texto dentro de su columna. Además: la

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { compareRefs, historyRows } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
@@ -16,7 +16,7 @@ async function calls(page: Page, type: string): Promise<E2ECall[]> {
 }
 
 async function openCompare(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Comparar' }).click();
+  await openRepoTab(page, 'Comparar');
   await expect(page.locator('.compare-view')).toBeVisible();
   await expect(page.locator('.compare-summary')).toBeVisible();
 }

@@ -7,10 +7,12 @@ license.workspace = true
 
 [dependencies]
 arka-contract.workspace = true
+# F-42: estado de la sesión persistido (se prueba también en nativo).
+serde.workspace = true
+serde_json.workspace = true
 
 # La UI solo se compila para WASM; en el host únicamente se prueban `diff` y `format`.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-serde.workspace = true
 leptos = { version = "0.8", features = ["csr"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

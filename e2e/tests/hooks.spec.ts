@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { REPO, hooks, status } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
@@ -42,7 +42,7 @@ const hookFailure = {
 };
 
 async function openHooks(page: Page) {
-  await page.getByRole('tab', { name: 'Hooks' }).click();
+  await openRepoTab(page, 'Hooks');
   await expect(page.locator('.hook-row')).toHaveCount(hooks.hooks.length);
 }
 
@@ -109,7 +109,7 @@ test.describe('F-29 E2E · Hooks de git', () => {
       fixtures: { hooks: { ...hooks, hooks: [...hooks.hooks, commitMsgHook] } },
     });
     await openMainRepo(page);
-    await page.getByRole('tab', { name: 'Hooks' }).click();
+    await openRepoTab(page, 'Hooks');
 
     const row = page.locator('.hook-row', { hasText: 'commit-msg' });
     await row.locator('.hook-run').click();
@@ -146,7 +146,7 @@ test.describe('F-29 E2E · Hooks de git', () => {
       fixtures: { hooks: { ...hooks, hooks: [...hooks.hooks, commitMsgHook] } },
     });
     await openMainRepo(page);
-    await page.getByRole('tab', { name: 'Hooks' }).click();
+    await openRepoTab(page, 'Hooks');
     await expect(page.locator('.hooks-install')).toBeDisabled();
   });
 
