@@ -269,6 +269,61 @@ impl GitRunner {
     pub async fn try_exec(&self, cwd: &str, args: &[String]) -> Option<String> {
         self.exec(cwd, args).await.ok()
     }
+
+    /// F-39.6: lanza git como proceso aparte (herramientas externas de diff/merge) sin esperar a
+    /// que termine ni usar shell. Solo falla si el proceso no arranca; queda en la auditoría.
+    pub fn spawn_detached(&self, cwd: &str, args: &[String]) -> AppResult<()> {
+        let program = crate::binary::resolve_program(&self.git_path());
+        let mut cmd = tokio::process::Command::new(&program);
+        cmd.args(args)
+            .current_dir(cwd)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(false);
+        for (k, v) in git_args_env().iter().chain(self.env.iter()) {
+            if k != "LC_ALL" {
+                cmd.env(k, v);
+            }
+        }
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let started = Instant::now();
+        let spawned = cmd.spawn();
+        let code = if spawned.is_ok() { 0 } else { -1 };
+        if let Some(audit) = &self.audit {
+            audit(&CommandRecord {
+                origin: AuditOrigin::Git,
+                command: "git".into(),
+                args: args.to_vec(),
+                cwd: Some(cwd.to_string()),
+                code,
+                duration: started.elapsed(),
+                stdout: String::new(),
+                stderr: spawned
+                    .as_ref()
+                    .err()
+                    .map(ToString::to_string)
+                    .unwrap_or_default(),
+            });
+        }
+        match spawned {
+            Ok(mut child) => {
+                // Recoge el proceso cuando termine para no dejar zombis.
+                tokio::spawn(async move {
+                    let _ = child.wait().await;
+                });
+                Ok(())
+            }
+            Err(e) => Err(DomainError::new(
+                "external-tool.launch-failed",
+                format!("No se pudo lanzar git: {e}"),
+            )),
+        }
+    }
 }
 
 fn git_args_env() -> Vec<(String, String)> {

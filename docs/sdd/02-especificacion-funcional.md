@@ -1948,3 +1948,549 @@ Escenario: Instalada con .deb
   Cuando pulso "Buscar actualizaciones"
   Entonces se me indica que la actualice con el gestor de paquetes
 ```
+
+## F-35 · Bisect guiado — P2
+
+> Issue #208. Relacionada con F-02 (Historial), F-06 (operaciones en curso) y F-12 (asistente).
+
+Encontrar el commit que introdujo un fallo con un asistente sobre `git bisect`, sin memorizar comandos ni perder el
+estado si se cierra la app a mitad.
+
+**Alcance MVP implementado**: F-35.1 a F-35.7. **Aplazado**: `git bisect run` con un script (necesitará confirmación
+explícita y salida en directo), términos personalizados (`--term-old/--term-new`: se leen como bueno/malo pero no se
+pueden elegir), `--first-parent`, bisección limitada a rutas (`-- <pathspec>`), bisect en submódulos, atajos de
+teclado propios para Bueno/Malo/Saltar y «Reset» del culpable desde el panel (se hace con el wizard de F-06).
+
+### F-35.1 Empezar (wizard)
+- Entradas: «Buscar regresión desde aquí (bisect)…» en el menú contextual de un commit del Historial (ese commit
+  queda como **bueno**). El **malo** es `HEAD` por defecto; ambos aceptan rama, tag o hash.
+- Paso 1 valida en vivo (`vc.bisectCheck`): las dos refs existen, son distintas y el bueno es **ancestro** del malo;
+  muestra «N commits por revisar · ≈ P pasos». Si no hay commits intermedios no deja continuar.
+- Paso 2 (resumen): hashes, estimación, comando equivalente (`git bisect start <malo> <bueno>`) y aviso de que HEAD
+  queda separado hasta terminar.
+- `vc.bisectStart` rechaza con códigos estables: `bisect.invalid-ref`, `bisect.unknown-ref`, `bisect.not-ancestor`,
+  `bisect.active` (ya hay uno), `integration.busy` (merge/rebase/cherry-pick/revert en curso) e `integration.dirty`
+  (cambios en archivos con seguimiento; los no seguidos no bloquean).
+
+### F-35.2 Candidato y decisión
+- Panel «Bisect» encima de las pestañas del repositorio (visible en todas) mientras hay un bisect en curso: commit a
+  probar (HEAD) con autor y fecha, «N pendientes · ≈ P pasos», barra de progreso («paso X de ≈ Y») y botones
+  **Bueno / Malo / Saltar** (`vc.bisectMark` → `git bisect good|bad|skip`).
+- «Detalles» (plegable) muestra los **cambios del candidato** (archivos con estado y `+/−`, reutilizando `vc.commit`).
+- La estimación de pasos sigue a `estimate_bisect_steps` de git (incluye el paso actual).
+
+### F-35.3 Rango pendiente y decisiones
+- Rango pendiente: commits de `<malo> --not <buenos>` sin el malo ni los saltados, del más nuevo al más antiguo
+  (máximo 500 en la UI; el recuento es completo).
+- Registro de decisiones interpretado de `git bisect log` (bueno, malo, saltado), en orden.
+- «Saltar» no cuenta como bueno ni malo: el commit sale del rango y el recuento baja.
+
+### F-35.4 Resultado
+- Cuando git encuentra el **primer commit malo** (`# first bad commit` en el log) el panel lo destaca con acciones:
+  **Ver detalle** (Historial con el commit seleccionado), **Crear rama** (sin mover HEAD), **Terminar y revertir…**
+  (termina el bisect y abre el wizard de revert de F-06) y **Abrir en el asistente** (adjunta el commit, F-12).
+- Si solo quedan commits saltados se listan los posibles culpables (`# possible first bad commit`).
+- «Terminar bisect» ejecuta `git bisect reset` y vuelve a la rama original (`.git/BISECT_START`).
+
+### F-35.5 Abortar
+- «Abortar bisect» siempre visible mientras no ha terminado; es un wizard de confirmación con la rama a la que se
+  vuelve, cuántas decisiones se descartan y el comando (`git bisect reset`). Deja el repositorio como estaba.
+
+### F-35.6 Persistencia y detección
+- El estado vive solo en los ficheros de git (`.git/BISECT_*`), no en Arka: un bisect a medias sobrevive a cerrar la
+  app. Al abrir el repo (y en cada refresco) `vc.bisectState` lo detecta, igual que merge/rebase, y el panel aparece
+  con el candidato actual. En un worktree se usa su propio directorio git.
+
+### F-35.7 Contrato y arquitectura
+- Queries `vc.bisectState` (`BisectStateDto`) y `vc.bisectCheck` (`BisectCheckDto`); commands `vc.bisectStart`,
+  `vc.bisectMark` y `vc.bisectReset`. DTOs `BisectCommitDto`, `BisectLogEntryDto` y `BisectVerdictDto`.
+- Dominio puro en `arka-core` (`version_control::domain::bisect`): parser del log, rango pendiente y estimación.
+  Puerto `BisectGateway` y adaptador `GitBisect` (`arka-infra`) con salidas crudas.
+- Decisión de UI: no se añade una pestaña nueva; el bisect es un estado transitorio del repositorio como un merge o
+  un rebase, así que vive en un panel persistente sobre las pestañas (no se pierde al cambiar de vista) y se lanza
+  desde el Historial, donde se eligen los commits.
+
+```gherkin
+Escenario: Encontrar el commit culpable
+  Dado un repositorio cuyo fallo apareció en un commit intermedio
+  Cuando empiezo un bisect con un commit bueno conocido y HEAD como malo
+  Y marco cada candidato como bueno o malo según la prueba
+  Entonces Arka muestra el primer commit malo con sus acciones
+
+Escenario: El bueno no es ancestro del malo
+  Dado dos commits donde el "bueno" no es ancestro del "malo"
+  Cuando los elijo en el wizard
+  Entonces veo "El commit bueno debe ser un ancestro del malo" y no puedo empezar
+
+Escenario: Saltar un commit
+  Dado un bisect en curso
+  Cuando pulso "Saltar"
+  Entonces el commit no cuenta como bueno ni malo y el rango pendiente se reduce
+
+Escenario: Reabrir con un bisect a medias
+  Dado un bisect en curso
+  Cuando cierro y vuelvo a abrir Arka
+  Entonces el panel del bisect aparece con el candidato actual y puedo continuar o abortar
+
+Escenario: Abortar
+  Dado un bisect en curso
+  Cuando pulso "Abortar bisect" y confirmo
+  Entonces vuelvo a mi rama y el repositorio queda como antes de empezar
+```
+
+## F-36 · Exportar e importar parches — P2
+
+**Historia**: Como usuario quiero mover cambios entre repositorios o compartirlos por correo o archivo sin publicar una
+rama: exportar commits como parches e importarlos con vista previa y confirmación (#210). Relacionada con F-06
+(integración) y F-07 (conflictos).
+
+**Alcance de esta entrega (MVP)**: F-36.1 a F-36.5. **Aplazado**: incluir o no el cuerpo completo y los binarios al
+exportar (siempre se exporta todo, como `git format-patch`), progreso por parche de `git am`, `git apply --3way` y
+`--reject`, decodificación de cabeceras en Base64 (`=?UTF-8?b?…?=`) y comando de la paleta (F-53). Fuera de alcance:
+aplicar parches de forma masiva sin revisión, listas de correo y `git send-email`.
+
+### F-36.1 Exportar como parche
+- Entrada: **«Exportar como parche…»** en el menú contextual de un commit del Historial.
+- Wizard de 3 pasos: **Qué exportar** → **Destino** → **Confirmar**.
+  - Qué: **este commit** (`git format-patch -1 <hash>`), **un rango** (`desde..hasta`, «desde» excluido; «hasta» es el
+    commit elegido y se puede cambiar) o **una rama** (`base..rama`, con la rama local del commit propuesta y `main`
+    como base). Vista previa con los commits que se exportarán (`vc.patchExportPreview`: hash, asunto, autor y
+    archivos con `+/−`; como mucho 500). Sin commits no se puede seguir.
+  - Destino: **un solo `.patch`** (`git format-patch --stdout`, nombre opcional; si falta, se deduce del asunto del
+    primer commit como hace git) o **serie numerada** (`git format-patch -o <carpeta>`: `0001-….patch`,
+    `0002-….patch`). La carpeta se elige con el diálogo nativo (`shell.pickDirectory`); sin carpeta no se puede seguir.
+  - Confirmar: resumen (commits, formato y carpeta) y comando equivalente. Exportar no cambia el repositorio.
+- El `.patch` único **nunca sobrescribe** un archivo existente (`patch.file-exists`).
+- Validación (`arka-core`): refs no vacías, sin espacios ni aspecto de opción o rango (`patch.invalid-ref`); carpeta
+  absoluta (`patch.invalid-dir`); nombre sin `/`, `\`, `..` ni `.`/`-` inicial (`patch.invalid-name`), con extensión
+  `.patch` añadida si falta; rango vacío → `patch.empty-range`.
+
+### F-36.2 Importar: origen y vista previa
+- Entrada: **«Aplicar parche…»** en el menú **Integrar** del repositorio (junto a merge, rebase y reset).
+- Paso **Origen**: **archivos** (uno o varios `.patch`, `.mbox`, `.diff` o `.eml` elegidos con el diálogo nativo
+  `shell.pickPatchFiles`; se pueden quitar de la lista) o **pegar** (área de texto y botón «Pegar del portapapeles»;
+  si el portapapeles no se puede leer se pide pegar con Ctrl+V).
+- Paso **Revisar** (`vc.previewPatch`, no toca el repositorio): commits del buzón (asunto sin `[PATCH n/m]`, autor,
+  correo y fecha; cabeceras RFC 2047 en Q decodificadas), archivos con `+/−` o «binario», y el resultado de
+  `git apply --check` (el parche va por stdin): «se aplica sin conflictos» o «puede haber conflictos en: …» con los
+  archivos señalados y la salida de git desplegable.
+- **El texto pegado se valida antes de habilitar «Aplicar»**: sin ningún diff → `patch.not-a-patch`; más de 20 MiB →
+  `patch.too-large`; archivos con otra extensión o rutas relativas → `patch.invalid-file`.
+
+### F-36.3 Aplicar
+- Modos:
+  - **Crear commits (`git am --3way`)**: conserva autor, fecha y mensaje; el committer es la identidad local. Solo si
+    el parche trae cabeceras `From:`/`Subject:` (si no, `patch.not-a-mailbox`). Se ofrece aunque haya conflictos
+    posibles: se resuelven con el editor de F-07.
+  - **Solo árbol de trabajo (`git apply`)**: deja los cambios sin commit; todo o nada, por eso solo se ofrece si la
+    comprobación pasa.
+- Por defecto `git am` si es un buzón y `git apply` si es un diff sin cabeceras.
+- Paso **Confirmar**: modo, commits, archivos y `+/−`, comando equivalente y aviso de lo que cambia. Nunca se aplica
+  sin pasar por este resumen.
+
+### F-36.4 `git am` en curso
+- Un conflicto deja la operación en curso (`rebase-apply/applying` → `RepoOperation::Am`, «am» en el estado); el
+  wizard avisa y abre **Cambios**, donde el banner de operación (F-06/F-07.1) ofrece **Continuar** (`git am
+  --continue`), **Abortar** (`git am --abort`) y **Saltar** (`git am --skip`) y los archivos en conflicto se resuelven
+  con el editor de F-07. Si al saltar el siguiente parche vuelve a chocar, la operación sigue en curso.
+
+### F-36.5 Contrato y arquitectura
+- Queries `vc.patchExportPreview` (`{ repo, range }` → `PatchCommitDto[]`) y `vc.previewPatch` (`{ repo, source }` →
+  `PatchPreviewDto`); commands `vc.exportPatches` (`{ repo, range, outDir, singleFile, fileName? }` →
+  `PatchExportDto { files, commits }`) y `vc.applyPatch` (`{ repo, source, mode }` → `OperationOutcomeDto`).
+  `PatchRangeDto` = `commit { rev }` | `range { from, to }`; `PatchSourceDto` = `files { paths }` | `text { content }`;
+  `PatchApplyModeDto` = `am` | `apply`. `shell.pickPatchFiles` lo resuelve la app (diálogo nativo).
+- Dominio puro en `arka-core` (`version_control::domain::patches`: rangos, nombres, lectura de mbox y diffs,
+  interpretación de `git apply --check`), handlers en `application::patches` con el puerto `PatchFileGateway` y
+  adaptador `GitPatches` en `arka-infra` (args en array; el parche siempre por stdin, nunca por shell).
+- Lógica pura de los wizards en `arka-ui/src/patches.rs` (tests nativos).
+
+```gherkin
+Escenario: Exportar un commit y aplicarlo en otro repositorio
+  Dado un commit de "José López" en el repositorio A
+  Cuando lo exporto como un solo .patch y lo aplico con git am en el repositorio B
+  Entonces B tiene un commit con el mismo asunto y autor "José López"
+
+Escenario: Vista previa antes de aplicar
+  Dado dos archivos de una serie numerada
+  Cuando los elijo en «Aplicar parche…»
+  Entonces veo sus commits, autores y archivos antes de poder aplicar
+  Y si git apply --check falla veo los archivos con posibles conflictos
+
+Escenario: Conflicto durante git am
+  Dado un parche que choca con un cambio local
+  Cuando lo aplico con git am
+  Entonces la operación queda en curso con los archivos en conflicto
+  Y puedo resolverlos y continuar, saltar el parche o abortar
+
+Escenario: Portapapeles no válido
+  Dado un texto pegado sin ningún diff
+  Cuando paso a «Revisar»
+  Entonces veo el error y «Aplicar» sigue deshabilitado
+```
+
+## F-37 · Visor de imágenes y binarios en el diff — P2
+
+**Objetivo**: revisar de forma útil los cambios en imágenes y otros binarios en lugar de «Binary files differ» o de un
+volcado ilegible. Relacionado con F-02.3 (detalle de commit), F-04 (Cambios), F-10 (stash) y F-30 (Comparar) (#211).
+
+### F-37.1 Detección
+- Un archivo del diff se previsualiza si git lo marca como binario (`Binary files … differ` o `GIT binary patch`; en
+  Cambios, `FileDiffDto.binary`), si su extensión es de imagen (`png`, `jpg`/`jpeg`, `gif`, `webp`, `svg`, `avif`;
+  el SVG es texto para git y se previsualiza encima de su diff) o si el diff es un puntero de Git LFS.
+- El tipo de cada lado lo decide el **contenido**: firma de la cabecera (PNG, JPEG, GIF, WebP, AVIF, `<svg` al
+  principio en el SVG), puntero LFS y heurística de git (byte NUL en los primeros 8000 bytes). La extensión solo
+  sirve para el MIME de binarios conocidos o cuando no se lee el contenido. Un `.png` que no empieza por la firma PNG
+  es un binario desconocido: **nunca** se intenta mostrar un binario desconocido como texto ni como imagen.
+- Dimensiones leídas de la cabecera sin dependencias externas: IHDR (PNG), pantalla lógica (GIF), SOFn (JPEG),
+  `VP8 `/`VP8L`/`VP8X` (WebP), caja `ispe` (AVIF) y `width`/`height` o `viewBox` (SVG).
+
+### F-37.2 Imágenes
+- **Antes / Después** lado a lado (en una columna en pantallas estrechas) sobre un fondo de tablero para distinguir
+  la transparencia, con formato, dimensiones (`640 × 480`), tamaño y hash corto de cada lado.
+- **Cortinilla** (solo con los dos lados cargados): las dos versiones superpuestas y un control deslizante accesible
+  («Posición de la cortinilla», teclado con flechas) que descubre la nueva sobre la anterior.
+- **Placeholder** del lado que falta: «No existía: archivo añadido» o «Ya no existe: archivo borrado».
+- Se muestran con `<img src="data:<mime>;base64,…">`. El **SVG** también va en `<img>`: nunca se inserta en el DOM,
+  así que sus scripts no se ejecutan. La CSP de Tauri ya permite `img-src data:` (no se cambia).
+- Si el WebView no sabe decodificar el formato (p. ej. AVIF en un WebView antiguo) se muestra «Este visor no puede
+  mostrar el formato» con «Abrir en el visor del sistema».
+
+### F-37.3 Otros binarios
+- Tabla con **tamaño** antes/después (y la diferencia, `+1.5 KB`), **hash corto** de cada lado y **tipo MIME**
+  (por firma: PDF, ZIP, gzip, WASM, ELF, SQLite, WOFF2; si no, por extensión; si no, `application/octet-stream`),
+  y el aviso «Archivo binario: no se muestra su contenido».
+- Acción **«Abrir en el visor del sistema»**.
+
+### F-37.4 Límite de tamaño y carga
+- Límite de **10 MiB** por lado (`BLOB_PREVIEW_LIMIT`): por encima no se lee el contenido, solo tamaño, tipo y hash,
+  con el aviso «El archivo supera el límite de vista previa (10 MB)» y «Abrir en el visor del sistema».
+- «Abrir en el visor del sistema» abre el archivo del árbol de trabajo en su sitio; una revisión o el índice se
+  copian antes a un temporal (`<hash>-<nombre>` en la carpeta temporal del sistema) y se abren con la aplicación
+  predeterminada.
+- **Perezoso**: cada visor pide sus lados cuando entra en pantalla (`IntersectionObserver`) y las imágenes llevan
+  `loading="lazy"`. La única transición (opacidad de la imagen) solo existe con `prefers-reduced-motion:
+  no-preference`.
+
+### F-37.5 Git LFS
+- Si un lado es un puntero de Git LFS se muestran sus metadatos (**OID** y **tamaño** del objeto real) en lugar del
+  contenido, con la nota de que el contenido está en el almacenamiento LFS. Descargar y previsualizar el objeto LFS
+  es parte de #206.
+
+### F-37.6 Dónde
+| Pantalla | Antes | Después |
+|---|---|---|
+| Detalle de commit (Historial) | padre elegido o `<hash>^` | `<hash>` |
+| Cambios, sin preparar | índice | árbol de trabajo (disco) |
+| Cambios, preparado | `HEAD` | índice |
+| Stash | `stash@{n}^1` | `stash@{n}` |
+| Comparar (F-30) | merge base (o la base sin ancestro común) | comparada |
+
+### F-37.7 Contrato y arquitectura
+- Query `vc.blob` (`VcBlob { repo, path, side }` → `BlobDto`) con `BlobSideDto` = `rev { rev }` | `index` |
+  `workTree`. `BlobDto`: `exists`, `size`, `mime`, `kind` (`image`, `binary`, `text`, `lfsPointer`), `format`,
+  `width`, `height`, `shortHash`, `data` (base64, solo imágenes dentro del límite), `tooLarge` y `lfs { oid, size }`.
+  Un lado que no existe no es un error (`exists: false`). Errores: `blob.invalid-path` (vacía, absoluta, `..`,
+  empieza por `-` o con caracteres de control) y `blob.invalid-rev` (vacía, espacios, `:`, `..` o empieza por `-`).
+- Comando de aplicación `shell.openBlob` (`OpenBlob { repo, path, side }`) en `src-tauri` con
+  `tauri-plugin-opener` desde Rust (la ventana no gana permisos).
+- Lógica pura en `arka-core` (`version_control::domain::blob`: detección, dimensiones, LFS, base64, validación) y
+  handler `BlobQueryHandler` sobre el puerto `BlobGateway`. El adaptador `GitBlobs` (`arka-infra`) usa
+  `git cat-file --batch-check` y `git cat-file blob` (sin filtros: un puntero LFS llega tal cual) con argumentos en
+  array y lee el árbol de trabajo del disco (`git hash-object --no-filters` para el hash); se prueba contra
+  repositorios temporales.
+- En la UI, `binary_diff.rs` (puro, con tests nativos) decide qué archivos de un parche se previsualizan y los lados
+  de cada pantalla; el componente `BlobCompare`/`BinaryPreviews` se usa desde `DiffView`, `SelectableDiff` y el
+  diálogo del stash.
+
+### Fuera de alcance (F-37, MVP)
+- Límite de tamaño **configurable** en Ajustes (ahora fijo en 10 MiB).
+- Visor de PDF con páginas, edición o anotación de imágenes y diferencia píxel a píxel.
+- Descargar y mostrar el contenido de objetos Git LFS (#206).
+- Archivos sin seguimiento guardados en el tercer padre de un stash (`stash@{n}^3`).
+
+```gherkin
+Escenario: Imagen modificada
+  Dado un commit que cambia logo.png de 48×32 a 64×32
+  Cuando abro su diff en el detalle del commit
+  Entonces veo las dos versiones con sus dimensiones, tamaño y hash
+  Y puedo cambiar a la cortinilla y moverla con el teclado
+
+Escenario: Imagen añadida
+  Dado un commit que añade icon.svg
+  Cuando abro su diff
+  Entonces veo solo la versión nueva dentro de <img> y un placeholder «No existía» en el lado anterior
+
+Escenario: Binario desconocido
+  Dado un cambio sin preparar en model.bin
+  Cuando lo selecciono en Cambios
+  Entonces veo tamaño antes/después, hash corto y tipo MIME
+  Y no se muestra su contenido como texto
+
+Escenario: Archivo demasiado grande
+  Dado una imagen de 50 MB en un commit
+  Cuando abro su diff
+  Entonces veo el aviso de límite y «Abrir en el visor del sistema» la abre con la aplicación predeterminada
+
+Escenario: Puntero de Git LFS
+  Dado un archivo gestionado con Git LFS
+  Cuando abro su diff
+  Entonces veo el OID y el tamaño del objeto LFS de cada lado
+```
+
+## F-38 · Archivar una ref y notas de commit — P2
+
+**Objetivo**: cerrar dos huecos clásicos de los clientes git: exportar una rama, tag o commit como comprimido sin
+historial y consultar o escribir notas de commit (`git notes`) sin tocar los commits (#212). Relacionado con F-17
+(Mantenimiento) y F-02.3 (detalle de commit).
+
+### F-38.1 Archivar una rama, tag o commit
+- Entradas: **«Archivar…»** en el menú contextual (clic derecho) de cada rama local o remota y de cada tag de la barra
+  lateral, y **«Archivar este commit…»** en el menú contextual de un commit del Historial.
+- Wizard de dos pasos:
+  1. **Opciones**: formato **ZIP** o **tar.gz**; **carpeta de destino** elegida con el diálogo nativo
+     (`shell.pickDirectory`); **nombre del archivo** (sugerido `<repo>-<ref>.<ext>`, cambia de extensión al cambiar
+     de formato y se le añade si falta); **carpeta raíz** opcional dentro del comprimido (`--prefix=<carpeta>/`) y
+     **patrones a excluir**, uno por línea, que se pasan como pathspec `:(exclude)<patrón>`.
+  2. **Resumen** con origen, formato, ruta final, prefijo, exclusiones y el comando equivalente, y confirmación.
+- Al terminar muestra la ruta y el **tamaño resultante** con «Mostrar en la carpeta».
+- El comprimido **nunca incluye `.git` ni el historial** (`git archive` exporta solo el árbol del commit) y no modifica
+  el repositorio.
+- Si el archivo ya existe no se pisa (`archive.exists`): el resumen ofrece «Sobrescribir el archivo existente».
+- `git archive` escribe en un temporal oculto junto al destino y se renombra al terminar: un fallo no deja un
+  comprimido a medias ni estropea el anterior.
+- Validación (pura, `version_control::domain::archive`): ref no vacía, sin espacios, sin `..` ni aspecto de opción
+  (`archive.invalid-ref`); carpeta de destino absoluta (`archive.invalid-directory`); nombre sin barras ni `-` inicial
+  (`archive.invalid-name`); prefijo relativo sin `..` (`archive.invalid-prefix`); exclusiones relativas, sin `..` ni
+  pathspec mágica propia (`archive.invalid-exclude`), como mucho 64. Ref inexistente: `archive.unknown-ref`.
+
+### F-38.2 Nota en el detalle del commit
+- El detalle del commit del Historial tiene una sección **«Nota»** con el indicador «Con nota» y el contenido de la
+  nota de `refs/notes/commits` (`git notes --ref=refs/notes/commits show`), o «Este commit no tiene nota».
+
+### F-38.3 Añadir, editar y eliminar una nota
+- **Añadir nota / Editar nota**: wizard *Escribir → Confirmar* con vista previa, el comando equivalente y los avisos
+  «la nota no crea un commit nuevo ni cambia el hash» y «las notas no se suben con el push normal». Se guarda con
+  `git notes add -f -F - <hash>` y el texto por **stdin** (nunca por un shell). La nota no puede estar vacía
+  (`notes.empty`) ni superar 64 KB (`notes.too-long`).
+- **Eliminar nota**: wizard de confirmación con la nota que se borra (`git notes remove --ignore-missing <hash>`);
+  queda en el historial de `refs/notes/commits`.
+- Añadir o editar una nota no crea commits en la rama y queda reflejado en el historial de `refs/notes/commits`.
+
+### F-38.4 Pestaña «Notas»
+- Nueva pestaña **Notas** del repositorio con los commits que tienen nota (como mucho 1000), del más reciente al más
+  antiguo: hash (clic → detalle del commit en el Historial), asunto, primera línea de la nota, autor y fecha.
+- **Búsqueda** en el texto de la nota, el asunto, el autor o por prefijo del hash, con el recuento «N de M».
+- Editar y eliminar desde cada fila con los wizards de F-38.3. Estado vacío si ningún commit tiene notas.
+
+### F-38.5 Publicar notas
+- Aviso permanente en la pestaña: **las notas no se suben con el push normal**. Botón **«Publicar notas»**
+  (deshabilitado sin remotos) que abre un wizard *Resumen → Confirmar*: elige el remoto (por defecto `origin`),
+  muestra `git push <remoto> 'refs/notes/*:refs/notes/*'` y avisa de que git rechazará el envío si el remoto tiene
+  otras notas. Es una operación separada del push de ramas.
+
+### F-38.6 Contrato y arquitectura
+- Command `vc.archive` (`ArchiveRef { repo, reference, format: zip|tar-gz, prefix, directory, fileName, excludes,
+  overwrite }` → `ArchiveResultDto { path, sizeBytes }`).
+- Query `vc.notes.show` (`VcCommitNote { repo, hash }` → `Option<String>`), commands `vc.notes.set`
+  (`SetCommitNote { repo, hash, text }`) y `vc.notes.remove` (`RemoveCommitNote { repo, hash }`), query
+  `vc.notes.list` (`VcNotes { repo }` → `Vec<CommitNoteDto>`) y command `vc.notes.push`
+  (`PushNotes { repo, remote }`, remoto validado con `RemoteName`).
+- Puertos `ArchiveGateway` y `NotesGateway`; adaptadores `GitArchive` y `GitNotes` en `arka-infra` (args en array,
+  `--ref=refs/notes/commits` explícito, `git log --no-walk --stdin --notes` para el listado) con tests de integración
+  contra repositorios temporales (`crates/arka-infra/tests/archive_notes.rs`).
+- **MVP implementado**: F-38.1–F-38.6. **Diferido**: progreso en vivo del archivado (se muestra ocupado), autor y
+  fecha de la propia nota (se muestran los del commit), elegir otros namespaces de notas, traer notas del remoto
+  (`fetch refs/notes/*`), indicador de notas en las filas del grafo y archivar el repositorio completo con historial.
+
+```gherkin
+Escenario: Archivar main
+  Dado un repositorio con la rama main
+  Cuando elijo «Archivar…» en main, una carpeta y el formato ZIP, y confirmo
+  Entonces se crea el comprimido con el árbol de main y sin la carpeta .git
+  Y veo su tamaño y «Mostrar en la carpeta»
+
+Escenario: Excluir patrones
+  Dado un repositorio con target/ y archivos *.log versionados
+  Cuando archivo con las exclusiones "target/" y "*.log"
+  Entonces el comprimido no contiene target/ ni archivos .log
+
+Escenario: Editar una nota
+  Dado un commit con la nota "Revisado"
+  Cuando edito la nota a "Desplegado" y confirmo
+  Entonces el detalle muestra "Desplegado" y el hash del commit no cambia
+
+Escenario: Publicar notas
+  Dado un repositorio con notas locales y el remoto origin
+  Cuando pulso «Publicar notas» y confirmo
+  Entonces se ejecuta git push origin 'refs/notes/*:refs/notes/*', separado del push de ramas
+```
+
+## F-39 · Configuración de git y herramientas externas de diff/merge — P2
+
+**Historia**: Como usuario quiero consultar y cambiar la configuración de git (`pull.rebase`, `core.autocrlf`, mi editor,
+mis herramientas de diff y merge…) sin abrir la terminal, y abrir un diff o un conflicto en la herramienta externa que
+ya uso. Relacionada con F-14 (Ajustes), F-03 (diff), F-06 (conflictos) y F-23 (credenciales). Issue #209.
+
+**Alcance MVP implementado**: F-39.1–F-39.7. **Diferido**: pestaña de configuración del sistema (`--system`) y de
+worktree (`--worktree`) como ámbitos editables, edición de claves multivalor (`--add` / `--replace-all`), abrir el
+`.gitconfig` en el editor externo, avisos de conflicto global/sistema, registro de los cambios en el historial de
+deshacer y botón «Abrir en herramienta externa» en la vista Comparar (F-30) y en Revisión (F-33).
+
+### F-39.1 Listado por ámbito (Ajustes → Configuración de git)
+- Pestañas **Global** y **Local** (`role="tablist"`, flechas ←/→, Inicio/Fin). Local solo se habilita con un
+  repositorio abierto (el activo o, si no hay, el primero abierto) y muestra el nombre de su carpeta.
+- Cada entrada se lee con `git config --global|--local --list --show-origin -z` y muestra **clave**, **valor** y
+  **archivo de origen**. El formato `-z` (`origen NUL clave LF valor NUL`) se interpreta con una función pura de
+  `arka-core` (`parse_config_list`) que admite valores multilínea y claves sin valor.
+- Búsqueda por clave, valor u origen sin distinguir mayúsculas (los valores redactados no se buscan).
+- Sin archivo global (`~/.gitconfig` inexistente) la lista está vacía, sin error.
+
+### F-39.2 Editar, añadir y borrar
+- **Editar** el valor de una clave existente en línea (Intro guarda, Escape cancela).
+- **Añadir** una clave en el ámbito actual con validación de sintaxis en UI y en dominio
+  (`sección[.subsección].nombre`: sección alfanumérica o `-`, nombre que empieza por letra; subsección sin saltos de
+  línea). Error `git-config.invalid-key`.
+- **Eliminar** = wizard de confirmación con clave, ámbito, archivo y el comando `git config --<ámbito> --unset-all
+  <clave>` (borra todas las apariciones de la clave en ese ámbito; si ya no existe, no es error).
+- Escrituras siempre con `git config --global|--local <clave> <valor>` en un array de argumentos: **nunca** se editan
+  los archivos `.gitconfig` directamente. Ámbito local sin repositorio → `git-config.no-repo`.
+- Los comandos quedan en la auditoría (F-15) con el valor de una clave sensible sustituido por `[REDACTED]` y sin la
+  salida de las lecturas (`--list`, `--get*`).
+
+### F-39.3 Atajos
+- Controles dedicados en el ámbito de la pestaña activa: `core.autocrlf` (true/false/input), `core.editor` y
+  `core.pager` (texto), `pull.rebase` (false/true/merges/interactive), `fetch.prune` (true/false), `diff.tool` y
+  `merge.tool` (herramientas detectadas, F-39.5). Cada atajo muestra el valor efectivo y su ámbito.
+
+### F-39.4 Valores efectivos y conflictos
+- Valor efectivo de cada clave = la última aparición leída por git (sistema → global → local).
+- Una entrada que no es la efectiva (aparece de nuevo más abajo o la anula la local) se marca «Anulada».
+- Si global y local definen la misma clave con valores distintos se muestra un aviso con ambos valores (gana local).
+
+### F-39.5 Herramientas externas
+- `git difftool --tool-help` y `git mergetool --tool-help` se interpretan con una función pura (`parse_tool_help`):
+  instaladas, válidas pero no disponibles y definidas por el usuario (`difftool.<nombre>.cmd`).
+- Elegir la preferida en los atajos escribe `diff.tool` / `merge.tool` (el nombre se valida: nunca empieza por `-`).
+- Si no hay ninguna instalada se muestra un aviso con alternativas.
+
+### F-39.6 «Abrir en herramienta externa»
+- En el diff de un archivo de **Cambios** (preparado o no), en el diff de un archivo del **detalle de commit** (contra
+  el padre elegido o el primer padre; el commit raíz se compara con el árbol vacío) y en un **archivo en conflicto**
+  («Resolver en herramienta externa»).
+- Lanza `git difftool --no-prompt -t <tool> [--cached | <desde> <hasta>] -- <ruta>` o
+  `git mergetool --no-prompt -t <tool> -- <ruta>` como **proceso aparte** (sin shell, argumentos en array, sin
+  esperar a que termine) y queda en la auditoría.
+- `difftool` usa `diff.tool` y, si no existe, `merge.tool` (como git). Fallback con mensaje si no hay herramienta
+  configurada (`external-tool.not-configured`) o no está instalada (`external-tool.not-found`).
+
+### F-39.7 Secretos
+- Una clave es sensible si contiene `token`, `password` o `secret`, empieza por `credential.` o es
+  `http.*.extraheader`; un valor es sensible si contiene una URL con credenciales (`https://usuario:token@…`).
+- Los valores sensibles se **redactan en el backend** (`••••••`; en URLs solo la parte `usuario:clave@`): nunca viajan
+  en claro a la UI. Editarlos exige escribir un valor nuevo (campo de contraseña vacío).
+- `credential.helper` (y `credential.<url>.helper`) y las claves con credenciales en la propia clave son de **solo
+  lectura** (`git-config.read-only`).
+- `SetGitConfig` nunca muestra el valor en `Debug`.
+
+### F-39.8 Contrato y arquitectura
+- Mensajes `gitConfig.list`, `gitConfig.externalTools` (Query) y `gitConfig.set`, `gitConfig.unset`,
+  `gitConfig.openDiffTool`, `gitConfig.openMergeTool` (Command).
+- Dominio puro en `arka-core::settings::domain::git_config`; handlers en `settings::application::git_config` sobre
+  el puerto `GitConfigGateway`; adaptador `GitConfigCli` en `arka-infra` (los procesos aparte con
+  `GitRunner::spawn_detached`). Tests de integración con `HOME` y `GIT_CONFIG_GLOBAL` temporales.
+
+```gherkin
+Escenario: Cambiar pull.rebase sin reiniciar
+  Dado que estoy en Ajustes → Configuración de git con un repositorio abierto
+  Cuando elijo "true" en el atajo pull.rebase de la pestaña Local
+  Entonces se ejecuta git config --local pull.rebase true
+  Y el valor efectivo pasa a "true (Local)"
+
+Escenario: Valor sensible
+  Dado que la configuración global tiene gitlab.token
+  Cuando abro la pestaña Global
+  Entonces veo el valor redactado y ningún secreto llega a la interfaz
+  Y para editarlo tengo que escribir un valor nuevo
+
+Escenario: Herramienta externa no disponible
+  Dado que no hay diff.tool ni merge.tool configurados
+  Cuando pulso "Abrir en herramienta externa" en un diff
+  Entonces veo un aviso que me lleva a Ajustes → Configuración de git
+```
+
+## F-40 · Sparse checkout y clonado parcial para monorepos — P2
+
+Issue #207. Hacer usable Arka con monorepos grandes: clonar solo lo necesario, trabajar con un subconjunto de
+carpetas y cambiarlo sin reclonar. Solo se gestionan **patrones cono** (carpetas): cada carpeta incluye todo su
+contenido y los archivos sueltos de sus carpetas padre; los archivos de la raíz siempre están presentes.
+
+### F-40.1 Clonar con filtro parcial y sparse (wizard de F-01.4) — implementado
+- En «Opciones avanzadas» del paso **Destino**: clonado parcial **Completo** / `--filter=blob:none` /
+  `--filter=tree:0` y casilla **Sparse checkout** con la lista de carpetas (una por línea o separadas por comas).
+- El paso de destino resume el modo elegido (filtro y carpetas) y la vista previa del comando:
+  `git clone --filter=… --sparse -- <url> <ruta> && git sparse-checkout set --cone -- <carpetas>`.
+- `CloneRepository` añade `filter` (`blob-none` | `tree-zero`) y `sparse` (`null` = sin sparse; `[]` = solo la
+  raíz). Las carpetas se validan antes de clonar (`sparse.invalid-path`): relativas, sin `.`/`..`, sin comodines,
+  negaciones ni `#`, sin empezar por `-`; se normalizan (`apps/web/` → `apps/web`) y se deduplican.
+- Tras `git clone --sparse`, `git sparse-checkout set --cone -- <carpetas>` con el mismo progreso y cancelación.
+
+### F-40.2 Modo del worktree — implementado
+- `vc.sparse` (Query) devuelve el modo (`full`, `partial`, `sparse`, `partial-sparse`), `core.sparseCheckout`,
+  `core.sparseCheckoutCone`, el primer `remote.<r>.partialclonefilter`, las carpetas (`git sparse-checkout list`) y
+  las carpetas de primer nivel de `HEAD`.
+- Tarjeta **«Rutas del worktree»** al final del panel **Salud** (a todo el ancho) con el modo y el filtro, las
+  carpetas incluidas y qué carpetas de primer nivel están en disco o fuera.
+- La **barra de estado** muestra el modo del worktree activo cuando no es completo.
+
+### F-40.3 Añadir y quitar rutas — implementado
+- **Añadir** (`vc.sparse.add`, `git sparse-checkout add`): no quita nada ni toca los cambios locales; se aplica sin
+  wizard. Exige sparse activo (`sparse.not-enabled`).
+- **Quitar** (`vc.sparse.set` con el resto, `git sparse-checkout set --cone`): wizard con la vista previa
+  (`vc.sparse.preview`) de las carpetas de primer nivel que **aparecen** o **desaparecen** y de los archivos con
+  cambios sin commit (incluidos los sin seguimiento) que quedarían fuera.
+- Si hay cambios fuera, el wizard exige marcar «Entiendo…» y el handler rechaza la orden sin `confirmed`
+  (`sparse.dirty-paths`). git los deja en disco: nunca se pierden.
+- Un sparse con patrones no cono se muestra con un aviso y solo se puede desactivar (`sparse.non-cone`).
+
+### F-40.4 Activar y desactivar — implementado
+- **Activar** (`vc.sparse.setEnabled { enabled: true }`): equivale a `git sparse-checkout init --cone` pero con
+  `git sparse-checkout set --cone` vacío, para no recuperar patrones de una sesión anterior; deja solo la raíz. Wizard
+  con vista previa y la misma confirmación si hay cambios fuera de la raíz.
+- **Desactivar** (`git sparse-checkout disable`): wizard con las carpetas que vuelven; no necesita confirmación
+  porque no deja nada fuera. En un clonado parcial git descarga los contenidos que falten.
+
+### F-40.5 Indexador de Memoria (F-21) — comprobado
+- El indexador recorre el working tree del disco (`MemoryRepoSource::list_files`), así que las rutas fuera del
+  sparse set no existen y no se indexan. Lo cubre un test de integración con un clon sparse.
+
+### Diferido (fuera del MVP)
+- «Materializar» bajo demanda un archivo o carpeta fuera del conjunto.
+- Estimación de tamaño antes de clonar.
+- Patrones no cono y edición manual de `info/sparse-checkout`; sparse index.
+- Avisar al cambiar de worktree o hacer checkout si una operación requiere ampliar rutas.
+- Submódulos sparse (se apoya en F-26).
+
+```gherkin
+Escenario: Clonar un monorepo con sparse checkout
+  Dado un remoto que permite filtros
+  Cuando clono con "--filter=blob:none" y las carpetas "apps/web" y "libs"
+  Entonces solo esas carpetas y los archivos de la raíz están en disco
+  Y el modo del worktree es "Parcial + sparse"
+
+Escenario: Añadir una ruta
+  Dado un worktree sparse con cambios locales en "apps/web"
+  Cuando añado "docs"
+  Entonces "docs" aparece en disco y los cambios locales siguen intactos
+
+Escenario: Quitar una ruta con cambios sin commit
+  Dado un worktree sparse con cambios sin commit en "libs"
+  Cuando quito "libs"
+  Entonces veo que "libs" desaparece y la lista de archivos con cambios
+  Y no se aplica hasta que confirme explícitamente
+
+Escenario: Desactivar sparse checkout
+  Dado un worktree sparse
+  Cuando lo desactivo
+  Entonces todas las carpetas vuelven al disco
+```

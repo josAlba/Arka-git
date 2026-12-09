@@ -1,5 +1,8 @@
 //! Dominio de `version_control`: value objects, agregados y servicios puros (docs/sdd/04).
 
+pub mod archive;
+pub mod bisect;
+pub mod blob;
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;
@@ -14,6 +17,8 @@ pub mod hooks;
 pub mod ignore;
 pub mod integration;
 pub mod maintenance_status;
+pub mod notes;
+pub mod patches;
 pub mod recover;
 pub mod reflog;
 pub mod refs;
@@ -22,6 +27,7 @@ pub mod repository_health;
 pub mod repository_size;
 pub mod repository_size_history;
 pub mod signature;
+pub mod sparse;
 pub mod stash;
 pub mod submodule;
 pub mod tag;
@@ -31,6 +37,15 @@ pub mod worktree;
 pub mod worktree_color;
 pub mod worktree_location;
 
+pub use archive::{
+    ARCHIVE_MAX_EXCLUDES, ArchivePlan, archive_args, archive_command_preview, archive_extension,
+    normalize_archive_prefix, normalize_exclude, plan_archive, suggest_archive_name,
+    validate_archive_file_name, validate_archive_ref, with_archive_extension,
+};
+pub use bisect::{
+    BISECT_LOG_FORMAT, BISECT_PENDING_LIMIT, BisectLog, BisectParts, build_bisect_state,
+    estimate_steps, parse_bisect_commits, parse_bisect_log,
+};
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
 pub use commit_message::{CommitMessage, CommitMessageWarning, ConventionalHeader};
@@ -70,6 +85,15 @@ pub use maintenance_status::{
     MaintenanceStatus, MaintenanceTask, parse_maintenance_tasks, repo_is_registered,
     supports_maintenance,
 };
+pub use notes::{
+    NOTE_MAX_BYTES, NOTES_LIST_LIMIT, NOTES_LOG_FORMAT, NOTES_PUSH_REFSPEC, NOTES_REF,
+    parse_note_show, parse_notes_list, parse_notes_log, validate_note_text,
+};
+pub use patches::{
+    PATCH_EXPORT_LIMIT, PATCH_LOG_FORMAT, PATCH_MAX_BYTES, ParsedPatch, decode_header,
+    parse_apply_check, parse_diff_files, parse_export_log, parse_patch, patch_file_name,
+    patch_range_args, read_patch, subject_slug, validate_out_dir, validate_patch_path,
+};
 pub use recover::{
     RECOVER_COMMITS_LIMIT, RECOVER_FILES_LIMIT, RecoverParts, build_recover_preview,
     parse_expiry_days, reflog_expiry, suggest_backup_branch, uncommitted_paths,
@@ -86,6 +110,11 @@ pub use repository_size_history::{RepositorySizeHistory, SIZE_HISTORY_RETENTION_
 pub use signature::{
     SIGNATURE_LOG_FORMAT, Signature, SignatureStatus, parse_allowed_signers, parse_gpg_keys,
     parse_signature_log, parse_verify_output,
+};
+pub use sparse::{
+    SPARSE_AT_RISK_LIMIT, SparseState, build_sparse_dto, check_sparse_confirmation, checkout_mode,
+    cone_covers, current_dirs, ensure_cone, parse_partial_filter, parse_sparse_list,
+    parse_status_z_paths, plan_sparse_change, validate_cone_dir, validate_cone_dirs,
 };
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{

@@ -501,6 +501,18 @@ pub fn lfs_pointer_change(diff: &str) -> Option<(Option<LfsPointer>, Option<LfsP
     (is_pointer && (old.is_some() || new.is_some())).then_some((old, new))
 }
 
+/// F-26.12 + F-37: el bloque de puntero LFS solo se usa como respaldo cuando el visor de blobs
+/// (F-37) no previsualiza el archivo; si lo hace, el visor ya muestra OID y tamaño.
+pub fn lfs_pointer_fallback(
+    diff: &str,
+    viewer_previews: bool,
+) -> Option<(Option<LfsPointer>, Option<LfsPointer>)> {
+    if viewer_previews {
+        return None;
+    }
+    lfs_pointer_change(diff)
+}
+
 /// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
 pub fn terminal_title(branch: &str, shell: &str) -> String {
     format!("{branch} · {shell}")
@@ -1265,6 +1277,19 @@ mod head_anchor_tests {
         );
         let two = format!("diff --git a/x b/x\n{added}diff --git a/y b/y\n{added}");
         assert_eq!(lfs_pointer_change(&two), None);
+    }
+
+    #[test]
+    fn f_26_12_el_puntero_lfs_no_se_duplica_con_el_visor_de_blobs() {
+        let b = "9e2f001ab3aa2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393";
+        let added = format!(
+            "@@ -0,0 +1,3 @@\n+version https://git-lfs.github.com/spec/v1\n+oid sha256:{b}\n+size 9\n"
+        );
+        // Sin visor (no hay lados de blob): respaldo textual de F-26.12.
+        assert!(lfs_pointer_fallback(&added, false).is_some());
+        // Con el visor de F-37 previsualizando el archivo: solo el visor.
+        assert_eq!(lfs_pointer_fallback(&added, true), None);
+        assert_eq!(lfs_pointer_fallback("@@ -1 +1 @@\n-a\n+b\n", false), None);
     }
 
     #[test]

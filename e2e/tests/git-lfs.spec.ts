@@ -148,11 +148,26 @@ test.describe('F-26.12–F-26.16 E2E · Git LFS (#206)', () => {
 
   test('el diff de un puntero LFS muestra OID y tamaño antes y después', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    // Con los lados del blob, el visor de F-37 muestra el puntero; el bloque de F-26.12 es solo el
+    // respaldo cuando no hay visor, así que no se duplica.
+    const lfsBlob = (oid: string, size: number, shortHash: string) => ({
+      path: 'assets/logo.psd',
+      exists: true,
+      size: 131,
+      mime: 'image/vnd.adobe.photoshop',
+      kind: 'lfsPointer',
+      shortHash,
+      lfs: { oid: `sha256:${oid}`, size },
+    });
     await gotoProjects(page, {
       fixtures: {
         commitFileDiff:
           'diff --git a/assets/logo.psd b/assets/logo.psd\nindex 1111111..2222222 100644\n--- a/assets/logo.psd\n+++ b/assets/logo.psd\n' +
           `@@ -1,3 +1,3 @@\n version https://git-lfs.github.com/spec/v1\n-oid sha256:${OID_A}\n-size 1500\n+oid sha256:${OID_B}\n+size 2048\n`,
+        blobs: {
+          'rev^|assets/logo.psd': lfsBlob(OID_A, 1500, '1111111'),
+          'rev|assets/logo.psd': lfsBlob(OID_B, 2048, '2222222'),
+        },
       },
     });
     await openMainRepo(page);
@@ -160,13 +175,14 @@ test.describe('F-26.12–F-26.16 E2E · Git LFS (#206)', () => {
     await graph.focus();
     await graph.press('ArrowDown');
     await page.locator('aside.detail [role="treeitem"]', { hasText: 'a11y.rs' }).first().click();
-    const block = page.locator('.lfs-pointer-diff');
-    await expect(block).toContainText('Puntero de Git LFS');
-    await expect(block.locator('.lfs-pointer-side.old .lfs-pointer-oid')).toHaveText(OID_A.slice(0, 12));
-    await expect(block.locator('.lfs-pointer-side.old .lfs-pointer-size')).toHaveText('1.5 KB');
-    await expect(block.locator('.lfs-pointer-side.new .lfs-pointer-oid')).toHaveAttribute('title', OID_B);
-    await expect(block.locator('.lfs-pointer-side.new .lfs-pointer-size')).toHaveText('2 KB');
-    await expectAccessible(page, '.lfs-pointer-diff');
+    const cards = page.locator('.blob-viewer .blob-lfs');
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(0)).toContainText(`sha256:${OID_A.slice(0, 8)}`);
+    await expect(cards.nth(0)).toContainText('1.5 KB');
+    await expect(cards.nth(1)).toContainText('2 KB');
+    await expect(page.locator('.blob-viewer')).toContainText('Puntero de Git LFS');
+    await expect(page.locator('.lfs-pointer-diff')).toHaveCount(0);
+    await expectAccessible(page, '.blob-viewer');
   });
 
   test('la sección LFS es accesible en ambos temas', async ({ page }) => {

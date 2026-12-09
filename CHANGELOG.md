@@ -6,6 +6,53 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Bisect guiado** (F-35, #208): «Buscar regresión desde aquí (bisect)…» en el menú contextual del Historial abre un
+  wizard que valida que el commit bueno sea ancestro del malo (HEAD por defecto) y estima los pasos. Un panel sobre
+  las pestañas muestra el commit a probar con sus cambios, «Bueno / Malo / Saltar», el rango pendiente, el registro
+  de decisiones (`git bisect log`) y, al terminar, el primer commit malo con «Ver detalle», «Crear rama», «Terminar y
+  revertir…» y «Abrir en el asistente». «Abortar bisect» pide confirmación y deja el repo como estaba. Un bisect a
+  medias se detecta al abrir el repositorio y sobrevive a reiniciar la app. `git bisect run` queda para más adelante.
+
+- **Archivar y notas de commit** (F-38, #212): «Archivar…» en el menú contextual de ramas y tags de la barra lateral y
+  «Archivar este commit…» en el Historial exportan el árbol con `git archive` a ZIP o tar.gz, con carpeta de destino
+  elegida en el diálogo nativo, carpeta raíz opcional, patrones a excluir (`:(exclude)`) y el tamaño resultante; nunca
+  incluye `.git` ni pisa un archivo existente sin permiso. El detalle del commit muestra su nota
+  (`refs/notes/commits`) y permite añadirla, editarla o eliminarla con confirmación; la nueva pestaña «Notas» lista y
+  busca los commits con nota y ofrece «Publicar notas» (`git push <remoto> refs/notes/*`) tras confirmar, porque el
+  push normal no las sube.
+
+- **Exportar e importar parches** (F-36, #210): «Exportar como parche…» en el menú contextual del Historial genera
+  con `git format-patch` un commit, un rango o una rama como un solo `.patch` o como serie numerada en la carpeta
+  elegida (sin sobrescribir archivos). «Aplicar parche…» en el menú Integrar acepta archivos `.patch`/`.mbox`/`.diff`
+  o texto pegado, muestra commits, autor, asunto, archivos y los conflictos posibles (`git apply --check`) y, tras
+  un resumen con confirmación, aplica con `git am --3way` (conserva el autor) o `git apply` (solo árbol de trabajo).
+  Un conflicto en `git am` deja la operación en curso con Continuar, Saltar y Abortar y el editor de conflictos.
+
+- **Visor de imágenes y binarios en el diff** (F-37, #211): en el detalle de commit, Cambios, el stash y Comparar,
+  las imágenes (PNG, JPEG, GIF, WebP, SVG y AVIF) se ven antes/después lado a lado o con cortinilla, con formato,
+  dimensiones, tamaño y hash, y un placeholder si el archivo se añadió o se borró. El SVG se muestra siempre dentro
+  de `<img>` (sus scripts no se ejecutan). Los demás binarios muestran tamaño antes/después, hash corto y tipo MIME
+  sin intentar pintar su contenido, y los punteros de Git LFS su OID y tamaño. Por encima de 10 MiB no se carga el
+  contenido y se ofrece «Abrir en el visor del sistema». La carga es perezosa y respeta `prefers-reduced-motion`.
+
+- **Configuración de git y herramientas externas** (F-39, #209): nueva sección «Configuración de git» en Ajustes con
+  pestañas Global y Local (con un repositorio abierto), clave, valor y archivo de origen de cada entrada, búsqueda,
+  edición en línea, alta con validación de la clave y borrado con wizard de confirmación (`git config --unset-all`).
+  Atajos para `core.autocrlf`, `core.editor`, `core.pager`, `pull.rebase`, `fetch.prune`, `diff.tool` y
+  `merge.tool` con el valor efectivo y aviso cuando global y local definen la misma clave con valores distintos. Los
+  valores sensibles (tokens, contraseñas, `credential.*`, `http.*.extraheader`, URLs con credenciales) se redactan
+  antes de llegar a la interfaz y tampoco quedan en la auditoría; `credential.helper` es de solo lectura. Detecta las
+  herramientas de diff y merge instaladas y añade «Abrir en herramienta externa» en el diff de Cambios y del detalle
+  de commit y «Resolver en herramienta externa» en los conflictos (`git difftool` / `git mergetool` como proceso
+  aparte), con aviso si no hay ninguna configurada o instalada.
+
+- **Sparse checkout y clonado parcial para monorepos** (F-40, #207, MVP): el wizard de clonar ofrece clonado parcial
+  (`--filter=blob:none` o `tree:0`) y sparse checkout por carpetas, y resume el modo antes de clonar. Nueva tarjeta
+  «Rutas del worktree» en Salud con el modo (completo, parcial, sparse), las carpetas incluidas y las de primer nivel
+  que están fuera; añadir una carpeta es directo y quitarla, activar o desactivar pasan por un wizard con las carpetas
+  que aparecen o desaparecen y confirmación explícita si quedan cambios sin commit fuera. La barra de estado muestra el
+  modo del worktree. Diferido: materializar archivos bajo demanda, estimar el tamaño y patrones no cono.
+
 - **Git LFS completo en Dependencias** (F-26.12–F-26.16, #206): tabla de objetos con ruta, OID, tamaño y estado
   (descargado, en caché o solo puntero) a partir de `git lfs ls-files --json` (o `--long --size` en versiones
   antiguas); «Descargar archivos» y «Traer objetos» para todo o para una ruta (`--include`), con progreso;

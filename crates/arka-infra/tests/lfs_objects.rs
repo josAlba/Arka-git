@@ -136,6 +136,7 @@ async fn f_26_12_a_f_26_15_clon_sin_lfs_lista_punteros_y_pull_por_ruta_los_desca
                 branch: None,
                 depth: None,
                 skip_lfs: true,
+                ..Default::default()
             },
             &Ctx::default(),
         )
@@ -250,6 +251,7 @@ async fn f_26_15_clon_con_lfs_descarga_el_contenido() {
                 branch: None,
                 depth: None,
                 skip_lfs: false,
+                ..Default::default()
             },
             &Ctx::default(),
         )

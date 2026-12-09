@@ -16,6 +16,9 @@ use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::screens::integrations::ForgeLogo;
+use crate::screens::wizards::clone_sparse::{
+    CloneModeSummary, CloneSparseOptions, CloneSparseState,
+};
 use crate::store::Store;
 use crate::util::{relative_time, spawn, use_async};
 
@@ -65,6 +68,8 @@ pub fn CloneWizard(
     let dir = RwSignal::new(String::new());
     let branch = RwSignal::new(String::new());
     let shallow = RwSignal::new(false);
+    // F-40.1: clonado parcial y sparse checkout.
+    let sparse = CloneSparseState::default();
     // F-26.15 (#206): «Descargar objetos LFS» (desactivado ⇒ solo punteros).
     let lfs_objects = RwSignal::new(true);
     let log = RwSignal::new(Vec::<String>::new());
@@ -219,6 +224,8 @@ pub fn CloneWizard(
             directory_name: dir.get_untracked(),
             branch: Some(branch.get_untracked()).filter(|b| !b.is_empty()),
             depth: shallow.get_untracked().then_some(1),
+            filter: sparse.filter.get_untracked(),
+            sparse: sparse.sparse_paths(),
             skip_lfs: !lfs_objects.get_untracked(),
         };
         let (fut, c) = stream(msg, move |line| {
@@ -275,8 +282,9 @@ pub fn CloneWizard(
     let cmd = move || {
         let b = branch.get();
         let u = url.get();
+        let (sparse_args, sparse_set) = sparse.command_suffix();
         format!(
-            "{}git clone{}{} {} \"{}/{}\"",
+            "{}git clone{}{}{} {} \"{}/{}\"{}",
             if lfs_objects.get() {
                 ""
             } else {
@@ -288,9 +296,11 @@ pub fn CloneWizard(
                 format!(" --branch {b}")
             },
             if shallow.get() { " --depth 1" } else { "" },
+            sparse_args,
             if u.is_empty() { "<url>".to_string() } else { u },
             parent.get(),
-            dir.get()
+            dir.get(),
+            sparse_set
         )
     };
 
@@ -564,8 +574,10 @@ pub fn CloneWizard(
                             " " {move || t("clone.use_ssh")}
                         </label>
                     </Show>
+                    <CloneSparseOptions state=sparse />
                 </div>
             </details>
+            <CloneModeSummary state=sparse />
             <CommandPreview>{cmd}</CommandPreview>
         }
     };
