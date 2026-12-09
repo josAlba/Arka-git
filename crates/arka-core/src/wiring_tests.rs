@@ -44,7 +44,8 @@ use crate::version_control::application::fakes::FakeBisect;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
     FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakePatches, FakeRefs, FakeRemotes,
-    FakeSignatures, FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeSignatures, FakeSparse, FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree,
+    FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -60,8 +61,10 @@ fn bus() -> Bus {
     let review_gateway = Arc::new(FakeReviewGateway::default());
     // F-38: notas de commit.
     let f38_notes = Arc::new(crate::version_control::application::fakes::FakeNotes::default());
+    let f41_patches = Arc::new(crate::review::application::fakes::FakePatches::default());
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
+    let sparse = Arc::new(FakeSparse::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
         crate::version_control::domain::OperationJournal::default(),
     ));
@@ -122,6 +125,11 @@ fn bus() -> Bus {
 
     let git_config = Arc::new(FakeGitConfig::default());
 
+    let f41_improvements = review::ImprovementsService::new(
+        assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+        Arc::new(FakeCompare::default()),
+        Arc::new(FakeReviewGit::default()),
+    );
     Bus::new()
         .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
         .register::<SaveSshConnection, _>(ssh::SaveSshConnectionHandler::new(
@@ -166,6 +174,8 @@ fn bus() -> Bus {
         .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
         .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
         .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<ImportSshKey, _>(ssh::ImportSshKeyHandler::new(ssh_keys.clone()))
+        .register::<DeleteSshKey, _>(ssh::DeleteSshKeyHandler::new(ssh_keys.clone()))
         .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
         .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
             ssh_keys,
@@ -316,6 +326,8 @@ fn bus() -> Bus {
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        .register::<LfsFetch, _>(vc::LfsFetchHandler::new(Arc::new(FakeLfs::default())))
+        .register::<VcLfsFsck, _>(vc::LfsFsckQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(
             Arc::new(FakeLfs::default()),
         ))
@@ -329,6 +341,12 @@ fn bus() -> Bus {
         .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
         .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
         .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
+        // F-40: sparse checkout
+        .register::<VcSparseCheckout, _>(vc::SparseCheckoutQueryHandler::new(sparse.clone()))
+        .register::<VcSparsePreview, _>(vc::SparsePreviewQueryHandler::new(sparse.clone()))
+        .register::<SetSparsePaths, _>(vc::SetSparsePathsHandler::new(sparse.clone()))
+        .register::<AddSparsePaths, _>(vc::AddSparsePathsHandler::new(sparse.clone()))
+        .register::<SetSparseEnabled, _>(vc::SetSparseEnabledHandler::new(sparse))
         .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
             signatures.clone(),
             app_settings.clone(),
@@ -612,6 +630,17 @@ fn bus() -> Bus {
         .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
         .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
         .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
+        // F-41: mejoras de código con IA y diffs sugeridos
+        .register::<PlanImprovements, _>(review::PlanImprovementsHandler::new(
+            f41_improvements.clone(),
+        ))
+        .register::<AnalyzeImprovements, _>(review::AnalyzeImprovementsHandler::new(
+            f41_improvements,
+        ))
+        .register::<CheckSuggestedPatch, _>(review::CheckSuggestedPatchHandler::new(
+            f41_patches.clone(),
+        ))
+        .register::<ApplySuggestedPatch, _>(review::ApplySuggestedPatchHandler::new(f41_patches))
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
@@ -741,7 +770,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 280 - app_only.len());
+    assert_eq!(registered.len(), 293 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

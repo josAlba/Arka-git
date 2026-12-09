@@ -13,6 +13,7 @@ pub mod file_history;
 pub mod graph_focus_modal;
 pub mod heatmap;
 pub mod hook_output;
+pub mod improvements_panel;
 pub mod remote_explorer;
 pub mod shortcut_help;
 pub mod signature;

@@ -68,7 +68,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
 
   test('con git-lfs instalado, «Descargar archivos» lanza git lfs pull', async ({ page }) => {
     await gotoProjects(page, {
-      fixtures: { lfsStatus: { ...lfsStatus, installed: true, version: 'git-lfs/3.6.1' } },
+      fixtures: { lfsStatus: { ...lfsStatus, installed: true, hooksInstalled: true, version: 'git-lfs/3.6.1' } },
     });
     await openMainRepo(page);
 
@@ -97,7 +97,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     });
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: /^Cambios/ }).click();
+    await openRepoTab(page, /^Cambios/);
     const row = page.locator('.file-row.submodule');
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('vendor/lib');
@@ -234,7 +234,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     });
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: /^Cambios/ }).click();
+    await openRepoTab(page, /^Cambios/);
     await page.locator('.file-row.submodule .submodule-link').click();
     await expect(page.getByRole('tab', { name: 'Dependencias' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.submodule-row')).toHaveCount(submodules.length);

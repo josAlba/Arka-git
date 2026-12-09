@@ -10488,8 +10488,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "ssh_keys.security",
-        "Arka nunca lee ni muestra tus claves privadas y no guarda la passphrase: solo la pasa a ssh-keygen.",
-        "Arka never reads or shows your private keys and does not store the passphrase: it only passes it to ssh-keygen."
+        "Arka nunca muestra tus claves privadas ni guarda la passphrase: se la da a OpenSSH por SSH_ASKPASS, nunca en la línea de órdenes.",
+        "Arka never shows your private keys or stores the passphrase: it hands it to OpenSSH through SSH_ASKPASS, never on the command line."
     ),
     entry!("ssh_keys.loading", "Leyendo ~/.ssh…", "Reading ~/.ssh…"),
     entry!(
@@ -11732,6 +11732,582 @@ pub const DICT: &[Entry] = &[
         "git_config.tool_failed",
         "No se pudo abrir la herramienta externa",
         "Could not open the external tool"
+    ),
+    // ── F-40 · Sparse checkout y clonado parcial (#207) ──
+    entry!("sparse.title", "Rutas del worktree", "Worktree paths"),
+    entry!("sparse.mode_full", "Completo", "Full"),
+    entry!("sparse.mode_partial", "Parcial", "Partial"),
+    entry!("sparse.mode_sparse", "Sparse", "Sparse"),
+    entry!(
+        "sparse.mode_partial_sparse",
+        "Parcial + sparse",
+        "Partial + sparse"
+    ),
+    entry!(
+        "sparse.statusbar_title",
+        "Modo del worktree: clonado parcial o sparse checkout",
+        "Worktree mode: partial clone or sparse checkout"
+    ),
+    entry!(
+        "sparse.full_hint",
+        "Todo el árbol del repositorio está en disco. Activa sparse checkout para trabajar solo con algunas carpetas.",
+        "The whole repository tree is on disk. Enable sparse checkout to work with only some folders."
+    ),
+    entry!(
+        "sparse.non_cone",
+        "Este worktree usa patrones sparse no cono. Arka solo gestiona carpetas (modo cono): desactívalo para volver al árbol completo.",
+        "This worktree uses non-cone sparse patterns. Arka only manages folders (cone mode): disable it to get the full tree back."
+    ),
+    entry!("sparse.included", "Carpetas incluidas", "Included folders"),
+    entry!(
+        "sparse.root_only",
+        "Solo los archivos de la raíz",
+        "Only the root files"
+    ),
+    entry!(
+        "sparse.top_level",
+        "Carpetas de primer nivel",
+        "Top-level folders"
+    ),
+    entry!("sparse.folder_present", "{dir}: en disco", "{dir}: on disk"),
+    entry!(
+        "sparse.folder_absent",
+        "{dir}: fuera del sparse checkout",
+        "{dir}: outside the sparse checkout"
+    ),
+    entry!("sparse.add", "Añadir", "Add"),
+    entry!("sparse.add_label", "Carpetas a añadir", "Folders to add"),
+    entry!(
+        "sparse.add_placeholder",
+        "apps/web, libs/core",
+        "apps/web, libs/core"
+    ),
+    entry!("sparse.added", "Rutas añadidas", "Paths added"),
+    entry!(
+        "sparse.add_failed",
+        "No se pudieron añadir las rutas",
+        "Could not add the paths"
+    ),
+    entry!("sparse.remove", "Quitar", "Remove"),
+    entry!("sparse.remove_aria", "Quitar {path}", "Remove {path}"),
+    entry!(
+        "sparse.remove_title",
+        "Quitar «{path}» del sparse checkout",
+        "Remove “{path}” from the sparse checkout"
+    ),
+    entry!(
+        "sparse.remove_summary",
+        "Los archivos de esa carpeta desaparecerán del disco (siguen en el historial y puedes volver a añadirla).",
+        "The files in that folder will disappear from disk (they stay in history and you can add it again)."
+    ),
+    entry!(
+        "sparse.enable",
+        "Activar sparse checkout",
+        "Enable sparse checkout"
+    ),
+    entry!(
+        "sparse.enable_title",
+        "Activar sparse checkout",
+        "Enable sparse checkout"
+    ),
+    entry!(
+        "sparse.enable_summary",
+        "Solo quedarán en disco los archivos de la raíz; después añade las carpetas con las que trabajas.",
+        "Only the root files will stay on disk; then add the folders you work with."
+    ),
+    entry!(
+        "sparse.disable",
+        "Desactivar sparse checkout",
+        "Disable sparse checkout"
+    ),
+    entry!(
+        "sparse.disable_title",
+        "Desactivar sparse checkout",
+        "Disable sparse checkout"
+    ),
+    entry!(
+        "sparse.disable_summary",
+        "Todas las carpetas vuelven al disco. En un clonado parcial, git descargará los contenidos que falten.",
+        "All folders come back to disk. In a partial clone, git will download the missing contents."
+    ),
+    entry!("sparse.appear", "Aparecen", "Appear"),
+    entry!("sparse.disappear", "Desaparecen", "Disappear"),
+    entry!(
+        "sparse.no_folder_change",
+        "No cambia ninguna carpeta de primer nivel.",
+        "No top-level folder changes."
+    ),
+    entry!(
+        "sparse.at_risk",
+        "{n} archivo(s) con cambios sin commit quedarán fuera del conjunto",
+        "{n} file(s) with uncommitted changes will fall outside the set"
+    ),
+    entry!(
+        "sparse.at_risk_aria",
+        "Archivos con cambios sin commit",
+        "Files with uncommitted changes"
+    ),
+    entry!(
+        "sparse.ack",
+        "Entiendo que git dejará esos archivos en disco aunque estén fuera del conjunto",
+        "I understand git will leave those files on disk even though they are outside the set"
+    ),
+    entry!(
+        "sparse.applied",
+        "Rutas del worktree actualizadas",
+        "Worktree paths updated"
+    ),
+    entry!(
+        "sparse.apply_failed",
+        "No se pudieron actualizar las rutas",
+        "Could not update the paths"
+    ),
+    entry!("clone.partial_title", "Clonado parcial", "Partial clone"),
+    entry!(
+        "clone.partial_none",
+        "Completo (todo el historial y contenidos)",
+        "Full (all history and contents)"
+    ),
+    entry!(
+        "clone.partial_blob_none",
+        "Sin contenidos (--filter=blob:none)",
+        "No contents (--filter=blob:none)"
+    ),
+    entry!(
+        "clone.partial_tree_zero",
+        "Sin árboles (--filter=tree:0)",
+        "No trees (--filter=tree:0)"
+    ),
+    entry!("clone.sparse_title", "Sparse checkout", "Sparse checkout"),
+    entry!(
+        "clone.sparse_toggle",
+        "Sparse checkout: solo algunas carpetas",
+        "Sparse checkout: only some folders"
+    ),
+    entry!("clone.sparse_folders", "Carpetas", "Folders"),
+    entry!(
+        "clone.sparse_help",
+        "Una por línea (o separadas por comas). Los archivos de la raíz siempre se incluyen.",
+        "One per line (or comma-separated). Root files are always included."
+    ),
+    entry!("clone.sparse_off", "No (árbol completo)", "No (full tree)"),
+    entry!(
+        "clone.sparse_root_only",
+        "Solo los archivos de la raíz",
+        "Only the root files"
+    ),
+    entry!("clone.mode_summary", "Modo de clonado", "Clone mode"),
+    // ─────────── F-26.12–F-26.15 · Objetos y acciones de Git LFS (#206) ───────────
+    entry!("lfs.cached", "en caché", "cached"),
+    entry!("lfs.install_link", "Instalar git-lfs", "Install git-lfs"),
+    entry!(
+        "lfs.hooks_title",
+        "Git LFS no está activado en este repositorio.",
+        "Git LFS is not enabled in this repository."
+    ),
+    entry!(
+        "lfs.hooks_hint",
+        "Faltan el filtro o los hooks (git lfs install --local): los archivos nuevos podrían subirse como binarios normales.",
+        "The filter or hooks are missing (git lfs install --local): new files could be pushed as regular binaries."
+    ),
+    entry!("lfs.hooks_install", "Activar Git LFS", "Enable Git LFS"),
+    entry!("lfs.fetch", "Traer objetos", "Fetch objects"),
+    entry!(
+        "lfs.fetch_hint",
+        "Ejecuta git lfs fetch: descarga a .git/lfs sin cambiar los archivos",
+        "Runs git lfs fetch: downloads into .git/lfs without changing the files"
+    ),
+    entry!("lfs.fetched", "Objetos LFS traídos", "LFS objects fetched"),
+    entry!(
+        "lfs.fetch_failed",
+        "No se pudieron traer los objetos LFS",
+        "Could not fetch the LFS objects"
+    ),
+    entry!("lfs.pull_one", "Descargar {path}", "Download {path}"),
+    entry!(
+        "lfs.fetch_one",
+        "Traer {path} sin aplicarlo",
+        "Fetch {path} without applying it"
+    ),
+    entry!("lfs.fsck", "Comprobar integridad", "Check integrity"),
+    entry!(
+        "lfs.fsck_hint",
+        "Ejecuta git lfs fsck --dry-run (no mueve nada)",
+        "Runs git lfs fsck --dry-run (moves nothing)"
+    ),
+    entry!(
+        "lfs.fsck_ok",
+        "Objetos y punteros LFS correctos",
+        "LFS objects and pointers are OK"
+    ),
+    entry!(
+        "lfs.fsck_issues_one",
+        "{n} problema de integridad",
+        "{n} integrity problem"
+    ),
+    entry!(
+        "lfs.fsck_issues_many",
+        "{n} problemas de integridad",
+        "{n} integrity problems"
+    ),
+    entry!(
+        "lfs.fsck_failed",
+        "No se pudo comprobar la integridad de LFS",
+        "Could not check LFS integrity"
+    ),
+    entry!("lfs.objects_title", "Objetos de Git LFS", "Git LFS objects"),
+    entry!("lfs.col_path", "Ruta", "Path"),
+    entry!("lfs.col_oid", "OID", "OID"),
+    entry!("lfs.col_size", "Tamaño", "Size"),
+    entry!("lfs.col_state", "Estado", "State"),
+    entry!(
+        "lfs.pointer_diff_title",
+        "Puntero de Git LFS",
+        "Git LFS pointer"
+    ),
+    entry!(
+        "lfs.pointer_diff_hint",
+        "El archivo está en Git LFS: el commit solo guarda este puntero al objeto.",
+        "The file is in Git LFS: the commit only stores this pointer to the object."
+    ),
+    entry!("lfs.pointer_diff_before", "Antes", "Before"),
+    entry!("lfs.pointer_diff_after", "Después", "After"),
+    entry!("lfs.badge", "LFS", "LFS"),
+    entry!(
+        "lfs.badge_hint",
+        "Archivo gestionado por Git LFS",
+        "File managed by Git LFS"
+    ),
+    entry!(
+        "clone.lfs_objects",
+        "Descargar objetos LFS",
+        "Download LFS objects"
+    ),
+    entry!(
+        "clone.lfs_objects_off",
+        "Solo se clonarán los punteros (GIT_LFS_SKIP_SMUDGE=1). Descárgalos luego desde Dependencias.",
+        "Only the pointers will be cloned (GIT_LFS_SKIP_SMUDGE=1). Download them later from Dependencies."
+    ),
+    // F-41 · Mejoras de código con IA (#192)
+    entry!("improve.open", "Mejoras con IA", "AI improvements"),
+    entry!(
+        "improve.menu_commit",
+        "Analizar mejoras con IA…",
+        "Analyze improvements with AI…"
+    ),
+    entry!(
+        "improve.title",
+        "Mejoras con IA · {target}",
+        "AI improvements · {target}"
+    ),
+    entry!(
+        "improve.estimating",
+        "Calculando qué se enviaría…",
+        "Working out what would be sent…"
+    ),
+    entry!(
+        "improve.plan_intro",
+        "Antes de llamar al proveedor, revisa lo que se va a enviar. No se envía nada hasta que confirmes.",
+        "Before calling the provider, check what will be sent. Nothing is sent until you confirm."
+    ),
+    entry!(
+        "improve.estimate",
+        "Estimación del envío",
+        "Request estimate"
+    ),
+    entry!("improve.files", "Archivos", "Files"),
+    entry!("improve.lines", "Líneas cambiadas", "Changed lines"),
+    entry!("improve.tokens", "Tokens aprox.", "Approx. tokens"),
+    entry!(
+        "improve.provider",
+        "Proveedor y modelo",
+        "Provider and model"
+    ),
+    entry!(
+        "improve.memory_on",
+        "Se adjunta contexto de la memoria del repositorio y sus convenciones.",
+        "Repository memory context and conventions are attached."
+    ),
+    entry!(
+        "improve.memory_off",
+        "Sin memoria indexada: solo se envían el diff y las convenciones que haya.",
+        "No indexed memory: only the diff and any conventions are sent."
+    ),
+    entry!(
+        "improve.omitted",
+        "No se envían (política de secretos, lockfiles o binarios): {files}",
+        "Not sent (secrets policy, lockfiles or binaries): {files}"
+    ),
+    entry!(
+        "improve.truncated",
+        "Recortados por presupuesto (solo se analiza una parte): {files}",
+        "Cut by the budget (only part is analyzed): {files}"
+    ),
+    entry!(
+        "improve.nothing_to_send",
+        "No queda nada que analizar después de aplicar la política de secretos.",
+        "Nothing is left to analyze after applying the secrets policy."
+    ),
+    entry!(
+        "improve.detect_ai",
+        "Estimar código probablemente generado por IA",
+        "Estimate code probably generated by AI"
+    ),
+    entry!(
+        "improve.detect_ai_hint",
+        "Es una heurística, no una prueba de autoría. Sirve para decidir qué revisar con más cuidado.",
+        "It is a heuristic, not proof of authorship. It helps you decide what to review more carefully."
+    ),
+    entry!(
+        "improve.run",
+        "Analizar (≈ {tokens} tokens)",
+        "Analyze (≈ {tokens} tokens)"
+    ),
+    entry!(
+        "improve.running",
+        "Analizando el cambio…",
+        "Analyzing the change…"
+    ),
+    entry!(
+        "improve.received",
+        "{n} caracteres recibidos",
+        "{n} characters received"
+    ),
+    entry!("improve.cancel", "Cancelar análisis", "Cancel analysis"),
+    entry!(
+        "improve.failed",
+        "No se pudo analizar el cambio",
+        "Could not analyze the change"
+    ),
+    entry!(
+        "improve.summary",
+        "{n} mejoras en {files} archivos analizados",
+        "{n} improvements in {files} analyzed files"
+    ),
+    entry!(
+        "improve.ai_disclaimer",
+        "Las marcas de IA son una estimación heurística, no una prueba ni un juicio sobre quién escribió el código.",
+        "AI marks are a heuristic estimate, not proof or a judgement about who wrote the code."
+    ),
+    entry!(
+        "improve.filters",
+        "Filtros de mejoras",
+        "Improvement filters"
+    ),
+    entry!("improve.category", "Categoría", "Category"),
+    entry!(
+        "improve.all_categories",
+        "Todas las categorías",
+        "All categories"
+    ),
+    entry!(
+        "improve.careful",
+        "Revisar con más cuidado",
+        "Review more carefully"
+    ),
+    entry!(
+        "improve.nothing_found",
+        "La IA no ha encontrado mejoras relevantes en este cambio.",
+        "The AI found no relevant improvements in this change."
+    ),
+    entry!(
+        "improve.no_match",
+        "Ninguna mejora coincide con los filtros.",
+        "No improvement matches the filters."
+    ),
+    entry!("improve.sev_important", "Importante", "Important"),
+    entry!("improve.sev_minor", "Menor", "Minor"),
+    entry!("improve.sev_nit", "Detalle", "Nit"),
+    entry!(
+        "improve.cat_simplification",
+        "Simplificación",
+        "Simplification"
+    ),
+    entry!("improve.cat_readability", "Legibilidad", "Readability"),
+    entry!("improve.cat_performance", "Rendimiento", "Performance"),
+    entry!("improve.cat_errors", "Errores", "Errors"),
+    entry!("improve.cat_security", "Seguridad", "Security"),
+    entry!("improve.cat_tests", "Tests", "Tests"),
+    entry!("improve.cat_architecture", "Arquitectura", "Architecture"),
+    entry!("improve.evidence", "Evidencia", "Evidence"),
+    entry!("improve.inference", "Inferencia", "Inference"),
+    entry!(
+        "improve.ai_high_metadata",
+        "IA probable (metadatos)",
+        "Likely AI (metadata)"
+    ),
+    entry!("improve.ai_high", "IA probable", "Likely AI"),
+    entry!("improve.ai_medium", "IA posible", "Possible AI"),
+    entry!("improve.ai_low", "IA poco probable", "AI unlikely"),
+    entry!(
+        "improve.ai_section",
+        "Estimación de código generado por IA",
+        "AI-generated code estimate"
+    ),
+    entry!("improve.suggested_diff", "Diff sugerido", "Suggested diff"),
+    entry!("improve.copy", "Copiar", "Copy"),
+    entry!("improve.copied", "Mejora copiada", "Improvement copied"),
+    entry!("improve.to_draft", "A borrador", "To draft"),
+    entry!(
+        "improve.drafted",
+        "Guardada como comentario borrador",
+        "Saved as a draft comment"
+    ),
+    entry!("improve.apply", "Aplicar diff…", "Apply diff…"),
+    entry!("improve.step_preview", "Vista previa", "Preview"),
+    entry!(
+        "improve.apply_intro",
+        "Diff sugerido para {loc}. Se comprueba con git apply --check antes de tocar nada.",
+        "Suggested diff for {loc}. It is checked with git apply --check before touching anything."
+    ),
+    entry!(
+        "improve.checking",
+        "Comprobando si se puede aplicar…",
+        "Checking whether it applies…"
+    ),
+    entry!(
+        "improve.check_ok",
+        "Se puede aplicar limpiamente a: {files}",
+        "It applies cleanly to: {files}"
+    ),
+    entry!(
+        "improve.check_failed",
+        "El diff no encaja con tu working tree actual; no se puede aplicar.",
+        "The diff does not match your current working tree; it cannot be applied."
+    ),
+    entry!(
+        "improve.summary_files",
+        "Se modificarán en el working tree: {files}",
+        "These will change in the working tree: {files}"
+    ),
+    entry!(
+        "improve.summary_no_commit",
+        "No se hace commit ni se toca el índice.",
+        "No commit is made and the index is not touched."
+    ),
+    entry!(
+        "improve.summary_undo",
+        "Puedes deshacerlo descartando los cambios del archivo en «Cambios».",
+        "You can undo it by discarding the file's changes in «Changes»."
+    ),
+    entry!(
+        "improve.confirm_apply",
+        "Aplicar al working tree",
+        "Apply to working tree"
+    ),
+    entry!(
+        "improve.applied",
+        "Diff aplicado al working tree",
+        "Diff applied to the working tree"
+    ),
+    entry!(
+        "improve.apply_failed",
+        "No se pudo aplicar el diff",
+        "Could not apply the diff"
+    ),
+    // ─────────── F-32.5–F-32.9 · Passphrase segura, importar, borrar y páginas de la forja (#235) ───────────
+    entry!(
+        "ssh_keys.unlock_title",
+        "Cargar clave protegida",
+        "Load protected key"
+    ),
+    entry!(
+        "ssh_keys.unlock_intro",
+        "La clave {key} tiene passphrase. Escríbela para cargarla en ssh-agent.",
+        "The key {key} has a passphrase. Type it to load the key into ssh-agent."
+    ),
+    entry!(
+        "ssh_keys.unlock_note",
+        "La passphrase va a ssh-add por SSH_ASKPASS, no en la línea de órdenes, y Arka no la guarda.",
+        "The passphrase goes to ssh-add through SSH_ASKPASS, not on the command line, and Arka does not store it."
+    ),
+    entry!(
+        "ssh_keys.unlock_confirm",
+        "Cargar en el agente",
+        "Load into agent"
+    ),
+    entry!(
+        "ssh_keys.unlock_passphrase",
+        "Passphrase de la clave",
+        "Key passphrase"
+    ),
+    entry!(
+        "ssh_keys.unlock_wrong",
+        "La passphrase no es correcta. Vuelve a intentarlo.",
+        "The passphrase is not correct. Try again."
+    ),
+    entry!("ssh_keys.import", "Importar", "Import"),
+    entry!(
+        "ssh_keys.import_title",
+        "Importar clave SSH",
+        "Import SSH key"
+    ),
+    entry!("ssh_keys.import_step_source", "Origen", "Source"),
+    entry!(
+        "ssh_keys.import_path",
+        "Ruta de la clave privada",
+        "Private key path"
+    ),
+    entry!(
+        "ssh_keys.import_path_help",
+        "Ruta absoluta. Su .pub debe estar en la misma carpeta.",
+        "Absolute path. Its .pub must be in the same folder."
+    ),
+    entry!("ssh_keys.import_from", "Desde", "From"),
+    entry!("ssh_keys.import_to", "A", "To"),
+    entry!(
+        "ssh_keys.import_note",
+        "Se copia sin sobrescribir nada; el original no se toca.",
+        "It is copied without overwriting anything; the original is left untouched."
+    ),
+    entry!("ssh_keys.import_confirm", "Importar", "Import"),
+    entry!("ssh_keys.imported", "Clave importada", "Key imported"),
+    entry!("ssh_keys.delete", "Borrar clave", "Delete key"),
+    entry!(
+        "ssh_keys.delete_aria",
+        "Borrar la clave {key}",
+        "Delete the key {key}"
+    ),
+    entry!(
+        "ssh_keys.delete_title",
+        "Borrar la clave {name}",
+        "Delete the key {name}"
+    ),
+    entry!(
+        "ssh_keys.delete_agent",
+        "También se quitará de ssh-agent.",
+        "It will also be removed from ssh-agent."
+    ),
+    entry!(
+        "ssh_keys.delete_warning",
+        "Si la usas en una forja o un servidor, quítala también allí.",
+        "If you use it on a forge or a server, remove it there too."
+    ),
+    entry!(
+        "ssh_keys.delete_irreversible",
+        "Se borrarán la clave privada y la pública. No se puede deshacer.",
+        "The private and public keys will be deleted. This cannot be undone."
+    ),
+    entry!(
+        "ssh_keys.delete_type",
+        "Escribe {name} para confirmar",
+        "Type {name} to confirm"
+    ),
+    entry!("ssh_keys.deleted", "Clave borrada", "Key deleted"),
+    entry!(
+        "ssh_keys.forge_pages",
+        "Claves en tu forja:",
+        "Keys on your forge:"
+    ),
+    entry!(
+        "ssh_keys.forge_page_aria",
+        "Abrir la página de claves SSH de {forge}",
+        "Open the {forge} SSH keys page"
+    ),
+    entry!(
+        "ssh_keys.forge_page_failed",
+        "No se pudo abrir la página",
+        "Could not open the page"
     ),
     // #256: menú «Más» de la barra de pestañas del repositorio.
     entry!("repo.tabs_more", "Más", "More"),

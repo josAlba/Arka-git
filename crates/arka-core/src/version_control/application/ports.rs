@@ -604,7 +604,24 @@ pub trait LfsGateway: Send + Sync {
     async fn version(&self, repo: &str) -> Option<String>;
     /// `git lfs ls-files`: archivos rastreados y si están descargados.
     async fn files(&self, repo: &str) -> AppResult<Vec<arka_contract::LfsFileDto>>;
-    async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
+    /// `git lfs pull [--include=<ruta>]` (F-26.13: una sola ruta si se indica).
+    async fn pull(
+        &self,
+        repo: &str,
+        include: Option<&str>,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
+    /// F-26.13: `git lfs fetch [--include=<ruta>]` (solo a `.git/lfs`, sin tocar el árbol).
+    async fn fetch(
+        &self,
+        repo: &str,
+        include: Option<&str>,
+        progress: Option<Progress>,
+    ) -> AppResult<()>;
+    /// F-26.14: `git lfs fsck --dry-run` interpretado.
+    async fn fsck(&self, repo: &str) -> AppResult<arka_contract::LfsFsckDto>;
+    /// F-26.14: el filtro `lfs` está configurado y el hook `pre-push` de LFS instalado.
+    async fn hooks_installed(&self, repo: &str) -> bool;
     /// F-26.10: tamaños de los archivos del último commit (`git ls-tree -r -l HEAD`) y de los
     /// nuevos sin seguimiento (no ignorados).
     async fn file_sizes(
@@ -826,6 +843,23 @@ pub trait NotesGateway: Send + Sync {
     async fn log(&self, repo: &str, hashes: &[String]) -> AppResult<String>;
     /// `git push <remoto> refs/notes/*:refs/notes/*`.
     async fn push(&self, repo: &str, remote: &str, progress: Option<Progress>) -> AppResult<()>;
+}
+
+/// F-40: sparse checkout en cono y clonado parcial del worktree.
+#[async_trait]
+pub trait SparseGateway: Send + Sync {
+    /// `core.sparseCheckout`, `core.sparseCheckoutCone`, filtro parcial y carpetas del conjunto.
+    async fn state(&self, repo: &str) -> AppResult<crate::version_control::domain::SparseState>;
+    /// Carpetas de primer nivel de HEAD (vacío en un repositorio sin commits).
+    async fn top_level_dirs(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// Rutas con cambios sin commit (incluidos los archivos sin seguimiento).
+    async fn dirty_paths(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// `git sparse-checkout set --cone -- <dirs>` (también activa sparse; vacío = solo la raíz).
+    async fn set(&self, repo: &str, dirs: &[String]) -> AppResult<()>;
+    /// `git sparse-checkout add <dirs>`.
+    async fn add(&self, repo: &str, dirs: &[String]) -> AppResult<()>;
+    /// `git sparse-checkout disable`.
+    async fn disable(&self, repo: &str) -> AppResult<()>;
 }
 
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.

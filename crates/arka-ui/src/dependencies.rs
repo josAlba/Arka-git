@@ -1,7 +1,7 @@
 //! F-26 (#229): lógica pura de la vista «Dependencias» (métricas, árbol de submódulos,
 //! tono del estado y barra de Git LFS). Se prueba en nativo.
 
-use arka_contract::{LfsBreakdownDto, LfsCategoryDto, SubmoduleDto, SubmoduleStateDto};
+use arka_contract::{LfsBreakdownDto, LfsCategoryDto, LfsFileDto, SubmoduleDto, SubmoduleStateDto};
 
 /// Métricas de la cabecera.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -130,6 +130,47 @@ pub fn category_class(category: LfsCategoryDto) -> &'static str {
     }
 }
 
+/// F-26.12: estado local de un objeto de Git LFS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LfsObjectState {
+    /// El archivo del árbol tiene el contenido real.
+    Downloaded,
+    /// El objeto está en `.git/lfs` (tras `fetch`) pero el árbol aún tiene el puntero.
+    Cached,
+    /// Solo el puntero.
+    Pointer,
+}
+
+impl LfsObjectState {
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Downloaded => "downloaded",
+            Self::Cached => "cached",
+            Self::Pointer => "pointer",
+        }
+    }
+}
+
+pub fn lfs_object_state(f: &LfsFileDto) -> LfsObjectState {
+    if f.downloaded {
+        LfsObjectState::Downloaded
+    } else if f.cached == Some(true) {
+        LfsObjectState::Cached
+    } else {
+        LfsObjectState::Pointer
+    }
+}
+
+/// F-26.12: OID abreviado para la tabla (el completo va en el `title`).
+pub fn short_oid(oid: &str) -> String {
+    oid.chars().take(12).collect()
+}
+
+/// F-26.12: objetos que aún no están en el árbol (punteros o solo en caché).
+pub fn lfs_missing(files: &[LfsFileDto]) -> usize {
+    files.iter().filter(|f| !f.downloaded).count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,5 +280,35 @@ mod tests {
         assert!((segs[1].percent - 75.0).abs() < 1e-9);
         assert!(lfs_segments(&[]).is_empty());
         assert_eq!(category_class(LfsCategoryDto::Binaries), "binaries");
+    }
+
+    #[test]
+    fn f_26_12_estado_y_oid_de_los_objetos_lfs() {
+        let file = |downloaded, cached| LfsFileDto {
+            path: "a.psd".into(),
+            oid: "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393".into(),
+            downloaded,
+            size: None,
+            cached,
+        };
+        assert_eq!(
+            lfs_object_state(&file(true, Some(true))),
+            LfsObjectState::Downloaded
+        );
+        assert_eq!(
+            lfs_object_state(&file(false, Some(true))),
+            LfsObjectState::Cached
+        );
+        assert_eq!(
+            lfs_object_state(&file(false, None)),
+            LfsObjectState::Pointer
+        );
+        assert_eq!(LfsObjectState::Cached.class(), "cached");
+        assert_eq!(short_oid(&file(true, None).oid), "4d7a214614ab");
+        assert_eq!(short_oid("abc"), "abc");
+        assert_eq!(
+            lfs_missing(&[file(true, None), file(false, Some(true)), file(false, None)]),
+            2
+        );
     }
 }

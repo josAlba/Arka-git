@@ -46,6 +46,37 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   de commit y «Resolver en herramienta externa» en los conflictos (`git difftool` / `git mergetool` como proceso
   aparte), con aviso si no hay ninguna configurada o instalada.
 
+- **Sparse checkout y clonado parcial para monorepos** (F-40, #207, MVP): el wizard de clonar ofrece clonado parcial
+  (`--filter=blob:none` o `tree:0`) y sparse checkout por carpetas, y resume el modo antes de clonar. Nueva tarjeta
+  «Rutas del worktree» en Salud con el modo (completo, parcial, sparse), las carpetas incluidas y las de primer nivel
+  que están fuera; añadir una carpeta es directo y quitarla, activar o desactivar pasan por un wizard con las carpetas
+  que aparecen o desaparecen y confirmación explícita si quedan cambios sin commit fuera. La barra de estado muestra el
+  modo del worktree. Diferido: materializar archivos bajo demanda, estimar el tamaño y patrones no cono.
+
+- **Git LFS completo en Dependencias** (F-26.12–F-26.16, #206): tabla de objetos con ruta, OID, tamaño y estado
+  (descargado, en caché o solo puntero) a partir de `git lfs ls-files --json` (o `--long --size` en versiones
+  antiguas); «Descargar archivos» y «Traer objetos» para todo o para una ruta (`--include`), con progreso;
+  «Comprobar integridad» (`git lfs fsck --dry-run`) con la lista de problemas; aviso «Activar Git LFS» si faltan los
+  hooks (`git lfs install --local`); casilla «Descargar objetos LFS» al clonar (`GIT_LFS_SKIP_SMUDGE=1`); insignia
+  «LFS» en Cambios y bloque legible con OID y tamaño para el diff de un puntero. Sin `git-lfs`, todas las acciones
+  quedan deshabilitadas con enlace para instalarlo.
+
+- **Mejoras de código con IA** (F-41, #192): «Analizar mejoras con IA…» en el menú contextual de un commit del
+  Historial y «Mejoras con IA» en la Revisión de una PR o rama y en Comparar. Antes de enviar nada muestra archivos,
+  líneas, tokens aproximados, proveedor y modelo; nunca envía archivos bloqueados por la política de secretos y recorta
+  el diff por archivo con un marcador visible. Los hallazgos (simplificación, legibilidad, rendimiento, errores,
+  seguridad, tests y arquitectura; importante/menor/detalle; evidencia o inferencia) se filtran por severidad y
+  categoría y se pueden copiar, descartar, convertir en comentario borrador de la revisión (F-33) o aplicar al working
+  tree con un wizard que comprueba el diff con `git apply --check` y pide confirmación. Opcionalmente estima qué
+  bloques parecen generados por IA (trailers como `Co-Authored-By: Claude` o juicio del modelo, que nunca pasa de
+  «posible»), con un aviso de que es una heurística y el filtro «Revisar con más cuidado».
+
+- **Claves SSH: cargar protegidas, importar, borrar y forja** (F-32.6–F-32.9, #235): «Añadir al agente» pide la
+  passphrase en un campo de contraseña si la clave está protegida; «Importar» copia una clave y su `.pub` a `~/.ssh`
+  con permisos 0600/0644 tras un resumen, sin sobrescribir; la papelera borra una clave solo tras escribir su nombre
+  (y la saca del agente); y una fila abre la página de claves SSH de GitHub, GitLab o Bitbucket. Detectar la clave que
+  falta al añadir o clonar un remoto SSH queda para más adelante.
+
 ### Corregido
 
 - **Pestañas del repositorio con 12 vistas** (#256): ya no se desplazan con flechas ni dejan «Historial» cortado. La
@@ -53,6 +84,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   siempre se ve (si estaba en el menú, ocupa el sitio de la última visible). Se recalcula al cambiar el ancho de la
   ventana o abrir el asistente. El menú se recorre con flechas, Inicio y Fin, y Escape lo cierra y devuelve el foco;
   las flechas siguen recorriendo las doce pestañas.
+
+### Seguridad
+
+- **La passphrase de las claves SSH ya no va en la línea de órdenes** (F-32.5, #235): `ssh-keygen` y `ssh-add` la
+  piden por `SSH_ASKPASS` (con `SSH_ASKPASS_REQUIRE=force`) al propio binario de Arka, que la recibe por el entorno
+  del proceso hijo; antes iba en `ssh-keygen -N` y era visible en `/proc/<pid>/cmdline` para cualquier usuario local.
+  Si OpenSSH no usara el ayudante, Arka detecta la clave sin cifrar, la borra y avisa.
 
 ## [0.13.0] - 2026-12-09
 

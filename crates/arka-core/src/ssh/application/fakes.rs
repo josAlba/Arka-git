@@ -11,7 +11,7 @@ use super::ports::{
     SshKeyFile, SshKeyGateway,
 };
 use crate::shared::{AppResult, Ctx, DomainError};
-use crate::ssh::domain::keys::{KeyName, NewSshKey, SshTestOutput};
+use crate::ssh::domain::keys::{ImportPlan, KeyName, NewSshKey, Passphrase, SshTestOutput};
 use crate::ssh::domain::{RemotePath, SshConnection};
 
 /// F-32: `~/.ssh` en memoria. Recuerda cada llamada (`operación nombre`) sin guardar passphrases.
@@ -26,6 +26,10 @@ pub struct FakeSshKeys {
     pub calls: Mutex<Vec<String>>,
     /// Lo que recibió `ssh-keygen` (para comprobar que la passphrase llega al proceso).
     pub generated: Mutex<Vec<NewSshKey>>,
+    /// F-32.6: claves protegidas y la passphrase que las abre.
+    pub protected: Vec<(String, String)>,
+    /// F-32.6: passphrases que llegaron a `ssh-add` (solo para comprobarlas en los tests).
+    pub agent_passphrases: Mutex<Vec<String>>,
 }
 
 impl Default for FakeSshKeys {
@@ -39,6 +43,8 @@ impl Default for FakeSshKeys {
             test_output: SshTestOutput::default(),
             calls: Mutex::default(),
             generated: Mutex::default(),
+            protected: Vec::new(),
+            agent_passphrases: Mutex::default(),
         }
     }
 }
@@ -128,11 +134,44 @@ impl SshKeyGateway for FakeSshKeys {
         Ok(())
     }
 
-    async fn add_to_agent(&self, name: &KeyName) -> AppResult<()> {
+    async fn add_to_agent(&self, name: &KeyName, passphrase: &Passphrase) -> AppResult<()> {
         self.record(format!("add {}", name.as_str()))?;
+        self.agent_passphrases
+            .lock()
+            .unwrap()
+            .push(passphrase.expose().to_string());
+        if let Some((_, right)) = self.protected.iter().find(|(n, _)| n == name.as_str()) {
+            if passphrase.is_empty() {
+                return Err(DomainError::new("ssh-key.passphrase-required", "protegida"));
+            }
+            if passphrase.expose() != right {
+                return Err(DomainError::new(
+                    "ssh-key.wrong-passphrase",
+                    format!("ssh-add rechazó {}", passphrase.expose()),
+                ));
+            }
+        }
         if let AgentKeys::Loaded(list) = &mut *self.agent.lock().unwrap() {
             list.push(format!("SHA256:{}", name.as_str()));
         }
+        Ok(())
+    }
+
+    async fn import(&self, plan: &ImportPlan) -> AppResult<()> {
+        self.record(format!("import {} {}", plan.source, plan.name.as_str()))?;
+        self.files
+            .lock()
+            .unwrap()
+            .push(Self::key(plan.name.as_str(), "importada"));
+        Ok(())
+    }
+
+    async fn delete(&self, name: &KeyName) -> AppResult<()> {
+        self.record(format!("delete {}", name.as_str()))?;
+        self.files
+            .lock()
+            .unwrap()
+            .retain(|f| f.name != name.as_str());
         Ok(())
     }
 
