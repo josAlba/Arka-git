@@ -49,7 +49,7 @@ pub const DICT: &[Entry] = &[
     entry!("common.save", "Guardar", "Save"),
     entry!("common.saving", "Guardando…", "Saving…"),
     entry!("common.remove", "Quitar", "Remove"),
-    entry!("common.back", "← Atrás", "← Back"),
+    entry!("common.back", "Atrás", "Back"),
     entry!("common.next", "Siguiente →", "Next →"),
     entry!("common.confirm", "Confirmar", "Confirm"),
     entry!("common.review", "Revisar", "Review"),
@@ -7224,13 +7224,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.reset_hard_warning",
-        "Reset --hard es irreversible.",
-        "Reset --hard is irreversible."
+        "Reset --hard descarta los cambios sin commit.",
+        "Reset --hard discards uncommitted changes."
     ),
     entry!(
         "wizard.reset_hard_warning_hint",
-        " Se descartarán los cambios del índice y del árbol de trabajo. Escribe el nombre de la rama actual para confirmar.",
-        " Index and working-tree changes will be discarded. Type the current branch name to confirm."
+        " Los cambios del índice y del árbol de trabajo no se pueden recuperar. Escribe el nombre de la rama actual para confirmar.",
+        " Index and working-tree changes cannot be recovered. Type the current branch name to confirm."
     ),
     entry!(
         "wizard.reset_hard_confirm",
@@ -7242,12 +7242,93 @@ pub const DICT: &[Entry] = &[
         "Confirmación del reset hard",
         "Hard reset confirmation"
     ),
-    entry!(
-        "wizard.reset_soft_warning",
-        "Se moverá HEAD; los cambios se conservan según el diagrama. Puedes recuperar el commit anterior con reflog.",
-        "HEAD will move; changes are kept as shown in the diagram. You can recover the previous commit with reflog."
-    ),
     entry!("wizard.reset_do", "Hacer reset", "Reset"),
+    entry!(
+        "wizard.reset_resolving",
+        "Resolviendo el destino…",
+        "Resolving the target…"
+    ),
+    entry!(
+        "wizard.reset_effects",
+        "Qué pasa con cada tipo de reset",
+        "What each reset type does"
+    ),
+    entry!("wizard.reset_area", "Zona", "Area"),
+    entry!(
+        "wizard.reset_leaving_one",
+        "{n} commit sale de la rama",
+        "{n} commit leaves the branch"
+    ),
+    entry!(
+        "wizard.reset_leaving_many",
+        "{n} commits salen de la rama",
+        "{n} commits leave the branch"
+    ),
+    entry!(
+        "wizard.reset_leaving_none",
+        "Ningún commit sale de la rama.",
+        "No commit leaves the branch."
+    ),
+    entry!(
+        "wizard.reset_leaving_staged",
+        "Sus cambios quedan preparados (staged).",
+        "Their changes stay staged."
+    ),
+    entry!(
+        "wizard.reset_leaving_unstaged",
+        "Sus cambios quedan sin preparar en el árbol de trabajo.",
+        "Their changes stay unstaged in the working tree."
+    ),
+    entry!(
+        "wizard.reset_leaving_discarded",
+        "Sus cambios desaparecen del árbol de trabajo; los commits siguen en Reflog.",
+        "Their changes leave the working tree; the commits stay in Reflog."
+    ),
+    entry!(
+        "wizard.reset_entering_one",
+        "{n} commit entra en la rama",
+        "{n} commit enters the branch"
+    ),
+    entry!(
+        "wizard.reset_entering_many",
+        "{n} commits entran en la rama",
+        "{n} commits enter the branch"
+    ),
+    entry!(
+        "wizard.reset_lost_one",
+        "Se pierde {n} cambio sin commit",
+        "{n} uncommitted change is lost"
+    ),
+    entry!(
+        "wizard.reset_lost_many",
+        "Se pierden {n} cambios sin commit",
+        "{n} uncommitted changes are lost"
+    ),
+    entry!(
+        "wizard.reset_lost_none",
+        "No hay cambios sin commit: no se pierde nada del árbol de trabajo.",
+        "No uncommitted changes: nothing in the working tree is lost."
+    ),
+    entry!(
+        "wizard.reset_lost_hint",
+        "Los archivos nuevos sin seguimiento no se tocan.",
+        "New untracked files are not touched."
+    ),
+    entry!(
+        "wizard.reset_reflog_hint",
+        "Podrás deshacerlo desde Reflog: HEAD vuelve a {head}.",
+        "You can undo it from Reflog: HEAD goes back to {head}."
+    ),
+    entry!(
+        "wizard.reset_same_as_head",
+        "El destino ya es HEAD: no sale ningún commit.",
+        "The target is already HEAD: no commit leaves."
+    ),
+    entry!(
+        "wizard.reset_in_progress",
+        "Hay una operación en curso (merge, rebase…). Contínuala o abórtala antes del reset.",
+        "An operation is in progress (merge, rebase…). Continue or abort it before resetting."
+    ),
     // ─────────── Wizards: optimizar ───────────
     entry!(
         "wizard.optimize_done",

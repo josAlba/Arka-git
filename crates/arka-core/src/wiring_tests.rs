@@ -511,6 +511,11 @@ fn bus() -> Bus {
         .register::<CherryPick, _>(vc::CherryPickHandler::new(integration.clone(), wt.clone()))
         .register::<Revert, _>(vc::RevertHandler::new(integration.clone(), wt.clone()))
         .register::<Reset, _>(vc::ResetHandler::new(integration.clone(), wt.clone()))
+        .register::<VcResetPreview, _>(vc::ResetPreviewQueryHandler::new(
+            Arc::new(FakeCompare::default()),
+            history.clone(),
+            wt.clone(),
+        ))
         .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
         .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
         .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
@@ -778,7 +783,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 295 - app_only.len());
+    assert_eq!(registered.len(), 296 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

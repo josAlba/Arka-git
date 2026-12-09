@@ -6,18 +6,21 @@ use std::sync::Arc;
 use arka_contract::{
     Commit, DeleteBranch, ExpireReflog, RecoverState, ReflogActionDto, ResetKindDto, RestoreRef,
     UndoActionDto, UndoLastOperation, UndoWarningDto, VcLostCommits, VcRecoverPreview, VcRefDiff,
-    VcReflog, VcReflogExpiry, VcUndoPreview,
+    VcReflog, VcReflogExpiry, VcResetPreview, VcUndoPreview,
 };
 use arka_core::shared::{Ctx, FixedClock, Handler, InMemoryDocumentStore};
 use arka_core::version_control::application::ports::RefGateway;
 use arka_core::version_control::application::{
     CommitHandler, DeleteBranchHandler, ExpireReflogHandler, JournaledHandler,
     LostCommitsQueryHandler, RecoverPreviewQueryHandler, RecoverStateHandler, RefDiffQueryHandler,
-    ReflogExpiryQueryHandler, ReflogQueryHandler, RestoreRefHandler, UndoLastOperationHandler,
-    UndoPreviewHandler,
+    ReflogExpiryQueryHandler, ReflogQueryHandler, ResetPreviewQueryHandler, RestoreRefHandler,
+    UndoLastOperationHandler, UndoPreviewHandler,
 };
 use arka_core::version_control::domain::OperationJournal;
-use arka_infra::{GitBranches, GitIntegration, GitRefCompare, GitRefs, GitRunner, GitWorkingTree};
+use arka_infra::{
+    GitBranches, GitHistoryReader, GitIntegration, GitRefCompare, GitRefs, GitRunner,
+    GitWorkingTree,
+};
 use tempfile::TempDir;
 
 fn canonical(p: &Path) -> PathBuf {
@@ -511,4 +514,39 @@ async fn f_25_8_recuperar_estado_con_rama_de_seguridad_sobre_git_real() {
         content.contains("sucio"),
         "soft conserva el árbol de trabajo"
     );
+}
+
+#[tokio::test]
+async fn f_06_279_vista_previa_del_reset_sobre_git_real() {
+    let sb = Sandbox::new().await;
+    let base = sb.head().await;
+    sb.commit_file("b.txt", "dos\n", "feat: b").await;
+    std::fs::write(sb.dir.join("a.txt"), "uno\nsucio\n").unwrap();
+
+    let preview = ResetPreviewQueryHandler::new(
+        Arc::new(GitRefCompare::new(sb.git.clone())),
+        Arc::new(GitHistoryReader::new(sb.git.clone())),
+        Arc::new(GitWorkingTree::new(sb.git.clone())),
+    )
+    .handle(
+        VcResetPreview {
+            repo: sb.root(),
+            target: "HEAD~1".into(),
+        },
+        &Ctx::default(),
+    )
+    .await
+    .expect("preview");
+    assert_eq!(preview.target, base);
+    assert_eq!(preview.short_target, &base[..7]);
+    assert_eq!(preview.target_summary, "inicial");
+    assert_eq!(
+        preview
+            .leaving
+            .iter()
+            .map(|c| c.summary.as_str())
+            .collect::<Vec<_>>(),
+        vec!["feat: b"]
+    );
+    assert_eq!(preview.uncommitted, vec!["a.txt"]);
 }
