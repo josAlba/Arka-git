@@ -15,6 +15,7 @@ pub mod memory;
 pub mod settings;
 pub mod ssh;
 pub mod system;
+pub mod updates;
 pub mod version_control;
 pub mod workspace;
 

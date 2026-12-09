@@ -8274,6 +8274,141 @@ pub const DICT: &[Entry] = &[
         "No se pudo añadir la regla",
         "Could not add the rule"
     ),
+    // ─────────── F-33 · Actualizaciones (#56) ───────────
+    entry!("updates.title", "Actualizaciones", "Updates"),
+    entry!(
+        "updates.installed_version",
+        "Versión instalada: {version}",
+        "Installed version: {version}"
+    ),
+    entry!(
+        "updates.check",
+        "Buscar actualizaciones",
+        "Check for updates"
+    ),
+    entry!("updates.open", "Ver actualización", "View update"),
+    entry!(
+        "updates.checking",
+        "Buscando actualizaciones…",
+        "Checking for updates…"
+    ),
+    entry!(
+        "updates.not_configured",
+        "Actualizaciones no configuradas: esta compilación no incluye la clave pública del updater. Descarga las nuevas versiones desde GitHub Releases.",
+        "Updates not configured: this build does not include the updater public key. Download new versions from GitHub Releases."
+    ),
+    entry!(
+        "updates.unsupported_package",
+        "Instalada con un paquete del sistema (.deb/.rpm): actualízala con tu gestor de paquetes o con el paquete de GitHub Releases.",
+        "Installed from a system package (.deb/.rpm): update it with your package manager or the package from GitHub Releases."
+    ),
+    entry!(
+        "updates.unsupported_dev",
+        "Compilación de desarrollo: no se actualiza sola.",
+        "Development build: it does not update itself."
+    ),
+    entry!(
+        "updates.up_to_date",
+        "Tienes la última versión.",
+        "You are on the latest version."
+    ),
+    entry!(
+        "updates.available",
+        "Arka Git {version} está disponible.",
+        "Arka Git {version} is available."
+    ),
+    entry!(
+        "updates.downloading",
+        "Descargando Arka Git {version}…",
+        "Downloading Arka Git {version}…"
+    ),
+    entry!(
+        "updates.installed_restart",
+        "Arka Git {version} está instalada. Reinicia para usarla.",
+        "Arka Git {version} is installed. Restart to use it."
+    ),
+    entry!("updates.restarting", "Reiniciando…", "Restarting…"),
+    entry!(
+        "updates.failed",
+        "No se pudo actualizar: {error}",
+        "Could not update: {error}"
+    ),
+    entry!(
+        "updates.failed_kept",
+        "Sigues en la versión actual; no se ha instalado nada.",
+        "You are still on the current version; nothing was installed."
+    ),
+    entry!(
+        "updates.check_on_start",
+        "Comprobar al iniciar",
+        "Check on startup"
+    ),
+    entry!(
+        "updates.check_on_start_help",
+        "Al abrir Arka Git busca una versión nueva y solo avisa si la hay. No hace nada mientras las actualizaciones no estén configuradas.",
+        "When Arka Git opens it looks for a new version and only tells you if there is one. It does nothing while updates are not configured."
+    ),
+    entry!(
+        "updates.wizard_title",
+        "Actualizar Arka Git",
+        "Update Arka Git"
+    ),
+    entry!("updates.step_version", "Versión", "Version"),
+    entry!("updates.step_confirm", "Confirmar", "Confirm"),
+    entry!("updates.step_download", "Descargar", "Download"),
+    entry!("updates.step_restart", "Reiniciar", "Restart"),
+    entry!(
+        "updates.current_new",
+        "Versión instalada {current} → nueva {version}",
+        "Installed {current} → new {version}"
+    ),
+    entry!("updates.notes", "Notas de la versión", "Release notes"),
+    entry!(
+        "updates.no_notes",
+        "Esta versión no incluye notas.",
+        "This release has no notes."
+    ),
+    entry!(
+        "updates.confirm_body",
+        "Se descargará e instalará Arka Git {version} desde GitHub Releases.",
+        "Arka Git {version} will be downloaded and installed from GitHub Releases."
+    ),
+    entry!(
+        "updates.confirm_signature",
+        "Antes de instalar se verifica la firma del paquete; si no es válida, se descarta y sigues en la versión actual.",
+        "The package signature is verified before installing; if it is not valid, it is discarded and you stay on the current version."
+    ),
+    entry!(
+        "updates.confirm_restart",
+        "Al terminar tendrás que reiniciar Arka Git. Las terminales abiertas se cerrarán.",
+        "When it finishes you will need to restart Arka Git. Open terminals will be closed."
+    ),
+    entry!(
+        "updates.install",
+        "Descargar e instalar",
+        "Download and install"
+    ),
+    entry!(
+        "updates.starting_download",
+        "Preparando la descarga…",
+        "Preparing the download…"
+    ),
+    entry!(
+        "updates.ready_body",
+        "Arka Git {version} se ha instalado. Reinicia para empezar a usarla.",
+        "Arka Git {version} has been installed. Restart to start using it."
+    ),
+    entry!("updates.restart", "Reiniciar", "Restart"),
+    entry!(
+        "updates.startup_title",
+        "Arka Git {version} está disponible",
+        "Arka Git {version} is available"
+    ),
+    entry!(
+        "updates.startup_body",
+        "Ve a Ajustes → General → Buscar actualizaciones para instalarla.",
+        "Go to Settings → General → Check for updates to install it."
+    ),
     // ─────────── F-28 · Notificaciones del sistema ───────────
     entry!(
         "settings.notifications",

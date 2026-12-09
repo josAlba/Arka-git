@@ -1,6 +1,7 @@
 use arka_contract::{
-    CurrentIdentity, EnvironmentDto, GetSettings, ImportGlobalIdentity, ListProfiles, OpenExternal,
-    OpenSystemTerminal, RecentRepositoryDto, SystemEnvironment, WorkspaceRecents,
+    CheckForUpdates, CurrentIdentity, EnvironmentDto, GetSettings, ImportGlobalIdentity,
+    ListProfiles, OpenExternal, OpenSystemTerminal, RecentRepositoryDto, SystemEnvironment,
+    WorkspaceRecents,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -48,6 +49,18 @@ pub fn App() -> impl IntoView {
                 .notifications_enabled
                 .set(settings.notifications_enabled);
             store.signature_badges.set(settings.signature_badges);
+            // F-33.5: sin clave pública el backend responde «no configurado» sin tocar la red, y
+            // solo se avisa si hay una versión nueva; los errores de red se callan al arrancar.
+            if settings.check_updates_on_start
+                && let Ok(found) = call(CheckForUpdates).await
+                && let Some(version) = crate::updates::startup_notice(&found)
+            {
+                store.toast(
+                    ToastKind::Info,
+                    tf("updates.startup_title", &[("version", version)]),
+                    Some(t("updates.startup_body")),
+                );
+            }
         }
     });
 

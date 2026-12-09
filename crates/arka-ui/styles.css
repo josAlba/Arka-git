@@ -12746,3 +12746,48 @@ button.sig-badge:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* ─────────── F-33 · Actualizaciones (#56) ─────────── */
+.updates-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+}
+.updates-card h3,
+.updates-card p {
+  margin: 0;
+}
+.update-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.update-wizard h4,
+.update-versions {
+  margin: 0;
+}
+.update-versions {
+  font-weight: 600;
+}
+.update-notes {
+  max-height: 260px;
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  font-size: var(--font-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.update-progress > span {
+  transition: width 0.2s ease-out;
+}
+.update-progress-text {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

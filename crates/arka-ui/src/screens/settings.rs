@@ -9,6 +9,7 @@ use leptos::prelude::*;
 
 use super::integrations::IntegrationsSection;
 use super::ssh_keys::SshKeysSection;
+use super::updates_card::UpdatesCard;
 use crate::ai_setup::card_actions;
 use crate::autofetch::AUTO_FETCH_OPTIONS;
 use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
@@ -306,6 +307,15 @@ fn General() -> impl IntoView {
                         </button>
                     </div>
                 </Field>
+                <UpdatesCard
+                    check_on_start=d.check_updates_on_start
+                    on_toggle=move |enabled| {
+                        update(SettingsPatch {
+                            check_updates_on_start: Some(enabled),
+                            ..Default::default()
+                        });
+                    }
+                />
                 <Callout>
                     "GitHub CLI (" <code>"gh"</code> "): "
                     {move || {
