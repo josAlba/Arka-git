@@ -2,5 +2,6 @@
 
 pub mod cli;
 pub mod parser;
+pub mod review;
 
 pub use cli::{GhCli, map_gh_error};

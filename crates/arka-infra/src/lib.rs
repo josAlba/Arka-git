@@ -31,8 +31,8 @@ pub use git::{
     GitBranches, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles,
     GitIntegration, GitLfs, GitOptions, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
     GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
-    GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree, GitWorktrees,
-    HookRunLog, map_git_error,
+    GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
+    GitWorktrees, HookRunLog, map_git_error,
 };
 pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};

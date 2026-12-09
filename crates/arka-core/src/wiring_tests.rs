@@ -26,6 +26,9 @@ use crate::memory::application::fakes::{
     NullHistory,
 };
 use crate::memory::application::handlers::MemoryService;
+use crate::review::application as review;
+use crate::review::application::fakes::{FakeReviewGateway, FakeReviewGit, SeqDraftIds};
+use crate::review::domain::ReviewBook;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
@@ -49,6 +52,10 @@ use crate::workspace::domain::ProjectGroups;
 fn bus() -> Bus {
     let updater = Arc::new(FakeUpdater::new("", InstallKind::Development));
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    let review_compare = Arc::new(FakeCompare::default());
+    let review_git = Arc::new(FakeReviewGit::default());
+    let review_store = Arc::new(InMemoryDocumentStore::new(ReviewBook::default()));
+    let review_gateway = Arc::new(FakeReviewGateway::default());
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
@@ -532,6 +539,35 @@ fn bus() -> Bus {
             assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
             ai_conflicts,
         ))
+        // F-33: revisión de código
+        .register::<ReviewOpen, _>(review::OpenReviewHandler::new(
+            review_compare.clone(),
+            review_git.clone(),
+            review_store.clone(),
+        ))
+        .register::<MarkReviewFile, _>(review::MarkReviewFileHandler::new(review_store.clone()))
+        .register::<SaveReviewDraft, _>(review::SaveReviewDraftHandler::new(
+            review_store.clone(),
+            Arc::new(SeqDraftIds::default()),
+            clock.clone(),
+        ))
+        .register::<DeleteReviewDraft, _>(review::DeleteReviewDraftHandler::new(
+            review_store.clone(),
+        ))
+        .register::<PublishReview, _>(review::PublishReviewHandler::new(
+            review_compare.clone(),
+            review_store,
+            review_gateway.clone(),
+        ))
+        .register::<ReviewPrComments, _>(review::ReviewPrCommentsHandler::new(
+            review_compare.clone(),
+            review_gateway,
+        ))
+        .register::<ReviewWithAi, _>(review::ReviewWithAiHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            review_compare,
+            review_git,
+        ))
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
@@ -659,7 +695,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 249 - app_only.len());
+    assert_eq!(registered.len(), 256 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

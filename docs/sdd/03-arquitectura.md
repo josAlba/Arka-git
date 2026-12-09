@@ -43,11 +43,14 @@ con un núcleo hexagonal (puertos y adaptadores) y la interfaz en **Leptos** com
 | `forge` | GitHub vía `gh`: PRs, issues, repos remotos | `PullRequestDraft`, `PullRequest`, `Issue` |
 | `settings` | Preferencias de la app | `AppSettings` |
 | `ssh` | Conexiones SSH y repositorios en máquinas remotas (F-24, ADR-0010) | `SshConnection`, `SshHost`, `RemotePath`, `SshRepositories` |
+| `review` | Revisión de código de PRs y ramas (F-33): «Revisado», borradores, IA y seguimiento de correcciones | `ReviewTarget`, `ReviewBook`, `DraftComment` |
 
 Relaciones (context map):
 - `insights` es **downstream** de `version-control` (consume `CommitSummary` vía query, *conformist*).
 - `assistant` es un **servicio genérico**: recibe texto (diffs, logs) y devuelve sugerencias; no conoce git.
 - `forge` es **downstream** de `version-control` para ramas, con **ACL** sobre la salida JSON de `gh`.
+- `review` es **downstream** de `version-control` (reutiliza `RefCompareGateway` de F-30) y usa `assistant` por su
+  capa de aplicación (`Completion`); las revisiones de PR van por su propio puerto (`PullRequestReviewGateway`).
 
 ## CQRS
 
@@ -97,6 +100,7 @@ UI ◀── JSON tipado (o ErrorDto {code, message}) ── refresco de queries
 | `ForgeGateway` | forge | `GhCliForge` |
 | `SettingsStore` | settings | `JsonSettingsStore` |
 | `SshGateway` (F-24) | ssh | `SshCli` (cliente `ssh` del sistema, comando remoto entrecomillado POSIX) |
+| `ReviewGitReader`, `PullRequestReviewGateway`, `ReviewStateStore` (F-33) | review | `GitReview`, `GhCli` (`gh api`), `JsonDocumentStore` (`review-state.json`) |
 
 ## Estructura de carpetas
 

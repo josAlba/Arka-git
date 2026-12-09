@@ -28,7 +28,7 @@ test.describe('#230 · barra de pestañas con el asistente abierto', () => {
 
   test('ninguna pestaña se parte en dos líneas', async ({ page }) => {
     const tabs = page.locator('.viewtabs [role="tab"]');
-    await expect(tabs).toHaveCount(10);
+    await expect(tabs).toHaveCount(11);
     // El contador de cambios va en una insignia; el nombre accesible no cambia.
     const changes = page.getByRole('tab', { name: /^Cambios/ });
     await expect(changes.locator('.viewtab-badge')).toHaveText('1');
@@ -54,7 +54,7 @@ test.describe('#230 · barra de pestañas con el asistente abierto', () => {
     await expect(bar).toHaveClass(/overflow-right/);
     await expect(bar).not.toHaveClass(/overflow-left/);
 
-    const last = page.getByRole('tab', { name: 'Comparar' });
+    const last = page.getByRole('tab', { name: 'Revisión' });
     expect(await fullyVisibleInBar(page, last)).toBe(false);
     // El botón del borde derecho desplaza hasta revelar las últimas pestañas.
     const right = page.locator('.viewtabs-scroll.right');
@@ -79,7 +79,7 @@ test.describe('#230 · barra de pestañas con el asistente abierto', () => {
     await history.focus();
 
     await page.keyboard.press('End');
-    const last = page.getByRole('tab', { name: 'Comparar' });
+    const last = page.getByRole('tab', { name: 'Revisión' });
     await expect(last).toHaveAttribute('aria-selected', 'true');
     await expect(last).toBeFocused();
     await expect(last).toHaveAttribute('tabindex', '0');
@@ -87,9 +87,9 @@ test.describe('#230 · barra de pestañas con el asistente abierto', () => {
     await expect.poll(() => fullyVisibleInBar(page, last)).toBe(true);
 
     await page.keyboard.press('ArrowLeft');
-    const hooks = page.getByRole('tab', { name: 'Hooks' });
-    await expect(hooks).toBeFocused();
-    await expect(hooks).toHaveAttribute('aria-selected', 'true');
+    const compare = page.getByRole('tab', { name: 'Comparar' });
+    await expect(compare).toBeFocused();
+    await expect(compare).toHaveAttribute('aria-selected', 'true');
 
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');

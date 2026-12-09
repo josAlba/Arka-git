@@ -176,6 +176,11 @@ impl Completion {
     pub async fn ensure_configured(&self) -> AppResult<()> {
         self.active().await.map(drop)
     }
+
+    /// F-33.6: idioma en el que deben responder los modelos.
+    pub async fn language(&self) -> AppResult<arka_contract::Language> {
+        Ok(self.store.load().await?.language)
+    }
 }
 
 // ─────────────── Queries ───────────────

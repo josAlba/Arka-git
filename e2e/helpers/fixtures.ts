@@ -1109,6 +1109,62 @@ export const sshKeys = {
   suggestedName: 'id_ed25519_2',
 };
 
+/** F-33: archivos de la revisión (blob en el head). `docs/guia.md` ya se revisó con otro blob. */
+export const reviewFiles = [
+  { path: 'src/review.rs', status: 'M', additions: 12, deletions: 3, blob: 'a'.repeat(40) },
+  { path: 'src/lib.rs', status: 'M', additions: 1, deletions: 0, blob: 'c'.repeat(40) },
+  { path: 'docs/guia.md', status: 'A', additions: 20, deletions: 0, blob: 'd'.repeat(40) },
+];
+
+/** F-33.5/F-33.7: comentarios publicados en la PR #42 con su seguimiento. */
+export const reviewComments = [
+  {
+    id: '101',
+    path: 'src/review.rs',
+    line: 1,
+    side: 'right',
+    body: 'Falta validar la entrada',
+    commit: '9'.repeat(40),
+    draft: false,
+    author: 'luis',
+    url: 'https://github.com/ana-e2e/arka-git/pull/42#discussion_r101',
+    createdAt: '2026-12-01T10:00:00Z',
+    fixStatus: 'possibly-fixed',
+  },
+  {
+    id: '102',
+    path: 'src/lib.rs',
+    line: 2,
+    side: 'right',
+    body: '¿Hace falta que sea público?',
+    commit: '9'.repeat(40),
+    draft: false,
+    author: 'marta',
+    url: 'https://github.com/ana-e2e/arka-git/pull/42#discussion_r102',
+    createdAt: '2026-12-01T11:00:00Z',
+    fixStatus: 'pending',
+  },
+];
+
+/** F-33.6: hallazgos de la IA ya interpretados por el backend. */
+export const reviewSuggestions = [
+  {
+    path: 'src/review.rs',
+    line: 2,
+    side: 'right',
+    severity: 'warning',
+    message: 'El resultado no se comprueba',
+    suggestion: 'Propaga el error con ?',
+  },
+  {
+    path: 'src/lib.rs',
+    line: 1,
+    side: 'right',
+    severity: 'info',
+    message: 'Nombre poco descriptivo',
+  },
+];
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1177,4 +1233,9 @@ export const fixtures = {
   rulesMatches: rulesMatches as Record<string, string[]>,
   trackedIgnored: trackedIgnored as Record<string, unknown>,
   sshKeys: sshKeys as Record<string, unknown>,
+  reviewFiles: reviewFiles as Array<Record<string, unknown>>,
+  /** F-33.2: estado «Revisado» inicial (ruta → blob revisado). */
+  reviewReviewed: { 'docs/guia.md': 'e'.repeat(40) } as Record<string, string>,
+  reviewComments: reviewComments as Array<Record<string, unknown>>,
+  reviewSuggestions: reviewSuggestions as Array<Record<string, unknown>>,
 };
