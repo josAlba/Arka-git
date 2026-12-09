@@ -194,6 +194,8 @@ test.describe('#227 · panel del asistente rediseñado', () => {
   });
 
   test('el panel no tiene violaciones WCAG 2.1 AA serias en ningún tema', async ({ page }) => {
+    // Sin transiciones: al cambiar de tema, axe mediría colores a mitad de la transición.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await openAssistant(page);
     await page.getByRole('radio', { name: 'Investigar' }).click();
     await page.locator('.assistant-input').fill('¿Dónde se define el favicon?');
