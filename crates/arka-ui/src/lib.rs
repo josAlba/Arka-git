@@ -27,6 +27,7 @@ pub mod markdown;
 pub mod memory_graph;
 pub mod metro_map;
 pub mod panels;
+pub mod patches;
 pub mod reflog_view;
 pub mod remote_helpers;
 pub mod review;

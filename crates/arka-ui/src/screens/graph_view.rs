@@ -24,6 +24,7 @@ use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
 use crate::screens::wizards::merge::MergeWizard;
+use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
 use crate::screens::wizards::rebase::RebaseWizard;
 use crate::screens::wizards::reset::ResetWizard;
@@ -782,6 +783,8 @@ pub fn GraphView(
         }
     });
     let pick_commit = RwSignal::new(None::<String>);
+    // F-36.1: «Exportar como parche…» (commit y rama local que apunta a él, si la hay).
+    let export_commit = RwSignal::new(None::<(String, Option<String>)>);
     let revert_commit = RwSignal::new(None::<String>);
     let reset_commit = RwSignal::new(None::<String>);
     // F-02.6: menú al soltar una rama sobre otra y los wizards que abre.
@@ -1263,6 +1266,7 @@ pub fn GraphView(
                             let pick_hash = h.clone();
                             let revert_hash = h.clone();
                             let reset_hash = h.clone();
+                            let export_hash = h.clone();
                             view! {
                                 <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
                                 <div
@@ -1333,6 +1337,22 @@ pub fn GraphView(
                                         }
                                     >
                                         {move || t("graph.revert")}
+                                    </button>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            let branch = rows.with_untracked(|rows| {
+                                                rows.iter()
+                                                    .find(|r| r.hash == export_hash)
+                                                    .and_then(|r| r.refs.iter().find(|rf| rf.kind == RefKind::Local))
+                                                    .map(|rf| rf.name.clone())
+                                            });
+                                            export_commit.set(Some((export_hash.clone(), branch)));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.export_patch")}
                                     </button>
                                     <button
                                         class="ctx-item danger"
@@ -1498,6 +1518,20 @@ pub fn GraphView(
                                     action=Signal::derive(|| CommitAction::Revert)
                                     on_close=move |()| revert_commit.set(None)
                                     on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    export_commit
+                        .get()
+                        .map(|(hash, branch)| {
+                            view! {
+                                <PatchExportWizard
+                                    repo=path.get_value()
+                                    commit=hash
+                                    branch=branch.unwrap_or_default()
+                                    on_close=move |()| export_commit.set(None)
                                 />
                             }
                         })
