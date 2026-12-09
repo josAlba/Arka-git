@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { historyRows, improvementsReport } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
@@ -46,7 +46,7 @@ async function openFromHistory(page: Page) {
 
 /** Abre la revisión de la PR #42 y su análisis de mejoras. */
 async function openFromReview(page: Page) {
-  await page.getByRole('tab', { name: 'GitHub', exact: true }).click();
+  await openRepoTab(page, /^GitHub/);
   await page
     .locator('.gh-pr', { hasText: '#42' })
     .getByRole('button', { name: 'Revisar', exact: true })

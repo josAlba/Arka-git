@@ -20,7 +20,7 @@ jobs:
   playwright:
     name: Playwright + axe (Chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -64,6 +64,13 @@ jobs:
         working-directory: e2e
         timeout-minutes: 10
         run: npx playwright install-deps chromium
+
+      # Compila el WASM antes: sin caché de Rust la primera compilación supera los 240 s que
+      # Playwright espera a `trunk serve` (webServer) y el job fallaba sin llegar a los tests.
+      - name: Compilar la interfaz (WASM)
+        working-directory: crates/arka-ui
+        timeout-minutes: 15
+        run: trunk build
 
       - name: E2E y axe (WCAG 2.1 AA)
         working-directory: e2e

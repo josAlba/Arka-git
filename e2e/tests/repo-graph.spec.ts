@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo, showRepositories } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab, showRepositories } from '../helpers/app';
 import { fixtures, historyRows } from '../helpers/fixtures';
 import { installTauriMock } from '../helpers/tauri-mock';
 
@@ -206,7 +206,7 @@ test.describe('F-54 E2E · Grafo del repositorio', () => {
   test('pulsar una rama en la barra lateral vuelve al Historial', async ({
     page,
   }) => {
-    await page.getByRole('tab', { name: /GitHub/ }).click();
+    await openRepoTab(page, /GitHub/);
     await expect(
       page.getByRole('tab', { name: /GitHub/ }),
     ).toHaveAttribute('aria-selected', 'true');

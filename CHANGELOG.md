@@ -91,6 +91,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   borrador del asistente; Cmd/Ctrl+Q aparece en la ayuda de atajos y los textos de la bandeja cambian de idioma al
   momento.
 
+### Corregido
+
+- **Tests de `gh` intermitentes bajo carga** (#257): los stubs de `gh` y `git` de `github::cli` fallaban a veces con
+  «Text file busy» (`ETXTBSY`) porque otro hilo de la suite heredaba al hacer `fork` el descriptor con el que se
+  acababa de escribir el script. Ahora el ejecutable lo crea `install` en su propio proceso, sin esperas ni
+  reintentos.
+
+- **Pestañas del repositorio con 12 vistas** (#256): ya no se desplazan con flechas ni dejan «Historial» cortado. La
+  barra muestra las pestañas que caben enteras y agrupa el resto en un menú «Más ▾» al final; la pestaña activa
+  siempre se ve (si estaba en el menú, ocupa el sitio de la última visible). Se recalcula al cambiar el ancho de la
+  ventana o abrir el asistente. El menú se recorre con flechas, Inicio y Fin, y Escape lo cierra y devuelve el foco;
+  las flechas siguen recorriendo las doce pestañas.
+
 ### Seguridad
 
 - **La passphrase de las claves SSH ya no va en la línea de órdenes** (F-32.5, #235): `ssh-keygen` y `ssh-add` la

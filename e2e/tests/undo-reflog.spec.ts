@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { historyRows, lostCommits, reflog, undoPlan } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
@@ -20,7 +20,7 @@ test.describe('F-25 E2E · Reflog y deshacer', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Reflog' }).click();
+    await openRepoTab(page, 'Reflog');
     const rows = page.locator('.reflog-row');
     await expect(rows).toHaveCount(reflog.length);
     await expect(rows.first()).toContainText('HEAD@{0}');
@@ -99,7 +99,7 @@ test.describe('F-25.3–F-25.6 E2E · diff, commits perdidos, aviso y limpieza (
   test('cada entrada muestra su diff respecto a HEAD y copia el hash', async ({ page }) => {
     await gotoProjects(page);
     await openMainRepo(page);
-    await page.getByRole('tab', { name: 'Reflog' }).click();
+    await openRepoTab(page, 'Reflog');
     await page.locator('.reflog-row').nth(1).locator('.reflog-entry').click();
     const row = page.locator('#reflog-detail');
 
@@ -120,7 +120,7 @@ test.describe('F-25.3–F-25.6 E2E · diff, commits perdidos, aviso y limpieza (
   test('los commits perdidos se inspeccionan y se recuperan con una rama', async ({ page }) => {
     await gotoProjects(page);
     await openMainRepo(page);
-    await page.getByRole('tab', { name: 'Reflog' }).click();
+    await openRepoTab(page, 'Reflog');
 
     // fsck no se lanza hasta pedirlo.
     expect(await calls(page, 'vc.lostCommits')).toHaveLength(0);

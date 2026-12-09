@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { sparseMonorepo } from '../helpers/fixtures';
 import { installTauriMock, type TauriMockOptions } from '../helpers/tauri-mock';
 
@@ -45,7 +45,7 @@ const monorepo: TauriMockOptions = {
 async function openPaths(page: Page, options: TauriMockOptions = monorepo) {
   await gotoProjects(page, options);
   await openMainRepo(page);
-  await page.getByRole('tab', { name: /Salud/ }).click();
+  await openRepoTab(page, /Salud/);
   await expect(page.locator('.sparse-card')).toBeVisible();
 }
 
