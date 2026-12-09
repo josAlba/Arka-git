@@ -5,23 +5,59 @@
 
 use arka_contract::remove_worktree_phase as phase;
 
+/// Texto de una fase del borrado. La clave va en un campo `label_key` para que la comprobación
+/// de claves i18n (`i18n::tests`) la detecte aunque no se pase como literal a la función `t`.
+struct PhaseLabel {
+    chunk: &'static str,
+    label_key: &'static str,
+}
+
 /// Fase previa al comando: la UI cierra los terminales abiertos en el worktree.
-pub const DELETE_PHASE_TERMINALS: &str = "worktrees.phase_terminals";
+const TERMINALS: PhaseLabel = PhaseLabel {
+    chunk: "",
+    label_key: "worktrees.phase_terminals",
+};
+
 /// Fase en la que git borra los archivos (la que puede tardar).
-pub const DELETE_PHASE_REMOVE_KEY: &str = "worktrees.phase_remove";
+const REMOVE: PhaseLabel = PhaseLabel {
+    chunk: phase::REMOVE,
+    label_key: "worktrees.phase_remove",
+};
+
+/// Fases que emite el backend.
+const BACKEND_PHASES: [PhaseLabel; 5] = [
+    PhaseLabel {
+        chunk: phase::CHECK,
+        label_key: "worktrees.phase_check",
+    },
+    PhaseLabel {
+        chunk: phase::STATUS,
+        label_key: "worktrees.phase_status",
+    },
+    PhaseLabel {
+        chunk: phase::MERGED,
+        label_key: "worktrees.phase_merged",
+    },
+    REMOVE,
+    PhaseLabel {
+        chunk: phase::BRANCH,
+        label_key: "worktrees.phase_branch",
+    },
+];
+
+/// Clave i18n de la fase previa al comando (cierre de terminales).
+pub const DELETE_PHASE_TERMINALS: &str = TERMINALS.label_key;
+/// Clave i18n de la fase en la que git borra los archivos.
+pub const DELETE_PHASE_REMOVE_KEY: &str = REMOVE.label_key;
 /// A partir de cuántos segundos borrando se explica por qué tarda.
 const SLOW_AFTER_SECS: u32 = 15;
 
 /// Clave i18n de una fase emitida por el backend; `None` si no es una fase conocida.
 pub fn delete_phase_key(chunk: &str) -> Option<&'static str> {
-    match chunk {
-        phase::CHECK => Some("worktrees.phase_check"),
-        phase::STATUS => Some("worktrees.phase_status"),
-        phase::MERGED => Some("worktrees.phase_merged"),
-        phase::REMOVE => Some(DELETE_PHASE_REMOVE_KEY),
-        phase::BRANCH => Some("worktrees.phase_branch"),
-        _ => None,
-    }
+    BACKEND_PHASES
+        .iter()
+        .find(|p| p.chunk == chunk)
+        .map(|p| p.label_key)
 }
 
 /// Tiempo transcurrido legible: `42 s`, `1 min 05 s`.
