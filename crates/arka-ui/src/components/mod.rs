@@ -12,5 +12,7 @@ pub mod hook_output;
 pub mod remote_explorer;
 pub mod shortcut_help;
 pub mod signature;
+pub mod split_tool;
 pub mod terminal_panel;
 pub mod ui;
+pub mod view_tabs;

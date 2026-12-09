@@ -777,7 +777,21 @@ pub const DICT: &[Entry] = &[
     // ─────────── Repositorio ───────────
     entry!("repo.history", "Historial", "History"),
     entry!("repo.changes", "Cambios", "Changes"),
-    entry!("repo.changes_count", "Cambios ({n})", "Changes ({n})"),
+    entry!(
+        "repo.tabs_label",
+        "Vistas del repositorio",
+        "Repository views"
+    ),
+    entry!(
+        "repo.tabs_scroll_left",
+        "Ver pestañas anteriores",
+        "Show previous tabs"
+    ),
+    entry!(
+        "repo.tabs_scroll_right",
+        "Ver más pestañas",
+        "Show more tabs"
+    ),
     entry!("repo.activity", "Actividad", "Activity"),
     entry!("repo.github", "GitHub", "GitHub"),
     entry!("repo.memory", "Memoria", "Memory"),

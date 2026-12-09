@@ -106,6 +106,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   `finish_reason: "error"`) se traducen a códigos estables y el límite de uso muestra el detalle del proveedor (p. ej.
   el límite diario de los modelos gratuitos).
 
+- Con el asistente abierto, la barra de pestañas del repositorio partía «Cambios (2)» en dos líneas y cortaba las
+  últimas pestañas (#230). Ahora las pestañas nunca se parten, el contador va en una insignia y, si no caben, la
+  barra se desplaza en horizontal con degradado y botón en cada borde (también con la rueda). La pestaña activa se
+  mantiene siempre a la vista y las flechas, `Inicio` y `Fin` recorren las pestañas.
+- La flecha que abre el submenú de «Integrar» y de «Pull» aparecía como una píldora gris suelta, más alta que el botón
+  (#231). Ahora es un botón dividido: acción y chevron forman un único control con la misma altura, un separador
+  sutil, hover y foco compartidos, `aria-haspopup`/`aria-expanded`, chevron que gira al abrir y `Escape` para cerrar.
+
 ## [0.12.0] - 2026-12-08
 
 ### Cambiado
