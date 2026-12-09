@@ -727,7 +727,7 @@ fn Sidebar(
     }
 }
 
-/// Lanza el fetch y devuelve si cambió alguna referencia remota o tag (F-08).
+/// Lanza el fetch y devuelve si cambió alguna referencia remota o tag (F-08.1).
 /// Si no se pueden leer las referencias se asume que sí, para no dejar la vista desfasada.
 async fn fetch_and_detect_changes(
     repo: String,

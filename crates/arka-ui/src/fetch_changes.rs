@@ -1,4 +1,4 @@
-//! F-08: un `git fetch` solo cambia referencias remotas y tags. Si las referencias
+//! F-08.1: un `git fetch` solo cambia referencias remotas y tags. Si las referencias
 //! son las mismas antes y después, no hay nada nuevo y la vista no necesita recargarse.
 
 use arka_contract::BranchesDto;
@@ -62,14 +62,14 @@ mod tests {
     }
 
     #[test]
-    fn f_08_sin_cambios_no_hay_que_recargar() {
+    fn f08_1_sin_cambios_no_hay_que_recargar() {
         let before = refs(vec![remote("origin/main", "a1")], vec![tag("v1", "a0")]);
         let after = refs(vec![remote("origin/main", "a1")], vec![tag("v1", "a0")]);
         assert!(!fetch_brought_changes(Some(&before), &after));
     }
 
     #[test]
-    fn f_08_el_orden_no_importa() {
+    fn f08_1_el_orden_no_importa() {
         let before = refs(
             vec![remote("origin/main", "a1"), remote("origin/dev", "b1")],
             vec![],
@@ -82,14 +82,14 @@ mod tests {
     }
 
     #[test]
-    fn f_08_una_rama_remota_que_avanza_es_un_cambio() {
+    fn f08_1_una_rama_remota_que_avanza_es_un_cambio() {
         let before = refs(vec![remote("origin/main", "a1")], vec![]);
         let after = refs(vec![remote("origin/main", "a2")], vec![]);
         assert!(fetch_brought_changes(Some(&before), &after));
     }
 
     #[test]
-    fn f_08_ramas_nuevas_o_podadas_son_cambios() {
+    fn f08_1_ramas_nuevas_o_podadas_son_cambios() {
         let before = refs(vec![remote("origin/main", "a1")], vec![]);
         let after = refs(
             vec![remote("origin/main", "a1"), remote("origin/x", "c1")],
@@ -100,14 +100,14 @@ mod tests {
     }
 
     #[test]
-    fn f_08_un_tag_nuevo_es_un_cambio() {
+    fn f08_1_un_tag_nuevo_es_un_cambio() {
         let before = refs(vec![], vec![]);
         let after = refs(vec![], vec![tag("v2", "d1")]);
         assert!(fetch_brought_changes(Some(&before), &after));
     }
 
     #[test]
-    fn f_08_sin_huella_previa_se_recarga() {
+    fn f08_1_sin_huella_previa_se_recarga() {
         let after = refs(vec![], vec![]);
         assert!(fetch_brought_changes(None, &after));
     }
