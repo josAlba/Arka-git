@@ -1220,6 +1220,26 @@ export const reviewSuggestions = [
   },
 ];
 
+/** F-40: worktree completo por defecto (la barra de estado no muestra modo). */
+export const sparseCheckout = {
+  mode: 'full',
+  sparse: false,
+  cone: false,
+  paths: [] as string[],
+  topLevel: ['apps', 'docs', 'libs'],
+} as Record<string, unknown>;
+
+/** F-40: monorepo parcial (blob:none) con sparse en cono. */
+export const sparseMonorepo = {
+  mode: 'partial-sparse',
+  sparse: true,
+  cone: true,
+  partialFilter: 'blob:none',
+  partialRemote: 'origin',
+  paths: ['apps/web', 'libs'],
+  topLevel: ['apps', 'docs', 'libs'],
+} as Record<string, unknown>;
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1300,4 +1320,7 @@ export const fixtures = {
   reviewReviewed: { 'docs/guia.md': 'e'.repeat(40) } as Record<string, string>,
   reviewComments: reviewComments as Array<Record<string, unknown>>,
   reviewSuggestions: reviewSuggestions as Array<Record<string, unknown>>,
+  /** F-40: estado inicial de sparse checkout y archivos con cambios sin commit. */
+  sparseCheckout,
+  sparseDirty: [] as string[],
 };

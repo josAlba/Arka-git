@@ -14899,3 +14899,219 @@ button.sig-badge:focus-visible {
     margin-left: var(--space-3);
   }
 }
+
+/* ───────── F-40 (#207): sparse checkout y clonado parcial ───────── */
+.sparse-card {
+  grid-column: 1 / -1;
+}
+.sparse-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sparse-mode .icon {
+  width: 13px;
+  height: 13px;
+}
+.sparse-mode code {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--fg-1);
+}
+.sparse-mode.partial,
+.statusbar-sparse.partial {
+  border-color: color-mix(in srgb, var(--lane-5) 55%, var(--border));
+  background: color-mix(in srgb, var(--lane-5) 10%, var(--bg-2));
+}
+.sparse-mode.sparse,
+.statusbar-sparse.sparse {
+  border-color: color-mix(in srgb, var(--accent-2) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent-2) 10%, var(--bg-2));
+}
+.sparse-mode.partial-sparse,
+.statusbar-sparse.partial-sparse {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-2));
+}
+.sparse-sub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sparse-sub h4 {
+  margin: 0;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--fg-1);
+}
+.sparse-paths,
+.sparse-folders,
+.sparse-chips,
+.sparse-risk {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sparse-paths {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.sparse-path {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+  padding: 2px var(--space-2) 2px var(--space-3);
+  background: var(--bg-1);
+}
+.sparse-path + .sparse-path {
+  border-top: 1px solid var(--border);
+}
+.sparse-path.empty {
+  padding: var(--space-2) var(--space-3);
+}
+.sparse-path code {
+  font-family: var(--mono);
+  font-size: var(--font-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sparse-path > .icon {
+  color: var(--fg-2);
+}
+.sparse-add {
+  display: flex;
+  gap: var(--space-2);
+}
+.sparse-add .input {
+  flex: 1;
+  min-width: 0;
+}
+.sparse-folders,
+.sparse-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sparse-folder,
+.sparse-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  font-family: var(--mono);
+  font-size: var(--font-sm);
+}
+.sparse-folder .icon,
+.sparse-chip .icon {
+  width: 12px;
+  height: 12px;
+}
+.sparse-folder.absent {
+  border-style: dashed;
+  background: transparent;
+  color: var(--fg-2);
+}
+.sparse-chip.appear {
+  border-color: color-mix(in srgb, var(--ok) 55%, var(--border));
+  background: color-mix(in srgb, var(--ok) 10%, var(--bg-2));
+}
+.sparse-chip.disappear {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-2));
+  text-decoration: line-through;
+}
+.sparse-wizard,
+.sparse-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.sparse-risk {
+  margin-top: var(--space-2);
+  max-height: 160px;
+  overflow: auto;
+  font-size: var(--font-sm);
+}
+.sparse-risk code {
+  font-family: var(--mono);
+}
+.statusbar-sparse {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--fg-0);
+}
+.statusbar-sparse .icon {
+  width: 11px;
+  height: 11px;
+}
+.clone-partial {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.clone-partial legend {
+  padding: 0 var(--space-1);
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+}
+.clone-partial-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+}
+.clone-sparse-input {
+  resize: vertical;
+  min-height: 64px;
+}
+.clone-sparse-help {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.clone-mode-summary {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  font-size: var(--font-sm);
+}
+.clone-mode-summary dt {
+  color: var(--fg-1);
+}
+.clone-mode-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sparse-card {
+    animation: none;
+  }
+}

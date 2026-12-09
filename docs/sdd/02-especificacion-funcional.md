@@ -1888,3 +1888,79 @@ Escenario: Instalada con .deb
   Cuando pulso "Buscar actualizaciones"
   Entonces se me indica que la actualice con el gestor de paquetes
 ```
+
+## F-40 · Sparse checkout y clonado parcial para monorepos — P2
+
+Issue #207. Hacer usable Arka con monorepos grandes: clonar solo lo necesario, trabajar con un subconjunto de
+carpetas y cambiarlo sin reclonar. Solo se gestionan **patrones cono** (carpetas): cada carpeta incluye todo su
+contenido y los archivos sueltos de sus carpetas padre; los archivos de la raíz siempre están presentes.
+
+### F-40.1 Clonar con filtro parcial y sparse (wizard de F-01.4) — implementado
+- En «Opciones avanzadas» del paso **Destino**: clonado parcial **Completo** / `--filter=blob:none` /
+  `--filter=tree:0` y casilla **Sparse checkout** con la lista de carpetas (una por línea o separadas por comas).
+- El paso de destino resume el modo elegido (filtro y carpetas) y la vista previa del comando:
+  `git clone --filter=… --sparse -- <url> <ruta> && git sparse-checkout set --cone -- <carpetas>`.
+- `CloneRepository` añade `filter` (`blob-none` | `tree-zero`) y `sparse` (`null` = sin sparse; `[]` = solo la
+  raíz). Las carpetas se validan antes de clonar (`sparse.invalid-path`): relativas, sin `.`/`..`, sin comodines,
+  negaciones ni `#`, sin empezar por `-`; se normalizan (`apps/web/` → `apps/web`) y se deduplican.
+- Tras `git clone --sparse`, `git sparse-checkout set --cone -- <carpetas>` con el mismo progreso y cancelación.
+
+### F-40.2 Modo del worktree — implementado
+- `vc.sparse` (Query) devuelve el modo (`full`, `partial`, `sparse`, `partial-sparse`), `core.sparseCheckout`,
+  `core.sparseCheckoutCone`, el primer `remote.<r>.partialclonefilter`, las carpetas (`git sparse-checkout list`) y
+  las carpetas de primer nivel de `HEAD`.
+- Tarjeta **«Rutas del worktree»** al final del panel **Salud** (a todo el ancho) con el modo y el filtro, las
+  carpetas incluidas y qué carpetas de primer nivel están en disco o fuera.
+- La **barra de estado** muestra el modo del worktree activo cuando no es completo.
+
+### F-40.3 Añadir y quitar rutas — implementado
+- **Añadir** (`vc.sparse.add`, `git sparse-checkout add`): no quita nada ni toca los cambios locales; se aplica sin
+  wizard. Exige sparse activo (`sparse.not-enabled`).
+- **Quitar** (`vc.sparse.set` con el resto, `git sparse-checkout set --cone`): wizard con la vista previa
+  (`vc.sparse.preview`) de las carpetas de primer nivel que **aparecen** o **desaparecen** y de los archivos con
+  cambios sin commit (incluidos los sin seguimiento) que quedarían fuera.
+- Si hay cambios fuera, el wizard exige marcar «Entiendo…» y el handler rechaza la orden sin `confirmed`
+  (`sparse.dirty-paths`). git los deja en disco: nunca se pierden.
+- Un sparse con patrones no cono se muestra con un aviso y solo se puede desactivar (`sparse.non-cone`).
+
+### F-40.4 Activar y desactivar — implementado
+- **Activar** (`vc.sparse.setEnabled { enabled: true }`): equivale a `git sparse-checkout init --cone` pero con
+  `git sparse-checkout set --cone` vacío, para no recuperar patrones de una sesión anterior; deja solo la raíz. Wizard
+  con vista previa y la misma confirmación si hay cambios fuera de la raíz.
+- **Desactivar** (`git sparse-checkout disable`): wizard con las carpetas que vuelven; no necesita confirmación
+  porque no deja nada fuera. En un clonado parcial git descarga los contenidos que falten.
+
+### F-40.5 Indexador de Memoria (F-21) — comprobado
+- El indexador recorre el working tree del disco (`MemoryRepoSource::list_files`), así que las rutas fuera del
+  sparse set no existen y no se indexan. Lo cubre un test de integración con un clon sparse.
+
+### Diferido (fuera del MVP)
+- «Materializar» bajo demanda un archivo o carpeta fuera del conjunto.
+- Estimación de tamaño antes de clonar.
+- Patrones no cono y edición manual de `info/sparse-checkout`; sparse index.
+- Avisar al cambiar de worktree o hacer checkout si una operación requiere ampliar rutas.
+- Submódulos sparse (se apoya en F-26).
+
+```gherkin
+Escenario: Clonar un monorepo con sparse checkout
+  Dado un remoto que permite filtros
+  Cuando clono con "--filter=blob:none" y las carpetas "apps/web" y "libs"
+  Entonces solo esas carpetas y los archivos de la raíz están en disco
+  Y el modo del worktree es "Parcial + sparse"
+
+Escenario: Añadir una ruta
+  Dado un worktree sparse con cambios locales en "apps/web"
+  Cuando añado "docs"
+  Entonces "docs" aparece en disco y los cambios locales siguen intactos
+
+Escenario: Quitar una ruta con cambios sin commit
+  Dado un worktree sparse con cambios sin commit en "libs"
+  Cuando quito "libs"
+  Entonces veo que "libs" desaparece y la lista de archivos con cambios
+  Y no se aplica hasta que confirme explícitamente
+
+Escenario: Desactivar sparse checkout
+  Dado un worktree sparse
+  Cuando lo desactivo
+  Entonces todas las carpetas vuelven al disco
+```
