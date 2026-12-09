@@ -9,6 +9,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::binary_diff::stash_sides;
+use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::blob_viewer::{BinaryPreviews, BlobSides};
 use crate::components::signature::{SignatureBadge, SignatureDetails};
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
@@ -940,6 +941,9 @@ pub fn TagsSection(
     let create_open = RwSignal::new(false);
     let delete_tag = RwSignal::new(None::<TagInfoDto>);
     let push_names = RwSignal::new(None::<Vec<String>>);
+    // F-38.1: menú contextual del tag con «Archivar…».
+    let tag_menu = RwSignal::new(None::<(String, f64, f64)>);
+    let archive_tag = RwSignal::new(None::<String>);
     let store = Store::get();
 
     // F-53: «Nuevo tag» desde la paleta abre el mismo diálogo que el botón «+».
@@ -1059,12 +1063,21 @@ pub fn TagsSection(
                                             let published = t.published;
                                             let show = name.clone();
                                             let show_dbl = name.clone();
+                                            let menu_name = name.clone();
                                             view! {
                                                 <div
                                                     class="side-item tag"
                                                     title=crate::i18n::t("tags.show_only")
                                                     on:click=move |_| on_show.run(show.clone())
                                                     on:dblclick=move |_| on_show.run(show_dbl.clone())
+                                                    on:contextmenu=move |e: web_sys::MouseEvent| {
+                                                        e.prevent_default();
+                                                        tag_menu.set(Some((
+                                                            menu_name.clone(),
+                                                            f64::from(e.client_x()),
+                                                            f64::from(e.client_y()),
+                                                        )));
+                                                    }
                                                 >
                                                     <span class="side-ico"><Icon name="tag" /></span>
                                                     <span class="grow ellipsis">{name.clone()}</span>
@@ -1136,6 +1149,43 @@ pub fn TagsSection(
                 }
             }}
         </Show>
+        {move || {
+            tag_menu.get().map(|(name, x, y)| {
+                let target = name.clone();
+                view! {
+                    <div class="ctx-backdrop" on:click=move |_| tag_menu.set(None)></div>
+                    <div
+                        class="ctx-menu side-tag-menu"
+                        style=format!("left: {x}px; top: {y}px")
+                        role="menu"
+                        aria-label=tf("archive.tag_menu_aria", &[("name", name)])
+                    >
+                        <button
+                            class="ctx-item side-archive"
+                            role="menuitem"
+                            on:click=move |_| {
+                                tag_menu.set(None);
+                                archive_tag.set(Some(target.clone()));
+                            }
+                        >
+                            <Icon name="download" />
+                            {move || format!(" {}", t("archive.menu"))}
+                        </button>
+                    </div>
+                }
+            })
+        }}
+        {move || {
+            archive_tag.get().map(|reference| {
+                view! {
+                    <ArchiveWizard
+                        repo=path.get_value()
+                        reference=reference
+                        on_close=move |()| archive_tag.set(None)
+                    />
+                }
+            })
+        }}
         {move || {
             sig_open
                 .get()

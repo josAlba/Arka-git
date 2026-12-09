@@ -37,7 +37,7 @@ use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBlobs,
     GitBranches, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles,
-    GitIntegration, GitLfs, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
+    GitIntegration, GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
     GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
     GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
     GitWorktrees, HookRunLog, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
@@ -48,7 +48,8 @@ use tauri::{AppHandle, Runtime};
 
 use crate::shell::{
     NotifySystemHandler, OpenAssistantWindowHandler, OpenBlobHandler, OpenExternalHandler,
-    OpenSystemTerminalHandler, PickDirectoryHandler, SaveMarkdownHandler, ShowInFolderHandler,
+    OpenSystemTerminalHandler, PickDirectoryHandler, PickPatchFilesHandler, SaveMarkdownHandler,
+    ShowInFolderHandler,
 };
 
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
@@ -130,8 +131,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     // F-31: verificación de firmas en segundo plano, con caché por hash compartida.
     let signatures = Arc::new(GitSignatures::new(git.clone()));
     let signature_cache = Arc::new(vc::SignatureCache::default());
+    // F-38: notas de commit (refs/notes/commits).
+    let f38_notes = Arc::new(arka_infra::GitNotes::new(git.clone()));
+    let f38_archive = Arc::new(arka_infra::GitArchive::new(git.clone()));
     // F-30: comparar ramas, tags o commits.
     let compare = Arc::new(GitRefCompare::new(git.clone()));
+    // F-35: bisect guiado.
+    let bisect = Arc::new(arka_infra::git::GitBisect::new(git.clone()));
+    // F-36: exportar e importar parches.
+    let patches = Arc::new(GitPatches::new(git.clone()));
     // F-37: visor de imágenes y binarios del diff.
     let blobs: Arc<dyn vc::BlobGateway> = Arc::new(GitBlobs::new(git.clone()));
     // F-33: revisión de código (estado local por repo y revisión; reutiliza F-30 y gh).
@@ -248,6 +256,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             app_version,
         })
         .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
+        .register::<PickPatchFiles, _>(PickPatchFilesHandler(app.clone()))
         .register::<SaveMarkdown, _>(SaveMarkdownHandler(app.clone()))
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
@@ -419,9 +428,25 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcRulesPreview, _>(vc::RulesPreviewQueryHandler::new(ignore.clone()))
         .register::<VcTrackedIgnored, _>(vc::TrackedIgnoredQueryHandler::new(ignore.clone()))
         .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(ignore))
+        // F-36: exportar e importar parches
+        .register::<VcPatchExportPreview, _>(vc::PatchExportPreviewQueryHandler::new(
+            patches.clone(),
+        ))
+        .register::<VcExportPatches, _>(vc::ExportPatchesHandler::new(patches.clone()))
+        .register::<VcPreviewPatch, _>(vc::PreviewPatchQueryHandler::new(patches.clone()))
+        .register::<VcApplyPatch, _>(vc::ApplyPatchHandler::new(patches))
         // F-30: comparar refs
         .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(compare.clone()))
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare.clone()))
+        // F-35: bisect guiado
+        .register::<VcBisectState, _>(vc::BisectStateQueryHandler::new(bisect.clone()))
+        .register::<VcBisectCheck, _>(vc::BisectCheckQueryHandler::new(bisect.clone()))
+        .register::<StartBisect, _>(vc::StartBisectHandler::new(
+            bisect.clone(),
+            working_tree.clone(),
+        ))
+        .register::<MarkBisect, _>(vc::MarkBisectHandler::new(bisect.clone()))
+        .register::<ResetBisect, _>(vc::ResetBisectHandler::new(bisect))
         // F-37: visor de imágenes y binarios
         .register::<VcBlob, _>(vc::BlobQueryHandler::new(blobs))
         .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
@@ -801,6 +826,13 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             compare,
             review_git,
         ))
+        // F-38: archivar y notas de commit
+        .register::<ArchiveRef, _>(vc::ArchiveRefHandler::new(f38_archive))
+        .register::<VcCommitNote, _>(vc::CommitNoteQueryHandler::new(f38_notes.clone()))
+        .register::<SetCommitNote, _>(vc::SetCommitNoteHandler::new(f38_notes.clone()))
+        .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
+        .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
+        .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
         // F-21: memoria del repositorio y MCP
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))

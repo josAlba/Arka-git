@@ -60,6 +60,8 @@ pub enum RepoView {
     Compare,
     /// F-33: revisión de código de una PR o una rama.
     Review,
+    /// F-38: notas de commit.
+    Notes,
 }
 
 /// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).

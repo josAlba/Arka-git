@@ -39,10 +39,11 @@ use crate::updates::application as updates;
 use crate::updates::application::fakes::FakeUpdater;
 use crate::updates::domain::InstallKind;
 use crate::version_control::application as vc;
+use crate::version_control::application::fakes::FakeBisect;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
-    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures,
-    FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakePatches, FakeRefs, FakeRemotes,
+    FakeSignatures, FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -56,6 +57,8 @@ fn bus() -> Bus {
     let review_git = Arc::new(FakeReviewGit::default());
     let review_store = Arc::new(InMemoryDocumentStore::new(ReviewBook::default()));
     let review_gateway = Arc::new(FakeReviewGateway::default());
+    // F-38: notas de commit.
+    let f38_notes = Arc::new(crate::version_control::application::fakes::FakeNotes::default());
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
@@ -64,6 +67,7 @@ fn bus() -> Bus {
     let history = Arc::new(FakeHistory::new());
     let file_history = Arc::new(FakeFileHistory::default());
     let wt = Arc::new(FakeWorkingTree::new());
+    let bisect = Arc::new(FakeBisect::default());
     let branches = Arc::new(FakeBranches::default());
     let stashes = Arc::new(FakeStashes::default());
     let tags = Arc::new(FakeTags::default());
@@ -341,6 +345,23 @@ fn bus() -> Bus {
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(Arc::new(
             FakeCompare::default(),
         )))
+        // F-35: bisect guiado
+        .register::<VcBisectState, _>(vc::BisectStateQueryHandler::new(bisect.clone()))
+        .register::<VcBisectCheck, _>(vc::BisectCheckQueryHandler::new(bisect.clone()))
+        .register::<StartBisect, _>(vc::StartBisectHandler::new(bisect.clone(), wt.clone()))
+        .register::<MarkBisect, _>(vc::MarkBisectHandler::new(bisect.clone()))
+        .register::<ResetBisect, _>(vc::ResetBisectHandler::new(bisect))
+        // F-36: parches
+        .register::<VcPatchExportPreview, _>(vc::PatchExportPreviewQueryHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcExportPatches, _>(vc::ExportPatchesHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcPreviewPatch, _>(vc::PreviewPatchQueryHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcApplyPatch, _>(vc::ApplyPatchHandler::new(Arc::new(FakePatches::default())))
         // F-37: visor de imágenes y binarios
         .register::<VcBlob, _>(vc::BlobQueryHandler::new(
             Arc::new(vc::FakeBlobs::default()),
@@ -572,6 +593,15 @@ fn bus() -> Bus {
             review_compare,
             review_git,
         ))
+        // F-38: archivar y notas de commit
+        .register::<ArchiveRef, _>(vc::ArchiveRefHandler::new(Arc::new(
+            crate::version_control::application::fakes::FakeArchive::default(),
+        )))
+        .register::<VcCommitNote, _>(vc::CommitNoteQueryHandler::new(f38_notes.clone()))
+        .register::<SetCommitNote, _>(vc::SetCommitNoteHandler::new(f38_notes.clone()))
+        .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
+        .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
+        .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
@@ -697,10 +727,11 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         SaveMarkdown::TYPE,
         OpenAssistantWindow::TYPE,
         NotifySystem::TYPE,
+        PickPatchFiles::TYPE,
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 258 - app_only.len());
+    assert_eq!(registered.len(), 274 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
