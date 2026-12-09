@@ -30,6 +30,7 @@ use crate::review::application as review;
 use crate::review::application::fakes::{FakeReviewGateway, FakeReviewGit, SeqDraftIds};
 use crate::review::domain::ReviewBook;
 use crate::settings::application as settings;
+use crate::settings::application::fakes::FakeGitConfig;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
 use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
@@ -115,6 +116,8 @@ fn bus() -> Bus {
     let ssh_gateway = Arc::new(FakeSshGateway::default());
     let ssh_keys = Arc::new(FakeSshKeys::default());
 
+    let git_config = Arc::new(FakeGitConfig::default());
+
     Bus::new()
         .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
         .register::<SaveSshConnection, _>(ssh::SaveSshConnectionHandler::new(
@@ -171,6 +174,13 @@ fn bus() -> Bus {
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_trail))
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
         .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings.clone()))
+        // F-39: configuración de git y herramientas externas.
+        .register::<GitConfig, _>(settings::GitConfigHandler::new(git_config.clone()))
+        .register::<SetGitConfig, _>(settings::SetGitConfigHandler::new(git_config.clone()))
+        .register::<UnsetGitConfig, _>(settings::UnsetGitConfigHandler::new(git_config.clone()))
+        .register::<ExternalTools, _>(settings::ExternalToolsHandler::new(git_config.clone()))
+        .register::<OpenDiffTool, _>(settings::OpenDiffToolHandler::new(git_config.clone()))
+        .register::<OpenMergeTool, _>(settings::OpenMergeToolHandler::new(git_config.clone()))
         .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
         .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
         .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
@@ -695,7 +705,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 256 - app_only.len());
+    assert_eq!(registered.len(), 262 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

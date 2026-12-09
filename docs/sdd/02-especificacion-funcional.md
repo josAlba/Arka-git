@@ -1888,3 +1888,96 @@ Escenario: Instalada con .deb
   Cuando pulso "Buscar actualizaciones"
   Entonces se me indica que la actualice con el gestor de paquetes
 ```
+
+## F-39 · Configuración de git y herramientas externas de diff/merge — P2
+
+**Historia**: Como usuario quiero consultar y cambiar la configuración de git (`pull.rebase`, `core.autocrlf`, mi editor,
+mis herramientas de diff y merge…) sin abrir la terminal, y abrir un diff o un conflicto en la herramienta externa que
+ya uso. Relacionada con F-14 (Ajustes), F-03 (diff), F-06 (conflictos) y F-23 (credenciales). Issue #209.
+
+**Alcance MVP implementado**: F-39.1–F-39.7. **Diferido**: pestaña de configuración del sistema (`--system`) y de
+worktree (`--worktree`) como ámbitos editables, edición de claves multivalor (`--add` / `--replace-all`), abrir el
+`.gitconfig` en el editor externo, avisos de conflicto global/sistema, registro de los cambios en el historial de
+deshacer y botón «Abrir en herramienta externa» en la vista Comparar (F-30) y en Revisión (F-33).
+
+### F-39.1 Listado por ámbito (Ajustes → Configuración de git)
+- Pestañas **Global** y **Local** (`role="tablist"`, flechas ←/→, Inicio/Fin). Local solo se habilita con un
+  repositorio abierto (el activo o, si no hay, el primero abierto) y muestra el nombre de su carpeta.
+- Cada entrada se lee con `git config --global|--local --list --show-origin -z` y muestra **clave**, **valor** y
+  **archivo de origen**. El formato `-z` (`origen NUL clave LF valor NUL`) se interpreta con una función pura de
+  `arka-core` (`parse_config_list`) que admite valores multilínea y claves sin valor.
+- Búsqueda por clave, valor u origen sin distinguir mayúsculas (los valores redactados no se buscan).
+- Sin archivo global (`~/.gitconfig` inexistente) la lista está vacía, sin error.
+
+### F-39.2 Editar, añadir y borrar
+- **Editar** el valor de una clave existente en línea (Intro guarda, Escape cancela).
+- **Añadir** una clave en el ámbito actual con validación de sintaxis en UI y en dominio
+  (`sección[.subsección].nombre`: sección alfanumérica o `-`, nombre que empieza por letra; subsección sin saltos de
+  línea). Error `git-config.invalid-key`.
+- **Eliminar** = wizard de confirmación con clave, ámbito, archivo y el comando `git config --<ámbito> --unset-all
+  <clave>` (borra todas las apariciones de la clave en ese ámbito; si ya no existe, no es error).
+- Escrituras siempre con `git config --global|--local <clave> <valor>` en un array de argumentos: **nunca** se editan
+  los archivos `.gitconfig` directamente. Ámbito local sin repositorio → `git-config.no-repo`.
+- Los comandos quedan en la auditoría (F-15) con el valor de una clave sensible sustituido por `[REDACTED]` y sin la
+  salida de las lecturas (`--list`, `--get*`).
+
+### F-39.3 Atajos
+- Controles dedicados en el ámbito de la pestaña activa: `core.autocrlf` (true/false/input), `core.editor` y
+  `core.pager` (texto), `pull.rebase` (false/true/merges/interactive), `fetch.prune` (true/false), `diff.tool` y
+  `merge.tool` (herramientas detectadas, F-39.5). Cada atajo muestra el valor efectivo y su ámbito.
+
+### F-39.4 Valores efectivos y conflictos
+- Valor efectivo de cada clave = la última aparición leída por git (sistema → global → local).
+- Una entrada que no es la efectiva (aparece de nuevo más abajo o la anula la local) se marca «Anulada».
+- Si global y local definen la misma clave con valores distintos se muestra un aviso con ambos valores (gana local).
+
+### F-39.5 Herramientas externas
+- `git difftool --tool-help` y `git mergetool --tool-help` se interpretan con una función pura (`parse_tool_help`):
+  instaladas, válidas pero no disponibles y definidas por el usuario (`difftool.<nombre>.cmd`).
+- Elegir la preferida en los atajos escribe `diff.tool` / `merge.tool` (el nombre se valida: nunca empieza por `-`).
+- Si no hay ninguna instalada se muestra un aviso con alternativas.
+
+### F-39.6 «Abrir en herramienta externa»
+- En el diff de un archivo de **Cambios** (preparado o no), en el diff de un archivo del **detalle de commit** (contra
+  el padre elegido o el primer padre; el commit raíz se compara con el árbol vacío) y en un **archivo en conflicto**
+  («Resolver en herramienta externa»).
+- Lanza `git difftool --no-prompt -t <tool> [--cached | <desde> <hasta>] -- <ruta>` o
+  `git mergetool --no-prompt -t <tool> -- <ruta>` como **proceso aparte** (sin shell, argumentos en array, sin
+  esperar a que termine) y queda en la auditoría.
+- `difftool` usa `diff.tool` y, si no existe, `merge.tool` (como git). Fallback con mensaje si no hay herramienta
+  configurada (`external-tool.not-configured`) o no está instalada (`external-tool.not-found`).
+
+### F-39.7 Secretos
+- Una clave es sensible si contiene `token`, `password` o `secret`, empieza por `credential.` o es
+  `http.*.extraheader`; un valor es sensible si contiene una URL con credenciales (`https://usuario:token@…`).
+- Los valores sensibles se **redactan en el backend** (`••••••`; en URLs solo la parte `usuario:clave@`): nunca viajan
+  en claro a la UI. Editarlos exige escribir un valor nuevo (campo de contraseña vacío).
+- `credential.helper` (y `credential.<url>.helper`) y las claves con credenciales en la propia clave son de **solo
+  lectura** (`git-config.read-only`).
+- `SetGitConfig` nunca muestra el valor en `Debug`.
+
+### F-39.8 Contrato y arquitectura
+- Mensajes `gitConfig.list`, `gitConfig.externalTools` (Query) y `gitConfig.set`, `gitConfig.unset`,
+  `gitConfig.openDiffTool`, `gitConfig.openMergeTool` (Command).
+- Dominio puro en `arka-core::settings::domain::git_config`; handlers en `settings::application::git_config` sobre
+  el puerto `GitConfigGateway`; adaptador `GitConfigCli` en `arka-infra` (los procesos aparte con
+  `GitRunner::spawn_detached`). Tests de integración con `HOME` y `GIT_CONFIG_GLOBAL` temporales.
+
+```gherkin
+Escenario: Cambiar pull.rebase sin reiniciar
+  Dado que estoy en Ajustes → Configuración de git con un repositorio abierto
+  Cuando elijo "true" en el atajo pull.rebase de la pestaña Local
+  Entonces se ejecuta git config --local pull.rebase true
+  Y el valor efectivo pasa a "true (Local)"
+
+Escenario: Valor sensible
+  Dado que la configuración global tiene gitlab.token
+  Cuando abro la pestaña Global
+  Entonces veo el valor redactado y ningún secreto llega a la interfaz
+  Y para editarlo tengo que escribir un valor nuevo
+
+Escenario: Herramienta externa no disponible
+  Dado que no hay diff.tool ni merge.tool configurados
+  Cuando pulso "Abrir en herramienta externa" en un diff
+  Entonces veo un aviso que me lleva a Ajustes → Configuración de git
+```
