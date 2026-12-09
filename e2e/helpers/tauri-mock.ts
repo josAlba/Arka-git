@@ -460,6 +460,8 @@ export async function installTauriMock(
             return data.lostCommits;
           case 'vc.reflog.expiry':
             return data.reflogExpiry;
+          case 'vc.resetPreview':
+            return data.resetPreview;
           case 'vc.recoverPreview':
             return { ...data.recoverPreview, target: payload.target };
           case 'vc.recoverState':

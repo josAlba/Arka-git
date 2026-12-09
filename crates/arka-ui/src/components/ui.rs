@@ -147,6 +147,7 @@ pub fn Wizard(
                         }
                         disabled=move || busy.get()
                     >
+                        <Icon name="chevron-left" />
                         {move || t("common.back")}
                     </button>
                 </Show>

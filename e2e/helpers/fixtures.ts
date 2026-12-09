@@ -952,6 +952,30 @@ export const recoverPreview = {
   suggestedBackup: 'backup/develop-20261208-0930',
 };
 
+/** F-06 (#279): vista previa del reset a `HEAD~1`. */
+export const resetPreview = {
+  target: historyRows[1].hash,
+  shortTarget: historyRows[1].hash.slice(0, 7),
+  targetSummary: 'fix: destino del reset',
+  head: historyRows[0].hash,
+  branch: 'develop',
+  sameAsHead: false,
+  leaving: [
+    {
+      hash: historyRows[0].hash,
+      shortHash: historyRows[0].hash.slice(0, 7),
+      summary: 'feat: commit que saldría de la rama',
+      authorName: 'Ana García',
+      date: '2026-12-08T09:20:00+01:00',
+    },
+  ],
+  leavingMore: false,
+  entering: [] as Array<Record<string, unknown>>,
+  enteringMore: false,
+  uncommitted: ['src/main.rs'],
+  inProgress: false,
+};
+
 /** F-26.10: archivos grandes fuera de LFS. */
 export const largeFiles = {
   thresholdBytes: 10_485_760,
@@ -1626,6 +1650,7 @@ export const fixtures = {
   lfsFsck: lfsFsck as Record<string, unknown>,
   reflogExpiry: reflogExpiry as Record<string, unknown>,
   recoverPreview: recoverPreview as Record<string, unknown>,
+  resetPreview: resetPreview as Record<string, unknown>,
   largeFiles: largeFiles as Record<string, unknown>,
   ignorePreview: ignorePreview as Record<string, unknown>,
   hooks: hooks as Record<string, unknown>,

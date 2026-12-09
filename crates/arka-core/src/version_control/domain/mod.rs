@@ -95,8 +95,9 @@ pub use patches::{
     patch_range_args, read_patch, subject_slug, validate_out_dir, validate_patch_path,
 };
 pub use recover::{
-    RECOVER_COMMITS_LIMIT, RECOVER_FILES_LIMIT, RecoverParts, build_recover_preview,
-    parse_expiry_days, reflog_expiry, suggest_backup_branch, uncommitted_paths,
+    RECOVER_COMMITS_LIMIT, RECOVER_FILES_LIMIT, RecoverParts, ResetParts, build_recover_preview,
+    build_reset_preview, parse_expiry_days, reflog_expiry, suggest_backup_branch,
+    uncommitted_paths,
 };
 pub use reflog::{
     REF_DIFF_MAX_BYTES, ReflogEntry, UnreachableCommit, check_expire_confirmation, lost_commits,

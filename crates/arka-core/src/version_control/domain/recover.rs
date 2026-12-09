@@ -5,7 +5,7 @@
 
 use arka_contract::{
     CommitFileDto, CompareCommitDto, FileChangeDto, FileState, RecoverCommitDto, RecoverPreviewDto,
-    ReflogExpiryDto, ReflogExpiryRuleDto,
+    ReflogExpiryDto, ReflogExpiryRuleDto, ResetPreviewDto,
 };
 
 use super::BranchName;
@@ -184,6 +184,57 @@ pub fn build_recover_preview(parts: RecoverParts) -> RecoverPreviewDto {
     }
 }
 
+/// Datos ya leídos de git para la vista previa del wizard de reset (F-06, #279).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResetParts {
+    pub target_hash: String,
+    pub target_summary: String,
+    pub head_hash: String,
+    pub branch: Option<String>,
+    /// `base_only` = commits del destino que entran; `compared_only` = commits de HEAD que salen.
+    pub log: CompareLog,
+    pub uncommitted: Vec<String>,
+    pub in_progress: bool,
+}
+
+/// F-06 (#279): lo que el usuario ve antes de confirmar un reset.
+pub fn build_reset_preview(parts: ResetParts) -> ResetPreviewDto {
+    let same_as_head = parts.target_hash == parts.head_hash;
+    let side = |commits: Vec<CompareCommitDto>| {
+        if same_as_head {
+            (Vec::new(), false)
+        } else {
+            limited(
+                commits.into_iter().map(commit_dto).collect(),
+                RECOVER_COMMITS_LIMIT,
+            )
+        }
+    };
+    let (leaving, leaving_more) = side(parts.log.compared_only);
+    let (entering, entering_more) = side(parts.log.base_only);
+    let mut uncommitted = parts.uncommitted;
+    uncommitted.sort();
+    uncommitted.dedup();
+    ResetPreviewDto {
+        short_target: parts
+            .target_hash
+            .get(..7)
+            .unwrap_or(&parts.target_hash)
+            .to_string(),
+        target: parts.target_hash,
+        target_summary: parts.target_summary,
+        head: parts.head_hash,
+        branch: parts.branch,
+        same_as_head,
+        leaving,
+        leaving_more,
+        entering,
+        entering_more,
+        uncommitted,
+        in_progress: parts.in_progress,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,5 +388,64 @@ mod tests {
         });
         assert!(same.same_as_head);
         assert!(same.files.is_empty());
+    }
+
+    #[test]
+    fn f_06_279_la_vista_previa_del_reset_resuelve_el_destino_y_lista_lo_que_sale() {
+        let preview = build_reset_preview(ResetParts {
+            target_hash: "1111111aaaa".into(),
+            target_summary: "feat: base".into(),
+            head_hash: "2222222bbbb".into(),
+            branch: Some("main".into()),
+            log: CompareLog {
+                base_only: Vec::new(),
+                compared_only: vec![commit("2222222bbbb")],
+            },
+            uncommitted: vec!["b.rs".into(), "a.rs".into(), "a.rs".into()],
+            in_progress: false,
+        });
+        assert_eq!(preview.target, "1111111aaaa");
+        assert_eq!(preview.short_target, "1111111");
+        assert_eq!(preview.target_summary, "feat: base");
+        assert_eq!(preview.head, "2222222bbbb");
+        assert_eq!(preview.branch.as_deref(), Some("main"));
+        assert!(!preview.same_as_head);
+        assert_eq!(preview.leaving.len(), 1);
+        assert_eq!(preview.leaving[0].short_hash, "2222222");
+        assert!(preview.entering.is_empty());
+        assert_eq!(preview.uncommitted, vec!["a.rs", "b.rs"]);
+    }
+
+    #[test]
+    fn f_06_279_el_reset_a_head_no_saca_commits_y_recorta_listas_largas() {
+        let many: Vec<_> = (0..RECOVER_COMMITS_LIMIT + 3)
+            .map(|i| commit(&format!("{i:07}x")))
+            .collect();
+        let preview = build_reset_preview(ResetParts {
+            target_hash: "a".into(),
+            head_hash: "b".into(),
+            log: CompareLog {
+                base_only: many.clone(),
+                compared_only: many.clone(),
+            },
+            ..Default::default()
+        });
+        assert_eq!(preview.leaving.len(), RECOVER_COMMITS_LIMIT);
+        assert!(preview.leaving_more);
+        assert_eq!(preview.entering.len(), RECOVER_COMMITS_LIMIT);
+        assert!(preview.entering_more);
+        let same = build_reset_preview(ResetParts {
+            target_hash: "a".into(),
+            head_hash: "a".into(),
+            uncommitted: vec!["x".into()],
+            log: CompareLog {
+                base_only: Vec::new(),
+                compared_only: many,
+            },
+            ..Default::default()
+        });
+        assert!(same.same_as_head);
+        assert!(same.leaving.is_empty() && !same.leaving_more);
+        assert_eq!(same.uncommitted, vec!["x"]);
     }
 }

@@ -2532,6 +2532,50 @@ pub struct Reset {
 }
 message!(Reset, "vc.reset", Command, OperationOutcomeDto);
 
+/// F-06 (#279): qué cambiaría al hacer `git reset` a un destino, antes de confirmarlo.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetPreviewDto {
+    /// Hash completo al que se resuelve el destino.
+    pub target: String,
+    pub short_target: String,
+    /// Asunto del commit destino.
+    #[serde(default)]
+    pub target_summary: String,
+    /// Hash actual de HEAD.
+    pub head: String,
+    /// Rama actual; `None` con HEAD separado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// El destino ya es HEAD: el reset no mueve la rama.
+    #[serde(default)]
+    pub same_as_head: bool,
+    /// Commits que salen de la rama (en HEAD pero no en el destino).
+    #[serde(default)]
+    pub leaving: Vec<RecoverCommitDto>,
+    #[serde(default)]
+    pub leaving_more: bool,
+    /// Commits que entran en la rama (en el destino pero no en HEAD).
+    #[serde(default)]
+    pub entering: Vec<RecoverCommitDto>,
+    #[serde(default)]
+    pub entering_more: bool,
+    /// Archivos con cambios sin commit (preparados o no); `--hard` los descarta.
+    #[serde(default)]
+    pub uncommitted: Vec<String>,
+    /// Hay un rebase, merge… a medias: no se puede hacer reset.
+    #[serde(default)]
+    pub in_progress: bool,
+}
+
+/// F-06 (#279): vista previa del wizard de reset (no muta nada).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcResetPreview {
+    pub repo: String,
+    pub target: String,
+}
+message!(VcResetPreview, "vc.resetPreview", Query, ResetPreviewDto);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContinueOperation {
     pub repo: String,
@@ -7843,6 +7887,7 @@ mod tests {
             CherryPick::TYPE,
             Revert::TYPE,
             Reset::TYPE,
+            VcResetPreview::TYPE,
             ContinueOperation::TYPE,
             AbortOperation::TYPE,
             SkipOperation::TYPE,

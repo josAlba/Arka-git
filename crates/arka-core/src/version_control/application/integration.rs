@@ -19,7 +19,7 @@ use crate::version_control::domain::{
 };
 
 /// Una referencia segura (no vacía y que no pueda interpretarse como una opción).
-fn reference<'a>(raw: &'a str, code: &str, message: &str) -> AppResult<&'a str> {
+pub(super) fn reference<'a>(raw: &'a str, code: &str, message: &str) -> AppResult<&'a str> {
     let value = raw.trim();
     if value.is_empty() || raw.starts_with('-') {
         fail(code, message)

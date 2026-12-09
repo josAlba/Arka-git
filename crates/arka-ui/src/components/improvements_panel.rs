@@ -630,6 +630,7 @@ pub fn ImprovementsDialog(
                                 disabled=move || applying.get()
                                 on:click=move |_| phase.set(Phase::Apply(Box::new(back.clone()), 0))
                             >
+                                <Icon name="chevron-left" />
                                 {move || t("common.back")}
                             </button>
                         }

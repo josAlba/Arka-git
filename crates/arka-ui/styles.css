@@ -5278,6 +5278,42 @@ kbd {
   color: var(--danger);
   border-color: rgba(247, 118, 142, 0.5);
 }
+/* #279: tabla única de efectos del reset (tipo elegido resaltado) */
+.reset-effects {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-xs);
+}
+.reset-effects caption {
+  caption-side: top;
+  text-align: left;
+  padding-bottom: var(--space-1);
+}
+.reset-effects th,
+.reset-effects td {
+  padding: 4px 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+.reset-effects thead th {
+  color: var(--fg-1);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+.reset-effects tbody th {
+  color: var(--fg-1);
+  font-weight: 400;
+}
+.reset-effects .selected {
+  background: var(--bg-2);
+}
+.reset-effects thead th.selected {
+  color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
 /* Banner de operación en curso (F-07.1) */
 .operation-banner {
   margin: 8px;

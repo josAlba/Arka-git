@@ -259,6 +259,27 @@ Escenario: Commit con resumen vacío
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
 - **Cherry-pick** (uno o varios commits), **revert**.
 - **Reset** (wizard): soft / mixed / hard explicado con diagrama de qué pasa con HEAD, índice y working tree.
+  «Ver antes de hacer» (#279), con la query `vc.resetPreview` (`ResetPreviewDto`, no muta nada):
+  - **Paso 1 · Destino y tipo**: bajo el campo, el destino resuelto (hash corto y asunto). Si la referencia no
+    existe se muestra el error y no se puede seguir. Debajo, los tres tipos y **una sola tabla de efectos**
+    (HEAD / índice / árbol de trabajo × Soft / Mixed / Hard) con la columna del tipo elegido resaltada.
+  - **Paso 2 · Resumen**: «Mixed a `a1b2c3d · asunto`», el diagrama del tipo elegido, el comando y las
+    consecuencias: **commits que salen de la rama** (`git log` entre HEAD y el destino, 50 como máximo, con qué pasa
+    con sus cambios según el tipo), los que **entran** si el destino no es un ancestro y, solo con `--hard`, los
+    **cambios sin commit que se pierden** (sin contar archivos nuevos sin seguimiento ni ignorados). Siempre se
+    avisa «Podrás deshacerlo desde Reflog» con el hash actual de HEAD. Con hard hay que escribir la rama actual.
+  - Con una operación en curso (merge, rebase…) el resumen lo avisa y no deja confirmar. Si el destino ya es HEAD
+    se indica que no sale ningún commit.
+  - «Atrás» del pie de los wizards lleva el icono `chevron-left` (sin flecha de texto).
+
+```gherkin
+Escenario: Ver qué se pierde antes de un reset --hard
+  Dado un repositorio con un commit encima de HEAD~1 y un archivo modificado sin commit
+  Cuando abro «Reset…» con destino HEAD~1, elijo Hard y pulso «Revisar»
+  Entonces el resumen muestra el hash corto y el asunto de HEAD~1
+  Y lista 1 commit que sale de la rama y el archivo modificado como cambio que se pierde
+  Y avisa de que podré deshacerlo desde Reflog
+```
 
 ## F-07 · Conflictos — P0
 - **F-07.1** Banner "Merge/rebase en curso: N archivos en conflicto" con acciones Continuar / Abortar / Saltar (rebase).

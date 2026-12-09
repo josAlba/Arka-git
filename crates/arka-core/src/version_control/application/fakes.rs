@@ -37,6 +37,8 @@ pub struct FakeHistory {
     /// Rangos pedidos a `rev_list`.
     pub range_calls: Mutex<Vec<String>>,
     pub last_dates_query: Mutex<Option<(Option<String>, String)>>,
+    /// Detalle por hash; los que no están fallan.
+    pub details: HashMap<String, CommitDetailDto>,
 }
 
 impl FakeHistory {
@@ -85,8 +87,11 @@ impl CommitHistoryReader for FakeHistory {
         self.range_calls.lock().unwrap().push(range.to_string());
         Ok(self.ranges.get(range).cloned().unwrap_or_default())
     }
-    async fn commit_detail(&self, _repo: &str, _hash: &str) -> AppResult<CommitDetailDto> {
-        fail("not-implemented", "")
+    async fn commit_detail(&self, _repo: &str, hash: &str) -> AppResult<CommitDetailDto> {
+        match self.details.get(hash) {
+            Some(d) => Ok(d.clone()),
+            None => fail("not-implemented", ""),
+        }
     }
     async fn commit_file_diff(&self, _repo: &str, _hash: &str, _path: &str) -> AppResult<String> {
         Ok(String::new())
