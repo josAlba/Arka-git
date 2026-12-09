@@ -18,6 +18,8 @@ use arka_core::integrations::domain::ForgeAccount;
 use arka_core::memory::application as memory;
 use arka_core::memory::application::handlers::MemoryService;
 use arka_core::memory::application::ports::McpControl;
+use arka_core::review::application as review;
+use arka_core::review::domain::ReviewBook;
 use arka_core::settings::application as settings;
 use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
 use arka_core::ssh::application as ssh;
@@ -35,7 +37,7 @@ use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
     GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
     GitLfs, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
-    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner,
+    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitReview, GitRunner,
     GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, HookRunLog,
     JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SshKeysCli,
     SystemClock, SystemVolumesProbe, UuidIdGenerator,
@@ -128,6 +130,13 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let signature_cache = Arc::new(vc::SignatureCache::default());
     // F-30: comparar ramas, tags o commits.
     let compare = Arc::new(GitRefCompare::new(git.clone()));
+    // F-33: revisión de código (estado local por repo y revisión; reutiliza F-30 y gh).
+    let review_git = Arc::new(GitReview::new(git.clone()));
+    let review_store = Arc::new(JsonDocumentStore::new(
+        data("review-state.json"),
+        ReviewBook::default(),
+    ));
+    let review_gh = Arc::new(gh.clone());
     let journal = Arc::new(JsonDocumentStore::new(
         data("operation-journal.json"),
         arka_core::version_control::domain::OperationJournal::default(),
@@ -195,6 +204,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         Arc::new(AnthropicProvider::new()),
         Arc::new(OpenAiCompatibleProvider::openai()),
     ]));
+    let review_completion =
+        assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone());
     static START: OnceLock<Instant> = OnceLock::new();
     let monotonic_ms = Arc::new(|| START.get_or_init(Instant::now).elapsed().as_millis() as u64);
 
@@ -392,7 +403,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(ignore))
         // F-30: comparar refs
         .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(compare.clone()))
-        .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare))
+        .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare.clone()))
         // F-26: submódulos y Git LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
         .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))
@@ -730,6 +741,35 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<GhMarkAllNotificationsRead, _>(github::MarkAllNotificationsReadHandler::new(
             gateway,
+        ))
+        // F-33: revisión de código
+        .register::<ReviewOpen, _>(review::OpenReviewHandler::new(
+            compare.clone(),
+            review_git.clone(),
+            review_store.clone(),
+        ))
+        .register::<MarkReviewFile, _>(review::MarkReviewFileHandler::new(review_store.clone()))
+        .register::<SaveReviewDraft, _>(review::SaveReviewDraftHandler::new(
+            review_store.clone(),
+            Arc::new(UuidIdGenerator),
+            clock.clone(),
+        ))
+        .register::<DeleteReviewDraft, _>(review::DeleteReviewDraftHandler::new(
+            review_store.clone(),
+        ))
+        .register::<PublishReview, _>(review::PublishReviewHandler::new(
+            compare.clone(),
+            review_store,
+            review_gh.clone(),
+        ))
+        .register::<ReviewPrComments, _>(review::ReviewPrCommentsHandler::new(
+            compare.clone(),
+            review_gh,
+        ))
+        .register::<ReviewWithAi, _>(review::ReviewWithAiHandler::new(
+            review_completion,
+            compare,
+            review_git,
         ))
         // F-21: memoria del repositorio y MCP
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))

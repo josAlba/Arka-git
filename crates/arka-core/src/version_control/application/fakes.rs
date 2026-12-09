@@ -1543,6 +1543,10 @@ pub struct FakeCompare {
     pub files: Vec<arka_contract::CommitFileDto>,
     pub base_paths: Vec<String>,
     pub diff: String,
+    /// F-33.7: diff por `"<from>..<to>:<ruta>"`; si no está, `diff`.
+    pub diffs: HashMap<String, String>,
+    /// F-33.7: commits que «no existen» en local (`file_diff` falla).
+    pub missing: Vec<String>,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -1596,7 +1600,15 @@ impl super::ports::RefCompareGateway for FakeCompare {
         Ok(self.base_paths.clone())
     }
     async fn file_diff(&self, _repo: &str, from: &str, to: &str, path: &str) -> AppResult<String> {
-        self.record(format!("diff:{from}..{to}:{path}"));
-        Ok(self.diff.clone())
+        let key = format!("{from}..{to}:{path}");
+        self.record(format!("diff:{key}"));
+        if self.missing.iter().any(|m| m == from || m == to) {
+            return fail("git.unknown-revision", format!("No existe {from}"));
+        }
+        Ok(self
+            .diffs
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| self.diff.clone()))
     }
 }

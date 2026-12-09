@@ -10,10 +10,13 @@ use arka_core::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
     IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
 };
+use arka_core::review::application::{
+    PublishedComment, PullRequestReviewGateway, ReviewSubmission,
+};
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
 
-use super::parser;
+use super::{parser, review};
 use crate::env::parse_gh_version;
 use crate::git::{CommandAudit, CommandRecord, GitRunner};
 use crate::git_args;
@@ -797,6 +800,46 @@ impl GitHubGateway for GhCli {
     }
 }
 
+/// F-33.4/F-33.5: revisiones de PR con `gh api`, en el `cwd` del repositorio para que `gh` resuelva
+/// `{owner}/{repo}`. El cuerpo de la revisión va por stdin, nunca interpolado en los argumentos.
+#[async_trait]
+impl PullRequestReviewGateway for GhCli {
+    async fn review_comments(&self, repo: &str, number: u32) -> AppResult<Vec<PublishedComment>> {
+        let out = self
+            .exec(
+                Some(repo),
+                args(&["api", "--paginate", &review::comments_endpoint(number)]),
+                None,
+                None,
+            )
+            .await?;
+        review::parse_review_comments(&out)
+    }
+
+    async fn publish_review(
+        &self,
+        repo: &str,
+        number: u32,
+        submission: &ReviewSubmission,
+    ) -> AppResult<()> {
+        self.exec(
+            Some(repo),
+            args(&[
+                "api",
+                "-X",
+                "POST",
+                &review::reviews_endpoint(number),
+                "--input",
+                "-",
+            ]),
+            Some(review::review_payload(submission)),
+            None,
+        )
+        .await
+        .map(drop)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1507,6 +1550,69 @@ esac"#,
             assert_eq!(entries[0].args, ["--version"]);
             assert_eq!(entries[0].cwd.as_deref(), Some(repo.as_str()));
             assert!(entries[0].summary.contains("gh version"), "{entries:?}");
+        }
+
+        #[tokio::test]
+        async fn f_33_publica_la_revision_por_stdin_y_lee_comentarios_en_el_repo() {
+            use arka_contract::ReviewSideDto;
+            use arka_core::review::application::SubmissionComment;
+
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("gh.log");
+            let input = dir.path().join("input.json");
+            let (path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"echo "$PWD|$@" >> '{}'
+case "$*" in
+  *"--input -"*) cat > '{}'; echo '{{"id":1}}';;
+  *comments*) echo '[{{"id":5,"path":"a.rs","line":2,"original_line":2,"side":"RIGHT","body":"b","user":{{"login":"luis"}},"original_commit_id":"abc"}}]';;
+esac"#,
+                    log.display(),
+                    input.display()
+                ),
+            );
+            let gh = GhCli::with_shared_path(path);
+            let repo = dir.path().to_string_lossy().into_owned();
+            let comments = gh.review_comments(&repo, 7).await.unwrap();
+            assert_eq!(comments[0].author, "luis");
+            gh.publish_review(
+                &repo,
+                7,
+                &ReviewSubmission {
+                    commit_id: "abc".into(),
+                    body: String::new(),
+                    comments: vec![SubmissionComment {
+                        path: "a.rs".into(),
+                        line: 2,
+                        side: ReviewSideDto::Right,
+                        body: "x; rm -rf /".into(),
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+            let calls = std::fs::read_to_string(&log).unwrap();
+            let canonical = std::fs::canonicalize(dir.path()).unwrap();
+            assert!(
+                calls.contains(&format!(
+                    "{}|api --paginate repos/{{owner}}/{{repo}}/pulls/7/comments?per_page=100",
+                    canonical.display()
+                )),
+                "{calls}"
+            );
+            assert!(
+                calls.contains("api -X POST repos/{owner}/{repo}/pulls/7/reviews --input -"),
+                "{calls}"
+            );
+            assert!(
+                !calls.contains("rm -rf"),
+                "el cuerpo no va en los argumentos"
+            );
+            let sent: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&input).unwrap()).unwrap();
+            assert_eq!(sent["event"], "COMMENT");
+            assert_eq!(sent["comments"][0]["body"], "x; rm -rf /");
         }
     }
 }

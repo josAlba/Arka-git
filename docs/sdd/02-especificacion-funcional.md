@@ -1629,3 +1629,110 @@ Escenario: Subir la clave a GitHub
   Cuando elijo "Subir a GitHub", reviso el resumen y confirmo
   Entonces se ejecuta gh ssh-key add con la clave pública y el título indicado
 ```
+
+## F-33 · Revisión de código — P1
+
+**Historia**: Como revisor quiero ver todos los cambios de una PR o de una rama, marcar lo que ya he revisado,
+comentar líneas (con ayuda de la IA) y saber si mis comentarios se han corregido, sin salir de Arka. Relacionada con
+F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera entrega es un MVP.
+
+### F-33.1 Vista «Revisión» de una PR o una rama
+- Nueva pestaña **Revisión** del repositorio. Se abre con **«Revisar»** en una PR de la pestaña GitHub
+  (base `origin/<base>`, head `origin/<head>`) o con **«Revisar rama»** en el menú contextual de una rama de la barra
+  lateral (base = la rama por defecto, head = la rama). Sin petición revisa la rama actual frente a `main`
+  (o `master`/`develop`).
+- Reutiliza la comparación de F-30: diff agregado desde el merge base hasta el head (`base...head`), con estado
+  A/M/D/R y `+/−` por archivo, y el diff de cada archivo con `vc.compareFileDiff`.
+- Si una ref no existe en local (p. ej. la rama de una PR sin fetch) se explica que hay que hacer fetch.
+
+### F-33.2 Archivos «Revisado» y progreso
+- Cada archivo tiene una casilla **«Revisado»**. El estado se guarda en local (`review-state.json`, mismo patrón
+  `DocumentStore` que el resto de ajustes) por repositorio + revisión (PR `#n` o rama `base...head`) + archivo,
+  junto con el **hash del blob** revisado (`git diff --raw` en el head).
+- Si el blob del archivo cambia después de marcarlo (nuevos commits), vuelve a **«no revisado»** y se indica
+  «Cambió desde tu revisión».
+- Barra de progreso **«7 / 12 revisados»** y filtros **Todos / Pendientes / Revisados**.
+
+### F-33.3 Comentarios en borrador
+- Cada línea del diff tiene un botón **«Comentar»**. El comentario se guarda en local como **borrador** con ruta,
+  línea, lado (`right` = versión nueva, `left` = versión base), texto y el **commit head** sobre el que se escribió.
+- Los borradores se listan en el panel lateral y en línea en el diff; se pueden **editar** y **eliminar**.
+- Validación: texto no vacío (≤ 65 536 caracteres), línea ≥ 1 y ruta relativa sin `..`.
+
+### F-33.4 Publicar la revisión (GitHub)
+- En una PR de GitHub, **«Publicar revisión…»** abre un wizard: **Resumen** (PR, número de comentarios y cada uno con
+  ruta:línea) y comentario general opcional → **Confirmar**. Es una acción hacia fuera: nada se publica sin confirmar.
+- Envía **una única revisión** con `gh api -X POST repos/{owner}/{repo}/pulls/<n>/reviews --input -`
+  (`event: COMMENT`, `commit_id` = head revisado y `comments[]` con `path`, `line`, `side` `LEFT`/`RIGHT` y `body`),
+  con argumentos en array y el JSON por stdin. Al publicarse se borran los borradores enviados.
+- Errores: `review.not-a-pr` (revisión de rama), `review.no-drafts`, y los de `gh` (sin sesión, red, 422).
+
+### F-33.5 Comentarios publicados en la PR
+- Los comentarios de revisión existentes se leen con `gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate` y se
+  muestran en línea en el diff (autor, texto y enlace) y en el panel lateral.
+
+### F-33.6 Revisión asistida por IA
+- **«Revisar con IA»** sobre un archivo o sobre todo el cambio pide al proveedor configurado (F-12.1) hallazgos en
+  JSON: `path`, `line`, `side`, `severity` (`info`, `warning`, `error`), `message` y `suggestion` opcional.
+- El parser es robusto: acepta un array, un objeto `{"findings": […]}` o JSON envuelto en texto o en bloques
+  ```` ``` ````, ignora entradas inválidas o de archivos fuera del cambio y **nunca muestra JSON crudo**; si no hay
+  hallazgos válidos se dice «La IA no encontró nada que comentar».
+- Las sugerencias aparecen como **comentarios sugeridos**: **Aceptar** (pasa a borrador), **Editar** (abre el
+  borrador con el texto) o **Descartar**. Nada de la IA se publica sin pasar por el wizard de F-33.4.
+
+### F-33.7 Seguimiento de correcciones
+- Cada comentario (borrador o publicado) guarda el commit head sobre el que se hizo (en GitHub, `original_commit_id`
+  y `original_line`).
+- Cuando el head avanza, para cada comentario del lado `right` se calcula el diff de ese archivo entre el commit del
+  comentario y el head actual: si alguna línea comentada se borró o modificó, o el archivo se borró, el comentario
+  pasa a **«Posiblemente corregido»**; si no, **«Pendiente»**. Sobre el head actual no hay badge. Si el commit no
+  existe en local, el estado es **desconocido** (sin badge).
+- La lógica (hunks de `git diff <commit> <head> -- <ruta>`) es pura en `arka-core` y tiene tests unitarios.
+
+### F-33.8 Contrato y arquitectura
+- Contexto `review` en `arka-core` (sin E/S). Mensajes: `review.open` (Query → `ReviewDto`), `review.markFile`,
+  `review.saveDraft` (→ id), `review.deleteDraft`, `review.publish` (Commands), `review.prComments` y `review.ai`
+  (Queries).
+- Puertos: `ReviewStateStore` (`DocumentStore`), `ReviewGitReader` (`git diff --raw`), `PullRequestReviewGateway`
+  (`gh api`) y `DraftIdGenerator`; reutiliza `RefCompareGateway` (F-30) y `Completion` del asistente (F-12).
+- Infra: `GitReview` (git) y `GhCli` (`gh api`), con parsers probados con JSON de ejemplo.
+
+### Fuera de alcance (F-33, MVP)
+- Resolver o reabrir hilos en GitHub, responder hilos, «Aprobar» / «Pedir cambios» y reglas de aprobación de varios
+  revisores.
+- GitLab y Bitbucket (F-23), sincronizar el *Viewed* nativo de GitHub, diff en paralelo, revisión por commit y
+  exportar notas a Markdown.
+
+```gherkin
+Escenario: Marcar archivos como revisados
+  Dado una rama con 3 archivos cambiados frente a main
+  Cuando abro «Revisar rama» y marco 2 archivos como «Revisado»
+  Entonces veo «2 / 3 revisados» y el filtro «Pendientes» muestra solo el tercero
+
+Escenario: Un archivo revisado recibe un commit nuevo
+  Dado un archivo marcado como revisado
+  Cuando la rama recibe un commit que lo modifica
+  Entonces vuelve a «no revisado» con el aviso «Cambió desde tu revisión»
+
+Escenario: Comentario en borrador
+  Dado el diff de un archivo en la revisión
+  Cuando comento la línea 12 con «Falta validar el nombre»
+  Entonces el borrador aparece en la línea 12 y en el panel de borradores, y puedo editarlo
+
+Escenario: Sugerencias de la IA
+  Dado un proveedor de IA configurado
+  Cuando pulso «Revisar con IA»
+  Entonces veo comentarios sugeridos con severidad y, al aceptar uno, pasa a mis borradores
+  Y ninguno se publica sin el wizard de publicación
+
+Escenario: Publicar la revisión
+  Dado una PR de GitHub con 2 borradores
+  Cuando pulso «Publicar revisión…», reviso el resumen y confirmo
+  Entonces se envía una sola revisión con los 2 comentarios y los borradores desaparecen
+
+Escenario: Seguimiento de correcciones
+  Dado un comentario en la línea 12 hecho sobre el commit A
+  Cuando la rama recibe un commit B que modifica la línea 12
+  Entonces el comentario muestra «Posiblemente corregido»
+  Y un comentario sobre una línea que B no toca muestra «Pendiente»
+```
