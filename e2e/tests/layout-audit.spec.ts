@@ -1,0 +1,132 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+import { gotoProjects, openMainRepo } from '../helpers/app';
+import { settings } from '../helpers/fixtures';
+import { findLayoutIssues } from '../helpers/layout';
+
+/**
+ * #250: auditoría de maquetación sin píxeles. En las pantallas principales, a 1024 y
+ * 1440 px y en los dos temas, ningún texto o chip se monta sobre otro, nada se sale
+ * de su caja y la página no tiene scroll horizontal.
+ */
+const WIDTHS = [1024, 1440] as const;
+const THEMES = ['dark', 'light'] as const;
+
+/** Pestañas del repositorio que se auditan (índice en la barra de vistas). */
+const REPO_TABS: Array<[string, RegExp]> = [
+  ['Historial', /^Historial/],
+  ['Cambios', /^Cambios/],
+  ['Actividad', /^Actividad/],
+  ['Salud', /^Salud/],
+  ['Reflog', /^Reflog/],
+  ['Dependencias', /^Dependencias/],
+  ['Hooks', /^Hooks/],
+  ['Comparar', /^Comparar/],
+];
+
+/**
+ * Recortes intencionados: con poco ancho el historial recorta sus últimas columnas
+ * (ver «.commit-graph» en styles.css) en vez de pintar sobre el panel de detalle.
+ */
+const ALLOW_CLIP = ['.commit-graph'];
+
+async function expectCleanLayout(page: Page, screen: string, scope = 'body') {
+  const issues = await findLayoutIssues(page, scope, { allowClip: ALLOW_CLIP });
+  expect(issues, `${screen}: ${JSON.stringify(issues, null, 2)}`).toEqual([]);
+}
+
+for (const theme of THEMES) {
+  for (const width of WIDTHS) {
+    test.describe(`#250 maquetación · ${width}px · tema ${theme}`, () => {
+      test.beforeEach(async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+      });
+
+      test('Inicio, Repositorios y Ajustes', async ({ page }) => {
+        await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
+        await expectCleanLayout(page, 'Repositorios');
+        await page.locator('.home-nav-list .home-nav-item').first().click();
+        await expect(page.locator('.dash-hero')).toBeVisible();
+        await expectCleanLayout(page, 'Inicio');
+        await page.getByRole('button', { name: 'Ajustes' }).click();
+        const sections = page.locator('.settings nav .side-item');
+        const count = await sections.count();
+        for (let i = 0; i < count; i++) {
+          await sections.nth(i).click();
+          await expectCleanLayout(page, `Ajustes ${i}`);
+        }
+      });
+
+      test('pestañas del repositorio', async ({ page }) => {
+        await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
+        await openMainRepo(page);
+        for (const [name, label] of REPO_TABS) {
+          await page.getByRole('tab', { name: label }).click();
+          await expect(page.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+          await expectCleanLayout(page, name);
+        }
+      });
+
+      test('Salud: el estado del mantenimiento no pisa la frecuencia (#250)', async ({ page }) => {
+        await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
+        await openMainRepo(page);
+        await page.getByRole('tab', { name: /^Salud/ }).click();
+        const card = page.locator('.health-card-maint');
+        await expect(card.locator('.health-chip.ok')).toHaveText('Programado en este sistema');
+        await expectCleanLayout(page, 'Salud', '.health-card-maint');
+
+        // Un estado mucho más largo (otro idioma o un texto futuro) tampoco se sale.
+        await card.locator('.health-chip.ok').evaluate((el) => {
+          el.textContent = 'Programado en este sistema con el planificador del usuario actual';
+        });
+        await expectCleanLayout(page, 'Salud (estado largo)', '.health-card-maint');
+        const chip = (await card.locator('.health-chip.ok').boundingBox())!;
+        const freq = (await card.locator('.health-maint-stats dd').nth(1).boundingBox())!;
+        expect(chip.x + chip.width).toBeLessThanOrEqual(freq.x);
+      });
+    });
+  }
+}
+
+/**
+ * #250: en tema claro los colores semánticos (ok, aviso, peligro, acento y carriles del
+ * grafo) se usaban con los tonos del tema oscuro y no llegaban a 4,5:1 como texto.
+ */
+test.describe('#250 contraste en tema claro', () => {
+  async function expectContrast(page: Page, screen: string, include: string) {
+    const results = await new AxeBuilder({ page })
+      .include(include)
+      .withRules(['color-contrast'])
+      .analyze();
+    const nodes = results.violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')));
+    expect(nodes, screen).toEqual([]);
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  });
+
+  test('Ajustes: Integraciones y Claves SSH', async ({ page }) => {
+    await gotoProjects(page, { fixtures: { settings: { ...settings, theme: 'light' } } });
+    await page.getByRole('button', { name: 'Ajustes' }).click();
+    await page.locator('.settings nav').getByRole('button', { name: 'Integraciones' }).click();
+    await expect(page.locator('.integration-state').first()).toBeVisible();
+    await expectContrast(page, 'Integraciones', '.settings .pane');
+    await page.locator('.settings nav').getByRole('button', { name: 'Claves SSH' }).click();
+    await expect(page.locator('.badge.up').first()).toBeVisible();
+    await expect(page.locator('.integration-state.ok')).toBeVisible();
+    await expectContrast(page, 'Claves SSH', '.settings .pane');
+  });
+
+  test('Historial, detalle de commit y Repositorios', async ({ page }) => {
+    await gotoProjects(page, { fixtures: { settings: { ...settings, theme: 'light' } } });
+    await expectContrast(page, 'Repositorios', '.projects');
+    await openMainRepo(page);
+    await page.locator('.graph-row').nth(1).click();
+    await expect(page.locator('.commit-files-section')).toBeVisible();
+    await expectContrast(page, 'Historial', '.content');
+  });
+});

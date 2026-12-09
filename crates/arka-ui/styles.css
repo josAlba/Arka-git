@@ -16573,3 +16573,173 @@ button.sig-badge:focus-visible {
 .ssh-delete-summary li {
   overflow-wrap: anywhere;
 }
+
+/* #250 auditoría visual */
+/* Salud → Mantenimiento: el chip de estado se ajusta a su columna (parte el texto)
+   en lugar de montarse sobre la frecuencia. */
+.health-maint-stats div {
+  min-width: 0;
+}
+.health-maint-stats dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.health-maint-stats .health-chip {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.3;
+}
+/* Tema claro: los colores semánticos heredaban los tonos del tema oscuro (#3fb950,
+   #e0af68, #f7768e, #7aa2f7…) y como texto no llegaban a 4,5:1 sobre fondo claro
+   (`.integration-state.ok`, `.badge.up`, refs, hashes, contadores, estados…). Se
+   oscurecen los tokens solo en claro; los pocos elementos con fondo sólido de esos
+   tokens pasan a texto blanco para conservar el contraste. */
+:root[data-theme='light'] {
+  --accent: #0550ae;
+  --accent-2: #6639ba;
+  --ok: #116329;
+  --warn: #7d4e00;
+  --danger: #a40e26;
+  /* Carriles del grafo: también colorean el texto de las refs. */
+  --lane-0: #0550ae;
+  --lane-1: #3d6b12;
+  --lane-2: #7d4e00;
+  --lane-3: #a40e26;
+  --lane-4: #6639ba;
+  --lane-5: #0a6c80;
+  --lane-6: #9a3e00;
+  --lane-7: #0b6b5e;
+}
+:root[data-theme='light'] .skip-link,
+:root[data-theme='light'] .notif-badge,
+:root[data-theme='light'] .btn.primary,
+:root[data-theme='light'] .btn.danger.solid,
+:root[data-theme='light'] .step.active .num,
+:root[data-theme='light'] .step.done .num,
+:root[data-theme='light'] .st.U,
+:root[data-theme='light'] .st.conflicted,
+:root[data-theme='light'] .assistant-mark,
+:root[data-theme='light'] .assistant-avatar-ai,
+:root[data-theme='light'] .assistant-empty-mark,
+:root[data-theme='light'] .avatar {
+  color: #ffffff;
+}
+:root[data-theme='light'] .dash-link {
+  color: #5b45d6;
+}
+:root[data-theme='light'] .home-ai-badge,
+:root[data-theme='light'] .dash-task-chip {
+  color: #44349e;
+}
+/* Inicio a ≤1100 px: la barra lateral queda en iconos, pero cada botón conserva su
+   nombre accesible (texto visualmente oculto) y un tooltip. */
+@media (max-width: 1100px) {
+  .home-nav .grow.ellipsis {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Inicio: la tabla de repositorios cabe en su panel cuando la columna lateral está
+   al lado (≈1100–1400 px); antes la actividad y el menú se salían sobre «Tareas». */
+.dash-table-head,
+.home-repo-row {
+  grid-template-columns:
+    34px minmax(110px, 2fr) minmax(72px, 0.8fr) minmax(90px, 1.6fr)
+    120px 40px;
+}
+.dash-cell-branch,
+.dash-cell-last {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .dash-table-head,
+  .home-repo-row {
+    grid-template-columns: 34px minmax(0, 1fr) 40px;
+  }
+}
+/* Barra del repositorio: nombre, rama y upstream largos se recortan con elipsis
+   (con tooltip) en vez de partirse en dos líneas o empujar las herramientas. */
+/* Nombre y rama no encogen por debajo de su texto salvo que sean muy largos (tope
+   relativo a la ventana); el upstream es lo que cede espacio. */
+.toolbar > strong,
+.toolbar > .badge {
+  flex: 0 0 auto;
+  max-width: 10vw;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.toolbar > strong {
+  text-overflow: ellipsis;
+}
+.toolbar > .muted {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolbar > .tool,
+.toolbar > .split-tool,
+.toolbar > .sep {
+  flex-shrink: 0;
+}
+/* Historial: la fila «Cambios sin commit» no parte su etiqueta y la fecha relativa no
+   invade la columna del hash. */
+.graph-wip-row .wip-label,
+.graph-wip-row .wip-count {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.graph-wip-row .wip-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-row .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Panel WIP: el título de cada sección no se parte; son las acciones las que bajan. */
+.wip-section-toggle {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.wip-section-actions {
+  min-width: 0;
+}
+/* GitHub: las pestañas no parten su etiqueta y el buscador cede ancho. */
+.gh-tab {
+  flex: none;
+  white-space: nowrap;
+}
+.gh-search {
+  flex: 0 1 260px;
+  min-width: 120px;
+}
+.gh-search .input {
+  width: 100%;
+  min-width: 0;
+}
+/* Dependencias: la tabla de submódulos no se sale de su sección en ventanas estrechas. */
+.submodule-table .submodule-status,
+.submodule-table .submodule-actions {
+  white-space: normal;
+}
+.submodule-status > * {
+  white-space: nowrap;
+}
+.submodule-table .submodule-actions .btn {
+  margin: 2px 0;
+}
+/* Formulario de commit: con el panel estrecho, «Corregir último» baja de línea en vez
+   de quedar cortado por el borde. */
+.wip-commit-head {
+  flex-wrap: wrap;
+}
