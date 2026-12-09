@@ -540,7 +540,7 @@ Escenario: Abrir terminal en un worktree
 **Historia**: Como usuario con muchos repositorios quiero una vista general de todos mis proyectos, para saber de un
 vistazo dónde tengo trabajo pendiente y saltar a él.
 
-- **F-19.1** Pantalla "Proyectos" (inicio por defecto): rejilla de **tarjetas** (o modo lista) con: nombre, ruta,
+- **F-19.1** Pantalla «Repositorios» (entrada de la barra lateral de Inicio, F-19.8): rejilla de **tarjetas** (o modo lista) con: nombre, ruta,
   rama actual, nº de worktrees (puntos de color F-16.6), cambios sin commit, ahead/behind respecto al upstream,
   último commit (mensaje + fecha relativa), **mini-mapa de actividad** de las últimas 12 semanas y, si hay `gh`,
   nº de PRs/issues abiertas.
@@ -550,6 +550,11 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
   tarjeta sobre un chip para moverla y el chip muestra renombrar/borrar al pasar el ratón. «Todos» quita grupo y filtros.
 - **F-19.3** Búsqueda por nombre/ruta y filtros rápidos: "con cambios", "por detrás del remoto", "con PRs abiertas".
 - **F-19.4** Acciones rápidas por tarjeta: abrir, fetch, pull, abrir terminal, abrir en el explorador, optimizar, quitar.
+  A la vista solo van «Abrir» y «Terminal» (con texto); el resto está en un menú «⋯» (`aria-haspopup="menu"`,
+  flechas/Inicio/Fin, `Esc` devuelve el foco al botón y un clic fuera lo cierra). Si la carpeta ya no existe solo
+  quedan «Mover a grupo…» y «Quitar de la lista». La acción principal de la cabecera depende del estado: «Fetch de
+  todos» con repositorios; sin ninguno desaparece y la principal es «Abrir». El estado vacío ofrece Abrir, Clonar y
+  Escanear carpeta…; un filtro no disponible (p. ej. «Con PRs abiertas») sigue enfocable y explica el motivo.
 - **F-19.5** "Fetch de todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).
   Ese refresco solo relee el estado local de las tarjetas (no hace red); el fetch automático del repositorio abierto
   es F-08.1 y no se aplica a las tarjetas.
