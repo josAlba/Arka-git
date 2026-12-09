@@ -1174,6 +1174,16 @@ pub const DICT: &[Entry] = &[
         "Could not load history"
     ),
     entry!(
+        "graph.reveal_filtered",
+        "El commit de la rama queda fuera de los filtros activos",
+        "The branch commit is outside the active filters"
+    ),
+    entry!(
+        "graph.reveal_not_found",
+        "El commit de la rama no se encontró en el historial cargado",
+        "The branch commit was not found in the loaded history"
+    ),
+    entry!(
         "graph.empty_repo",
         "Este repositorio aún no tiene commits",
         "This repository has no commits yet"

@@ -243,8 +243,9 @@ Escenario: Commit con resumen vacío
 
 ## F-05 · Ramas — P0
 - Panel lateral: locales, remotas, tags, stashes, con ahead/behind (↑2 ↓1).
-- Un clic en una rama local o remota filtra el historial, selecciona su commit `head`, abre el panel derecho y
-  desplaza el grafo hasta él (#156); el doble clic sigue haciendo checkout.
+- Un clic en una rama local o remota selecciona su commit `head` en el grafo completo (sin filtrarlo), abre el
+  panel derecho y desplaza el grafo hasta él, cargando más historial si hace falta (#156); el botón de diana
+  filtra el historial por esa rama y el doble clic sigue haciendo checkout.
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".

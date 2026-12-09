@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::branch_reveal::{RevealMiss, RevealStep, reveal_miss, reveal_step, should_arm_reveal};
 use arka_contract::{
     Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
     GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergeStrategyDto,
@@ -943,6 +944,47 @@ pub fn GraphView(
         requested.update_value(HashSet::clear);
         signatures.set(HashMap::new());
         load(0, true);
+    });
+
+    // #156: como GitKraken, revelar una rama no filtra el grafo; si su tip aún no está
+    // cargado se piden más páginas hasta encontrarlo (con un tope para no recorrer todo).
+    // El último tick atendido vive en el store: si el grafo se monta tras el clic (desde
+    // otra vista), la petición sigue pendiente y se atiende aquí.
+    let reveal_pages = StoredValue::new(None::<u32>);
+    Effect::new(move |_| {
+        let tick = state.reveal_tick.get();
+        let repo = path.get_value();
+        if should_arm_reveal(tick, store.reveal_seen(&repo)) {
+            store.mark_reveal_seen(&repo, tick);
+            reveal_pages.set_value(Some(0));
+        }
+        let Some(pages) = reveal_pages.get_value() else {
+            return;
+        };
+        let Some(hash) = state.selected.get() else {
+            reveal_pages.set_value(None);
+            return;
+        };
+        let found = rows.with(|r| r.iter().any(|row| row.hash == hash));
+        let busy = loading.get() || loading_more.get_value();
+        match reveal_step(found, busy, has_more.get(), pages) {
+            RevealStep::Wait => {}
+            RevealStep::Stop => {
+                reveal_pages.set_value(None);
+                if !found {
+                    let text = match state.filter.with_untracked(reveal_miss) {
+                        RevealMiss::Filtered => t("graph.reveal_filtered"),
+                        RevealMiss::NotFound => t("graph.reveal_not_found"),
+                    };
+                    store.toast(ToastKind::Info, text, None);
+                }
+            }
+            RevealStep::LoadMore => {
+                reveal_pages.set_value(Some(pages + 1));
+                loading_more.set_value(true);
+                load(rows.with_untracked(|r| r.len() as u32), false);
+            }
+        }
     });
 
     view! {
