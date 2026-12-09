@@ -17,7 +17,7 @@ use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wiza
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
-use crate::stash_leftovers::stash_leftovers;
+use crate::stash_leftovers::{leftovers_summary, stash_leftovers};
 use crate::store::{Store, ToastKind};
 use crate::util::{Async, spawn, use_async};
 
@@ -30,20 +30,15 @@ fn short_hash(raw: &str) -> String {
     raw.chars().take(7).collect()
 }
 
-/// F-09: `git stash -u` no guarda repositorios/worktrees anidados; si quedan cambios, lo explica.
-async fn warn_leftovers(store: Store, repo: String) {
+/// F-09.1: `git stash -u` no guarda repositorios/worktrees anidados; si quedan cambios, lo explica.
+async fn warn_leftovers(store: Store, repo: String, include_untracked: bool) {
     let Ok(status) = call(VcStatus { repo }).await else {
         return;
     };
-    let leftovers = stash_leftovers(&status);
-    if leftovers.is_empty() {
+    let leftovers = stash_leftovers(&status, include_untracked);
+    let Some(list) = leftovers_summary(&leftovers) else {
         return;
-    }
-    let shown: Vec<String> = leftovers.iter().take(3).cloned().collect();
-    let mut list = shown.join(", ");
-    if leftovers.len() > shown.len() {
-        list.push_str(&format!(" (+{})", leftovers.len() - shown.len()));
-    }
+    };
     store.toast(
         ToastKind::Info,
         t("stashes.leftovers_title"),
@@ -68,9 +63,10 @@ pub fn StashCreateDialog(
         busy.set(true);
         let msg = message.get_untracked();
         let include = untracked.get_untracked();
+        let repo = path.get_value();
         spawn(async move {
             match call(Stash {
-                repo: path.get_value(),
+                repo: repo.clone(),
                 message: (!msg.trim().is_empty()).then(|| msg.clone()),
                 include_untracked: include,
             })
@@ -81,7 +77,7 @@ pub fn StashCreateDialog(
                     // Cerrar antes de recargar: la recarga puede desmontar al dueño del diálogo.
                     on_close.try_run(());
                     on_done.try_run(());
-                    warn_leftovers(store, path.get_value()).await;
+                    warn_leftovers(store, repo, include).await;
                 }
                 Err(e) => store.report(&e, &t("stashes.save_failed")),
             }
@@ -534,7 +530,7 @@ pub fn StashesSection(
                         </div>
                     }
                         .into_any())
-                } else if stashes.data.with(Option::is_some) && count() == 0 {
+                } else if count() == 0 {
                     Some(view! {
                         <div class="side-empty">
                             {move || t("stashes.empty")}

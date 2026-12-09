@@ -325,6 +325,9 @@ Escenario: Fetch automático desactivado
 
 ## F-09 · Stash — P1
 - Crear (mensaje, incluir untracked), listar, ver diff, aplicar, pop, borrar.
+- **F-09.1** Aviso de cambios que git no pudo guardar en el stash: tras crear el stash, si siguen quedando cambios
+  (p. ej. repositorios o worktrees anidados que `git stash -u` ignora), se muestra un aviso con las 3 primeras rutas y
+  «(+N)» si hay más. Si no se incluyen untracked, los archivos untracked no cuentan como restos: es lo esperado.
 
 ## F-10 · Tags — P1
 - Crear ligero/anotado, borrar local/remoto, push de tags.
