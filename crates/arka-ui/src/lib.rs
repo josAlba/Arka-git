@@ -19,6 +19,7 @@ pub mod diff;
 pub mod file_tree;
 pub mod forges;
 pub mod format;
+pub mod git_config;
 pub mod graph_camera;
 pub mod graph_focus;
 pub mod graph_interaction;

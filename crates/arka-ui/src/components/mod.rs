@@ -8,6 +8,7 @@ pub mod commit_notes;
 pub mod conflict_editor;
 pub mod diff_selection;
 pub mod diff_view;
+pub mod external_tool;
 pub mod file_history;
 pub mod graph_focus_modal;
 pub mod heatmap;

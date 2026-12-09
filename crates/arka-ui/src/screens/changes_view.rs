@@ -20,6 +20,7 @@ use crate::binary_diff::working_sides;
 use crate::components::blob_viewer::BlobSides;
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
+use crate::components::external_tool::ExternalToolButton;
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
 use crate::format::{IdentityWarning, identity_warning};
@@ -1210,10 +1211,19 @@ pub fn ChangesView(
                     {move || {
                         sel.get()
                             .map(|(p, staged)| {
+                                // F-39.6: diff (o conflicto) en la herramienta externa.
+                                let conflicted = is_conflicted(&p);
+                                let tool_path = p.clone();
                                 view! {
                                     <div class="list-header">
                                         <span class="mono ellipsis">{p}</span>
                                         <span class="row" style="gap: 4px">
+                                            <ExternalToolButton
+                                                repo=path.get_value()
+                                                path=tool_path
+                                                staged=staged
+                                                conflict=conflicted
+                                            />
                                             <button
                                                 class=move || if file_panel.get() == FilePanel::History {
                                                     "btn primary sm"

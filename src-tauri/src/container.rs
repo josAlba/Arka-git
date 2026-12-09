@@ -36,12 +36,12 @@ use arka_infra::mcp::McpServer;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBlobs,
-    GitBranches, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles,
-    GitIntegration, GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
-    GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
-    GitWorktrees, HookRunLog, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
-    SshCli, SshKeysCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitBranches, GitConfigCli, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig,
+    GitIgnoreFiles, GitIntegration, GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes,
+    GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
+    GitRepositoryScanner, GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags,
+    GitWorkingTree, GitWorktrees, HookRunLog, JsonDocumentStore, KeyringSecretStore,
+    OpenAiCompatibleProvider, SshCli, SshKeysCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -161,6 +161,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
+    // F-39: `git config` y `git difftool|mergetool` (nunca se editan los .gitconfig a mano).
+    let git_config = Arc::new(GitConfigCli::new(git.clone()));
     let ssh_key_identity = identity_git.clone();
     // F-12.7: el chat lee git y, si está disponible, la PR actual vía `gh`.
     let text_source = Arc::new(ChatRepoTextSource::new(
@@ -279,6 +281,13 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         // Auditoría de comandos (F-15)
         .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_log.clone()))
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_log))
+        // F-39: configuración de git y herramientas externas de diff/merge.
+        .register::<GitConfig, _>(settings::GitConfigHandler::new(git_config.clone()))
+        .register::<SetGitConfig, _>(settings::SetGitConfigHandler::new(git_config.clone()))
+        .register::<UnsetGitConfig, _>(settings::UnsetGitConfigHandler::new(git_config.clone()))
+        .register::<ExternalTools, _>(settings::ExternalToolsHandler::new(git_config.clone()))
+        .register::<OpenDiffTool, _>(settings::OpenDiffToolHandler::new(git_config.clone()))
+        .register::<OpenMergeTool, _>(settings::OpenMergeToolHandler::new(git_config))
         // Ajustes
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(settings_store.clone()))
         .register::<UpdateSettings, _>(UpdateSettingsAndPaths {

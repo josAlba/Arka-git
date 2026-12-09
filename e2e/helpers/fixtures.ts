@@ -1429,6 +1429,47 @@ export const blobs: Record<string, Record<string, unknown>> = {
   'workTree|assets/logo.png': pngBlob('assets/logo.png', PNG_AFTER, 64, 134, '5d6e7f8'),
 };
 
+/** F-39: configuración de git ya redactada por el backend (ningún secreto en claro). */
+const GLOBAL_FILE = '/home/ana/.gitconfig';
+const LOCAL_FILE = `${REPO}/.git/config`;
+export const gitConfig = {
+  global: [
+    { key: 'user.name', value: 'Ana Pruebas', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+    { key: 'pull.rebase', value: 'false', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: false },
+    { key: 'core.editor', value: 'code --wait', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+    { key: 'github.token', value: '••••••', origin: GLOBAL_FILE, scope: 'global', sensitive: true, readOnly: false, effective: true },
+    { key: 'credential.helper', value: '••••••', origin: GLOBAL_FILE, scope: 'global', sensitive: true, readOnly: true, effective: true },
+    { key: 'diff.tool', value: 'meld', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+  ],
+  local: [
+    { key: 'pull.rebase', value: 'true', origin: LOCAL_FILE, scope: 'local', sensitive: false, readOnly: false, effective: true },
+    { key: 'core.autocrlf', value: 'input', origin: LOCAL_FILE, scope: 'local', sensitive: false, readOnly: false, effective: true },
+  ],
+  hasLocal: true,
+  effective: [
+    { key: 'core.autocrlf', value: 'input', scope: 'local', sensitive: false },
+    { key: 'core.editor', value: 'code --wait', scope: 'global', sensitive: false },
+    { key: 'core.pager', value: 'less', scope: 'system', sensitive: false },
+    { key: 'diff.tool', value: 'meld', scope: 'global', sensitive: false },
+    { key: 'pull.rebase', value: 'true', scope: 'local', sensitive: false },
+  ],
+  conflicts: [{ key: 'pull.rebase', globalValue: 'false', localValue: 'true' }],
+};
+
+/** F-39.5: herramientas de `git difftool|mergetool --tool-help`. */
+export const externalTools = {
+  diffTools: [
+    { name: 'meld', description: 'Use Meld (requires a graphical session)', available: true, userDefined: false },
+    { name: 'vimdiff', description: 'Use Vim', available: true, userDefined: false },
+    { name: 'bc', description: 'Use Beyond Compare (requires a graphical session)', available: false, userDefined: false },
+  ],
+  mergeTools: [
+    { name: 'meld', description: 'Use Meld (requires a graphical session)', available: true, userDefined: false },
+    { name: 'kdiff3', description: 'Use KDiff3 (requires a graphical session)', available: false, userDefined: false },
+  ],
+  diffTool: 'meld',
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1504,6 +1545,8 @@ export const fixtures = {
   rulesMatches: rulesMatches as Record<string, string[]>,
   trackedIgnored: trackedIgnored as Record<string, unknown>,
   sshKeys: sshKeys as Record<string, unknown>,
+  gitConfig: gitConfig as Record<string, unknown>,
+  externalTools: externalTools as Record<string, unknown>,
   reviewFiles: reviewFiles as Array<Record<string, unknown>>,
   /** F-33.2: estado «Revisado» inicial (ruta → blob revisado). */
   reviewReviewed: { 'docs/guia.md': 'e'.repeat(40) } as Record<string, string>,
