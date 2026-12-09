@@ -1,7 +1,8 @@
 //! #230 / #256: barra de pestañas del repositorio.
 //!
-//! Las pestañas nunca se parten en varias líneas ni se muestran cortadas. Se ven las que
-//! caben en el ancho de la barra y el resto pasa a un menú «Más ▾» al final. La pestaña
+//! Las pestañas nunca se parten en varias líneas ni se muestran cortadas. La barra muestra
+//! solo las principales ([`PRIMARY_TABS`]: Historial, Cambios, Actividad y GitHub) que
+//! quepan en su ancho, y el resto pasa a un menú «Más ▾» al final. La pestaña
 //! activa siempre está a la vista: si estaba en el menú, ocupa el sitio de la última
 //! visible. Un `ResizeObserver` (barra y pestañas) mide los anchos y recalcula el reparto
 //! con [`fit_tabs`], que es lógica pura y probada.
@@ -40,6 +41,10 @@ const TABS: [TabSpec; 12] = [
     (RepoView::Review, "eye", || t("repo.review")),
     (RepoView::Notes, "note", || t("repo.notes")),
 ];
+
+/// Pestañas principales: las `PRIMARY_TABS` primeras de [`TABS`] van en la barra; el resto
+/// vive en el menú «Más» (salvo la activa, que se muestra tras ellas).
+const PRIMARY_TABS: usize = 4;
 
 /// Id del menú «Más», para `aria-controls`.
 const MENU_ID: &str = "repo-tabs-more-menu";
@@ -89,7 +94,14 @@ fn measure_fit(
     let more_width = more.get_bounding_client_rect().width();
     let _ = classes.remove_1(MEASURING);
     let available = f64::from(bar.client_width()) - padding;
-    Some(fit_tabs(&widths, gap, available, more_width, active))
+    Some(fit_tabs(
+        &widths,
+        gap,
+        available,
+        more_width,
+        active,
+        PRIMARY_TABS,
+    ))
 }
 
 /// Elementos del menú «Más», en orden.
