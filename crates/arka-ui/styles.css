@@ -8450,16 +8450,21 @@ h4.assistant-md-h {
   overflow: auto;
   padding-right: 2px;
 }
-@media (max-width: 1080px) {
-  .memory-view {
-    overflow: auto;
-  }
-  .memory-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .memory-aside {
-    overflow: visible;
-  }
+/* Vista estrecha (la mide un ResizeObserver: incluye asistente/terminal abiertos):
+   escenario arriba con altura propia y panel debajo; desplaza la vista entera. */
+.memory-view.compact {
+  overflow: auto;
+}
+.memory-view.compact .memory-body {
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+.memory-view.compact .memory-stage:not(.expanded) {
+  min-height: 460px;
+}
+.memory-view.compact .memory-aside {
+  overflow: visible;
+  padding-right: 0;
 }
 
 /* Escenario animado */
@@ -8564,12 +8569,17 @@ h4.assistant-md-h {
   flex-direction: column;
   align-items: flex-end;
   gap: 1px;
+  min-width: 0;
+  max-width: 100%;
   margin-left: auto;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .mg-clock .muted {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
 }
 .mg-live {
@@ -8646,6 +8656,9 @@ h4.assistant-md-h {
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--bg-1) 88%, transparent);
   backdrop-filter: blur(6px);
+  max-width: calc(100% - 24px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .mg-zoom-level {
   min-width: 58px;

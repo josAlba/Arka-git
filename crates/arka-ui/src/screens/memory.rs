@@ -10,7 +10,10 @@ use arka_contract::{
     MemoryRepoMap, MemoryResume, MemorySearch, MemorySearchDto, MemorySetEnabled, MemoryStatus,
     MemorySymbol, MemorySymbolDto, Message, RepoMapSymbolDto,
 };
+use leptos::html::Div;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
 
 use crate::components::ui::{Callout, Dialog, Field, Wizard};
 use crate::format::format_size;
@@ -1592,8 +1595,46 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         }
     };
 
+    // La vista se apila según su propio ancho: con el asistente o el terminal abiertos la
+    // ventana sigue siendo ancha pero la vista no, y un `@media` no lo detecta. No se usa
+    // `@container` porque la contención rompería el escenario «ver en grande» (fixed).
+    let view_ref = NodeRef::<Div>::new();
+    let compact = RwSignal::new(false);
+    let observer = StoredValue::new_local(None::<(web_sys::ResizeObserver, Closure<dyn FnMut()>)>);
+    Effect::new(move |_| {
+        let Some(el) = view_ref.get() else {
+            return;
+        };
+        if observer.with_value(Option::is_some) {
+            return;
+        }
+        let measured = el.clone();
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let next = memory_graph::is_compact(measured.get_bounding_client_rect().width());
+            if compact.try_get_untracked() != Some(next) {
+                compact.try_set(next);
+            }
+        });
+        if let Ok(ro) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()) {
+            ro.observe(&el);
+            observer.set_value(Some((ro, cb)));
+        }
+    });
+    on_cleanup(move || {
+        observer.try_with_value(|o| {
+            if let Some((ro, _)) = o {
+                ro.disconnect();
+            }
+        });
+    });
+
     view! {
-        <div class="health-view memory-view">
+        <div
+            node_ref=view_ref
+            class=move || {
+                if compact.get() { "health-view memory-view compact" } else { "health-view memory-view" }
+            }
+        >
             <div class="memory-head">
                 <div class="memory-title">
                     <h2>
