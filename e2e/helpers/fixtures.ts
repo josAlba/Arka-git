@@ -467,6 +467,61 @@ export const aiSettings = {
   conventionalCommits: true,
 };
 
+/** #224/#225: traza de una investigación del agente (`assistant.agent`). */
+export const agentSteps = [
+  { tool: 'repo_map', detail: 'repo map: 6 módulos', citations: [], confidence: 'EXTRACTED', status: 'ok' },
+  {
+    tool: 'search',
+    detail: 'búsqueda `favicon`: 0 resultados',
+    citations: [],
+    confidence: 'EXTRACTED',
+    status: 'empty',
+    target: 'favicon',
+  },
+  {
+    tool: 'read_file',
+    detail: 'lectura `README.md`',
+    citations: ['README.md'],
+    confidence: 'EXTRACTED',
+    status: 'ok',
+    target: 'README.md',
+  },
+  {
+    tool: 'read_file',
+    detail: 'read_file: error',
+    citations: [],
+    confidence: 'AMBIGUOUS',
+    status: 'error',
+    target: '.env',
+  },
+  {
+    tool: 'read_file',
+    detail: 'lectura `crates/arka-ui/index.html`',
+    citations: ['crates/arka-ui/index.html'],
+    confidence: 'EXTRACTED',
+    status: 'ok',
+    target: 'crates/arka-ui/index.html',
+  },
+];
+
+export const agentRun = {
+  answer:
+    'El favicon se declara en `crates/arka-ui/index.html`.\n\n## Dónde\n\n- `index.html` enlaza **assets/icon.png**\n- Tauri usa `src-tauri/icons`\n\n```bash\ngit fetch\n```',
+  steps: agentSteps,
+  indexedRev: 'abc1234',
+  stale: false,
+  truncated: false,
+};
+
+/** Progreso que emite el agente por el canal del stream, en orden. */
+export const agentProgress = [
+  { phase: 'thinking', index: 0 },
+  { phase: 'tool', index: 0, tool: 'repo_map' },
+  { phase: 'done', index: 0, step: agentSteps[0] },
+  { phase: 'thinking', index: 1 },
+  { phase: 'tool', index: 1, tool: 'search', target: 'favicon' },
+];
+
 export const ghStatus = {
   installed: true,
   authenticated: true,
@@ -1204,6 +1259,13 @@ export const fixtures = {
   sshDirectories,
   chatPrompts: { prompts: [] },
   chatHistory: [],
+  agentRun,
+  agentProgress: agentProgress as unknown[],
+  /** #224: pausa (ms) entre eventos de progreso del agente. */
+  agentStepMs: 0,
+  /** #224: deja la investigación en curso (el indicador no desaparece). */
+  agentHold: false,
+  chatReply: 'Hola, soy **Arka**. ¿En qué te ayudo?',
   /** F-21: sobrescribe campos de `memory.status` (p. ej. indexación en curso). */
   memoryStatus: {} as Record<string, unknown>,
   memoryRepoMap,

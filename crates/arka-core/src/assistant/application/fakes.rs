@@ -72,6 +72,8 @@ pub struct FakeAi {
     pub requests: Mutex<Vec<(CompletionRequest, String)>>,
     /// Modelo que «informa» el proveedor (#222); `None` = no lo informa.
     pub reported_model: Option<String>,
+    /// Respuestas sucesivas (p. ej. los pasos del agente); agotadas, se usa `reply`.
+    pub script: Mutex<std::collections::VecDeque<String>>,
 }
 
 impl FakeAi {
@@ -86,7 +88,17 @@ impl FakeAi {
             }],
             requests: Mutex::default(),
             reported_model: None,
+            script: Mutex::default(),
         }
+    }
+    /// Contesta primero con `replies` (en orden) y después con `reply`.
+    pub fn scripted(replies: &[&str], reply: AppResult<String>) -> Self {
+        let ai = Self::new(reply);
+        ai.script
+            .lock()
+            .unwrap()
+            .extend(replies.iter().map(|r| (*r).to_string()));
+        ai
     }
     pub fn requests(&self) -> Vec<(CompletionRequest, String)> {
         self.requests.lock().unwrap().clone()
@@ -114,6 +126,10 @@ impl AiCompletionPort for FakeAi {
             .lock()
             .unwrap()
             .push((req, api_key.to_string()));
+        if let Some(next) = self.script.lock().unwrap().pop_front() {
+            ctx.emit(next.clone());
+            return Ok(next);
+        }
         if let Ok(text) = &self.reply {
             for part in text.split(' ') {
                 ctx.emit(format!("{part} "));

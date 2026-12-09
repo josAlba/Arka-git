@@ -39,6 +39,14 @@ impl Ctx {
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
+    /// #224: mismo flag de cancelación pero sin streaming (p. ej. llamadas internas al modelo
+    /// cuyo texto no debe mezclarse con el progreso que emite el handler).
+    pub fn silent(&self) -> Self {
+        Self {
+            sink: None,
+            cancelled: self.cancelled.clone(),
+        }
+    }
 }
 
 /// Handler de un caso de uso (constitución V-S: un handler = un caso de uso).
@@ -249,6 +257,19 @@ mod tests {
         ));
         assert_eq!(*chunks.lock().unwrap(), vec!["boom"]);
         assert_eq!(*seen.lock().unwrap(), vec!["vc.validateBranchName:false"]);
+    }
+
+    #[test]
+    fn i_224_un_contexto_silencioso_no_emite_pero_comparte_la_cancelacion() {
+        let chunks = Arc::new(Mutex::new(Vec::<String>::new()));
+        let c = chunks.clone();
+        let ctx = Ctx::with_sink(Arc::new(move |x| c.lock().unwrap().push(x)));
+        let silent = ctx.silent();
+        silent.emit("oculto");
+        ctx.emit("visible");
+        assert_eq!(*chunks.lock().unwrap(), vec!["visible"]);
+        ctx.cancel();
+        assert!(silent.is_cancelled());
     }
 
     #[test]

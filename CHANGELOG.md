@@ -33,6 +33,24 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   - seguimiento de correcciones: cada comentario indica «Posiblemente corregido» si sus líneas cambiaron desde el
     commit en que se escribió o «Pendiente» si no.
   Fuera de esta entrega: resolver hilos, aprobar o pedir cambios, GitLab/Bitbucket y aprobaciones de varios revisores.
+- **Asistente: indicador vivo mientras investiga o responde** (#224): un icono animado con el paso actual
+  («Buscando `favicon`…», «Leyendo `README.md`…», «Consultando el repo map…»), el tiempo transcurrido en directo
+  («1 min 13 s»), los pasos ya hechos y «Detener». `assistant.agent` ahora se lanza por `dispatch_stream` y emite su
+  progreso como JSON (`AgentProgressDto`); el texto interno del modelo ya no se mezcla con el progreso. Respeta
+  `prefers-reduced-motion`.
+- **Asistente: resumen de la investigación dentro de la respuesta** (#225): la lista plana «Investigación · N paso(s)»
+  del pie se sustituye por un bloque plegable en el propio mensaje con un resumen de una línea («5 pasos · 2 archivos
+  leídos · 1 sin resultados · 1 error»), un icono por tipo de paso (búsqueda, repo map, lectura, contexto, git,
+  historia), el estado de cada uno (OK, sin resultados o error, discreto pero visible) y los archivos citados como
+  enlaces que abren la vista Cambios (diff, historial y blame). La traza se guarda con el mensaje en el historial.
+- **Asistente: panel rediseñado** (#227): estado vacío con sugerencias de preguntas que preparan el texto, el modo y
+  los adjuntos; respuestas maquetadas en Markdown (títulos, listas, código en línea) con bloques de código con
+  «Copiar» y «Ejecutar con wizard» (las acciones destructivas siguen pasando por un wizard) y «Copiar respuesta»;
+  composer en una tarjeta con los adjuntos como chips con icono, «Contexto / Investigar / Plan» como selector
+  segmentado accesible con flechas, botón de envío según el modo (o «Detener» mientras responde) y un indicador
+  de contexto legible («Contexto: 12 % · 4.1k tokens», con el detalle en el tooltip) en lugar del anillo con «0%».
+  Botón «Nueva conversación» en la cabecera, iconos nuevos y animaciones de entrada y escritura discretas, en tema
+  claro y oscuro y con `prefers-reduced-motion`.
 - **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
   `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
   salida conocida).

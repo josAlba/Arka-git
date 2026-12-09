@@ -295,6 +295,26 @@ export async function installTauriMock(
             return data.chatPrompts;
           case 'assistant.history':
             return data.chatHistory;
+          case 'assistant.historySave':
+            return {
+              id: 'conv-e2e',
+              repo: payload.repo,
+              title: 'Conversación E2E',
+              createdAt: '2026-12-09T10:00:00Z',
+              updatedAt: '2026-12-09T10:00:00Z',
+              messages: payload.messages,
+              attachments: payload.attachments ?? [],
+            };
+          case 'assistant.chatPreview':
+            return {
+              characters: String(payload.text ?? '').length,
+              estimatedTokens: Math.max(1, Math.ceil(String(payload.text ?? '').length / 4)) + 4000,
+              attachments: [],
+            };
+          case 'assistant.agent':
+            return data.agentRun;
+          case 'assistant.chat':
+            return { text: data.chatReply, model: 'openrouter/free' };
           case 'mcp.status':
             return {
               enabled: true,
@@ -804,6 +824,16 @@ export async function installTauriMock(
               if (data.cloneStepMs) await new Promise((r) => setTimeout(r, data.cloneStepMs));
             }
             if (data.cloneStepMs) await new Promise(() => undefined);
+          } else if (type === 'assistant.agent') {
+            // #224: el agente emite su progreso como JSON (`AgentProgressDto`).
+            for (const step of data.agentProgress as unknown[]) {
+              if (data.agentStepMs) await new Promise((r) => setTimeout(r, data.agentStepMs));
+              channel.onmessage(JSON.stringify(step));
+            }
+            if (data.agentHold) await new Promise(() => undefined);
+            if (data.agentStepMs) await new Promise((r) => setTimeout(r, data.agentStepMs));
+          } else if (type === 'assistant.chat') {
+            for (const word of String(data.chatReply).split(' ')) channel.onmessage(`${word} `);
           } else {
             channel.onmessage('Progreso simulado');
           }

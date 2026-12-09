@@ -4411,18 +4411,16 @@ pub const DICT: &[Entry] = &[
         "Quitar este contexto",
         "Remove this context"
     ),
-    entry!("assistant.tokens", "~{n} tokens", "~{n} tokens"),
     entry!(
         "assistant.context_usage_hint",
-        "Contexto estimado: {used} de {limit} tokens ({percent}%). Incluye la conversación, el borrador, los adjuntos y la memoria del repositorio.",
-        "Estimated context: {used} of {limit} tokens ({percent}%). Includes the conversation, draft, attachments and repository memory."
+        "Estimación: {used} de {limit} tokens de la ventana del modelo ({percent} %). Incluye la conversación, el borrador, los adjuntos y la memoria del repositorio (≈ 4 caracteres por token).",
+        "Estimate: {used} of {limit} tokens of the model window ({percent}%). Includes the conversation, draft, attachments and repository memory (≈ 4 characters per token)."
     ),
     entry!(
         "assistant.context_usage_aria",
-        "Uso del contexto: {percent}%, {used} de {limit} tokens",
-        "Context usage: {percent}%, {used} of {limit} tokens"
+        "Contexto usado: {percent} %, {used} de {limit} tokens",
+        "Context used: {percent}%, {used} of {limit} tokens"
     ),
-    entry!("assistant.characters", "{n} caracteres", "{n} characters"),
     entry!(
         "assistant.no_conversations",
         "Aún no hay conversaciones guardadas en este repositorio.",
@@ -4898,8 +4896,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "assistant.ask_hint",
-        "Adjunta cambios, una rama, un commit, un archivo, la PR o los conflictos con el botón Contexto.",
-        "Attach changes, a branch, a commit, a file, the PR or conflicts with the Context button."
+        "Elige un modo, adjunta contexto con el clip o empieza con una sugerencia.",
+        "Pick a mode, attach context with the paperclip or start from a suggestion."
     ),
     entry!("assistant.configure_ai", "Configurar IA", "Configure AI"),
     entry!("assistant.context", "Contexto", "Context"),
@@ -4925,15 +4923,173 @@ pub const DICT: &[Entry] = &[
         "Genera un plan citado tras revisar el repositorio",
         "Generate a cited plan after reviewing the repository"
     ),
+    // #225: resumen de la investigación
+    entry!("assistant.trace_title", "Investigación", "Investigation"),
+    entry!("assistant.trace_steps_one", "{n} paso", "{n} step"),
+    entry!("assistant.trace_steps_many", "{n} pasos", "{n} steps"),
     entry!(
-        "assistant.agent_running",
-        "Investigando el repositorio…",
-        "Investigating the repository…"
+        "assistant.trace_files_one",
+        "{n} archivo leído",
+        "{n} file read"
     ),
     entry!(
-        "assistant.agent_steps",
-        "Investigación · {n} paso(s)",
-        "Investigation · {n} step(s)"
+        "assistant.trace_files_many",
+        "{n} archivos leídos",
+        "{n} files read"
+    ),
+    entry!(
+        "assistant.trace_empty_one",
+        "{n} sin resultados",
+        "{n} with no results"
+    ),
+    entry!(
+        "assistant.trace_empty_many",
+        "{n} sin resultados",
+        "{n} with no results"
+    ),
+    entry!("assistant.trace_errors_one", "{n} error", "{n} error"),
+    entry!("assistant.trace_errors_many", "{n} errores", "{n} errors"),
+    entry!("assistant.step_search", "Búsqueda", "Search"),
+    entry!("assistant.step_repo_map", "Repo map", "Repo map"),
+    entry!("assistant.step_read_file", "Lectura", "Read"),
+    entry!("assistant.step_context", "Contexto", "Context"),
+    entry!("assistant.step_git", "Git", "Git"),
+    entry!("assistant.step_history", "Historia", "History"),
+    entry!("assistant.step_other", "Herramienta", "Tool"),
+    entry!("assistant.step_ok", "OK", "OK"),
+    entry!("assistant.step_empty", "Sin resultados", "No results"),
+    entry!("assistant.step_error", "Error", "Error"),
+    entry!(
+        "assistant.open_file_aria",
+        "Abrir {path} en Cambios",
+        "Open {path} in Changes"
+    ),
+    entry!(
+        "assistant.open_file_hint",
+        "Abrir en la vista Cambios (diff, historial y blame)",
+        "Open in the Changes view (diff, history and blame)"
+    ),
+    // #227: rediseño del panel
+    entry!(
+        "assistant.context_usage_label",
+        "Contexto: {percent} % · {tokens} tokens",
+        "Context: {percent}% · {tokens} tokens"
+    ),
+    entry!(
+        "assistant.mode_label",
+        "Modo del asistente",
+        "Assistant mode"
+    ),
+    entry!(
+        "assistant.context_hint",
+        "Responde con el contexto adjunto y la memoria del repositorio",
+        "Answers with the attached context and the repository memory"
+    ),
+    entry!(
+        "assistant.placeholder_investigate",
+        "¿Qué quieres que investigue en el repositorio?",
+        "What should I investigate in the repository?"
+    ),
+    entry!(
+        "assistant.placeholder_plan",
+        "Describe la tarea y prepararé un plan citado…",
+        "Describe the task and I'll prepare a cited plan…"
+    ),
+    entry!(
+        "assistant.keys_hint",
+        "Enter envía · Shift+Enter nueva línea",
+        "Enter to send · Shift+Enter for a new line"
+    ),
+    entry!("assistant.send_investigate", "Investigar", "Investigate"),
+    entry!("assistant.send_plan", "Crear plan", "Create plan"),
+    entry!(
+        "assistant.new_conversation",
+        "Nueva conversación",
+        "New conversation"
+    ),
+    entry!("assistant.copy_answer", "Copiar respuesta", "Copy answer"),
+    entry!("assistant.suggestions", "Sugerencias", "Suggestions"),
+    entry!(
+        "assistant.suggest_overview",
+        "¿Cómo está organizado este repositorio?",
+        "How is this repository organized?"
+    ),
+    entry!(
+        "assistant.suggest_changes",
+        "Resume mis cambios sin commit",
+        "Summarize my uncommitted changes"
+    ),
+    entry!(
+        "assistant.suggest_release",
+        "¿Qué cambió desde la última release?",
+        "What changed since the last release?"
+    ),
+    entry!(
+        "assistant.suggest_plan",
+        "Propón un plan para mejorar los tests",
+        "Propose a plan to improve the tests"
+    ),
+    // #224: indicador vivo
+    entry!("assistant.live_thinking", "Pensando", "Thinking"),
+    entry!(
+        "assistant.live_analyzing",
+        "Analizando lo encontrado",
+        "Analyzing the findings"
+    ),
+    entry!(
+        "assistant.live_answering",
+        "Redactando la respuesta",
+        "Writing the answer"
+    ),
+    entry!("assistant.live_waiting", "Pensando", "Thinking"),
+    entry!("assistant.live_writing", "Escribiendo", "Writing"),
+    entry!("assistant.live_search", "Buscando", "Searching for"),
+    entry!(
+        "assistant.live_repo_map",
+        "Consultando el repo map",
+        "Checking the repo map"
+    ),
+    entry!("assistant.live_read_file", "Leyendo", "Reading"),
+    entry!(
+        "assistant.live_context",
+        "Reuniendo contexto sobre",
+        "Gathering context on"
+    ),
+    entry!("assistant.live_git", "Consultando git", "Checking git"),
+    entry!(
+        "assistant.live_history",
+        "Revisando la historia de",
+        "Reviewing the history of"
+    ),
+    entry!(
+        "assistant.live_other",
+        "Usando una herramienta",
+        "Using a tool"
+    ),
+    entry!(
+        "assistant.live_elapsed",
+        "Tiempo transcurrido",
+        "Elapsed time"
+    ),
+    entry!(
+        "assistant.live_steps_one",
+        "{n} paso hecho",
+        "{n} step done"
+    ),
+    entry!(
+        "assistant.live_steps_many",
+        "{n} pasos hechos",
+        "{n} steps done"
+    ),
+    entry!(
+        "assistant.live_stop_hint",
+        "Detener la respuesta en curso",
+        "Stop the current answer"
+    ),
+    entry!(
+        "assistant.agent_cancelled",
+        "Investigación detenida",
+        "Investigation stopped"
     ),
     entry!(
         "assistant.agent_empty_task",
@@ -4955,8 +5111,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "assistant.message_placeholder",
-        "Pregunta sobre el repositorio… (Enter envía, Shift+Enter nueva línea)",
-        "Ask about the repository… (Enter to send, Shift+Enter for a new line)"
+        "Pregunta sobre el repositorio…",
+        "Ask about the repository…"
     ),
     entry!("assistant.staged", "Cambios en staged", "Staged changes"),
     entry!("assistant.conflicts", "Conflictos", "Conflicts"),

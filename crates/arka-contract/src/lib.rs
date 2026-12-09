@@ -4137,6 +4137,9 @@ pub struct ChatMessageDto {
     /// #222: modelo que generó la respuesta (solo en mensajes del asistente).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// #225: traza de la investigación que produjo la respuesta (solo del agente).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<AgentStepDto>,
 }
 
 /// #222: respuesta del chat y modelo que la generó (el que informa el proveedor, p. ej. el modelo concreto
@@ -4214,6 +4217,17 @@ pub enum AgentModeDto {
     Plan,
 }
 
+/// #225: resultado de un paso de la investigación.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentStepStatusDto {
+    #[default]
+    Ok,
+    /// La herramienta funcionó pero no encontró nada (búsqueda sin resultados…).
+    Empty,
+    Error,
+}
+
 /// F-22.1: una herramienta usada durante la investigación.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -4223,6 +4237,31 @@ pub struct AgentStepDto {
     #[serde(default)]
     pub citations: Vec<String>,
     pub confidence: ConfidenceDto,
+    /// #225: ok, sin resultados o error.
+    #[serde(default)]
+    pub status: AgentStepStatusDto,
+    /// #224/#225: objetivo de la herramienta (consulta, ruta, tipo de git…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+}
+
+/// #224: progreso de `assistant.agent` por `dispatch_stream`; cada fragmento es este JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "phase", rename_all = "camelCase")]
+pub enum AgentProgressDto {
+    /// El modelo decide el siguiente paso (`index` = pasos ya hechos).
+    Thinking { index: u32 },
+    /// Se está ejecutando una herramienta.
+    Tool {
+        index: u32,
+        tool: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+    },
+    /// Paso terminado con su resultado.
+    Done { index: u32, step: AgentStepDto },
+    /// Se redacta la respuesta final con la evidencia reunida.
+    Answering,
 }
 
 /// F-22.1/F-22.2: petición del agente interno (sin MCP, solo lectura).
@@ -7948,5 +7987,49 @@ mod tests {
         })
         .unwrap();
         assert!(target.get("pr").is_none());
+    }
+
+    #[test]
+    fn i_224_el_progreso_del_agente_viaja_como_json_etiquetado() {
+        let tool = AgentProgressDto::Tool {
+            index: 2,
+            tool: "search".into(),
+            target: Some("favicon".into()),
+        };
+        let json = serde_json::to_string(&tool).unwrap();
+        assert_eq!(
+            json,
+            r#"{"phase":"tool","index":2,"tool":"search","target":"favicon"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<AgentProgressDto>(&json).unwrap(),
+            tool
+        );
+        let thinking = serde_json::to_string(&AgentProgressDto::Thinking { index: 0 }).unwrap();
+        assert_eq!(thinking, r#"{"phase":"thinking","index":0}"#);
+        let done: AgentProgressDto = serde_json::from_str(
+            r#"{"phase":"done","index":1,"step":{"tool":"read_file","detail":"x","confidence":"EXTRACTED","status":"error"}}"#,
+        )
+        .unwrap();
+        match done {
+            AgentProgressDto::Done { step, .. } => {
+                assert_eq!(step.status, AgentStepStatusDto::Error)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn i_225_pasos_y_mensajes_antiguos_siguen_siendo_validos() {
+        let step: AgentStepDto =
+            serde_json::from_str(r#"{"tool":"search","detail":"x","confidence":"EXTRACTED"}"#)
+                .unwrap();
+        assert_eq!(step.status, AgentStepStatusDto::Ok);
+        assert_eq!(step.target, None);
+        let msg: ChatMessageDto =
+            serde_json::from_str(r#"{"role":"assistant","content":"hola"}"#).unwrap();
+        assert!(msg.steps.is_empty());
+        let json = serde_json::to_string(&msg).unwrap();
+        assert!(!json.contains("steps"), "{json}");
     }
 }
