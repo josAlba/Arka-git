@@ -1,7 +1,9 @@
+pub mod archive_wizard;
 pub mod audit_panel;
 pub mod changed_files;
 pub mod command_palette;
 pub mod commit_graph;
+pub mod commit_notes;
 pub mod conflict_editor;
 pub mod diff_selection;
 pub mod diff_view;

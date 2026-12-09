@@ -4,6 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Archivar y notas de commit** (F-38, #212): «Archivar…» en el menú contextual de ramas y tags de la barra lateral y
+  «Archivar este commit…» en el Historial exportan el árbol con `git archive` a ZIP o tar.gz, con carpeta de destino
+  elegida en el diálogo nativo, carpeta raíz opcional, patrones a excluir (`:(exclude)`) y el tamaño resultante; nunca
+  incluye `.git` ni pisa un archivo existente sin permiso. El detalle del commit muestra su nota
+  (`refs/notes/commits`) y permite añadirla, editarla o eliminarla con confirmación; la nueva pestaña «Notas» lista y
+  busca los commits con nota y ofrece «Publicar notas» (`git push <remoto> refs/notes/*`) tras confirmar, porque el
+  push normal no las sube.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido

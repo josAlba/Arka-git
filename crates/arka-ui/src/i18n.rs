@@ -10734,6 +10734,295 @@ pub const DICT: &[Entry] = &[
         "Clave subida a GitHub",
         "Key uploaded to GitHub"
     ),
+    // ─────────── F-38 · Archivar y notas de commit ───────────
+    entry!("repo.notes", "Notas", "Notes"),
+    entry!("archive.menu", "Archivar…", "Archive…"),
+    entry!(
+        "archive.menu_commit",
+        "Archivar este commit…",
+        "Archive this commit…"
+    ),
+    entry!(
+        "archive.tag_menu_aria",
+        "Acciones del tag {name}",
+        "Actions for tag {name}"
+    ),
+    entry!("archive.title", "Archivar {ref}", "Archive {ref}"),
+    entry!("archive.step_options", "Opciones", "Options"),
+    entry!(
+        "archive.intro",
+        "Exporta el árbol de archivos de {ref} como un comprimido. Solo incluye los archivos versionados: nunca el historial ni la carpeta .git.",
+        "Exports the file tree of {ref} as a compressed archive. It only includes tracked files: never the history or the .git folder."
+    ),
+    entry!("archive.format", "Formato", "Format"),
+    entry!(
+        "archive.zip_hint",
+        "Se abre en cualquier sistema operativo.",
+        "Opens on any operating system."
+    ),
+    entry!(
+        "archive.targz_hint",
+        "Habitual en Linux y macOS; conserva los permisos de ejecución.",
+        "Common on Linux and macOS; keeps executable permissions."
+    ),
+    entry!(
+        "archive.destination",
+        "Carpeta de destino",
+        "Destination folder"
+    ),
+    entry!(
+        "archive.destination_placeholder",
+        "Ninguna carpeta elegida",
+        "No folder chosen"
+    ),
+    entry!("archive.pick", "Elegir carpeta…", "Choose folder…"),
+    entry!(
+        "archive.pick_title",
+        "Carpeta donde guardar el comprimido",
+        "Folder to save the archive in"
+    ),
+    entry!("archive.file_name", "Nombre del archivo", "File name"),
+    entry!(
+        "archive.file_name_invalid",
+        "Escribe un nombre sin barras que no empiece por «-».",
+        "Type a name without slashes that does not start with “-”."
+    ),
+    entry!(
+        "archive.prefix",
+        "Carpeta raíz dentro del comprimido (opcional)",
+        "Root folder inside the archive (optional)"
+    ),
+    entry!(
+        "archive.prefix_hint",
+        "Al descomprimir, todo quedará dentro de esta carpeta.",
+        "When extracted, everything will be inside this folder."
+    ),
+    entry!(
+        "archive.excludes",
+        "Excluir (opcional)",
+        "Exclude (optional)"
+    ),
+    entry!(
+        "archive.excludes_hint",
+        "Un patrón por línea, relativo a la raíz del repositorio (p. ej. target/ o *.log).",
+        "One pattern per line, relative to the repository root (e.g. target/ or *.log)."
+    ),
+    entry!("archive.summary_ref", "Origen: {ref}", "Source: {ref}"),
+    entry!(
+        "archive.summary_format",
+        "Formato: {format}",
+        "Format: {format}"
+    ),
+    entry!(
+        "archive.summary_prefix",
+        "Carpeta raíz: {prefix}",
+        "Root folder: {prefix}"
+    ),
+    entry!(
+        "archive.summary_no_prefix",
+        "Sin carpeta raíz",
+        "No root folder"
+    ),
+    entry!(
+        "archive.summary_excludes",
+        "Se excluye: {list}",
+        "Excluded: {list}"
+    ),
+    entry!(
+        "archive.summary_no_excludes",
+        "No se excluye nada",
+        "Nothing excluded"
+    ),
+    entry!(
+        "archive.no_git",
+        "El comprimido no incluye la carpeta .git ni el historial; no modifica el repositorio.",
+        "The archive does not include the .git folder or the history; the repository is not modified."
+    ),
+    entry!(
+        "archive.exists",
+        "Ya existe un archivo con ese nombre en la carpeta elegida.",
+        "A file with that name already exists in the chosen folder."
+    ),
+    entry!(
+        "archive.overwrite",
+        "Sobrescribir el archivo existente",
+        "Overwrite the existing file"
+    ),
+    entry!("archive.confirm", "Archivar", "Archive"),
+    entry!("archive.done", "Comprimido creado", "Archive created"),
+    entry!("archive.done_detail", "Tamaño: {size}", "Size: {size}"),
+    entry!("archive.size", "Tamaño: {size}", "Size: {size}"),
+    entry!(
+        "archive.failed",
+        "No se pudo crear el comprimido",
+        "Could not create the archive"
+    ),
+    entry!("archive.reveal", "Mostrar en la carpeta", "Show in folder"),
+    entry!(
+        "archive.reveal_failed",
+        "No se pudo abrir la carpeta",
+        "Could not open the folder"
+    ),
+    entry!("notes.section", "Nota", "Note"),
+    entry!("notes.has_note", "Con nota", "Has note"),
+    entry!(
+        "notes.none",
+        "Este commit no tiene nota.",
+        "This commit has no note."
+    ),
+    entry!("notes.loading", "Cargando notas…", "Loading notes…"),
+    entry!("notes.add", "Añadir nota", "Add note"),
+    entry!("notes.edit", "Editar nota", "Edit note"),
+    entry!("notes.remove", "Eliminar nota", "Remove note"),
+    entry!(
+        "notes.add_title",
+        "Añadir nota a {hash}",
+        "Add note to {hash}"
+    ),
+    entry!(
+        "notes.edit_title",
+        "Editar la nota de {hash}",
+        "Edit the note of {hash}"
+    ),
+    entry!("notes.step_write", "Escribir", "Write"),
+    entry!("notes.text", "Texto de la nota", "Note text"),
+    entry!(
+        "notes.placeholder",
+        "Por ejemplo: revisado por QA, desplegado en producción…",
+        "For example: reviewed by QA, deployed to production…"
+    ),
+    entry!(
+        "notes.empty",
+        "La nota no puede estar vacía.",
+        "The note cannot be empty."
+    ),
+    entry!(
+        "notes.confirm_intro",
+        "Se guardará esta nota en {hash} (refs/notes/commits):",
+        "This note will be saved on {hash} (refs/notes/commits):"
+    ),
+    entry!(
+        "notes.no_commit",
+        "La nota no crea un commit nuevo ni cambia el hash del commit.",
+        "The note does not create a new commit or change the commit hash."
+    ),
+    entry!(
+        "notes.not_pushed",
+        "Las notas no se suben con el push normal: usa «Publicar notas» en la pestaña Notas.",
+        "Notes are not uploaded by a normal push: use “Publish notes” in the Notes tab."
+    ),
+    entry!("notes.save", "Guardar nota", "Save note"),
+    entry!("notes.saved", "Nota guardada", "Note saved"),
+    entry!(
+        "notes.save_failed",
+        "No se pudo guardar la nota",
+        "Could not save the note"
+    ),
+    entry!(
+        "notes.remove_title",
+        "Eliminar la nota de {hash}",
+        "Remove the note of {hash}"
+    ),
+    entry!(
+        "notes.remove_intro",
+        "Se eliminará la nota de {hash}:",
+        "The note of {hash} will be removed:"
+    ),
+    entry!(
+        "notes.remove_warning",
+        "Queda en el historial de refs/notes/commits, pero desaparece del commit. Si ya la publicaste, el remoto la conserva hasta que vuelvas a publicar.",
+        "It stays in the refs/notes/commits history but disappears from the commit. If you already published it, the remote keeps it until you publish again."
+    ),
+    entry!("notes.remove_confirm", "Eliminar nota", "Remove note"),
+    entry!("notes.removed", "Nota eliminada", "Note removed"),
+    entry!(
+        "notes.remove_failed",
+        "No se pudo eliminar la nota",
+        "Could not remove the note"
+    ),
+    entry!("notes.title", "Notas de commit", "Commit notes"),
+    entry!(
+        "notes.subtitle",
+        "Anotaciones de refs/notes/commits: no cambian los commits.",
+        "Annotations from refs/notes/commits: they do not change the commits."
+    ),
+    entry!(
+        "notes.push_warning_title",
+        "Las notas no se publican automáticamente",
+        "Notes are not published automatically"
+    ),
+    entry!(
+        "notes.push_warning",
+        "El push normal no sube refs/notes/*. Publícalas de forma explícita cuando quieras compartirlas.",
+        "A normal push does not upload refs/notes/*. Publish them explicitly when you want to share them."
+    ),
+    entry!("notes.publish", "Publicar notas", "Publish notes"),
+    entry!(
+        "notes.publish_hint",
+        "Sube refs/notes/* a un remoto",
+        "Upload refs/notes/* to a remote"
+    ),
+    entry!(
+        "notes.publish_no_remote",
+        "Añade un remoto para publicar las notas",
+        "Add a remote to publish the notes"
+    ),
+    entry!("notes.publish_title", "Publicar notas", "Publish notes"),
+    entry!(
+        "notes.publish_intro",
+        "Notas locales: {n}. Elige el remoto donde publicarlas.",
+        "Local notes: {n}. Choose the remote to publish them to."
+    ),
+    entry!("notes.remote", "Remoto", "Remote"),
+    entry!(
+        "notes.publish_confirm_intro",
+        "Se subirán todas las notas locales a {remote}.",
+        "All local notes will be uploaded to {remote}."
+    ),
+    entry!(
+        "notes.publish_warning",
+        "Si alguien publicó otras notas en el remoto, git rechazará el envío: trae primero sus notas.",
+        "If someone else published other notes to the remote, git will reject the push: fetch their notes first."
+    ),
+    entry!("notes.publish_confirm", "Publicar", "Publish"),
+    entry!(
+        "notes.published",
+        "Notas publicadas en {remote}",
+        "Notes published to {remote}"
+    ),
+    entry!(
+        "notes.publish_failed",
+        "No se pudieron publicar las notas",
+        "Could not publish the notes"
+    ),
+    entry!("notes.search", "Buscar notas", "Search notes"),
+    entry!(
+        "notes.search_placeholder",
+        "Buscar por texto, asunto, autor o hash",
+        "Search by text, subject, author or hash"
+    ),
+    entry!("notes.count", "{shown} de {total}", "{shown} of {total}"),
+    entry!("notes.list_aria", "Commits con nota", "Commits with notes"),
+    entry!(
+        "notes.open_history",
+        "Ver en el historial",
+        "View in history"
+    ),
+    entry!(
+        "notes.empty_title",
+        "Ningún commit tiene notas",
+        "No commit has notes"
+    ),
+    entry!(
+        "notes.empty_hint",
+        "Añade una desde el detalle de un commit en el Historial.",
+        "Add one from a commit's detail in History."
+    ),
+    entry!(
+        "notes.no_match",
+        "Ninguna nota coincide con la búsqueda.",
+        "No note matches the search."
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

@@ -14899,3 +14899,208 @@ button.sig-badge:focus-visible {
     margin-left: var(--space-3);
   }
 }
+
+/* ───────── F-38 · Archivar y notas de commit (#212) ───────── */
+.archive-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: min(560px, 80vw);
+}
+.archive-intro {
+  margin: 0;
+}
+.archive-formats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-2);
+}
+.archive-format {
+  flex-direction: column;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.archive-destination {
+  gap: var(--space-2);
+  align-items: center;
+}
+.archive-destination .input {
+  min-width: 0;
+}
+.archive-excludes {
+  resize: vertical;
+  min-height: 64px;
+}
+.archive-output {
+  word-break: break-all;
+}
+.archive-exists {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.archive-result {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+}
+.archive-result-icon {
+  color: var(--ok);
+  display: inline-flex;
+}
+.archive-result-path {
+  word-break: break-all;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+  margin-top: 2px;
+}
+.archive-size {
+  margin-top: var(--space-1);
+  font-weight: 600;
+}
+.archive-result-actions {
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.commit-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.commit-note-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.commit-note-body {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: var(--font-sm);
+  max-height: 240px;
+  overflow: auto;
+}
+.commit-note-empty {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.note-editor,
+.note-remove,
+.notes-publish-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: min(520px, 80vw);
+}
+.note-text {
+  resize: vertical;
+  min-height: 140px;
+}
+.notes-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  height: 100%;
+  overflow: auto;
+}
+.notes-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.notes-header h2 {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+.notes-header p {
+  margin: 0;
+}
+.notes-push-warning {
+  align-items: center;
+}
+.notes-push-warning p {
+  margin: 2px 0 0;
+  color: var(--fg-1);
+  font-size: var(--font-sm);
+}
+.notes-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.notes-search .input {
+  flex: 1;
+  min-width: 0;
+}
+.notes-count {
+  font-size: var(--font-sm);
+  white-space: nowrap;
+}
+.notes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.note-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.note-row:last-child {
+  border-bottom: 0;
+}
+.note-row:hover,
+.note-row:focus-within {
+  background: var(--bg-hover);
+}
+.note-row-icon {
+  color: var(--accent);
+  display: inline-flex;
+  padding-top: 6px;
+}
+.note-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.note-row-head {
+  gap: var(--space-2);
+  min-width: 0;
+}
+.note-row-summary {
+  min-width: 0;
+  font-weight: 600;
+}
+.note-row-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.note-row-meta {
+  font-size: var(--font-sm);
+}
+.note-row-actions {
+  display: flex;
+  gap: 2px;
+}
+.notes-no-match {
+  margin: 0;
+}

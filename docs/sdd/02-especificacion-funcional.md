@@ -1888,3 +1888,91 @@ Escenario: Instalada con .deb
   Cuando pulso "Buscar actualizaciones"
   Entonces se me indica que la actualice con el gestor de paquetes
 ```
+
+## F-38 · Archivar una ref y notas de commit — P2
+
+**Objetivo**: cerrar dos huecos clásicos de los clientes git: exportar una rama, tag o commit como comprimido sin
+historial y consultar o escribir notas de commit (`git notes`) sin tocar los commits (#212). Relacionado con F-17
+(Mantenimiento) y F-02.3 (detalle de commit).
+
+### F-38.1 Archivar una rama, tag o commit
+- Entradas: **«Archivar…»** en el menú contextual (clic derecho) de cada rama local o remota y de cada tag de la barra
+  lateral, y **«Archivar este commit…»** en el menú contextual de un commit del Historial.
+- Wizard de dos pasos:
+  1. **Opciones**: formato **ZIP** o **tar.gz**; **carpeta de destino** elegida con el diálogo nativo
+     (`shell.pickDirectory`); **nombre del archivo** (sugerido `<repo>-<ref>.<ext>`, cambia de extensión al cambiar
+     de formato y se le añade si falta); **carpeta raíz** opcional dentro del comprimido (`--prefix=<carpeta>/`) y
+     **patrones a excluir**, uno por línea, que se pasan como pathspec `:(exclude)<patrón>`.
+  2. **Resumen** con origen, formato, ruta final, prefijo, exclusiones y el comando equivalente, y confirmación.
+- Al terminar muestra la ruta y el **tamaño resultante** con «Mostrar en la carpeta».
+- El comprimido **nunca incluye `.git` ni el historial** (`git archive` exporta solo el árbol del commit) y no modifica
+  el repositorio.
+- Si el archivo ya existe no se pisa (`archive.exists`): el resumen ofrece «Sobrescribir el archivo existente».
+- `git archive` escribe en un temporal oculto junto al destino y se renombra al terminar: un fallo no deja un
+  comprimido a medias ni estropea el anterior.
+- Validación (pura, `version_control::domain::archive`): ref no vacía, sin espacios, sin `..` ni aspecto de opción
+  (`archive.invalid-ref`); carpeta de destino absoluta (`archive.invalid-directory`); nombre sin barras ni `-` inicial
+  (`archive.invalid-name`); prefijo relativo sin `..` (`archive.invalid-prefix`); exclusiones relativas, sin `..` ni
+  pathspec mágica propia (`archive.invalid-exclude`), como mucho 64. Ref inexistente: `archive.unknown-ref`.
+
+### F-38.2 Nota en el detalle del commit
+- El detalle del commit del Historial tiene una sección **«Nota»** con el indicador «Con nota» y el contenido de la
+  nota de `refs/notes/commits` (`git notes --ref=refs/notes/commits show`), o «Este commit no tiene nota».
+
+### F-38.3 Añadir, editar y eliminar una nota
+- **Añadir nota / Editar nota**: wizard *Escribir → Confirmar* con vista previa, el comando equivalente y los avisos
+  «la nota no crea un commit nuevo ni cambia el hash» y «las notas no se suben con el push normal». Se guarda con
+  `git notes add -f -F - <hash>` y el texto por **stdin** (nunca por un shell). La nota no puede estar vacía
+  (`notes.empty`) ni superar 64 KB (`notes.too-long`).
+- **Eliminar nota**: wizard de confirmación con la nota que se borra (`git notes remove --ignore-missing <hash>`);
+  queda en el historial de `refs/notes/commits`.
+- Añadir o editar una nota no crea commits en la rama y queda reflejado en el historial de `refs/notes/commits`.
+
+### F-38.4 Pestaña «Notas»
+- Nueva pestaña **Notas** del repositorio con los commits que tienen nota (como mucho 1000), del más reciente al más
+  antiguo: hash (clic → detalle del commit en el Historial), asunto, primera línea de la nota, autor y fecha.
+- **Búsqueda** en el texto de la nota, el asunto, el autor o por prefijo del hash, con el recuento «N de M».
+- Editar y eliminar desde cada fila con los wizards de F-38.3. Estado vacío si ningún commit tiene notas.
+
+### F-38.5 Publicar notas
+- Aviso permanente en la pestaña: **las notas no se suben con el push normal**. Botón **«Publicar notas»**
+  (deshabilitado sin remotos) que abre un wizard *Resumen → Confirmar*: elige el remoto (por defecto `origin`),
+  muestra `git push <remoto> 'refs/notes/*:refs/notes/*'` y avisa de que git rechazará el envío si el remoto tiene
+  otras notas. Es una operación separada del push de ramas.
+
+### F-38.6 Contrato y arquitectura
+- Command `vc.archive` (`ArchiveRef { repo, reference, format: zip|tar-gz, prefix, directory, fileName, excludes,
+  overwrite }` → `ArchiveResultDto { path, sizeBytes }`).
+- Query `vc.notes.show` (`VcCommitNote { repo, hash }` → `Option<String>`), commands `vc.notes.set`
+  (`SetCommitNote { repo, hash, text }`) y `vc.notes.remove` (`RemoveCommitNote { repo, hash }`), query
+  `vc.notes.list` (`VcNotes { repo }` → `Vec<CommitNoteDto>`) y command `vc.notes.push`
+  (`PushNotes { repo, remote }`, remoto validado con `RemoteName`).
+- Puertos `ArchiveGateway` y `NotesGateway`; adaptadores `GitArchive` y `GitNotes` en `arka-infra` (args en array,
+  `--ref=refs/notes/commits` explícito, `git log --no-walk --stdin --notes` para el listado) con tests de integración
+  contra repositorios temporales (`crates/arka-infra/tests/archive_notes.rs`).
+- **MVP implementado**: F-38.1–F-38.6. **Diferido**: progreso en vivo del archivado (se muestra ocupado), autor y
+  fecha de la propia nota (se muestran los del commit), elegir otros namespaces de notas, traer notas del remoto
+  (`fetch refs/notes/*`), indicador de notas en las filas del grafo y archivar el repositorio completo con historial.
+
+```gherkin
+Escenario: Archivar main
+  Dado un repositorio con la rama main
+  Cuando elijo «Archivar…» en main, una carpeta y el formato ZIP, y confirmo
+  Entonces se crea el comprimido con el árbol de main y sin la carpeta .git
+  Y veo su tamaño y «Mostrar en la carpeta»
+
+Escenario: Excluir patrones
+  Dado un repositorio con target/ y archivos *.log versionados
+  Cuando archivo con las exclusiones "target/" y "*.log"
+  Entonces el comprimido no contiene target/ ni archivos .log
+
+Escenario: Editar una nota
+  Dado un commit con la nota "Revisado"
+  Cuando edito la nota a "Desplegado" y confirmo
+  Entonces el detalle muestra "Desplegado" y el hash del commit no cambia
+
+Escenario: Publicar notas
+  Dado un repositorio con notas locales y el remoto origin
+  Cuando pulso «Publicar notas» y confirmo
+  Entonces se ejecuta git push origin 'refs/notes/*:refs/notes/*', separado del push de ramas
+```
