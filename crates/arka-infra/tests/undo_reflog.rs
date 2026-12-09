@@ -4,13 +4,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arka_contract::{
-    Commit, DeleteBranch, ReflogActionDto, RestoreRef, UndoActionDto, UndoLastOperation,
-    UndoWarningDto, VcReflog, VcUndoPreview,
+    Commit, DeleteBranch, ExpireReflog, ReflogActionDto, RestoreRef, UndoActionDto,
+    UndoLastOperation, UndoWarningDto, VcLostCommits, VcRefDiff, VcReflog, VcUndoPreview,
 };
 use arka_core::shared::{Ctx, FixedClock, Handler, InMemoryDocumentStore};
 use arka_core::version_control::application::ports::RefGateway;
 use arka_core::version_control::application::{
-    CommitHandler, DeleteBranchHandler, JournaledHandler, ReflogQueryHandler, RestoreRefHandler,
+    CommitHandler, DeleteBranchHandler, ExpireReflogHandler, JournaledHandler,
+    LostCommitsQueryHandler, RefDiffQueryHandler, ReflogQueryHandler, RestoreRefHandler,
     UndoLastOperationHandler, UndoPreviewHandler,
 };
 use arka_core::version_control::domain::OperationJournal;
@@ -317,4 +318,100 @@ async fn f_25_restaurar_otra_rama_la_mueve_sin_tocar_head() {
         .expect("restore dev");
     assert_eq!(sb.head().await, head);
     assert_eq!(sb.sh(&["rev-parse", "dev"]).await, first);
+}
+
+/// F-25.3–F-25.5: diff de una entrada, commit perdido recuperable y limpieza del reflog.
+#[tokio::test]
+async fn f_25_diff_perdidos_y_limpieza_del_reflog_real() {
+    let sb = Sandbox::new().await;
+    let first = sb.head().await;
+    sb.commit_file("b.txt", "perdido\n", "wip: se perderá")
+        .await;
+    let lost = sb.head().await;
+    sb.sh(&["reset", "-q", "--hard", &first]).await;
+    let refs = Arc::new(GitRefs::new(sb.git.clone()));
+
+    // Diff entre HEAD y la entrada anterior al reset: añade b.txt.
+    let diff = RefDiffQueryHandler::new(refs.clone())
+        .handle(
+            VcRefDiff {
+                repo: sb.root(),
+                target: "HEAD@{1}".into(),
+                own_changes: false,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("diff");
+    assert!(diff.patch.contains("+++ b/b.txt"), "{}", diff.patch);
+    assert!(diff.patch.contains("+perdido"));
+
+    // El commit solo lo sostiene el reflog: fsck --no-reflogs lo da por perdido.
+    let found = LostCommitsQueryHandler::new(refs.clone())
+        .handle(VcLostCommits { repo: sb.root() }, &Ctx::default())
+        .await
+        .expect("lost");
+    let item = found.iter().find(|c| c.hash == lost).expect("perdido");
+    assert_eq!(item.summary, "wip: se perderá");
+    assert_eq!(item.author_name, "Test");
+    let own = RefDiffQueryHandler::new(refs.clone())
+        .handle(
+            VcRefDiff {
+                repo: sb.root(),
+                target: lost.clone(),
+                own_changes: true,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("show");
+    assert!(own.patch.contains("+perdido"));
+
+    // Recuperarlo creando una rama lo hace alcanzable de nuevo.
+    sb.sh(&["branch", "rescate", &lost]).await;
+    let after = LostCommitsQueryHandler::new(refs.clone())
+        .handle(VcLostCommits { repo: sb.root() }, &Ctx::default())
+        .await
+        .expect("lost again");
+    assert!(after.iter().all(|c| c.hash != lost));
+
+    // Limpieza: sin confirmación no toca nada; con ella vacía el reflog.
+    let expire = ExpireReflogHandler::new(refs.clone());
+    let name = sb.dir.file_name().unwrap().to_string_lossy().into_owned();
+    let e = expire
+        .handle(
+            ExpireReflog {
+                repo: sb.root(),
+                days: 0,
+                confirm: "otro".into(),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "reflog.confirm-mismatch");
+    assert!(
+        !refs
+            .reflog(&sb.root(), "HEAD", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    expire
+        .handle(
+            ExpireReflog {
+                repo: sb.root(),
+                days: 0,
+                confirm: name,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("expire");
+    assert!(
+        refs.reflog(&sb.root(), "HEAD", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

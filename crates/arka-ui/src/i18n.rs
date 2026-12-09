@@ -9021,6 +9021,466 @@ pub const DICT: &[Entry] = &[
         "No files match these filters"
     ),
     entry!("compare.diff", "Diff del archivo", "File diff"),
+    // ─────────── F-25.3–F-25.6 · Reflog: diff, perdidos, aviso y limpieza (#199) ───────────
+    entry!(
+        "reflog.view_diff",
+        "Ver cambios respecto a HEAD",
+        "View changes against HEAD"
+    ),
+    entry!("reflog.copy_hash", "Copiar hash", "Copy hash"),
+    entry!(
+        "reflog.hash_copied",
+        "Hash copiado: {hash}",
+        "Hash copied: {hash}"
+    ),
+    entry!(
+        "reflog.diff_title",
+        "De HEAD a {target}",
+        "From HEAD to {target}"
+    ),
+    entry!(
+        "reflog.diff_own_title",
+        "Cambios del commit {target}",
+        "Changes in commit {target}"
+    ),
+    entry!(
+        "reflog.diff_hint",
+        "Lo que cambiaría si restauras a esta entrada (git diff HEAD <entrada>). No se modifica nada.",
+        "What would change if you restore to this entry (git diff HEAD <entry>). Nothing is modified."
+    ),
+    entry!(
+        "reflog.diff_own_hint",
+        "Cambios que introduce este commit perdido (git show). No se modifica nada.",
+        "Changes introduced by this lost commit (git show). Nothing is modified."
+    ),
+    entry!(
+        "reflog.diff_truncated",
+        "El diff es muy grande y se muestra recortado.",
+        "The diff is very large and is shown truncated."
+    ),
+    entry!(
+        "reflog.diff_empty",
+        "Sin diferencias con HEAD",
+        "No differences with HEAD"
+    ),
+    entry!("reflog.lost_title", "Commits perdidos", "Lost commits"),
+    entry!(
+        "reflog.lost_hint",
+        "Busca commits que ya no alcanza ninguna rama ni tag (git fsck --no-reflogs). Puede tardar en repositorios grandes.",
+        "Look for commits no branch or tag reaches anymore (git fsck --no-reflogs). It may take a while on large repositories."
+    ),
+    entry!(
+        "reflog.lost_search",
+        "Buscar commits perdidos",
+        "Find lost commits"
+    ),
+    entry!(
+        "reflog.lost_empty",
+        "No hay commits perdidos.",
+        "There are no lost commits."
+    ),
+    entry!(
+        "reflog.lost_inspect",
+        "Inspeccionar el commit",
+        "Inspect the commit"
+    ),
+    entry!(
+        "reflog.lost_recover",
+        "Recuperar creando una rama",
+        "Recover by creating a branch"
+    ),
+    entry!(
+        "reflog.lost_failed",
+        "No se pudieron buscar los commits perdidos",
+        "Could not look for lost commits"
+    ),
+    entry!(
+        "reflog.hint_title",
+        "Puedes deshacerlo desde Reflog",
+        "You can undo this from Reflog"
+    ),
+    entry!("reflog.hint_open", "Abrir Reflog", "Open Reflog"),
+    entry!("settings.advanced", "Avanzado", "Advanced"),
+    entry!(
+        "settings.advanced_intro",
+        "Operaciones poco habituales que borran información. Cada una pide confirmación escrita.",
+        "Uncommon operations that delete information. Each one asks for a typed confirmation."
+    ),
+    entry!(
+        "reflog.expire_title",
+        "Limpiar el reflog",
+        "Clean up the reflog"
+    ),
+    entry!(
+        "reflog.expire_intro",
+        "Borra entradas antiguas del reflog de todas las referencias (git reflog expire). Después no podrás recuperar desde Reflog lo que quede fuera.",
+        "Deletes old reflog entries of every reference (git reflog expire). Afterwards you cannot recover from Reflog what falls outside."
+    ),
+    entry!(
+        "reflog.expire_no_repo",
+        "Abre un repositorio para poder limpiar su reflog.",
+        "Open a repository to clean up its reflog."
+    ),
+    entry!("reflog.expire_repo_label", "Repositorio", "Repository"),
+    entry!(
+        "reflog.expire_days",
+        "Entradas a borrar",
+        "Entries to delete"
+    ),
+    entry!("reflog.expire_days_all", "Todas", "All"),
+    entry!(
+        "reflog.expire_days_n",
+        "Más antiguas de {days} días",
+        "Older than {days} days"
+    ),
+    entry!(
+        "reflog.expire_open",
+        "Limpiar el reflog…",
+        "Clean up the reflog…"
+    ),
+    entry!(
+        "reflog.expire_repo",
+        "Repositorio: {repo}",
+        "Repository: {repo}"
+    ),
+    entry!(
+        "reflog.expire_all",
+        "Se borrarán todas las entradas del reflog.",
+        "Every reflog entry will be deleted."
+    ),
+    entry!(
+        "reflog.expire_older",
+        "Se borrarán las entradas de más de {days} días.",
+        "Entries older than {days} days will be deleted."
+    ),
+    entry!(
+        "reflog.expire_warning",
+        "No se puede deshacer: los commits que solo sostenía el reflog podrán desaparecer en la próxima recolección de basura.",
+        "This cannot be undone: commits only the reflog kept may disappear on the next garbage collection."
+    ),
+    entry!(
+        "reflog.expire_type",
+        "Escribe «{name}» para confirmar.",
+        "Type “{name}” to confirm."
+    ),
+    entry!(
+        "reflog.expire_type_label",
+        "Nombre del repositorio",
+        "Repository name"
+    ),
+    entry!(
+        "reflog.expire_confirm",
+        "Limpiar el reflog",
+        "Clean up the reflog"
+    ),
+    entry!("reflog.expire_done", "Reflog limpiado", "Reflog cleaned up"),
+    entry!(
+        "reflog.expire_failed",
+        "No se pudo limpiar el reflog",
+        "Could not clean up the reflog"
+    ),
+    // ─────────── F-26.3–F-26.7 · Submódulos: rama, añadir, quitar, remoto y enlaces (#200) ───────────
+    entry!("submodules.nested", "anidado", "nested"),
+    entry!(
+        "submodules.branch_hint",
+        "Rama configurada en .gitmodules",
+        "Branch configured in .gitmodules"
+    ),
+    entry!(
+        "submodules.tracking_hint",
+        "Commits por delante / por detrás de su rama remota (según el último fetch del submódulo)",
+        "Commits ahead / behind its remote branch (as of the submodule's last fetch)"
+    ),
+    entry!("submodules.add", "Añadir submódulo…", "Add submodule…"),
+    entry!(
+        "submodules.add_title",
+        "Añadir un submódulo",
+        "Add a submodule"
+    ),
+    entry!(
+        "submodules.add_url",
+        "URL del repositorio",
+        "Repository URL"
+    ),
+    entry!(
+        "submodules.add_path",
+        "Ruta en este repositorio",
+        "Path in this repository"
+    ),
+    entry!(
+        "submodules.add_path_help",
+        "Relativa a la raíz y libre: no puede existir ni estar en el índice.",
+        "Relative to the root and free: it cannot exist or be in the index."
+    ),
+    entry!(
+        "submodules.add_branch",
+        "Rama (opcional)",
+        "Branch (optional)"
+    ),
+    entry!(
+        "submodules.add_branch_help",
+        "Se guarda en .gitmodules y la usa «Actualizar al remoto».",
+        "Saved in .gitmodules and used by “Update to remote”."
+    ),
+    entry!(
+        "submodules.add_summary",
+        "Se añadirá {url} en {path}.",
+        "{url} will be added at {path}."
+    ),
+    entry!(
+        "submodules.add_exists",
+        "Ya hay algo en esa ruta. Vuelve atrás y elige otra.",
+        "Something already exists at that path. Go back and choose another."
+    ),
+    entry!(
+        "submodules.add_no_commit",
+        "No se hace commit: el cambio queda preparado para revisarlo en Cambios.",
+        "Nothing is committed: the change is staged for you to review in Changes."
+    ),
+    entry!(
+        "submodules.add_confirm",
+        "Añadir submódulo",
+        "Add submodule"
+    ),
+    entry!(
+        "submodules.added",
+        "Submódulo añadido en {path}",
+        "Submodule added at {path}"
+    ),
+    entry!(
+        "submodules.add_failed",
+        "No se pudo añadir el submódulo",
+        "Could not add the submodule"
+    ),
+    entry!(
+        "submodules.remove_one",
+        "Quitar el submódulo…",
+        "Remove the submodule…"
+    ),
+    entry!(
+        "submodules.remove_title",
+        "Quitar un submódulo",
+        "Remove a submodule"
+    ),
+    entry!(
+        "submodules.remove_keep_files",
+        "Conservar los archivos en disco",
+        "Keep the files on disk"
+    ),
+    entry!(
+        "submodules.remove_keep_files_on",
+        "Solo se deja de registrar: la carpeta y su contenido se quedan donde están.",
+        "It is only unregistered: the folder and its contents stay where they are."
+    ),
+    entry!(
+        "submodules.remove_keep_files_off",
+        "Se desinicializa y se borra su carpeta (git submodule deinit + git rm).",
+        "It is deinitialized and its folder is deleted (git submodule deinit + git rm)."
+    ),
+    entry!(
+        "submodules.remove_keep_gitmodules",
+        "Conservar su entrada en .gitmodules",
+        "Keep its entry in .gitmodules"
+    ),
+    entry!(
+        "submodules.remove_no_commit",
+        "No se hace commit: los cambios quedan preparados en Cambios.",
+        "Nothing is committed: the changes stay staged in Changes."
+    ),
+    entry!(
+        "submodules.remove_type",
+        "Escribe «{path}» para confirmar.",
+        "Type “{path}” to confirm."
+    ),
+    entry!(
+        "submodules.remove_type_label",
+        "Ruta del submódulo",
+        "Submodule path"
+    ),
+    entry!(
+        "submodules.remove_confirm",
+        "Quitar submódulo",
+        "Remove submodule"
+    ),
+    entry!(
+        "submodules.removed",
+        "Submódulo {path} quitado",
+        "Submodule {path} removed"
+    ),
+    entry!(
+        "submodules.remove_failed",
+        "No se pudo quitar el submódulo",
+        "Could not remove the submodule"
+    ),
+    entry!(
+        "submodules.remote_one",
+        "Actualizar al remoto…",
+        "Update to remote…"
+    ),
+    entry!(
+        "submodules.remote_title",
+        "Actualizar {path} al remoto",
+        "Update {path} to remote"
+    ),
+    entry!(
+        "submodules.remote_range",
+        "De {from} a {to} ({upstream})",
+        "From {from} to {to} ({upstream})"
+    ),
+    entry!(
+        "submodules.remote_hint",
+        "El rango se calcula con el último fetch del submódulo; al confirmar, git vuelve a traer el remoto.",
+        "The range uses the submodule's last fetch; on confirm, git fetches the remote again."
+    ),
+    entry!(
+        "submodules.remote_up_to_date",
+        "El submódulo ya está en el último commit de su rama remota.",
+        "The submodule is already at the latest commit of its remote branch."
+    ),
+    entry!(
+        "submodules.remote_commits",
+        "Commits que se incorporan",
+        "Incoming commits"
+    ),
+    entry!(
+        "submodules.remote_more",
+        "…y más commits que no se muestran.",
+        "…and more commits not shown."
+    ),
+    entry!(
+        "submodules.remote_confirm",
+        "Actualizar al remoto",
+        "Update to remote"
+    ),
+    entry!(
+        "submodules.remote_done",
+        "{path} apunta al último commit remoto",
+        "{path} points to the latest remote commit"
+    ),
+    entry!(
+        "submodules.remote_failed",
+        "No se pudo actualizar al remoto",
+        "Could not update to remote"
+    ),
+    entry!(
+        "submodules.open_terminal",
+        "Abrir en la terminal",
+        "Open in the terminal"
+    ),
+    entry!(
+        "submodules.view_link",
+        "Ver en Submódulos",
+        "View in Submodules"
+    ),
+    entry!(
+        "submodules.pointer_change",
+        "Cambio de puntero de submódulo: {from} → {to}",
+        "Submodule pointer change: {from} → {to}"
+    ),
+    // ─────────── F-27.2–F-27.5 · Ignorar: carpeta, editor de reglas y seguimiento (#202) ───────────
+    entry!("ignore.scope", "Archivo .gitignore", ".gitignore file"),
+    entry!(
+        "ignore.scope_root",
+        "Raíz del repositorio",
+        "Repository root"
+    ),
+    entry!(
+        "ignore.scope_folder",
+        "Carpeta del archivo",
+        "File's folder"
+    ),
+    entry!(
+        "ignore.already_ignored",
+        "Ya está ignorado por «{pattern}» ({file}, línea {line}).",
+        "Already ignored by “{pattern}” ({file}, line {line})."
+    ),
+    entry!("rules.docs", "Formato de los patrones", "Pattern format"),
+    entry!("rules.edit", "Reglas de ignorado…", "Ignore rules…"),
+    entry!(
+        "rules.edit_hint",
+        "Editar .gitignore y .gitattributes",
+        "Edit .gitignore and .gitattributes"
+    ),
+    entry!("rules.title", "Editar {file}", "Edit {file}"),
+    entry!(
+        "rules.file",
+        "Archivo de reglas (relativo a la raíz)",
+        "Rules file (relative to the root)"
+    ),
+    entry!("rules.open", "Abrir", "Open"),
+    entry!(
+        "rules.new_file",
+        "El archivo no existe: se creará al guardar.",
+        "The file does not exist: it will be created on save."
+    ),
+    entry!("rules.content", "Contenido del archivo", "File contents"),
+    entry!("rules.highlight", "Reglas resaltadas", "Highlighted rules"),
+    entry!(
+        "rules.exact_hint",
+        "Se guarda exactamente lo escrito, con comentarios y líneas en blanco.",
+        "Saved exactly as written, comments and blank lines included."
+    ),
+    entry!("rules.preview", "Ver coincidencias", "Show matches"),
+    entry!(
+        "rules.preview_failed",
+        "No se pudo calcular la vista previa",
+        "Could not compute the preview"
+    ),
+    entry!("rules.matches", "{n} archivos", "{n} files"),
+    entry!("rules.save", "Guardar", "Save"),
+    entry!("rules.saved", "{file} guardado", "{file} saved"),
+    entry!(
+        "rules.save_failed",
+        "No se pudo guardar el archivo de reglas",
+        "Could not save the rules file"
+    ),
+    entry!(
+        "rules.tracked_title",
+        "Archivos con seguimiento que ya se ignoran",
+        "Tracked files that are now ignored"
+    ),
+    entry!(
+        "rules.tracked_none",
+        "Ningún archivo con seguimiento casa con las reglas.",
+        "No tracked file matches the rules."
+    ),
+    entry!(
+        "rules.tracked_found",
+        "{n} archivos siguen en el repositorio aunque las reglas los ignoran.",
+        "{n} files are still in the repository even though the rules ignore them."
+    ),
+    entry!(
+        "rules.tracked_more",
+        "…y más archivos que no se muestran.",
+        "…and more files not shown."
+    ),
+    entry!("rules.untrack", "Dejar de seguir…", "Stop tracking…"),
+    entry!(
+        "rules.untrack_title",
+        "Dejar de seguir archivos",
+        "Stop tracking files"
+    ),
+    entry!(
+        "rules.untrack_summary",
+        "Se quitarán {n} archivos del índice:",
+        "{n} files will be removed from the index:"
+    ),
+    entry!(
+        "rules.untrack_hint",
+        "Los archivos se quedan en disco. El cambio queda preparado en Cambios, sin commit.",
+        "The files stay on disk. The change is staged in Changes, without a commit."
+    ),
+    entry!("rules.untrack_confirm", "Dejar de seguir", "Stop tracking"),
+    entry!(
+        "rules.untracked",
+        "{n} archivos ya no tienen seguimiento",
+        "{n} files are no longer tracked"
+    ),
+    entry!(
+        "rules.untrack_failed",
+        "No se pudo dejar de seguir los archivos",
+        "Could not stop tracking the files"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

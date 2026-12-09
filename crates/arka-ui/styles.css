@@ -12188,3 +12188,283 @@ button.sig-badge:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* ───────── F-25.3–F-25.6 · Reflog: diff, commits perdidos, aviso y limpieza (#199) ───────── */
+.toast-action {
+  margin-top: var(--space-2);
+}
+.reflog-subtitle {
+  margin: 0;
+  font-size: var(--font-lg);
+}
+.reflog-lost {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.reflog-lost-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.reflog-lost-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 2px var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+}
+.reflog-lost-row:last-child {
+  border-bottom: 0;
+}
+.reflog-lost-row:hover,
+.reflog-lost-row:focus-within {
+  background: var(--bg-hover);
+}
+.reflog-lost-empty {
+  font-size: var(--font-sm);
+}
+.reflog-diff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 70vh;
+  overflow: auto;
+}
+.reflog-diff > p {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.reflog-expire {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.reflog-expire p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.reflog-expire-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+}
+.reflog-expire-card h3,
+.reflog-expire-card p {
+  margin: 0;
+}
+
+/* ─────────── F-26.3–F-26.7 · Submódulos: rama, añadir, quitar, remoto y enlaces (#200) ─────────── */
+.submodule-branch,
+.submodule-nested {
+  font-size: var(--font-xs);
+}
+.submodule-tracking {
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+}
+.submodule-link {
+  cursor: pointer;
+  border: none;
+}
+.submodule-link:hover {
+  filter: brightness(1.1);
+}
+.submodule-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.submodule-wizard p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.submodule-hint {
+  font-size: var(--font-sm);
+}
+.submodule-range {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 40vh;
+  overflow: auto;
+}
+.submodule-range li {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.submodule-remove-input {
+  width: 100%;
+}
+.submodule-pointer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+/* ─────────── F-27.2–F-27.5 · Ignorar: carpeta, editor de reglas y seguimiento (#202) ─────────── */
+.ignore-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.ignore-scope-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.changes-tools {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-1) var(--space-2) 0;
+}
+.rules-docs-link {
+  align-self: flex-start;
+}
+.rules-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.rules-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.rules-file-row .btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rules-file-input {
+  min-width: 12rem;
+}
+.rules-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  min-height: 16rem;
+}
+@media (max-width: 760px) {
+  .rules-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.rules-textarea {
+  min-height: 16rem;
+  max-height: 50vh;
+  resize: vertical;
+  white-space: pre;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.rules-highlight {
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  font-size: var(--font-sm);
+}
+.rules-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 1.5em;
+}
+.rules-num {
+  width: 2.5em;
+  flex: none;
+  text-align: right;
+  color: var(--fg-2);
+  user-select: none;
+}
+.rules-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rule-comment .rules-text {
+  color: var(--fg-2);
+  font-style: italic;
+}
+.rule-negation .rules-text {
+  color: var(--ok);
+}
+.rule-pattern .rules-text,
+.rule-attr .rules-text {
+  color: var(--accent);
+}
+.rule-macro .rules-text {
+  color: var(--warn);
+}
+.rules-matches {
+  flex-basis: 100%;
+  margin-left: calc(2.5em + var(--space-2));
+}
+.rules-matches summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.rules-matches ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-3);
+}
+.rules-hint {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.rules-actions {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.rules-tracked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+.rules-tracked h3,
+.rules-tracked p {
+  margin: 0;
+}
+.rules-tracked-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 30vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.rules-untrack-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.rules-untrack-summary p {
+  margin: 0;
+}

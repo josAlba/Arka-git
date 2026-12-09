@@ -35,6 +35,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   generó: el que informa el proveedor (el modelo concreto al que enruta `openrouter/free`, o el real tras el fallback
   de servidor de Anthropic) o, si no lo informa, el configurado. `assistant.chat` devuelve ahora `ChatReplyDto`
   (`text`, `model`) y el modelo se guarda con el mensaje en el historial.
+- **Reflog más completo** (F-25.3–F-25.6, #199): cada entrada muestra sus cambios respecto a HEAD y copia su hash;
+  la nueva sección «Commits perdidos» (`git fsck --no-reflogs`) permite inspeccionar commits que ya no alcanza
+  ninguna rama y recuperarlos creando una rama sin mover HEAD; tras un `reset --hard`, un rebase o un force push
+  aparece el aviso «Puedes deshacerlo desde Reflog» con enlace, y Ajustes → Avanzado permite limpiar el reflog
+  (`git reflog expire`) con resumen y confirmación escrita.
+- **Submódulos completos** (F-26.3–F-26.7, #200): cada submódulo muestra su rama de `.gitmodules`, cuántos commits
+  va por delante o por detrás de su remoto y los anidados sangrados; asistentes para añadir un submódulo con la ruta
+  validada, quitarlo (deinit + rm) eligiendo si se conservan la carpeta y la entrada de `.gitmodules` con
+  confirmación escrita, y actualizar su puntero al remoto viendo antes el rango de commits, siempre sin hacer commit.
+  También se abre en la terminal integrada, y la insignia de Cambios y el diff de un commit con cambio de puntero
+  enlazan a la pestaña Submódulos.
+- **Ignorar con más control** (F-27.2–F-27.5, #202): al ignorar se elige el `.gitignore` de la raíz o el de la
+  carpeta del archivo y se avisa si ya está ignorado y por qué regla (`git check-ignore -v`); nuevo editor de
+  `.gitignore`/`.gitattributes` que guarda exactamente lo escrito, resalta cada línea, muestra qué archivos casa
+  cada patrón y crea el archivo si falta; detecta archivos con seguimiento que ya se ignoran y ofrece
+  `git rm --cached` tras confirmar; enlace a la documentación de patrones.
 
 ### Corregido
 

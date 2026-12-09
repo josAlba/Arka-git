@@ -380,14 +380,32 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<DeleteBranch, _>(journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())))
         // F-27: ignorar desde Cambios
         .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(ignore.clone()))
-        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore))
+        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore.clone()))
+        // F-27.3/F-27.4: editor de reglas y archivos con seguimiento ignorados
+        .register::<VcRulesFile, _>(vc::RulesFileQueryHandler::new(ignore.clone()))
+        .register::<SaveRulesFile, _>(vc::SaveRulesFileHandler::new(ignore.clone()))
+        .register::<VcRulesPreview, _>(vc::RulesPreviewQueryHandler::new(ignore.clone()))
+        .register::<VcTrackedIgnored, _>(vc::TrackedIgnoredQueryHandler::new(ignore.clone()))
+        .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(ignore))
         // F-30: comparar refs
         .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(compare.clone()))
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare))
         // F-26: submódulos y Git LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
         .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))
-        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules))
+        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules.clone()))
+        .register::<VcSubmoduleAddPreview, _>(vc::SubmoduleAddPreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<AddSubmodule, _>(vc::AddSubmoduleHandler::new(submodules.clone()))
+        .register::<VcSubmoduleRemovePreview, _>(vc::SubmoduleRemovePreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<RemoveSubmodule, _>(vc::RemoveSubmoduleHandler::new(submodules.clone()))
+        .register::<VcSubmoduleRemotePreview, _>(vc::SubmoduleRemotePreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs))
         // F-29: hooks de git
@@ -418,6 +436,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         // F-25: reflog, restaurar referencias y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
+        .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
+        .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
+        .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
         .register::<RestoreRef, _>(journaled.wrap(vc::RestoreRefHandler::new(
             refs.clone(),
             working_tree.clone(),

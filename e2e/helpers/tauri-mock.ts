@@ -217,6 +217,7 @@ export async function installTauriMock(
             return detailFor(String(payload.hash ?? ''));
           case 'vc.commitFileDiff':
           case 'vc.diff':
+            if (data.commitFileDiff) return data.commitFileDiff;
             return 'diff --git a/crates/arka-ui/src/a11y.rs b/crates/arka-ui/src/a11y.rs\nindex 1111111..2222222 100644\n--- a/crates/arka-ui/src/a11y.rs\n+++ b/crates/arka-ui/src/a11y.rs\n@@ -1,2 +1,3 @@\n # Arka Git\n+Nueva línea E2E\n';
           case 'vc.fileDiff':
             return fileDiff(String(payload.path ?? 'README.md'));
@@ -364,7 +365,14 @@ export async function installTauriMock(
             return data.undoPlan;
           case 'vc.undo':
           case 'vc.restoreRef':
+          case 'vc.reflog.expire':
             return null;
+          case 'vc.refDiff':
+            return { ...data.refDiff, target: payload.target };
+          case 'vc.lostCommits':
+            return data.lostCommits;
+          case 'vc.reset':
+            return { inProgress: false, conflictedFiles: [], message: 'HEAD movido' };
           case 'vc.submodules':
             return data.submodules;
           case 'vc.signatures': {
@@ -385,8 +393,15 @@ export async function installTauriMock(
             return data.trustedKeys;
           case 'vc.lfs.status':
             return data.lfsStatus;
-          case 'vc.ignore.preview':
+          case 'vc.ignore.preview': {
+            // F-27.2: con el .gitignore de la carpeta, el archivo destino es el de su carpeta.
+            if (payload.target === 'folder-gitignore') {
+              const path = String(payload.path).replace(/\/$/, '');
+              const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+              return { ...data.ignorePreview, file: dir ? `${dir}/.gitignore` : '.gitignore' };
+            }
             return data.ignorePreview;
+          }
           case 'vc.compareRefs':
             return {
               ...data.compareRefs,
@@ -395,8 +410,63 @@ export async function installTauriMock(
             };
           case 'vc.compareFileDiff':
             return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
+          case 'vc.rules.file': {
+            const file = String(payload.file);
+            const files = data.rulesFiles as Record<string, string>;
+            return file in files
+              ? { file, content: files[file], exists: true }
+              : { file, content: '', exists: false };
+          }
+          case 'vc.rules.save':
+            (data.rulesFiles as Record<string, string>)[String(payload.file)] = String(
+              payload.content,
+            );
+            return null;
+          case 'vc.rules.preview': {
+            const matches = data.rulesMatches as Record<string, string[]>;
+            return String(payload.content)
+              .split('\n')
+              .map((line, i) => ({ line: i + 1, text: line.trim() }))
+              .filter((l) => l.text && !l.text.startsWith('#'))
+              .map((l) => {
+                const negated = l.text.startsWith('!');
+                const pattern = negated ? l.text.slice(1) : l.text;
+                return { line: l.line, pattern, negated, matches: matches[pattern] ?? [], more: false };
+              });
+          }
+          case 'vc.ignore.trackedIgnored':
+            return data.trackedIgnored;
+          case 'vc.ignore.untrack':
+            return null;
           case 'vc.ignore.add':
             return null;
+          case 'vc.submodules.addPreview': {
+            const path = String(payload.path).trim();
+            const url = String(payload.url).trim();
+            const branch = (payload.branch as string | null) ?? null;
+            return {
+              path,
+              url,
+              branch,
+              command: `git submodule add${branch ? ` -b ${branch}` : ''} -- ${url} ${path}`,
+              exists: (data.existingPaths as string[]).includes(path),
+            };
+          }
+          case 'vc.submodules.removePreview': {
+            const path = String(payload.path);
+            const commands = payload.keepFiles
+              ? [`git rm --cached -- ${path}`]
+              : [`git submodule deinit -f -- ${path}`, `git rm -f -- ${path}`];
+            if (payload.keepFiles && !payload.keepGitmodules) {
+              commands.push(`git config -f .gitmodules --remove-section submodule.${path}`);
+            }
+            return { path, name: path, commands };
+          }
+          case 'vc.submodules.remotePreview':
+            return { ...data.submoduleRemote, path: payload.path };
+          case 'vc.submodules.add':
+          case 'vc.submodules.remove':
+          case 'vc.submodules.updateRemote':
           case 'vc.submodules.update':
           case 'vc.submodules.sync':
           case 'vc.lfs.pull':
