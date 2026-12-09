@@ -60,7 +60,14 @@ pub fn SplitTool(
             </button>
             <Show when=move || open.get()>
                 // Capa transparente: un clic fuera del menú lo cierra (y no activa lo de debajo).
-                <div class="tool-menu-backdrop" on:click=move |_| open.set(false)></div>
+                <div
+                    class="tool-menu-backdrop"
+                    on:click=move |_| open.set(false)
+                    on:contextmenu=move |e: web_sys::MouseEvent| {
+                        e.prevent_default();
+                        open.set(false);
+                    }
+                ></div>
                 <div class="tool-menu" role="menu" id=menu_id>
                     {menu.run()}
                 </div>

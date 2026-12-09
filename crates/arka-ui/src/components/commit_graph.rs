@@ -12,6 +12,7 @@ use wasm_bindgen::prelude::Closure;
 use super::signature::SignatureBadge;
 use super::ui::Avatar;
 use crate::branch_drop::{DragRef, DropTarget, drop_options};
+use crate::branch_reveal::restore_saved_scroll;
 use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
 use crate::gravatar::{
     avatar_cache_key, graph_node_avatar_size, graph_node_avatar_visible, gravatar_url,
@@ -384,7 +385,14 @@ pub fn CommitGraph(
         let Some(el) = scroller.get() else { return };
         scroll_restored.set_value(true);
         let top = saved.get_untracked();
-        if top > 0.0 {
+        // #156: si hay una selección (rama revelada) que no se vería con el scroll guardado,
+        // gana la selección: el efecto de reveal ya la ha llevado a la vista.
+        let selected_row = selected.with_untracked(|hash| {
+            hash.as_ref()
+                .and_then(|h| rows.with_untracked(|rows| rows.iter().position(|r| &r.hash == h)))
+        });
+        let viewport = f64::from(el.client_height());
+        if restore_saved_scroll(top, selected_row, ROW, viewport) {
             el.set_scroll_top(top as i32);
             scroll_top.set(f64::from(el.scroll_top()));
         }

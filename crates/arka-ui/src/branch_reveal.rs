@@ -25,6 +25,28 @@ pub fn should_arm_reveal(tick: u32, seen: u32) -> bool {
     tick > seen
 }
 
+/// `true` si, al montar el grafo, hay que volver al desplazamiento guardado (F-42.6).
+///
+/// El grafo se vuelve a montar al cambiar de vista o al recargar tras revelar una rama: si
+/// el commit seleccionado (`selected_row`, índice de fila) no se vería con el desplazamiento
+/// guardado, manda la selección y no se restaura (si no, pisaría el scroll al tip).
+#[must_use]
+pub fn restore_saved_scroll(
+    saved_top: f64,
+    selected_row: Option<usize>,
+    row: f64,
+    viewport: f64,
+) -> bool {
+    if saved_top <= 0.0 {
+        return false;
+    }
+    let Some(idx) = selected_row else {
+        return true;
+    };
+    let top = idx as f64 * row;
+    top >= saved_top && top + row <= saved_top + viewport.max(row)
+}
+
 /// Qué hacer mientras se busca el tip de la rama en el historial cargado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevealStep {
@@ -120,6 +142,31 @@ mod tests {
     fn f_05_una_peticion_ya_atendida_no_vuelve_a_buscar_al_remontar() {
         assert!(!should_arm_reveal(3, 3));
         assert!(!should_arm_reveal(0, 0));
+    }
+
+    #[test]
+    fn f_42_sin_seleccion_se_restaura_el_desplazamiento_guardado() {
+        assert!(restore_saved_scroll(600.0, None, 30.0, 300.0));
+    }
+
+    #[test]
+    fn f_42_sin_desplazamiento_guardado_no_hay_nada_que_restaurar() {
+        assert!(!restore_saved_scroll(0.0, None, 30.0, 300.0));
+        assert!(!restore_saved_scroll(0.0, Some(3), 30.0, 300.0));
+    }
+
+    #[test]
+    fn f_42_se_restaura_si_la_seleccion_sigue_visible() {
+        // Fila 25 (750 px) dentro de [600, 900].
+        assert!(restore_saved_scroll(600.0, Some(25), 30.0, 300.0));
+    }
+
+    #[test]
+    fn f_05_el_reveal_gana_al_desplazamiento_guardado_si_la_seleccion_quedaria_fuera() {
+        // Tip revelado arriba (fila 2) con el scroll guardado mucho más abajo.
+        assert!(!restore_saved_scroll(3000.0, Some(2), 30.0, 300.0));
+        // Y por debajo del viewport guardado.
+        assert!(!restore_saved_scroll(600.0, Some(40), 30.0, 300.0));
     }
 
     #[test]

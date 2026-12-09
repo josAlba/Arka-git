@@ -398,7 +398,14 @@ pub fn ViewTabs(
                     </span>
                 </button>
                 <Show when=move || open.get()>
-                    <div class="viewtabs-menu-backdrop" on:click=move |_| close_menu(false)></div>
+                    <div
+                        class="viewtabs-menu-backdrop"
+                        on:click=move |_| close_menu(false)
+                        on:contextmenu=move |e: web_sys::MouseEvent| {
+                            e.prevent_default();
+                            close_menu(false);
+                        }
+                    ></div>
                     <div
                         class="viewtabs-menu"
                         role="menu"

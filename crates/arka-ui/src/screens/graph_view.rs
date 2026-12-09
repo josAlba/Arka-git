@@ -726,12 +726,16 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
 #[component]
 pub fn GraphView(
     repo: String,
+    /// Repo base de la pestaña: dueño de la vista activa (`RepoScreen` la lee de aquí aunque
+    /// haya un worktree activo).
+    request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let state = store.repo(&repo);
     let path = StoredValue::new(repo.clone());
+    let base = StoredValue::new(request_repo);
     // #157: columnas del Historial. Se cargan al montar y cada cambio se persiste como patch.
     let columns = RwSignal::new(GraphColumnsDto::default());
     let columns_open = RwSignal::new(false);
@@ -841,7 +845,7 @@ pub fn GraphView(
     let open_changes = Callback::new(move |(file, staged): (String, bool)| {
         let repo = path.get_value();
         store.request_changes_focus(&repo, file, staged);
-        store.set_view(&repo, RepoView::Changes);
+        store.set_view(&base.get_value(), RepoView::Changes);
     });
     Effect::new(move |_| {
         if !has_wip() {
@@ -853,16 +857,9 @@ pub fn GraphView(
     let wip_active = Memo::new(move |_| {
         has_wip() && (wip_selected.get() || state.selected.with(Option::is_none))
     });
-    // #156: un clic en la barra lateral pide revelar el tip de una rama y abrir su detalle.
-    let last_reveal = StoredValue::new(0u32);
-    Effect::new(move |_| {
-        let tick = state.reveal_tick.get();
-        if tick > last_reveal.get_value() {
-            last_reveal.set_value(tick);
-            wip_selected.set(false);
-            panel_open.set(true);
-        }
-    });
+    // #156: revelar una rama sigue pidiendo páginas hasta encontrar su tip (ver más abajo);
+    // si una página falla, se deja de buscar.
+    let reveal_pages = StoredValue::new(None::<u32>);
 
     let load = move |skip: u32, replace: bool| {
         let id = seq.with_value(|n| n + 1);
@@ -891,7 +888,12 @@ pub fn GraphView(
                     chips.try_set(page.chips);
                     has_more.try_set(page.has_more);
                 }
-                Err(e) => store.report(&e, &t("graph.load_failed")),
+                Err(e) => {
+                    if !replace {
+                        reveal_pages.try_set_value(None);
+                    }
+                    store.report(&e, &t("graph.load_failed"));
+                }
             }
             if replace {
                 loading.try_set(false);
@@ -950,13 +952,16 @@ pub fn GraphView(
     // cargado se piden más páginas hasta encontrarlo (con un tope para no recorrer todo).
     // El último tick atendido vive en el store: si el grafo se monta tras el clic (desde
     // otra vista), la petición sigue pendiente y se atiende aquí.
-    let reveal_pages = StoredValue::new(None::<u32>);
+    // Un clic en la barra lateral también abre el detalle, solo para peticiones nuevas: al
+    // volver al Historial no se reabre un panel que el usuario cerró.
     Effect::new(move |_| {
         let tick = state.reveal_tick.get();
         let repo = path.get_value();
         if should_arm_reveal(tick, store.reveal_seen(&repo)) {
             store.mark_reveal_seen(&repo, tick);
             reveal_pages.set_value(Some(0));
+            wip_selected.set(false);
+            panel_open.set(true);
         }
         let Some(pages) = reveal_pages.get_value() else {
             return;
@@ -1522,7 +1527,7 @@ pub fn GraphView(
                                         role="menuitem"
                                         on:click=move |_| {
                                             wip_menu.set(None);
-                                            store.set_view(&path.get_value(), RepoView::Changes);
+                                            store.set_view(&base.get_value(), RepoView::Changes);
                                         }
                                     >
                                         {move || t("graph.wip_in_changes")}
@@ -1550,7 +1555,7 @@ pub fn GraphView(
                                 <StashCreateDialog
                                     repo=path.get_value()
                                     on_close=move |()| wip_stash_open.set(false)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1660,7 +1665,7 @@ pub fn GraphView(
                                     target=target
                                     strategy=strategy
                                     on_close=move |()| merge_job.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1674,7 +1679,7 @@ pub fn GraphView(
                                     repo=path.get_value()
                                     upstream=onto
                                     on_close=move |()| rebase_onto.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1689,7 +1694,7 @@ pub fn GraphView(
                                     hashes=vec![hash]
                                     action=Signal::derive(|| CommitAction::CherryPick)
                                     on_close=move |()| pick_commit.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1704,7 +1709,7 @@ pub fn GraphView(
                                     hashes=vec![hash]
                                     action=Signal::derive(|| CommitAction::Revert)
                                     on_close=move |()| revert_commit.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1718,7 +1723,7 @@ pub fn GraphView(
                                     repo=path.get_value()
                                     good=hash
                                     on_close=move |()| bisect_good.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1746,7 +1751,7 @@ pub fn GraphView(
                                     repo=path.get_value()
                                     target=hash
                                     on_close=move |()| reset_commit.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })

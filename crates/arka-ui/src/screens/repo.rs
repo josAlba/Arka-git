@@ -311,6 +311,8 @@ fn Sidebar(
         });
     };
     retry_checkout.set_value(Some(Callback::new(checkout)));
+    // La vista activa vive en el repo base (`RepoScreen` la lee de ahí); el filtro, la
+    // selección y el reveal, en el worktree activo, que es el que pinta el grafo.
     let show_only = move |name: String| {
         let path = current();
         store.set_filter(
@@ -320,14 +322,14 @@ fn Sidebar(
                 ..Default::default()
             },
         );
-        store.set_view(&path, RepoView::Graph);
+        store.set_view(&base.get_value(), RepoView::Graph);
     };
     // #156: un clic en una rama selecciona su tip y abre el detalle sin filtrar el grafo
     // (como GitKraken). Solo se quita un filtro de ramas activo que la dejaría fuera.
     let focus_branch = move |name: String, head: String| {
         let path = current();
         store.unfilter_branch(&path, &name);
-        store.set_view(&path, RepoView::Graph);
+        store.set_view(&base.get_value(), RepoView::Graph);
         store.reveal_commit(&path, head);
     };
 
@@ -801,11 +803,14 @@ enum IntegrationOp {
 #[component]
 fn OperationBanner(
     repo: String,
+    /// Repo base de la pestaña, dueño de la vista activa.
+    request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
+    let base = StoredValue::new(request_repo);
     let busy = RwSignal::new(false);
 
     let run = Callback::new(move |action: u8| {
@@ -853,7 +858,7 @@ fn OperationBanner(
                     {(!conflicts.is_empty()).then(|| view! {
                         <button
                             class="btn sm"
-                            on:click=move |_| store.set_view(&path.get_value(), RepoView::Changes)
+                            on:click=move |_| store.set_view(&base.get_value(), RepoView::Changes)
                             title=move || t("repo.conflicts_open_hint")
                         >
                             {move || t("repo.conflicts_open")}
@@ -1670,7 +1675,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 />
             </Show>
             <div class="main">
-                <OperationBanner repo=current() status=status_signal on_done=reload />
+                <OperationBanner
+                    repo=current()
+                    request_repo=base.get_value()
+                    status=status_signal
+                    on_done=reload
+                />
                 // F-35: bisect en curso (detectado al abrir el repo, como merge/rebase).
                 <super::bisect::BisectPanel repo=current() request_repo=base.get_value() on_changed=reload />
                 <ViewTabs
@@ -1684,6 +1694,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             view! {
                                 <GraphView
                                     repo=current()
+                                    request_repo=base.get_value()
                                     status=status_signal
                                     on_changed=reload
                                 />
