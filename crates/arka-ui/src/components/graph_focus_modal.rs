@@ -444,7 +444,7 @@ pub fn GraphFocusModal(
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|el| crate::shortcuts::is_typing_target(&el.tag_name(), false));
         let modifier = e.ctrl_key() || e.meta_key();
-        if modifier && key.eq_ignore_ascii_case("f") {
+        if modifier && !e.shift_key() && key.eq_ignore_ascii_case("f") {
             e.prevent_default();
             filter_open.set(true);
             if let Some(input) = search_ref.get_untracked() {

@@ -100,10 +100,19 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 
 ## Paleta de comandos y atajos (F-53)
 - `Ctrl/Cmd+K` abre la paleta; se busca por nombre, sinónimos y sección con ranking difuso.
-- La paleta es un modal de teclado: `↑/↓`, `Enter`, `Esc`, contador y estado vacío. Las acciones reutilizan
-  botones/wizards existentes; nunca duplican lógica de git.
+- La paleta es un modal de teclado: `↑/↓`, `Enter`, `Esc`, un único contador de resultados y estado vacío. Las
+  acciones reutilizan botones/wizards existentes; nunca duplican lógica de git. No se lista a sí misma.
+- Ranking (#280): título exacto > principio del título > principio de una palabra del título > sinónimo >
+  subcadena > sección > palabras sueltas > subsecuencia. Ramas, commits y archivos (secciones propias, con el
+  hash/autor o el estado como texto secundario) solo aparecen al escribir y como mucho 8 por sección.
 - Registro central de atajos: `Ctrl/Cmd+K`, `Ctrl/Cmd+/` (ayuda), `Ctrl/Cmd+J` (terminal), `Ctrl/Cmd+I`
-  (asistente), `Ctrl/Cmd+Enter` (commit), `Ctrl/Cmd+1..5` (vistas) y `Ctrl/Cmd+,` (ajustes).
+  (asistente), `Ctrl/Cmd+Enter` (commit), `Ctrl/Cmd+1..5` (vistas), `Ctrl/Cmd+,` (ajustes) y, desde #280,
+  `Ctrl/Cmd+Shift+F` (fetch), `Ctrl/Cmd+Shift+L` (pull) y `Ctrl/Cmd+Shift+P` (push). Se descartan `Ctrl+Shift+U`
+  (IBus lo reserva en Linux) y las flechas (las usa el grafo); `Ctrl/Cmd+F` sigue siendo la búsqueda del grafo
+  inmersivo, que ignora la variante con Shift.
+- `Kbd` (`components/kbd.rs`) pinta cualquier combinación: símbolos nativos en macOS (`⌘⇧K`, `↩`, `⇥`) y
+  `Ctrl+Shift+K` en el resto, letras en mayúscula, `Esc` y `Espacio` iguales en toda la app; el lector de pantalla
+  recibe los nombres (`Cmd+Shift+K`). La ayuda de atajos incluye la sección «Grafo».
 - **Conflicto documentado**: `Ctrl/Cmd+J` y `Ctrl/Cmd+I` los consumían componentes sueltos; ahora los resuelve
   un único listener global para que la ayuda y la ejecución no diverjan. `Ctrl/Cmd+Enter` sigue funcionando
   dentro del formulario de commit y, fuera de un campo de texto, lleva el foco al resumen.

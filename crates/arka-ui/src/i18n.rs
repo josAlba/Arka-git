@@ -6424,11 +6424,6 @@ pub const DICT: &[Entry] = &[
     entry!("commands.section_panels", "Paneles", "Panels"),
     entry!("commands.section_repository", "Repositorio", "Repository"),
     entry!("commands.section_help", "Ayuda", "Help"),
-    entry!(
-        "commands.palette",
-        "Abrir la paleta de comandos",
-        "Open the command palette"
-    ),
     entry!("commands.projects", "Ir a Proyectos", "Go to Projects"),
     entry!("commands.settings", "Abrir ajustes", "Open settings"),
     entry!(
@@ -6507,6 +6502,16 @@ pub const DICT: &[Entry] = &[
         "Repositorios abiertos",
         "Open repositories"
     ),
+    // #280: proveedores dinámicos de la paleta.
+    entry!("commands.section_branches", "Ramas", "Branches"),
+    entry!("commands.section_commits", "Commits", "Commits"),
+    entry!("commands.section_files", "Archivos", "Files"),
+    entry!("commands.branch_current", "Rama actual", "Current branch"),
+    entry!("commands.branch_local", "Rama local", "Local branch"),
+    entry!("commands.branch_remote", "Rama remota", "Remote branch"),
+    entry!("commands.file_staged", "Preparado", "Staged"),
+    entry!("commands.file_unstaged", "Sin preparar", "Unstaged"),
+    entry!("commands.file_conflicted", "En conflicto", "Conflicted"),
     // ─────────── Wizards: crear repositorio ───────────
     entry!(
         "wizard.init_name_invalid",
@@ -7876,8 +7881,8 @@ pub const DICT: &[Entry] = &[
     entry!("palette.title", "Paleta de comandos", "Command palette"),
     entry!(
         "palette.placeholder",
-        "Busca un comando, una vista o una acción…",
-        "Search for a command, view or action…"
+        "Busca un comando, una rama, un commit o un archivo…",
+        "Search for a command, branch, commit or file…"
     ),
     entry!("palette.close", "Cerrar la paleta", "Close the palette"),
     entry!("palette.close_hint", "Cerrar (Esc)", "Close (Esc)"),
@@ -7900,9 +7905,8 @@ pub const DICT: &[Entry] = &[
         "Could not change the theme"
     ),
     entry!("palette.theme_changed", "Tema {theme}", "Theme {theme}"),
-    entry!("palette.count_one", "{n} comando", "{n} command"),
-    entry!("palette.count_many", "{n} comandos", "{n} commands"),
-    entry!("palette.counter", "{n} de {total}", "{n} of {total}"),
+    entry!("palette.results_one", "{n} resultado", "{n} result"),
+    entry!("palette.results_many", "{n} resultados", "{n} results"),
     entry!(
         "shortcuts.note",
         "Se desactivan mientras escribes en un campo, salvo ",
@@ -7923,6 +7927,62 @@ pub const DICT: &[Entry] = &[
     entry!("shortcuts.group_general", "General", "General"),
     entry!("shortcuts.group_navigation", "Navegación", "Navigation"),
     entry!("shortcuts.group_views", "Vistas", "Views"),
+    entry!("shortcuts.group_repository", "Repositorio", "Repository"),
+    entry!("shortcuts.group_graph", "Grafo", "Graph"),
+    entry!("shortcuts.fetch", "Fetch del remoto", "Fetch from remote"),
+    entry!("shortcuts.pull", "Pull desde el remoto", "Pull from remote"),
+    entry!("shortcuts.push", "Push al remoto", "Push to remote"),
+    entry!("shortcuts.key_space", "Espacio", "Space"),
+    entry!(
+        "shortcuts.graph_move",
+        "Ir al commit anterior o siguiente",
+        "Go to the previous or next commit"
+    ),
+    entry!(
+        "shortcuts.graph_ends",
+        "Ir al primer o al último commit",
+        "Go to the first or last commit"
+    ),
+    entry!(
+        "shortcuts.graph_open",
+        "Abrir el detalle del commit (fijarlo en el inmersivo)",
+        "Open the commit detail (pin it in immersive mode)"
+    ),
+    entry!(
+        "shortcuts.graph_parents",
+        "Inmersivo: ir al hijo o al segundo padre",
+        "Immersive: go to the child or the second parent"
+    ),
+    entry!(
+        "shortcuts.graph_lines",
+        "Inmersivo: saltar a la línea siguiente o anterior",
+        "Immersive: jump to the next or previous line"
+    ),
+    entry!(
+        "shortcuts.graph_zoom",
+        "Inmersivo: acercar o alejar",
+        "Immersive: zoom in or out"
+    ),
+    entry!(
+        "shortcuts.graph_fit",
+        "Inmersivo: encajar todo el mapa",
+        "Immersive: fit the whole map"
+    ),
+    entry!(
+        "shortcuts.graph_fullscreen",
+        "Inmersivo: pantalla completa",
+        "Immersive: full screen"
+    ),
+    entry!(
+        "shortcuts.graph_search",
+        "Inmersivo: buscar commits",
+        "Immersive: search commits"
+    ),
+    entry!(
+        "shortcuts.graph_close",
+        "Inmersivo: soltar la selección o cerrar",
+        "Immersive: release the selection or close"
+    ),
     entry!("shortcuts.palette", "Paleta de comandos", "Command palette"),
     entry!(
         "shortcuts.help",
@@ -13314,8 +13374,13 @@ mod tests {
         assert!(stale(1).starts_with("Hay 1 rama remota obsoleta."));
         assert!(stale(3).starts_with("Hay 3 ramas remotas obsoletas."));
         assert_eq!(
-            tp_lang(Language::Es, "palette.count_one", "palette.count_many", 1),
-            "1 comando"
+            tp_lang(
+                Language::Es,
+                "palette.results_one",
+                "palette.results_many",
+                1
+            ),
+            "1 resultado"
         );
         assert_eq!(
             tp_lang(

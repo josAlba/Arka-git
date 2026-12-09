@@ -2,21 +2,29 @@
 //!
 //! El componente solo pinta el catálogo y traduce la selección a acciones ya existentes
 //! (store, wizards y vistas). La búsqueda/ranking son lógica pura en `commands`.
+//! #280: además busca ramas, commits ya cargados y archivos con cambios, con queries que
+//! ya existían (`VcBranches`, `VcHistory`, `VcStatus`).
 
 use std::time::Duration;
 
-use arka_contract::{GetSettings, SettingsPatch, Theme, UpdateSettings, VcStatus};
+use arka_contract::{
+    GetSettings, SettingsPatch, Theme, UpdateSettings, VcBranches, VcHistory, VcStatus,
+};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::commands::{self, CommandContext, CommandId, CommandSpec};
+use crate::commands::{self, CommandContext, CommandId, CommandSpec, CommandTarget};
+use crate::components::kbd::Kbd;
 use crate::format::basename;
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
-use crate::shortcuts::{self, Platform};
+use crate::shortcuts;
 use crate::store::{Active, RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{apply_theme, spawn};
+
+/// Commits que se ofrecen en la paleta: la primera página del grafo con su filtro.
+const PALETTE_COMMITS: u32 = 200;
 
 #[derive(Clone, PartialEq)]
 enum Row {
@@ -26,7 +34,6 @@ enum Row {
 
 fn icon_for(id: CommandId) -> &'static str {
     match id {
-        CommandId::Palette => "search",
         CommandId::Shortcuts => "key",
         CommandId::Settings => "gear",
         CommandId::ToggleTheme => "eye",
@@ -55,6 +62,9 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::Undo => "undo",
         CommandId::ViewReflog => "history",
         CommandId::CompareRefs => "swap",
+        CommandId::RevealBranch => "branch",
+        CommandId::RevealCommit => "commit",
+        CommandId::OpenFile => "file",
     }
 }
 
@@ -69,7 +79,6 @@ fn execute_command(store: Store, spec: CommandSpec) {
     let active = active_repo(&store);
     let target = spec.repo.clone().or(active);
     match spec.id {
-        CommandId::Palette => {}
         CommandId::Shortcuts => {
             store.shortcuts_open.set(true);
         }
@@ -146,6 +155,31 @@ fn execute_command(store: Store, spec: CommandSpec) {
                 store.request_create_worktree(&repo);
             }
         }
+        CommandId::RevealBranch | CommandId::RevealCommit | CommandId::OpenFile => {
+            if let (Some(repo), Some(goal)) = (require_repo(store, target), spec.target) {
+                open_target(store, &repo, goal);
+            }
+        }
+    }
+}
+
+/// #280: lleva a la rama, al commit o al archivo elegido con las acciones ya existentes.
+fn open_target(store: Store, repo: &str, goal: CommandTarget) {
+    store.set_active(Active::Repo(repo.to_string()));
+    match goal {
+        CommandTarget::Branch { name, head } => {
+            store.unfilter_branch(repo, &name);
+            store.set_view(repo, RepoView::Graph);
+            store.reveal_commit(repo, head);
+        }
+        CommandTarget::Commit { hash } => {
+            store.set_view(repo, RepoView::Graph);
+            store.reveal_commit(repo, hash);
+        }
+        CommandTarget::File { path, staged } => {
+            store.set_view(repo, RepoView::Changes);
+            store.request_changes_focus(repo, path, staged);
+        }
     }
 }
 
@@ -203,18 +237,6 @@ fn toggle_theme(store: Store) {
     });
 }
 
-pub(crate) fn detect_platform() -> Platform {
-    let name = web_sys::window()
-        .map(|window| {
-            let navigator = window.navigator();
-            let platform = navigator.platform().unwrap_or_default();
-            let agent = navigator.user_agent().unwrap_or_default();
-            format!("{platform} {agent}")
-        })
-        .unwrap_or_default();
-    Platform::from_platform(&name)
-}
-
 #[component]
 pub fn CommandPalette() -> impl IntoView {
     let store = Store::get();
@@ -222,7 +244,10 @@ pub fn CommandPalette() -> impl IntoView {
     let query = RwSignal::new(String::new());
     let selected = RwSignal::new(0usize);
     let staged = RwSignal::new(false);
-    let platform = detect_platform();
+    // #280: resultados de los proveedores (ramas, commits y archivos) del repo activo.
+    let branch_items = RwSignal::new(Vec::<CommandSpec>::new());
+    let commit_items = RwSignal::new(Vec::<CommandSpec>::new());
+    let file_items = RwSignal::new(Vec::<CommandSpec>::new());
     let input_ref = NodeRef::<leptos::html::Input>::new();
     let previous_focus: StoredValue<Option<web_sys::HtmlElement>> = StoredValue::new(None);
     let was_open = StoredValue::new(false);
@@ -267,22 +292,66 @@ pub fn CommandPalette() -> impl IntoView {
         was_open.set_value(is_open);
     });
 
-    // Saber si hay cambios preparados para ofrecer «Crear commit».
+    // Saber si hay cambios preparados para ofrecer «Crear commit» y cargar los proveedores.
+    // Cada apertura es una generación: una respuesta de una apertura anterior se descarta.
+    let generation = StoredValue::new(0u32);
     Effect::new(move |_| {
         if !open.get() {
             return;
         }
-        let repo = match store.active.get() {
-            Active::Repo(path) => path,
-            _ => {
-                staged.set(false);
-                return;
-            }
-        };
+        generation.update_value(|g| *g = g.wrapping_add(1));
+        let current = generation.get_value();
+        let fresh = move || generation.try_get_value() == Some(current);
         staged.set(false);
+        branch_items.set(Vec::new());
+        commit_items.set(Vec::new());
+        file_items.set(Vec::new());
+        let Active::Repo(repo) = store.active.get() else {
+            return;
+        };
+        let with_repo = move |items: Vec<CommandSpec>, repo: &str| {
+            items
+                .into_iter()
+                .map(|spec| spec.with_repo(repo))
+                .collect::<Vec<_>>()
+        };
+        let status_repo = repo.clone();
         spawn(async move {
-            if let Ok(status) = call(VcStatus { repo }).await {
+            if let Ok(status) = call(VcStatus {
+                repo: status_repo.clone(),
+            })
+            .await
+                && fresh()
+            {
                 staged.try_set(!status.staged.is_empty());
+                file_items.try_set(with_repo(commands::file_commands(&status), &status_repo));
+            }
+        });
+        let branches_repo = repo.clone();
+        spawn(async move {
+            if let Ok(branches) = call(VcBranches {
+                repo: branches_repo.clone(),
+            })
+            .await
+                && fresh()
+            {
+                let mut all = branches.local;
+                all.extend(branches.remote);
+                branch_items.try_set(with_repo(commands::branch_commands(&all), &branches_repo));
+            }
+        });
+        let filter = store.repo(&repo).filter.get_untracked();
+        spawn(async move {
+            if let Ok(page) = call(VcHistory {
+                repo: repo.clone(),
+                filter,
+                skip: 0,
+                limit: PALETTE_COMMITS,
+            })
+            .await
+                && fresh()
+            {
+                commit_items.try_set(with_repo(commands::commit_commands(&page.rows), &repo));
             }
         });
     });
@@ -330,10 +399,15 @@ pub fn CommandPalette() -> impl IntoView {
                 .with_repo(path),
             );
         }
+        list.extend(branch_items.get());
+        list.extend(commit_items.get());
+        list.extend(file_items.get());
         list
     });
 
-    let matches = Memo::new(move |_| commands::rank_commands(&commands.get(), &query.get()));
+    let matches = Memo::new(move |_| {
+        commands::rank_palette(&commands.get(), &query.get(), commands::DYNAMIC_LIMIT)
+    });
 
     let rows = Memo::new(move |_| {
         let mut rows = Vec::new();
@@ -503,7 +577,9 @@ pub fn CommandPalette() -> impl IntoView {
                                         }
                                     />
                                     <span class="cmdk-count" aria-live="polite">
-                                        {move || tf("palette.counter", &[("n", count.get().to_string()), ("total", commands.get().len().to_string())])}
+                                        {move || {
+                                            tp("palette.results_one", "palette.results_many", count.get())
+                                        }}
                                     </span>
                                     <button
                                         class="btn ghost sm cmdk-close"
@@ -552,9 +628,8 @@ pub fn CommandPalette() -> impl IntoView {
                                                         let spec_click = spec.clone();
                                                         let shortcut = spec
                                                             .shortcut
-                                                            .and_then(|action| {
-                                                                shortcuts::display_shortcut(action, platform)
-                                                            });
+                                                            .and_then(shortcuts::chord_for);
+                                                        let detail = spec.detail.clone();
                                                         view! {
                                                             <button
                                                                 id=format!("cmdk-option-{index}")
@@ -578,9 +653,15 @@ pub fn CommandPalette() -> impl IntoView {
                                                                     <Icon name=icon_for(spec.id) />
                                                                 </span>
                                                                 <span class="grow ellipsis">{spec.title.clone()}</span>
+                                                                {detail
+                                                                    .map(|detail| {
+                                                                        view! {
+                                                                            <span class="cmdk-detail ellipsis">{detail}</span>
+                                                                        }
+                                                                    })}
                                                                 {shortcut
-                                                                    .map(|keys| {
-                                                                        view! { <kbd class="cmdk-kbd">{keys}</kbd> }
+                                                                    .map(|chord| {
+                                                                        view! { <Kbd chord=chord class="cmdk-kbd" /> }
                                                                     })}
                                                             </button>
                                                         }
@@ -594,21 +675,17 @@ pub fn CommandPalette() -> impl IntoView {
                                 </div>
                                 <div class="cmdk-footer">
                                     <span>
-                                        <kbd>"↑"</kbd>
-                                        <kbd>"↓"</kbd>
+                                        <Kbd chord="Up" />
+                                        <Kbd chord="Down" />
                                         " " {move || t("palette.navigate")}
                                     </span>
                                     <span>
-                                        <kbd>"Enter"</kbd>
+                                        <Kbd chord="Enter" />
                                         " " {move || t("palette.run")}
                                     </span>
                                     <span>
-                                        <kbd>"Esc"</kbd>
+                                        <Kbd chord="Esc" />
                                         " " {move || t("palette.close_keys")}
-                                    </span>
-                                    <span class="grow"></span>
-                                    <span class="muted">
-                                        {move || tp("palette.count_one", "palette.count_many", commands.get().len())}
                                     </span>
                                 </div>
                             </div>

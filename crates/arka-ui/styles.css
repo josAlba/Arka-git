@@ -8186,11 +8186,28 @@ h4.assistant-md-h {
   margin: 0;
   font-size: var(--font-sm);
 }
+/* #280: varias teclas equivalentes (↑ ↓, Tab ⇧Tab…) y texto secundario de la paleta. */
+.shortcut-keys {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+}
+.cmdk-detail {
+  flex: 0 1 auto;
+  max-width: 40%;
+  color: var(--fg-2);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+.cmdk-item.active .cmdk-detail,
+.cmdk-item:hover .cmdk-detail {
+  color: var(--fg-1);
+}
 @media (max-width: 720px) {
   .cmdk {
     width: 96vw;
   }
-  .cmdk-footer > span:not(.grow):last-child {
+  .cmdk-detail {
     display: none;
   }
 }
