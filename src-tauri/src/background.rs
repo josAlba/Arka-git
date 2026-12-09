@@ -488,7 +488,10 @@ async fn status_notifier_host() -> Option<bool> {
     parse_name_has_owner(&String::from_utf8_lossy(&output.stdout))
 }
 
+/// Solo se usan en Linux; son puras y se prueban en todas las plataformas.
+///
 /// Respuesta de `dbus-send --print-reply … NameHasOwner`: `boolean true|false`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn parse_name_has_owner(stdout: &str) -> Option<bool> {
     stdout
         .split_whitespace()
@@ -502,9 +505,11 @@ pub fn parse_name_has_owner(stdout: &str) -> Option<bool> {
 }
 
 /// Librerías que `tray-icon` intenta cargar (por orden).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const APPINDICATOR_LIBS: [&str; 2] = ["libayatana-appindicator3.so.1", "libappindicator3.so.1"];
 
 /// Carpetas donde buscarlas: `LD_LIBRARY_PATH`, el AppImage y las del sistema.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn library_dirs(ld_library_path: Option<&str>, appdir: Option<&str>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = ld_library_path
         .unwrap_or_default()
@@ -531,6 +536,7 @@ pub fn library_dirs(ld_library_path: Option<&str>, appdir: Option<&str>) -> Vec<
     dirs
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn appindicator_present(dirs: &[PathBuf], exists: impl Fn(&Path) -> bool) -> bool {
     dirs.iter()
         .any(|dir| APPINDICATOR_LIBS.iter().any(|lib| exists(&dir.join(lib))))
