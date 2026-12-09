@@ -435,6 +435,26 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         aside_tab.set(AsideTab::Symbols);
         open_symbol(id);
     });
+    // Un módulo del grafo lleva al repo map, donde se ve su peso y sus símbolos.
+    let select_module = Callback::new(move |_path: String| aside_tab.set(AsideTab::Map));
+    let index_first = Callback::new(move |()| {
+        timeline.t.set(0.0);
+        run_command(
+            MemoryIndexNow {
+                repo: path.get_value(),
+                incremental: false,
+            },
+            "index",
+            action_busy,
+            store,
+            t("memory.index_started"),
+            t("memory.index_failed"),
+            move |()| {
+                status.reload();
+                repo_map.reload();
+            },
+        );
+    });
 
     // ───────── Diagnóstico y evaluación ─────────
     let doctor = RwSignal::new(None::<MemoryDoctorDto>);
@@ -620,7 +640,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         };
         view! {
             <section class="health-card memory-status" aria-label=move || t("memory.status")>
-                <div class="row">
+                <div class="row memory-status-head">
                     <h3>
                         <Icon name="memory" /> {move || t("memory.status")}
                     </h3>
@@ -1601,6 +1621,8 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     timeline=timeline
                     status=status_signal
                     on_select=select_symbol
+                    on_module=select_module
+                    on_index=index_first
                 />
 
                 <aside class="memory-aside">

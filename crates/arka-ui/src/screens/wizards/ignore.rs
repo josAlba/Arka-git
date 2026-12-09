@@ -5,6 +5,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use super::rules_editor::DocsLink;
 use crate::components::ui::{Callout, CommandPreview, Toggle, Wizard};
 use crate::i18n::{t, tf, ts};
 use crate::ipc::call;
@@ -27,16 +28,19 @@ pub fn IgnoreWizard(
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
+    // F-27.2: con una ruta dentro de una carpeta se puede elegir el .gitignore de la raíz o el suyo.
+    let in_folder = path.trim_end_matches('/').contains('/');
     let repo = StoredValue::new(repo);
     let path = StoredValue::new(path);
     let busy = RwSignal::new(false);
     let untrack = RwSignal::new(false);
+    let target = RwSignal::new(choice.target);
     let preview = use_async(move || {
         call(VcIgnorePreview {
             repo: repo.get_value(),
             path: path.get_value(),
             kind: choice.kind,
-            target: choice.target,
+            target: target.get(),
         })
     });
     let nothing_to_do = move || {
@@ -52,7 +56,7 @@ pub fn IgnoreWizard(
             repo: repo.get_value(),
             path: path.get_value(),
             kind: choice.kind,
-            target: choice.target,
+            target: target.get_untracked(),
             untrack: untrack.get_untracked(),
         };
         spawn(async move {
@@ -67,6 +71,29 @@ pub fn IgnoreWizard(
             busy.try_set(false);
         });
     };
+
+    let scope_button = move |value: IgnoreTargetDto, label: fn() -> String| {
+        view! {
+            <button
+                type="button"
+                class="btn sm ignore-scope-btn"
+                class:active=move || target.get() == value
+                aria-pressed=move || (target.get() == value).to_string()
+                on:click=move |_| target.set(value)
+            >
+                {move || label()}
+            </button>
+        }
+    };
+    let scope = (choice.target != IgnoreTargetDto::Exclude && in_folder).then(|| {
+        view! {
+            <div class="ignore-scope" role="group" aria-label=move || t("ignore.scope")>
+                <span class="muted">{move || t("ignore.scope")}</span>
+                {scope_button(IgnoreTargetDto::Gitignore, || t("ignore.scope_root"))}
+                {scope_button(IgnoreTargetDto::FolderGitignore, || t("ignore.scope_folder"))}
+            </div>
+        }
+    });
 
     let summary = move || {
         let error = preview
@@ -87,6 +114,23 @@ pub fn IgnoreWizard(
                     </div>
                     <span class="muted">{move || t("ignore.line")}</span>
                     <CommandPreview>{p.pattern.clone()}</CommandPreview>
+                    {p.ignored_by
+                        .clone()
+                        .map(|rule| {
+                            let text = tf(
+                                "ignore.already_ignored",
+                                &[
+                                    ("pattern", rule.pattern),
+                                    ("file", rule.file),
+                                    ("line", rule.line.to_string()),
+                                ],
+                            );
+                            view! {
+                                <div class="ignore-already-ignored">
+                                    <Callout kind="warn">{text}</Callout>
+                                </div>
+                            }
+                        })}
                     {p.already_present
                         .then(|| view! { <Callout kind="info">{move || t("ignore.already_present")}</Callout> })}
                     {p.tracked
@@ -134,7 +178,9 @@ pub fn IgnoreWizard(
             busy=Signal::derive(move || busy.get())
         >
             <p class="muted ignore-path">{move || tf("ignore.for_path", &[("path", path.get_value())])}</p>
+            {scope}
             {summary}
+            <DocsLink />
         </Wizard>
     }
 }

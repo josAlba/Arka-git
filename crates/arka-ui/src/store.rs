@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use arka_contract::{
-    ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
+    AiProviderKind, ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
     DEFAULT_NOTIFICATIONS_ENABLED, DEFAULT_SIGNATURE_BADGES, ErrorDto, HistoryFilterDto,
     HookFailureDto, ProjectSnapshotDto, WorkspaceSnapshot,
 };
@@ -121,6 +121,16 @@ pub struct Toast {
     pub kind: ToastKind,
     pub title: String,
     pub message: Option<String>,
+    /// F-25.6: enlace opcional del aviso (abre una vista de un repositorio).
+    pub action: Option<ToastAction>,
+}
+
+/// F-25.6: enlace de un aviso no bloqueante hacia una vista del repositorio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToastAction {
+    pub label: String,
+    pub repo: String,
+    pub view: RepoView,
 }
 
 /// Estado por repositorio, vivo mientras la app (no ligado al ciclo de vida de la pantalla).
@@ -296,6 +306,8 @@ pub struct Store {
     pub active: RwSignal<Active>,
     pub toasts: RwSignal<Vec<Toast>>,
     pub ai_wizard_open: RwSignal<bool>,
+    /// F-12.1: proveedor que se edita con el asistente (`None` = conectar uno).
+    pub ai_wizard_edit: RwSignal<Option<AiProviderKind>>,
     /// F-53: paleta de comandos (`Ctrl/Cmd+K`) y ayuda de atajos.
     pub palette_open: RwSignal<bool>,
     pub shortcuts_open: RwSignal<bool>,
@@ -411,6 +423,7 @@ impl Store {
             active: RwSignal::new(Active::Projects),
             toasts: RwSignal::new(Vec::new()),
             ai_wizard_open: RwSignal::new(false),
+            ai_wizard_edit: RwSignal::new(None),
             palette_open: RwSignal::new(false),
             shortcuts_open: RwSignal::new(false),
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
@@ -771,19 +784,50 @@ impl Store {
     }
 
     pub fn toast(&self, kind: ToastKind, title: impl Into<String>, message: Option<String>) {
+        self.push_toast(kind, title.into(), message, None);
+    }
+
+    fn push_toast(
+        &self,
+        kind: ToastKind,
+        title: String,
+        message: Option<String>,
+        action: Option<ToastAction>,
+    ) {
         let id = self.toast_seq.with_value(|n| n + 1);
         self.toast_seq.set_value(id);
+        // Un aviso con enlace dura más: hay que tener tiempo de pulsarlo.
+        let ms = if kind == ToastKind::Error || action.is_some() {
+            8000
+        } else {
+            4000
+        };
         self.toasts.update(|t| {
             t.push(Toast {
                 id,
                 kind,
-                title: title.into(),
+                title,
                 message,
+                action,
             })
         });
         let store = *self;
-        let ms = if kind == ToastKind::Error { 8000 } else { 4000 };
         set_timeout(move || store.dismiss(id), Duration::from_millis(ms));
+    }
+
+    /// F-25.6: aviso no bloqueante tras una operación que reescribe historia
+    /// (`reset --hard`, rebase, force push) con enlace a la vista Reflog.
+    pub fn undo_hint(&self, repo: &str) {
+        self.push_toast(
+            ToastKind::Info,
+            crate::i18n::t("reflog.hint_title"),
+            None,
+            Some(ToastAction {
+                label: crate::i18n::t("reflog.hint_open"),
+                repo: repo.to_string(),
+                view: RepoView::Reflog,
+            }),
+        );
     }
 
     pub fn success(&self, title: impl Into<String>, message: Option<String>) {
@@ -814,7 +858,14 @@ impl Store {
     }
 
     pub fn set_ai_wizard(&self, open: bool) {
+        self.ai_wizard_edit.set(None);
         self.ai_wizard_open.set(open);
+    }
+
+    /// F-12.1: abre el asistente con un proveedor ya configurado para cambiar modelo o clave.
+    pub fn edit_ai_provider(&self, kind: AiProviderKind) {
+        self.ai_wizard_edit.set(Some(kind));
+        self.ai_wizard_open.set(true);
     }
 
     // ───────── Asistente (F-12.7, F-12.9) ─────────

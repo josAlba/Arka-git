@@ -99,6 +99,7 @@ pub fn ResetWizard(
         let repo = path.get_value();
         let t = target.get_untracked();
         let k = kind.get_untracked();
+        let hint_repo = repo.clone();
         spawn(async move {
             match call(Reset {
                 repo,
@@ -115,6 +116,11 @@ pub fn ResetWizard(
                         ),
                         Some(out.message),
                     );
+                    if crate::format::offers_reflog_hint(crate::format::HistoryRewrite::Reset {
+                        hard: k == ResetKindDto::Hard,
+                    }) {
+                        store.undo_hint(&hint_repo);
+                    }
                     on_done.run(());
                     on_close.run(());
                 }

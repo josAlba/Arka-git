@@ -246,6 +246,21 @@ fn bus() -> Bus {
             FakeIgnore::default(),
         )))
         .register::<IgnorePath, _>(vc::IgnorePathHandler::new(Arc::new(FakeIgnore::default())))
+        .register::<VcRulesFile, _>(vc::RulesFileQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<SaveRulesFile, _>(vc::SaveRulesFileHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<VcRulesPreview, _>(vc::RulesPreviewQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<VcTrackedIgnored, _>(vc::TrackedIgnoredQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(
+            Arc::new(FakeIgnore::default()),
+        ))
         // F-26: submódulos y LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(Arc::new(
             FakeSubmodules::default(),
@@ -254,6 +269,24 @@ fn bus() -> Bus {
             FakeSubmodules::default(),
         )))
         .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleAddPreview, _>(vc::SubmoduleAddPreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<AddSubmodule, _>(vc::AddSubmoduleHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleRemovePreview, _>(vc::SubmoduleRemovePreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<RemoveSubmodule, _>(vc::RemoveSubmoduleHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleRemotePreview, _>(vc::SubmoduleRemotePreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(Arc::new(
             FakeSubmodules::default(),
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
@@ -293,6 +326,9 @@ fn bus() -> Bus {
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
+        .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
+        .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
+        .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
         .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
             refs.clone(),
             wt.clone(),
@@ -519,6 +555,10 @@ fn bus() -> Bus {
             ai_store.clone(),
             secrets.clone(),
         ))
+        .register::<RemoveProviderKey, _>(assistant::RemoveProviderKeyHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
         .register::<UpdateAiPreferences, _>(assistant::UpdateAiPreferencesHandler::new(
             ai_store.clone(),
         ))
@@ -593,7 +633,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 225 - app_only.len());
+    assert_eq!(registered.len(), 240 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

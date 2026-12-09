@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { gotoProjects, openMainRepo } from '../helpers/app';
-import { historyRows, reflog, undoPlan } from '../helpers/fixtures';
+import { historyRows, lostCommits, reflog, undoPlan } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
 
@@ -88,5 +88,107 @@ test.describe('F-25 E2E · Reflog y deshacer', () => {
     await expect(
       page.getByRole('dialog', { name: 'Deshacer la última acción' }),
     ).toBeVisible();
+  });
+});
+
+test.describe('F-25.3–F-25.6 E2E · diff, commits perdidos, aviso y limpieza (#199)', () => {
+  test('cada entrada muestra su diff respecto a HEAD y copia el hash', async ({ page }) => {
+    await gotoProjects(page);
+    await openMainRepo(page);
+    await page.getByRole('tab', { name: 'Reflog' }).click();
+    const row = page.locator('.reflog-row').nth(1);
+
+    await row.getByRole('button', { name: 'Ver cambios respecto a HEAD' }).click();
+    const dialog = page.getByRole('dialog', { name: 'De HEAD a HEAD@{1}' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.diff')).toContainText('Línea recuperada del reflog');
+    await expect
+      .poll(async () => (await calls(page, 'vc.refDiff')).map((c) => c.payload))
+      .toEqual([{ repo: expect.any(String), target: historyRows[1].hash, ownChanges: false }]);
+    await dialog.getByRole('button', { name: 'Cerrar' }).click();
+    await expect(dialog).toBeHidden();
+
+    await row.getByRole('button', { name: 'Copiar hash' }).click();
+    await expect(page.locator('.toast')).toContainText(historyRows[1].hash);
+  });
+
+  test('los commits perdidos se inspeccionan y se recuperan con una rama', async ({ page }) => {
+    await gotoProjects(page);
+    await openMainRepo(page);
+    await page.getByRole('tab', { name: 'Reflog' }).click();
+
+    // fsck no se lanza hasta pedirlo.
+    expect(await calls(page, 'vc.lostCommits')).toHaveLength(0);
+    await page.getByRole('button', { name: 'Buscar commits perdidos' }).click();
+    const lost = page.locator('.reflog-lost-row');
+    await expect(lost).toHaveCount(lostCommits.length);
+    await expect(lost.first()).toContainText('wip: experimento perdido');
+
+    await lost.first().getByRole('button', { name: 'Inspeccionar el commit' }).click();
+    const inspect = page.getByRole('dialog', { name: 'Cambios del commit f00dbab' });
+    await expect(inspect).toBeVisible();
+    await expect
+      .poll(async () => (await calls(page, 'vc.refDiff')).map((c) => c.payload.ownChanges))
+      .toEqual([true]);
+    await inspect.getByRole('button', { name: 'Cerrar' }).click();
+
+    await lost.first().getByRole('button', { name: 'Recuperar creando una rama' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Nueva rama' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.cmd-preview')).toContainText(`git branch <nombre> ${lostCommits[0].hash}`);
+    await dialog.locator('input.input').fill('rescate');
+    await dialog.getByRole('button', { name: 'Crear rama' }).click();
+    await expect
+      .poll(async () => (await calls(page, 'vc.createBranch')).map((c) => c.payload))
+      .toEqual([
+        { repo: expect.any(String), name: 'rescate', from: lostCommits[0].hash, checkout: false },
+      ]);
+  });
+
+  test('tras un reset --hard se ofrece deshacer desde Reflog', async ({ page }) => {
+    await gotoProjects(page);
+    await openMainRepo(page);
+
+    await page.getByRole('button', { name: 'Integrar' }).first().click();
+    await page.getByRole('menuitem', { name: 'Reset…' }).click();
+    const wizard = page.getByRole('dialog', { name: /Reset/ });
+    await wizard.getByRole('radio', { name: /Hard/ }).click();
+    await wizard.getByRole('button', { name: 'Revisar' }).click();
+    await wizard.getByRole('textbox', { name: 'Confirmación del reset hard' }).fill('develop');
+    await wizard.getByRole('button', { name: 'Reset --hard' }).click();
+    await expect(wizard).toBeHidden();
+
+    const toast = page.locator('.toast', { hasText: 'Puedes deshacerlo desde Reflog' });
+    await expect(toast).toBeVisible();
+    await toast.getByRole('button', { name: 'Abrir Reflog' }).click();
+    await expect(page.getByRole('tab', { name: 'Reflog' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.reflog-view')).toBeVisible();
+  });
+
+  test('la limpieza del reflog solo se hace desde Ajustes con confirmación escrita', async ({
+    page,
+  }) => {
+    await gotoProjects(page);
+    await openMainRepo(page);
+    await page.getByRole('button', { name: 'Ajustes' }).click();
+    await page.getByRole('button', { name: 'Avanzado' }).click();
+    await page.getByRole('combobox', { name: 'Entradas a borrar' }).selectOption('30');
+    await page.getByRole('button', { name: 'Limpiar el reflog…' }).click();
+
+    const wizard = page.getByRole('dialog', { name: 'Limpiar el reflog' });
+    await expect(wizard.locator('.cmd-preview')).toHaveText(
+      'git reflog expire --expire=30.days.ago --expire-unreachable=30.days.ago --all',
+    );
+    await wizard.getByRole('button', { name: 'Siguiente →' }).click();
+    const confirm = wizard.getByRole('button', { name: 'Limpiar el reflog' });
+    await expect(confirm).toBeDisabled();
+    await wizard.getByRole('textbox', { name: 'Nombre del repositorio' }).fill('otro');
+    await expect(confirm).toBeDisabled();
+    await wizard.getByRole('textbox', { name: 'Nombre del repositorio' }).fill('arka-git');
+    await confirm.click();
+    await expect(wizard).toBeHidden();
+    await expect
+      .poll(async () => (await calls(page, 'vc.reflog.expire')).map((c) => c.payload))
+      .toEqual([{ repo: expect.any(String), days: 30, confirm: 'arka-git' }]);
   });
 });

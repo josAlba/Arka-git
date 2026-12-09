@@ -57,7 +57,11 @@ pub use hooks::{
     SAMPLE_COMMIT_MSG_HOOK, SAMPLE_HOOK, build_hooks, classify_hook_file, detect_manager,
     find_hook_file, parse_git_version, supports_hook_run, takes_message, validate_hook_name,
 };
-pub use ignore::{IgnoreKind, append_rule, escape_segment, has_rule, ignore_pattern};
+pub use ignore::{
+    IgnoreKind, IgnoreMatch, RULES_PREVIEW_MAX_MATCHES, RULES_PREVIEW_MAX_PATTERNS, RulePattern,
+    RulesFileKind, TRACKED_IGNORED_MAX, append_rule, escape_segment, folder_rule, has_rule,
+    ignore_pattern, rule_patterns, rules_dir, scoped_exclude, validate_rules_file,
+};
 pub use integration::{
     MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,
 };
@@ -65,7 +69,10 @@ pub use maintenance_status::{
     MaintenanceStatus, MaintenanceTask, parse_maintenance_tasks, repo_is_registered,
     supports_maintenance,
 };
-pub use reflog::ReflogEntry;
+pub use reflog::{
+    REF_DIFF_MAX_BYTES, ReflogEntry, UnreachableCommit, check_expire_confirmation, lost_commits,
+    reflog_expire_arg, repo_folder_name, truncate_patch,
+};
 pub use refs::decorate_refs;
 pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_health::{StaleRemoteBranch, parse_remote_prune};
@@ -77,8 +84,11 @@ pub use signature::{
 };
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{
-    SubmoduleConfig, SubmoduleLine, SubmoduleSnapshot, build_submodules, classify_submodule,
-    lfs_patterns, lfs_status,
+    SUBMODULE_RANGE_LIMIT, SubmoduleConfig, SubmoduleLine, SubmoduleRemovalStep, SubmoduleSnapshot,
+    SubmoduleTracking, build_submodules, check_submodule_confirmation, classify_submodule,
+    lfs_patterns, lfs_status, nesting_depth, plan_submodule_removal, removal_command,
+    submodule_add_command, submodule_upstream, validate_submodule_branch, validate_submodule_path,
+    validate_submodule_url,
 };
 pub use tag::{TagEntry, TagName, parse_tag_list};
 pub use undo::{

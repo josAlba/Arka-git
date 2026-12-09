@@ -3,11 +3,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arka_contract::{LfsPull, SubmoduleStateDto, UpdateSubmodules, VcLfsStatus, VcSubmodules};
+use arka_contract::{
+    AddSubmodule, LfsPull, RemoveSubmodule, SubmoduleStateDto, UpdateSubmoduleRemote,
+    UpdateSubmodules, VcLfsStatus, VcSubmoduleRemotePreview, VcSubmodules,
+};
 use arka_core::shared::{Ctx, Handler};
 use arka_core::version_control::application::ports::WorkingTreeGateway;
 use arka_core::version_control::application::{
-    LfsPullHandler, LfsStatusQueryHandler, SubmodulesQueryHandler, UpdateSubmodulesHandler,
+    AddSubmoduleHandler, LfsPullHandler, LfsStatusQueryHandler, RemoveSubmoduleHandler,
+    SubmoduleRemotePreviewHandler, SubmodulesQueryHandler, UpdateSubmoduleRemoteHandler,
+    UpdateSubmodulesHandler,
 };
 use arka_infra::{GitLfs, GitRunner, GitSubmodules, GitWorkingTree};
 use tempfile::TempDir;
@@ -132,6 +137,162 @@ async fn f_26_lista_inicializa_y_detecta_cambios_en_submodulos() {
         .await
         .expect("update");
     assert_eq!(list(&sb, &app).await[0].state, SubmoduleStateDto::UpToDate);
+}
+
+/// F-26.3–F-26.6: añadir, ahead/behind, actualizar al remoto y quitar contra submódulos locales.
+#[tokio::test]
+async fn f_26_anade_actualiza_al_remoto_y_quita_submodulos_reales() {
+    let sb = Sandbox::new();
+    let lib = sb.repo("lib").await;
+    let app = sb.repo("app").await;
+    let gw = Arc::new(GitSubmodules::new(sb.git.clone()));
+    let ctx = Ctx::default();
+
+    // Añadir: destino ocupado → error; libre → .gitmodules preparado y sin commit.
+    let taken = AddSubmoduleHandler::new(gw.clone())
+        .handle(
+            AddSubmodule {
+                repo: app.clone(),
+                url: lib.clone(),
+                path: "README.md".into(),
+                branch: None,
+            },
+            &ctx,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(taken.code, "submodule.path-exists");
+    let head_before = sb.sh(&app, &["rev-parse", "HEAD"]).await;
+    AddSubmoduleHandler::new(gw.clone())
+        .handle(
+            AddSubmodule {
+                repo: app.clone(),
+                url: lib.clone(),
+                path: "vendor/lib".into(),
+                branch: Some("main".into()),
+            },
+            &ctx,
+        )
+        .await
+        .expect("add");
+    assert_eq!(sb.sh(&app, &["rev-parse", "HEAD"]).await, head_before);
+    let staged = sb.sh(&app, &["diff", "--cached", "--name-only"]).await;
+    assert!(
+        staged.contains(".gitmodules") && staged.contains("vendor/lib"),
+        "{staged}"
+    );
+    sb.sh(&app, &["commit", "-q", "-m", "submódulo"]).await;
+    let subs = list(&sb, &app).await;
+    assert_eq!(subs[0].branch.as_deref(), Some("main"));
+    assert_eq!((subs[0].ahead, subs[0].behind), (Some(0), Some(0)));
+
+    // Nuevo commit en lib + fetch dentro del submódulo → behind 1 y rango con ese commit.
+    std::fs::write(Path::new(&lib).join("nuevo.txt"), "x").unwrap();
+    sb.sh(&lib, &["add", "."]).await;
+    sb.sh(&lib, &["commit", "-q", "-m", "feat: nuevo"]).await;
+    let sub_dir = format!("{app}/vendor/lib");
+    sb.sh(&sub_dir, &["fetch", "-q", "origin"]).await;
+    assert_eq!(list(&sb, &app).await[0].behind, Some(1));
+    let preview = SubmoduleRemotePreviewHandler::new(gw.clone())
+        .handle(
+            VcSubmoduleRemotePreview {
+                repo: app.clone(),
+                path: "vendor/lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .expect("preview");
+    assert_eq!(preview.upstream, "origin/main");
+    assert_eq!(preview.commits.len(), 1);
+    assert_eq!(preview.commits[0].summary, "feat: nuevo");
+    UpdateSubmoduleRemoteHandler::new(gw.clone())
+        .handle(
+            UpdateSubmoduleRemote {
+                repo: app.clone(),
+                path: "vendor/lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .expect("update --remote");
+    assert_eq!(
+        sb.sh(&sub_dir, &["rev-parse", "HEAD"]).await.trim(),
+        preview.to.clone().unwrap()
+    );
+    // El nuevo puntero queda sin commit en el superproyecto.
+    let pinned = sb.sh(&app, &["ls-tree", "HEAD", "vendor/lib"]).await;
+    assert!(!pinned.contains(preview.to.as_deref().unwrap()), "{pinned}");
+    assert!(
+        sb.sh(&app, &["status", "--porcelain"])
+            .await
+            .contains("vendor/lib")
+    );
+    sb.sh(&app, &["commit", "-q", "-am", "puntero"]).await;
+
+    // Quitar conservando archivos: deja de registrarse, .gitmodules sin la entrada, disco intacto.
+    let remove = RemoveSubmoduleHandler::new(gw.clone());
+    let e = remove
+        .handle(
+            RemoveSubmodule {
+                repo: app.clone(),
+                path: "vendor/lib".into(),
+                keep_files: false,
+                keep_gitmodules: false,
+                confirm: "lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "submodule.confirm-mismatch");
+    assert!(Path::new(&sub_dir).join("README.md").exists());
+    remove
+        .handle(
+            RemoveSubmodule {
+                repo: app.clone(),
+                path: "vendor/lib".into(),
+                keep_files: true,
+                keep_gitmodules: false,
+                confirm: "vendor/lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .expect("remove keep files");
+    assert!(Path::new(&sub_dir).join("README.md").exists());
+    let gitmodules = std::fs::read_to_string(Path::new(&app).join(".gitmodules")).unwrap();
+    assert!(!gitmodules.contains("vendor/lib"), "{gitmodules}");
+    assert!(
+        sb.sh(&app, &["ls-files", "--", "vendor/lib"])
+            .await
+            .is_empty()
+    );
+    sb.sh(&app, &["reset", "-q", "--hard"]).await;
+
+    // Quitar del todo: deinit + git rm borra el directorio y la entrada de .gitmodules.
+    let app2 = sb.repo("app2").await;
+    sb.sh(&app2, &["submodule", "add", "-q", &lib, "vendor/lib"])
+        .await;
+    sb.sh(&app2, &["commit", "-q", "-m", "sub"]).await;
+    remove
+        .handle(
+            RemoveSubmodule {
+                repo: app2.clone(),
+                path: "vendor/lib".into(),
+                keep_files: false,
+                keep_gitmodules: false,
+                confirm: "vendor/lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .expect("remove");
+    assert!(!Path::new(&app2).join("vendor/lib").exists());
+    let gitmodules =
+        std::fs::read_to_string(Path::new(&app2).join(".gitmodules")).unwrap_or_default();
+    assert!(!gitmodules.contains("vendor/lib"));
+    assert!(list(&sb, &app2).await.is_empty());
 }
 
 #[tokio::test]

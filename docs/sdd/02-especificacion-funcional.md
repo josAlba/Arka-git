@@ -1049,6 +1049,36 @@ de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente 
 - **Fuera de alcance**: operaciones hechas fuera de Arka (terminal, otros clientes) y rebase/merge que terminan tras
   resolver conflictos con «Continuar» no entran en el diario; para ellas está el Reflog. «Rehacer» no existe.
 
+### F-25.3 Diff de una entrada y copiar el hash (#199)
+- Cada entrada del Reflog tiene **Ver cambios respecto a HEAD** (`vc.refDiff`, `git diff HEAD <entrada>`: lo que
+  cambiaría al restaurar) y **Copiar hash** (portapapeles, con aviso). El diff se muestra en el visor de diffs, en
+  solo lectura; si supera 400 KB se recorta por línea y se avisa (`truncate_patch`, puro en `arka-core`).
+- El destino se valida (`reflog.invalid-target`: vacío, con espacios, `..` o con aspecto de opción).
+
+### F-25.4 Commits perdidos (#199)
+- Sección **Commits perdidos** en la vista Reflog con el botón «Buscar commits perdidos» (no se lanza sola: `fsck`
+  puede tardar). Usa `git fsck --no-reflogs --no-progress` y lista los `dangling commit` con `git show -s`: un commit
+  que solo sostiene el reflog (p. ej. tras un `reset --hard`) cuenta como perdido. Más recientes primero, sin
+  duplicados y 100 como máximo (`lost_commits`, puro).
+- Por commit: **Inspeccionar** (`git show`, sus propios cambios), **Copiar hash** y **Recuperar creando una rama**
+  (diálogo de nueva rama con «Cambiar a la rama» desactivado: no mueve HEAD).
+- No se usa `git fsck --lost-found`: escribe en `.git/lost-found` y la consulta no debe mutar nada.
+
+### F-25.5 Limpiar el reflog (#199)
+- Solo desde **Ajustes → Avanzado** («Limpiar el reflog…»): repositorio abierto y antigüedad (todas, 30, 90 o 180
+  días). Wizard de 2 pasos: resumen con el comando (`git reflog expire --expire=<e> --expire-unreachable=<e> --all`)
+  y aviso de que no se puede deshacer; después, **confirmación escrita** con el nombre de la carpeta del repositorio.
+- El handler vuelve a comprobar la confirmación (`reflog.confirm-mismatch`) y la antigüedad (0–3650,
+  `reflog.invalid-days`) antes de ejecutar nada.
+
+### F-25.6 Aviso tras operaciones que reescriben historia (#199)
+- Tras un `reset --hard`, un rebase terminado (sin conflictos pendientes) o un force push, aparece un aviso no
+  bloqueante «Puedes deshacerlo desde Reflog» con el botón **Abrir Reflog** (`format::offers_reflog_hint`).
+- **Auditoría (F-15)**: todos los comandos de F-25 pasan por `GitRunner`, que registra cada invocación en la
+  auditoría de comandos; no hay un registro aparte.
+- **Fuera de alcance (#199)**: abrir el Reflog desde la paleta F-53 (sí está «Deshacer») y el reflog de otras
+  referencias que no sean HEAD en la UI (el mensaje `vc.reflog` ya admite `ref`).
+
 ```gherkin
 Escenario: Deshacer un commit
   Dado que hice un commit desde Arka
@@ -1095,7 +1125,50 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
 - **Descargar archivos** ejecuta `git lfs pull` con progreso; sin `git-lfs` falla con `lfs.not-installed` y el botón
   aparece deshabilitado.
 - **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs track`/`migrate`, bloqueos LFS y la instalación de
-  `git-lfs`; tampoco se añaden ni eliminan submódulos desde Arka.
+  `git-lfs`.
+
+### F-26.3 Rama configurada, ahead/behind y estado recursivo
+- Cada submódulo muestra la **rama** de `.gitmodules` (`submodule.<n>.branch`) y, si está inicializado, cuántos
+  commits va **por delante / por detrás** de su rama remota (`git rev-list --left-right --count HEAD...<upstream>`
+  dentro del submódulo; `<upstream>` es `origin/<rama>` u `origin/HEAD` si no hay rama o es `.`). Se calcula con las
+  referencias del último fetch del submódulo; si no hay upstream no se muestra.
+- La lista es **recursiva**: los submódulos anidados aparecen sangrados bajo su padre con la insignia «anidado»
+  (`SubmoduleDto.depth`, profundidad según la ruta).
+
+### F-26.4 Añadir un submódulo
+- Asistente **Añadir submódulo…**: URL, ruta (propuesta a partir de la URL) y rama opcional. La vista previa
+  (`vc.submodules.addPreview`) valida URL, ruta relativa sin `..` y nombre de rama (`submodule.invalid-url`,
+  `submodule.invalid-path`, `submodule.invalid-branch`), muestra el comando y avisa si la ruta ya existe; en ese caso
+  no se puede confirmar y el comando falla con `submodule.path-exists`.
+- Ejecuta `git submodule add --progress [-b <rama>] -- <url> <ruta>` con progreso. **No hace commit**: `.gitmodules`
+  y el gitlink quedan preparados en Cambios.
+
+### F-26.5 Quitar un submódulo
+- Asistente **Quitar el submódulo…** con dos opciones: conservar los archivos en disco y conservar su entrada en
+  `.gitmodules`. El resumen muestra los comandos exactos (`vc.submodules.removePreview`):
+  - Por defecto: `git submodule deinit -f -- <ruta>` + `git rm -f -- <ruta>` (borra carpeta y entrada).
+  - Conservando `.gitmodules`: `deinit` + `git rm --cached`.
+  - Conservando archivos: `git rm --cached` + `git config -f .gitmodules --remove-section submodule.<n>` y
+    `git add .gitmodules`.
+  - Conservando ambos: solo `git rm --cached`.
+- Confirmación **escrita**: hay que teclear la ruta del submódulo (`submodule.confirm-mismatch` si no coincide).
+  Nunca se borra nada sin ese paso. No hace commit.
+- **Fuera de alcance**: borrar `.git/modules/<nombre>` (el clon interno se conserva para poder volver a añadirlo).
+
+### F-26.6 Actualizar al remoto
+- **Actualizar al remoto…** (por submódulo inicializado) muestra el **rango** que se incorporará: commit actual →
+  HEAD de la rama remota (`<upstream>` de F-26.3), con hasta 50 commits (`git log HEAD..<upstream>`) e indicación de
+  si hay más. Si no hay commits nuevos no se puede confirmar. Sin upstream falla con `submodule.no-upstream`; sin
+  inicializar, con `submodule.uninitialized`.
+- Al confirmar ejecuta `git submodule update --remote --progress -- <ruta>` (que vuelve a traer el remoto) y el nuevo
+  puntero queda como cambio en Cambios, **sin commit**. La vista previa usa el último fetch del submódulo.
+
+### F-26.7 Terminal y enlaces al submódulo
+- **Abrir en la terminal**: abre una pestaña de la terminal integrada (F-18) en la carpeta del submódulo.
+- En **Cambios**, la insignia «submódulo» es un botón que lleva a la pestaña Submódulos del repositorio.
+- En el diff de un commit, un parche con `Subproject commit` muestra un aviso «Cambio de puntero de submódulo:
+  <antes> → <después>» con un botón **Ver en Submódulos**.
+- Todas las acciones pasan por `GitRunner` y quedan en la auditoría (F-15).
 
 ```gherkin
 Escenario: Submódulo sin inicializar
@@ -1108,6 +1181,17 @@ Escenario: Submódulo modificado en Cambios
   Dado que edité un archivo dentro de un submódulo
   Cuando abro Cambios
   Entonces su ruta aparece con la insignia «submódulo» y no como un archivo normal
+
+Escenario: Quitar un submódulo conservando los archivos
+  Dado el submódulo vendor/lib
+  Cuando elijo «Quitar el submódulo…», marco «Conservar los archivos en disco» y escribo «vendor/lib»
+  Entonces se ejecuta git rm --cached y se elimina su sección de .gitmodules
+  Y la carpeta vendor/lib sigue en disco y no se hace commit
+
+Escenario: Actualizar al remoto con vista previa
+  Dado que origin/main del submódulo tiene 2 commits nuevos
+  Cuando abro «Actualizar al remoto…»
+  Entonces veo el rango y los 2 commits antes de confirmar
 
 Escenario: Falta git-lfs
   Dado un repositorio con filter=lfs en .gitattributes y sin git-lfs instalado
@@ -1135,8 +1219,45 @@ Escenario: Falta git-lfs
 - Si la ruta **ya tiene seguimiento** (`git ls-files`), el wizard avisa de que la regla no bastará y ofrece
   «Dejar de seguirla» (`git rm --cached -r -- <ruta>`), con el comando a la vista y botón de peligro. Los archivos
   siguen en disco.
-- **Fuera de alcance**: `.gitignore` de subcarpetas, quitar reglas existentes, reglas de negación (`!`) y el menú en
-  la lista de preparados o en el panel WIP del Historial.
+- **Fuera de alcance**: el menú en la lista de preparados o en el panel WIP del Historial, y generar reglas de
+  negación (`!`) desde el menú (sí se pueden escribir en el editor de F-27.3).
+
+### F-27.2 Raíz o carpeta y «ya ignorado»
+- Con una ruta dentro de una carpeta, el wizard deja elegir **Raíz del repositorio** (`.gitignore`) o **Carpeta del
+  archivo** (`IgnoreTargetDto::FolderGitignore`): la regla va al `.gitignore` de la carpeta que contiene lo que se
+  ignora y se escribe relativa a ella (`/archivo`, `*.ext` o `/subcarpeta/`; `folder_rule` en `arka-core`). Si ese
+  `.gitignore` no existe, se crea. En la raíz no se ofrece la opción (es el mismo archivo).
+- La vista previa ejecuta `git check-ignore -v -z --no-index -- <ruta>` y, si una regla ya la ignora, avisa con la
+  regla, su archivo y su línea («Ya está ignorado por «\*.log» (logs/.gitignore, línea 2)»). Una regla de negación
+  (`!patrón`) no cuenta como ignorada.
+
+### F-27.3 Editor de `.gitignore` / `.gitattributes`
+- Botón **Reglas de ignorado…** en Cambios: abre un editor del `.gitignore` raíz con accesos a `.gitattributes` y
+  a cualquier otro `.gitignore`/`.gitattributes` del repositorio por ruta relativa (`ignore.invalid-rules-file` para
+  otras rutas, `..`, absolutas o dentro de `.git`).
+- **Guarda exactamente lo escrito** (`vc.rules.save`): comentarios, líneas en blanco y espacios incluidos. Si el
+  archivo no existe, lo avisa y lo **crea** al guardar (con su carpeta).
+- **Resaltado simple** por línea: comentario, patrón, negación (`!`), atributos y macros `[attr]` de
+  `.gitattributes`, con número de línea.
+- **Ver coincidencias** (`vc.rules.preview`, sobre el texto sin guardar) lista para cada patrón los archivos, con y
+  sin seguimiento, que casan: `git ls-files -z -c -o -i --exclude=<patrón> -- <carpeta>`. Los patrones con `/` se
+  anclan a la carpeta del archivo (`scoped_exclude`). Como mucho 200 patrones y 20 archivos por patrón (con «más»).
+  En `.gitattributes` el patrón es la primera palabra de la línea.
+
+### F-27.4 Archivos con seguimiento que ya se ignoran
+- El editor lista los archivos con seguimiento que las reglas actuales ignoran (`git ls-files -z -c -i
+  --exclude-standard`, hasta 500) y se recalcula al guardar. Se eligen con casillas y **Dejar de seguir…** abre un
+  wizard con la lista, el comando (`git rm --cached -r -- <rutas>`) y confirmación de peligro
+  (`vc.ignore.untrack`). Los archivos siguen en disco y no se hace commit.
+
+### F-27.5 Documentación de patrones
+- El wizard de ignorar y el editor enlazan a la documentación oficial («Formato de los patrones»:
+  `https://git-scm.com/docs/gitignore#_pattern_format`, o `gitattributes` en el editor de atributos), que se abre en
+  el navegador del sistema (`shell.openExternal`).
+- Todas las operaciones git de F-27 pasan por `GitRunner` y quedan en la auditoría (F-15).
+- **Fuera de alcance**: editar el `excludesFile` global, la vista previa de patrones de `.git/info/exclude` en el
+  editor (se sigue usando desde el menú) y el rendimiento con millones de archivos sin seguimiento bajo una carpeta
+  ignorada (la lista se recorta, pero git la recorre entera).
 
 ```gherkin
 Escenario: Ignorar por extensión
@@ -1153,6 +1274,21 @@ Escenario: Archivo con seguimiento
   Dado config/local.toml ya versionado
   Cuando elijo «Ignorar este archivo»
   Entonces el wizard avisa y ofrece "git rm --cached -r -- config/local.toml" con confirmación
+
+Escenario: Ignorar en el .gitignore de la carpeta
+  Dado un archivo sin seguimiento web/debug.log
+  Cuando elijo «Ignorar todos los *.log» y «Carpeta del archivo»
+  Entonces web/.gitignore termina con "*.log" y el .gitignore raíz no cambia
+
+Escenario: Editor que conserva el formato
+  Dado un .gitignore con comentarios y líneas en blanco
+  Cuando lo edito y guardo
+  Entonces el archivo contiene exactamente el texto escrito
+
+Escenario: Archivos con seguimiento ignorados
+  Dado config/local.toml versionado y la regla "/config/"
+  Cuando abro el editor de reglas
+  Entonces aparece en «Archivos con seguimiento que ya se ignoran» y puedo dejar de seguirlo tras confirmar
 ```
 
 ## F-28 · Notificaciones del sistema — P2
