@@ -495,7 +495,9 @@ async fn openrouter_envia_chat_completions_con_cabeceras_de_atribucion() {
         json!({
             "model": "anthropic/claude",
             "stream": true,
-            "max_tokens": 100,
+            // F-12.2: margen para el razonamiento (×4, mínimo 8000) y esfuerzo acotado.
+            "max_tokens": 8000,
+            "reasoning": {"effort": "low"},
             "messages": [
                 {"role": "system", "content": "sys"},
                 {"role": "user", "content": "hola"},

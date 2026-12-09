@@ -1477,6 +1477,14 @@ async fn texto_del_repositorio_para_la_ia() {
     write(dir, "código.rs", "fn main() { println!(\"hola\"); }\n");
     assert!(text.unstaged_diff(dir).await.unwrap().contains("println"));
     assert_eq!(text.staged_diff(dir).await.unwrap(), "");
+    write(dir, "nuevo.rs", "// nuevo\n");
+    let status = text.working_tree_status(dir).await.unwrap();
+    assert!(status.starts_with("## "), "{status}");
+    assert!(
+        status.contains(" M código.rs") || status.contains(" M \"c"),
+        "{status}"
+    );
+    assert!(status.contains("?? nuevo.rs"), "{status}");
 }
 
 #[tokio::test]

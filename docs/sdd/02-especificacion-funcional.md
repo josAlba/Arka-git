@@ -341,7 +341,9 @@ Ver [06](06-integracion-ia.md).
 - **F-12.1** Configurar proveedor (wizard): proveedor → clave API → modelo (lista dinámica) → probar conexión.
 - **F-12.2** Generar **título y descripción** del commit a partir del diff staged: rellena los campos *Resumen* (≤ 72,
   Conventional Commits opcional) y *Descripción* (qué y por qué, viñetas) del formulario, en streaming; ambos quedan
-  editables y se puede "Regenerar" o "Solo título". Idioma configurable (es/en).
+  editables y se puede "Regenerar" o "Solo título". Idioma configurable (es/en). Con modelos razonadores
+  (p. ej. `openrouter/free`) se deja margen de tokens al razonamiento y se pide esfuerzo bajo, para que siempre
+  quede respuesta.
 ```gherkin
 Escenario: Generar título y descripción
   Dado que tengo cambios en staged y un proveedor configurado
@@ -356,7 +358,11 @@ Escenario: Generar título y descripción
 - **F-12.7** **Chat con la IA** (panel lateral "✨ Asistente", `Ctrl/Cmd+I`): conversación en streaming sobre el repo
   actual. Se puede **adjuntar contexto** con chips: cambios staged/unstaged, un commit, una rama vs. otra, un archivo,
   la PR actual o los conflictos. Si existe índice de memoria, se añade automáticamente un bundle citado y acotado
-  (sin MCP) con símbolos, consumidores, tests, decisiones y hechos negativos. Muestra cuántos tokens/caracteres se
+  (sin MCP) con símbolos, consumidores, tests, decisiones y hechos negativos. Si la pregunta trata de **cambios
+  pendientes** (revisar, diff, sin commitear…) y no hay chip de staged/unstaged, se adjuntan en vivo `git status`
+  (incluidos archivos nuevos sin seguimiento), los diffs staged y sin preparar y un extracto de los archivos nuevos;
+  la IA los revisa directamente en vez de pedir que se ejecute `git status`/`git diff`. En «Investigar», la
+  herramienta `git` del agente ofrece el mismo estado con `kind: status`. Muestra cuántos tokens/caracteres se
   enviarán antes de enviar.
 - **F-12.8** **Biblioteca de prompts**: prompts guardados con nombre y variables (`{{diff}}`, `{{branch}}`,
   `{{commits}}`), incluidos de serie ("Revisa este diff", "Escribe tests para…", "Resume la rama") y editables.

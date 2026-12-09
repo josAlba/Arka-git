@@ -558,6 +558,128 @@ fn repo_name(repo: Option<&str>) -> Option<&str> {
     repo.and_then(|r| r.rsplit(['/', '\\']).next())
 }
 
+/// Límites del contexto automático de cambios pendientes (F-12.7).
+const PENDING_DIFF_MAX_CHARS: usize = 40_000;
+const PENDING_DIFF_MAX_LINES: usize = 1_500;
+const PENDING_UNTRACKED_FILES: usize = 5;
+const PENDING_UNTRACKED_MAX_CHARS: usize = 6_000;
+
+/// F-12.7: ¿la pregunta trata sobre el estado de trabajo (cambios sin commitear)?
+fn asks_about_pending_changes(question: &str) -> bool {
+    let text = question.to_lowercase();
+    [
+        "cambio",
+        "pendiente",
+        "sin commit",
+        "commitear",
+        "modificad",
+        "staged",
+        "stage",
+        "diff",
+        "git status",
+        "working tree",
+        "árbol de trabajo",
+        "change",
+        "uncommitted",
+        "pending",
+        "modified",
+        "mensaje de commit",
+        "commit message",
+    ]
+    .iter()
+    .any(|k| text.contains(k))
+}
+
+/// F-12.7: estado de trabajo real (status + diffs + archivos nuevos), leído en vivo de git.
+///
+/// No depende de la memoria: el índice puede estar desactualizado (`stale`/`dirty`).
+async fn pending_changes_attachment(
+    source: &dyn RepoTextSource,
+    repo: &str,
+) -> AppResult<Attachment> {
+    let status = source.working_tree_status(repo).await?;
+    let entries: Vec<&str> = status
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with("##"))
+        .collect();
+    if entries.is_empty() {
+        return Ok(Attachment {
+            label: "Cambios pendientes · ninguno".into(),
+            content: format!(
+                "git status:\n{}\n\nEl árbol de trabajo está limpio: no hay cambios pendientes de commit.",
+                status.trim()
+            ),
+        });
+    }
+    let staged = source.staged_diff(repo).await?;
+    let unstaged = source.unstaged_diff(repo).await?;
+    let mut sections = vec![format!("git status --short --branch:\n{}", status.trim())];
+    for (title, diff) in [
+        ("Cambios preparados (git diff --cached)", staged),
+        ("Cambios sin preparar (git diff)", unstaged),
+    ] {
+        if !diff.trim().is_empty() {
+            let (diff, _) = clip_text(&diff, PENDING_DIFF_MAX_LINES, PENDING_DIFF_MAX_CHARS);
+            sections.push(format!("{title}:\n```diff\n{diff}\n```"));
+        }
+    }
+    let untracked: Vec<&str> = entries
+        .iter()
+        .filter_map(|l| l.strip_prefix("?? "))
+        .map(|p| p.trim().trim_matches('"'))
+        .filter(|p| !p.ends_with('/'))
+        .collect();
+    // Se adjuntan sin que el usuario los elija: nunca se leen rutas sensibles y se redacta el resto.
+    let policy = SecretsPolicy::default();
+    let (denied, untracked): (Vec<&str>, Vec<&str>) = untracked
+        .into_iter()
+        .partition(|p| policy.is_denied_path(p));
+    if !denied.is_empty() {
+        sections.push(format!(
+            "(contenido excluido por la política de secretos: {})",
+            denied.join(", ")
+        ));
+    }
+    for path in untracked.iter().take(PENDING_UNTRACKED_FILES) {
+        if let Ok(body) = source.file_content(repo, path).await {
+            let body = policy.scrub(&body).text;
+            let (body, _) = clip_text(&body, 200, PENDING_UNTRACKED_MAX_CHARS);
+            sections.push(format!(
+                "Archivo nuevo sin seguimiento {path}:\n```\n{body}\n```"
+            ));
+        }
+    }
+    if untracked.len() > PENDING_UNTRACKED_FILES {
+        sections.push(format!(
+            "(+{} archivo(s) nuevo(s) más sin incluir)",
+            untracked.len() - PENDING_UNTRACKED_FILES
+        ));
+    }
+    Ok(Attachment {
+        label: format!("Cambios pendientes · {} archivo(s)", entries.len()),
+        content: sections.join("\n\n"),
+    })
+}
+
+/// F-12.7: añade los cambios pendientes si la pregunta los pide y no hay ya un chip de diff.
+async fn auto_pending_changes(
+    source: &dyn RepoTextSource,
+    repo: &str,
+    question: &str,
+    attachments: &[ChatAttachmentDto],
+) -> AppResult<Option<Attachment>> {
+    let has_diff_chip = attachments.iter().any(|a| {
+        matches!(
+            a.kind,
+            ChatAttachmentKind::Staged | ChatAttachmentKind::Unstaged
+        )
+    });
+    if has_diff_chip || !asks_about_pending_changes(question) {
+        return Ok(None);
+    }
+    pending_changes_attachment(source, repo).await.map(Some)
+}
+
 /// Presupuesto acotado del contexto automático de memoria por mensaje de chat.
 const CHAT_MEMORY_BUDGET_BYTES: u64 = 12_000;
 
@@ -710,6 +832,17 @@ impl Handler<Chat> for ChatHandler {
             Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
             None => Vec::new(),
         };
+        if let Some(repo) = p.repo.as_deref()
+            && let Some(pending) = auto_pending_changes(
+                self.context.source.as_ref(),
+                repo,
+                &question,
+                &p.attachments,
+            )
+            .await?
+        {
+            attachments.push(pending);
+        }
         if let (Some(memory), Some(repo)) = (self.memory.as_deref(), p.repo.as_deref())
             && let Some(memory) =
                 chat_memory_attachment(memory, Some(self.source.as_ref()), repo, &question).await
@@ -848,7 +981,8 @@ fn agent_system(mode: AgentModeDto) -> String {
          - {{\"tool\":\"search\",\"args\":{{\"query\":\"texto\"}}}}: busca símbolos con consumidores/tests.\n\
          - {{\"tool\":\"context\",\"args\":{{\"task\":\"...\",\"intent\":\"implement|review|diagnose|explain\"}}}}: bundle citado de memoria.\n\
          - {{\"tool\":\"read_file\",\"args\":{{\"path\":\"src/a.rs\"}}}}: lee un extracto acotado y redactado.\n\
-         - {{\"tool\":\"git\",\"args\":{{\"kind\":\"recent|staged|unstaged|diff|commit\",\"value\":\"...\"}}}}: estado local de Git.\n\
+         - {{\"tool\":\"git\",\"args\":{{\"kind\":\"status|recent|staged|unstaged|commit\",\"value\":\"...\"}}}}: estado local de Git. \
+           `status` devuelve git status (incluidos archivos nuevos sin seguimiento) más los diffs staged y sin preparar: úsalo primero para revisar cambios pendientes.\n\
          - {{\"tool\":\"history\",\"args\":{{\"kind\":\"symbol|decision\",\"path\":\"...\",\"symbol\":\"...\",\"topic\":\"...\"}}}}.\n\
          Cuando tengas evidencia suficiente responde {{\"final\":\"texto final en el idioma del usuario\"}}.\n\
          No inventes hechos: si una búsqueda no encuentra consumidores o tests, trátalo como hecho negativo.\n\
@@ -1001,16 +1135,21 @@ async fn run_agent_tool(
         "git" => {
             let kind = agent_arg(args, &["kind", "type"]).unwrap_or_else(|| "status".into());
             let value = agent_arg(args, &["value", "hash", "path"]).unwrap_or_default();
-            let raw = match kind.as_str() {
-                "staged" => source.staged_diff(repo).await?,
-                "unstaged" => source.unstaged_diff(repo).await?,
-                "commit" => source.commit_patch(repo, &value).await?,
-                "recent" => source.recent_commits(repo).await?,
-                "branch" => source.branch_diff(repo, "HEAD", &value).await?,
-                _ => source.unstaged_diff(repo).await?,
+            let (raw, max_lines, max_chars) = match kind.as_str() {
+                "staged" => (source.staged_diff(repo).await?, 300, 18_000),
+                "unstaged" => (source.unstaged_diff(repo).await?, 300, 18_000),
+                "commit" => (source.commit_patch(repo, &value).await?, 300, 18_000),
+                "recent" => (source.recent_commits(repo).await?, 300, 18_000),
+                "branch" => (source.branch_diff(repo, "HEAD", &value).await?, 300, 18_000),
+                // `status`/`diff`/otros: estado completo, incluidos los archivos sin seguimiento.
+                _ => (
+                    pending_changes_attachment(source, repo).await?.content,
+                    800,
+                    40_000,
+                ),
             };
             let clean = policy.scrub(&raw).text;
-            let (text, truncated) = clip_text(&clean, 300, 18_000);
+            let (text, truncated) = clip_text(&clean, max_lines, max_chars);
             Ok(ToolOutput {
                 summary: format!(
                     "git `{kind}`{truncated_marker}",
@@ -1365,6 +1504,14 @@ impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
             Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
             None => Vec::new(),
         };
+        let mut auto_previews = Vec::new();
+        if let Some(repo) = p.repo.as_deref()
+            && let Some(pending) =
+                auto_pending_changes(self.context.source.as_ref(), repo, &p.text, &p.attachments)
+                    .await?
+        {
+            auto_previews.push((ChatAttachmentKind::Unstaged, pending));
+        }
         let mut memory_preview = None;
         if let (Some(memory), Some(repo)) = (self.memory.as_deref(), p.repo.as_deref())
             && let Some(memory) =
@@ -1389,6 +1536,15 @@ impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
                 characters: attachment_block(attachment).chars().count() as u64,
             })
             .collect();
+        for (kind, pending) in auto_previews {
+            previews.push(ChatAttachmentPreviewDto {
+                kind,
+                reference: None,
+                label: pending.label.clone(),
+                characters: attachment_block(&pending).chars().count() as u64,
+            });
+            resolved.push(pending);
+        }
         if let Some(memory) = memory_preview {
             previews.push(memory);
         }
@@ -2063,6 +2219,25 @@ mod tests {
         let last: AgentProgressDto =
             serde_json::from_str(chunks.lock().unwrap().last().unwrap()).unwrap();
         assert_eq!(last, AgentProgressDto::Answering);
+    }
+
+    #[test]
+    fn f_22_1_la_herramienta_git_status_ve_archivos_nuevos_y_diffs() {
+        use crate::memory::application::fakes::FakeFacade;
+        let source = FakeSource::default();
+        let out = block_on(run_agent_tool(
+            "git",
+            &serde_json::json!({"kind": "status"}),
+            "/r",
+            "revisa los cambios pendientes",
+            &FakeFacade::default(),
+            &source,
+        ))
+        .unwrap();
+        assert!(out.text.contains("?? nuevo.ts"));
+        assert!(out.text.contains("diff --git a/a.ts"));
+        assert!(out.text.contains("contenido"));
+        assert!(agent_system(AgentModeDto::Investigate).contains("status|"));
     }
 
     #[test]
@@ -2950,6 +3125,94 @@ mod tests {
     }
 
     #[test]
+    fn f_12_7_preguntar_por_cambios_pendientes_adjunta_estado_y_diffs_en_vivo() {
+        let s = setup_with(FakeAi::new(Ok("ok".into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        let msg = Chat {
+            repo: Some("/r/arka".into()),
+            messages: vec![user("Revisa los cambios pendientes.")],
+            attachments: vec![],
+        };
+        s.chat(msg).unwrap();
+        let calls = s.source.calls.lock().unwrap().clone();
+        assert!(calls.contains(&"status:/r/arka".to_string()));
+        assert!(calls.contains(&"staged:/r/arka".to_string()));
+        assert!(calls.contains(&"unstaged:/r/arka".to_string()));
+        assert!(calls.contains(&"file:/r/arka:nuevo.ts".to_string()));
+        let req = s.ai.requests()[0].0.clone();
+        let content = &req.messages[0].content;
+        assert!(content.contains("### Cambios pendientes"));
+        assert!(content.contains("?? nuevo.ts"));
+        assert!(content.contains("diff --git a/a.ts"));
+        assert!(content.contains("diff --git a/b.ts"));
+        assert!(content.contains("contenido"));
+        assert!(req.system.contains("git status"));
+    }
+
+    #[test]
+    fn f_12_7_los_cambios_pendientes_no_leen_archivos_nuevos_sensibles() {
+        let source = FakeSource {
+            status: "## main\n?? .env\n?? certs/server.pem\n?? nuevo.ts".into(),
+            ..FakeSource::default()
+        };
+        let s = setup_with(FakeAi::new(Ok("ok".into())), source);
+        s.configure("m", Some(KEY), true).unwrap();
+        s.chat(Chat {
+            repo: Some("/r/arka".into()),
+            messages: vec![user("Revisa los cambios pendientes.")],
+            attachments: vec![],
+        })
+        .unwrap();
+        let calls = s.source.calls.lock().unwrap().clone();
+        assert!(calls.contains(&"file:/r/arka:nuevo.ts".to_string()));
+        assert!(
+            !calls
+                .iter()
+                .any(|c| c.ends_with(".env") || c.ends_with(".pem"))
+        );
+        let content = s.ai.requests()[0].0.messages[0].content.clone();
+        assert!(content.contains("excluido"), "nunca se omite en silencio");
+        assert!(content.contains(".env"));
+    }
+
+    #[test]
+    fn f_12_7_sin_intencion_o_con_chips_de_cambios_no_duplica_el_contexto() {
+        let s = setup_with(FakeAi::new(Ok("ok".into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        s.chat(Chat {
+            repo: Some("/r/arka".into()),
+            messages: vec![user("hola")],
+            attachments: vec![],
+        })
+        .unwrap();
+        s.chat(Chat {
+            repo: Some("/r/arka".into()),
+            messages: vec![user("Revisa mis cambios")],
+            attachments: vec![attachment(ChatAttachmentKind::Staged, None)],
+        })
+        .unwrap();
+        assert_eq!(*s.source.calls.lock().unwrap(), ["staged:/r/arka"]);
+    }
+
+    #[test]
+    fn f_12_7_la_vista_previa_cuenta_los_cambios_pendientes_automaticos() {
+        let s = setup();
+        let preview = s
+            .preview(ChatContextPreview {
+                repo: Some("/r/arka".into()),
+                text: "¿Qué cambios tengo sin commitear?".into(),
+                attachments: vec![],
+            })
+            .unwrap();
+        assert!(
+            preview
+                .attachments
+                .iter()
+                .any(|a| a.label.starts_with("Cambios pendientes") && a.characters > 0)
+        );
+    }
+
+    #[test]
     fn f_12_7_chat_sin_repo_ignora_los_adjuntos() {
         let s = setup();
         s.configure("m", Some(KEY), true).unwrap();
@@ -3014,6 +3277,9 @@ mod tests {
             }
             async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
                 self.0.unstaged_diff(repo).await
+            }
+            async fn working_tree_status(&self, repo: &str) -> AppResult<String> {
+                self.0.working_tree_status(repo).await
             }
             async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
                 self.0.commit_patch(repo, hash).await

@@ -67,6 +67,8 @@ pub struct CommitContext {
 pub trait RepoTextSource: Send + Sync {
     async fn staged_diff(&self, repo: &str) -> AppResult<String>;
     async fn unstaged_diff(&self, repo: &str) -> AppResult<String>;
+    /// F-12.7: `git status` porcelana (rama + archivos staged, sin preparar y sin seguimiento).
+    async fn working_tree_status(&self, repo: &str) -> AppResult<String>;
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String>;
     /// F-12.3: mensaje, autor, fecha y archivos del commit.
     async fn commit_context(&self, repo: &str, hash: &str) -> AppResult<CommitContext>;

@@ -4,9 +4,9 @@
 
 | Proveedor | Prioridad | Transporte | Modelo por defecto | Notas |
 |-----------|-----------|-----------|--------------------|-------|
-| **OpenRouter** | **Imprescindible (P0)** | HTTP (`reqwest`) a `https://openrouter.ai/api/v1`, Chat Completions con SSE | `anthropic/claude-opus-5.5` (editable) | Lista dinámica de modelos vía `GET /models`. Cabeceras `HTTP-Referer` y `X-Title: Arka Git` |
+| **OpenRouter** | **Imprescindible (P0)** | HTTP (`reqwest`) a `https://openrouter.ai/api/v1`, Chat Completions con SSE | `anthropic/claude-opus-5.5` (editable) | Lista dinámica de modelos vía `GET /models`. Cabeceras `HTTP-Referer` y `X-Title: Arka Git`; `max_tokens` con margen para el razonamiento (×4, mínimo 8000) y `reasoning: {effort}` (`low` para commits, `medium` en el chat) |
 | **Anthropic (Claude)** | P1 | HTTP directo a la Messages API (no hay SDK oficial para Rust), SSE | `claude-opus-5-5` | `thinking: {type:"adaptive"}`; esfuerzo `low` para commits; *fallback* de servidor ante rechazos |
-| **OpenAI (GPT)** | P1 | HTTP, Chat Completions con SSE | configurable | |
+| **OpenAI (GPT)** | P1 | HTTP, Chat Completions con SSE | configurable | `max_completion_tokens` con el mismo margen para el razonamiento |
 
 Todos implementan el mismo puerto:
 

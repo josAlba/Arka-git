@@ -98,7 +98,18 @@ impl OpenAiCompatibleProvider {
             "stream": true,
             "messages": messages,
         });
-        body[limit] = json!(req.max_tokens);
+        // Los modelos razonadores (p. ej. `openrouter/free`) gastan parte del límite pensando:
+        // se deja el mismo margen que en Anthropic para que siempre quede respuesta.
+        body[limit] = json!(req.max_tokens.saturating_mul(4).max(8000));
+        if self.kind == AiProviderKind::Openrouter {
+            // Parámetro unificado de OpenRouter; los modelos sin razonamiento lo ignoran.
+            let effort = if req.max_tokens <= 1024 {
+                "low"
+            } else {
+                "medium"
+            };
+            body["reasoning"] = json!({"effort": effort});
+        }
         body
     }
 }
@@ -473,10 +484,28 @@ mod tests {
             max_tokens: 16,
         };
         let or = OpenAiCompatibleProvider::openrouter().body(&req);
-        assert_eq!(or["max_tokens"], 16);
+        assert_eq!(or["max_tokens"], 8000);
         assert!(or.get("max_completion_tokens").is_none());
         let oa = OpenAiCompatibleProvider::openai().body(&req);
-        assert_eq!(oa["max_completion_tokens"], 16);
+        assert_eq!(oa["max_completion_tokens"], 8000);
         assert!(oa.get("max_tokens").is_none());
+        assert!(oa.get("reasoning").is_none());
+    }
+
+    #[test]
+    fn f_12_2_deja_margen_al_razonamiento_y_lo_acota_en_openrouter() {
+        let req = |max_tokens| CompletionRequest {
+            model: "openrouter/free".into(),
+            system: "s".into(),
+            messages: Vec::new(),
+            max_tokens,
+        };
+        // Mensaje de commit (1024): el razonador no puede agotar el presupuesto pensando.
+        let short = OpenAiCompatibleProvider::openrouter().body(&req(1024));
+        assert_eq!(short["max_tokens"], 8000);
+        assert_eq!(short["reasoning"]["effort"], "low");
+        let chat = OpenAiCompatibleProvider::openrouter().body(&req(8192));
+        assert_eq!(chat["max_tokens"], 32768);
+        assert_eq!(chat["reasoning"]["effort"], "medium");
     }
 }
