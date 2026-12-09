@@ -29,6 +29,7 @@ use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
+use crate::screens::stash_tags::StashCreateDialog;
 use crate::screens::wizards::merge::MergeWizard;
 use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
@@ -776,6 +777,9 @@ pub fn GraphView(
     // historial completo en cada append).
     let max_width = RwSignal::new(1u32);
     let ctx_menu = RwSignal::new(None::<(String, f64, f64)>);
+    // Menú contextual de la fila «Cambios sin commit» y diálogo de stash que abre.
+    let wip_menu = RwSignal::new(None::<(f64, f64)>);
+    let wip_stash_open = RwSignal::new(false);
     // F-02.5 (#173): grafo inmersivo abierto, con el centro del botón de origen.
     let focus_open = RwSignal::new(None::<(f64, f64)>);
     let expand_ref = NodeRef::<leptos::html::Button>::new();
@@ -1232,6 +1236,7 @@ pub fn GraphView(
                         }
                         on_context=move |(h, x, y)| {
                             wip_selected.set(false);
+                            wip_menu.set(None);
                             ctx_menu.set(Some((h, x, y)));
                         }
                         on_ref_drop=move |drop: (DragRef, DropTarget, f64, f64)| {
@@ -1251,6 +1256,11 @@ pub fn GraphView(
                         on_wip=Callback::new(move |()| {
                             wip_selected.set(true);
                             panel_open.set(true);
+                        })
+                        on_wip_context=Callback::new(move |(x, y): (f64, f64)| {
+                            ctx_menu.set(None);
+                            wip_selected.set(true);
+                            wip_menu.set(Some((x, y)));
                         })
                     />
                 </Show>
@@ -1297,7 +1307,14 @@ pub fn GraphView(
                             let export_hash = h.clone();
                             let improve_hash = h.clone();
                             view! {
-                                <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
+                                <div
+                                    class="ctx-backdrop"
+                                    on:click=move |_| ctx_menu.set(None)
+                                    on:contextmenu=move |e: web_sys::MouseEvent| {
+                                        e.prevent_default();
+                                        ctx_menu.set(None);
+                                    }
+                                ></div>
                                 <div
                                     class="ctx-menu"
                                     style=format!("left: {x}px; top: {y}px")
@@ -1426,6 +1443,73 @@ pub fn GraphView(
                                         {move || t("improve.menu_commit")}
                                     </button>
                                 </div>
+                            }
+                        })
+                }}
+                {move || {
+                    wip_menu
+                        .get()
+                        .map(|(x, y)| {
+                            view! {
+                                <div
+                                    class="ctx-backdrop"
+                                    on:click=move |_| wip_menu.set(None)
+                                    on:contextmenu=move |e: web_sys::MouseEvent| {
+                                        e.prevent_default();
+                                        wip_menu.set(None);
+                                    }
+                                ></div>
+                                <div
+                                    class="ctx-menu wip-ctx-menu"
+                                    style=format!("left: {x}px; top: {y}px")
+                                    role="menu"
+                                >
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            wip_selected.set(true);
+                                            panel_open.set(true);
+                                            wip_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.wip_open")}
+                                    </button>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            wip_menu.set(None);
+                                            store.set_view(&path.get_value(), RepoView::Changes);
+                                        }
+                                    >
+                                        {move || t("graph.wip_in_changes")}
+                                    </button>
+                                    <div class="ctx-sep" role="separator"></div>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            wip_menu.set(None);
+                                            wip_stash_open.set(true);
+                                        }
+                                    >
+                                        {move || t("graph.wip_stash")}
+                                    </button>
+                                </div>
+                            }
+                        })
+                }}
+                {move || {
+                    wip_stash_open
+                        .get()
+                        .then(|| {
+                            view! {
+                                <StashCreateDialog
+                                    repo=path.get_value()
+                                    on_close=move |()| wip_stash_open.set(false)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
                             }
                         })
                 }}
