@@ -629,8 +629,20 @@ async fn pending_changes_attachment(
         .map(|p| p.trim().trim_matches('"'))
         .filter(|p| !p.ends_with('/'))
         .collect();
+    // Se adjuntan sin que el usuario los elija: nunca se leen rutas sensibles y se redacta el resto.
+    let policy = SecretsPolicy::default();
+    let (denied, untracked): (Vec<&str>, Vec<&str>) = untracked
+        .into_iter()
+        .partition(|p| policy.is_denied_path(p));
+    if !denied.is_empty() {
+        sections.push(format!(
+            "(contenido excluido por la política de secretos: {})",
+            denied.join(", ")
+        ));
+    }
     for path in untracked.iter().take(PENDING_UNTRACKED_FILES) {
         if let Ok(body) = source.file_content(repo, path).await {
+            let body = policy.scrub(&body).text;
             let (body, _) = clip_text(&body, 200, PENDING_UNTRACKED_MAX_CHARS);
             sections.push(format!(
                 "Archivo nuevo sin seguimiento {path}:\n```\n{body}\n```"
@@ -3135,6 +3147,32 @@ mod tests {
         assert!(content.contains("diff --git a/b.ts"));
         assert!(content.contains("contenido"));
         assert!(req.system.contains("git status"));
+    }
+
+    #[test]
+    fn f_12_7_los_cambios_pendientes_no_leen_archivos_nuevos_sensibles() {
+        let source = FakeSource {
+            status: "## main\n?? .env\n?? certs/server.pem\n?? nuevo.ts".into(),
+            ..FakeSource::default()
+        };
+        let s = setup_with(FakeAi::new(Ok("ok".into())), source);
+        s.configure("m", Some(KEY), true).unwrap();
+        s.chat(Chat {
+            repo: Some("/r/arka".into()),
+            messages: vec![user("Revisa los cambios pendientes.")],
+            attachments: vec![],
+        })
+        .unwrap();
+        let calls = s.source.calls.lock().unwrap().clone();
+        assert!(calls.contains(&"file:/r/arka:nuevo.ts".to_string()));
+        assert!(
+            !calls
+                .iter()
+                .any(|c| c.ends_with(".env") || c.ends_with(".pem"))
+        );
+        let content = s.ai.requests()[0].0.messages[0].content.clone();
+        assert!(content.contains("excluido"), "nunca se omite en silencio");
+        assert!(content.contains(".env"));
     }
 
     #[test]
