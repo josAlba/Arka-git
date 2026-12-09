@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::branch_reveal::{RevealStep, reveal_step};
 use arka_contract::{
     Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
     GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergeStrategyDto,
@@ -943,6 +944,37 @@ pub fn GraphView(
         requested.update_value(HashSet::clear);
         signatures.set(HashMap::new());
         load(0, true);
+    });
+
+    // #156: como GitKraken, revelar una rama no filtra el grafo; si su tip aún no está
+    // cargado se piden más páginas hasta encontrarlo (con un tope para no recorrer todo).
+    let reveal_pages = StoredValue::new(None::<u32>);
+    Effect::new(move |prev: Option<u32>| {
+        let tick = state.reveal_tick.get();
+        if prev.is_some_and(|p| p != tick) {
+            reveal_pages.set_value(Some(0));
+        }
+        tick
+    });
+    Effect::new(move |_| {
+        state.reveal_tick.track();
+        let Some(pages) = reveal_pages.get_value() else {
+            return;
+        };
+        let Some(hash) = state.selected.get() else {
+            reveal_pages.set_value(None);
+            return;
+        };
+        let found = rows.with(|r| r.iter().any(|row| row.hash == hash));
+        if reveal_step(found, has_more.get(), pages) == RevealStep::Stop {
+            reveal_pages.set_value(None);
+            return;
+        }
+        if !loading.get() && !loading_more.get_value() {
+            reveal_pages.set_value(Some(pages + 1));
+            loading_more.set_value(true);
+            load(rows.with_untracked(|r| r.len() as u32), false);
+        }
     });
 
     view! {

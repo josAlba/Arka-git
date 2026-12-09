@@ -322,16 +322,11 @@ fn Sidebar(
         );
         store.set_view(&path, RepoView::Graph);
     };
-    // #156: un clic en una rama filtra por ella, selecciona su tip y abre el detalle.
+    // #156: un clic en una rama selecciona su tip y abre el detalle sin filtrar el grafo
+    // (como GitKraken). Solo se quita un filtro de ramas activo que la dejaría fuera.
     let focus_branch = move |name: String, head: String| {
         let path = current();
-        store.set_filter(
-            &path,
-            HistoryFilterDto {
-                branches: vec![name],
-                ..Default::default()
-            },
-        );
+        store.unfilter_branch(&path, &name);
         store.set_view(&path, RepoView::Graph);
         store.reveal_commit(&path, head);
     };

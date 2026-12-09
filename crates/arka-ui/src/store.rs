@@ -747,6 +747,14 @@ impl Store {
         self.arc(path).selected.set(hash);
     }
 
+    /// #156: quita el filtro de ramas si dejaría fuera a `branch` (el resto se conserva).
+    pub fn unfilter_branch(&self, path: &str, branch: &str) {
+        let filter = self.arc(path).filter;
+        if filter.with_untracked(|f| crate::branch_reveal::filter_hides_branch(f, branch)) {
+            filter.update(|f| f.branches.clear());
+        }
+    }
+
     /// #156: selecciona el tip de una rama y pide al grafo abrir su detalle.
     pub fn reveal_commit(&self, path: &str, hash: String) {
         let arc = self.arc(path);
