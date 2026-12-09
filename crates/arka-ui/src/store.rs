@@ -43,30 +43,7 @@ pub enum HomeSection {
     Ssh,
 }
 
-/// Vista central de un repositorio.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepoView {
-    Graph,
-    Changes,
-    Activity,
-    GitHub,
-    /// F-21: índice de contexto (memoria) y servidor MCP.
-    Memory,
-    /// F-17: salud, fsck y mantenimiento del repositorio.
-    Health,
-    /// F-25: reflog con restauración y «Deshacer».
-    Reflog,
-    /// F-26: submódulos y Git LFS.
-    Submodules,
-    /// F-29: hooks de git.
-    Hooks,
-    /// F-30: comparar dos ramas, tags o commits.
-    Compare,
-    /// F-33: revisión de código de una PR o una rama.
-    Review,
-    /// F-38: notas de commit.
-    Notes,
-}
+pub use crate::repo_view::RepoView;
 
 /// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

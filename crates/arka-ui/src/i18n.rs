@@ -784,6 +784,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("repo.activity", "Actividad", "Activity"),
     entry!("repo.github", "GitHub", "GitHub"),
+    entry!(
+        "repo.github_no_remote",
+        "Este repositorio no tiene remotos: añade uno (p. ej. «origin») para usar GitHub",
+        "This repository has no remotes: add one (e.g. \"origin\") to use GitHub"
+    ),
     entry!("repo.memory", "Memoria", "Memory"),
     entry!("repo.health", "Salud", "Health"),
     entry!("repo.worktrees", "Worktrees", "Worktrees"),
