@@ -1888,3 +1888,94 @@ Escenario: Instalada con .deb
   Cuando pulso "Buscar actualizaciones"
   Entonces se me indica que la actualice con el gestor de paquetes
 ```
+
+## F-36 · Exportar e importar parches — P2
+
+**Historia**: Como usuario quiero mover cambios entre repositorios o compartirlos por correo o archivo sin publicar una
+rama: exportar commits como parches e importarlos con vista previa y confirmación (#210). Relacionada con F-06
+(integración) y F-07 (conflictos).
+
+**Alcance de esta entrega (MVP)**: F-36.1 a F-36.5. **Aplazado**: incluir o no el cuerpo completo y los binarios al
+exportar (siempre se exporta todo, como `git format-patch`), progreso por parche de `git am`, `git apply --3way` y
+`--reject`, decodificación de cabeceras en Base64 (`=?UTF-8?b?…?=`) y comando de la paleta (F-53). Fuera de alcance:
+aplicar parches de forma masiva sin revisión, listas de correo y `git send-email`.
+
+### F-36.1 Exportar como parche
+- Entrada: **«Exportar como parche…»** en el menú contextual de un commit del Historial.
+- Wizard de 3 pasos: **Qué exportar** → **Destino** → **Confirmar**.
+  - Qué: **este commit** (`git format-patch -1 <hash>`), **un rango** (`desde..hasta`, «desde» excluido; «hasta» es el
+    commit elegido y se puede cambiar) o **una rama** (`base..rama`, con la rama local del commit propuesta y `main`
+    como base). Vista previa con los commits que se exportarán (`vc.patchExportPreview`: hash, asunto, autor y
+    archivos con `+/−`; como mucho 500). Sin commits no se puede seguir.
+  - Destino: **un solo `.patch`** (`git format-patch --stdout`, nombre opcional; si falta, se deduce del asunto del
+    primer commit como hace git) o **serie numerada** (`git format-patch -o <carpeta>`: `0001-….patch`,
+    `0002-….patch`). La carpeta se elige con el diálogo nativo (`shell.pickDirectory`); sin carpeta no se puede seguir.
+  - Confirmar: resumen (commits, formato y carpeta) y comando equivalente. Exportar no cambia el repositorio.
+- El `.patch` único **nunca sobrescribe** un archivo existente (`patch.file-exists`).
+- Validación (`arka-core`): refs no vacías, sin espacios ni aspecto de opción o rango (`patch.invalid-ref`); carpeta
+  absoluta (`patch.invalid-dir`); nombre sin `/`, `\`, `..` ni `.`/`-` inicial (`patch.invalid-name`), con extensión
+  `.patch` añadida si falta; rango vacío → `patch.empty-range`.
+
+### F-36.2 Importar: origen y vista previa
+- Entrada: **«Aplicar parche…»** en el menú **Integrar** del repositorio (junto a merge, rebase y reset).
+- Paso **Origen**: **archivos** (uno o varios `.patch`, `.mbox`, `.diff` o `.eml` elegidos con el diálogo nativo
+  `shell.pickPatchFiles`; se pueden quitar de la lista) o **pegar** (área de texto y botón «Pegar del portapapeles»;
+  si el portapapeles no se puede leer se pide pegar con Ctrl+V).
+- Paso **Revisar** (`vc.previewPatch`, no toca el repositorio): commits del buzón (asunto sin `[PATCH n/m]`, autor,
+  correo y fecha; cabeceras RFC 2047 en Q decodificadas), archivos con `+/−` o «binario», y el resultado de
+  `git apply --check` (el parche va por stdin): «se aplica sin conflictos» o «puede haber conflictos en: …» con los
+  archivos señalados y la salida de git desplegable.
+- **El texto pegado se valida antes de habilitar «Aplicar»**: sin ningún diff → `patch.not-a-patch`; más de 20 MiB →
+  `patch.too-large`; archivos con otra extensión o rutas relativas → `patch.invalid-file`.
+
+### F-36.3 Aplicar
+- Modos:
+  - **Crear commits (`git am --3way`)**: conserva autor, fecha y mensaje; el committer es la identidad local. Solo si
+    el parche trae cabeceras `From:`/`Subject:` (si no, `patch.not-a-mailbox`). Se ofrece aunque haya conflictos
+    posibles: se resuelven con el editor de F-07.
+  - **Solo árbol de trabajo (`git apply`)**: deja los cambios sin commit; todo o nada, por eso solo se ofrece si la
+    comprobación pasa.
+- Por defecto `git am` si es un buzón y `git apply` si es un diff sin cabeceras.
+- Paso **Confirmar**: modo, commits, archivos y `+/−`, comando equivalente y aviso de lo que cambia. Nunca se aplica
+  sin pasar por este resumen.
+
+### F-36.4 `git am` en curso
+- Un conflicto deja la operación en curso (`rebase-apply/applying` → `RepoOperation::Am`, «am» en el estado); el
+  wizard avisa y abre **Cambios**, donde el banner de operación (F-06/F-07.1) ofrece **Continuar** (`git am
+  --continue`), **Abortar** (`git am --abort`) y **Saltar** (`git am --skip`) y los archivos en conflicto se resuelven
+  con el editor de F-07. Si al saltar el siguiente parche vuelve a chocar, la operación sigue en curso.
+
+### F-36.5 Contrato y arquitectura
+- Queries `vc.patchExportPreview` (`{ repo, range }` → `PatchCommitDto[]`) y `vc.previewPatch` (`{ repo, source }` →
+  `PatchPreviewDto`); commands `vc.exportPatches` (`{ repo, range, outDir, singleFile, fileName? }` →
+  `PatchExportDto { files, commits }`) y `vc.applyPatch` (`{ repo, source, mode }` → `OperationOutcomeDto`).
+  `PatchRangeDto` = `commit { rev }` | `range { from, to }`; `PatchSourceDto` = `files { paths }` | `text { content }`;
+  `PatchApplyModeDto` = `am` | `apply`. `shell.pickPatchFiles` lo resuelve la app (diálogo nativo).
+- Dominio puro en `arka-core` (`version_control::domain::patches`: rangos, nombres, lectura de mbox y diffs,
+  interpretación de `git apply --check`), handlers en `application::patches` con el puerto `PatchFileGateway` y
+  adaptador `GitPatches` en `arka-infra` (args en array; el parche siempre por stdin, nunca por shell).
+- Lógica pura de los wizards en `arka-ui/src/patches.rs` (tests nativos).
+
+```gherkin
+Escenario: Exportar un commit y aplicarlo en otro repositorio
+  Dado un commit de "José López" en el repositorio A
+  Cuando lo exporto como un solo .patch y lo aplico con git am en el repositorio B
+  Entonces B tiene un commit con el mismo asunto y autor "José López"
+
+Escenario: Vista previa antes de aplicar
+  Dado dos archivos de una serie numerada
+  Cuando los elijo en «Aplicar parche…»
+  Entonces veo sus commits, autores y archivos antes de poder aplicar
+  Y si git apply --check falla veo los archivos con posibles conflictos
+
+Escenario: Conflicto durante git am
+  Dado un parche que choca con un cambio local
+  Cuando lo aplico con git am
+  Entonces la operación queda en curso con los archivos en conflicto
+  Y puedo resolverlos y continuar, saltar el parche o abortar
+
+Escenario: Portapapeles no válido
+  Dado un texto pegado sin ningún diff
+  Cuando paso a «Revisar»
+  Entonces veo el error y «Aplicar» sigue deshabilitado
+```
