@@ -128,6 +128,8 @@ struct RepoArc {
     selected: ArcRwSignal<Option<String>>,
     /// #156: petición de revelar un commit y abrir su detalle (clic en rama).
     reveal_tick: ArcRwSignal<u32>,
+    /// #156: última petición de revelar ya atendida por el grafo (sobrevive a remontarlo).
+    reveal_seen: ArcRwSignal<u32>,
     tick: ArcRwSignal<u32>,
     /// Worktree activo de la pestaña (`None` = el principal del repositorio).
     worktree: ArcRwSignal<Option<String>>,
@@ -189,6 +191,7 @@ impl RepoArc {
             filter_open: ArcRwSignal::new(false),
             selected: ArcRwSignal::new(None),
             reveal_tick: ArcRwSignal::new(0),
+            reveal_seen: ArcRwSignal::new(0),
             tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
             worktree_color: ArcRwSignal::new(None),
@@ -760,6 +763,15 @@ impl Store {
         let arc = self.arc(path);
         arc.selected.set(Some(hash));
         arc.reveal_tick.update(|t| *t += 1);
+    }
+
+    /// #156: última petición de revelar ya atendida (el grafo la usa al montarse).
+    pub fn reveal_seen(&self, path: &str) -> u32 {
+        self.arc(path).reveal_seen.get_untracked()
+    }
+
+    pub fn mark_reveal_seen(&self, path: &str, tick: u32) {
+        self.arc(path).reveal_seen.set(tick);
     }
 
     pub fn refresh(&self, path: &str) {
