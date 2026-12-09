@@ -104,6 +104,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   ventana o abrir el asistente. El menú se recorre con flechas, Inicio y Fin, y Escape lo cierra y devuelve el foco;
   las flechas siguen recorriendo las doce pestañas.
 
+- **Auditoría visual de todas las pantallas** (#250): en Salud → Mantenimiento programado el chip de estado
+  («Programado en este sistema») ya no se monta sobre la frecuencia; parte el texto dentro de su columna. Además: la
+  tabla de repositorios de Inicio cabe en su panel entre 1100 y 1400 px, la barra del repositorio recorta nombre,
+  rama y upstream largos con elipsis y tooltip, la fila «Cambios sin commit», los títulos de sección del panel WIP y
+  las pestañas de GitHub no parten su etiqueta, la fecha relativa del Historial no invade el hash, la tabla de
+  submódulos no se sale a 1024 px, «Corregir último» baja de línea y la barra lateral de Inicio en iconos conserva el
+  nombre accesible. En tema claro los colores semánticos, los carriles del grafo y los avatares llegan a contraste AA
+  (`.integration-state.ok`, `.badge.up`, refs, hashes, contadores y estados). Nueva spec `layout-audit` que comprueba
+  solapes y desbordes en las pantallas principales a 1024 y 1440 px en ambos temas.
+
 ### Seguridad
 
 - **La passphrase de las claves SSH ya no va en la línea de órdenes** (F-32.5, #235): `ssh-keygen` y `ssh-add` la

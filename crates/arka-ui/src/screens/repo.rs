@@ -1279,17 +1279,19 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 >
                     <span class="ico"><Icon name="panel-left" /></span>
                 </button>
-                <strong style="margin-right: 8px">{basename(&repo).to_string()}</strong>
+                <strong style="margin-right: 8px" title=repo.clone()>{basename(&repo).to_string()}</strong>
                 <span class="badge" title=move || t("repo.branch_current")>
                     <Icon name="branch" /> " "
-                    {move || {
-                        status
-                            .data
-                            .with(|s| match s {
-                                Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { t("repo.branch_detached") } else { "…".into() }),
-                                None => "…".into(),
-                            })
-                    }}
+                    <span class="ellipsis">
+                        {move || {
+                            status
+                                .data
+                                .with(|s| match s {
+                                    Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { t("repo.branch_detached") } else { "…".into() }),
+                                    None => "…".into(),
+                                })
+                        }}
+                    </span>
                 </span>
                 {move || {
                     status
@@ -1297,7 +1299,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         .with(|s| {
                             let s = s.as_ref()?;
                             Some(match &s.upstream {
-                                Some(u) => view! { <span class="muted" style="font-size: 12px"><Icon name="swap" /> " " {u.clone()}</span> }.into_any(),
+                                Some(u) => view! { <span class="muted" style="font-size: 12px" title=u.clone()><Icon name="swap" /> " " {u.clone()}</span> }.into_any(),
                                 None if s.branch.is_some() => {
                                     view! { <span class="badge" title=move || t("repo.branch_unpublished")><Icon name="computer" /> " " {move || t("projects.card_local_only")}</span> }.into_any()
                                 }
