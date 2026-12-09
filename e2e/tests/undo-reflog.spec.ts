@@ -27,7 +27,11 @@ test.describe('F-25 E2E · Reflog y deshacer', () => {
     await expect(rows.first()).toContainText('reset');
     await expect(rows.nth(1)).toContainText('feat(ui): panel de archivos');
 
-    await rows.nth(1).getByRole('button', { name: 'Restaurar a esta entrada' }).click();
+    // #228: las acciones viven en el panel de detalle de la entrada seleccionada.
+    await rows.nth(1).locator('.reflog-entry').click();
+    const detail = page.locator('#reflog-detail');
+    await expect(detail.locator('.reflog-detail-ref')).toHaveText('HEAD@{1}');
+    await detail.getByRole('button', { name: 'Restaurar a esta entrada' }).click();
     const wizard = page.getByRole('dialog', { name: 'Restaurar a una entrada del reflog' });
     await expect(wizard).toBeVisible();
     await expect(wizard.locator('.cmd-preview').first()).toContainText(
@@ -96,7 +100,8 @@ test.describe('F-25.3–F-25.6 E2E · diff, commits perdidos, aviso y limpieza (
     await gotoProjects(page);
     await openMainRepo(page);
     await page.getByRole('tab', { name: 'Reflog' }).click();
-    const row = page.locator('.reflog-row').nth(1);
+    await page.locator('.reflog-row').nth(1).locator('.reflog-entry').click();
+    const row = page.locator('#reflog-detail');
 
     await row.getByRole('button', { name: 'Ver cambios respecto a HEAD' }).click();
     const dialog = page.getByRole('dialog', { name: 'De HEAD a HEAD@{1}' });

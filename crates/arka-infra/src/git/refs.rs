@@ -277,11 +277,45 @@ impl RefGateway for GitRefs {
             .await
             .map(drop)
     }
+
+    async fn expiry_config(&self, repo: &str) -> AppResult<(Option<String>, Option<String>)> {
+        // `git config --get` sale con código 1 si la clave no existe: no es un error.
+        let reachable = self
+            .optional(repo, &expiry_args(EXPIRE_REACHABLE_KEY))
+            .await;
+        let unreachable = self
+            .optional(repo, &expiry_args(EXPIRE_UNREACHABLE_KEY))
+            .await;
+        Ok((reachable, unreachable))
+    }
+}
+
+/// F-25.7: claves de caducidad del reflog.
+pub const EXPIRE_REACHABLE_KEY: &str = "gc.reflogExpire";
+pub const EXPIRE_UNREACHABLE_KEY: &str = "gc.reflogExpireUnreachable";
+
+/// F-25.7: `git config --get <clave>` (valor efectivo: local, global o del sistema).
+pub fn expiry_args(key: &str) -> Vec<String> {
+    git_args!["config", "--get", key]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_25_7_lee_la_caducidad_con_config_get() {
+        assert_eq!(
+            expiry_args(EXPIRE_REACHABLE_KEY),
+            git_args!["config", "--get", "gc.reflogExpire"]
+        );
+        assert_eq!(
+            expiry_args(EXPIRE_UNREACHABLE_KEY)
+                .last()
+                .map(String::as_str),
+            Some("gc.reflogExpireUnreachable")
+        );
+    }
 
     #[test]
     fn f_25_clasifica_los_asuntos_del_reflog() {

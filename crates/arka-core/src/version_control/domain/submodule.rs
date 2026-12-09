@@ -4,7 +4,8 @@
 //! estado que ve el usuario (lógica pura y testeada).
 
 use arka_contract::{
-    LfsFileDto, LfsStatusDto, SubmoduleChangeDto, SubmoduleDto, SubmoduleStateDto,
+    LargeFileDto, LargeFilesDto, LfsBreakdownDto, LfsCategoryDto, LfsFileDto, LfsStatusDto,
+    LfsSuggestionDto, LfsTrackPreviewDto, SubmoduleChangeDto, SubmoduleDto, SubmoduleStateDto,
 };
 
 use crate::shared::{AppResult, fail};
@@ -111,6 +112,7 @@ pub fn build_submodules(snapshot: &SubmoduleSnapshot) -> Vec<SubmoduleDto> {
                 ahead: tracking.map(|t| t.ahead),
                 behind: tracking.map(|t| t.behind),
                 depth: 0,
+                dirty: change.is_some_and(|c| c.modified || c.untracked),
             }
         })
         .collect();
@@ -128,6 +130,7 @@ pub fn build_submodules(snapshot: &SubmoduleSnapshot) -> Vec<SubmoduleDto> {
                 ahead: None,
                 behind: None,
                 depth: 0,
+                dirty: false,
             });
         }
     }
@@ -263,13 +266,286 @@ pub fn lfs_status(
     files: Vec<LfsFileDto>,
 ) -> LfsStatusDto {
     let patterns = lfs_patterns(gitattributes);
+    let (total_bytes, breakdown) = lfs_breakdown(&files);
     LfsStatusDto {
         uses_lfs: !patterns.is_empty() || !files.is_empty(),
         installed: version.is_some(),
         version,
         patterns,
         files,
+        total_bytes,
+        breakdown,
     }
+}
+
+/// Extensión en minúsculas del último segmento de la ruta (sin el punto).
+fn extension(path: &str) -> Option<String> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let (stem, ext) = name.rsplit_once('.')?;
+    (!stem.is_empty() && !ext.is_empty()).then(|| ext.to_ascii_lowercase())
+}
+
+/// F-26.9: tipo de un archivo de LFS según su extensión.
+pub fn lfs_category(path: &str) -> LfsCategoryDto {
+    const IMAGES: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "webp", "psd", "psb", "tif", "tiff", "bmp", "svg", "ico",
+        "exr", "hdr", "tga", "heic", "raw", "ai", "sketch", "fig", "xcf", "kra",
+    ];
+    const MEDIA: &[&str] = &[
+        "mp4", "mov", "avi", "mkv", "webm", "m4v", "mp3", "wav", "flac", "ogg", "aac", "m4a",
+        "aiff",
+    ];
+    const BINARIES: &[&str] = &[
+        "zip",
+        "tar",
+        "gz",
+        "tgz",
+        "7z",
+        "rar",
+        "xz",
+        "bz2",
+        "exe",
+        "dll",
+        "so",
+        "dylib",
+        "bin",
+        "jar",
+        "war",
+        "dmg",
+        "iso",
+        "pkg",
+        "msi",
+        "apk",
+        "aab",
+        "ipa",
+        "wasm",
+        "o",
+        "a",
+        "lib",
+        "pdb",
+        "class",
+        "deb",
+        "rpm",
+        "unitypackage",
+        "fbx",
+        "blend",
+        "obj",
+        "glb",
+        "gltf",
+        "onnx",
+        "pt",
+        "safetensors",
+        "h5",
+        "ckpt",
+        "parquet",
+        "sqlite",
+        "db",
+    ];
+    match extension(path) {
+        Some(e) if IMAGES.contains(&e.as_str()) => LfsCategoryDto::Images,
+        Some(e) if MEDIA.contains(&e.as_str()) => LfsCategoryDto::Media,
+        Some(e) if BINARIES.contains(&e.as_str()) => LfsCategoryDto::Binaries,
+        _ => LfsCategoryDto::Other,
+    }
+}
+
+/// F-26.9: bytes totales y desglose por tipo (solo categorías con archivos, mayores primero).
+pub fn lfs_breakdown(files: &[LfsFileDto]) -> (u64, Vec<LfsBreakdownDto>) {
+    let mut out: Vec<LfsBreakdownDto> = Vec::new();
+    for f in files {
+        let category = lfs_category(&f.path);
+        let bytes = f.size.unwrap_or(0);
+        match out.iter_mut().find(|b| b.category == category) {
+            Some(b) => {
+                b.files += 1;
+                b.bytes += bytes;
+            }
+            None => out.push(LfsBreakdownDto {
+                category,
+                files: 1,
+                bytes,
+            }),
+        }
+    }
+    out.sort_by(|a, b| {
+        b.bytes
+            .cmp(&a.bytes)
+            .then(b.files.cmp(&a.files))
+            .then((a.category as u8).cmp(&(b.category as u8)))
+    });
+    (out.iter().map(|b| b.bytes).sum(), out)
+}
+
+/// F-26.10: umbral por defecto del detector de archivos grandes (MB).
+pub const LARGE_FILE_DEFAULT_MB: u32 = 10;
+/// F-26.10: máximo de archivos que lista el detector.
+pub const LARGE_FILES_LIMIT: usize = 100;
+
+/// F-26.10: tamaño de un archivo del repositorio (último commit o nuevo sin seguimiento).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoFileSize {
+    pub path: String,
+    pub size: u64,
+    pub tracked: bool,
+}
+
+/// Coincidencia de un glob de `.gitattributes` (`*`, `?` y `**`) con una ruta.
+fn glob_match(pattern: &[u8], text: &[u8]) -> bool {
+    match (pattern.first(), text.first()) {
+        (None, None) => true,
+        (None, Some(_)) => false,
+        (Some(b'*'), _) if pattern.get(1) == Some(&b'*') => {
+            // `**` cruza carpetas; `**/` también casa con cero carpetas.
+            let rest = &pattern[2..];
+            let rest_no_slash = rest.strip_prefix(b"/").unwrap_or(rest);
+            (0..=text.len()).any(|i| glob_match(rest, &text[i..]))
+                || (rest.len() != rest_no_slash.len() && glob_match(rest_no_slash, text))
+        }
+        (Some(b'*'), _) => {
+            let rest = &pattern[1..];
+            (0..=text.len())
+                .take_while(|&i| i == 0 || text[i - 1] != b'/')
+                .any(|i| glob_match(rest, &text[i..]))
+        }
+        (Some(b'?'), Some(c)) if *c != b'/' => glob_match(&pattern[1..], &text[1..]),
+        (Some(p), Some(c)) if p == c => glob_match(&pattern[1..], &text[1..]),
+        _ => false,
+    }
+}
+
+/// F-26.10: ¿cubre el patrón de LFS esta ruta? Sin `/`, el patrón se aplica al nombre del
+/// archivo en cualquier carpeta (semántica de `.gitattributes`).
+pub fn lfs_pattern_matches(pattern: &str, path: &str) -> bool {
+    let pattern = pattern.trim();
+    if pattern.is_empty() {
+        return false;
+    }
+    if pattern.contains('/') {
+        let p = pattern.trim_start_matches('/');
+        glob_match(p.as_bytes(), path.as_bytes())
+    } else {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        glob_match(pattern.as_bytes(), name.as_bytes())
+    }
+}
+
+/// F-26.10: patrón recomendado para llevar un archivo a LFS (`*.ext` o la ruta exacta).
+pub fn suggest_lfs_pattern(path: &str) -> String {
+    match extension(path) {
+        Some(ext) => format!("*.{ext}"),
+        None => path.to_string(),
+    }
+}
+
+/// F-26.10: archivos que superan el umbral y no cubre LFS, con los patrones recomendados.
+pub fn large_file_report(
+    candidates: Vec<RepoFileSize>,
+    threshold_bytes: u64,
+    lfs_patterns: &[String],
+) -> LargeFilesDto {
+    let mut big: Vec<RepoFileSize> = candidates
+        .into_iter()
+        .filter(|f| f.size >= threshold_bytes)
+        .filter(|f| !lfs_patterns.iter().any(|p| lfs_pattern_matches(p, &f.path)))
+        .collect();
+    big.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
+    big.dedup_by(|a, b| a.path == b.path);
+    let mut suggestions: Vec<LfsSuggestionDto> = Vec::new();
+    for f in &big {
+        let pattern = suggest_lfs_pattern(&f.path);
+        match suggestions.iter_mut().find(|s| s.pattern == pattern) {
+            Some(s) => {
+                s.files += 1;
+                s.bytes += f.size;
+            }
+            None => suggestions.push(LfsSuggestionDto {
+                pattern,
+                files: 1,
+                bytes: f.size,
+            }),
+        }
+    }
+    suggestions.sort_by(|a, b| {
+        b.bytes
+            .cmp(&a.bytes)
+            .then_with(|| a.pattern.cmp(&b.pattern))
+    });
+    let more = big.len() > LARGE_FILES_LIMIT;
+    big.truncate(LARGE_FILES_LIMIT);
+    LargeFilesDto {
+        threshold_bytes,
+        files: big
+            .into_iter()
+            .map(|f| LargeFileDto {
+                pattern: suggest_lfs_pattern(&f.path),
+                path: f.path,
+                size: f.size,
+                tracked: f.tracked,
+            })
+            .collect(),
+        more,
+        suggestions,
+    }
+}
+
+/// F-26.11: patrón aceptable para `git lfs track` (sin espacios, comentarios ni aspecto de opción).
+pub fn validate_lfs_pattern(raw: &str) -> AppResult<String> {
+    let p = raw.trim();
+    if p.is_empty()
+        || p.starts_with('-')
+        || p.starts_with('#')
+        || p.starts_with('!')
+        || p.contains("..")
+        || p.contains('\\')
+        || p.chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '"')
+    {
+        return fail(
+            "lfs.invalid-pattern",
+            format!("Patrón de LFS no válido: {raw}"),
+        );
+    }
+    Ok(p.to_string())
+}
+
+/// F-26.11: valida los patrones pedidos y calcula qué se hará y con qué comandos.
+pub fn plan_lfs_configure(
+    install: bool,
+    track: &[String],
+    untrack: &[String],
+    existing: &[String],
+) -> AppResult<LfsTrackPreviewDto> {
+    let mut plan = LfsTrackPreviewDto {
+        install,
+        ..Default::default()
+    };
+    for raw in track {
+        let p = validate_lfs_pattern(raw)?;
+        if existing.contains(&p) {
+            if !plan.already.contains(&p) {
+                plan.already.push(p);
+            }
+        } else if !plan.track.contains(&p) {
+            plan.track.push(p);
+        }
+    }
+    for raw in untrack {
+        let p = validate_lfs_pattern(raw)?;
+        if !plan.untrack.contains(&p) && !plan.track.contains(&p) {
+            plan.untrack.push(p);
+        }
+    }
+    if install {
+        plan.commands.push("git lfs install --local".into());
+    }
+    plan.commands
+        .extend(plan.track.iter().map(|p| format!("git lfs track \"{p}\"")));
+    plan.commands.extend(
+        plan.untrack
+            .iter()
+            .map(|p| format!("git lfs untrack \"{p}\"")),
+    );
+    Ok(plan)
 }
 
 #[cfg(test)]
@@ -350,7 +626,7 @@ mod tests {
                     ..Default::default()
                 },
             ],
-            changes: vec![],
+            changes: vec![change("vendor/lib", true, false, true)],
             tracking: vec![SubmoduleTracking {
                 path: "vendor/lib".into(),
                 ahead: 1,
@@ -358,6 +634,9 @@ mod tests {
             }],
         };
         let subs = build_submodules(&snap);
+        // F-26.8: el commit distinto no tapa los cambios locales dentro del submódulo.
+        assert!(subs[1].dirty);
+        assert!(!subs[0].dirty);
         assert_eq!(
             subs.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(),
             vec!["docs/theme", "vendor/lib", "zzz/nuevo"]
@@ -491,9 +770,131 @@ mod tests {
                 path: "a.bin".into(),
                 oid: "abc".into(),
                 downloaded: false,
+                size: Some(42),
             }],
         );
         assert!(ok.uses_lfs && ok.installed);
+        assert_eq!(ok.total_bytes, 42);
+        assert_eq!(ok.breakdown[0].category, LfsCategoryDto::Binaries);
         assert!(!lfs_status("", Some("x".into()), vec![]).uses_lfs);
+    }
+
+    fn lfs_file(path: &str, size: Option<u64>) -> LfsFileDto {
+        LfsFileDto {
+            path: path.into(),
+            oid: "x".into(),
+            downloaded: true,
+            size,
+        }
+    }
+
+    #[test]
+    fn f_26_9_clasifica_los_archivos_lfs_por_tipo() {
+        assert_eq!(lfs_category("assets/Logo.PSD"), LfsCategoryDto::Images);
+        assert_eq!(lfs_category("video/intro.mp4"), LfsCategoryDto::Media);
+        assert_eq!(lfs_category("dist/app.ZIP"), LfsCategoryDto::Binaries);
+        assert_eq!(lfs_category("data/notas.txt"), LfsCategoryDto::Other);
+        assert_eq!(lfs_category("Makefile"), LfsCategoryDto::Other);
+        assert_eq!(lfs_category(".psd"), LfsCategoryDto::Other);
+    }
+
+    #[test]
+    fn f_26_9_desglose_lfs_por_tamano() {
+        let (total, parts) = lfs_breakdown(&[
+            lfs_file("a.png", Some(100)),
+            lfs_file("b.jpg", Some(50)),
+            lfs_file("c.zip", Some(400)),
+            lfs_file("d.txt", None),
+        ]);
+        assert_eq!(total, 550);
+        assert_eq!(parts[0].category, LfsCategoryDto::Binaries);
+        assert_eq!(parts[1].category, LfsCategoryDto::Images);
+        assert_eq!((parts[1].files, parts[1].bytes), (2, 150));
+        assert_eq!(parts[2].category, LfsCategoryDto::Other);
+        assert_eq!(parts[2].bytes, 0);
+        assert!(lfs_breakdown(&[]).1.is_empty());
+    }
+
+    #[test]
+    fn f_26_10_los_patrones_lfs_siguen_la_semantica_de_gitattributes() {
+        assert!(lfs_pattern_matches("*.psd", "assets/deep/logo.psd"));
+        assert!(!lfs_pattern_matches("*.psd", "assets/logo.psd.txt"));
+        assert!(lfs_pattern_matches("video/**", "video/a/b.mp4"));
+        assert!(!lfs_pattern_matches("video/**", "docs/video/a.mp4"));
+        assert!(lfs_pattern_matches("/build/*.bin", "build/x.bin"));
+        assert!(!lfs_pattern_matches("build/*.bin", "build/sub/x.bin"));
+        assert!(lfs_pattern_matches("**/*.wav", "a/b/c.wav"));
+        assert!(lfs_pattern_matches("**/*.wav", "c.wav"));
+        assert!(lfs_pattern_matches("data?.csv", "x/data1.csv"));
+        assert!(!lfs_pattern_matches("", "a"));
+    }
+
+    #[test]
+    fn f_26_10_detecta_archivos_grandes_fuera_de_lfs() {
+        let file = |path: &str, size: u64, tracked: bool| RepoFileSize {
+            path: path.into(),
+            size,
+            tracked,
+        };
+        let report = large_file_report(
+            vec![
+                file("assets/a.psd", 30, true),
+                file("assets/b.PSD", 20, false),
+                file("video/intro.mp4", 90, true),
+                file("README.md", 1, true),
+                file("bin/tool", 15, true),
+            ],
+            10,
+            &["video/**".to_string()],
+        );
+        assert_eq!(
+            report
+                .files
+                .iter()
+                .map(|f| f.path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["assets/a.psd", "assets/b.PSD", "bin/tool"]
+        );
+        assert!(!report.files[1].tracked);
+        assert_eq!(report.files[1].pattern, "*.psd");
+        assert_eq!(report.suggestions[0].pattern, "*.psd");
+        assert_eq!(
+            (report.suggestions[0].files, report.suggestions[0].bytes),
+            (2, 50)
+        );
+        assert_eq!(report.suggestions[1].pattern, "bin/tool");
+        assert_eq!(report.threshold_bytes, 10);
+        assert!(!report.more);
+    }
+
+    #[test]
+    fn f_26_11_valida_patrones_y_planifica_los_comandos() {
+        assert_eq!(validate_lfs_pattern(" *.psd ").unwrap(), "*.psd");
+        for bad in ["", "--global", "# x", "!*.a", "a b", "../x", "a\"b"] {
+            assert_eq!(
+                validate_lfs_pattern(bad).unwrap_err().code,
+                "lfs.invalid-pattern",
+                "{bad}"
+            );
+        }
+        let plan = plan_lfs_configure(
+            true,
+            &["*.psd".into(), "*.png".into(), "*.psd".into()],
+            &["*.zip".into()],
+            &["*.png".to_string()],
+        )
+        .unwrap();
+        assert_eq!(plan.track, vec!["*.psd"]);
+        assert_eq!(plan.already, vec!["*.png"]);
+        assert_eq!(plan.untrack, vec!["*.zip"]);
+        assert_eq!(
+            plan.commands,
+            vec![
+                "git lfs install --local",
+                "git lfs track \"*.psd\"",
+                "git lfs untrack \"*.zip\""
+            ]
+        );
+        assert!(plan_lfs_configure(false, &["-x".into()], &[], &[]).is_err());
     }
 }

@@ -1079,6 +1079,47 @@ de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente 
 - **Fuera de alcance (#199)**: abrir el Reflog desde la paleta F-53 (sí está «Deshacer») y el reflog de otras
   referencias que no sean HEAD en la UI (el mensaje `vc.reflog` ya admite `ref`).
 
+### F-25.7 Línea de tiempo, filtros, detalle y caducidad (#228)
+- Cabecera con tres métricas: **Movimientos** (entradas), **Estado actual** (hash corto de HEAD, en verde) y **Puntos
+  anteriores** (commits distintos de HEAD a los que se puede volver). Cálculo puro en `arka-ui` (`reflog_view`).
+- **Filtros** en píldoras con contador: Todos, Commits (commit, amend, cherry-pick, revert), Merge / Pull, Reset,
+  Rebase y Checkout. **Búsqueda** por prefijo de hash, mensaje o referencia (`HEAD@{n}`).
+- **Línea de tiempo vertical**: un punto de color por tipo de operación (verde commit, ámbar merge/pull, rojo reset,
+  violeta rebase, azul checkout), hash, operación, mensaje, fecha relativa e insignia «HEAD actual». Cada entrada es
+  un botón (`aria-pressed`) y se recorre con ↑/↓.
+- **Panel de detalle** de la entrada elegida (por defecto `HEAD@{1}`): referencia, commit (con «Copiar hash»),
+  operación, fecha (relativa y absoluta) y caducidad estimada. Acciones: **Comparar con HEAD** (abre Comparar F-30
+  con la entrada como base y `HEAD` como comparada), **Crear rama aquí**, **Recuperar este estado** (F-25.8), «Ver
+  cambios respecto a HEAD» (F-25.3) y «Restaurar a esta entrada» (F-25.1, `reset --keep`).
+- **IA**: «¿Por qué se hizo este cambio?» adjunta el commit al asistente (F-12) para preguntar con contexto.
+- **Caducidad** (`vc.reflog.expiry`): lee `gc.reflogExpire` y `gc.reflogExpireUnreachable` (`git config --get`);
+  sin valor se usan los de git (90 y 30 días). Entiende `N.days.ago`, `N days`, `N.weeks`, `never`/`false`
+  (`parse_expiry_days`, puro). La sección enlaza a «Limpiar el reflog» (F-25.5).
+
+### F-25.8 «Recuperar estado» (#228)
+- Sustituye al «Deshacer» genérico de la vista Reflog (el «Deshacer» de la barra y la paleta siguen, F-25.2). Wizard
+  de 3 pasos:
+  1. **Qué cambia** (`vc.recoverPreview`): archivos que cambiarían respecto a HEAD (+/−, 200 como máximo), commits que
+     **dejarían de estar en la rama** y los que **vuelven** (50 como máximo cada lista, `git log`), y los **cambios
+     sin commit** (sin contar archivos sin seguimiento ni ignorados). Si la entrada ya es HEAD o hay una operación en
+     curso no se puede seguir.
+  2. **Tipo de reset**: soft, mixed (recomendado) o hard, con su explicación y diagrama, y **rama de seguridad**
+     activada por defecto con nombre `backup/<rama>-<AAAAMMDD-HHMM>` libre (sufijo `-N` si existe; validado con
+     `vc.validateBranchName`). Sin rama de seguridad y con commits que salen se avisa.
+  3. **Resumen** con los comandos (`git branch <copia> HEAD` y `git reset --<tipo> <hash>`). Con hard y cambios sin
+     commit hay que marcar «Entiendo que se descartarán…».
+- `vc.recoverState` valida el destino (`recover.invalid-target`), el nombre (`branch.*`) y que la rama no exista
+  (`recover.backup-exists`) y rechaza con operación en curso (`integration.busy`); crea la rama **antes** del reset.
+  Pasa por el diario (F-25.2), así que se puede deshacer; tras hard aparece el aviso de F-25.6.
+
+```gherkin
+Escenario: Recuperar un estado anterior con rama de seguridad
+  Dado que HEAD@{1} es el commit anterior a un commit que no quería
+  Cuando elijo HEAD@{1} y pulso «Recuperar este estado»
+  Entonces veo que 1 commit dejaría de estar en la rama y qué archivos cambian
+  Y con mixed y la rama de seguridad marcada se ejecutan git branch backup/<rama>-<fecha> HEAD y git reset --mixed
+```
+
 ```gherkin
 Escenario: Deshacer un commit
   Dado que hice un commit desde Arka
@@ -1102,13 +1143,13 @@ Escenario: Recuperar una rama borrada
   Entonces feature/x vuelve a existir en su último commit
 ```
 
-## F-26 · Submódulos y Git LFS — P2
+## F-26 · Dependencias: submódulos y Git LFS — P2
 
 **Objetivo**: que los repositorios con submódulos o con archivos en Git LFS se entiendan y se pongan al día sin ir a
 la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`.
 
 ### F-26.1 Submódulos
-- Nueva pestaña **Submódulos** del repositorio con cada submódulo: ruta, URL (de `.gitmodules`), commit esperado por
+- Nueva pestaña **Dependencias** (antes «Submódulos», #229) del repositorio con cada submódulo: ruta, URL (de `.gitmodules`), commit esperado por
   el repositorio, commit actual y estado: *sin inicializar*, *al día*, *con cambios*, *otro commit* o *en conflicto*.
   Se calcula en `arka-core` (`build_submodules`) a partir de `git submodule status [--cached] --recursive`,
   `git config -f .gitmodules` y `git status --porcelain=v2`.
@@ -1124,8 +1165,8 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
 - Lista `git lfs ls-files` marcando los archivos que son **solo puntero** y cuántos faltan por descargar.
 - **Descargar archivos** ejecuta `git lfs pull` con progreso; sin `git-lfs` falla con `lfs.not-installed` y el botón
   aparece deshabilitado.
-- **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs track`/`migrate`, bloqueos LFS y la instalación de
-  `git-lfs`.
+- **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs migrate`, bloqueos LFS y la instalación de
+  `git-lfs`. `git lfs track`/`untrack` llegan con F-26.11.
 
 ### F-26.3 Rama configurada, ahead/behind y estado recursivo
 - Cada submódulo muestra la **rama** de `.gitmodules` (`submodule.<n>.branch`) y, si está inicializado, cuántos
@@ -1165,15 +1206,53 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
 
 ### F-26.7 Terminal y enlaces al submódulo
 - **Abrir en la terminal**: abre una pestaña de la terminal integrada (F-18) en la carpeta del submódulo.
-- En **Cambios**, la insignia «submódulo» es un botón que lleva a la pestaña Submódulos del repositorio.
+- En **Cambios**, la insignia «submódulo» es un botón que lleva a la pestaña Dependencias del repositorio.
 - En el diff de un commit, un parche con `Subproject commit` muestra un aviso «Cambio de puntero de submódulo:
-  <antes> → <después>» con un botón **Ver en Submódulos**.
+  <antes> → <después>» con un botón **Ver en Dependencias**.
 - Todas las acciones pasan por `GitRunner` y quedan en la auditoría (F-15).
+
+### F-26.8 Vista «Dependencias»: métricas, estructura y tabla (#229)
+- Métricas: número de **submódulos** (con anidados o con cambios locales), **sincronización** «al día / total» y
+  «N actualización(es) disponible(s)» (submódulos por detrás de su remoto), y **Git LFS** (tamaño total y archivos
+  gestionados, o «Sin configurar»). Cálculo puro en `arka-ui` (`dependencies`).
+- **Estructura del repositorio**: nodo del repositorio principal y una tarjeta por submódulo (ruta relativa al padre,
+  commit fijado y punto de estado: verde al día, ámbar con cambios/otro commit/por detrás, rojo en conflicto, hueco
+  sin inicializar); los anidados cuelgan de su padre.
+- **Tabla** Repositorio / Commit / Estado / Acciones: **Abrir en Arka**, **Actualizar** y **Más…** (menú con
+  Sincronizar URL, Actualizar al remoto, Abrir en la terminal y Quitar). Si va por detrás, el enlace «Ver N commits
+  nuevos» abre la comparación de versiones de F-26.6.
+- **Cambios locales dentro del submódulo**: `SubmoduleDto.dirty` (archivos modificados o sin seguimiento, de
+  `git status --porcelain=v2`) se marca con la insignia «cambios locales».
+- **Estado vacío** con ilustración y «Añadir submódulo», y bloque LFS con «Configurar LFS».
+
+### F-26.9 Tamaños y desglose de LFS (#229)
+- `git lfs ls-files -s` aporta el tamaño de cada archivo (`LfsFileDto.size`); `LfsStatusDto` incluye `totalBytes` y
+  `breakdown` por tipo (imágenes, vídeo y audio, binarios, otros; `lfs_category`, puro por extensión). La vista los
+  pinta como una barra segmentada con leyenda.
+
+### F-26.10 Detector de archivos grandes (#229)
+- «Buscar archivos grandes» (no se lanza solo) usa `vc.lfs.largeFiles`: archivos del commit actual
+  (`git ls-tree -r -l -z HEAD`) y nuevos sin seguimiento no ignorados (`git ls-files -z --others --exclude-standard`
+  + tamaño en disco) que superan 10 MB y **no** casan ningún patrón LFS (`lfs_pattern_matches`, semántica de
+  `.gitattributes`). 100 como máximo, más grandes primero, con el patrón sugerido (`*.ext` o la ruta) y sugerencias
+  agrupadas por patrón. Desde ahí se abre «Configurar LFS» con los patrones elegidos. Avisa de que los archivos ya
+  confirmados no se migran.
+
+### F-26.11 Configurar LFS y gestionar patrones (#229)
+- Wizard **Configurar LFS**: activar Git LFS en el repositorio (`git lfs install --local`), añadir patrones (escritos,
+  sugeridos por el detector o habituales) y quitar patrones existentes. La vista previa (`vc.lfs.trackPreview`) valida
+  cada patrón (`lfs.invalid-pattern`: vacío, con saltos de línea, comillas o que empiece por `-`), descarta los que ya
+  estaban y muestra los comandos (`git lfs track "<p>"`, `git lfs untrack "<p>"`).
+- `vc.lfs.configure` falla con `lfs.nothing-to-do` si no queda nada y con `lfs.not-installed` sin `git-lfs`; ejecuta
+  con `--` antes del patrón. **No hace commit** (`.gitattributes` queda en Cambios) ni migra historia.
+- Quitar un patrón desde la vista abre el mismo wizard con `untrack`.
+- **Fuera de alcance (#229)**: bloqueos LFS (`git lfs lock`), descargar un archivo concreto, `git lfs migrate` y
+  caducidad por patrón de referencia del reflog.
 
 ```gherkin
 Escenario: Submódulo sin inicializar
   Dado un repositorio con un submódulo que nunca se inicializó
-  Cuando abro la pestaña Submódulos
+  Cuando abro la pestaña Dependencias
   Entonces lo veo como «Sin inicializar» y no puedo abrirlo
   Y al pulsar «Actualizar» se ejecuta git submodule update --init --recursive
 
@@ -1195,8 +1274,14 @@ Escenario: Actualizar al remoto con vista previa
 
 Escenario: Falta git-lfs
   Dado un repositorio con filter=lfs en .gitattributes y sin git-lfs instalado
-  Cuando abro la pestaña Submódulos
+  Cuando abro la pestaña Dependencias
   Entonces veo el aviso «Falta git-lfs» y «Descargar archivos» está deshabilitado
+
+Escenario: Llevar archivos grandes a LFS
+  Dado un archivo dist/app.zip de 25 MB sin seguimiento y sin patrón LFS
+  Cuando pulso «Buscar archivos grandes» y «Llevar todos a LFS…»
+  Entonces el wizard muestra git lfs track "*.zip"
+  Y al aplicar .gitattributes queda modificado en Cambios sin commit
 ```
 
 ## F-27 · Ignorar desde Cambios — P2
