@@ -68,7 +68,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
 
   test('con git-lfs instalado, «Descargar archivos» lanza git lfs pull', async ({ page }) => {
     await gotoProjects(page, {
-      fixtures: { lfsStatus: { ...lfsStatus, installed: true, version: 'git-lfs/3.6.1' } },
+      fixtures: { lfsStatus: { ...lfsStatus, installed: true, hooksInstalled: true, version: 'git-lfs/3.6.1' } },
     });
     await openMainRepo(page);
 

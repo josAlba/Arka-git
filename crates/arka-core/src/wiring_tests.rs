@@ -30,6 +30,7 @@ use crate::review::application as review;
 use crate::review::application::fakes::{FakeReviewGateway, FakeReviewGit, SeqDraftIds};
 use crate::review::domain::ReviewBook;
 use crate::settings::application as settings;
+use crate::settings::application::fakes::FakeGitConfig;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
 use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
@@ -42,8 +43,9 @@ use crate::version_control::application as vc;
 use crate::version_control::application::fakes::FakeBisect;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
-    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures,
-    FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakePatches, FakeRefs, FakeRemotes,
+    FakeSignatures, FakeSparse, FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree,
+    FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -59,8 +61,10 @@ fn bus() -> Bus {
     let review_gateway = Arc::new(FakeReviewGateway::default());
     // F-38: notas de commit.
     let f38_notes = Arc::new(crate::version_control::application::fakes::FakeNotes::default());
+    let f41_patches = Arc::new(crate::review::application::fakes::FakePatches::default());
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
+    let sparse = Arc::new(FakeSparse::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
         crate::version_control::domain::OperationJournal::default(),
     ));
@@ -119,6 +123,13 @@ fn bus() -> Bus {
     let ssh_gateway = Arc::new(FakeSshGateway::default());
     let ssh_keys = Arc::new(FakeSshKeys::default());
 
+    let git_config = Arc::new(FakeGitConfig::default());
+
+    let f41_improvements = review::ImprovementsService::new(
+        assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+        Arc::new(FakeCompare::default()),
+        Arc::new(FakeReviewGit::default()),
+    );
     Bus::new()
         .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
         .register::<SaveSshConnection, _>(ssh::SaveSshConnectionHandler::new(
@@ -175,6 +186,13 @@ fn bus() -> Bus {
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_trail))
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
         .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings.clone()))
+        // F-39: configuración de git y herramientas externas.
+        .register::<GitConfig, _>(settings::GitConfigHandler::new(git_config.clone()))
+        .register::<SetGitConfig, _>(settings::SetGitConfigHandler::new(git_config.clone()))
+        .register::<UnsetGitConfig, _>(settings::UnsetGitConfigHandler::new(git_config.clone()))
+        .register::<ExternalTools, _>(settings::ExternalToolsHandler::new(git_config.clone()))
+        .register::<OpenDiffTool, _>(settings::OpenDiffToolHandler::new(git_config.clone()))
+        .register::<OpenMergeTool, _>(settings::OpenMergeToolHandler::new(git_config.clone()))
         .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
         .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
         .register::<WorkspaceInspect, _>(ws::InspectQueryHandler::new(inspector.clone()))
@@ -306,6 +324,8 @@ fn bus() -> Bus {
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        .register::<LfsFetch, _>(vc::LfsFetchHandler::new(Arc::new(FakeLfs::default())))
+        .register::<VcLfsFsck, _>(vc::LfsFsckQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(
             Arc::new(FakeLfs::default()),
         ))
@@ -319,6 +339,12 @@ fn bus() -> Bus {
         .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
         .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
         .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
+        // F-40: sparse checkout
+        .register::<VcSparseCheckout, _>(vc::SparseCheckoutQueryHandler::new(sparse.clone()))
+        .register::<VcSparsePreview, _>(vc::SparsePreviewQueryHandler::new(sparse.clone()))
+        .register::<SetSparsePaths, _>(vc::SetSparsePathsHandler::new(sparse.clone()))
+        .register::<AddSparsePaths, _>(vc::AddSparsePathsHandler::new(sparse.clone()))
+        .register::<SetSparseEnabled, _>(vc::SetSparseEnabledHandler::new(sparse))
         .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
             signatures.clone(),
             app_settings.clone(),
@@ -351,6 +377,21 @@ fn bus() -> Bus {
         .register::<StartBisect, _>(vc::StartBisectHandler::new(bisect.clone(), wt.clone()))
         .register::<MarkBisect, _>(vc::MarkBisectHandler::new(bisect.clone()))
         .register::<ResetBisect, _>(vc::ResetBisectHandler::new(bisect))
+        // F-36: parches
+        .register::<VcPatchExportPreview, _>(vc::PatchExportPreviewQueryHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcExportPatches, _>(vc::ExportPatchesHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcPreviewPatch, _>(vc::PreviewPatchQueryHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcApplyPatch, _>(vc::ApplyPatchHandler::new(Arc::new(FakePatches::default())))
+        // F-37: visor de imágenes y binarios
+        .register::<VcBlob, _>(vc::BlobQueryHandler::new(
+            Arc::new(vc::FakeBlobs::default()),
+        ))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
@@ -587,6 +628,17 @@ fn bus() -> Bus {
         .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
         .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
         .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
+        // F-41: mejoras de código con IA y diffs sugeridos
+        .register::<PlanImprovements, _>(review::PlanImprovementsHandler::new(
+            f41_improvements.clone(),
+        ))
+        .register::<AnalyzeImprovements, _>(review::AnalyzeImprovementsHandler::new(
+            f41_improvements,
+        ))
+        .register::<CheckSuggestedPatch, _>(review::CheckSuggestedPatchHandler::new(
+            f41_patches.clone(),
+        ))
+        .register::<ApplySuggestedPatch, _>(review::ApplySuggestedPatchHandler::new(f41_patches))
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
@@ -712,9 +764,11 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         SaveMarkdown::TYPE,
         OpenAssistantWindow::TYPE,
         NotifySystem::TYPE,
+        PickPatchFiles::TYPE,
+        OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 267 - app_only.len());
+    assert_eq!(registered.len(), 291 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

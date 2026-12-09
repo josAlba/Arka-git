@@ -1,10 +1,12 @@
 //! Handlers de entrega que necesitan la ventana o el sistema (diálogos, abrir enlaces).
 
 use arka_contract::{
-    AppSettingsDto, NotifySystem, OpenAssistantWindow, OpenExternal, OpenSystemTerminal,
-    PickDirectory, SaveMarkdown, ShowInFolder, assistant_window_label, assistant_window_url,
+    AppSettingsDto, NotifySystem, OpenAssistantWindow, OpenBlob, OpenExternal, OpenSystemTerminal,
+    PickDirectory, PickPatchFiles, SaveMarkdown, ShowInFolder, assistant_window_label,
+    assistant_window_url,
 };
 use arka_core::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler};
+use arka_core::version_control::application::{BlobGateway, validated_side};
 use async_trait::async_trait;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
@@ -30,6 +32,37 @@ impl<R: Runtime> Handler<PickDirectory> for PickDirectoryHandler<R> {
         });
         rx.await.map_err(|_| {
             DomainError::new("shell.dialog", "No se pudo abrir el selector de carpetas")
+        })
+    }
+}
+
+/// F-36.2: elige uno o varios parches con el diálogo nativo (vacío si se cancela).
+pub struct PickPatchFilesHandler<R: Runtime>(pub AppHandle<R>);
+
+#[async_trait]
+impl<R: Runtime> Handler<PickPatchFiles> for PickPatchFilesHandler<R> {
+    async fn handle(&self, msg: PickPatchFiles, _ctx: &Ctx) -> AppResult<Vec<String>> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut dialog = self
+            .0
+            .dialog()
+            .file()
+            .add_filter("Patch", &["patch", "mbox", "diff", "eml"]);
+        if let Some(title) = msg.title {
+            dialog = dialog.set_title(title);
+        }
+        dialog.pick_files(move |paths| {
+            let _ = tx.send(
+                paths
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|p| p.into_path().ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect(),
+            );
+        });
+        rx.await.map_err(|_| {
+            DomainError::new("shell.dialog", "No se pudo abrir el selector de archivos")
         })
     }
 }
@@ -122,6 +155,25 @@ impl<R: Runtime> Handler<OpenExternal> for OpenExternalHandler<R> {
         self.0
             .opener()
             .open_url(msg.url, None::<&str>)
+            .map_err(|e| DomainError::new("shell.open", e.to_string()))
+    }
+}
+
+/// F-37.4: abre un lado de un archivo con la aplicación predeterminada del sistema. Una revisión
+/// se copia antes a un temporal; el árbol de trabajo se abre en su sitio.
+pub struct OpenBlobHandler<R: Runtime> {
+    pub app: AppHandle<R>,
+    pub blobs: Arc<dyn BlobGateway>,
+}
+
+#[async_trait]
+impl<R: Runtime> Handler<OpenBlob> for OpenBlobHandler<R> {
+    async fn handle(&self, msg: OpenBlob, _ctx: &Ctx) -> AppResult<()> {
+        let (path, side) = validated_side(&msg.path, &msg.side)?;
+        let file = self.blobs.materialize(&msg.repo, path, &side).await?;
+        self.app
+            .opener()
+            .open_path(file, None::<&str>)
             .map_err(|e| DomainError::new("shell.open", e.to_string()))
     }
 }

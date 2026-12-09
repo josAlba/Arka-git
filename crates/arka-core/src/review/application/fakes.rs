@@ -5,7 +5,8 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 
 use super::ports::{
-    DraftIdGenerator, PublishedComment, PullRequestReviewGateway, ReviewGitReader, ReviewSubmission,
+    DraftIdGenerator, PublishedComment, PullRequestReviewGateway, ReviewGitReader,
+    ReviewSubmission, SuggestedPatchGateway,
 };
 use crate::shared::{AppResult, DomainError};
 
@@ -14,6 +15,9 @@ use crate::shared::{AppResult, DomainError};
 pub struct FakeReviewGit {
     pub raw: String,
     pub full: String,
+    /// F-41: diff de un commit y mensajes de commit.
+    pub commit: String,
+    pub messages: Vec<String>,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -35,6 +39,47 @@ impl ReviewGitReader for FakeReviewGit {
             .unwrap()
             .push(format!("full:{from}..{to}"));
         Ok(self.full.clone())
+    }
+    async fn commit_diff(&self, _repo: &str, hash: &str) -> AppResult<String> {
+        self.calls.lock().unwrap().push(format!("commit:{hash}"));
+        Ok(self.commit.clone())
+    }
+    async fn commit_messages(
+        &self,
+        _repo: &str,
+        from: Option<&str>,
+        to: &str,
+    ) -> AppResult<Vec<String>> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("messages:{}..{to}", from.unwrap_or_default()));
+        Ok(self.messages.clone())
+    }
+}
+
+/// F-41.4: `git apply` simulado: registra las llamadas y falla la comprobación si se indica.
+#[derive(Default)]
+pub struct FakePatches {
+    pub reject: Option<String>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakePatches {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl SuggestedPatchGateway for FakePatches {
+    async fn check(&self, _repo: &str, _patch: &str) -> AppResult<Option<String>> {
+        self.calls.lock().unwrap().push("check".into());
+        Ok(self.reject.clone())
+    }
+    async fn apply(&self, _repo: &str, _patch: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push("apply".into());
+        Ok(())
     }
 }
 

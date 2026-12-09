@@ -27,6 +27,7 @@ use super::submodules::RepoSubmodulesView;
 use super::wizards::force_push::ForcePushWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
+use super::wizards::patch_import::PatchImportWizard;
 use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
 use super::wizards::undo::UndoWizard;
@@ -774,6 +775,8 @@ enum IntegrationOp {
     Merge,
     Rebase,
     Reset,
+    /// F-36.2: aplicar un parche (`git am`/`git apply`).
+    ImportPatch,
 }
 
 /// F-06/F-07.1: banner con la operación detectada, archivos en conflicto y acciones mínimas.
@@ -817,7 +820,7 @@ fn OperationBanner(
         let name = operation_name(op);
         let conflicts = s.conflicted.clone();
         let count = conflicts.len();
-        let can_skip = op == RepoOperation::Rebase;
+        let can_skip = matches!(op, RepoOperation::Rebase | RepoOperation::Am);
         Some(view! {
             <div class="operation-banner" role="status" aria-live="polite">
                 <div class="operation-banner-head">
@@ -1500,6 +1503,17 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                 <span class="check"><Icon name="refresh" /></span>
                                 {move || t("repo.reset")}
                             </button>
+                            <button
+                                class="tool-menu-item"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    integration_op.set(Some(IntegrationOp::ImportPatch));
+                                    integrate_menu.set(false);
+                                }
+                            >
+                                <span class="check"><Icon name="file-text" /></span>
+                                {move || t("repo.import_patch")}
+                            </button>
                         }
                     }
                 >
@@ -1846,6 +1860,14 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             />
                         }
                             .into_any(),
+                        IntegrationOp::ImportPatch => view! {
+                            <PatchImportWizard
+                                repo=current()
+                                on_close=move |()| integration_op.set(None)
+                                on_done=reload
+                            />
+                        }
+                            .into_any(),
                         IntegrationOp::Reset => {
                             let close = Callback::new(move |()| {
                                 integration_op.set(None);
@@ -1883,5 +1905,6 @@ fn operation_name(op: RepoOperation) -> &'static str {
         RepoOperation::Rebase => "rebase",
         RepoOperation::CherryPick => "cherry-pick",
         RepoOperation::Revert => "revert",
+        RepoOperation::Am => "am",
     }
 }

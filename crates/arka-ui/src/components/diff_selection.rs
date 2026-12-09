@@ -5,7 +5,9 @@ use std::collections::HashSet;
 use arka_contract::{DiffHunkDto, DiffLineDto, DiffLineKindDto, FileDiffDto};
 use leptos::prelude::*;
 
+use super::blob_viewer::{BlobCompare, BlobSides};
 use super::ui::Empty;
+use crate::binary_diff::file_diff_preview;
 use crate::i18n::{t, tf};
 
 pub fn line_class(kind: DiffLineKindDto) -> &'static str {
@@ -45,9 +47,18 @@ fn changed_lines(hunk: &DiffHunkDto) -> Vec<u32> {
 pub fn SelectableDiff(
     #[prop(into)] diff: Signal<Option<FileDiffDto>>,
     selection: RwSignal<HashSet<(u32, u32)>>,
+    /// F-37: lados del diff; con ellos, las imágenes y binarios se previsualizan.
+    #[prop(optional, into)]
+    blobs: Signal<Option<BlobSides>>,
 ) -> impl IntoView {
-    move || match diff.get() {
+    let preview = move || {
+        let sides = blobs.get()?;
+        let file = diff.with(|d| d.as_ref().and_then(file_diff_preview))?;
+        Some(view! { <BlobCompare file=file sides=sides /> })
+    };
+    let body = move || match diff.get() {
         None => ().into_any(),
+        Some(file) if file.binary && blobs.with(Option::is_some) => ().into_any(),
         Some(file) if file.binary => view! {
             <Empty title=move || t("diff_selection.binary") icon="file">
                 <span class="muted">{move || t("diff_selection.no_lines")}</span>
@@ -73,7 +84,8 @@ pub fn SelectableDiff(
             }
             .into_any()
         }
-    }
+    };
+    view! { {preview} {body} }
 }
 
 fn hunk_view(hunk: DiffHunkDto, selection: RwSignal<HashSet<(u32, u32)>>) -> impl IntoView {

@@ -5,15 +5,16 @@
 //! Vista propia: no toca la pantalla de Salud ni sus estilos.
 
 use arka_contract::{
-    LargeFilesDto, LfsCategoryDto, LfsPull, LfsStatusDto, SubmoduleChangeDto, SubmoduleDto,
-    SubmoduleStateDto, SyncSubmodules, UpdateSubmodules, VcLargeFiles, VcLfsStatus, VcSubmodules,
+    LargeFilesDto, LfsCategoryDto, LfsFetch, LfsFsckDto, LfsPull, LfsStatusDto, OpenExternal,
+    SubmoduleChangeDto, SubmoduleDto, SubmoduleStateDto, SyncSubmodules, UpdateSubmodules,
+    VcLargeFiles, VcLfsFsck, VcLfsStatus, VcSubmodules,
 };
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Empty};
 use crate::dependencies::{
-    SubmoduleNode, category_class, lfs_segments, relative_path, status_tone, submodule_tree,
-    summary,
+    LfsObjectState, SubmoduleNode, category_class, lfs_missing, lfs_object_state, lfs_segments,
+    relative_path, short_oid, status_tone, submodule_tree, summary,
 };
 use crate::format::{basename, format_size, join_target};
 use crate::i18n::{t, tf, tp};
@@ -64,6 +65,17 @@ fn state_class(state: SubmoduleStateDto) -> &'static str {
         SubmoduleStateDto::Modified => "submodule-state modified",
         SubmoduleStateDto::CommitDiffers => "submodule-state differs",
         SubmoduleStateDto::Conflict => "submodule-state conflict",
+    }
+}
+
+/// F-26.12: página de instalación de git-lfs (se abre en el navegador del sistema).
+const LFS_INSTALL_URL: &str = "https://git-lfs.com";
+
+fn object_state_label(state: LfsObjectState) -> String {
+    match state {
+        LfsObjectState::Downloaded => t("lfs.downloaded"),
+        LfsObjectState::Cached => t("lfs.cached"),
+        LfsObjectState::Pointer => t("lfs.pointer"),
     }
 }
 
@@ -169,11 +181,12 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
             reload();
         });
     };
-    let lfs_pull = move || {
+    let lfs_pull = move |include: Option<String>| {
         busy.set(true);
         progress.set(String::new());
         let msg = LfsPull {
             repo: path.get_value(),
+            include,
         };
         spawn(async move {
             let (fut, _cancel) = stream(msg, move |line| {
@@ -185,6 +198,52 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
             }
             busy.try_set(false);
             reload();
+        });
+    };
+    // F-26.13: `git lfs fetch` (todo o una ruta) con progreso.
+    let lfs_fetch = move |include: Option<String>| {
+        busy.set(true);
+        progress.set(String::new());
+        let msg = LfsFetch {
+            repo: path.get_value(),
+            include,
+        };
+        spawn(async move {
+            let (fut, _cancel) = stream(msg, move |line| {
+                progress.try_set(line);
+            });
+            match fut.await {
+                Ok(()) => store.success(t("lfs.fetched"), None),
+                Err(e) => store.report(&e, &t("lfs.fetch_failed")),
+            }
+            busy.try_set(false);
+            reload();
+        });
+    };
+    // F-26.14: comprobación de integridad (no mueve nada).
+    let fsck = RwSignal::new(None::<LfsFsckDto>);
+    let fsck_busy = RwSignal::new(false);
+    let run_fsck = move || {
+        fsck_busy.set(true);
+        let msg = VcLfsFsck {
+            repo: path.get_value(),
+        };
+        spawn(async move {
+            match call(msg).await {
+                Ok(r) => {
+                    fsck.try_set(Some(r));
+                }
+                Err(e) => store.report(&e, &t("lfs.fsck_failed")),
+            }
+            fsck_busy.try_set(false);
+        });
+    };
+    let open_install = move || {
+        spawn(async move {
+            let _ = call(OpenExternal {
+                url: LFS_INSTALL_URL.into(),
+            })
+            .await;
         });
     };
     let scan_large = move || {
@@ -573,8 +632,10 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                 }
                 .into_any();
             }
-            let pointers = l.files.iter().filter(|f| !f.downloaded).count();
+            let pointers = lfs_missing(&l.files);
             let installed = l.installed;
+            let hooks_installed = l.hooks_installed;
+            let tool_hint = move || if installed { String::new() } else { t("lfs.missing_title") };
             let segments = lfs_segments(&l.breakdown);
             let breakdown = l.breakdown.clone();
             view! {
@@ -583,6 +644,31 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                         <strong>{move || t("lfs.missing_title")}</strong>
                         " "
                         {move || t("lfs.missing_hint")}
+                        " "
+                        <button class="btn ghost sm lfs-install-link" type="button" on:click=move |_| open_install()>
+                            <Icon name="external" />
+                            {move || format!(" {}", t("lfs.install_link"))}
+                        </button>
+                    </Callout>
+                </Show>
+                // F-26.14: la herramienta está, pero este repositorio no tiene los hooks.
+                <Show when=move || installed && !hooks_installed>
+                    <Callout kind="warn">
+                        <div class="lfs-hooks">
+                            <span class="grow">
+                                <strong>{move || t("lfs.hooks_title")}</strong>
+                                " "
+                                {move || t("lfs.hooks_hint")}
+                            </span>
+                            <button
+                                class="btn sm lfs-install-hooks"
+                                type="button"
+                                disabled=move || busy.get()
+                                on:click=move |_| dialog.set(Some(DepsDialog::Lfs { install: true, track: Vec::new(), untrack: Vec::new() }))
+                            >
+                                {move || t("lfs.hooks_install")}
+                            </button>
+                        </div>
                     </Callout>
                 </Show>
                 {(!segments.is_empty()).then(|| view! {
@@ -648,34 +734,128 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                     <div class="grow"></div>
                     {l.version.clone().map(|v| view! { <span class="muted lfs-version">{v}</span> })}
                     <button
+                        class="btn sm lfs-fsck"
+                        disabled=move || fsck_busy.get() || !installed
+                        on:click=move |_| run_fsck()
+                        title=move || if installed { t("lfs.fsck_hint") } else { tool_hint() }
+                    >
+                        <Show when=move || fsck_busy.get() fallback=|| view! { <Icon name="shield-check" /> }>
+                            <span class="spinner"></span>
+                        </Show>
+                        {move || format!(" {}", t("lfs.fsck"))}
+                    </button>
+                    <button
+                        class="btn sm lfs-fetch"
+                        disabled=move || busy.get() || !installed
+                        on:click=move |_| lfs_fetch(None)
+                        title=move || if installed { t("lfs.fetch_hint") } else { tool_hint() }
+                    >
+                        <Icon name="refresh" />
+                        {move || format!(" {}", t("lfs.fetch"))}
+                    </button>
+                    <button
                         class="btn primary sm lfs-pull"
                         disabled=move || busy.get() || !installed
-                        on:click=move |_| lfs_pull()
-                        title=move || t("lfs.pull_hint")
+                        on:click=move |_| lfs_pull(None)
+                        title=move || if installed { t("lfs.pull_hint") } else { tool_hint() }
                     >
                         <Icon name="download" />
                         {move || format!(" {}", t("lfs.pull"))}
                     </button>
                 </div>
+                {move || fsck.get().map(|r| {
+                    let issues = r.issues.clone();
+                    view! {
+                        <div class=if r.ok { "lfs-fsck-result ok" } else { "lfs-fsck-result bad" } role="status">
+                            <Icon name=if r.ok { "shield-check" } else { "shield-x" } />
+                            <div class="grow">
+                                <strong>{if r.ok { t("lfs.fsck_ok") } else { tp("lfs.fsck_issues_one", "lfs.fsck_issues_many", issues.len().max(1)) }}</strong>
+                                {(!issues.is_empty()).then(|| view! {
+                                    <ul class="lfs-fsck-issues">
+                                        {issues
+                                            .into_iter()
+                                            .map(|i| view! {
+                                                <li><code>{format!("{}: {}", i.scope, i.kind)}</code>" "<span class="mono">{i.detail}</span></li>
+                                            })
+                                            .collect_view()}
+                                    </ul>
+                                })}
+                                {(!r.ok && r.issues.is_empty()).then(|| view! { <pre class="mono lfs-fsck-output">{r.output.clone()}</pre> })}
+                            </div>
+                            <button class="btn ghost sm" type="button" aria-label=move || t("common.close") on:click=move |_| fsck.set(None)>
+                                <Icon name="close" />
+                            </button>
+                        </div>
+                    }
+                })}
                 {(pointers > 0)
                     .then(|| view! { <Callout kind="info">{tf("lfs.pointers", &[("n", pointers.to_string())])}</Callout> })}
-                <ul class="lfs-files">
-                    {l.files
-                        .iter()
-                        .map(|f| {
-                            view! {
-                                <li class=if f.downloaded { "lfs-file" } else { "lfs-file pointer" }>
-                                    <span class="mono ellipsis grow">{f.path.clone()}</span>
-                                    {f.size.map(|s| view! { <span class="muted lfs-size">{format_size(s)}</span> })}
-                                    <span class="mono muted">{f.oid.clone()}</span>
-                                    <span class="badge">
-                                        {if f.downloaded { t("lfs.downloaded") } else { t("lfs.pointer") }}
-                                    </span>
-                                </li>
-                            }
-                        })
-                        .collect_view()}
-                </ul>
+                // F-26.12: objetos con OID, tamaño y estado; acciones por ruta (F-26.13).
+                {(!l.files.is_empty()).then(|| view! {
+                    <div class="table-wrap lfs-objects-wrap">
+                        <table class="submodule-table lfs-objects">
+                            <caption class="sr-only">{move || t("lfs.objects_title")}</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">{move || t("lfs.col_path")}</th>
+                                    <th scope="col">{move || t("lfs.col_oid")}</th>
+                                    <th scope="col" class="num">{move || t("lfs.col_size")}</th>
+                                    <th scope="col">{move || t("lfs.col_state")}</th>
+                                    <th scope="col"><span class="sr-only">{move || t("deps.col_actions")}</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {l.files
+                                    .iter()
+                                    .map(|f| {
+                                        let state = lfs_object_state(f);
+                                        let row = if f.downloaded { "lfs-file".to_string() } else { format!("lfs-file {}", state.class()) };
+                                        let pull_path = f.path.clone();
+                                        let fetch_path = f.path.clone();
+                                        let pull_label = tf("lfs.pull_one", &[("path", f.path.clone())]);
+                                        let fetch_label = tf("lfs.fetch_one", &[("path", f.path.clone())]);
+                                        view! {
+                                            <tr class=row>
+                                                <td class="mono ellipsis lfs-path" title=f.path.clone()>{f.path.clone()}</td>
+                                                <td><code class="mono lfs-oid" title=f.oid.clone()>{short_oid(&f.oid)}</code></td>
+                                                <td class="num muted lfs-size">{f.size.map(format_size).unwrap_or_else(|| "—".into())}</td>
+                                                <td>
+                                                    <span class=format!("badge lfs-state {}", state.class())>{object_state_label(state)}</span>
+                                                </td>
+                                                <td class="lfs-row-actions">
+                                                    {(state != LfsObjectState::Downloaded).then(|| view! {
+                                                        <button
+                                                            class="btn ghost sm lfs-pull-one"
+                                                            type="button"
+                                                            disabled=move || busy.get() || !installed
+                                                            aria-label=pull_label.clone()
+                                                            title=pull_label
+                                                            on:click=move |_| lfs_pull(Some(pull_path.clone()))
+                                                        >
+                                                            <Icon name="download" />
+                                                        </button>
+                                                    })}
+                                                    {(state == LfsObjectState::Pointer).then(|| view! {
+                                                        <button
+                                                            class="btn ghost sm lfs-fetch-one"
+                                                            type="button"
+                                                            disabled=move || busy.get() || !installed
+                                                            aria-label=fetch_label.clone()
+                                                            title=fetch_label
+                                                            on:click=move |_| lfs_fetch(Some(fetch_path.clone()))
+                                                        >
+                                                            <Icon name="refresh" />
+                                                        </button>
+                                                    })}
+                                                </td>
+                                            </tr>
+                                        }
+                                    })
+                                    .collect_view()}
+                            </tbody>
+                        </table>
+                    </div>
+                })}
             }
             .into_any()
         })

@@ -8,13 +8,17 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::binary_diff::commit_sides;
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
 use crate::components::archive_wizard::ArchiveWizard;
+use crate::components::blob_viewer::BlobSides;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::commit_notes::CommitNotes;
 use crate::components::diff_view::DiffView;
+use crate::components::external_tool::ExternalToolButton;
 use crate::components::graph_focus_modal::GraphFocusModal;
+use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::signature::CommitSignature;
 use crate::components::ui::{Avatar, Dialog, Empty, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
@@ -26,6 +30,7 @@ use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
 use crate::screens::wizards::merge::MergeWizard;
+use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
 use crate::screens::wizards::rebase::RebaseWizard;
 use crate::screens::wizards::reset::ResetWizard;
@@ -674,6 +679,8 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                 file.get()
                     .map(|path| {
                         let title = path.clone();
+                        // F-39.6: el mismo diff en la herramienta externa.
+                        let tool_path = path.clone();
                         view! {
                             <Dialog
                                 title=title
@@ -681,6 +688,12 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                 width=1100
                                 footer=Box::new(move || {
                                     view! {
+                                        <ExternalToolButton
+                                            repo=repo.get_value()
+                                            path=tool_path.clone()
+                                            commit=Some(hash.get_untracked())
+                                            parent=parent.get_untracked()
+                                        />
                                         <button class="btn primary" on:click=move |_| file.set(None)>
                                             {move || t("common.close")}
                                         </button>
@@ -693,6 +706,10 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                         diff=diff
                                         loading=Signal::derive(move || diff.with(Option::is_none))
                                         repo=repo.get_value()
+                                        blobs=Signal::derive(move || {
+                                            let (old, new) = commit_sides(&hash.get(), parent.get().as_deref());
+                                            Some(BlobSides { repo: repo.get_value(), old, new })
+                                        })
                                     />
                                 </div>
                             </Dialog>
@@ -785,12 +802,16 @@ pub fn GraphView(
         }
     });
     let pick_commit = RwSignal::new(None::<String>);
+    // F-36.1: «Exportar como parche…» (commit y rama local que apunta a él, si la hay).
+    let export_commit = RwSignal::new(None::<(String, Option<String>)>);
     let revert_commit = RwSignal::new(None::<String>);
     let reset_commit = RwSignal::new(None::<String>);
     // F-35: wizard de bisect con este commit como «bueno».
     let bisect_good = RwSignal::new(None::<String>);
     // F-38.1: «Archivar este commit…» desde el menú contextual.
     let archive_commit = RwSignal::new(None::<String>);
+    // F-41: «Analizar mejoras con IA…» de un commit desde el menú contextual.
+    let improve_commit = RwSignal::new(None::<String>);
     // F-02.6: menú al soltar una rama sobre otra y los wizards que abre.
     let drop_menu = RwSignal::new(None::<(DragRef, DropTarget, f64, f64)>);
     let merge_job = RwSignal::new(None::<(String, String, MergeStrategyDto)>);
@@ -1272,6 +1293,8 @@ pub fn GraphView(
                             let reset_hash = h.clone();
                             let bisect_hash = h.clone();
                             let archive_hash = h.clone();
+                            let export_hash = h.clone();
+                            let improve_hash = h.clone();
                             view! {
                                 <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
                                 <div
@@ -1344,6 +1367,22 @@ pub fn GraphView(
                                         {move || t("graph.revert")}
                                     </button>
                                     <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            let branch = rows.with_untracked(|rows| {
+                                                rows.iter()
+                                                    .find(|r| r.hash == export_hash)
+                                                    .and_then(|r| r.refs.iter().find(|rf| rf.kind == RefKind::Local))
+                                                    .map(|rf| rf.name.clone())
+                                            });
+                                            export_commit.set(Some((export_hash.clone(), branch)));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.export_patch")}
+                                    </button>
+                                    <button
                                         class="ctx-item danger"
                                         role="menuitem"
                                         on:click=move |_| {
@@ -1374,6 +1413,16 @@ pub fn GraphView(
                                         }
                                     >
                                         {move || t("archive.menu_commit")}
+                                    </button>
+                                    <button
+                                        class="ctx-item graph-improve"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            improve_commit.set(Some(improve_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("improve.menu_commit")}
                                     </button>
                                 </div>
                             }
@@ -1548,6 +1597,20 @@ pub fn GraphView(
                         })
                 }}
                 {move || {
+                    export_commit
+                        .get()
+                        .map(|(hash, branch)| {
+                            view! {
+                                <PatchExportWizard
+                                    repo=path.get_value()
+                                    commit=hash
+                                    branch=branch.unwrap_or_default()
+                                    on_close=move |()| export_commit.set(None)
+                                />
+                            }
+                        })
+                }}
+                {move || {
                     reset_commit
                         .get()
                         .map(|hash| {
@@ -1568,6 +1631,19 @@ pub fn GraphView(
                                 repo=path.get_value()
                                 reference=hash
                                 on_close=move |()| archive_commit.set(None)
+                            />
+                        }
+                    })
+                }}
+                {move || {
+                    improve_commit.get().map(|hash| {
+                        let short = hash.chars().take(7).collect::<String>();
+                        view! {
+                            <ImprovementsDialog
+                                repo=path.get_value()
+                                target=arka_contract::ImprovementTargetDto::Commit { hash }
+                                label=short
+                                on_close=move |()| improve_commit.set(None)
                             />
                         }
                     })
