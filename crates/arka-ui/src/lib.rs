@@ -27,6 +27,7 @@ pub mod gravatar;
 pub mod health_dashboard;
 pub mod history_filters;
 pub mod i18n;
+pub mod improvements;
 pub mod markdown;
 pub mod memory_graph;
 pub mod metro_map;

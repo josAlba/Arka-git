@@ -178,6 +178,15 @@ impl Completion {
         self.active().await.map(drop)
     }
 
+    /// F-41.2: proveedor y modelo activos (nunca la clave), para estimar el coste antes de llamar.
+    pub async fn describe(&self) -> AppResult<(String, String)> {
+        let active = self.active().await?;
+        Ok((
+            provider_info(active.port.kind()).label.to_string(),
+            active.model,
+        ))
+    }
+
     /// F-33.6: idioma en el que deben responder los modelos.
     pub async fn language(&self) -> AppResult<arka_contract::Language> {
         Ok(self.store.load().await?.language)
@@ -588,7 +597,7 @@ const README_CANDIDATES: [&str; 3] = ["README.md", "readme.md", "README"];
 /// token ni configuración MCP. Si no hay índice, falla o está vacío, el chat sigue sin él.
 /// Antes solo se adjuntaban los extractos de la búsqueda: una pregunta general («¿de qué va el
 /// proyecto?») no coincide con ningún símbolo y el modelo recibía un contexto vacío.
-async fn chat_memory_attachment(
+pub(crate) async fn chat_memory_attachment(
     memory: &dyn ContextFacade,
     source: Option<&dyn RepoTextSource>,
     repo: &str,

@@ -128,7 +128,7 @@ fn find_items(raw: &str) -> Option<Vec<Value>> {
     None
 }
 
-fn first_value(s: &str) -> Option<Value> {
+pub(super) fn first_value(s: &str) -> Option<Value> {
     let parse = |t: &str| {
         serde_json::Deserializer::from_str(t)
             .into_iter::<Value>()
@@ -180,14 +180,14 @@ fn escape_controls(s: &str) -> String {
     out
 }
 
-fn text(item: &Value, keys: &[&str]) -> Option<String> {
+pub(super) fn text(item: &Value, keys: &[&str]) -> Option<String> {
     keys.iter()
         .filter_map(|k| item.get(*k))
         .find_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()))
         .map(str::to_string)
 }
 
-fn number(item: &Value, keys: &[&str]) -> Option<u32> {
+pub(super) fn number(item: &Value, keys: &[&str]) -> Option<u32> {
     keys.iter()
         .filter_map(|k| item.get(*k))
         .find_map(|v| match v {
@@ -197,7 +197,7 @@ fn number(item: &Value, keys: &[&str]) -> Option<u32> {
         })
 }
 
-fn normalize_path(raw: &str) -> &str {
+pub(super) fn normalize_path(raw: &str) -> &str {
     let p = raw.trim();
     p.strip_prefix("a/")
         .or_else(|| p.strip_prefix("b/"))

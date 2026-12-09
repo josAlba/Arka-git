@@ -13,6 +13,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::compare::{default_base, default_compared};
+use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::ui::{Callout, CommandPreview, Empty, Wizard};
 use crate::diff::{DiffKind, parse_unified_diff};
 use crate::i18n::{t, tf, ts};
@@ -309,6 +310,8 @@ pub fn ReviewView(
     let selected = RwSignal::new(None::<String>);
     let composer = RwSignal::new(None::<Composer>);
     let publishing = RwSignal::new(false);
+    // F-41: análisis de mejoras con IA de la PR o rama abierta.
+    let improving = RwSignal::new(false);
     let base_input = RwSignal::new(String::new());
     let head_input = RwSignal::new(String::new());
     let seq = StoredValue::new(0u64);
@@ -931,6 +934,14 @@ pub fn ReviewView(
                         </Show>
                         {move || format!(" {}", t("review.ai_all"))}
                     </button>
+                    <button
+                        class="btn sm review-improve"
+                        type="button"
+                        on:click=move |_| improving.set(true)
+                    >
+                        <Icon name="lightbulb" />
+                        {move || format!(" {}", t("improve.open"))}
+                    </button>
                     <Show when=move || is_pr.get()>
                         <button
                             class="btn sm primary review-publish"
@@ -1017,6 +1028,25 @@ pub fn ReviewView(
                 </div>
             </Show>
 
+            {move || {
+                if !improving.get() {
+                    return None;
+                }
+                let tgt = target.get_untracked()?;
+                let label = match tgt.pr {
+                    Some(n) => format!("PR #{n}"),
+                    None => target_label(&tgt),
+                };
+                Some(view! {
+                    <ImprovementsDialog
+                        repo=path.get_value()
+                        target=arka_contract::ImprovementTargetDto::Range(tgt)
+                        label=label
+                        on_close=move |()| improving.set(false)
+                        on_drafted=move |()| load.run(())
+                    />
+                })
+            }}
             {move || {
                 if !publishing.get() {
                     return None;

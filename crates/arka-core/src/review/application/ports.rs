@@ -16,6 +16,24 @@ pub trait ReviewGitReader: Send + Sync {
     async fn raw_diff(&self, repo: &str, from: &str, to: &str) -> AppResult<String>;
     /// Diff unificado de todo el cambio (`git diff -M <from> <to>`), para la IA.
     async fn full_diff(&self, repo: &str, from: &str, to: &str) -> AppResult<String>;
+    /// F-41.1: diff de un commit (`git show --format= -M <hash>`; vale también para el commit raíz).
+    async fn commit_diff(&self, repo: &str, hash: &str) -> AppResult<String>;
+    /// F-41.5: mensajes completos de los commits: solo `to` sin `from`, o el rango `from..to`.
+    async fn commit_messages(
+        &self,
+        repo: &str,
+        from: Option<&str>,
+        to: &str,
+    ) -> AppResult<Vec<String>>;
+}
+
+/// F-41.4: aplicar un diff sugerido al working tree (`git apply` con el diff por stdin).
+#[async_trait]
+pub trait SuggestedPatchGateway: Send + Sync {
+    /// `git apply --check`: `None` si se puede aplicar; si no, el motivo que da git.
+    async fn check(&self, repo: &str, patch: &str) -> AppResult<Option<String>>;
+    /// `git apply` sobre el working tree (nunca hace commit ni toca el índice).
+    async fn apply(&self, repo: &str, patch: &str) -> AppResult<()>;
 }
 
 /// F-33.5: comentario de revisión publicado en una PR (`GET pulls/<n>/comments`).

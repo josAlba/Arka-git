@@ -61,6 +61,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   «LFS» en Cambios y bloque legible con OID y tamaño para el diff de un puntero. Sin `git-lfs`, todas las acciones
   quedan deshabilitadas con enlace para instalarlo.
 
+- **Mejoras de código con IA** (F-41, #192): «Analizar mejoras con IA…» en el menú contextual de un commit del
+  Historial y «Mejoras con IA» en la Revisión de una PR o rama y en Comparar. Antes de enviar nada muestra archivos,
+  líneas, tokens aproximados, proveedor y modelo; nunca envía archivos bloqueados por la política de secretos y recorta
+  el diff por archivo con un marcador visible. Los hallazgos (simplificación, legibilidad, rendimiento, errores,
+  seguridad, tests y arquitectura; importante/menor/detalle; evidencia o inferencia) se filtran por severidad y
+  categoría y se pueden copiar, descartar, convertir en comentario borrador de la revisión (F-33) o aplicar al working
+  tree con un wizard que comprueba el diff con `git apply --check` y pide confirmación. Opcionalmente estima qué
+  bloques parecen generados por IA (trailers como `Co-Authored-By: Claude` o juicio del modelo, que nunca pasa de
+  «posible»), con un aviso de que es una heurística y el filtro «Revisar con más cuidado».
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido
