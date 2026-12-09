@@ -599,6 +599,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             working_tree.clone(),
             branches,
         ))
+        .register::<RemoveAllWorktrees, _>(vc::RemoveAllWorktreesHandler::new(
+            worktrees.clone(),
+            working_tree.clone(),
+        ))
         .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
         .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
         .register::<SetWorktreeRepoBase, _>(vc::SetWorktreeRepoBaseHandler::new(worktree_locations))

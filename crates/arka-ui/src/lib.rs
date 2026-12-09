@@ -48,6 +48,7 @@ pub mod stash_leftovers;
 pub mod tab_strip;
 pub mod terminal_rules;
 pub mod updates;
+pub mod worktree_cleanup;
 
 #[cfg(target_arch = "wasm32")]
 mod a11y;

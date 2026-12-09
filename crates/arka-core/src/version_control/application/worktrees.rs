@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use arka_contract::{
     CreateWorktree, EnsureWorktreeColors, FileChangeDto, LockWorktree, PrunableWorktreeDto,
-    PruneWorktrees, RemoveWorktree, SetWorktreeColor, SetWorktreeRepoBase, UnlockWorktree,
-    VcValidateWorktreeCreate, VcWorktreeDeletePreview, VcWorktreeLocation, VcWorktreePrunePreview,
-    VcWorktreeSuggestedPath, VcWorktrees, WorktreeCreateValidationDto, WorktreeDeletePreviewDto,
-    WorktreeDto, WorktreeLocationDto,
+    PruneWorktrees, RemoveAllWorktrees, RemoveWorktree, SetWorktreeColor, SetWorktreeRepoBase,
+    UnlockWorktree, VcValidateWorktreeCreate, VcWorktreeDeletePreview, VcWorktreeLocation,
+    VcWorktreePrunePreview, VcWorktreeSuggestedPath, VcWorktrees, WorktreeCreateValidationDto,
+    WorktreeDeletePreviewDto, WorktreeDto, WorktreeLocationDto,
 };
 use async_trait::async_trait;
 
@@ -522,6 +522,75 @@ impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
     }
 }
 
+/// F-16.8: elimina todos los worktrees secundarios en una sola acción (panel Salud).
+/// Es «best effort»: omite los que no se pueden borrar con seguridad y sigue con el resto;
+/// si alguno se omite, termina con un error que los enumera. Nunca toca ramas ni el principal.
+pub struct RemoveAllWorktreesHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+    tree: Arc<dyn WorkingTreeGateway>,
+}
+
+impl RemoveAllWorktreesHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>, tree: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { worktrees, tree }
+    }
+
+    /// Motivo por el que no se debe borrar el worktree, o `None` si se puede.
+    async fn skip_reason(&self, w: &Worktree, force: bool) -> Option<String> {
+        if w.is_locked {
+            return Some("bloqueado".into());
+        }
+        if matches!(
+            self.worktrees.path_state(&w.path).await,
+            Ok(WorktreePathState::Missing)
+        ) {
+            return Some("carpeta no disponible".into());
+        }
+        let dirty = self
+            .tree
+            .status(&w.path)
+            .await
+            .map(|s| s.files.len())
+            .unwrap_or(0);
+        (dirty > 0 && !force).then(|| format!("{dirty} cambios sin commit"))
+    }
+}
+
+#[async_trait]
+impl Handler<RemoveAllWorktrees> for RemoveAllWorktreesHandler {
+    async fn handle(&self, p: RemoveAllWorktrees, ctx: &Ctx) -> AppResult<()> {
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        let mut removed = 0usize;
+        let mut skipped: Vec<String> = Vec::new();
+        for w in set.items().iter().filter(|w| !w.is_main) {
+            if let Some(reason) = self.skip_reason(w, p.force).await {
+                ctx.emit(format!("Omitido {} ({reason})", w.path));
+                skipped.push(format!("{} ({reason})", w.path));
+                continue;
+            }
+            ctx.emit(format!("Eliminando {}…", w.path));
+            match self.worktrees.remove(&p.repo, &w.path, p.force).await {
+                Ok(()) => removed += 1,
+                Err(e) => {
+                    ctx.emit(format!("Error en {}: {}", w.path, e.message));
+                    skipped.push(format!("{} ({})", w.path, e.message));
+                }
+            }
+        }
+        if skipped.is_empty() {
+            return Ok(());
+        }
+        fail(
+            "worktree.some-skipped",
+            format!(
+                "Se eliminaron {removed} worktrees; no se pudieron eliminar {}: {}",
+                skipped.len(),
+                skipped.join(", ")
+            ),
+        )
+    }
+}
+
 /// F-16.4: bloquear un worktree con un motivo opcional.
 pub struct LockWorktreeHandler {
     worktrees: Arc<dyn WorktreeGateway>,
@@ -621,7 +690,7 @@ mod tests {
     use futures::executor::block_on;
 
     use super::*;
-    use crate::shared::testing::run;
+    use crate::shared::testing::{capturing_ctx, run, run_with};
     use crate::shared::{DocumentStore, InMemoryDocumentStore};
     use crate::version_control::application::fakes::{
         FakeBranches, FakeWorkingTree, FakeWorktrees,
@@ -1282,6 +1351,102 @@ mod tests {
         .unwrap();
         assert_eq!(ws.calls(), ["remove:/repo-wt:true"]);
         assert_eq!(branches.calls(), ["delete:feature/x:false"]);
+    }
+
+    // ── F-16.8 ──
+
+    fn remove_all(force: bool) -> RemoveAllWorktrees {
+        RemoveAllWorktrees {
+            repo: "/repo".into(),
+            force,
+        }
+    }
+
+    fn all_set() -> Vec<Worktree> {
+        let mut locked = wt("/repo-locked", Some("feature/l"), false);
+        locked.is_locked = true;
+        vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-a", Some("feature/a"), false),
+            locked,
+            wt("/repo-off", Some("feature/off"), false),
+            wt("/repo-b", None, false),
+        ]
+    }
+
+    #[test]
+    fn f_16_8_borra_todos_los_secundarios_menos_el_principal() {
+        let ws = Arc::new(FakeWorktrees::new(vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-a", Some("feature/a"), false),
+            wt("/repo-b", None, false),
+        ]));
+        let (ctx, chunks) = capturing_ctx();
+        run_with(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all(false),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["remove:/repo-a:false", "remove:/repo-b:false"]);
+        let log = chunks.lock().unwrap().join("\n");
+        assert!(log.contains("/repo-a") && log.contains("/repo-b"), "{log}");
+    }
+
+    #[test]
+    fn f_16_8_omite_bloqueados_y_desconectados_y_avisa_al_final() {
+        let ws = Arc::new(FakeWorktrees {
+            offline_paths: vec!["/repo-off".into()],
+            ..FakeWorktrees::new(all_set())
+        });
+        let err = run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all(false),
+        )
+        .unwrap_err();
+        assert_eq!(ws.calls(), ["remove:/repo-a:false", "remove:/repo-b:false"]);
+        assert_eq!(err.code, "worktree.some-skipped");
+        assert!(err.message.contains("/repo-locked"), "{}", err.message);
+        assert!(err.message.contains("/repo-off"), "{}", err.message);
+    }
+
+    #[test]
+    fn f_16_8_sin_forzar_no_pierde_cambios_sin_commit() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a")];
+        let err = run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), tree),
+            remove_all(false),
+        )
+        .unwrap_err();
+        assert!(ws.calls().is_empty());
+        assert_eq!(err.code, "worktree.some-skipped");
+        assert!(err.message.contains("/repo-wt"), "{}", err.message);
+    }
+
+    #[test]
+    fn f_16_8_forzando_borra_tambien_los_que_tienen_cambios() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a")];
+        run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), tree),
+            remove_all(true),
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["remove:/repo-wt:true"]);
+    }
+
+    #[test]
+    fn f_16_8_sin_worktrees_secundarios_no_hace_nada() {
+        let ws = Arc::new(FakeWorktrees::new(vec![wt("/repo", Some("main"), true)]));
+        run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all(true),
+        )
+        .unwrap();
+        assert!(ws.calls().is_empty());
     }
 
     #[test]

@@ -471,6 +471,10 @@ fn bus() -> Bus {
             Arc::new(FakeWorkingTree::new()),
             branches.clone(),
         ))
+        .register::<RemoveAllWorktrees, _>(vc::RemoveAllWorktreesHandler::new(
+            worktrees.clone(),
+            Arc::new(FakeWorkingTree::new()),
+        ))
         .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
         .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))
         .register::<SetWorktreeColor, _>(vc::SetWorktreeColorHandler::new(
@@ -774,7 +778,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 294 - app_only.len());
+    assert_eq!(registered.len(), 295 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
