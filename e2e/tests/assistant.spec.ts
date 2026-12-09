@@ -71,3 +71,55 @@ test.describe('#224 · indicador vivo mientras el asistente investiga', () => {
     expect(agent?.command).toBe('dispatch_stream');
   });
 });
+
+test.describe('#225 · resumen de la investigación dentro del mensaje', () => {
+  test('se ve plegado con su resumen, se despliega y abre los archivos', async ({ page }) => {
+    await openAssistant(page);
+    await page.locator('.assistant-input').fill('¿Dónde se define el favicon?');
+    await page.getByRole('button', { name: 'Investigar' }).click();
+
+    const answer = page.locator('.assistant-msg').last();
+    const trace = answer.locator('.assistant-trace');
+    const toggle = trace.locator('.assistant-trace-toggle');
+    await expect(trace).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(trace.locator('.assistant-trace-summary')).toHaveText(
+      /5 pasos.*2 archivos leídos.*1 sin resultados.*1 error/,
+    );
+    await expect(trace.locator('.assistant-step')).toHaveCount(0);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(trace.locator('.assistant-step')).toHaveCount(5);
+    await expect(trace.locator('.assistant-step-icon.read-file')).toHaveCount(3);
+    await expect(trace.locator('.assistant-step-icon.repo-map')).toHaveCount(1);
+    const failed = trace.locator('.assistant-step.error');
+    await expect(failed).toHaveCount(1);
+    await expect(failed.locator('.assistant-step-status')).toHaveText('Error');
+    await expect(failed.locator('.assistant-step-target')).toHaveText('.env');
+    await expect(trace.locator('.assistant-step.empty .assistant-step-status')).toHaveText(
+      'Sin resultados',
+    );
+
+    // Los archivos citados abren la vista Cambios con ese archivo.
+    await trace.getByRole('button', { name: 'Abrir README.md en Cambios' }).click();
+    await expect(page.locator('.diff-pane .list-header')).toContainText('README.md');
+
+    await toggle.click();
+    await expect(trace.locator('.assistant-step')).toHaveCount(0);
+  });
+
+  test('la traza se guarda con el mensaje en el historial', async ({ page }) => {
+    await openAssistant(page);
+    await page.locator('.assistant-input').fill('¿Dónde se define el favicon?');
+    await page.getByRole('button', { name: 'Investigar' }).click();
+    await expect(page.locator('.assistant-trace')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const save = (await calls(page)).filter((c) => c.type === 'assistant.historySave').at(-1);
+        const messages = (save?.payload?.messages ?? []) as Array<{ steps?: unknown[] }>;
+        return messages.at(-1)?.steps?.length ?? 0;
+      })
+      .toBe(5);
+  });
+});

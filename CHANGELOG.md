@@ -11,6 +11,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   («1 min 13 s»), los pasos ya hechos y «Detener». `assistant.agent` ahora se lanza por `dispatch_stream` y emite su
   progreso como JSON (`AgentProgressDto`); el texto interno del modelo ya no se mezcla con el progreso. Respeta
   `prefers-reduced-motion`.
+- **Asistente: resumen de la investigación dentro de la respuesta** (#225): la lista plana «Investigación · N paso(s)»
+  del pie se sustituye por un bloque plegable en el propio mensaje con un resumen de una línea («5 pasos · 2 archivos
+  leídos · 1 sin resultados · 1 error»), un icono por tipo de paso (búsqueda, repo map, lectura, contexto, git,
+  historia), el estado de cada uno (OK, sin resultados o error, discreto pero visible) y los archivos citados como
+  enlaces que abren la vista Cambios (diff, historial y blame). La traza se guarda con el mensaje en el historial.
 - **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
   `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
   salida conocida).

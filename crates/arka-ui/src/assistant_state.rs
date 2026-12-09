@@ -4,7 +4,7 @@
 //! Se prueba en nativo (`cargo test -p arka-ui`); la vista solo pinta el resultado y traduce
 //! cada variante con claves literales de i18n.
 
-use arka_contract::{AgentProgressDto, AgentStepDto};
+use arka_contract::{AgentProgressDto, AgentStepDto, AgentStepStatusDto};
 
 /// Tipo de paso de la investigación (decide icono y verbo).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +55,15 @@ impl StepKind {
             Self::History => "history",
             Self::Other => "other",
         }
+    }
+}
+
+/// Clase CSS del estado de un paso.
+pub fn status_class(status: AgentStepStatusDto) -> &'static str {
+    match status {
+        AgentStepStatusDto::Ok => "ok",
+        AgentStepStatusDto::Empty => "empty",
+        AgentStepStatusDto::Error => "error",
     }
 }
 
@@ -171,10 +180,86 @@ pub fn short_target(target: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// Ruta de archivo de una cita (`src/a.rs:10-20@abc1234` → `src/a.rs`). `None` si no es una ruta.
+pub fn citation_path(citation: &str) -> Option<String> {
+    let citation = citation.trim();
+    let without_rev = citation.split('@').next().unwrap_or(citation);
+    let path = match without_rev.rsplit_once(':') {
+        Some((path, lines))
+            if !lines.is_empty() && lines.chars().all(|c| c.is_ascii_digit() || c == '-') =>
+        {
+            path
+        }
+        _ => without_rev,
+    };
+    let path = path.trim().trim_start_matches("./");
+    let looks_like_path = !path.is_empty()
+        && !path.contains(char::is_whitespace)
+        && !path.contains("://")
+        && !path.starts_with('/')
+        && !path.ends_with('/')
+        && path
+            .rsplit('/')
+            .next()
+            .is_some_and(|file| file.contains('.') || !path.contains('/') && file.len() > 1);
+    looks_like_path.then(|| path.to_string())
+}
+
+/// Archivos de un paso (sin repetir): las citas y, al leer, el archivo leído.
+pub fn step_files(step: &AgentStepDto) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    let read = (StepKind::from_tool(&step.tool) == StepKind::ReadFile)
+        .then(|| step.target.as_deref().and_then(citation_path))
+        .flatten();
+    for path in read
+        .into_iter()
+        .chain(step.citations.iter().filter_map(|c| citation_path(c)))
+    {
+        if !files.contains(&path) {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// Resumen de una línea de la investigación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TraceSummary {
+    pub steps: usize,
+    /// Archivos distintos leídos con éxito.
+    pub files_read: usize,
+    pub empty: usize,
+    pub errors: usize,
+}
+
+pub fn summarize(steps: &[AgentStepDto]) -> TraceSummary {
+    let mut read: Vec<String> = Vec::new();
+    let mut summary = TraceSummary {
+        steps: steps.len(),
+        ..TraceSummary::default()
+    };
+    for step in steps {
+        match step.status {
+            AgentStepStatusDto::Error => summary.errors += 1,
+            AgentStepStatusDto::Empty => summary.empty += 1,
+            AgentStepStatusDto::Ok => {
+                if StepKind::from_tool(&step.tool) == StepKind::ReadFile
+                    && let Some(path) = step_files(step).into_iter().next()
+                    && !read.contains(&path)
+                {
+                    read.push(path);
+                }
+            }
+        }
+    }
+    summary.files_read = read.len();
+    summary
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arka_contract::{AgentStepStatusDto, ConfidenceDto};
+    use arka_contract::ConfidenceDto;
 
     fn step(
         tool: &str,
@@ -230,6 +315,7 @@ mod tests {
             ]
         );
         assert_eq!(StepKind::from_tool("repo_map").class(), "repo-map");
+        assert_eq!(status_class(AgentStepStatusDto::Empty), "empty");
     }
 
     #[test]
@@ -285,5 +371,88 @@ mod tests {
     fn i_224_recorta_objetivos_largos() {
         assert_eq!(short_target(" corto ", 10), "corto");
         assert_eq!(short_target("ñandúñandúñandú", 6), "ñandú…");
+    }
+
+    #[test]
+    fn i_225_extrae_rutas_de_las_citas() {
+        assert_eq!(
+            citation_path("src/a.rs:10-20@abc1234").as_deref(),
+            Some("src/a.rs")
+        );
+        assert_eq!(citation_path("README.md").as_deref(), Some("README.md"));
+        assert_eq!(
+            citation_path("./crates/x/lib.rs:7").as_deref(),
+            Some("crates/x/lib.rs")
+        );
+        assert_eq!(citation_path("Makefile").as_deref(), Some("Makefile"));
+        for bad in [
+            "",
+            "no es ruta",
+            "https://x.dev/a.rs",
+            "/etc/passwd",
+            "src/",
+        ] {
+            assert_eq!(citation_path(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn i_225_archivos_de_un_paso_sin_repetir() {
+        let s = step(
+            "read_file",
+            AgentStepStatusDto::Ok,
+            Some("README.md"),
+            &["README.md", "src/main.rs:1-4@abc"],
+        );
+        assert_eq!(step_files(&s), vec!["README.md", "src/main.rs"]);
+        let search = step("search", AgentStepStatusDto::Ok, Some("favicon"), &[]);
+        assert!(
+            step_files(&search).is_empty(),
+            "la consulta no es un archivo"
+        );
+    }
+
+    #[test]
+    fn i_225_resume_la_investigacion_en_una_linea() {
+        let steps = vec![
+            step("repo_map", AgentStepStatusDto::Ok, None, &[]),
+            step("search", AgentStepStatusDto::Empty, Some("favicon"), &[]),
+            step(
+                "read_file",
+                AgentStepStatusDto::Ok,
+                Some("README.md"),
+                &["README.md"],
+            ),
+            step(
+                "read_file",
+                AgentStepStatusDto::Ok,
+                Some("README.md"),
+                &["README.md"],
+            ),
+            step(
+                "read_file",
+                AgentStepStatusDto::Ok,
+                Some("index.html"),
+                &["index.html"],
+            ),
+            step("read_file", AgentStepStatusDto::Error, Some(".env"), &[]),
+            step("git", AgentStepStatusDto::Ok, Some("recent"), &[]),
+            step(
+                "context",
+                AgentStepStatusDto::Ok,
+                Some("favicon"),
+                &["src/a.rs:1-2@x"],
+            ),
+        ];
+        assert_eq!(
+            summarize(&steps),
+            TraceSummary {
+                steps: 8,
+                files_read: 2,
+                empty: 1,
+                errors: 1
+            }
+        );
+        assert_eq!(summarize(&[]), TraceSummary::default());
     }
 }

@@ -6,17 +6,20 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use arka_contract::{
-    AgentModeDto, AgentProgressDto, AgentRun, AgentStepDto, AiSettings, Chat, ChatAttachmentDto,
-    ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto, ChatHistoryDelete,
-    ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatMessageDto, ChatPreviewDto,
-    ChatPromptDto, ChatPrompts, ChatRole, Checkout, CurrentIdentity, DeleteChatPrompt, ErrorDto,
-    Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
+    AgentModeDto, AgentProgressDto, AgentRun, AgentStepDto, AgentStepStatusDto, AiSettings, Chat,
+    ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto,
+    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatMessageDto,
+    ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout, CurrentIdentity,
+    DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, SaveMarkdown,
+    Stash, VcBranches,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::ai_setup::active_provider_label;
-use crate::assistant_state::{LivePhase, LiveRun, StepKind, format_elapsed, short_target};
+use crate::assistant_state::{
+    LivePhase, LiveRun, StepKind, format_elapsed, short_target, status_class, step_files, summarize,
+};
 use crate::chat::{
     ChatCommand, ChatSegment, CommandKind, ComposerKey, chat_user, commands_in_block,
     commit_proposal, composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
@@ -161,6 +164,144 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
         .collect_view()
 }
 
+// ───────────────────────── Resumen de la investigación (#225) ─────────────────────────
+
+fn step_kind_label(kind: StepKind) -> String {
+    match kind {
+        StepKind::Search => t("assistant.step_search"),
+        StepKind::RepoMap => t("assistant.step_repo_map"),
+        StepKind::ReadFile => t("assistant.step_read_file"),
+        StepKind::Context => t("assistant.step_context"),
+        StepKind::Git => t("assistant.step_git"),
+        StepKind::History => t("assistant.step_history"),
+        StepKind::Other => t("assistant.step_other"),
+    }
+}
+
+fn step_status_label(status: AgentStepStatusDto) -> String {
+    match status {
+        AgentStepStatusDto::Ok => t("assistant.step_ok"),
+        AgentStepStatusDto::Empty => t("assistant.step_empty"),
+        AgentStepStatusDto::Error => t("assistant.step_error"),
+    }
+}
+
+thread_local! {
+    static NEXT_TRACE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Bloque plegable con los pasos de la investigación: icono por tipo, estado y archivos.
+#[component]
+fn AgentTrace(
+    steps: Vec<AgentStepDto>,
+    #[prop(into)] on_open_file: Callback<String>,
+) -> impl IntoView {
+    let summary = summarize(&steps);
+    let open = RwSignal::new(false);
+    let id = NEXT_TRACE.with(|n| {
+        n.set(n.get() + 1);
+        format!("assistant-trace-{}", n.get())
+    });
+    let steps = StoredValue::new(steps);
+    let list = move || {
+        steps
+            .get_value()
+            .into_iter()
+            .map(|step| {
+                let kind = StepKind::from_tool(&step.tool);
+                let status = step.status;
+                let files = step_files(&step);
+                let target = step.target.clone().filter(|t| !t.trim().is_empty());
+                let detail = step.detail.clone();
+                view! {
+                    <li class=format!("assistant-step {}", status_class(status))>
+                        <span class=format!("assistant-step-icon {}", kind.class()) aria-hidden="true">
+                            <Icon name=kind.icon() />
+                        </span>
+                        <div class="assistant-step-body">
+                            <div class="assistant-step-head">
+                                <span class="assistant-step-kind">{step_kind_label(kind)}</span>
+                                {target.map(|t| {
+                                    let full = t.clone();
+                                    view! { <code class="assistant-step-target" title=full>{short_target(&t, 60)}</code> }
+                                })}
+                                <span class=format!("assistant-step-status {}", status_class(status))>
+                                    {step_status_label(status)}
+                                </span>
+                            </div>
+                            <div class="assistant-step-detail">{detail}</div>
+                            {(!files.is_empty()).then(|| {
+                                view! {
+                                    <div class="assistant-step-files">
+                                        {files
+                                            .into_iter()
+                                            .map(|path| {
+                                                let open_path = path.clone();
+                                                let label = tf("assistant.open_file_aria", &[("path", path.clone())]);
+                                                view! {
+                                                    <button
+                                                        type="button"
+                                                        class="assistant-step-file"
+                                                        title=move || t("assistant.open_file_hint")
+                                                        aria-label=label
+                                                        on:click=move |_| on_open_file.run(open_path.clone())
+                                                    >
+                                                        <Icon name="file" />
+                                                        <span class="mono ellipsis">{path}</span>
+                                                    </button>
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </div>
+                                }
+                            })}
+                        </div>
+                    </li>
+                }
+            })
+            .collect_view()
+    };
+    let list_id = id.clone();
+    view! {
+        <div class=move || if open.get() { "assistant-trace open" } else { "assistant-trace" }>
+            <button
+                type="button"
+                class="assistant-trace-toggle"
+                aria-expanded=move || open.get().to_string()
+                aria-controls=id
+                on:click=move |_| open.update(|o| *o = !*o)
+            >
+                <span class="assistant-trace-icon" aria-hidden="true"><Icon name="search" /></span>
+                <span class="assistant-trace-title">{move || t("assistant.trace_title")}</span>
+                <span class="assistant-trace-summary">
+                    <span>
+                        {move || tp("assistant.trace_steps_one", "assistant.trace_steps_many", summary.steps)}
+                    </span>
+                    {(summary.files_read > 0).then(|| view! {
+                        <span>
+                            {move || tp("assistant.trace_files_one", "assistant.trace_files_many", summary.files_read)}
+                        </span>
+                    })}
+                    {(summary.empty > 0).then(|| view! {
+                        <span class="empty">
+                            {move || tp("assistant.trace_empty_one", "assistant.trace_empty_many", summary.empty)}
+                        </span>
+                    })}
+                    {(summary.errors > 0).then(|| view! {
+                        <span class="error">
+                            {move || tp("assistant.trace_errors_one", "assistant.trace_errors_many", summary.errors)}
+                        </span>
+                    })}
+                </span>
+                <span class="assistant-trace-chevron" aria-hidden="true"><Icon name="chevron-down" /></span>
+            </button>
+            <Show when=move || open.get()>
+                <ol class="assistant-trace-steps" id=list_id.clone()>{list}</ol>
+            </Show>
+        </div>
+    }
+}
+
 #[component]
 fn Bubble(
     role: ChatRole,
@@ -173,6 +314,10 @@ fn Bubble(
     /// #222: modelo que generó la respuesta.
     #[prop(default = None)]
     model: Option<String>,
+    /// #225: pasos de la investigación que produjo la respuesta.
+    #[prop(default = Vec::new())]
+    steps: Vec<AgentStepDto>,
+    #[prop(optional, into)] on_open_file: Option<Callback<String>>,
 ) -> impl IntoView {
     let user = role == ChatRole::User;
     let avatar = if user {
@@ -195,6 +340,11 @@ fn Bubble(
                             view! { <span class="assistant-model mono" title=title>{m}</span> }
                         })}
                 </div>
+                {(!steps.is_empty())
+                    .then(|| {
+                        let open_file = on_open_file.unwrap_or_else(|| Callback::new(|_: String| {}));
+                        view! { <AgentTrace steps=steps on_open_file=open_file /> }
+                    })}
                 <MessageContent text=content on_action=on_action />
                 {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
             </div>
@@ -832,7 +982,6 @@ pub fn AssistantPanel(
     let running = RwSignal::new(false);
     // F-22.1/F-22.2: agente interno de solo lectura y último plan exportable.
     let agent_running = RwSignal::new(false);
-    let agent_steps = RwSignal::new(Vec::<AgentStepDto>::new());
     // #224: paso actual y tiempo transcurrido mientras investiga o responde.
     let live = RwSignal::new(None::<LiveRun>);
     let now = RwSignal::new(now_ms());
@@ -1131,7 +1280,6 @@ pub fn AssistantPanel(
         draft.set(String::new());
         preview.set(None);
         error.set(None);
-        agent_steps.set(Vec::new());
         agent_running.set(true);
         live.set(Some(LiveRun::agent(now_ms())));
         let (fut, c) = stream(
@@ -1162,13 +1310,12 @@ pub fn AssistantPanel(
                     if let Some(plan) = result.plan_markdown.clone() {
                         last_plan.set(Some(plan));
                     }
-                    agent_steps.set(result.steps);
                     let mut all = next;
                     all.push(ChatMessageDto {
                         role: ChatRole::Assistant,
                         content: result.answer,
                         model: None,
-                        steps: Vec::new(),
+                        steps: result.steps,
                     });
                     messages.set(all.clone());
                     persist.run((all, atts));
@@ -1330,6 +1477,12 @@ pub fn AssistantPanel(
                 Some(t("assistant.pr_prepared_hint")),
             );
         }
+    });
+
+    let open_file = Callback::new(move |path: String| {
+        let repo = repo_sv.get_value();
+        store.request_changes_focus(&repo, path, false);
+        store.set_view(&repo, crate::store::RepoView::Changes);
     });
 
     let can_send = move || !draft.with(|t| t.trim().is_empty()) && !running.get();
@@ -1543,7 +1696,15 @@ pub fn AssistantPanel(
                         .into_iter()
                         .map(|m| {
                             view! {
-                                <Bubble role=m.role content=m.content model=m.model on_action=on_action me=me.get() />
+                                <Bubble
+                                    role=m.role
+                                    content=m.content
+                                    model=m.model
+                                    steps=m.steps
+                                    on_action=on_action
+                                    on_open_file=open_file
+                                    me=me.get()
+                                />
                             }
                         })
                         .collect_view()
@@ -1686,39 +1847,6 @@ pub fn AssistantPanel(
                     </div>
                 </Show>
                 {preview_line}
-                <Show when=move || !agent_steps.with(Vec::is_empty)>
-                    <details class="assistant-agent-trace" open>
-                        <summary>
-                            {move || {
-                                tf(
-                                    "assistant.agent_steps",
-                                    &[("n", agent_steps.with(Vec::len).to_string())],
-                                )
-                            }}
-                        </summary>
-                        <ol>
-                            {move || {
-                                agent_steps
-                                    .get()
-                                    .into_iter()
-                                    .map(|step| {
-                                        let citations = step.citations.join(" · ");
-                                        view! {
-                                            <li>
-                                                <span class="mono">{step.tool}</span>
-                                                " — "
-                                                {step.detail}
-                                                {(!citations.is_empty()).then(|| {
-                                                    view! { <div class="muted mono">{citations}</div> }
-                                                })}
-                                            </li>
-                                        }
-                                    })
-                                    .collect_view()
-                            }}
-                        </ol>
-                    </details>
-                </Show>
                 <textarea
                     class="textarea assistant-input"
                     aria-label=move || t("assistant.message_label")

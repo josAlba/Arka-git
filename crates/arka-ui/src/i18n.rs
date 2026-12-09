@@ -4925,6 +4925,52 @@ pub const DICT: &[Entry] = &[
         "Genera un plan citado tras revisar el repositorio",
         "Generate a cited plan after reviewing the repository"
     ),
+    // #225: resumen de la investigación
+    entry!("assistant.trace_title", "Investigación", "Investigation"),
+    entry!("assistant.trace_steps_one", "{n} paso", "{n} step"),
+    entry!("assistant.trace_steps_many", "{n} pasos", "{n} steps"),
+    entry!(
+        "assistant.trace_files_one",
+        "{n} archivo leído",
+        "{n} file read"
+    ),
+    entry!(
+        "assistant.trace_files_many",
+        "{n} archivos leídos",
+        "{n} files read"
+    ),
+    entry!(
+        "assistant.trace_empty_one",
+        "{n} sin resultados",
+        "{n} with no results"
+    ),
+    entry!(
+        "assistant.trace_empty_many",
+        "{n} sin resultados",
+        "{n} with no results"
+    ),
+    entry!("assistant.trace_errors_one", "{n} error", "{n} error"),
+    entry!("assistant.trace_errors_many", "{n} errores", "{n} errors"),
+    entry!("assistant.step_search", "Búsqueda", "Search"),
+    entry!("assistant.step_repo_map", "Repo map", "Repo map"),
+    entry!("assistant.step_read_file", "Lectura", "Read"),
+    entry!("assistant.step_context", "Contexto", "Context"),
+    entry!("assistant.step_git", "Git", "Git"),
+    entry!("assistant.step_history", "Historia", "History"),
+    entry!("assistant.step_other", "Herramienta", "Tool"),
+    entry!("assistant.step_ok", "OK", "OK"),
+    entry!("assistant.step_empty", "Sin resultados", "No results"),
+    entry!("assistant.step_error", "Error", "Error"),
+    entry!(
+        "assistant.open_file_aria",
+        "Abrir {path} en Cambios",
+        "Open {path} in Changes"
+    ),
+    entry!(
+        "assistant.open_file_hint",
+        "Abrir en la vista Cambios (diff, historial y blame)",
+        "Open in the Changes view (diff, history and blame)"
+    ),
     // #224: indicador vivo
     entry!("assistant.live_thinking", "Pensando", "Thinking"),
     entry!(
@@ -4986,11 +5032,6 @@ pub const DICT: &[Entry] = &[
         "assistant.agent_cancelled",
         "Investigación detenida",
         "Investigation stopped"
-    ),
-    entry!(
-        "assistant.agent_steps",
-        "Investigación · {n} paso(s)",
-        "Investigation · {n} step(s)"
     ),
     entry!(
         "assistant.agent_empty_task",
