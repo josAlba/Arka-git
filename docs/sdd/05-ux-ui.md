@@ -28,6 +28,12 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - **Heatmap** (5 niveles) en verde: `#161b22 #0e4429 #006d32 #26a641 #39d353` (oscuro).
 - Tipografía: la del sistema (`system-ui`: SF Pro, Segoe UI, Ubuntu) para sentirse nativa, monoespaciada para hashes/diffs (`JetBrains Mono`, `ui-monospace`).
 - Espaciado en múltiplos de 4 px; radio 8 px; sombras sutiles; animaciones ≤ 150 ms y respetando `prefers-reduced-motion`.
+- **Movimiento (#284)**: tokens `--dur-1` (120 ms, microinteracciones), `--dur-2` (200 ms, solo entrada de
+  superficies —paneles, modales, tarjetas— y barras de progreso) y `--ease-out` (sin rebote: `cubic-bezier`
+  con valores en [0, 1]). Escalonados ≤ 30 ms por elemento. Los bucles infinitos solo se permiten en indicadores
+  de carga o de estado vivo (spinners, shimmers, skeletons, pulsos de «en directo»); nada decorativo en bucle.
+  Con `prefers-reduced-motion` los spinners no se congelan: pulsan en opacidad lentamente. Lo comprueba
+  `crates/arka-ui/tests/motion_budget.rs`.
 - **Avatares (#90, #169)**: iniciales con color estable por defecto. Gravatar viene activado por defecto en
   Ajustes → General (se puede desmarcar) y solo envía el hash MD5 del email (nunca el email en claro); si no hay
   cuenta o falla la red, se mantienen las iniciales.
