@@ -1640,3 +1640,62 @@ impl super::ports::RefCompareGateway for FakeCompare {
             .unwrap_or_else(|| self.diff.clone()))
     }
 }
+
+/// F-36: parches en memoria.
+#[derive(Default)]
+pub struct FakePatches {
+    pub log: String,
+    pub files: HashMap<String, String>,
+    pub check: Option<String>,
+    pub am: super::ports::OperationOutcome,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakePatches {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn record(&self, c: String) {
+        self.calls.lock().unwrap().push(c);
+    }
+}
+
+#[async_trait]
+impl super::ports::PatchFileGateway for FakePatches {
+    async fn export_log(&self, _repo: &str, revs: &[String]) -> AppResult<String> {
+        self.record(format!("log:{}", revs.join(" ")));
+        Ok(self.log.clone())
+    }
+    async fn export_single(&self, _repo: &str, revs: &[String], path: &str) -> AppResult<()> {
+        self.record(format!("single:{}:{path}", revs.join(" ")));
+        Ok(())
+    }
+    async fn export_series(
+        &self,
+        _repo: &str,
+        revs: &[String],
+        dir: &str,
+    ) -> AppResult<Vec<String>> {
+        self.record(format!("series:{}:{dir}", revs.join(" ")));
+        Ok(vec![format!("{dir}/0001-x.patch")])
+    }
+    async fn read_file(&self, path: &str) -> AppResult<String> {
+        self.record(format!("read:{path}"));
+        match self.files.get(path) {
+            Some(c) => Ok(c.clone()),
+            None => fail("patch.read", "no existe"),
+        }
+    }
+    async fn check(&self, _repo: &str, patch: &str) -> AppResult<Option<String>> {
+        self.record(format!("check:{}", patch.len()));
+        Ok(self.check.clone())
+    }
+    async fn am(&self, _repo: &str, _patch: &str) -> AppResult<super::ports::OperationOutcome> {
+        self.record("am".into());
+        Ok(self.am.clone())
+    }
+    async fn apply(&self, _repo: &str, _patch: &str) -> AppResult<()> {
+        self.record("apply".into());
+        Ok(())
+    }
+}

@@ -14,6 +14,7 @@ pub mod hooks;
 pub mod ignore;
 pub mod integration;
 pub mod maintenance_status;
+pub mod patches;
 pub mod recover;
 pub mod reflog;
 pub mod refs;
@@ -69,6 +70,11 @@ pub use integration::{
 pub use maintenance_status::{
     MaintenanceStatus, MaintenanceTask, parse_maintenance_tasks, repo_is_registered,
     supports_maintenance,
+};
+pub use patches::{
+    PATCH_EXPORT_LIMIT, PATCH_LOG_FORMAT, PATCH_MAX_BYTES, ParsedPatch, decode_header,
+    parse_apply_check, parse_diff_files, parse_export_log, parse_patch, patch_file_name,
+    patch_range_args, read_patch, subject_slug, validate_out_dir, validate_patch_path,
 };
 pub use recover::{
     RECOVER_COMMITS_LIMIT, RECOVER_FILES_LIMIT, RecoverParts, build_recover_preview,

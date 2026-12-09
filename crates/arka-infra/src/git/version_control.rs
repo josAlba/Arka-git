@@ -469,7 +469,10 @@ pub(crate) async fn detect_operation_in(git_dir: &Path) -> Option<RepoOperation>
         let p = git_dir.join(name);
         async move { tokio::fs::try_exists(p).await.unwrap_or(false) }
     };
-    if exists("rebase-merge").await || exists("rebase-apply").await {
+    if exists("rebase-apply/applying").await {
+        // F-36: `git am` usa `rebase-apply` y deja el marcador `applying`.
+        Some(RepoOperation::Am)
+    } else if exists("rebase-merge").await || exists("rebase-apply").await {
         Some(RepoOperation::Rebase)
     } else if exists("MERGE_HEAD").await {
         Some(RepoOperation::Merge)

@@ -37,18 +37,19 @@ use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
     GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
-    GitLfs, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
-    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitReview, GitRunner,
-    GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, HookRunLog,
-    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SshKeysCli,
-    SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
+    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
+    GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
+    GitWorktrees, HookRunLog, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
+    SshCli, SshKeysCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
 use crate::shell::{
     NotifySystemHandler, OpenAssistantWindowHandler, OpenExternalHandler,
-    OpenSystemTerminalHandler, PickDirectoryHandler, SaveMarkdownHandler, ShowInFolderHandler,
+    OpenSystemTerminalHandler, PickDirectoryHandler, PickPatchFilesHandler, SaveMarkdownHandler,
+    ShowInFolderHandler,
 };
 
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
@@ -132,6 +133,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let signature_cache = Arc::new(vc::SignatureCache::default());
     // F-30: comparar ramas, tags o commits.
     let compare = Arc::new(GitRefCompare::new(git.clone()));
+    // F-36: exportar e importar parches.
+    let patches = Arc::new(GitPatches::new(git.clone()));
     // F-33: revisión de código (estado local por repo y revisión; reutiliza F-30 y gh).
     let review_git = Arc::new(GitReview::new(git.clone()));
     let review_store = Arc::new(JsonDocumentStore::new(
@@ -246,6 +249,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             app_version,
         })
         .register::<PickDirectory, _>(PickDirectoryHandler(app.clone()))
+        .register::<PickPatchFiles, _>(PickPatchFilesHandler(app.clone()))
         .register::<SaveMarkdown, _>(SaveMarkdownHandler(app.clone()))
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
@@ -413,6 +417,13 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcRulesPreview, _>(vc::RulesPreviewQueryHandler::new(ignore.clone()))
         .register::<VcTrackedIgnored, _>(vc::TrackedIgnoredQueryHandler::new(ignore.clone()))
         .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(ignore))
+        // F-36: exportar e importar parches
+        .register::<VcPatchExportPreview, _>(vc::PatchExportPreviewQueryHandler::new(
+            patches.clone(),
+        ))
+        .register::<VcExportPatches, _>(vc::ExportPatchesHandler::new(patches.clone()))
+        .register::<VcPreviewPatch, _>(vc::PreviewPatchQueryHandler::new(patches.clone()))
+        .register::<VcApplyPatch, _>(vc::ApplyPatchHandler::new(patches))
         // F-30: comparar refs
         .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(compare.clone()))
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare.clone()))

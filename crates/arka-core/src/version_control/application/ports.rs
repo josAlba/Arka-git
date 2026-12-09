@@ -771,3 +771,23 @@ pub trait RefCompareGateway: Send + Sync {
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()
 }
+
+/// F-36: exportar e importar parches con git (salidas crudas; se interpretan en el dominio).
+#[async_trait]
+pub trait PatchFileGateway: Send + Sync {
+    /// Salida de `git log --numstat --format=PATCH_LOG_FORMAT <revs>`.
+    async fn export_log(&self, repo: &str, revs: &[String]) -> AppResult<String>;
+    /// `git format-patch --stdout <revs>` escrito en `path`; `patch.file-exists` si ya existe.
+    async fn export_single(&self, repo: &str, revs: &[String], path: &str) -> AppResult<()>;
+    /// `git format-patch -o <dir> <revs>`: rutas de la serie numerada creada.
+    async fn export_series(&self, repo: &str, revs: &[String], dir: &str)
+    -> AppResult<Vec<String>>;
+    /// Contenido de un archivo de parche (ya validado).
+    async fn read_file(&self, path: &str) -> AppResult<String>;
+    /// `git apply --check`: `None` si aplica limpio; si no, la salida de error.
+    async fn check(&self, repo: &str, patch: &str) -> AppResult<Option<String>>;
+    /// `git am --3way`: los conflictos dejan la operación en curso.
+    async fn am(&self, repo: &str, patch: &str) -> AppResult<OperationOutcome>;
+    /// `git apply`: solo el árbol de trabajo, todo o nada.
+    async fn apply(&self, repo: &str, patch: &str) -> AppResult<()>;
+}

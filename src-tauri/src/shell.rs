@@ -2,7 +2,8 @@
 
 use arka_contract::{
     AppSettingsDto, NotifySystem, OpenAssistantWindow, OpenExternal, OpenSystemTerminal,
-    PickDirectory, SaveMarkdown, ShowInFolder, assistant_window_label, assistant_window_url,
+    PickDirectory, PickPatchFiles, SaveMarkdown, ShowInFolder, assistant_window_label,
+    assistant_window_url,
 };
 use arka_core::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler};
 use async_trait::async_trait;
@@ -30,6 +31,37 @@ impl<R: Runtime> Handler<PickDirectory> for PickDirectoryHandler<R> {
         });
         rx.await.map_err(|_| {
             DomainError::new("shell.dialog", "No se pudo abrir el selector de carpetas")
+        })
+    }
+}
+
+/// F-36.2: elige uno o varios parches con el diálogo nativo (vacío si se cancela).
+pub struct PickPatchFilesHandler<R: Runtime>(pub AppHandle<R>);
+
+#[async_trait]
+impl<R: Runtime> Handler<PickPatchFiles> for PickPatchFilesHandler<R> {
+    async fn handle(&self, msg: PickPatchFiles, _ctx: &Ctx) -> AppResult<Vec<String>> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut dialog = self
+            .0
+            .dialog()
+            .file()
+            .add_filter("Patch", &["patch", "mbox", "diff", "eml"]);
+        if let Some(title) = msg.title {
+            dialog = dialog.set_title(title);
+        }
+        dialog.pick_files(move |paths| {
+            let _ = tx.send(
+                paths
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|p| p.into_path().ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect(),
+            );
+        });
+        rx.await.map_err(|_| {
+            DomainError::new("shell.dialog", "No se pudo abrir el selector de archivos")
         })
     }
 }
