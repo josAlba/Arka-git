@@ -1513,7 +1513,7 @@ impl RepoTextSource for GitRepoTextSource {
                     "status",
                     "--porcelain=v1",
                     "--branch",
-                    "--untracked-files=all"
+                    "--untracked-files=normal"
                 ],
             )
             .await

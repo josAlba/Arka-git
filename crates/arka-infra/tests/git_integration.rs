@@ -1485,6 +1485,16 @@ async fn texto_del_repositorio_para_la_ia() {
         "{status}"
     );
     assert!(status.contains("?? nuevo.rs"), "{status}");
+    // Un directorio sin ignorar (p. ej. `node_modules/`) sale como una sola línea, no archivo a archivo.
+    std::fs::create_dir_all(Path::new(dir).join("node_modules/pkg")).unwrap();
+    write(dir, "node_modules/pkg/index.js", "x\n");
+    write(dir, "node_modules/pkg/util.js", "y\n");
+    let status = text.working_tree_status(dir).await.unwrap();
+    assert!(
+        status.contains("?? node_modules/\n") || status.ends_with("?? node_modules/"),
+        "{status}"
+    );
+    assert!(!status.contains("index.js"), "{status}");
 }
 
 #[tokio::test]

@@ -3528,6 +3528,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("stashes.dropped", "Stash borrado", "Stash dropped"),
     entry!(
+        "stashes.gone",
+        "El stash ya no está en la pila; no se ha hecho nada",
+        "The stash is no longer in the stack; nothing was done"
+    ),
+    entry!(
         "stashes.pop_hint",
         "Se aplican los cambios y el stash se elimina de la pila.",
         "Changes are applied and the stash is removed from the stack."

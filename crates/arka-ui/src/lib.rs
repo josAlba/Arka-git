@@ -45,6 +45,7 @@ pub mod sparse_view;
 pub mod ssh;
 pub mod ssh_keys;
 pub mod stash_leftovers;
+pub mod stash_target;
 pub mod tab_strip;
 pub mod terminal_rules;
 pub mod updates;

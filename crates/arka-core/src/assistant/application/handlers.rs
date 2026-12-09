@@ -564,30 +564,108 @@ const PENDING_DIFF_MAX_LINES: usize = 1_500;
 const PENDING_UNTRACKED_FILES: usize = 5;
 const PENDING_UNTRACKED_MAX_CHARS: usize = 6_000;
 
+/// Límites del `git status` adjunto: un directorio sin ignorar no debe inundar cada turno.
+const PENDING_STATUS_MAX_LINES: usize = 300;
+const PENDING_STATUS_MAX_CHARS: usize = 12_000;
+
+/// Palabras o frases clave de F-12.7. Un `*` final permite prefijo en esa palabra
+/// (`cambio*` → «cambios»); sin él, la palabra debe coincidir entera (`diff` ≠ «difference»).
+const PENDING_CHANGES_KEYWORDS: &[&str] = &[
+    "cambio*",
+    "pendiente*",
+    "sin commit*",
+    "commitear",
+    "modificad*",
+    "stage*",
+    "staging",
+    "diff",
+    "diffs",
+    "git status",
+    "working tree",
+    "árbol de trabajo",
+    "change",
+    "changes",
+    "changed",
+    "uncommitted",
+    "pending",
+    "modified",
+    "mensaje* de commit",
+    "commit message*",
+];
+
 /// F-12.7: ¿la pregunta trata sobre el estado de trabajo (cambios sin commitear)?
+///
+/// Se compara por palabra (o prefijo de palabra), nunca por subcadena: «exchange», «changelog»
+/// o «intercambio» no deben adjuntar el estado de trabajo.
 fn asks_about_pending_changes(question: &str) -> bool {
     let text = question.to_lowercase();
-    [
-        "cambio",
-        "pendiente",
-        "sin commit",
-        "commitear",
-        "modificad",
-        "staged",
-        "stage",
-        "diff",
-        "git status",
-        "working tree",
-        "árbol de trabajo",
-        "change",
-        "uncommitted",
-        "pending",
-        "modified",
-        "mensaje de commit",
-        "commit message",
-    ]
-    .iter()
-    .any(|k| text.contains(k))
+    let words: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    PENDING_CHANGES_KEYWORDS
+        .iter()
+        .any(|k| phrase_matches(&words, k))
+}
+
+/// ¿Aparece la frase como secuencia de palabras? Un `*` en una palabra admite prefijo.
+fn phrase_matches(words: &[&str], phrase: &str) -> bool {
+    let pattern: Vec<&str> = phrase.split(' ').collect();
+    words.windows(pattern.len()).any(|window| {
+        window
+            .iter()
+            .zip(&pattern)
+            .all(|(word, p)| match p.strip_suffix('*') {
+                Some(prefix) => word.starts_with(prefix),
+                None => word == p,
+            })
+    })
+}
+
+/// Rutas `a/…` y `b/…` de una cabecera `diff --git` (con o sin comillas).
+fn diff_header_paths(header: &str) -> Vec<String> {
+    let rest = header.trim_start_matches("diff --git ").trim();
+    let unquote = |p: &str| {
+        let p = p.trim().trim_matches('"');
+        p.strip_prefix("a/")
+            .or_else(|| p.strip_prefix("b/"))
+            .unwrap_or(p)
+            .to_string()
+    };
+    let split = rest
+        .find(" \"b/")
+        .or_else(|| rest.find(" b/"))
+        .map(|i| (&rest[..i], &rest[i + 1..]));
+    match split {
+        Some((a, b)) => vec![unquote(a), unquote(b)],
+        None => vec![unquote(rest)],
+    }
+}
+
+/// Quita de un diff unificado los bloques (`diff --git a/… b/…`) de rutas que la política de
+/// secretos deniega. Devuelve el diff restante y las rutas excluidas (para avisar, nunca en silencio).
+fn filter_denied_diff(diff: &str, policy: &SecretsPolicy) -> (String, Vec<String>) {
+    let mut kept = String::with_capacity(diff.len());
+    let mut denied: Vec<String> = Vec::new();
+    let mut skipping = false;
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            let paths = diff_header_paths(line);
+            skipping = paths.iter().any(|p| policy.is_denied_path(p))
+                // Conservador: si la cabecera es ambigua, se evalúa también entera.
+                || policy.is_denied_path(line.trim_start_matches("diff --git ").trim());
+            if skipping {
+                let shown = paths.last().cloned().unwrap_or_default();
+                if !denied.contains(&shown) {
+                    denied.push(shown);
+                }
+            }
+        }
+        if !skipping {
+            kept.push_str(line);
+        }
+    }
+    (kept, denied)
 }
 
 /// F-12.7: estado de trabajo real (status + diffs + archivos nuevos), leído en vivo de git.
@@ -613,12 +691,27 @@ async fn pending_changes_attachment(
     }
     let staged = source.staged_diff(repo).await?;
     let unstaged = source.unstaged_diff(repo).await?;
-    let mut sections = vec![format!("git status --short --branch:\n{}", status.trim())];
+    // Se adjuntan sin que el usuario los elija: nunca se leen rutas sensibles y se redacta el resto.
+    let policy = SecretsPolicy::default();
+    let (status_text, _) = clip_text(
+        status.trim(),
+        PENDING_STATUS_MAX_LINES,
+        PENDING_STATUS_MAX_CHARS,
+    );
+    let mut sections = vec![format!("git status --short --branch:\n{status_text}")];
+    let mut denied: Vec<String> = Vec::new();
     for (title, diff) in [
         ("Cambios preparados (git diff --cached)", staged),
         ("Cambios sin preparar (git diff)", unstaged),
     ] {
+        let (diff, excluded) = filter_denied_diff(&diff, &policy);
+        for path in excluded {
+            if !denied.contains(&path) {
+                denied.push(path);
+            }
+        }
         if !diff.trim().is_empty() {
+            let diff = policy.scrub(&diff).text;
             let (diff, _) = clip_text(&diff, PENDING_DIFF_MAX_LINES, PENDING_DIFF_MAX_CHARS);
             sections.push(format!("{title}:\n```diff\n{diff}\n```"));
         }
@@ -627,17 +720,34 @@ async fn pending_changes_attachment(
         .iter()
         .filter_map(|l| l.strip_prefix("?? "))
         .map(|p| p.trim().trim_matches('"'))
-        .filter(|p| !p.ends_with('/'))
         .collect();
-    // Se adjuntan sin que el usuario los elija: nunca se leen rutas sensibles y se redacta el resto.
-    let policy = SecretsPolicy::default();
-    let (denied, untracked): (Vec<&str>, Vec<&str>) = untracked
+    // `--untracked-files=normal`: los directorios nuevos salen como `dir/` y no se leen.
+    let (new_dirs, untracked): (Vec<&str>, Vec<&str>) =
+        untracked.into_iter().partition(|p| p.ends_with('/'));
+    let (denied_new, untracked): (Vec<&str>, Vec<&str>) = untracked
         .into_iter()
         .partition(|p| policy.is_denied_path(p));
+    for path in denied_new {
+        if !denied.iter().any(|d| d == path) {
+            denied.push(path.to_string());
+        }
+    }
     if !denied.is_empty() {
         sections.push(format!(
             "(contenido excluido por la política de secretos: {})",
             denied.join(", ")
+        ));
+    }
+    if !new_dirs.is_empty() {
+        let shown: Vec<&str> = new_dirs.iter().take(20).copied().collect();
+        sections.push(format!(
+            "(directorio(s) nuevo(s) sin seguimiento, contenido no incluido: {}{})",
+            shown.join(", "),
+            if new_dirs.len() > shown.len() {
+                ", …"
+            } else {
+                ""
+            }
         ));
     }
     for path in untracked.iter().take(PENDING_UNTRACKED_FILES) {
@@ -1147,6 +1257,20 @@ async fn run_agent_tool(
                     800,
                     40_000,
                 ),
+            };
+            // Los diffs no pasan rutas sensibles (el estado completo ya viene filtrado).
+            let raw = if matches!(kind.as_str(), "staged" | "unstaged" | "commit" | "branch") {
+                let (kept, denied) = filter_denied_diff(&raw, &policy);
+                if denied.is_empty() {
+                    kept
+                } else {
+                    format!(
+                        "(contenido excluido por la política de secretos: {})\n{kept}",
+                        denied.join(", ")
+                    )
+                }
+            } else {
+                raw
             };
             let clean = policy.scrub(&raw).text;
             let (text, truncated) = clip_text(&clean, max_lines, max_chars);
@@ -3173,6 +3297,148 @@ mod tests {
         let content = s.ai.requests()[0].0.messages[0].content.clone();
         assert!(content.contains("excluido"), "nunca se omite en silencio");
         assert!(content.contains(".env"));
+    }
+
+    const GH_TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+
+    fn sensitive_source() -> FakeSource {
+        FakeSource {
+            status: "## main\nA  .env\n M config/credentials.yml\n M app.ts".into(),
+            staged: "diff --git a/.env b/.env\nnew file mode 100644\n+DB_PASSWORD=hunter2hunter2\n"
+                .into(),
+            unstaged: format!(
+                "diff --git a/config/credentials.yml b/config/credentials.yml\n+aws: AKIAABCDEFGHIJKLMNOP\n\
+                 diff --git a/app.ts b/app.ts\n+const t = \"{GH_TOKEN}\";\n"
+            ),
+            ..FakeSource::default()
+        }
+    }
+
+    #[test]
+    fn f_12_7_los_diffs_automaticos_excluyen_rutas_sensibles_y_redactan_el_resto() {
+        let s = setup_with(FakeAi::new(Ok("ok".into())), sensitive_source());
+        s.configure("m", Some(KEY), true).unwrap();
+        s.chat(Chat {
+            repo: Some("/r/arka".into()),
+            messages: vec![user("Revisa mis cambios")],
+            attachments: vec![],
+        })
+        .unwrap();
+        let content = s.ai.requests()[0].0.messages[0].content.clone();
+        assert!(!content.contains("hunter2"), "{content}");
+        assert!(!content.contains("AKIAABCDEFGHIJKLMNOP"), "{content}");
+        assert!(!content.contains("diff --git a/.env"), "{content}");
+        assert!(
+            !content.contains("diff --git a/config/credentials.yml"),
+            "{content}"
+        );
+        assert!(!content.contains(GH_TOKEN), "{content}");
+        assert!(content.contains("diff --git a/app.ts"), "{content}");
+        assert!(content.contains("[redacted github token]"), "{content}");
+        assert!(
+            content.contains("excluido por la política de secretos")
+                && content.contains(".env")
+                && content.contains("config/credentials.yml"),
+            "nunca se omite en silencio: {content}"
+        );
+    }
+
+    #[test]
+    fn f_22_1_la_herramienta_git_excluye_diffs_de_rutas_sensibles() {
+        use crate::memory::application::fakes::FakeFacade;
+        let source = sensitive_source();
+        for kind in ["staged", "unstaged", "status"] {
+            let out = block_on(run_agent_tool(
+                "git",
+                &serde_json::json!({ "kind": kind }),
+                "/r",
+                "revisa",
+                &FakeFacade::default(),
+                &source,
+            ))
+            .unwrap();
+            assert!(!out.text.contains("hunter2"), "{kind}: {}", out.text);
+            assert!(
+                !out.text.contains("AKIAABCDEFGHIJKLMNOP"),
+                "{kind}: {}",
+                out.text
+            );
+            assert!(!out.text.contains(GH_TOKEN), "{kind}: {}", out.text);
+        }
+        let out = block_on(run_agent_tool(
+            "git",
+            &serde_json::json!({ "kind": "unstaged" }),
+            "/r",
+            "revisa",
+            &FakeFacade::default(),
+            &source,
+        ))
+        .unwrap();
+        assert!(out.text.contains("diff --git a/app.ts"));
+        assert!(out.text.contains("config/credentials.yml") && out.text.contains("excluido"));
+    }
+
+    #[test]
+    fn filtrar_diff_quita_bloques_denegados_y_conserva_la_cabecera() {
+        let policy = SecretsPolicy::default();
+        let diff = "commit abc\nAuthor: x\n\ndiff --git a/src/a.rs b/src/a.rs\n+a\n\
+                    diff --git a/old.txt b/certs/server.pem\n+k\n\
+                    diff --git \"a/.env\" \"b/.env\"\n+s\n";
+        let (kept, denied) = filter_denied_diff(diff, &policy);
+        assert_eq!(
+            kept,
+            "commit abc\nAuthor: x\n\ndiff --git a/src/a.rs b/src/a.rs\n+a\n"
+        );
+        assert_eq!(
+            denied,
+            vec!["certs/server.pem".to_string(), ".env".to_string()]
+        );
+        let (same, none) = filter_denied_diff("sin diffs", &policy);
+        assert_eq!((same.as_str(), none.len()), ("sin diffs", 0));
+    }
+
+    #[test]
+    fn f_12_7_el_status_automatico_se_recorta_y_avisa() {
+        let mut status = String::from("## main\n");
+        for i in 0..5_000 {
+            status.push_str(&format!("?? vendor/pkg{i}/\n"));
+        }
+        let source = FakeSource {
+            status,
+            ..FakeSource::default()
+        };
+        let att = block_on(pending_changes_attachment(&source, "/r")).unwrap();
+        assert!(att.content.len() < 30_000, "{}", att.content.len());
+        assert!(att.content.contains("[truncado]"));
+    }
+
+    #[test]
+    fn f_12_7_la_intencion_de_cambios_se_detecta_por_palabra() {
+        for yes in [
+            "Revisa los cambios pendientes.",
+            "¿Qué cambios tengo sin commitear?",
+            "revisa mis cambios",
+            "explain the diff",
+            "show my changes",
+            "what changed?",
+            "genera el mensaje de commit",
+            "write a commit message",
+            "qué hay en stage",
+            "archivos modificados",
+            "git status por favor",
+        ] {
+            assert!(asks_about_pending_changes(yes), "{yes}");
+        }
+        for no in [
+            "explica el exchange de monedas",
+            "actualiza el changelog",
+            "what is the difference between a and b",
+            "el intercambio de datos",
+            "hola",
+            "backstage pass",
+        ] {
+            assert!(!asks_about_pending_changes(no), "{no}");
+        }
     }
 
     #[test]

@@ -18,6 +18,7 @@ use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::stash_leftovers::{leftovers_summary, stash_leftovers};
+use crate::stash_target::current_stash_index;
 use crate::store::{Store, ToastKind};
 use crate::util::{Async, spawn, use_async};
 
@@ -169,10 +170,15 @@ impl StashConfirmKind {
 }
 
 /// Confirmación en dos pasos para `pop` y `drop` (la UI destructiva siempre avisa).
+///
+/// Con `resolve`, el índice no se fija al abrir: la pila puede renumerarse mientras el wizard sigue
+/// abierto, así que se busca el índice vigente (por commit) justo antes de ejecutar. Si el stash ya
+/// no está, no se hace nada y se avisa.
 #[component]
 pub fn StashConfirmWizard(
     repo: String,
     #[prop(optional)] index: Option<u32>,
+    #[prop(optional)] resolve: Option<Callback<(), Option<u32>>>,
     #[prop(into)] label: String,
     kind: StashConfirmKind,
     #[prop(into)] on_close: Callback<()>,
@@ -184,15 +190,33 @@ pub fn StashConfirmWizard(
     let busy = RwSignal::new(false);
     let index_sv = StoredValue::new(index);
     let label = StoredValue::new(label);
+    // Índice a mostrar: el vigente si se puede resolver, si no el capturado al abrir.
+    let shown_index = move || {
+        resolve
+            .and_then(|r| r.run(()))
+            .or(index_sv.get_value())
+            .unwrap_or(0)
+    };
 
     let execute = move || {
         if step.get_untracked() == 0 {
             step.set(1);
             return;
         }
+        let index = match resolve {
+            Some(r) => match r.run(()) {
+                Some(current) => Some(current),
+                None => {
+                    store.toast(ToastKind::Error, t("stashes.gone"), None);
+                    on_close.run(());
+                    on_done.run(());
+                    return;
+                }
+            },
+            None => index_sv.get_value(),
+        };
         busy.set(true);
         let repo = path.get_value();
-        let index = index_sv.get_value();
         let kind = kind;
         spawn(async move {
             let result = match kind {
@@ -230,7 +254,7 @@ pub fn StashConfirmWizard(
             view! {
                 <ul class="summary-list">
                     <li>
-                        "Stash " <strong class="mono">{format!("stash@{{{}}}", index_sv.get_value().unwrap_or(0))}</strong>
+                        "Stash " <strong class="mono">{move || format!("stash@{{{}}}", shown_index())}</strong>
                         " · " {label.get_value()}
                     </li>
                     <li>
@@ -244,7 +268,7 @@ pub fn StashConfirmWizard(
                             <li style="color: var(--warn)">{move || t("stashes.only_copy")}</li>
                         })}
                 </ul>
-                <CommandPreview>{kind.command(index_sv.get_value())}</CommandPreview>
+                <CommandPreview>{move || kind.command(Some(shown_index()))}</CommandPreview>
             }
             .into_any()
         } else {
@@ -542,8 +566,15 @@ pub fn StashesSection(
                 }
             }}
             // Filas con clave: una recarga solo cambia las que cambian, sin reconstruir la lista.
+            // Con error de recarga no se pintan filas viejas accionables junto al aviso.
             <For
-                each=move || stashes.data.get().unwrap_or_default()
+                each=move || {
+                    if stashes.error.with(Option::is_some) {
+                        Vec::new()
+                    } else {
+                        stashes.data.get().unwrap_or_default()
+                    }
+                }
                 key=|s| (s.index, s.commit.clone())
                 let:stash
             >
@@ -577,7 +608,17 @@ pub fn StashesSection(
                         <StashConfirmWizard
                             repo=path.get_value()
                             index=s.index
-                            label=s.message
+                            resolve=Callback::new(move |()| {
+                                // Lista no fiable (error de recarga): mejor no actuar.
+                                if stashes.error.with_untracked(Option::is_some) {
+                                    return None;
+                                }
+                                stashes.data.with_untracked(|list| {
+                                    list.as_deref()
+                                        .and_then(|list| current_stash_index(list, &s.commit))
+                                })
+                            })
+                            label=s.message.clone()
                             kind=kind
                             on_close=move |()| confirm.set(None)
                             on_done=on_changed
