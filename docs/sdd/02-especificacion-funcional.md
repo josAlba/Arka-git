@@ -299,7 +299,10 @@ Escenario: No se puede marcar resuelto con marcadores
   - El plazo cuenta desde el último intento (manual o automático, con o sin éxito) o, si no lo hay, desde que se abrió
     el repositorio o se cambió el ajuste. El temporizador se rearma al cambiar el ajuste y se limpia al cerrar la
     pestaña o cambiar a otra.
-  - Al terminar con éxito se recargan estado (ahead/behind), ramas remotas e Historial con el refresco habitual.
+  - Al terminar con éxito se compara la huella de ramas remotas y tags de antes y después del fetch. Solo si cambió
+    (alguna referencia avanzó, se creó o se podó; o no se pudo leer alguna de las dos) se recargan estado
+    (ahead/behind), ramas remotas e Historial con el refresco habitual; si es la misma, la vista no se recarga.
+    Lo mismo vale para el **Fetch** manual, que en ese caso avisa «Fetch completado: no hay cambios en el remoto».
   - La barra del repositorio muestra un indicador discreto («Fetch hace 2 minutos», «Comprobando remotos…» con el
     icono de Fetch girando) y, si hay commits por traer, un aviso «↓3 en origin/main». Un fallo **no** abre modales
     ni toasts: el indicador pasa a aviso y el tooltip muestra el error. Si la ventana no tiene el foco y las

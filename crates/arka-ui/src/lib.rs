@@ -16,6 +16,7 @@ pub mod compare;
 pub mod dashboard;
 pub mod dependencies;
 pub mod diff;
+pub mod fetch_changes;
 pub mod file_tree;
 pub mod forges;
 pub mod format;
