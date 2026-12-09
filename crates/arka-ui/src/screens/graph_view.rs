@@ -787,6 +787,8 @@ pub fn GraphView(
     let pick_commit = RwSignal::new(None::<String>);
     let revert_commit = RwSignal::new(None::<String>);
     let reset_commit = RwSignal::new(None::<String>);
+    // F-35: wizard de bisect con este commit como «bueno».
+    let bisect_good = RwSignal::new(None::<String>);
     // F-38.1: «Archivar este commit…» desde el menú contextual.
     let archive_commit = RwSignal::new(None::<String>);
     // F-02.6: menú al soltar una rama sobre otra y los wizards que abre.
@@ -1268,6 +1270,7 @@ pub fn GraphView(
                             let pick_hash = h.clone();
                             let revert_hash = h.clone();
                             let reset_hash = h.clone();
+                            let bisect_hash = h.clone();
                             let archive_hash = h.clone();
                             view! {
                                 <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
@@ -1349,6 +1352,17 @@ pub fn GraphView(
                                         }
                                     >
                                         {move || t("graph.reset")}
+                                    </button>
+                                    <div class="ctx-sep" role="separator"></div>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            bisect_good.set(Some(bisect_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.bisect_from_here")}
                                     </button>
                                     <div class="ctx-sep" role="separator"></div>
                                     <button
@@ -1514,6 +1528,20 @@ pub fn GraphView(
                                     hashes=vec![hash]
                                     action=Signal::derive(|| CommitAction::Revert)
                                     on_close=move |()| revert_commit.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    bisect_good
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <crate::screens::bisect::BisectStartWizard
+                                    repo=path.get_value()
+                                    good=hash
+                                    on_close=move |()| bisect_good.set(None)
                                     on_done=move |()| store.refresh(&path.get_value())
                                 />
                             }

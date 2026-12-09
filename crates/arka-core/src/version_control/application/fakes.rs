@@ -1641,6 +1641,78 @@ impl super::ports::RefCompareGateway for FakeCompare {
     }
 }
 
+/// F-35: bisect en memoria (los comandos se registran; el log se escribe en la prueba).
+#[derive(Default)]
+pub struct FakeBisect {
+    /// Ref → hash; las que no están fallan con `bisect.unknown-ref`.
+    pub refs: HashMap<String, String>,
+    /// Pares `(ancestro, descendiente)` válidos.
+    pub ancestry: Vec<(String, String)>,
+    pub count: u32,
+    pub log: Mutex<Option<String>>,
+    pub original_head: Option<String>,
+    pub commits: HashMap<String, String>,
+    pub range: String,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeBisect {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: String) {
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl super::ports::BisectGateway for FakeBisect {
+    async fn resolve(&self, _repo: &str, reference: &str) -> AppResult<String> {
+        match self.refs.get(reference) {
+            Some(hash) => Ok(hash.clone()),
+            None => fail("bisect.unknown-ref", format!("No existe {reference}")),
+        }
+    }
+    async fn is_ancestor(&self, _repo: &str, ancestor: &str, descendant: &str) -> AppResult<bool> {
+        Ok(self
+            .ancestry
+            .iter()
+            .any(|(a, d)| a == ancestor && d == descendant))
+    }
+    async fn count_range(&self, _repo: &str, good: &str, bad: &str) -> AppResult<u32> {
+        self.record(format!("count:{good}..{bad}"));
+        Ok(self.count)
+    }
+    async fn log(&self, _repo: &str) -> AppResult<Option<String>> {
+        Ok(self.log.lock().unwrap().clone())
+    }
+    async fn original_head(&self, _repo: &str) -> AppResult<Option<String>> {
+        Ok(self.original_head.clone())
+    }
+    async fn describe(&self, _repo: &str, rev: &str) -> AppResult<String> {
+        Ok(self.commits.get(rev).cloned().unwrap_or_default())
+    }
+    async fn range(&self, _repo: &str, bad: &str, good: &[String]) -> AppResult<String> {
+        self.record(format!("range:{bad}^{}", good.join(",")));
+        Ok(self.range.clone())
+    }
+    async fn start(&self, _repo: &str, bad: &str, good: &str) -> AppResult<()> {
+        self.record(format!("start:{bad} {good}"));
+        *self.log.lock().unwrap() = Some(String::new());
+        Ok(())
+    }
+    async fn mark(&self, _repo: &str, verdict: arka_contract::BisectVerdictDto) -> AppResult<()> {
+        self.record(format!("mark:{verdict:?}"));
+        Ok(())
+    }
+    async fn reset(&self, _repo: &str) -> AppResult<()> {
+        self.record("reset".into());
+        *self.log.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
 /// F-38.1: archivado en memoria (registra el plan y el commit pedidos).
 #[derive(Default)]
 pub struct FakeArchive {

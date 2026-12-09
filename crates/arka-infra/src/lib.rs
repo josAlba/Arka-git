@@ -27,6 +27,7 @@ pub use assistant_context::{ChatRepoTextSource, format_pull_request};
 pub use audit::{AuditLog, DEFAULT_AUDIT_CAPACITY, redact};
 pub use binary::resolve_program;
 pub use env::{EnvironmentProbe, ToolVersions};
+pub use git::GitBisect;
 pub use git::{
     GitBranches, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles,
     GitIntegration, GitLfs, GitOptions, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,

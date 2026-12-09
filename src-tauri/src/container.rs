@@ -135,6 +135,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let f38_archive = Arc::new(arka_infra::GitArchive::new(git.clone()));
     // F-30: comparar ramas, tags o commits.
     let compare = Arc::new(GitRefCompare::new(git.clone()));
+    // F-35: bisect guiado.
+    let bisect = Arc::new(arka_infra::git::GitBisect::new(git.clone()));
     // F-33: revisión de código (estado local por repo y revisión; reutiliza F-30 y gh).
     let review_git = Arc::new(GitReview::new(git.clone()));
     let review_store = Arc::new(JsonDocumentStore::new(
@@ -419,6 +421,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         // F-30: comparar refs
         .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(compare.clone()))
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare.clone()))
+        // F-35: bisect guiado
+        .register::<VcBisectState, _>(vc::BisectStateQueryHandler::new(bisect.clone()))
+        .register::<VcBisectCheck, _>(vc::BisectCheckQueryHandler::new(bisect.clone()))
+        .register::<StartBisect, _>(vc::StartBisectHandler::new(
+            bisect.clone(),
+            working_tree.clone(),
+        ))
+        .register::<MarkBisect, _>(vc::MarkBisectHandler::new(bisect.clone()))
+        .register::<ResetBisect, _>(vc::ResetBisectHandler::new(bisect))
         .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
             compare.clone(),
             working_tree.clone(),

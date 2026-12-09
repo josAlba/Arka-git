@@ -14900,6 +14900,246 @@ button.sig-badge:focus-visible {
   }
 }
 
+/* ───────────── F-35 · Bisect guiado (#208) ───────────── */
+:root {
+  --bisect-good: #3fb950;
+  --bisect-bad: #f7768e;
+  --bisect-skip: #8b9bb3;
+  --bisect-accent: #bb9af7;
+  --bisect-hash: #7aa2f7;
+}
+:root[data-theme='light'] {
+  --bisect-good: #116329;
+  --bisect-bad: #b0213a;
+  --bisect-skip: #4e5d72;
+  --bisect-accent: #7c3aed;
+  --bisect-hash: #0a58ca;
+}
+.bisect-panel {
+  margin: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--bisect-accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--bisect-accent) 6%, var(--bg-1));
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.bisect-panel.finished {
+  border-color: color-mix(in srgb, var(--bisect-bad) 50%, var(--border));
+}
+.bisect-head,
+.bisect-candidate,
+.bisect-culprit,
+.bisect-finish {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.bisect-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--bisect-accent) 60%, transparent);
+  color: var(--bisect-accent);
+}
+.bisect-badge svg {
+  width: 12px;
+  height: 12px;
+}
+.bisect-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-3);
+  overflow: hidden;
+}
+.bisect-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--bisect-accent), var(--accent));
+  border-radius: inherit;
+  transition: width 300ms ease;
+}
+.bisect-candidate-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.bisect-candidate-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-weight: 600;
+}
+.bisect-label,
+.bisect-meta {
+  font-size: var(--font-sm);
+}
+.bisect-hash {
+  color: var(--bisect-hash);
+  font-size: var(--font-sm);
+}
+.bisect-actions {
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+.bisect-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.bisect-mark.good {
+  color: var(--bisect-good);
+  border-color: color-mix(in srgb, var(--bisect-good) 55%, var(--border));
+}
+.bisect-mark.bad {
+  color: var(--bisect-bad);
+  border-color: color-mix(in srgb, var(--bisect-bad) 55%, var(--border));
+}
+.bisect-panel .bisect-abort {
+  color: var(--bisect-bad);
+  border-color: var(--bisect-bad);
+}
+.bisect-mark.skip {
+  color: var(--fg-1);
+}
+.bisect-mark.good:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bisect-good) 12%, transparent);
+}
+.bisect-mark.bad:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bisect-bad) 12%, transparent);
+}
+.bisect-culprit {
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bisect-bad) 8%, var(--bg-1));
+  border: 1px solid color-mix(in srgb, var(--bisect-bad) 35%, var(--border));
+}
+.bisect-chip {
+  font-size: var(--font-xs);
+  font-weight: 600;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+  align-self: flex-start;
+}
+.bisect-chip.good {
+  color: var(--bisect-good);
+}
+.bisect-chip.bad {
+  color: var(--bisect-bad);
+}
+.bisect-chip.skip {
+  color: var(--bisect-skip);
+}
+.bisect-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+.bisect-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.bisect-col h3 {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+  font-weight: 600;
+}
+.bisect-list,
+.bisect-files,
+.bisect-possible {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-sm);
+}
+.bisect-list li,
+.bisect-files li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 2px var(--space-1);
+  border-radius: var(--radius-sm);
+}
+.bisect-list li:hover,
+.bisect-files li:hover {
+  background: var(--bg-hover);
+}
+.bisect-file-status {
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+  width: 16px;
+  text-align: center;
+  color: var(--fg-1);
+}
+.bisect-add {
+  color: var(--bisect-good);
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+}
+.bisect-del {
+  color: var(--bisect-bad);
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+}
+.bisect-wizard,
+.bisect-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.bisect-wizard p,
+.bisect-summary p {
+  margin: 0;
+}
+.bisect-summary-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.bisect-estimate {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-1);
+  font-size: var(--font-sm);
+}
+.bisect-estimate svg {
+  width: 14px;
+  height: 14px;
+  color: var(--bisect-accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bisect-progress span {
+    transition: none;
+  }
+}
+
 /* ───────── F-38 · Archivar y notas de commit (#212) ───────── */
 .archive-wizard {
   display: flex;

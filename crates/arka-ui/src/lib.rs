@@ -7,6 +7,7 @@ pub mod ai_setup;
 pub mod archive_notes;
 pub mod assistant_state;
 pub mod autofetch;
+pub mod bisect;
 pub mod branch_drop;
 pub mod chat;
 pub mod commands;

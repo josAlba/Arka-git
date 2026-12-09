@@ -1644,6 +1644,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             </Show>
             <div class="main">
                 <OperationBanner repo=current() status=status_signal on_done=reload />
+                // F-35: bisect en curso (detectado al abrir el repo, como merge/rebase).
+                <super::bisect::BisectPanel repo=current() request_repo=base.get_value() on_changed=reload />
                 <ViewTabs view=state.view changes=Signal::derive(changes) />
                 <div class="content">
                     {move || match state.view.get() {

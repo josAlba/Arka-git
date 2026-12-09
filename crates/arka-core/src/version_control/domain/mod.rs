@@ -1,6 +1,7 @@
 //! Dominio de `version_control`: value objects, agregados y servicios puros (docs/sdd/04).
 
 pub mod archive;
+pub mod bisect;
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;
@@ -37,6 +38,10 @@ pub use archive::{
     ARCHIVE_MAX_EXCLUDES, ArchivePlan, archive_args, archive_command_preview, archive_extension,
     normalize_archive_prefix, normalize_exclude, plan_archive, suggest_archive_name,
     validate_archive_file_name, validate_archive_ref, with_archive_extension,
+};
+pub use bisect::{
+    BISECT_LOG_FORMAT, BISECT_PENDING_LIMIT, BisectLog, BisectParts, build_bisect_state,
+    estimate_steps, parse_bisect_commits, parse_bisect_log,
 };
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
