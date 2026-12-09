@@ -1,16 +1,13 @@
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
 
 use arka_contract::{
-    AiSettings, AiSettingsDto, ApplyDiffSelection, ApplyProfile, Commit, ConflictConfidenceDto,
+    AiSettings, AiSettingsDto, ApplyDiffSelection, ApplyProfile, ConflictConfidenceDto,
     ConflictFileDto, ConflictFileSuggestionDto, ConflictSuggestionDto, CurrentIdentity,
     CurrentIdentityDto, DiffApplyModeDto, DiffLineKindDto, Discard, FileChangeDto, FileDiffDto,
-    FileState, GenerateCommitMessage, HooksDto, HunkSelectionDto, IdentityProfileDto,
-    IdentityScope, IgnoreKindDto, IgnoreTargetDto, ListProfiles, ResolveAllConflicts,
-    SigningFormat, Stage, StatusDto, SubmoduleChangeDto, Unstage, VcConflictFile, VcFileDiff,
-    VcHooks, VcLfsStatus,
+    FileState, HunkSelectionDto, IdentityProfileDto, IdentityScope, IgnoreKindDto, IgnoreTargetDto,
+    ListProfiles, ResolveAllConflicts, SigningFormat, Stage, StatusDto, SubmoduleChangeDto,
+    Unstage, VcConflictFile, VcFileDiff, VcLfsStatus,
 };
-use leptos::html::Input;
 use leptos::prelude::*;
 
 use super::submodules::change_label;
@@ -18,16 +15,17 @@ use super::wizards::ignore::{IgnoreChoice, IgnoreWizard};
 use super::wizards::rules_editor::RulesEditor;
 use crate::binary_diff::working_sides;
 use crate::components::blob_viewer::BlobSides;
+use crate::components::commit_form::CommitForm;
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::external_tool::ExternalToolButton;
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
-use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
+use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon};
 use crate::format::{IdentityWarning, identity_warning};
-use crate::format::{commit_form_hooks, file_extension, has_folder};
+use crate::format::{file_extension, has_folder};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
-use crate::ipc::{Cancel, call, stream};
+use crate::ipc::call;
 use crate::store::{Active, RepoView, Store};
 use crate::util::{spawn, use_async};
 
@@ -539,41 +537,6 @@ pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
     }
 }
 
-/// F-29.4: aviso en el formulario de commit cuando `pre-commit` o `commit-msg` se ejecutarán.
-#[component]
-fn CommitHooksNotice(repo: String, tab: String) -> impl IntoView {
-    let store = Store::get();
-    let path = StoredValue::new(repo);
-    let tab = StoredValue::new(tab);
-    let hooks = use_async(move || {
-        call(VcHooks {
-            repo: path.get_value(),
-        })
-    });
-    move || {
-        let names = hooks.data.with(|h: &Option<HooksDto>| {
-            h.as_ref()
-                .map(|h| commit_form_hooks(&h.hooks))
-                .unwrap_or_default()
-        });
-        (!names.is_empty()).then(|| {
-            let list = names.join(", ");
-            view! {
-                <div class="callout info commit-hooks-notice" role="status">
-                    <Icon name="webhook" />
-                    <span class="grow">{tf("changes.hooks_notice", &[("hooks", list)])}</span>
-                    <button
-                        class="btn ghost sm"
-                        on:click=move |_| store.set_view(&tab.get_value(), RepoView::Hooks)
-                    >
-                        {move || t("changes.hooks_manage")}
-                    </button>
-                </div>
-            }
-        })
-    }
-}
-
 /// F-04 Cambios, staging y commit + F-12.2 IA genera título y descripción + F-20.4 selector de perfil.
 #[component]
 pub fn ChangesView(
@@ -601,15 +564,7 @@ pub fn ChangesView(
     let selection = RwSignal::new(HashSet::<(u32, u32)>::new());
     let diff_busy = RwSignal::new(false);
     let pending_discard = RwSignal::new(None::<PendingDiscard>);
-    let summary = RwSignal::new(String::new());
-    let body = RwSignal::new(String::new());
-    let summary_ref = NodeRef::<Input>::new();
-    let amend = RwSignal::new(false);
-    let busy = RwSignal::new(false);
-    let ai_running = RwSignal::new(false);
-    let ai_raw = RwSignal::new(String::new());
     let discard = RwSignal::new(None::<Vec<String>>);
-    let cancel_ai = StoredValue::new(None::<Cancel>);
     let diff_seq = StoredValue::new(0u64);
     let reload_diff = RwSignal::new(0u32);
     // F-07: archivo en conflicto, propuestas de IA y «resolver todo».
@@ -627,32 +582,6 @@ pub fn ChangesView(
                 .is_some_and(|s| s.conflicted.iter().any(|f| f.path == path))
         })
     };
-
-    // F-12.9: una respuesta del asistente puede proponer el mensaje de commit.
-    let commit_draft = store.commit_draft(&path.get_value());
-    Effect::new(move |_| {
-        if let Some(draft) = commit_draft.get() {
-            summary.set(draft.summary);
-            body.set(draft.body);
-            commit_draft.set(None);
-        }
-    });
-
-    // F-53: «Crear commit» desde la paleta enfoca el resumen sin inventar un mensaje.
-    let commit_tick = store.commit_focus_tick(&request_repo);
-    Effect::new(move |_| {
-        if commit_tick.get() > 0 {
-            commit_tick.set(0);
-            set_timeout(
-                move || {
-                    if let Some(input) = summary_ref.get_untracked() {
-                        let _ = input.focus();
-                    }
-                },
-                Duration::from_millis(0),
-            );
-        }
-    });
 
     // F-11: al cambiar de archivo se vuelve al diff; el historial/blame no se queda «pegado».
     Effect::new(move |_| {
@@ -885,80 +814,7 @@ pub fn ChangesView(
         });
     };
 
-    let generate = move || {
-        ai_running.set(true);
-        ai_raw.set(String::new());
-        let (fut, c) = stream(
-            GenerateCommitMessage {
-                repo: path.get_value(),
-            },
-            move |chunk| {
-                ai_raw.try_update(|r| r.push_str(&chunk));
-            },
-        );
-        cancel_ai.set_value(Some(c));
-        spawn(async move {
-            let r = fut.await;
-            ai_running.try_set(false);
-            ai_raw.try_set(String::new());
-            match r {
-                Ok(s) => {
-                    summary.try_set(s.summary);
-                    body.try_set(s.body);
-                }
-                Err(e) if e.code == "ai.not-configured" => store.set_ai_wizard(true),
-                Err(e) if e.code == "ai.cancelled" => {}
-                Err(e) => store.report(&e, &t("changes.ai_generating_title")),
-            }
-        });
-    };
-
-    let staged_len = move || status.with(|s| s.as_ref().map_or(0, |s| s.staged.len()));
     let conflicts = move || status.with(|s| s.as_ref().map_or(0, |s| s.conflicted.len()));
-    let can_commit = move || {
-        (staged_len() > 0 || amend.get())
-            && !summary.with(|s| s.trim().is_empty())
-            && conflicts() == 0
-    };
-
-    // F-29.2: «Reintentar» del panel del hook repite el commit con el formulario actual.
-    let retry_commit = StoredValue::new(None::<Callback<()>>);
-    let commit = move || {
-        busy.set(true);
-        let msg = Commit {
-            repo: path.get_value(),
-            summary: summary.get_untracked(),
-            body: body.get_untracked(),
-            amend: amend.get_untracked(),
-        };
-        let was_amend = msg.amend;
-        let s = msg.summary.clone();
-        spawn(async move {
-            match call(msg).await {
-                Ok(r) => {
-                    let short: String = r.hash.chars().take(7).collect();
-                    store.success(
-                        if was_amend {
-                            t("changes.commit_amended")
-                        } else {
-                            t("changes.commit_created")
-                        },
-                        Some(format!("{short} · {s}")),
-                    );
-                    summary.try_set(String::new());
-                    body.try_set(String::new());
-                    amend.try_set(false);
-                    sel.try_set(None);
-                    on_changed.run(());
-                }
-                Err(e) => {
-                    store.report_retry(&e, &t("changes.commit_failed"), retry_commit.get_value())
-                }
-            }
-            busy.try_set(false);
-        });
-    };
-    retry_commit.set_value(Some(Callback::new(move |()| commit())));
 
     let confirm_discard_paths = move || {
         let paths = discard.get_untracked().unwrap_or_default();
@@ -1116,123 +972,15 @@ pub fn ChangesView(
                         on_submodule=open_submodules
                         lfs_paths=lfs_paths
                     />
-                    <div class="commit-box">
-                        <IdentityChip repo=path.get_value() />
-                        <CommitHooksNotice repo=path.get_value() tab=request_repo.clone() />
-                        <div class="row">
-                            <input
-                                node_ref=summary_ref
-                                class="input"
-                                placeholder=move || if ai_running.get() { t("changes.ai_writing") } else { t("changes.summary") }
-                                prop:value=move || summary.get()
-                                on:input=move |e| summary.set(event_target_value(&e))
-                                aria-label=move || t("changes.summary_placeholder")
-                                on:keydown=move |e| {
-                                    if e.key() == "Enter" && (e.meta_key() || e.ctrl_key()) && can_commit() {
-                                        commit();
-                                    }
-                                }
-                            />
-                            <span
-                                class=move || if summary.with(|s| s.chars().count() > 72) { "counter over" } else { "counter " }
-                                title=move || t("changes.summary_hint")
-                            >
-                                {move || format!("{}/72", summary.with(|s| s.chars().count()))}
-                            </span>
-                        </div>
-                        <textarea
-                            class="textarea"
-                            placeholder=move || t("changes.body_placeholder")
-                            prop:value=move || if ai_running.get() { ai_raw.get() } else { body.get() }
-                            on:input=move |e| body.set(event_target_value(&e))
-                            rows="4"
-                            aria-label=move || t("changes.body_label")
-                            prop:readOnly=move || ai_running.get()
-                            on:keydown=move |e| {
-                                if e.key() == "Enter" && (e.meta_key() || e.ctrl_key()) && can_commit() {
-                                    e.prevent_default();
-                                    commit();
-                                }
-                            }
-                        ></textarea>
-                        <div class="row" style="flex-wrap: wrap">
-                            {move || {
-                                if ai_running.get() {
-                                    view! {
-                                        <button
-                                            class="btn"
-                                            on:click=move |_| {
-                                                if let Some(c) = cancel_ai.get_value() {
-                                                    c.cancel();
-                                                }
-                                            }
-                                        >
-                                            <span class="spinner"></span>
-                                            {move || format!(" {}", t("common.stop"))}
-                                        </button>
-                                    }
-                                        .into_any()
-                                } else {
-                                    let none = staged_len() == 0;
-                                    view! {
-                                        <button
-                                            class="btn ai"
-                                            on:click=move |_| generate()
-                                            disabled=none
-                                            title=if none {
-                                                t("changes.stage_first")
-                                            } else {
-                                                t("changes.generate_ai_hint")
-                                            }
-                                        >
-                                            <span class="icon">
-                                                <Icon name="sparkle" />
-                                            </span>
-                                            {move || format!(" {}", t("changes.generate_ai"))}
-                                        </button>
-                                    }
-                                        .into_any()
-                                }
-                            }}
-                            <span title=move || t("changes.amend_hint")>
-                                <Toggle checked=amend on_change=move |v| amend.set(v) label=move || t("changes.amend") />
-                            </span>
-                            <div class="grow"></div>
-                            <button
-                                class="btn primary"
-                                disabled=move || !can_commit() || busy.get()
-                                on:click=move |_| commit()
-                                title="Ctrl/Cmd + Enter"
-                            >
-                                <Show when=move || busy.get()>
-                                    <span class="spinner"></span>
-                                </Show>
-                                {move || {
-                                    let n = staged_len();
-                                    if n > 0 { format!(" {}", tf("changes.commit_count", &[("n", n.to_string())])) } else { format!(" {}", t("changes.commit")) }
-                                }}
-                            </button>
-                        </div>
-                        {move || {
-                            (!can_commit() && !busy.get())
-                                .then(|| {
-                                    let hint = if conflicts() > 0 {
-                                        t("changes.resolve_first")
-                                    } else if staged_len() == 0 && !amend.get() {
-                                        t("changes.stage_at_least_one")
-                                    } else if summary.with(|s| s.trim().is_empty()) {
-                                        t("changes.write_summary")
-                                    } else {
-                                        String::new()
-                                    };
-                                    view! {
-                                        <span class="muted" style="font-size: 12px">
-                                            {hint}
-                                        </span>
-                                    }
-                                })
-                        }}
-                    </div>
+                    <CommitForm
+                        repo=path.get_value()
+                        tab=request_repo.clone()
+                        status=status
+                        on_committed=Callback::new(move |()| {
+                            sel.try_set(None);
+                            on_changed.run(());
+                        })
+                    />
                 </div>
                 <div class="diff-pane">
                     {move || {
