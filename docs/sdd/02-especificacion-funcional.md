@@ -613,12 +613,26 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   `↑/↓` para navegar, `Enter` para ejecutar, `Esc` para cerrar, contador de resultados y estado vacío.
 - **F-53.2** **Acciones**: abrir/cerrar pestañas de repositorio; ir a Historial, Cambios, Actividad, GitHub y Salud;
   mostrar/ocultar Terminal, Auditoría y Asistente; fetch/pull/push; commit (solo con cambios preparados);
-  nueva rama; stash/pop; nuevo tag; nuevo worktree; optimizar; ajustes; tema; la propia paleta y la ayuda de atajos.
+  nueva rama; stash/pop; nuevo tag; nuevo worktree; optimizar; ajustes; tema y la ayuda de atajos. La paleta no
+  se lista a sí misma (#280).
 - **F-53.3** **Sin duplicar lógica**: las acciones delegan en el `Store` y en las vistas/wizards existentes. Las
   operaciones destructivas conservan sus confirmaciones y wizards.
 - **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
-  `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas y `Ctrl/Cmd+,` ajustes. La ayuda se
-  pinta desde el mismo registro que resuelve los eventos.
+  `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas, `Ctrl/Cmd+,` ajustes y (#280)
+  `Ctrl/Cmd+Shift+F` fetch, `Ctrl/Cmd+Shift+L` pull y `Ctrl/Cmd+Shift+P` push del repositorio activo. La ayuda se
+  pinta desde el mismo registro que resuelve los eventos y añade la sección **Grafo** con `G` y las teclas que
+  solo actúan con el foco en el grafo (`↑/↓`, `Home/End`, `Enter/Espacio`, `←/→`, `Tab/Shift+Tab`, `+/-`, `0`,
+  `F`, `Ctrl/Cmd+F`, `Esc`).
+- **F-53.7** **Ranking** (#280): el título gana a los sinónimos y, dentro del título, el principio (del título o
+  de una palabra) gana a una subcadena: «rama» → «Nueva rama» antes que «Nuevo worktree». Un único contador de
+  resultados.
+- **F-53.8** **Proveedores** (#280): con un repositorio activo la paleta busca también ramas locales y remotas
+  (`VcBranches`, revela su tip en el grafo), los commits de la primera página del Historial con su filtro
+  (`VcHistory`, por mensaje, hash corto o autor) y los archivos con cambios (`VcStatus`, abre Cambios). Solo salen
+  al escribir, como mucho 8 por proveedor y nunca por una subsecuencia suelta.
+- **F-53.9** **Teclas según el sistema** (#280): el componente `Kbd` escribe `⌘⇧K` en macOS y `Ctrl+Shift+K` en
+  Windows/Linux, con las letras en mayúscula y `Esc`, `Enter`/`↩`, `Espacio` escritas igual en toda la app; el
+  lector de pantalla oye los nombres (`Cmd+Shift+K`).
 - **F-53.5** **Guardia de escritura**: los atajos globales no se disparan con el foco en `input`, `textarea`,
   `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
 - **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
@@ -640,6 +654,14 @@ Escenario: Los atajos no interrumpen la escritura
 Escenario: Ayuda de atajos
   Cuando pulso Ctrl/Cmd+/
   Entonces veo la lista de atajos agrupada por secciones
+  Y una sección "Grafo" con sus teclas
+
+Escenario: Buscar una rama desde la paleta
+  Dado un repositorio con la rama "feature/login"
+  Cuando pulso Ctrl/Cmd+K y escribo "login"
+  Entonces la sección "Ramas" muestra "feature/login"
+  Cuando pulso Enter
+  Entonces el Historial selecciona el tip de "feature/login"
 ```
 
 ## F-21 · Índice de contexto del repositorio para asistentes (MCP) — P1

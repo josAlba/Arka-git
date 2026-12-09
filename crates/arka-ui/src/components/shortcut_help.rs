@@ -1,23 +1,13 @@
 //! F-53: diálogo «Atajos de teclado» alimentado por el registro central de `shortcuts`.
+//! #280: teclas con `Kbd` (⌘ en macOS, Ctrl en el resto) y sección «Grafo».
 
 use leptos::prelude::*;
 
+use crate::components::kbd::{Kbd, detect_platform};
 use crate::components::ui::Dialog;
 use crate::i18n::t;
-use crate::shortcuts::{self, Platform};
+use crate::shortcuts;
 use crate::store::Store;
-
-fn detect_platform() -> Platform {
-    let name = web_sys::window()
-        .map(|window| {
-            let navigator = window.navigator();
-            let platform = navigator.platform().unwrap_or_default();
-            let agent = navigator.user_agent().unwrap_or_default();
-            format!("{platform} {agent}")
-        })
-        .unwrap_or_default();
-    Platform::from_platform(&name)
-}
 
 #[component]
 pub fn ShortcutHelp() -> impl IntoView {
@@ -47,7 +37,7 @@ pub fn ShortcutHelp() -> impl IntoView {
                         >
                             <p class="muted shortcut-note">
                                 {move || t("shortcuts.note")}
-                                <kbd>"Ctrl/Cmd+K"</kbd>
+                                <Kbd chord="Mod+K" />
                                 {move || t("shortcuts.note_suffix")}
                             </p>
                             <div class="shortcut-groups">
@@ -64,7 +54,13 @@ pub fn ShortcutHelp() -> impl IntoView {
                                                         view! {
                                                             <div class="shortcut-row">
                                                                 <span>{item.label}</span>
-                                                                <kbd>{item.keys}</kbd>
+                                                                <span class="shortcut-keys">
+                                                                    {item
+                                                                        .chords
+                                                                        .into_iter()
+                                                                        .map(|chord| view! { <Kbd chord=chord /> })
+                                                                        .collect_view()}
+                                                                </span>
                                                             </div>
                                                         }
                                                     })

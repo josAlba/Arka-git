@@ -13,9 +13,14 @@ pub enum Platform {
 }
 
 impl Platform {
-    /// `navigator.platform` / `EnvironmentDto.platform` con nombres como `MacIntel`.
+    /// `navigator.platform`, `navigator.userAgent` o `EnvironmentDto.platform`
+    /// (`MacIntel`, `Macintosh`, `darwin`, `macos`, `iPad`…). #280: todo lo de Apple usa ⌘.
     pub fn from_platform(platform: &str) -> Self {
-        if platform.to_ascii_lowercase().contains("mac") {
+        let name = platform.to_ascii_lowercase();
+        if ["mac", "darwin", "iphone", "ipad"]
+            .iter()
+            .any(|apple| name.contains(apple))
+        {
             Self::Mac
         } else {
             Self::Other
@@ -42,6 +47,12 @@ pub enum ShortcutAction {
     GraphFocus,
     /// F-42.3: salir de verdad (con confirmación si hay operaciones en curso).
     Quit,
+    /// #280: fetch del repositorio activo.
+    Fetch,
+    /// #280: pull del repositorio activo.
+    Pull,
+    /// #280: push del repositorio activo.
+    Push,
 }
 
 impl ShortcutAction {
@@ -136,11 +147,82 @@ pub const REGISTRY: &[ShortcutSpec] = &[
         label_key: "shortcuts.view_health",
         group_key: "shortcuts.group_views",
     },
+    // #280: Mod+Shift+F/L/P no chocan con nada (Mod+F es la búsqueda del grafo inmersivo,
+    // que ignora Shift; Ctrl+Shift+U se evita porque IBus lo reserva en Linux).
+    ShortcutSpec {
+        action: ShortcutAction::Fetch,
+        chord: "Mod+Shift+F",
+        label_key: "shortcuts.fetch",
+        group_key: "shortcuts.group_repository",
+    },
+    ShortcutSpec {
+        action: ShortcutAction::Pull,
+        chord: "Mod+Shift+L",
+        label_key: "shortcuts.pull",
+        group_key: "shortcuts.group_repository",
+    },
+    ShortcutSpec {
+        action: ShortcutAction::Push,
+        chord: "Mod+Shift+P",
+        label_key: "shortcuts.push",
+        group_key: "shortcuts.group_repository",
+    },
     ShortcutSpec {
         action: ShortcutAction::GraphFocus,
         chord: "G",
         label_key: "shortcuts.graph_focus",
-        group_key: "shortcuts.group_views",
+        group_key: "shortcuts.group_graph",
+    },
+];
+
+/// #280: teclas que solo actúan con el foco en el grafo (no son atajos globales, así que no
+/// pasan por `resolve`), para que la ayuda las documente junto a `G`.
+pub struct ContextKeys {
+    /// Alternativas equivalentes, en sintaxis canónica.
+    pub chords: &'static [&'static str],
+    pub label_key: &'static str,
+}
+
+pub const GRAPH_KEYS: &[ContextKeys] = &[
+    ContextKeys {
+        chords: &["Up", "Down"],
+        label_key: "shortcuts.graph_move",
+    },
+    ContextKeys {
+        chords: &["Home", "End"],
+        label_key: "shortcuts.graph_ends",
+    },
+    ContextKeys {
+        chords: &["Enter", "Space"],
+        label_key: "shortcuts.graph_open",
+    },
+    ContextKeys {
+        chords: &["Left", "Right"],
+        label_key: "shortcuts.graph_parents",
+    },
+    ContextKeys {
+        chords: &["Tab", "Shift+Tab"],
+        label_key: "shortcuts.graph_lines",
+    },
+    ContextKeys {
+        chords: &["Plus", "Minus"],
+        label_key: "shortcuts.graph_zoom",
+    },
+    ContextKeys {
+        chords: &["0"],
+        label_key: "shortcuts.graph_fit",
+    },
+    ContextKeys {
+        chords: &["F"],
+        label_key: "shortcuts.graph_fullscreen",
+    },
+    ContextKeys {
+        chords: &["Mod+F"],
+        label_key: "shortcuts.graph_search",
+    },
+    ContextKeys {
+        chords: &["Esc"],
+        label_key: "shortcuts.graph_close",
     },
 ];
 
@@ -212,6 +294,8 @@ fn normalize_key(part: &str) -> String {
         "end" => "End".into(),
         "pageup" => "PageUp".into(),
         "pagedown" => "PageDown".into(),
+        "plus" => "+".into(),
+        "minus" => "-".into(),
         _ => part.to_string(),
     }
 }
@@ -243,7 +327,8 @@ pub fn resolve(event: &KeyEventInfo, typing: bool) -> Option<ShortcutAction> {
     })
 }
 
-/// Etiqueta legible de un atajo, con símbolos nativos en macOS.
+/// Etiqueta legible de un atajo, con símbolos nativos en macOS: `⌘⇧K` frente a `Ctrl+Shift+K`.
+/// #280: las letras siempre en mayúscula y las teclas con nombre escritas igual en todas partes.
 pub fn display_chord(chord: &Chord, platform: Platform) -> String {
     let mac = platform == Platform::Mac;
     let mut parts = Vec::new();
@@ -262,19 +347,72 @@ pub fn display_chord(chord: &Chord, platform: Platform) -> String {
     if chord.shift {
         parts.push(if mac { "⇧" } else { "Shift" }.to_string());
     }
-    parts.push(display_key(&chord.key));
+    parts.push(display_key(&chord.key, platform));
     if mac { parts.concat() } else { parts.join("+") }
 }
 
-fn display_key(key: &str) -> String {
+/// #280: versión para lectores de pantalla, con los nombres de las teclas en vez de símbolos
+/// (`Cmd+Shift+K`); fuera de macOS coincide con `display_chord`.
+pub fn spoken_chord(chord: &Chord, platform: Platform) -> String {
+    if platform != Platform::Mac {
+        return display_chord(chord, platform);
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if chord.ctrl {
+        parts.push("Control".into());
+    }
+    if chord.meta || chord.mod_key {
+        parts.push("Cmd".into());
+    }
+    if chord.alt {
+        parts.push("Option".into());
+    }
+    if chord.shift {
+        parts.push("Shift".into());
+    }
+    parts.push(match chord.key.as_str() {
+        "Enter" => "Return".into(),
+        _ => display_key(&chord.key, Platform::Other),
+    });
+    parts.join("+")
+}
+
+fn display_key(key: &str, platform: Platform) -> String {
     match key {
-        " " => "Espacio".into(),
+        " " => ts("shortcuts.key_space").to_string(),
         "ArrowUp" => "↑".into(),
         "ArrowDown" => "↓".into(),
         "ArrowLeft" => "←".into(),
         "ArrowRight" => "→".into(),
+        "Escape" => "Esc".into(),
+        "Enter" if platform == Platform::Mac => "↩".into(),
+        "Tab" if platform == Platform::Mac => "⇥".into(),
+        other if other.chars().count() == 1 => other.to_uppercase(),
         other => other.to_string(),
     }
+}
+
+/// #280: etiqueta de una combinación en sintaxis canónica (`Mod+Shift+F`, `Esc`, `Plus`…).
+/// Si no se puede interpretar se devuelve tal cual, para no perder información en la ayuda.
+pub fn display_canonical(chord: &str, platform: Platform) -> String {
+    parse_chord(chord)
+        .map(|parsed| display_chord(&parsed, platform))
+        .unwrap_or_else(|_| chord.to_string())
+}
+
+/// #280: como `display_canonical`, pero para `aria-label`.
+pub fn spoken_canonical(chord: &str, platform: Platform) -> String {
+    parse_chord(chord)
+        .map(|parsed| spoken_chord(&parsed, platform))
+        .unwrap_or_else(|_| chord.to_string())
+}
+
+/// #280: sintaxis canónica del atajo de una acción (para pintarlo con `Kbd`).
+pub fn chord_for(action: ShortcutAction) -> Option<&'static str> {
+    REGISTRY
+        .iter()
+        .find(|spec| spec.action == action)
+        .map(|spec| spec.chord)
 }
 
 pub fn display_shortcut(action: ShortcutAction, platform: Platform) -> Option<String> {
@@ -295,7 +433,10 @@ pub fn is_typing_target(tag_name: &str, contenteditable: bool) -> bool {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct HelpItem {
-    pub keys: String,
+    /// Alternativas en sintaxis canónica (se pintan con `Kbd`).
+    pub chords: Vec<&'static str>,
+    /// Las mismas, ya escritas para la plataforma.
+    pub keys: Vec<String>,
     pub label: &'static str,
 }
 
@@ -305,23 +446,39 @@ pub struct HelpGroup {
     pub items: Vec<HelpItem>,
 }
 
-/// Agrupa el registro para el diálogo «Atajos de teclado».
+fn help_item(chords: &[&'static str], label_key: &'static str, platform: Platform) -> HelpItem {
+    HelpItem {
+        chords: chords.to_vec(),
+        keys: chords
+            .iter()
+            .map(|chord| display_canonical(chord, platform))
+            .collect(),
+        label: ts(label_key),
+    }
+}
+
+fn push_item(groups: &mut Vec<HelpGroup>, title: &'static str, item: HelpItem) {
+    if let Some(group) = groups.iter_mut().find(|g| g.title == title) {
+        group.items.push(item);
+    } else {
+        groups.push(HelpGroup {
+            title,
+            items: vec![item],
+        });
+    }
+}
+
+/// Agrupa el registro para el diálogo «Atajos de teclado». #280: la sección «Grafo» añade
+/// las teclas que solo funcionan con el foco en el grafo.
 pub fn help_groups(platform: Platform) -> Vec<HelpGroup> {
     let mut groups: Vec<HelpGroup> = Vec::new();
     for spec in REGISTRY {
-        let keys = parse_chord(spec.chord)
-            .map(|chord| display_chord(&chord, platform))
-            .unwrap_or_else(|_| spec.chord.to_string());
-        let group_title = ts(spec.group_key);
-        let label = ts(spec.label_key);
-        if let Some(group) = groups.iter_mut().find(|g| g.title == group_title) {
-            group.items.push(HelpItem { keys, label });
-        } else {
-            groups.push(HelpGroup {
-                title: group_title,
-                items: vec![HelpItem { keys, label }],
-            });
-        }
+        let item = help_item(&[spec.chord], spec.label_key, platform);
+        push_item(&mut groups, ts(spec.group_key), item);
+    }
+    for keys in GRAPH_KEYS {
+        let item = help_item(keys.chords, keys.label_key, platform);
+        push_item(&mut groups, ts("shortcuts.group_graph"), item);
     }
     groups
 }
@@ -434,14 +591,14 @@ mod tests {
     #[test]
     fn f_53_muestra_simbolos_nativos_en_mac() {
         let chord = parse_chord("Mod+Shift+K").expect("válido");
-        assert_eq!(display_chord(&chord, Platform::Mac), "⌘⇧k");
-        assert_eq!(display_chord(&chord, Platform::Other), "Ctrl+Shift+k");
+        assert_eq!(display_chord(&chord, Platform::Mac), "⌘⇧K");
+        assert_eq!(display_chord(&chord, Platform::Other), "Ctrl+Shift+K");
     }
 
     #[test]
     fn f_53_la_ayuda_agrupa_sin_duplicar_secciones() {
         let groups = help_groups(Platform::Other);
-        assert_eq!(groups.len(), 3);
+        assert_eq!(groups.len(), 5);
         assert_eq!(groups[0].title, "General");
         assert!(groups.iter().all(|g| !g.items.is_empty()));
         let titles: Vec<_> = groups.iter().map(|g| g.title).collect();
@@ -464,10 +621,10 @@ mod tests {
         assert_eq!(resolve(&event("q", false, false), false), None);
         assert_eq!(
             display_shortcut(ShortcutAction::Quit, Platform::Mac).as_deref(),
-            Some("⌘q")
+            Some("⌘Q")
         );
         let general = &help_groups(Platform::Other)[0];
-        assert!(general.items.iter().any(|item| item.keys == "Ctrl+q"));
+        assert!(general.items.iter().any(|item| item.keys == ["Ctrl+Q"]));
     }
 
     #[test]
@@ -476,6 +633,126 @@ mod tests {
         assert_eq!(
             Platform::from_platform("x86_64-pc-linux-gnu"),
             Platform::Other
+        );
+    }
+
+    fn shifted(key: &str, ctrl: bool, meta: bool) -> KeyEventInfo {
+        KeyEventInfo {
+            shift: true,
+            ..event(key, ctrl, meta)
+        }
+    }
+
+    #[test]
+    fn issue_280_detecta_el_so_por_user_agent() {
+        let mac = "MacIntel Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15";
+        assert_eq!(Platform::from_platform(mac), Platform::Mac);
+        assert_eq!(Platform::from_platform("darwin"), Platform::Mac);
+        assert_eq!(Platform::from_platform("iPad"), Platform::Mac);
+        let windows = "Win32 Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+        assert_eq!(Platform::from_platform(windows), Platform::Other);
+        let linux = "Linux x86_64 Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36";
+        assert_eq!(Platform::from_platform(linux), Platform::Other);
+        assert_eq!(Platform::from_platform(""), Platform::Other);
+    }
+
+    #[test]
+    fn issue_280_fetch_pull_y_push_tienen_atajo() {
+        assert_eq!(
+            resolve(&shifted("F", true, false), false),
+            Some(ShortcutAction::Fetch)
+        );
+        assert_eq!(
+            resolve(&shifted("L", false, true), false),
+            Some(ShortcutAction::Pull)
+        );
+        assert_eq!(
+            resolve(&shifted("P", true, false), false),
+            Some(ShortcutAction::Push)
+        );
+        // No se disparan escribiendo ni sin Shift (Mod+F es la búsqueda del grafo).
+        assert_eq!(resolve(&shifted("P", true, false), true), None);
+        assert_eq!(resolve(&event("f", true, false), false), None);
+        assert_eq!(
+            display_shortcut(ShortcutAction::Fetch, Platform::Mac).as_deref(),
+            Some("⌘⇧F")
+        );
+        assert_eq!(
+            display_shortcut(ShortcutAction::Push, Platform::Other).as_deref(),
+            Some("Ctrl+Shift+P")
+        );
+    }
+
+    #[test]
+    fn issue_280_el_registro_no_tiene_combinaciones_repetidas() {
+        let chords: Vec<Chord> = REGISTRY
+            .iter()
+            .map(|spec| parse_chord(spec.chord).expect("válido"))
+            .collect();
+        for (i, a) in chords.iter().enumerate() {
+            for b in &chords[i + 1..] {
+                assert_ne!(a, b, "atajo repetido en el registro");
+            }
+        }
+        // Ni pisan las teclas del grafo.
+        for keys in GRAPH_KEYS {
+            for chord in keys.chords {
+                let parsed = parse_chord(chord).expect("tecla del grafo válida");
+                assert!(
+                    !chords.contains(&parsed),
+                    "{chord} choca con un atajo global"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn issue_280_escritura_consistente_de_las_teclas() {
+        for (chord, mac, other) in [
+            ("Mod+K", "⌘K", "Ctrl+K"),
+            ("Mod+Enter", "⌘↩", "Ctrl+Enter"),
+            ("Esc", "Esc", "Esc"),
+            ("Shift+Tab", "⇧⇥", "Shift+Tab"),
+            ("Plus", "+", "+"),
+            ("Up", "↑", "↑"),
+            ("Space", "Espacio", "Espacio"),
+            ("g", "G", "G"),
+        ] {
+            assert_eq!(display_canonical(chord, Platform::Mac), mac, "{chord}");
+            assert_eq!(display_canonical(chord, Platform::Other), other, "{chord}");
+        }
+        assert_eq!(
+            spoken_canonical("Mod+Shift+K", Platform::Mac),
+            "Cmd+Shift+K"
+        );
+        assert_eq!(spoken_canonical("Mod+Enter", Platform::Mac), "Cmd+Return");
+        assert_eq!(
+            spoken_canonical("Mod+Shift+K", Platform::Other),
+            "Ctrl+Shift+K"
+        );
+        assert_eq!(chord_for(ShortcutAction::Palette), Some("Mod+K"));
+    }
+
+    #[test]
+    fn issue_280_la_ayuda_incluye_la_seccion_grafo() {
+        let groups = help_groups(Platform::Other);
+        let graph = groups
+            .iter()
+            .find(|g| g.title == "Grafo")
+            .expect("sección Grafo");
+        assert!(graph.items.iter().any(|item| item.keys == ["G"]));
+        assert!(graph.items.iter().any(|item| item.keys == ["↑", "↓"]));
+        assert!(graph.items.iter().any(|item| item.keys == ["Ctrl+F"]));
+        let repo = groups
+            .iter()
+            .find(|g| g.title == "Repositorio")
+            .expect("sección Repositorio");
+        assert_eq!(repo.items.len(), 3);
+        assert!(
+            groups
+                .iter()
+                .flat_map(|g| &g.items)
+                .all(|item| item.keys.len() == item.chords.len())
         );
     }
 }

@@ -9,7 +9,6 @@ use crate::shortcuts::ShortcutAction;
 /// Acción que ejecutará la UI al elegir un comando.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CommandId {
-    Palette,
     Shortcuts,
     Settings,
     ToggleTheme,
@@ -41,6 +40,20 @@ pub enum CommandId {
     ViewReflog,
     /// F-30: comparar dos ramas, tags o commits.
     CompareRefs,
+    /// #280: revelar el tip de una rama en el grafo (proveedor de ramas).
+    RevealBranch,
+    /// #280: revelar un commit ya cargado en el grafo (proveedor de commits).
+    RevealCommit,
+    /// #280: abrir un archivo con cambios en la vista Cambios (proveedor de archivos).
+    OpenFile,
+}
+
+/// #280: destino concreto de los resultados que aportan los proveedores dinámicos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandTarget {
+    Branch { name: String, head: String },
+    Commit { hash: String },
+    File { path: String, staged: bool },
 }
 
 /// Comando visible en la paleta.
@@ -54,6 +67,10 @@ pub struct CommandSpec {
     /// Ruta destino para los comandos dinámicos «abrir/cerrar repositorio».
     pub repo: Option<String>,
     pub requires_staged: bool,
+    /// #280: rama, commit o archivo al que apunta un resultado dinámico.
+    pub target: Option<CommandTarget>,
+    /// #280: texto secundario visible y buscable (hash corto, autor, estado…).
+    pub detail: Option<String>,
 }
 
 impl CommandSpec {
@@ -71,7 +88,24 @@ impl CommandSpec {
             shortcut: None,
             repo: None,
             requires_staged: false,
+            target: None,
+            detail: None,
         }
+    }
+
+    pub fn with_target(mut self, target: CommandTarget) -> Self {
+        self.target = Some(target);
+        self
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// #280: los resultados de ramas, commits y archivos solo salen al buscar.
+    pub fn is_dynamic(&self) -> bool {
+        self.target.is_some()
     }
 
     pub fn with_shortcut(mut self, shortcut: ShortcutAction) -> Self {
@@ -100,8 +134,7 @@ pub struct CommandContext {
 fn requires_repo(id: CommandId) -> bool {
     !matches!(
         id,
-        CommandId::Palette
-            | CommandId::Shortcuts
+        CommandId::Shortcuts
             | CommandId::Settings
             | CommandId::ToggleTheme
             | CommandId::Projects
@@ -116,21 +149,6 @@ pub fn catalog() -> Vec<CommandSpec> {
     use ShortcutAction as S;
 
     vec![
-        CommandSpec::new(
-            C::Palette,
-            t("commands.palette"),
-            ts("commands.section_general"),
-            &[
-                "buscar",
-                "comando",
-                "cmdk",
-                "quick open",
-                "search",
-                "command",
-                "palette",
-            ],
-        )
-        .with_shortcut(S::Palette),
         CommandSpec::new(
             C::Projects,
             t("commands.projects"),
@@ -309,7 +327,8 @@ pub fn catalog() -> Vec<CommandSpec> {
                 "update",
                 "remote",
             ],
-        ),
+        )
+        .with_shortcut(S::Fetch),
         CommandSpec::new(
             C::Pull,
             t("commands.pull"),
@@ -323,7 +342,8 @@ pub fn catalog() -> Vec<CommandSpec> {
                 "update",
                 "remote",
             ],
-        ),
+        )
+        .with_shortcut(S::Pull),
         CommandSpec::new(
             C::Push,
             t("commands.push"),
@@ -331,7 +351,8 @@ pub fn catalog() -> Vec<CommandSpec> {
             &[
                 "subir", "publicar", "remoto", "push", "upload", "publish", "remote",
             ],
-        ),
+        )
+        .with_shortcut(S::Push),
         CommandSpec::new(
             C::NewBranch,
             t("commands.new_branch"),
@@ -492,27 +513,102 @@ pub fn normalize(input: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Puntuación difusa: exacto > prefijo > subcadena > subsecuencia.
+/// Tipo de coincidencia, de más débil a más fuerte (#280).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MatchKind {
+    Subsequence,
+    Tokens,
+    Substring,
+    WordStart,
+    Prefix,
+    Exact,
+}
+
+/// Campo del comando en el que se ha encontrado la consulta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchField {
+    Title,
+    Keyword,
+    Section,
+}
+
+/// #280: banda de puntuación por campo y tipo. El título gana a los sinónimos cuando la
+/// consulta empieza una de sus palabras («rama» → «Nueva rama» antes que «Nuevo worktree»,
+/// que solo la tiene como sinónimo). Dentro de una banda, la penalización (< 50) desempata.
+fn band(field: MatchField, kind: MatchKind) -> i32 {
+    use MatchField as F;
+    use MatchKind as K;
+    match (field, kind) {
+        (F::Title, K::Exact) => 1000,
+        (F::Title, K::Prefix) => 950,
+        (F::Title, K::WordStart) => 900,
+        (F::Keyword, K::Exact) => 850,
+        (F::Keyword, K::Prefix) => 800,
+        (F::Keyword, K::WordStart) => 750,
+        (F::Title, K::Substring) => 700,
+        (F::Section, K::Exact) => 650,
+        (F::Section, K::Prefix | K::WordStart) => 620,
+        (F::Keyword, K::Substring) => 600,
+        (F::Title, K::Tokens) => 550,
+        (F::Keyword, K::Tokens) => 500,
+        (F::Section, K::Substring) => 450,
+        (F::Section, K::Tokens) => 400,
+        (F::Title, K::Subsequence) => 300,
+        (F::Keyword, K::Subsequence) => 200,
+        (F::Section, K::Subsequence) => 100,
+    }
+}
+
+const MAX_PENALTY: i32 = 49;
+
+fn is_separator(c: char) -> bool {
+    matches!(c, ' ' | '-' | '_' | '/' | '.' | '(' | ':' | '·')
+}
+
+/// Clasifica una coincidencia entre textos ya normalizados (puro, #280).
+pub fn classify(haystack: &str, needle: &str) -> Option<(MatchKind, i32)> {
+    if needle.is_empty() || haystack == needle {
+        return Some((MatchKind::Exact, 0));
+    }
+    if let Some(rest) = haystack.strip_prefix(needle) {
+        return Some((
+            MatchKind::Prefix,
+            (rest.chars().count() as i32).min(MAX_PENALTY),
+        ));
+    }
+    let mut first: Option<usize> = None;
+    for (byte, _) in haystack.match_indices(needle) {
+        let before = &haystack[..byte];
+        let position = (before.chars().count() as i32).min(MAX_PENALTY);
+        if before.chars().next_back().is_some_and(is_separator) {
+            return Some((MatchKind::WordStart, position));
+        }
+        first.get_or_insert(position as usize);
+    }
+    if let Some(position) = first {
+        return Some((MatchKind::Substring, position as i32));
+    }
+    let tokens: Vec<&str> = needle.split_whitespace().collect();
+    if tokens.len() > 1
+        && tokens
+            .iter()
+            .all(|token| classify(haystack, token).is_some_and(|(k, _)| k > MatchKind::Tokens))
+    {
+        return Some((MatchKind::Tokens, 0));
+    }
+    subsequence_score(haystack, needle).map(|score| {
+        (
+            MatchKind::Subsequence,
+            (MAX_PENALTY - score / 10).clamp(0, MAX_PENALTY),
+        )
+    })
+}
+
+/// Puntuación difusa de un texto suelto: exacto > prefijo > palabra > subcadena > subsecuencia.
 pub fn fuzzy_score(haystack: &str, needle: &str) -> Option<i32> {
     let haystack = normalize(haystack);
     let needle = normalize(needle);
-    if needle.is_empty() {
-        return Some(0);
-    }
-    fuzzy_score_normalized(&haystack, &needle)
-}
-
-fn fuzzy_score_normalized(haystack: &str, needle: &str) -> Option<i32> {
-    if haystack == needle {
-        return Some(1000);
-    }
-    if let Some(rest) = haystack.strip_prefix(needle) {
-        return Some(900 - (rest.chars().count() as i32).min(80));
-    }
-    if let Some(pos) = haystack.find(needle) {
-        return Some(800 - (pos as i32) * 4);
-    }
-    subsequence_score(haystack, needle)
+    classify(&haystack, &needle).map(|(kind, penalty)| band(MatchField::Title, kind) - penalty)
 }
 
 fn subsequence_score(haystack: &str, needle: &str) -> Option<i32> {
@@ -542,7 +638,7 @@ fn subsequence_score(haystack: &str, needle: &str) -> Option<i32> {
                 score -= (index - prev - 1) as i32 * 3;
             }
         }
-        let word_start = index == 0 || matches!(hay[index - 1], ' ' | '-' | '_' | '/' | '.' | '(');
+        let word_start = index == 0 || is_separator(hay[index - 1]);
         if word_start {
             score += 15;
         }
@@ -552,31 +648,20 @@ fn subsequence_score(haystack: &str, needle: &str) -> Option<i32> {
     Some((score - extra / 4).max(1))
 }
 
-fn token_score(haystack: &str, needle: &str) -> Option<i32> {
-    let tokens: Vec<&str> = needle.split_whitespace().collect();
-    if tokens.len() < 2 {
-        return None;
-    }
-    let mut sum = 0i32;
-    for token in &tokens {
-        sum += fuzzy_score_normalized(haystack, token)?;
-    }
-    Some(sum / tokens.len() as i32 - 40)
-}
-
-fn text_score(text: &str, query: &str) -> Option<i32> {
-    let text = normalize(text);
-    fuzzy_score_normalized(&text, query).or_else(|| token_score(&text, query))
+fn field_score(text: &str, query: &str, field: MatchField) -> Option<i32> {
+    classify(&normalize(text), query).map(|(kind, penalty)| band(field, kind) - penalty)
 }
 
 fn command_score(spec: &CommandSpec, query: &str) -> Option<i32> {
-    let title = text_score(&spec.title, query).map(|s| s + 200);
+    let title = field_score(&spec.title, query, MatchField::Title);
     let keyword = spec
         .keywords
         .iter()
-        .filter_map(|keyword| text_score(keyword, query).map(|s| s + 100))
+        .copied()
+        .chain(spec.detail.as_deref())
+        .filter_map(|keyword| field_score(keyword, query, MatchField::Keyword))
         .max();
-    let section = text_score(spec.section, query);
+    let section = field_score(spec.section, query, MatchField::Section);
     title.max(keyword).max(section)
 }
 
@@ -602,6 +687,129 @@ pub fn rank_commands(commands: &[CommandSpec], query: &str) -> Vec<CommandMatch>
     // `sort_by_key` es estable: a igual puntuación se respeta el orden del catálogo.
     matches.sort_by_key(|item| std::cmp::Reverse(item.score));
     matches
+}
+
+/// Resultados de cada proveedor dinámico (ramas, commits, archivos) que caben en la paleta.
+pub const DYNAMIC_LIMIT: usize = 8;
+
+/// #280: ranking de la paleta. Con la consulta vacía solo salen los comandos (no cientos de
+/// commits); al buscar, los resultados dinámicos exigen algo más que una subsecuencia suelta
+/// y cada proveedor aporta como mucho `limit` resultados.
+pub fn rank_palette(commands: &[CommandSpec], query: &str, limit: usize) -> Vec<CommandMatch> {
+    if normalize(query).is_empty() {
+        let fixed: Vec<CommandSpec> = commands
+            .iter()
+            .filter(|spec| !spec.is_dynamic())
+            .cloned()
+            .collect();
+        return rank_commands(&fixed, query);
+    }
+    let weak = band(MatchField::Title, MatchKind::Subsequence);
+    let mut per_section: Vec<(&'static str, usize)> = Vec::new();
+    rank_commands(commands, query)
+        .into_iter()
+        .filter(|item| {
+            if !item.spec.is_dynamic() {
+                return true;
+            }
+            if item.score <= weak {
+                return false;
+            }
+            let section = item.spec.section;
+            let index = match per_section.iter().position(|(s, _)| *s == section) {
+                Some(index) => index,
+                None => {
+                    per_section.push((section, 0));
+                    per_section.len() - 1
+                }
+            };
+            per_section[index].1 += 1;
+            per_section[index].1 <= limit
+        })
+        .collect()
+}
+
+/// #280: proveedor de ramas (locales y remotas de `VcBranches`).
+pub fn branch_commands(branches: &[arka_contract::BranchDto]) -> Vec<CommandSpec> {
+    branches
+        .iter()
+        .map(|branch| {
+            let detail = if branch.is_current {
+                t("commands.branch_current")
+            } else if branch.kind == arka_contract::BranchKind::Remote {
+                t("commands.branch_remote")
+            } else {
+                t("commands.branch_local")
+            };
+            CommandSpec::new(
+                CommandId::RevealBranch,
+                branch.short_name.clone(),
+                ts("commands.section_branches"),
+                &["rama", "branch"],
+            )
+            .with_detail(detail)
+            .with_target(CommandTarget::Branch {
+                name: branch.short_name.clone(),
+                head: branch.head.clone(),
+            })
+        })
+        .collect()
+}
+
+/// #280: proveedor de commits ya cargados (primera página de `VcHistory`).
+pub fn commit_commands(rows: &[arka_contract::GraphRowDto]) -> Vec<CommandSpec> {
+    rows.iter()
+        .map(|row| {
+            CommandSpec::new(
+                CommandId::RevealCommit,
+                row.summary.clone(),
+                ts("commands.section_commits"),
+                &[],
+            )
+            .with_detail(format!("{} · {}", row.short_hash, row.author_name))
+            .with_target(CommandTarget::Commit {
+                hash: row.hash.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Archivos de un estado, si se abren como preparados y su etiqueta.
+type FileGroup<'a> = (&'a [arka_contract::FileChangeDto], bool, fn() -> String);
+
+/// #280: proveedor de archivos con cambios (de `VcStatus`), sin duplicar los que están a la
+/// vez preparados y sin preparar: se abre la versión sin preparar, que es la que se edita.
+pub fn file_commands(status: &arka_contract::StatusDto) -> Vec<CommandSpec> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    let groups: [FileGroup<'_>; 3] = [
+        (&status.conflicted, false, || t("commands.file_conflicted")),
+        (&status.unstaged, false, || t("commands.file_unstaged")),
+        (&status.staged, true, || t("commands.file_staged")),
+    ];
+    for (files, staged, label) in groups {
+        for file in files {
+            if seen.contains(&file.path.as_str()) {
+                continue;
+            }
+            seen.push(&file.path);
+            let detail = label();
+            out.push(
+                CommandSpec::new(
+                    CommandId::OpenFile,
+                    file.path.clone(),
+                    ts("commands.section_files"),
+                    &["archivo", "file"],
+                )
+                .with_detail(detail)
+                .with_target(CommandTarget::File {
+                    path: file.path.clone(),
+                    staged,
+                }),
+            );
+        }
+    }
+    out
 }
 
 /// Agrupa por sección en el orden en que aparece cada sección en el ranking.
@@ -768,5 +976,231 @@ mod tests {
         let ranked = rank_commands(&[dynamic], "arka");
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].spec.repo.as_deref(), Some("/repos/arka-git"));
+    }
+
+    fn branch(
+        short: &str,
+        kind: arka_contract::BranchKind,
+        current: bool,
+    ) -> arka_contract::BranchDto {
+        arka_contract::BranchDto {
+            name: format!("refs/heads/{short}"),
+            short_name: short.into(),
+            kind,
+            remote: None,
+            head: format!("{short}-head"),
+            is_current: current,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            counterpart: false,
+        }
+    }
+
+    fn row(hash: &str, summary: &str) -> arka_contract::GraphRowDto {
+        arka_contract::GraphRowDto {
+            hash: hash.into(),
+            short_hash: hash[..7].into(),
+            parents: vec![],
+            summary: summary.into(),
+            author_name: "Ana".into(),
+            author_email: "ana@example.com".into(),
+            date: String::new(),
+            refs: vec![],
+            lane: 0,
+            color: 0,
+            edges: vec![],
+            width: 1,
+            worktrees: vec![],
+            unpushed: false,
+            remote_only: false,
+        }
+    }
+
+    fn change(path: &str) -> arka_contract::FileChangeDto {
+        arka_contract::FileChangeDto {
+            path: path.into(),
+            original_path: None,
+            index: arka_contract::FileState::Modified,
+            worktree: arka_contract::FileState::Modified,
+        }
+    }
+
+    fn status(staged: &[&str], unstaged: &[&str], conflicted: &[&str]) -> arka_contract::StatusDto {
+        arka_contract::StatusDto {
+            branch: Some("main".into()),
+            detached: false,
+            head: None,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            staged: staged.iter().map(|p| change(p)).collect(),
+            unstaged: unstaged.iter().map(|p| change(p)).collect(),
+            conflicted: conflicted.iter().map(|p| change(p)).collect(),
+            operation: None,
+            can_commit: true,
+            submodules: vec![],
+        }
+    }
+
+    fn repo_context() -> CommandContext {
+        CommandContext {
+            has_repo: true,
+            has_staged: true,
+        }
+    }
+
+    #[test]
+    fn issue_280_la_paleta_no_se_lista_a_si_misma() {
+        let commands = available_commands(&repo_context());
+        assert!(
+            commands
+                .iter()
+                .all(|c| c.shortcut != Some(ShortcutAction::Palette))
+        );
+        let ranked = rank_palette(&commands, "", DYNAMIC_LIMIT);
+        assert_ne!(ranked[0].spec.title, "Abrir la paleta de comandos");
+        assert!(rank_commands(&commands, "paleta").is_empty());
+    }
+
+    #[test]
+    fn issue_280_rama_prioriza_el_titulo_sobre_los_sinonimos() {
+        let ranked = rank_commands(&catalog(), "rama");
+        let position = |id: CommandId| ranked.iter().position(|m| m.spec.id == id);
+        assert_eq!(ranked[0].spec.id, CommandId::NewBranch);
+        assert!(position(CommandId::NewBranch) < position(CommandId::NewWorktree));
+    }
+
+    #[test]
+    fn issue_280_el_principio_del_titulo_gana_a_una_subcadena() {
+        assert!(fuzzy_score("Nueva rama", "nue") > fuzzy_score("Nueva rama", "rama"));
+        assert!(fuzzy_score("Nueva rama", "rama") > fuzzy_score("Ir a Programas", "rama"));
+        assert_eq!(
+            classify("nueva rama", "rama").map(|(k, _)| k),
+            Some(MatchKind::WordStart)
+        );
+        assert_eq!(
+            classify("programas", "rama").map(|(k, _)| k),
+            Some(MatchKind::Substring)
+        );
+        assert_eq!(
+            classify("nueva rama", "nueva").map(|(k, _)| k),
+            Some(MatchKind::Prefix)
+        );
+    }
+
+    #[test]
+    fn issue_280_fetch_pull_y_push_muestran_su_atajo() {
+        let catalog = catalog();
+        let shortcut = |id: CommandId| catalog.iter().find(|c| c.id == id).and_then(|c| c.shortcut);
+        assert_eq!(shortcut(CommandId::Fetch), Some(ShortcutAction::Fetch));
+        assert_eq!(shortcut(CommandId::Pull), Some(ShortcutAction::Pull));
+        assert_eq!(shortcut(CommandId::Push), Some(ShortcutAction::Push));
+    }
+
+    #[test]
+    fn issue_280_proveedor_de_ramas() {
+        let commands = branch_commands(&[
+            branch("main", arka_contract::BranchKind::Local, true),
+            branch("feature/login", arka_contract::BranchKind::Local, false),
+            branch("origin/main", arka_contract::BranchKind::Remote, false),
+        ]);
+        assert_eq!(commands.len(), 3);
+        assert!(
+            commands
+                .iter()
+                .all(|c| c.id == CommandId::RevealBranch && c.is_dynamic())
+        );
+        assert_eq!(commands[0].detail.as_deref(), Some("Rama actual"));
+        assert_eq!(commands[2].detail.as_deref(), Some("Rama remota"));
+        let ranked = rank_palette(&commands, "login", DYNAMIC_LIMIT);
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(
+            ranked[0].spec.target,
+            Some(CommandTarget::Branch {
+                name: "feature/login".into(),
+                head: "feature/login-head".into()
+            })
+        );
+    }
+
+    #[test]
+    fn issue_280_proveedor_de_commits_busca_por_mensaje_y_hash() {
+        let commands = commit_commands(&[
+            row("abcdef1234567", "Arregla el login"),
+            row("1234567abcdef", "Añade la paleta"),
+        ]);
+        let ranked = rank_palette(&commands, "login", DYNAMIC_LIMIT);
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(
+            ranked[0].spec.target,
+            Some(CommandTarget::Commit {
+                hash: "abcdef1234567".into()
+            })
+        );
+        let ranked = rank_palette(&commands, "1234567", DYNAMIC_LIMIT);
+        assert_eq!(ranked[0].spec.title, "Añade la paleta");
+    }
+
+    #[test]
+    fn issue_280_proveedor_de_archivos_sin_duplicados() {
+        let commands = file_commands(&status(&["src/a.rs", "b.rs"], &["src/a.rs"], &["c.rs"]));
+        let targets: Vec<_> = commands.iter().filter_map(|c| c.target.clone()).collect();
+        assert_eq!(
+            targets,
+            vec![
+                CommandTarget::File {
+                    path: "c.rs".into(),
+                    staged: false
+                },
+                CommandTarget::File {
+                    path: "src/a.rs".into(),
+                    staged: false
+                },
+                CommandTarget::File {
+                    path: "b.rs".into(),
+                    staged: true
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn issue_280_la_consulta_vacia_oculta_los_resultados_dinamicos() {
+        let mut commands = available_commands(&repo_context());
+        let fixed = commands.len();
+        commands.extend(commit_commands(&[row("abcdef1234567", "Arregla el login")]));
+        assert_eq!(rank_palette(&commands, "  ", DYNAMIC_LIMIT).len(), fixed);
+    }
+
+    #[test]
+    fn issue_280_cada_proveedor_aporta_como_mucho_el_limite() {
+        let rows: Vec<_> = (0..20)
+            .map(|i| row(&format!("{i:0>13}"), &format!("fix: login {i}")))
+            .collect();
+        let mut commands = commit_commands(&rows);
+        commands.extend(branch_commands(&[branch(
+            "login",
+            arka_contract::BranchKind::Local,
+            false,
+        )]));
+        let ranked = rank_palette(&commands, "login", 3);
+        let commits = ranked
+            .iter()
+            .filter(|m| m.spec.id == CommandId::RevealCommit)
+            .count();
+        assert_eq!(commits, 3);
+        assert_eq!(
+            ranked[0].spec.id,
+            CommandId::RevealBranch,
+            "el título exacto va primero"
+        );
+    }
+
+    #[test]
+    fn issue_280_los_dinamicos_no_salen_por_subsecuencias_sueltas() {
+        let commands = commit_commands(&[row("abcdef1234567", "Lorem ipsum dolor")]);
+        assert!(rank_palette(&commands, "lid", DYNAMIC_LIMIT).is_empty());
+        assert!(!rank_commands(&commands, "lid").is_empty());
     }
 }
