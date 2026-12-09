@@ -79,6 +79,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Corregido
 
+- **Tests de `gh` intermitentes bajo carga** (#257): los stubs de `gh` y `git` de `github::cli` fallaban a veces con
+  «Text file busy» (`ETXTBSY`) porque otro hilo de la suite heredaba al hacer `fork` el descriptor con el que se
+  acababa de escribir el script. Ahora el ejecutable lo crea `install` en su propio proceso, sin esperas ni
+  reintentos.
+
 - **Pestañas del repositorio con 12 vistas** (#256): ya no se desplazan con flechas ni dejan «Historial» cortado. La
   barra muestra las pestañas que caben enteras y agrupa el resto en un menú «Más ▾» al final; la pestaña activa
   siempre se ve (si estaba en el menú, ocupa el sitio de la última visible). Se recalcula al cambiar el ancho de la
