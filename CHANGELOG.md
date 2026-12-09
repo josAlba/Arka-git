@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
 ### Añadido
 
 - **Reflog rediseñado y «Recuperar estado»** (F-25.7, F-25.8, #228): métricas (movimientos, HEAD actual, puntos
