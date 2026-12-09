@@ -1710,7 +1710,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             view! { <RepoMemoryView repo=current() /> }.into_any()
                         }
                         RepoView::Health => {
-                            view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()
+                            view! { <RepoHealthView repo=current() request_repo=base.get_value() on_changed=reload /> }.into_any()
                         }
                         RepoView::Reflog => {
                             view! { <RepoReflogView repo=current() request_repo=base.get_value() on_changed=reload /> }.into_any()

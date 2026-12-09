@@ -2055,12 +2055,15 @@ pub struct RemoveWorktree {
 }
 message!(RemoveWorktree, "vc.worktree.remove", Command, ());
 
-/// F-16.8: elimina de una vez todos los worktrees secundarios (nunca el principal).
-/// Los bloqueados, los desconectados y, sin `force`, los que tienen cambios sin commit se omiten;
+/// F-16.8: elimina de una vez los worktrees secundarios confirmados (nunca el principal ni
+/// el worktree `repo` desde el que se invoca). `paths` son las rutas que se mostraron en el resumen:
+/// solo se borran esas y únicamente si siguen existiendo. Los bloqueados, los desconectados, los
+/// que no dejan leer su estado y, sin `force`, los que tienen cambios sin commit se omiten;
 /// las ramas se conservan. Emite una línea por worktree para el registro de la UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoveAllWorktrees {
     pub repo: String,
+    pub paths: Vec<String>,
     pub force: bool,
 }
 message!(RemoveAllWorktrees, "vc.worktree.removeAll", Command, ());

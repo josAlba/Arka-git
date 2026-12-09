@@ -422,9 +422,15 @@ fn trend_chart(samples: Vec<RepoSizeSampleDto>) -> AnyView {
 }
 
 #[component]
-pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl IntoView {
+pub fn RepoHealthView(
+    repo: String,
+    /// Repositorio base (worktree principal): F-16.8 lista y borra los worktrees desde él.
+    request_repo: String,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
+    let base = StoredValue::new(request_repo);
     let health = use_async(move || {
         call(VcRepoHealth {
             repo: path.get_value(),
@@ -452,7 +458,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
     // F-16.8: cuántos worktrees secundarios hay, para ofrecer «Borrar todos».
     let worktrees = use_async(move || {
         call(VcWorktrees {
-            repo: path.get_value(),
+            repo: base.get_value(),
         })
     });
     let secondary_count = Signal::derive(move || {
@@ -1277,7 +1283,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                     .then(|| {
                         view! {
                             <RemoveAllWorktreesWizard
-                                repo=path.get_value()
+                                repo=base.get_value()
                                 on_close=move |()| remove_all_open.set(false)
                                 on_done=move |()| after_change()
                             />

@@ -419,8 +419,10 @@ como si fueran pestañas, sin recordar comandos.
   y se ofrece "Reintentar" o "Limpiar" (prune) explícitamente.
 - **F-16.8** **Borrar todos los worktrees** desde el panel Salud (wizard): resumen de los worktrees secundarios con
   su estado → confirmación escrita del nombre del repo. Nunca toca el principal ni las ramas; omite los bloqueados,
-  los desconectados y, salvo que se marque "forzar", los que tienen cambios sin commit, y avisa de los omitidos.
-  Cierra antes sus terminales (F-18.6).
+  los desconectados, los que no dejan leer su estado y, salvo que se marque "forzar", los que tienen cambios sin
+  commit, y avisa de los omitidos y de los que fallen. Solo borra las rutas que se mostraron en el resumen (si siguen
+  existiendo) y siempre opera sobre el repositorio base, aunque haya otro worktree activo; si el activo se borra,
+  vuelve al principal. Cierra antes sus terminales (F-18.6).
 - **F-16.5** Validaciones: no se puede crear un worktree de una rama ya extraída en otro worktree; la carpeta destino no debe existir o debe estar vacía.
 ```gherkin
 Escenario: Crear worktree para una rama nueva

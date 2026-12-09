@@ -29,6 +29,12 @@ pub fn secondary(items: &[WorktreeDto]) -> Vec<WorktreeDto> {
     items.iter().filter(|w| !w.is_main).cloned().collect()
 }
 
+/// Si el worktree activo ya no está en la lista tras el borrado (hay que volver al principal).
+pub fn active_was_removed(active: Option<&str>, remaining: &[WorktreeDto]) -> bool {
+    let trim = |p: &str| p.trim_end_matches(['/', '\\']).to_string();
+    active.is_some_and(|a| !remaining.iter().any(|w| trim(&w.path) == trim(a)))
+}
+
 /// Nombre que hay que escribir para confirmar: la carpeta del repositorio.
 pub fn confirm_name(repo: &str) -> String {
     repo.trim_end_matches(['/', '\\'])
@@ -80,6 +86,15 @@ mod tests {
         assert_eq!(skip_reason(&offline, true), Some(SkipReason::Offline));
         assert_eq!(skip_reason(&dirty, false), Some(SkipReason::Dirty));
         assert_eq!(skip_reason(&dirty, true), None);
+    }
+
+    #[test]
+    fn f_16_8_vuelve_al_principal_si_el_worktree_activo_ya_no_existe() {
+        let remaining = [wt("/repo", true), wt("/repo-b", false)];
+        assert!(active_was_removed(Some("/repo-a"), &remaining));
+        assert!(!active_was_removed(Some("/repo-b/"), &remaining));
+        assert!(!active_was_removed(Some("/repo"), &remaining));
+        assert!(!active_was_removed(None, &remaining));
     }
 
     #[test]

@@ -9,8 +9,12 @@ use crate::ipc::{call, stream};
 use crate::store::Store;
 use crate::terminal;
 use crate::util::{spawn, use_async};
-use crate::worktree_cleanup::{SkipReason, confirm_name, secondary, skip_reason};
+use crate::worktree_cleanup::{
+    SkipReason, active_was_removed, confirm_name, secondary, skip_reason,
+};
 
+/// `repo` es siempre el repositorio base (worktree principal), aunque haya otro worktree activo:
+/// las terminales se guardan con esa clave y el principal nunca se borra.
 #[component]
 pub fn RemoveAllWorktreesWizard(
     repo: String,
@@ -65,10 +69,25 @@ pub fn RemoveAllWorktreesWizard(
             for wt in &targets {
                 terminal::close_worktree(&repo, wt).await;
             }
-            let (fut, _cancel) = stream(RemoveAllWorktrees { repo, force: f }, move |line| {
+            let msg = RemoveAllWorktrees {
+                repo: repo.clone(),
+                paths: targets.clone(),
+                force: f,
+            };
+            let (fut, _cancel) = stream(msg, move |line| {
                 log.try_update(|l| l.push(line));
             });
-            match fut.await {
+            let result = fut.await;
+            // Si el worktree activo se ha borrado, se vuelve al principal (como en F-16.3).
+            let active = store.repo(&repo).worktree.get_untracked();
+            let gone = match call(VcWorktrees { repo: repo.clone() }).await {
+                Ok(remaining) => active_was_removed(active.as_deref(), &remaining),
+                Err(_) => result.is_ok() && active.as_ref().is_some_and(|a| targets.contains(a)),
+            };
+            if gone {
+                store.set_worktree(&repo, None);
+            }
+            match result {
                 Ok(()) => {
                     store.success(t("health.remove_all_done"), None);
                     on_done.run(());
