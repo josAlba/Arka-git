@@ -46,6 +46,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   de commit y «Resolver en herramienta externa» en los conflictos (`git difftool` / `git mergetool` como proceso
   aparte), con aviso si no hay ninguna configurada o instalada.
 
+### Corregido
+
+- **Pestañas del repositorio con 12 vistas** (#256): ya no se desplazan con flechas ni dejan «Historial» cortado. La
+  barra muestra las pestañas que caben enteras y agrupa el resto en un menú «Más ▾» al final; la pestaña activa
+  siempre se ve (si estaba en el menú, ocupa el sitio de la última visible). Se recalcula al cambiar el ancho de la
+  ventana o abrir el asistente. El menú se recorre con flechas, Inicio y Fin, y Escape lo cierra y devuelve el foco;
+  las flechas siguen recorriendo las doce pestañas.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido

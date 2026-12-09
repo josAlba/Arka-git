@@ -2806,8 +2806,8 @@ select {
   min-width: 0;
   min-height: 0;
 }
-/* #230: la barra de pestañas nunca parte una pestaña; si no caben, se desplaza en
-   horizontal con degradado y botón en cada borde con contenido oculto. */
+/* #230: la barra de pestañas nunca parte una pestaña (lo que no cabe va al menú «Más»,
+   ver #256 al final). */
 .viewtabs-bar {
   position: relative;
   flex-shrink: 0;
@@ -2827,11 +2827,6 @@ select {
 }
 .viewtabs::-webkit-scrollbar {
   display: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .viewtabs {
-    scroll-behavior: smooth;
-  }
 }
 .viewtab {
   flex-shrink: 0;
@@ -2865,42 +2860,6 @@ select {
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-.viewtabs-scroll {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 1;
-  width: 32px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  color: var(--fg-1);
-  cursor: pointer;
-  visibility: hidden;
-  opacity: 0;
-  transition: opacity var(--transition), color var(--transition);
-}
-.viewtabs-scroll .icon {
-  width: 16px;
-  height: 16px;
-}
-.viewtabs-scroll:hover {
-  color: var(--accent);
-}
-.viewtabs-scroll.left {
-  left: 0;
-  background: linear-gradient(to right, var(--bg-0) 55%, transparent);
-}
-.viewtabs-scroll.right {
-  right: 0;
-  background: linear-gradient(to left, var(--bg-0) 55%, transparent);
-}
-.viewtabs-bar.overflow-left .viewtabs-scroll.left,
-.viewtabs-bar.overflow-right .viewtabs-scroll.right {
-  visibility: visible;
-  opacity: 1;
 }
 .viewtab.active {
   color: var(--fg-0);
@@ -15897,4 +15856,118 @@ button.sig-badge:focus-visible {
       "hint hint"
       "origin origin";
   }
+}
+
+/* #256 pestañas «Más» */
+/* Se ven las pestañas que caben enteras; el resto va al menú «Más ▾» del final. Sin
+   desplazamiento ni pestañas cortadas. `.measuring` lo muestra todo un instante (en el
+   mismo frame, sin pintar) para medir los anchos. */
+.viewtabs-bar {
+  display: flex;
+  align-items: flex-end;
+}
+.viewtabs {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.viewtab[hidden],
+.viewtabs-more[hidden] {
+  display: none;
+}
+.viewtabs-bar.measuring .viewtab[hidden] {
+  display: flex;
+}
+.viewtabs-bar.measuring .viewtabs-more[hidden] {
+  display: block;
+}
+.viewtabs-more {
+  position: relative;
+  flex: none;
+  padding: 6px 12px 0 0;
+}
+.viewtabs-more-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  padding: 7px 10px 7px 14px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--fg-1);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--transition),
+    color var(--transition);
+}
+.viewtabs-more-btn:hover,
+.viewtabs-more.open .viewtabs-more-btn {
+  color: var(--fg-0);
+  background: var(--bg-1);
+}
+.viewtabs-more-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.viewtabs-more-btn .caret-icon {
+  display: inline-grid;
+  place-items: center;
+  transition: transform var(--transition);
+}
+.viewtabs-more-btn .icon {
+  width: 14px;
+  height: 14px;
+}
+.viewtabs-more-btn[aria-expanded='true'] .caret-icon {
+  transform: rotate(180deg);
+}
+.viewtabs-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+}
+.viewtabs-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 8px;
+  z-index: 45;
+  min-width: 200px;
+  max-height: min(70vh, 480px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-md);
+}
+.viewtabs-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.viewtabs-menu-item:hover,
+.viewtabs-menu-item:focus-visible {
+  background: var(--bg-3);
+}
+.viewtabs-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.viewtabs-menu-item[aria-checked='true'] {
+  color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.viewtabs-menu-item .viewtab-badge {
+  margin-left: auto;
 }

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { REPO, commitNotes, historyRows } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
@@ -33,7 +33,7 @@ async function expectNoSeriousViolations(page: Page, scope: string) {
 }
 
 async function openNotes(page: Page) {
-  await page.getByRole('tab', { name: 'Notas' }).click();
+  await openRepoTab(page, 'Notas');
   await expect(page.locator('.notes-view')).toBeVisible();
   await expect(page.locator('.note-row')).toHaveCount(commitNotes.length);
 }
