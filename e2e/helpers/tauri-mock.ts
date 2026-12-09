@@ -37,6 +37,15 @@ export async function installTauriMock(
         /** F-32.6: claves protegidas (nombre → passphrase); no forma parte del DTO real. */
         protectedKeys?: Record<string, string>;
       } & Record<string, unknown>;
+      // F-39: configuración de git simulada (escribir o borrar la cambia durante la sesión).
+      type GitConfigEntry = Record<string, unknown> & { key: string; value: string; scope: string };
+      const gitConfigState = JSON.parse(JSON.stringify(data.gitConfig)) as {
+        global: GitConfigEntry[];
+        local: GitConfigEntry[];
+        effective: Array<Record<string, unknown> & { key: string }>;
+        conflicts: Array<Record<string, unknown> & { key: string }>;
+      } & Record<string, unknown>;
+      const toolsState = JSON.parse(JSON.stringify(data.externalTools)) as Record<string, unknown>;
       const sshProtected = sshKeyState.protectedKeys ?? {};
       delete sshKeyState.protectedKeys;
       const sshPublicKey = (k: Record<string, unknown>) =>
@@ -62,6 +71,34 @@ export async function installTauriMock(
         reviewed: { ...(data.reviewReviewed as Record<string, string>) },
         drafts: [] as Array<Record<string, unknown>>,
         seq: 0,
+      };
+      // F-40: sparse checkout simulado (cobertura cono: raíz, carpetas y archivos de los padres).
+      const sparseState = JSON.parse(JSON.stringify(data.sparseCheckout)) as Record<string, unknown>;
+      const coneCovers = (dirs: string[] | null, file: string) => {
+        if (!dirs || !file.includes('/')) return true;
+        const parent = file.slice(0, file.lastIndexOf('/'));
+        return dirs.some((d) => file.startsWith(`${d}/`) || d.startsWith(`${parent}/`) || d === parent);
+      };
+      const sparsePreview = (next: string[] | null) => {
+        const current = sparseState.sparse ? (sparseState.paths as string[]) : null;
+        const top = sparseState.topLevel as string[];
+        const visible = (dirs: string[] | null) =>
+          top.filter((t) => !dirs || dirs.some((d) => d.split('/')[0] === t));
+        const before = visible(current);
+        const after = visible(next);
+        return {
+          appear: after.filter((t) => !before.includes(t)),
+          disappear: before.filter((t) => !after.includes(t)),
+          atRisk: (data.sparseDirty as string[]).filter(
+            (f) => coneCovers(current, f) && !coneCovers(next, f),
+          ),
+        };
+      };
+      const sparseMode = () => {
+        const partial = Boolean(sparseState.partialFilter);
+        const sparse = Boolean(sparseState.sparse);
+        sparseState.mode =
+          partial && sparse ? 'partial-sparse' : partial ? 'partial' : sparse ? 'sparse' : 'full';
       };
       const w = window as unknown as Record<string, unknown>;
 
@@ -239,8 +276,14 @@ export async function installTauriMock(
           case 'vc.diff':
             if (data.commitFileDiff) return data.commitFileDiff;
             return 'diff --git a/crates/arka-ui/src/a11y.rs b/crates/arka-ui/src/a11y.rs\nindex 1111111..2222222 100644\n--- a/crates/arka-ui/src/a11y.rs\n+++ b/crates/arka-ui/src/a11y.rs\n@@ -1,2 +1,3 @@\n # Arka Git\n+Nueva línea E2E\n';
-          case 'vc.fileDiff':
-            return fileDiff(String(payload.path ?? 'README.md'));
+          case 'vc.fileDiff': {
+            const path = String(payload.path ?? 'README.md');
+            // F-37: los binarios llegan sin hunks.
+            if ((data.binaryPaths as string[]).includes(path)) {
+              return { ...fileDiff(path), binary: true, added: 0, hunks: [] };
+            }
+            return fileDiff(path);
+          }
           case 'vc.status':
             return data.status;
           case 'vc.branches':
@@ -459,6 +502,11 @@ export async function installTauriMock(
             return data.trustedKeys;
           case 'vc.lfs.status':
             return data.lfsStatus;
+          // F-26.13/F-26.14 (#206)
+          case 'vc.lfs.fetch':
+            return null;
+          case 'vc.lfs.fsck':
+            return data.lfsFsck;
           case 'vc.ignore.preview': {
             // F-27.2: con el .gitignore de la carpeta, el archivo destino es el de su carpeta.
             if (payload.target === 'folder-gitignore') {
@@ -698,6 +746,37 @@ export async function installTauriMock(
           case 'vc.notes.remove':
           case 'vc.notes.push':
             return null;
+          case 'vc.sparse':
+            return { ...sparseState, paths: [...(sparseState.paths as string[])] };
+          case 'vc.sparse.preview':
+            return sparsePreview((payload.paths as string[] | null) ?? null);
+          case 'vc.sparse.add':
+            sparseState.paths = [
+              ...new Set([...(sparseState.paths as string[]), ...(payload.paths as string[])]),
+            ].sort();
+            return null;
+          case 'vc.sparse.set':
+          case 'vc.sparse.setEnabled': {
+            const enabled = type === 'vc.sparse.set' || Boolean(payload.enabled);
+            const next = enabled ? ((payload.paths as string[]) ?? []) : null;
+            if (!payload.confirmed && sparsePreview(next).atRisk.length > 0) {
+              throw { code: 'sparse.dirty-paths', message: 'Hay cambios sin commit fuera del nuevo conjunto' };
+            }
+            sparseState.sparse = enabled;
+            sparseState.cone = enabled;
+            sparseState.paths = next ?? [];
+            sparseMode();
+            return null;
+          }
+          // F-41: mejoras de código con IA.
+          case 'review.improvements.plan':
+            return data.improvementsPlan;
+          case 'review.improvements.analyze':
+            return { ...data.improvementsReport, aiDetection: Boolean(payload.detectAi) };
+          case 'review.patch.check':
+            return data.patchCheck;
+          case 'review.patch.apply':
+            return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':
@@ -902,6 +981,49 @@ export async function installTauriMock(
           }
           case 'sshKeys.uploadToGitHub':
             return null;
+          // F-39: configuración de git (los valores sensibles ya llegan redactados).
+          case 'gitConfig.list':
+            return payload.repo
+              ? gitConfigState
+              : { ...gitConfigState, local: [], hasLocal: false, conflicts: [] };
+          case 'gitConfig.set': {
+            const scope = String(payload.scope ?? 'global') as 'global' | 'local';
+            const key = String(payload.key);
+            const sensitive = /token|password|secret/i.test(key);
+            const value = sensitive ? '••••••' : String(payload.value ?? '');
+            const list = gitConfigState[scope];
+            const existing = list.find((e) => e.key === key);
+            if (existing) existing.value = value;
+            else
+              list.push({
+                key,
+                value,
+                origin: scope === 'global' ? '/home/ana/.gitconfig' : '/home/ana/proyectos/arka-git/.git/config',
+                scope,
+                sensitive,
+                readOnly: false,
+                effective: true,
+              });
+            const eff = gitConfigState.effective.find((e) => e.key === key);
+            if (scope === 'local' || !gitConfigState.local.some((e) => e.key === key)) {
+              if (eff) Object.assign(eff, { value, scope });
+              else gitConfigState.effective.push({ key, value, scope, sensitive });
+            }
+            if (key === 'diff.tool') toolsState.diffTool = value;
+            if (key === 'merge.tool') toolsState.mergeTool = value;
+            return null;
+          }
+          case 'gitConfig.unset': {
+            const scope = String(payload.scope ?? 'global') as 'global' | 'local';
+            gitConfigState[scope] = gitConfigState[scope].filter((e) => e.key !== payload.key);
+            gitConfigState.conflicts = gitConfigState.conflicts.filter((c) => c.key !== payload.key);
+            return null;
+          }
+          case 'gitConfig.externalTools':
+            return toolsState;
+          case 'gitConfig.openDiffTool':
+          case 'gitConfig.openMergeTool':
+            return null;
           case 'workspace.clone':
             return { path: `${payload.parentDir}/${payload.directoryName}` };
           case 'shell.notify':
@@ -909,6 +1031,25 @@ export async function installTauriMock(
           case 'shell.showInFolder':
           case 'shell.openAssistantWindow':
           case 'shell.openTerminal':
+            return null;
+          // F-37: un lado del visor de binarios (`rev^` = padre, `rev` = revisión).
+          case 'vc.blob': {
+            const side = payload.side as { kind: string; rev?: string };
+            const rev = String(side.rev ?? '');
+            const key =
+              side.kind === 'rev' ? (/\^1?$/.test(rev) ? 'rev^' : 'rev') : side.kind;
+            const path = String(payload.path ?? '');
+            return (
+              (data.blobs as Record<string, unknown>)[`${key}|${path}`] ?? {
+                path,
+                exists: false,
+                size: 0,
+                mime: 'application/octet-stream',
+                kind: 'binary',
+              }
+            );
+          }
+          case 'shell.openBlob':
             return null;
           default:
             if (!unknown.includes(type)) unknown.push(type);

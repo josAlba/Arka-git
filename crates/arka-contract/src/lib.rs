@@ -695,6 +695,15 @@ pub struct CloneRepository {
     pub branch: Option<String>,
     #[serde(default)]
     pub depth: Option<u32>,
+    /// F-40.1: clonado parcial (`--filter=blob:none` / `tree:0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<PartialCloneFilterDto>,
+    /// F-40.1: sparse checkout en cono con estas carpetas (`--sparse` + `sparse-checkout set`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sparse: Option<Vec<String>>,
+    /// F-26.15: «Descargar objetos LFS» desactivado ⇒ `GIT_LFS_SKIP_SMUDGE=1` (solo punteros).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_lfs: bool,
 }
 message!(CloneRepository, "workspace.clone", Command, PathDto);
 
@@ -3032,16 +3041,20 @@ message!(
 );
 
 /// F-26.2: archivo rastreado por LFS.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LfsFileDto {
     pub path: String,
+    /// F-26.12: OID completo (`sha256`).
     pub oid: String,
     /// `false` = en el árbol solo está el puntero (falta `git lfs pull`).
     pub downloaded: bool,
     /// F-26.9: tamaño del objeto (`git lfs ls-files -s`), en bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// F-26.12: el objeto ya está en `.git/lfs` (tras `git lfs fetch`); solo con `--json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached: Option<bool>,
 }
 
 /// F-26.9: tipo de archivo para el desglose de Git LFS.
@@ -3077,6 +3090,9 @@ pub struct LfsStatusDto {
     pub patterns: Vec<String>,
     #[serde(default)]
     pub files: Vec<LfsFileDto>,
+    /// F-26.14: el filtro y los hooks de LFS están activos en este repositorio (`git lfs install`).
+    #[serde(default)]
+    pub hooks_installed: bool,
     /// F-26.9: suma de los tamaños conocidos.
     #[serde(default)]
     pub total_bytes: u64,
@@ -3095,8 +3111,50 @@ message!(VcLfsStatus, "vc.lfs.status", Query, LfsStatusDto);
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LfsPull {
     pub repo: String,
+    /// F-26.13: solo esta ruta (`--include=<ruta>`); sin ella, todos los objetos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include: Option<String>,
 }
 message!(LfsPull, "vc.lfs.pull", Command, ());
+
+/// F-26.13: `git lfs fetch` (descarga a `.git/lfs` sin tocar el árbol; streaming de progreso).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LfsFetch {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include: Option<String>,
+}
+message!(LfsFetch, "vc.lfs.fetch", Command, ());
+
+/// F-26.14: problema que informa `git lfs fsck`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsFsckIssueDto {
+    /// `objects` o `pointer`.
+    pub scope: String,
+    /// `corruptObject`, `openError`, `nonCanonicalPointer`, `unexpectedGitObject`…
+    pub kind: String,
+    pub detail: String,
+}
+
+/// F-26.14: resultado de la comprobación de integridad.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsFsckDto {
+    pub ok: bool,
+    #[serde(default)]
+    pub issues: Vec<LfsFsckIssueDto>,
+    /// Salida de `git lfs fsck` (recortada).
+    #[serde(default)]
+    pub output: String,
+}
+
+/// F-26.14: `git lfs fsck --dry-run` (no mueve los objetos dañados: no muta).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcLfsFsck {
+    pub repo: String,
+}
+message!(VcLfsFsck, "vc.lfs.fsck", Query, LfsFsckDto);
 
 /// F-26.10: archivo grande que convendría llevar a Git LFS.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -6878,6 +6936,615 @@ pub struct PickPatchFiles {
 }
 message!(PickPatchFiles, "shell.pickPatchFiles", Query, Vec<String>);
 
+// ───────────────────────────── F-37: visor de imágenes y binarios ─────────────────────────────
+
+/// F-37.4: tamaño máximo (bytes) de un lado que se lee para previsualizarlo. Por encima, solo
+/// metadatos y la acción «Abrir en el visor del sistema».
+pub const BLOB_PREVIEW_LIMIT: u64 = 10 * 1024 * 1024;
+
+/// F-37: de dónde sale un lado del diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BlobSideDto {
+    /// Versión en una revisión (`git cat-file` de `<rev>:<ruta>`).
+    Rev { rev: String },
+    /// Versión preparada en el índice (`:<ruta>`).
+    Index,
+    /// Archivo del árbol de trabajo en disco.
+    WorkTree,
+}
+
+/// F-37: clase de contenido detectada (por cabecera y extensión).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlobKindDto {
+    Image,
+    Binary,
+    Text,
+    /// Puntero de Git LFS (el contenido real no está en el repositorio, #206).
+    LfsPointer,
+}
+
+/// F-37.5: metadatos de un puntero de Git LFS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsPointerDto {
+    pub oid: String,
+    pub size: u64,
+}
+
+/// F-37: un lado de un archivo binario o imagen en un diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlobDto {
+    pub path: String,
+    /// `false` si el lado no existe (archivo añadido o borrado).
+    pub exists: bool,
+    pub size: u64,
+    pub mime: String,
+    pub kind: BlobKindDto,
+    /// Formato de imagen legible (`PNG`, `JPEG`…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// Hash corto del blob (7 caracteres).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_hash: Option<String>,
+    /// Contenido en base64, solo para imágenes dentro del límite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    /// Supera [`BLOB_PREVIEW_LIMIT`]: no se lee el contenido.
+    #[serde(default)]
+    pub too_large: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lfs: Option<LfsPointerDto>,
+}
+
+/// F-37: un lado (revisión, índice o disco) de un archivo para el visor de binarios.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcBlob {
+    pub repo: String,
+    pub path: String,
+    pub side: BlobSideDto,
+}
+message!(VcBlob, "vc.blob", Query, BlobDto);
+
+/// F-37.4: abre un lado en el visor del sistema (las revisiones se copian a un temporal).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenBlob {
+    pub repo: String,
+    pub path: String,
+    pub side: BlobSideDto,
+}
+message!(OpenBlob, "shell.openBlob", Command, ());
+
+#[cfg(test)]
+mod f_37_tests {
+    use super::*;
+
+    #[test]
+    fn f_37_el_lado_del_blob_viaja_etiquetado() {
+        let rev = serde_json::to_string(&BlobSideDto::Rev { rev: "HEAD".into() }).unwrap();
+        assert_eq!(rev, r#"{"kind":"rev","rev":"HEAD"}"#);
+        assert_eq!(
+            serde_json::to_string(&BlobSideDto::WorkTree).unwrap(),
+            r#"{"kind":"workTree"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<BlobSideDto>(r#"{"kind":"index"}"#).unwrap(),
+            BlobSideDto::Index
+        );
+        assert_eq!(
+            serde_json::to_value(BlobKindDto::LfsPointer).unwrap(),
+            "lfsPointer"
+        );
+    }
+
+    #[test]
+    fn f_37_un_blob_ausente_no_serializa_campos_vacios() {
+        let dto: BlobDto = serde_json::from_str(
+            r#"{"path":"a.png","exists":false,"size":0,"mime":"image/png","kind":"image"}"#,
+        )
+        .unwrap();
+        assert!(!dto.too_large);
+        let json = serde_json::to_string(&dto).unwrap();
+        assert!(!json.contains("data"), "{json}");
+        assert!(!json.contains("lfs"), "{json}");
+    }
+}
+
+// ─────────────────── Configuración de git y herramientas externas (F-39) ───────────────────
+
+/// F-39.1: ámbito editable de la configuración de git.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GitConfigScope {
+    #[default]
+    Global,
+    Local,
+}
+
+/// F-39.1: entrada de `git config --list --show-origin`. Un valor sensible llega redactado.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConfigEntryDto {
+    pub key: String,
+    /// Valor tal cual o redactado si `sensitive`.
+    #[serde(default)]
+    pub value: String,
+    /// Archivo de origen (`/home/ana/.gitconfig`).
+    #[serde(default)]
+    pub origin: String,
+    pub scope: GitConfigScope,
+    /// El valor se ha redactado: editarlo exige escribir uno nuevo.
+    #[serde(default)]
+    pub sensitive: bool,
+    /// No se puede editar ni borrar desde Arka (`credential.helper`, claves con credenciales).
+    #[serde(default)]
+    pub read_only: bool,
+    /// Es el valor que usa git (no lo anula otro ámbito ni una aparición posterior).
+    #[serde(default)]
+    pub effective: bool,
+}
+
+/// F-39.4: valor efectivo de una clave y el ámbito que lo aporta (`system`, `global`, `local`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConfigEffectiveDto {
+    pub key: String,
+    pub value: String,
+    pub scope: String,
+    #[serde(default)]
+    pub sensitive: bool,
+}
+
+/// F-39.4: clave definida en global y en local con valores distintos (gana local).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConfigConflictDto {
+    pub key: String,
+    pub global_value: String,
+    pub local_value: String,
+}
+
+/// F-39.1: configuración global y, si hay repositorio, local.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConfigDto {
+    pub global: Vec<GitConfigEntryDto>,
+    #[serde(default)]
+    pub local: Vec<GitConfigEntryDto>,
+    /// Se ha leído la configuración local de un repositorio.
+    #[serde(default)]
+    pub has_local: bool,
+    #[serde(default)]
+    pub effective: Vec<GitConfigEffectiveDto>,
+    #[serde(default)]
+    pub conflicts: Vec<GitConfigConflictDto>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GitConfig {
+    /// Repositorio para la pestaña local; `None` = solo global.
+    #[serde(default)]
+    pub repo: Option<String>,
+}
+message!(GitConfig, "gitConfig.list", Query, GitConfigDto);
+
+/// F-39.2: `git config --global|--local <clave> <valor>`. El valor nunca aparece en `Debug`.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetGitConfig {
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub scope: GitConfigScope,
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
+}
+message!(SetGitConfig, "gitConfig.set", Command, ());
+
+impl std::fmt::Debug for SetGitConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SetGitConfig")
+            .field("repo", &self.repo)
+            .field("scope", &self.scope)
+            .field("key", &self.key)
+            .field("value", &"***")
+            .finish()
+    }
+}
+
+/// F-39.2: `git config --global|--local --unset-all <clave>` (tras confirmación en la UI).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnsetGitConfig {
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub scope: GitConfigScope,
+    pub key: String,
+}
+message!(UnsetGitConfig, "gitConfig.unset", Command, ());
+
+/// F-39.5: herramienta de `git difftool|mergetool --tool-help`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalToolDto {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// Instalada (git la puede lanzar).
+    #[serde(default)]
+    pub available: bool,
+    /// Definida por el usuario con `difftool.<nombre>.cmd` / `mergetool.<nombre>.cmd`.
+    #[serde(default)]
+    pub user_defined: bool,
+}
+
+/// F-39.5: herramientas detectadas y las preferidas (`diff.tool` / `merge.tool` efectivos).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalToolsDto {
+    pub diff_tools: Vec<ExternalToolDto>,
+    pub merge_tools: Vec<ExternalToolDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff_tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_tool: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ExternalTools {
+    #[serde(default)]
+    pub repo: Option<String>,
+}
+message!(
+    ExternalTools,
+    "gitConfig.externalTools",
+    Query,
+    ExternalToolsDto
+);
+
+/// F-39.6: abre el diff de un archivo en la herramienta externa (`git difftool`, proceso aparte).
+/// Sin `commit`: cambios del árbol de trabajo (`staged` = preparados). Con `commit`: ese commit
+/// contra `parent` (o su primer padre).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenDiffTool {
+    pub repo: String,
+    pub path: String,
+    #[serde(default)]
+    pub staged: bool,
+    #[serde(default)]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub parent: Option<String>,
+}
+message!(OpenDiffTool, "gitConfig.openDiffTool", Command, ());
+
+/// F-39.6: abre un archivo en conflicto en la herramienta externa (`git mergetool`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenMergeTool {
+    pub repo: String,
+    pub path: String,
+}
+message!(OpenMergeTool, "gitConfig.openMergeTool", Command, ());
+
+// ───────────────────────────── Sparse checkout y clonado parcial (F-40) ─────────────────────────────
+
+/// F-40.1: filtro de clonado parcial (`git clone --filter=…`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PartialCloneFilterDto {
+    /// `--filter=blob:none`: historial completo, contenidos bajo demanda.
+    BlobNone,
+    /// `--filter=tree:0`: ni árboles ni contenidos hasta que hagan falta.
+    TreeZero,
+}
+
+impl PartialCloneFilterDto {
+    /// Valor del argumento `--filter=` de git.
+    pub fn git_spec(self) -> &'static str {
+        match self {
+            Self::BlobNone => "blob:none",
+            Self::TreeZero => "tree:0",
+        }
+    }
+}
+
+/// F-40.2: modo del working tree (completo, parcial, sparse o ambos).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckoutModeDto {
+    #[default]
+    Full,
+    Partial,
+    Sparse,
+    PartialSparse,
+}
+
+/// F-40.2: estado de sparse checkout y clonado parcial del worktree.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SparseCheckoutDto {
+    pub mode: CheckoutModeDto,
+    /// `core.sparseCheckout`.
+    pub sparse: bool,
+    /// `core.sparseCheckoutCone` (solo se gestionan patrones cone).
+    #[serde(default)]
+    pub cone: bool,
+    /// `remote.<r>.partialclonefilter` del primer remoto que lo tenga.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_filter: Option<String>,
+    /// Remoto promisor (el del filtro).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_remote: Option<String>,
+    /// Carpetas incluidas (`git sparse-checkout list`); vacío si no es sparse.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// Carpetas de primer nivel de HEAD (para mostrar cuáles están presentes).
+    #[serde(default)]
+    pub top_level: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcSparseCheckout {
+    pub repo: String,
+}
+message!(VcSparseCheckout, "vc.sparse", Query, SparseCheckoutDto);
+
+/// F-40.3: qué cambia al aplicar un conjunto de rutas (o al desactivar con `paths: None`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SparsePreviewDto {
+    /// Carpetas de primer nivel que aparecen.
+    #[serde(default)]
+    pub appear: Vec<String>,
+    /// Carpetas de primer nivel que desaparecen.
+    #[serde(default)]
+    pub disappear: Vec<String>,
+    /// Archivos con cambios sin commit que quedarían fuera del conjunto.
+    #[serde(default)]
+    pub at_risk: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcSparsePreview {
+    pub repo: String,
+    /// `None` = desactivar sparse (todo vuelve a aparecer).
+    #[serde(default)]
+    pub paths: Option<Vec<String>>,
+}
+message!(
+    VcSparsePreview,
+    "vc.sparse.preview",
+    Query,
+    SparsePreviewDto
+);
+
+/// F-40.3: sustituye el conjunto de carpetas (`git sparse-checkout set --cone`).
+/// Si hay cambios sin commit fuera del nuevo conjunto exige `confirmed`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetSparsePaths {
+    pub repo: String,
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub confirmed: bool,
+}
+message!(SetSparsePaths, "vc.sparse.set", Command, ());
+
+/// F-40.3: añade carpetas al conjunto (`git sparse-checkout add`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddSparsePaths {
+    pub repo: String,
+    pub paths: Vec<String>,
+}
+message!(AddSparsePaths, "vc.sparse.add", Command, ());
+
+/// F-40.4: activa (equivale a `init --cone` sin patrones previos) o desactiva (`disable`).
+/// Activar deja solo los archivos de la raíz: con cambios fuera exige `confirmed`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetSparseEnabled {
+    pub repo: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub confirmed: bool,
+}
+message!(SetSparseEnabled, "vc.sparse.setEnabled", Command, ());
+
+// ───────────────────────────── Mejoras de código con IA (F-41) ─────────────────────────────
+
+/// F-41.1: qué se analiza: un commit o un rango (PR, rama frente a su base o comparación).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ImprovementTargetDto {
+    Commit { hash: String },
+    Range(ReviewTargetDto),
+}
+
+/// F-41.3: categoría de un hallazgo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ImprovementCategoryDto {
+    Simplification,
+    Readability,
+    Performance,
+    Errors,
+    Security,
+    Tests,
+    Architecture,
+}
+
+/// F-41.3: severidad de un hallazgo (de más a menos importante).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ImprovementSeverityDto {
+    Important,
+    Minor,
+    Nit,
+}
+
+/// F-41.3: el hallazgo se apoya en el diff (`evidence`) o es una inferencia del modelo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FindingBasisDto {
+    Evidence,
+    #[default]
+    Inference,
+}
+
+/// F-41.3: mejora propuesta por la IA (nunca se aplica sola).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImprovementFindingDto {
+    pub id: String,
+    pub category: ImprovementCategoryDto,
+    pub severity: ImprovementSeverityDto,
+    pub path: String,
+    pub start_line: u32,
+    pub end_line: u32,
+    pub message: String,
+    /// Diff unificado sugerido, ya normalizado (cabeceras `---`/`+++`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_diff: Option<String>,
+    pub basis: FindingBasisDto,
+}
+
+/// F-41.5: probabilidad estimada de que un bloque lo haya generado una IA (heurística, no prueba).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiLikelihoodDto {
+    Low,
+    Medium,
+    High,
+}
+
+/// F-41.5: de dónde sale la estimación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiSignalSourceDto {
+    /// Trailers o marcas de herramientas en los mensajes de commit.
+    Metadata,
+    /// Juicio del modelo sobre el estilo del bloque.
+    Model,
+}
+
+/// F-41.5: estimación por archivo o bloque con las señales que la explican.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCodeEstimateDto {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_line: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<u32>,
+    pub likelihood: AiLikelihoodDto,
+    pub source: AiSignalSourceDto,
+    pub signals: Vec<String>,
+}
+
+/// F-41.2: lo que se enviaría al proveedor, para confirmarlo antes de gastar tokens.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImprovementsPlanDto {
+    /// Archivos que se envían.
+    pub files: Vec<String>,
+    /// Líneas añadidas o borradas que se envían.
+    pub lines: u32,
+    /// Caracteres del prompt completo.
+    pub chars: u32,
+    /// Tokens aproximados de entrada (~4 caracteres por token).
+    pub tokens: u64,
+    pub provider: String,
+    pub model: String,
+    /// Archivos que nunca se envían (política de secretos, lockfiles, binarios).
+    pub omitted: Vec<String>,
+    /// Archivos recortados por el presupuesto (se analiza solo el principio).
+    pub truncated: Vec<String>,
+    /// Hay memoria del repositorio indexada que se adjunta como contexto.
+    pub memory: bool,
+}
+
+/// F-41.3/F-41.5: resultado del análisis.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImprovementsReportDto {
+    pub findings: Vec<ImprovementFindingDto>,
+    pub ai_estimates: Vec<AiCodeEstimateDto>,
+    pub analyzed: Vec<String>,
+    pub omitted: Vec<String>,
+    pub truncated: Vec<String>,
+    /// Commit head analizado (para convertir hallazgos en borradores de F-33).
+    pub head_hash: String,
+    pub ai_detection: bool,
+}
+
+/// F-41.2: estimación de archivos, líneas y tokens sin llamar al modelo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanImprovements {
+    pub repo: String,
+    pub target: ImprovementTargetDto,
+}
+message!(
+    PlanImprovements,
+    "review.improvements.plan",
+    Query,
+    ImprovementsPlanDto
+);
+
+/// F-41.3: analiza mejoras (y, si se pide, la estimación de código generado por IA).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeImprovements {
+    pub repo: String,
+    pub target: ImprovementTargetDto,
+    #[serde(default)]
+    pub detect_ai: bool,
+}
+message!(
+    AnalyzeImprovements,
+    "review.improvements.analyze",
+    Query,
+    ImprovementsReportDto
+);
+
+/// F-41.4: resultado de `git apply --check` sobre el working tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestedPatchCheckDto {
+    pub ok: bool,
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// F-41.4: comprueba si el diff sugerido se puede aplicar (no toca nada).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckSuggestedPatch {
+    pub repo: String,
+    pub patch: String,
+}
+message!(
+    CheckSuggestedPatch,
+    "review.patch.check",
+    Query,
+    SuggestedPatchCheckDto
+);
+
+/// F-41.4: aplica el diff sugerido al working tree (sin commit), tras confirmación en la UI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplySuggestedPatch {
+    pub repo: String,
+    pub patch: String,
+}
+message!(ApplySuggestedPatch, "review.patch.apply", Command, ());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7162,6 +7829,8 @@ mod tests {
             UpdateSubmoduleRemote::TYPE,
             VcLfsStatus::TYPE,
             LfsPull::TYPE,
+            LfsFetch::TYPE,
+            VcLfsFsck::TYPE,
             VcLargeFiles::TYPE,
             VcLfsTrackPreview::TYPE,
             ConfigureLfs::TYPE,
@@ -7221,6 +7890,24 @@ mod tests {
             VcPreviewPatch::TYPE,
             VcApplyPatch::TYPE,
             PickPatchFiles::TYPE,
+            // F-39
+            GitConfig::TYPE,
+            SetGitConfig::TYPE,
+            UnsetGitConfig::TYPE,
+            ExternalTools::TYPE,
+            OpenDiffTool::TYPE,
+            OpenMergeTool::TYPE,
+            // F-40
+            VcSparseCheckout::TYPE,
+            VcSparsePreview::TYPE,
+            SetSparsePaths::TYPE,
+            AddSparsePaths::TYPE,
+            SetSparseEnabled::TYPE,
+            // F-41
+            PlanImprovements::TYPE,
+            AnalyzeImprovements::TYPE,
+            CheckSuggestedPatch::TYPE,
+            ApplySuggestedPatch::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
@@ -7452,6 +8139,45 @@ mod tests {
         assert_eq!(json["suggestedBackup"], "respaldo/main");
         assert_eq!(RecoverState::TYPE, "vc.recoverState");
         assert_eq!(VcReflogExpiry::TYPE, "vc.reflog.expiry");
+    }
+
+    #[test]
+    fn f_26_12_a_f_26_15_objetos_acciones_y_clon_sin_lfs() {
+        let pull: LfsPull = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(pull.include, None);
+        let fetch: LfsFetch = serde_json::from_str(r#"{"repo":"/r","include":"a.psd"}"#).unwrap();
+        assert_eq!(fetch.include.as_deref(), Some("a.psd"));
+        assert_eq!(LfsFetch::TYPE, "vc.lfs.fetch");
+        assert_eq!(VcLfsFsck::TYPE, "vc.lfs.fsck");
+        let fsck = LfsFsckDto {
+            ok: false,
+            issues: vec![LfsFsckIssueDto {
+                scope: "objects".into(),
+                kind: "corruptObject".into(),
+                detail: "a.bin".into(),
+            }],
+            output: String::new(),
+        };
+        assert_eq!(
+            serde_json::to_value(&fsck).unwrap()["issues"][0]["kind"],
+            "corruptObject"
+        );
+        let status = LfsStatusDto {
+            hooks_installed: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&status).unwrap()["hooksInstalled"],
+            true
+        );
+        let clone: CloneRepository = serde_json::from_str(
+            r#"{"url":"u","parentDir":"/p","directoryName":"d","skipLfs":true}"#,
+        )
+        .unwrap();
+        assert!(clone.skip_lfs);
+        let old: CloneRepository =
+            serde_json::from_str(r#"{"url":"u","parentDir":"/p","directoryName":"d"}"#).unwrap();
+        assert!(!old.skip_lfs);
     }
 
     #[test]
@@ -8596,5 +9322,123 @@ mod tests {
             serde_json::to_value(RepoOperation::Am).unwrap(),
             serde_json::json!("am")
         );
+    }
+
+    #[test]
+    fn f_39_set_git_config_nunca_muestra_el_valor_en_debug() {
+        let msg: SetGitConfig = serde_json::from_str(
+            r#"{"scope":"local","repo":"/r","key":"github.token","value":"ghp_secreto"}"#,
+        )
+        .unwrap();
+        assert_eq!(msg.scope, GitConfigScope::Local);
+        let debug = format!("{msg:?}");
+        assert!(!debug.contains("ghp_secreto"));
+        assert!(debug.contains("github.token"));
+        assert_eq!(SetGitConfig::KIND, MessageKind::Command);
+        assert_eq!(GitConfig::KIND, MessageKind::Query);
+    }
+
+    #[test]
+    fn f_39_configuracion_serializa_en_camel_case() {
+        let entry = GitConfigEntryDto {
+            key: "pull.rebase".into(),
+            value: "true".into(),
+            origin: "/home/ana/.gitconfig".into(),
+            scope: GitConfigScope::Global,
+            read_only: true,
+            ..GitConfigEntryDto::default()
+        };
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!(json["scope"], "global");
+        assert_eq!(json["readOnly"], true);
+        let q: GitConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(q.repo, None);
+        let open: OpenDiffTool =
+            serde_json::from_str(r#"{"repo":"/r","path":"a.rs","staged":true}"#).unwrap();
+        assert!(open.staged);
+        assert_eq!(open.commit, None);
+        let tools = ExternalToolsDto::default();
+        assert!(
+            serde_json::to_value(tools)
+                .unwrap()
+                .get("diffTool")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn f_40_sparse_y_clonado_parcial_serializan_en_camel_case() {
+        let clone: CloneRepository =
+            serde_json::from_str(r#"{"url":"u","parentDir":"/p","directoryName":"d"}"#).unwrap();
+        assert!(clone.filter.is_none() && clone.sparse.is_none());
+        let json = serde_json::to_value(&clone).unwrap();
+        assert!(json.get("filter").is_none() && json.get("sparse").is_none());
+        let clone: CloneRepository = serde_json::from_str(
+            r#"{"url":"u","parentDir":"/p","directoryName":"d","filter":"tree-zero","sparse":["apps/web"]}"#,
+        )
+        .unwrap();
+        assert_eq!(clone.filter, Some(PartialCloneFilterDto::TreeZero));
+        assert_eq!(clone.filter.unwrap().git_spec(), "tree:0");
+        assert_eq!(PartialCloneFilterDto::BlobNone.git_spec(), "blob:none");
+        assert_eq!(clone.sparse, Some(vec!["apps/web".to_string()]));
+        let dto = SparseCheckoutDto {
+            mode: CheckoutModeDto::PartialSparse,
+            sparse: true,
+            cone: true,
+            partial_filter: Some("blob:none".into()),
+            partial_remote: Some("origin".into()),
+            paths: vec!["apps".into()],
+            top_level: vec!["apps".into(), "libs".into()],
+        };
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["mode"], "partial-sparse");
+        assert_eq!(json["partialFilter"], "blob:none");
+        assert_eq!(json["topLevel"][1], "libs");
+        let preview: SparsePreviewDto = serde_json::from_str("{}").unwrap();
+        assert!(preview.at_risk.is_empty());
+        let set: SetSparsePaths = serde_json::from_str(r#"{"repo":"/r","paths":[]}"#).unwrap();
+        assert!(!set.confirmed);
+        let q: VcSparsePreview = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert!(q.paths.is_none());
+    }
+
+    #[test]
+    fn f_41_mejoras_con_ia_serializan_en_camel_case() {
+        let q: AnalyzeImprovements = serde_json::from_str(
+            r#"{"repo":"/r","target":{"kind":"range","base":"main","head":"x","pr":7},"detectAi":true}"#,
+        )
+        .unwrap();
+        assert!(q.detect_ai);
+        assert_eq!(
+            q.target,
+            ImprovementTargetDto::Range(ReviewTargetDto {
+                base: "main".into(),
+                head: "x".into(),
+                pr: Some(7),
+            })
+        );
+        let c = serde_json::to_value(ImprovementTargetDto::Commit { hash: "abc".into() }).unwrap();
+        assert_eq!(c, serde_json::json!({"kind":"commit","hash":"abc"}));
+        let finding = ImprovementFindingDto {
+            id: "f1".into(),
+            category: ImprovementCategoryDto::Simplification,
+            severity: ImprovementSeverityDto::Nit,
+            path: "a.rs".into(),
+            start_line: 1,
+            end_line: 2,
+            message: "m".into(),
+            suggested_diff: None,
+            basis: FindingBasisDto::Evidence,
+        };
+        let json = serde_json::to_value(&finding).unwrap();
+        assert_eq!(json["startLine"], 1);
+        assert_eq!(json["category"], "simplification");
+        assert_eq!(json["basis"], "evidence");
+        assert!(json.get("suggestedDiff").is_none());
+        assert!(ImprovementSeverityDto::Important < ImprovementSeverityDto::Nit);
+        assert!(AiLikelihoodDto::High > AiLikelihoodDto::Medium);
+        assert_eq!(AnalyzeImprovements::KIND, MessageKind::Query);
+        assert_eq!(ApplySuggestedPatch::KIND, MessageKind::Command);
+        assert_eq!(CheckSuggestedPatch::TYPE, "review.patch.check");
     }
 }

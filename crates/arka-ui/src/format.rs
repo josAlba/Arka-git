@@ -434,6 +434,85 @@ pub fn submodule_pointer_change(diff: &str) -> Option<(Option<String>, Option<St
     (old.is_some() || new.is_some()).then_some((old, new))
 }
 
+/// F-26.12: metadatos de un puntero de Git LFS (`oid sha256:<hex>` y `size <bytes>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LfsPointer {
+    pub oid: String,
+    pub size: Option<u64>,
+}
+
+/// F-26.12: si el diff de un archivo es un cambio de puntero de Git LFS, el puntero de antes y el
+/// de después (cualquiera puede faltar: archivo añadido o borrado). `None` si es un diff normal.
+pub fn lfs_pointer_change(diff: &str) -> Option<(Option<LfsPointer>, Option<LfsPointer>)> {
+    if diff.matches("diff --git ").count() > 1 {
+        return None;
+    }
+    let mut is_pointer = false;
+    let (mut old_oid, mut old_size, mut new_oid, mut new_size) = (None, None, None, None);
+    let mut in_hunk = false;
+    for line in diff.lines() {
+        if line.starts_with("@@") {
+            in_hunk = true;
+            continue;
+        }
+        if !in_hunk || line.starts_with('\\') {
+            continue;
+        }
+        let mut chars = line.chars();
+        let (old_side, new_side) = match chars.next() {
+            Some(' ') => (true, true),
+            Some('-') => (true, false),
+            Some('+') => (false, true),
+            _ => continue,
+        };
+        let text = chars.as_str().trim();
+        if text.is_empty() {
+            continue;
+        }
+        let (key, value) = text.split_once(' ').unwrap_or((text, ""));
+        match key {
+            "version" if value.starts_with("https://git-lfs.github.com/spec/") => is_pointer = true,
+            "oid" => {
+                let oid = value.strip_prefix("sha256:").unwrap_or(value).to_string();
+                if old_side {
+                    old_oid = Some(oid.clone());
+                }
+                if new_side {
+                    new_oid = Some(oid);
+                }
+            }
+            "size" => {
+                let size = value.parse::<u64>().ok();
+                if old_side {
+                    old_size = size;
+                }
+                if new_side {
+                    new_size = size;
+                }
+            }
+            k if k.starts_with("ext-") => {}
+            // Cualquier otra línea: no es un puntero.
+            _ => return None,
+        }
+    }
+    let side = |oid: Option<String>, size| oid.map(|oid| LfsPointer { oid, size });
+    let old = side(old_oid, old_size);
+    let new = side(new_oid, new_size);
+    (is_pointer && (old.is_some() || new.is_some())).then_some((old, new))
+}
+
+/// F-26.12 + F-37: el bloque de puntero LFS solo se usa como respaldo cuando el visor de blobs
+/// (F-37) no previsualiza el archivo; si lo hace, el visor ya muestra OID y tamaño.
+pub fn lfs_pointer_fallback(
+    diff: &str,
+    viewer_previews: bool,
+) -> Option<(Option<LfsPointer>, Option<LfsPointer>)> {
+    if viewer_previews {
+        return None;
+    }
+    lfs_pointer_change(diff)
+}
+
 /// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
 pub fn terminal_title(branch: &str, shell: &str) -> String {
     format!("{branch} · {shell}")
@@ -1158,6 +1237,59 @@ mod head_anchor_tests {
         assert_eq!(default_submodule_path("../local-lib"), "local-lib");
         assert_eq!(default_submodule_path("git@host:repo"), "repo");
         assert_eq!(default_submodule_path(""), "");
+    }
+
+    #[test]
+    fn f_26_12_detecta_el_cambio_de_puntero_de_git_lfs() {
+        let a = "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393";
+        let b = "9e2f001ab3aa2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393";
+        let modified = format!(
+            "diff --git a/logo.psd b/logo.psd\nindex 1..2 100644\n--- a/logo.psd\n+++ b/logo.psd\n\
+             @@ -1,3 +1,3 @@\n version https://git-lfs.github.com/spec/v1\n-oid sha256:{a}\n\
+             -size 1500\n+oid sha256:{b}\n+size 2048\n"
+        );
+        let (old, new) = lfs_pointer_change(&modified).unwrap();
+        assert_eq!(
+            old,
+            Some(LfsPointer {
+                oid: a.into(),
+                size: Some(1500)
+            })
+        );
+        assert_eq!(new.unwrap().size, Some(2048));
+        // Mismo tamaño (línea de contexto) y archivo nuevo.
+        let added = format!(
+            "@@ -0,0 +1,3 @@\n+version https://git-lfs.github.com/spec/v1\n+oid sha256:{b}\n+size 9\n"
+        );
+        let (old, new) = lfs_pointer_change(&added).unwrap();
+        assert_eq!(old, None);
+        assert_eq!(new.unwrap().oid, b);
+        let same_size = format!(
+            "@@ -1,3 +1,3 @@\n version https://git-lfs.github.com/spec/v1\n-oid sha256:{a}\n+oid sha256:{b}\n size 7\n"
+        );
+        let (old, new) = lfs_pointer_change(&same_size).unwrap();
+        assert_eq!((old.unwrap().size, new.unwrap().size), (Some(7), Some(7)));
+        // Diffs normales, o con más de un archivo, no son punteros.
+        assert_eq!(lfs_pointer_change("@@ -1 +1 @@\n-hola\n+adiós\n"), None);
+        assert_eq!(
+            lfs_pointer_change("@@ -1 +1 @@\n+oid sha256:abc\n+size 3\n"),
+            None
+        );
+        let two = format!("diff --git a/x b/x\n{added}diff --git a/y b/y\n{added}");
+        assert_eq!(lfs_pointer_change(&two), None);
+    }
+
+    #[test]
+    fn f_26_12_el_puntero_lfs_no_se_duplica_con_el_visor_de_blobs() {
+        let b = "9e2f001ab3aa2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393";
+        let added = format!(
+            "@@ -0,0 +1,3 @@\n+version https://git-lfs.github.com/spec/v1\n+oid sha256:{b}\n+size 9\n"
+        );
+        // Sin visor (no hay lados de blob): respaldo textual de F-26.12.
+        assert!(lfs_pointer_fallback(&added, false).is_some());
+        // Con el visor de F-37 previsualizando el archivo: solo el visor.
+        assert_eq!(lfs_pointer_fallback(&added, true), None);
+        assert_eq!(lfs_pointer_fallback("@@ -1 +1 @@\n-a\n+b\n", false), None);
     }
 
     #[test]

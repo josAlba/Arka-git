@@ -28,6 +28,49 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   un resumen con confirmación, aplica con `git am --3way` (conserva el autor) o `git apply` (solo árbol de trabajo).
   Un conflicto en `git am` deja la operación en curso con Continuar, Saltar y Abortar y el editor de conflictos.
 
+- **Visor de imágenes y binarios en el diff** (F-37, #211): en el detalle de commit, Cambios, el stash y Comparar,
+  las imágenes (PNG, JPEG, GIF, WebP, SVG y AVIF) se ven antes/después lado a lado o con cortinilla, con formato,
+  dimensiones, tamaño y hash, y un placeholder si el archivo se añadió o se borró. El SVG se muestra siempre dentro
+  de `<img>` (sus scripts no se ejecutan). Los demás binarios muestran tamaño antes/después, hash corto y tipo MIME
+  sin intentar pintar su contenido, y los punteros de Git LFS su OID y tamaño. Por encima de 10 MiB no se carga el
+  contenido y se ofrece «Abrir en el visor del sistema». La carga es perezosa y respeta `prefers-reduced-motion`.
+
+- **Configuración de git y herramientas externas** (F-39, #209): nueva sección «Configuración de git» en Ajustes con
+  pestañas Global y Local (con un repositorio abierto), clave, valor y archivo de origen de cada entrada, búsqueda,
+  edición en línea, alta con validación de la clave y borrado con wizard de confirmación (`git config --unset-all`).
+  Atajos para `core.autocrlf`, `core.editor`, `core.pager`, `pull.rebase`, `fetch.prune`, `diff.tool` y
+  `merge.tool` con el valor efectivo y aviso cuando global y local definen la misma clave con valores distintos. Los
+  valores sensibles (tokens, contraseñas, `credential.*`, `http.*.extraheader`, URLs con credenciales) se redactan
+  antes de llegar a la interfaz y tampoco quedan en la auditoría; `credential.helper` es de solo lectura. Detecta las
+  herramientas de diff y merge instaladas y añade «Abrir en herramienta externa» en el diff de Cambios y del detalle
+  de commit y «Resolver en herramienta externa» en los conflictos (`git difftool` / `git mergetool` como proceso
+  aparte), con aviso si no hay ninguna configurada o instalada.
+
+- **Sparse checkout y clonado parcial para monorepos** (F-40, #207, MVP): el wizard de clonar ofrece clonado parcial
+  (`--filter=blob:none` o `tree:0`) y sparse checkout por carpetas, y resume el modo antes de clonar. Nueva tarjeta
+  «Rutas del worktree» en Salud con el modo (completo, parcial, sparse), las carpetas incluidas y las de primer nivel
+  que están fuera; añadir una carpeta es directo y quitarla, activar o desactivar pasan por un wizard con las carpetas
+  que aparecen o desaparecen y confirmación explícita si quedan cambios sin commit fuera. La barra de estado muestra el
+  modo del worktree. Diferido: materializar archivos bajo demanda, estimar el tamaño y patrones no cono.
+
+- **Git LFS completo en Dependencias** (F-26.12–F-26.16, #206): tabla de objetos con ruta, OID, tamaño y estado
+  (descargado, en caché o solo puntero) a partir de `git lfs ls-files --json` (o `--long --size` en versiones
+  antiguas); «Descargar archivos» y «Traer objetos» para todo o para una ruta (`--include`), con progreso;
+  «Comprobar integridad» (`git lfs fsck --dry-run`) con la lista de problemas; aviso «Activar Git LFS» si faltan los
+  hooks (`git lfs install --local`); casilla «Descargar objetos LFS» al clonar (`GIT_LFS_SKIP_SMUDGE=1`); insignia
+  «LFS» en Cambios y bloque legible con OID y tamaño para el diff de un puntero. Sin `git-lfs`, todas las acciones
+  quedan deshabilitadas con enlace para instalarlo.
+
+- **Mejoras de código con IA** (F-41, #192): «Analizar mejoras con IA…» en el menú contextual de un commit del
+  Historial y «Mejoras con IA» en la Revisión de una PR o rama y en Comparar. Antes de enviar nada muestra archivos,
+  líneas, tokens aproximados, proveedor y modelo; nunca envía archivos bloqueados por la política de secretos y recorta
+  el diff por archivo con un marcador visible. Los hallazgos (simplificación, legibilidad, rendimiento, errores,
+  seguridad, tests y arquitectura; importante/menor/detalle; evidencia o inferencia) se filtran por severidad y
+  categoría y se pueden copiar, descartar, convertir en comentario borrador de la revisión (F-33) o aplicar al working
+  tree con un wizard que comprueba el diff con `git apply --check` y pide confirmación. Opcionalmente estima qué
+  bloques parecen generados por IA (trailers como `Co-Authored-By: Claude` o juicio del modelo, que nunca pasa de
+  «posible»), con un aviso de que es una heurística y el filtro «Revisar con más cuidado».
+
 - **Claves SSH: cargar protegidas, importar, borrar y forja** (F-32.6–F-32.9, #235): «Añadir al agente» pide la
   passphrase en un campo de contraseña si la clave está protegida; «Importar» copia una clave y su `.pub` a `~/.ssh`
   con permisos 0600/0644 tras un resumen, sin sobrescribir; la papelera borra una clave solo tras escribir su nombre

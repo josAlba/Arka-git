@@ -1247,7 +1247,51 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
   con `--` antes del patrón. **No hace commit** (`.gitattributes` queda en Cambios) ni migra historia.
 - Quitar un patrón desde la vista abre el mismo wizard con `untrack`.
 - **Fuera de alcance (#229)**: bloqueos LFS (`git lfs lock`), descargar un archivo concreto, `git lfs migrate` y
-  caducidad por patrón de referencia del reflog.
+  caducidad por patrón de referencia del reflog. (Descargar un archivo concreto llega con F-26.13.)
+
+### F-26.12 Objetos de Git LFS (#206)
+- La sección Git LFS de Dependencias muestra una **tabla de objetos** (`LfsFileDto`): ruta, **OID completo** (se ve
+  abreviado a 12 caracteres y entero en el `title`), tamaño y estado: **descargado** (el árbol tiene el contenido),
+  **en caché** (el objeto está en `.git/lfs` tras un `fetch`, pero el árbol aún tiene el puntero) o **puntero**.
+- Fuente: `git lfs ls-files --json` (git-lfs ≥ 3.3: `checkout` → descargado, `downloaded` → en caché); si la versión
+  no lo admite, `git lfs ls-files --long --size` (`*` descargado, `-` puntero; sin estado «en caché»). Ambos
+  parsers son puros (`parse_lfs_ls_files_json`, `parse_lfs_ls_files`) y tienen tests.
+- En **Cambios**, las rutas que son objetos LFS llevan la insignia «LFS» (consulta `vc.lfs.status` al abrir la
+  vista; solo archivos ya registrados por `ls-files`).
+- **Diff de un puntero**: si el diff de un archivo es solo un puntero LFS (`version https://git-lfs.github.com/spec/…`,
+  `oid sha256:…`, `size …`, `ext-*`), el visor muestra un bloque «Puntero de Git LFS» con OID y tamaño de antes y
+  después en lugar del texto (`lfs_pointer_change`, puro en `arka-ui`). Autocontenido: no depende del visor de
+  imágenes/binarios de F-37 (#211), que podrá reutilizarlo.
+
+### F-26.13 Descargar y traer objetos (#206)
+- **Descargar archivos** (`vc.lfs.pull`) y **Traer objetos** (`vc.lfs.fetch`) para todos los objetos o para **una
+  ruta** desde su fila (`--include=<ruta>`), con progreso en streaming. `fetch` solo llena `.git/lfs`; `pull`
+  además sustituye los punteros del árbol.
+- La ruta se valida (`validate_lfs_include`, `lfs.invalid-path`): sin `-` inicial, `/` inicial, comas (separan la
+  lista de `--include`), `\`, `..` ni caracteres de control. Va como un único argumento `--include=<ruta>`.
+
+### F-26.14 Integridad y hooks (#206)
+- **Comprobar integridad** (`vc.lfs.fsck`, query) ejecuta `git lfs fsck --dry-run` (no mueve objetos dañados a
+  `.git/lfs/bad`) y muestra «correcto» o la lista de problemas `<objects|pointer>: <tipo>: <detalle>`
+  (`corruptObject`, `openError`, `nonCanonicalPointer`, `unexpectedGitObject`…); si falla sin problemas
+  reconocibles, enseña la salida.
+- `LfsStatusDto.hooksInstalled`: el filtro `filter.lfs.process` apunta a git-lfs y el hook `pre-push` (de
+  `git rev-parse --git-path hooks/pre-push`) llama a git-lfs. Si el repositorio usa LFS, la herramienta está y faltan,
+  un aviso ofrece **Activar Git LFS**, que abre «Configurar LFS» con `git lfs install --local` (F-26.11).
+
+### F-26.15 Clonar sin objetos LFS (#206)
+- El asistente de clonar tiene en «Opciones avanzadas» la casilla **Descargar objetos LFS** (activada por defecto).
+  Desactivada, `CloneRepository.skipLfs` hace que el proceso `git clone` reciba `GIT_LFS_SKIP_SMUDGE=1` en su
+  entorno (nunca a través de una shell) y solo se clonan los punteros; la vista previa del comando lo refleja. Los
+  objetos se descargan después desde Dependencias.
+
+### F-26.16 Sin `git lfs` (#206)
+- Se mantiene el aviso «Falta git-lfs» y ahora incluye **Instalar git-lfs** (abre git-lfs.com en el navegador).
+  Descargar, Traer, Comprobar integridad y las acciones por fila quedan **deshabilitadas** y el núcleo las rechaza con
+  `lfs.not-installed` (también `fetch` y `fsck`); la insignia y el bloque de puntero siguen funcionando.
+- **Fuera de alcance (#206)**: bloqueos (`git lfs lock`), `git lfs migrate`, `git lfs prune`, progreso con porcentaje
+  propio de LFS, la insignia «LFS» en archivos nuevos que casan un patrón y la previsualización del contenido real de
+  un objeto (F-37).
 
 ```gherkin
 Escenario: Submódulo sin inicializar
@@ -1282,6 +1326,22 @@ Escenario: Llevar archivos grandes a LFS
   Cuando pulso «Buscar archivos grandes» y «Llevar todos a LFS…»
   Entonces el wizard muestra git lfs track "*.zip"
   Y al aplicar .gitattributes queda modificado en Cambios sin commit
+
+Escenario: Clonar solo con punteros y descargar un archivo
+  Dado un remoto con assets/logo.psd en Git LFS
+  Cuando clono con «Descargar objetos LFS» desactivado
+  Entonces assets/logo.psd aparece en Dependencias como «puntero» con su OID y tamaño
+  Y al pulsar «Descargar» en su fila se ejecuta git lfs pull --include=assets/logo.psd
+
+Escenario: Comprobar la integridad de LFS
+  Dado un repositorio con objetos LFS
+  Cuando pulso «Comprobar integridad»
+  Entonces se ejecuta git lfs fsck --dry-run y veo «Objetos y punteros LFS correctos» o la lista de problemas
+
+Escenario: Diff de un puntero LFS
+  Dado que cambié el contenido de assets/logo.psd (en LFS)
+  Cuando abro su diff
+  Entonces veo el bloque «Puntero de Git LFS» con el OID y el tamaño de antes y después
 ```
 
 ## F-27 · Ignorar desde Cambios — P2
@@ -2143,6 +2203,115 @@ Escenario: Portapapeles no válido
   Entonces veo el error y «Aplicar» sigue deshabilitado
 ```
 
+## F-37 · Visor de imágenes y binarios en el diff — P2
+
+**Objetivo**: revisar de forma útil los cambios en imágenes y otros binarios en lugar de «Binary files differ» o de un
+volcado ilegible. Relacionado con F-02.3 (detalle de commit), F-04 (Cambios), F-10 (stash) y F-30 (Comparar) (#211).
+
+### F-37.1 Detección
+- Un archivo del diff se previsualiza si git lo marca como binario (`Binary files … differ` o `GIT binary patch`; en
+  Cambios, `FileDiffDto.binary`), si su extensión es de imagen (`png`, `jpg`/`jpeg`, `gif`, `webp`, `svg`, `avif`;
+  el SVG es texto para git y se previsualiza encima de su diff) o si el diff es un puntero de Git LFS.
+- El tipo de cada lado lo decide el **contenido**: firma de la cabecera (PNG, JPEG, GIF, WebP, AVIF, `<svg` al
+  principio en el SVG), puntero LFS y heurística de git (byte NUL en los primeros 8000 bytes). La extensión solo
+  sirve para el MIME de binarios conocidos o cuando no se lee el contenido. Un `.png` que no empieza por la firma PNG
+  es un binario desconocido: **nunca** se intenta mostrar un binario desconocido como texto ni como imagen.
+- Dimensiones leídas de la cabecera sin dependencias externas: IHDR (PNG), pantalla lógica (GIF), SOFn (JPEG),
+  `VP8 `/`VP8L`/`VP8X` (WebP), caja `ispe` (AVIF) y `width`/`height` o `viewBox` (SVG).
+
+### F-37.2 Imágenes
+- **Antes / Después** lado a lado (en una columna en pantallas estrechas) sobre un fondo de tablero para distinguir
+  la transparencia, con formato, dimensiones (`640 × 480`), tamaño y hash corto de cada lado.
+- **Cortinilla** (solo con los dos lados cargados): las dos versiones superpuestas y un control deslizante accesible
+  («Posición de la cortinilla», teclado con flechas) que descubre la nueva sobre la anterior.
+- **Placeholder** del lado que falta: «No existía: archivo añadido» o «Ya no existe: archivo borrado».
+- Se muestran con `<img src="data:<mime>;base64,…">`. El **SVG** también va en `<img>`: nunca se inserta en el DOM,
+  así que sus scripts no se ejecutan. La CSP de Tauri ya permite `img-src data:` (no se cambia).
+- Si el WebView no sabe decodificar el formato (p. ej. AVIF en un WebView antiguo) se muestra «Este visor no puede
+  mostrar el formato» con «Abrir en el visor del sistema».
+
+### F-37.3 Otros binarios
+- Tabla con **tamaño** antes/después (y la diferencia, `+1.5 KB`), **hash corto** de cada lado y **tipo MIME**
+  (por firma: PDF, ZIP, gzip, WASM, ELF, SQLite, WOFF2; si no, por extensión; si no, `application/octet-stream`),
+  y el aviso «Archivo binario: no se muestra su contenido».
+- Acción **«Abrir en el visor del sistema»**.
+
+### F-37.4 Límite de tamaño y carga
+- Límite de **10 MiB** por lado (`BLOB_PREVIEW_LIMIT`): por encima no se lee el contenido, solo tamaño, tipo y hash,
+  con el aviso «El archivo supera el límite de vista previa (10 MB)» y «Abrir en el visor del sistema».
+- «Abrir en el visor del sistema» abre el archivo del árbol de trabajo en su sitio; una revisión o el índice se
+  copian antes a un temporal (`<hash>-<nombre>` en la carpeta temporal del sistema) y se abren con la aplicación
+  predeterminada.
+- **Perezoso**: cada visor pide sus lados cuando entra en pantalla (`IntersectionObserver`) y las imágenes llevan
+  `loading="lazy"`. La única transición (opacidad de la imagen) solo existe con `prefers-reduced-motion:
+  no-preference`.
+
+### F-37.5 Git LFS
+- Si un lado es un puntero de Git LFS se muestran sus metadatos (**OID** y **tamaño** del objeto real) en lugar del
+  contenido, con la nota de que el contenido está en el almacenamiento LFS. Descargar y previsualizar el objeto LFS
+  es parte de #206.
+
+### F-37.6 Dónde
+| Pantalla | Antes | Después |
+|---|---|---|
+| Detalle de commit (Historial) | padre elegido o `<hash>^` | `<hash>` |
+| Cambios, sin preparar | índice | árbol de trabajo (disco) |
+| Cambios, preparado | `HEAD` | índice |
+| Stash | `stash@{n}^1` | `stash@{n}` |
+| Comparar (F-30) | merge base (o la base sin ancestro común) | comparada |
+
+### F-37.7 Contrato y arquitectura
+- Query `vc.blob` (`VcBlob { repo, path, side }` → `BlobDto`) con `BlobSideDto` = `rev { rev }` | `index` |
+  `workTree`. `BlobDto`: `exists`, `size`, `mime`, `kind` (`image`, `binary`, `text`, `lfsPointer`), `format`,
+  `width`, `height`, `shortHash`, `data` (base64, solo imágenes dentro del límite), `tooLarge` y `lfs { oid, size }`.
+  Un lado que no existe no es un error (`exists: false`). Errores: `blob.invalid-path` (vacía, absoluta, `..`,
+  empieza por `-` o con caracteres de control) y `blob.invalid-rev` (vacía, espacios, `:`, `..` o empieza por `-`).
+- Comando de aplicación `shell.openBlob` (`OpenBlob { repo, path, side }`) en `src-tauri` con
+  `tauri-plugin-opener` desde Rust (la ventana no gana permisos).
+- Lógica pura en `arka-core` (`version_control::domain::blob`: detección, dimensiones, LFS, base64, validación) y
+  handler `BlobQueryHandler` sobre el puerto `BlobGateway`. El adaptador `GitBlobs` (`arka-infra`) usa
+  `git cat-file --batch-check` y `git cat-file blob` (sin filtros: un puntero LFS llega tal cual) con argumentos en
+  array y lee el árbol de trabajo del disco (`git hash-object --no-filters` para el hash); se prueba contra
+  repositorios temporales.
+- En la UI, `binary_diff.rs` (puro, con tests nativos) decide qué archivos de un parche se previsualizan y los lados
+  de cada pantalla; el componente `BlobCompare`/`BinaryPreviews` se usa desde `DiffView`, `SelectableDiff` y el
+  diálogo del stash.
+
+### Fuera de alcance (F-37, MVP)
+- Límite de tamaño **configurable** en Ajustes (ahora fijo en 10 MiB).
+- Visor de PDF con páginas, edición o anotación de imágenes y diferencia píxel a píxel.
+- Descargar y mostrar el contenido de objetos Git LFS (#206).
+- Archivos sin seguimiento guardados en el tercer padre de un stash (`stash@{n}^3`).
+
+```gherkin
+Escenario: Imagen modificada
+  Dado un commit que cambia logo.png de 48×32 a 64×32
+  Cuando abro su diff en el detalle del commit
+  Entonces veo las dos versiones con sus dimensiones, tamaño y hash
+  Y puedo cambiar a la cortinilla y moverla con el teclado
+
+Escenario: Imagen añadida
+  Dado un commit que añade icon.svg
+  Cuando abro su diff
+  Entonces veo solo la versión nueva dentro de <img> y un placeholder «No existía» en el lado anterior
+
+Escenario: Binario desconocido
+  Dado un cambio sin preparar en model.bin
+  Cuando lo selecciono en Cambios
+  Entonces veo tamaño antes/después, hash corto y tipo MIME
+  Y no se muestra su contenido como texto
+
+Escenario: Archivo demasiado grande
+  Dado una imagen de 50 MB en un commit
+  Cuando abro su diff
+  Entonces veo el aviso de límite y «Abrir en el visor del sistema» la abre con la aplicación predeterminada
+
+Escenario: Puntero de Git LFS
+  Dado un archivo gestionado con Git LFS
+  Cuando abro su diff
+  Entonces veo el OID y el tamaño del objeto LFS de cada lado
+```
+
 ## F-38 · Archivar una ref y notas de commit — P2
 
 **Objetivo**: cerrar dos huecos clásicos de los clientes git: exportar una rama, tag o commit como comprimido sin
@@ -2229,4 +2398,275 @@ Escenario: Publicar notas
   Dado un repositorio con notas locales y el remoto origin
   Cuando pulso «Publicar notas» y confirmo
   Entonces se ejecuta git push origin 'refs/notes/*:refs/notes/*', separado del push de ramas
+```
+
+## F-39 · Configuración de git y herramientas externas de diff/merge — P2
+
+**Historia**: Como usuario quiero consultar y cambiar la configuración de git (`pull.rebase`, `core.autocrlf`, mi editor,
+mis herramientas de diff y merge…) sin abrir la terminal, y abrir un diff o un conflicto en la herramienta externa que
+ya uso. Relacionada con F-14 (Ajustes), F-03 (diff), F-06 (conflictos) y F-23 (credenciales). Issue #209.
+
+**Alcance MVP implementado**: F-39.1–F-39.7. **Diferido**: pestaña de configuración del sistema (`--system`) y de
+worktree (`--worktree`) como ámbitos editables, edición de claves multivalor (`--add` / `--replace-all`), abrir el
+`.gitconfig` en el editor externo, avisos de conflicto global/sistema, registro de los cambios en el historial de
+deshacer y botón «Abrir en herramienta externa» en la vista Comparar (F-30) y en Revisión (F-33).
+
+### F-39.1 Listado por ámbito (Ajustes → Configuración de git)
+- Pestañas **Global** y **Local** (`role="tablist"`, flechas ←/→, Inicio/Fin). Local solo se habilita con un
+  repositorio abierto (el activo o, si no hay, el primero abierto) y muestra el nombre de su carpeta.
+- Cada entrada se lee con `git config --global|--local --list --show-origin -z` y muestra **clave**, **valor** y
+  **archivo de origen**. El formato `-z` (`origen NUL clave LF valor NUL`) se interpreta con una función pura de
+  `arka-core` (`parse_config_list`) que admite valores multilínea y claves sin valor.
+- Búsqueda por clave, valor u origen sin distinguir mayúsculas (los valores redactados no se buscan).
+- Sin archivo global (`~/.gitconfig` inexistente) la lista está vacía, sin error.
+
+### F-39.2 Editar, añadir y borrar
+- **Editar** el valor de una clave existente en línea (Intro guarda, Escape cancela).
+- **Añadir** una clave en el ámbito actual con validación de sintaxis en UI y en dominio
+  (`sección[.subsección].nombre`: sección alfanumérica o `-`, nombre que empieza por letra; subsección sin saltos de
+  línea). Error `git-config.invalid-key`.
+- **Eliminar** = wizard de confirmación con clave, ámbito, archivo y el comando `git config --<ámbito> --unset-all
+  <clave>` (borra todas las apariciones de la clave en ese ámbito; si ya no existe, no es error).
+- Escrituras siempre con `git config --global|--local <clave> <valor>` en un array de argumentos: **nunca** se editan
+  los archivos `.gitconfig` directamente. Ámbito local sin repositorio → `git-config.no-repo`.
+- Los comandos quedan en la auditoría (F-15) con el valor de una clave sensible sustituido por `[REDACTED]` y sin la
+  salida de las lecturas (`--list`, `--get*`).
+
+### F-39.3 Atajos
+- Controles dedicados en el ámbito de la pestaña activa: `core.autocrlf` (true/false/input), `core.editor` y
+  `core.pager` (texto), `pull.rebase` (false/true/merges/interactive), `fetch.prune` (true/false), `diff.tool` y
+  `merge.tool` (herramientas detectadas, F-39.5). Cada atajo muestra el valor efectivo y su ámbito.
+
+### F-39.4 Valores efectivos y conflictos
+- Valor efectivo de cada clave = la última aparición leída por git (sistema → global → local).
+- Una entrada que no es la efectiva (aparece de nuevo más abajo o la anula la local) se marca «Anulada».
+- Si global y local definen la misma clave con valores distintos se muestra un aviso con ambos valores (gana local).
+
+### F-39.5 Herramientas externas
+- `git difftool --tool-help` y `git mergetool --tool-help` se interpretan con una función pura (`parse_tool_help`):
+  instaladas, válidas pero no disponibles y definidas por el usuario (`difftool.<nombre>.cmd`).
+- Elegir la preferida en los atajos escribe `diff.tool` / `merge.tool` (el nombre se valida: nunca empieza por `-`).
+- Si no hay ninguna instalada se muestra un aviso con alternativas.
+
+### F-39.6 «Abrir en herramienta externa»
+- En el diff de un archivo de **Cambios** (preparado o no), en el diff de un archivo del **detalle de commit** (contra
+  el padre elegido o el primer padre; el commit raíz se compara con el árbol vacío) y en un **archivo en conflicto**
+  («Resolver en herramienta externa»).
+- Lanza `git difftool --no-prompt -t <tool> [--cached | <desde> <hasta>] -- <ruta>` o
+  `git mergetool --no-prompt -t <tool> -- <ruta>` como **proceso aparte** (sin shell, argumentos en array, sin
+  esperar a que termine) y queda en la auditoría.
+- `difftool` usa `diff.tool` y, si no existe, `merge.tool` (como git). Fallback con mensaje si no hay herramienta
+  configurada (`external-tool.not-configured`) o no está instalada (`external-tool.not-found`).
+
+### F-39.7 Secretos
+- Una clave es sensible si contiene `token`, `password` o `secret`, empieza por `credential.` o es
+  `http.*.extraheader`; un valor es sensible si contiene una URL con credenciales (`https://usuario:token@…`).
+- Los valores sensibles se **redactan en el backend** (`••••••`; en URLs solo la parte `usuario:clave@`): nunca viajan
+  en claro a la UI. Editarlos exige escribir un valor nuevo (campo de contraseña vacío).
+- `credential.helper` (y `credential.<url>.helper`) y las claves con credenciales en la propia clave son de **solo
+  lectura** (`git-config.read-only`).
+- `SetGitConfig` nunca muestra el valor en `Debug`.
+
+### F-39.8 Contrato y arquitectura
+- Mensajes `gitConfig.list`, `gitConfig.externalTools` (Query) y `gitConfig.set`, `gitConfig.unset`,
+  `gitConfig.openDiffTool`, `gitConfig.openMergeTool` (Command).
+- Dominio puro en `arka-core::settings::domain::git_config`; handlers en `settings::application::git_config` sobre
+  el puerto `GitConfigGateway`; adaptador `GitConfigCli` en `arka-infra` (los procesos aparte con
+  `GitRunner::spawn_detached`). Tests de integración con `HOME` y `GIT_CONFIG_GLOBAL` temporales.
+
+```gherkin
+Escenario: Cambiar pull.rebase sin reiniciar
+  Dado que estoy en Ajustes → Configuración de git con un repositorio abierto
+  Cuando elijo "true" en el atajo pull.rebase de la pestaña Local
+  Entonces se ejecuta git config --local pull.rebase true
+  Y el valor efectivo pasa a "true (Local)"
+
+Escenario: Valor sensible
+  Dado que la configuración global tiene gitlab.token
+  Cuando abro la pestaña Global
+  Entonces veo el valor redactado y ningún secreto llega a la interfaz
+  Y para editarlo tengo que escribir un valor nuevo
+
+Escenario: Herramienta externa no disponible
+  Dado que no hay diff.tool ni merge.tool configurados
+  Cuando pulso "Abrir en herramienta externa" en un diff
+  Entonces veo un aviso que me lleva a Ajustes → Configuración de git
+```
+
+## F-40 · Sparse checkout y clonado parcial para monorepos — P2
+
+Issue #207. Hacer usable Arka con monorepos grandes: clonar solo lo necesario, trabajar con un subconjunto de
+carpetas y cambiarlo sin reclonar. Solo se gestionan **patrones cono** (carpetas): cada carpeta incluye todo su
+contenido y los archivos sueltos de sus carpetas padre; los archivos de la raíz siempre están presentes.
+
+### F-40.1 Clonar con filtro parcial y sparse (wizard de F-01.4) — implementado
+- En «Opciones avanzadas» del paso **Destino**: clonado parcial **Completo** / `--filter=blob:none` /
+  `--filter=tree:0` y casilla **Sparse checkout** con la lista de carpetas (una por línea o separadas por comas).
+- El paso de destino resume el modo elegido (filtro y carpetas) y la vista previa del comando:
+  `git clone --filter=… --sparse -- <url> <ruta> && git sparse-checkout set --cone -- <carpetas>`.
+- `CloneRepository` añade `filter` (`blob-none` | `tree-zero`) y `sparse` (`null` = sin sparse; `[]` = solo la
+  raíz). Las carpetas se validan antes de clonar (`sparse.invalid-path`): relativas, sin `.`/`..`, sin comodines,
+  negaciones ni `#`, sin empezar por `-`; se normalizan (`apps/web/` → `apps/web`) y se deduplican.
+- Tras `git clone --sparse`, `git sparse-checkout set --cone -- <carpetas>` con el mismo progreso y cancelación.
+
+### F-40.2 Modo del worktree — implementado
+- `vc.sparse` (Query) devuelve el modo (`full`, `partial`, `sparse`, `partial-sparse`), `core.sparseCheckout`,
+  `core.sparseCheckoutCone`, el primer `remote.<r>.partialclonefilter`, las carpetas (`git sparse-checkout list`) y
+  las carpetas de primer nivel de `HEAD`.
+- Tarjeta **«Rutas del worktree»** al final del panel **Salud** (a todo el ancho) con el modo y el filtro, las
+  carpetas incluidas y qué carpetas de primer nivel están en disco o fuera.
+- La **barra de estado** muestra el modo del worktree activo cuando no es completo.
+
+### F-40.3 Añadir y quitar rutas — implementado
+- **Añadir** (`vc.sparse.add`, `git sparse-checkout add`): no quita nada ni toca los cambios locales; se aplica sin
+  wizard. Exige sparse activo (`sparse.not-enabled`).
+- **Quitar** (`vc.sparse.set` con el resto, `git sparse-checkout set --cone`): wizard con la vista previa
+  (`vc.sparse.preview`) de las carpetas de primer nivel que **aparecen** o **desaparecen** y de los archivos con
+  cambios sin commit (incluidos los sin seguimiento) que quedarían fuera.
+- Si hay cambios fuera, el wizard exige marcar «Entiendo…» y el handler rechaza la orden sin `confirmed`
+  (`sparse.dirty-paths`). git los deja en disco: nunca se pierden.
+- Un sparse con patrones no cono se muestra con un aviso y solo se puede desactivar (`sparse.non-cone`).
+
+### F-40.4 Activar y desactivar — implementado
+- **Activar** (`vc.sparse.setEnabled { enabled: true }`): equivale a `git sparse-checkout init --cone` pero con
+  `git sparse-checkout set --cone` vacío, para no recuperar patrones de una sesión anterior; deja solo la raíz. Wizard
+  con vista previa y la misma confirmación si hay cambios fuera de la raíz.
+- **Desactivar** (`git sparse-checkout disable`): wizard con las carpetas que vuelven; no necesita confirmación
+  porque no deja nada fuera. En un clonado parcial git descarga los contenidos que falten.
+
+### F-40.5 Indexador de Memoria (F-21) — comprobado
+- El indexador recorre el working tree del disco (`MemoryRepoSource::list_files`), así que las rutas fuera del
+  sparse set no existen y no se indexan. Lo cubre un test de integración con un clon sparse.
+
+### Diferido (fuera del MVP)
+- «Materializar» bajo demanda un archivo o carpeta fuera del conjunto.
+- Estimación de tamaño antes de clonar.
+- Patrones no cono y edición manual de `info/sparse-checkout`; sparse index.
+- Avisar al cambiar de worktree o hacer checkout si una operación requiere ampliar rutas.
+- Submódulos sparse (se apoya en F-26).
+
+```gherkin
+Escenario: Clonar un monorepo con sparse checkout
+  Dado un remoto que permite filtros
+  Cuando clono con "--filter=blob:none" y las carpetas "apps/web" y "libs"
+  Entonces solo esas carpetas y los archivos de la raíz están en disco
+  Y el modo del worktree es "Parcial + sparse"
+
+Escenario: Añadir una ruta
+  Dado un worktree sparse con cambios locales en "apps/web"
+  Cuando añado "docs"
+  Entonces "docs" aparece en disco y los cambios locales siguen intactos
+
+Escenario: Quitar una ruta con cambios sin commit
+  Dado un worktree sparse con cambios sin commit en "libs"
+  Cuando quito "libs"
+  Entonces veo que "libs" desaparece y la lista de archivos con cambios
+  Y no se aplica hasta que confirme explícitamente
+
+Escenario: Desactivar sparse checkout
+  Dado un worktree sparse
+  Cuando lo desactivo
+  Entonces todas las carpetas vuelven al disco
+```
+
+## F-41 · Mejoras de código con IA y estimación de código generado por IA — P2
+
+Issue #192. Pide a la IA mejoras concretas y accionables de un commit, una PR, una rama o una comparación, y estima
+qué bloques parecen generados por una IA para revisarlos con más cuidado. Reutiliza la revisión de F-33 (borradores,
+rangos con merge base), el proveedor activo de F-12 (`Completion`, clave en el llavero) y la memoria de F-21/F-22 como
+contexto. Nunca se aplica ni se publica nada sin confirmación.
+
+### F-41.1 Puntos de entrada y objetivo
+- **Historial**: «Analizar mejoras con IA…» en el menú contextual de un commit (`ImprovementTargetDto::Commit`; el diff
+  es `git show --format= -M <hash>`, también para el commit raíz).
+- **Revisión** (F-33): botón «Mejoras con IA» junto a «Revisar con IA», sobre la PR o rama abierta
+  (`ImprovementTargetDto::Range`, diff desde el merge base como en F-33.1).
+- **Comparar** (F-30): botón «Mejoras con IA» en la barra de acciones (base…comparada; deshabilitado si son idénticas).
+- Una ref que no existe en local devuelve `review.unknown-ref` con la indicación de hacer fetch.
+
+### F-41.2 Estimación y presupuesto antes de enviar
+- Query `review.improvements.plan` → `ImprovementsPlanDto`: archivos y líneas cambiadas que se envían, caracteres y
+  **tokens aproximados** (~4 caracteres por token), **proveedor y modelo** activos, archivos omitidos, archivos
+  recortados y si se adjunta memoria. No llama al modelo; sin proveedor responde `ai.not-configured` sin leer el repo.
+- **Política de secretos**: nunca se envían archivos que bloquea `SecretsPolicy::is_denied_path` (la misma de
+  `read_file` del agente y del índice F-21.30: `.env*`, claves, credenciales…), ni lockfiles ni binarios; el resto del
+  diff pasa por `SecretsPolicy::scrub`. Se listan como «No se envían».
+- **Presupuesto**: 48 000 caracteres de diff numerado (`R<n>`/`L<n>`) repartidos por archivo (mínimo 1 500); un
+  archivo que no cabe se corta por líneas completas con el marcador `[… N more lines of this file were NOT analyzed
+  (budget)]` y los que no caben se listan como «Recortados por presupuesto», también en el prompt.
+- **Contexto** (máx. 10 000 caracteres, redactado): el primero de `CLAUDE.md`, `AGENTS.md` o `CONTRIBUTING.md` y, si hay
+  memoria indexada, el repo map y extractos de convenciones, consumidores y tests de los archivos cambiados.
+- El usuario confirma con «Analizar (≈ N tokens)»; hasta entonces no se envía nada.
+
+### F-41.3 Hallazgos
+- Query `review.improvements.analyze` (`AnalyzeImprovements { repo, target, detectAi }`) → `ImprovementsReportDto`.
+  Se emite en streaming y se cancela con el flag de cancelación existente (`ai.cancelled`).
+- El prompt pide **JSON estricto**: `{"findings":[{category, severity, path, startLine, endLine, message, basis,
+  suggestedDiff?}]}` con categorías *simplification, readability, performance, errors, security, tests,
+  architecture*, severidad *important/minor/nit* y `basis` *evidence* (visible en el diff o el contexto) o
+  *inference*. Si no hay nada relevante, `{"findings":[]}`.
+- **Parser tolerante** (puro): acepta texto alrededor, bloques ```` ``` ````, arrays sueltos, saltos de línea literales
+  en cadenas, sinónimos de categoría y severidad y ubicaciones `ruta:12-15`; descarta categorías desconocidas, rutas
+  fuera del cambio, líneas 0, mensajes vacíos y duplicados; ordena por severidad (máx. 40). Basura o JSON cortado → sin
+  hallazgos (nunca se inventan).
+- UI: resumen «N mejoras en M archivos», grupos por severidad, filtros por severidad (con recuento) y categoría, e
+  insignias de categoría y evidencia/inferencia. Sin hallazgos se dice explícitamente.
+- Acciones por hallazgo: **Copiar** (Markdown), **Descartar**, **A borrador** (solo PR/rama: `review.saveDraft` de
+  F-33 en `startLine`, lado derecho, sobre el head analizado) y **Aplicar diff…** (F-41.4).
+
+### F-41.4 Aplicar un diff sugerido
+- El diff sugerido se normaliza (sin vallas, cabeceras `--- a/` `+++ b/` si faltan, líneas de contexto vacías) y solo se
+  acepta si toca archivos del cambio y contiene cambios.
+- **Wizard** *Vista previa → Resumen*: muestra el diff, ejecuta `review.patch.check` (`git apply --check --recount -`
+  con el diff por stdin) y solo deja continuar si encaja; el resumen indica los archivos, que no se hace commit ni se
+  toca el índice y cómo deshacerlo. «Aplicar al working tree» ejecuta `review.patch.apply`, que vuelve a comprobar
+  (`review.patch-conflict` si ya no encaja) y aplica con `git apply --recount -`.
+- Validación: diff unificado no vacío, máx. 200 KB, rutas relativas seguras (`review.invalid-patch`).
+
+### F-41.5 Código probablemente generado por IA (heurística)
+- Opción «Estimar código probablemente generado por IA» (activada por defecto) en la estimación. Desactivada, no se
+  pide al modelo ni se calcula ni se muestra.
+- **Metadatos**: trailers y marcas de herramientas de IA en los mensajes de los commits analizados
+  (`Co-Authored-By: Claude…`, «Generated with…», Copilot, Cursor…) marcan cada archivo como «IA probable (metadatos)»
+  con confianza **alta**.
+- **Juicio del modelo**: `aiLikelihood` por archivo o bloque con sus señales; nunca pasa de **media** sin metadatos y
+  se descarta si no da señales.
+- Se muestra como insignia discreta («IA posible», «IA probable») con las señales en el título, una sección
+  plegable con todas las estimaciones, el filtro «Revisar con más cuidado» y el aviso visible de que es una estimación
+  heurística, no una prueba ni un juicio sobre quién escribió el código.
+
+### F-41.6 Coste, seguridad y contrato
+- Las claves siguen solo en el llavero; sin proveedor no se lee el repositorio. Si tras la política de secretos no
+  queda nada, no se llama al modelo.
+- Mensajes: queries `review.improvements.plan`, `review.improvements.analyze`, `review.patch.check`
+  (→ `SuggestedPatchCheckDto { ok, files, message? }`) y command `review.patch.apply`.
+- Puertos: `ReviewGitReader` gana `commit_diff` y `commit_messages`; nuevo `SuggestedPatchGateway` (`check`, `apply`),
+  implementados por `GitReview` con args en array y tests contra repos temporales
+  (`crates/arka-infra/tests/improvements.rs`).
+- **MVP implementado**: F-41.1–F-41.6. **Diferido**: análisis de una selección o un archivo dentro del diff, historial y
+  caché de análisis en `DocumentStore`, configuración de reglas por repositorio, activar/desactivar la detección de IA
+  en Ajustes (hoy es por análisis), exportar a Markdown todo el informe y porcentaje de líneas probablemente IA.
+
+```gherkin
+Escenario: Analizar un commit
+  Dado un commit del Historial y un proveedor de IA configurado
+  Cuando elijo «Analizar mejoras con IA…», reviso la estimación y pulso «Analizar»
+  Entonces veo hallazgos agrupados por severidad con ubicación, explicación y diff sugerido
+  Y si no hay nada relevante se indica explícitamente
+
+Escenario: Aplicar un diff sugerido
+  Dado un hallazgo con diff sugerido
+  Cuando pulso «Aplicar diff…», la comprobación pasa y confirmo
+  Entonces solo cambia el working tree: no hay commit ni cambios en el índice
+
+Escenario: Trailer de IA
+  Dado un commit con el trailer «Co-Authored-By: Claude»
+  Cuando lo analizo con la estimación activada
+  Entonces sus archivos aparecen como «IA probable (metadatos)» con confianza alta
+  Y un commit sin señales no muestra marcas de confianza alta
+
+Escenario: Secretos
+  Dado un cambio que incluye .env
+  Cuando veo la estimación
+  Entonces .env aparece en «No se envían» y su contenido no llega al proveedor
 ```

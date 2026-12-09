@@ -35,19 +35,20 @@ use arka_infra::git_history::GitHistorySource;
 use arka_infra::mcp::McpServer;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
-    AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
-    GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
-    GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
-    GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
-    GitWorktrees, HookRunLog, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
-    SshCli, SshKeysCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBlobs,
+    GitBranches, GitConfigCli, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig,
+    GitIgnoreFiles, GitIntegration, GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes,
+    GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
+    GitRepositoryScanner, GitReview, GitRunner, GitSignatures, GitSparseCheckout, GitStashes,
+    GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, HookRunLog, JsonDocumentStore,
+    KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SshKeysCli, SystemClock,
+    SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
 use crate::shell::{
-    NotifySystemHandler, OpenAssistantWindowHandler, OpenExternalHandler,
+    NotifySystemHandler, OpenAssistantWindowHandler, OpenBlobHandler, OpenExternalHandler,
     OpenSystemTerminalHandler, PickDirectoryHandler, PickPatchFilesHandler, SaveMarkdownHandler,
     ShowInFolderHandler,
 };
@@ -132,6 +133,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let ignore = Arc::new(GitIgnoreFiles::new(git.clone()));
     // F-29: hooks de git.
     let hooks = Arc::new(GitHooks::new(git.clone(), hook_log));
+    // F-40: sparse checkout en cono y modo del worktree.
+    let sparse = Arc::new(GitSparseCheckout::new(git.clone()));
     // F-31: verificación de firmas en segundo plano, con caché por hash compartida.
     let signatures = Arc::new(GitSignatures::new(git.clone()));
     let signature_cache = Arc::new(vc::SignatureCache::default());
@@ -144,6 +147,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let bisect = Arc::new(arka_infra::git::GitBisect::new(git.clone()));
     // F-36: exportar e importar parches.
     let patches = Arc::new(GitPatches::new(git.clone()));
+    // F-37: visor de imágenes y binarios del diff.
+    let blobs: Arc<dyn vc::BlobGateway> = Arc::new(GitBlobs::new(git.clone()));
     // F-33: revisión de código (estado local por repo y revisión; reutiliza F-30 y gh).
     let review_git = Arc::new(GitReview::new(git.clone()));
     let review_store = Arc::new(JsonDocumentStore::new(
@@ -163,6 +168,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
+    // F-39: `git config` y `git difftool|mergetool` (nunca se editan los .gitconfig a mano).
+    let git_config = Arc::new(GitConfigCli::new(git.clone()));
     let ssh_key_identity = identity_git.clone();
     // F-12.7: el chat lee git y, si está disponible, la PR actual vía `gh`.
     let text_source = Arc::new(ChatRepoTextSource::new(
@@ -250,6 +257,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         home.clone(),
     ));
     lazy_mcp.attach(memory_service.clone());
+    // F-41: mejoras de código con IA (reutiliza F-33, F-12 y la memoria de F-21/F-22).
+    let f41_improvements = review::ImprovementsService::new(
+        assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+        compare.clone(),
+        review_git.clone(),
+    )
+    .with_source(text_source.clone())
+    .with_memory(memory_service.clone());
+    let f41_patches = review_git.clone();
 
     Bus::new()
         // Sistema y entrega
@@ -263,6 +279,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
         .register::<OpenAssistantWindow, _>(OpenAssistantWindowHandler(app.clone()))
+        .register::<OpenBlob, _>(OpenBlobHandler {
+            app: app.clone(),
+            blobs: blobs.clone(),
+        })
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
         // F-34 (#56): actualizaciones firmadas desde GitHub Releases.
         .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
@@ -277,6 +297,13 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         // Auditoría de comandos (F-15)
         .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_log.clone()))
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_log))
+        // F-39: configuración de git y herramientas externas de diff/merge.
+        .register::<GitConfig, _>(settings::GitConfigHandler::new(git_config.clone()))
+        .register::<SetGitConfig, _>(settings::SetGitConfigHandler::new(git_config.clone()))
+        .register::<UnsetGitConfig, _>(settings::UnsetGitConfigHandler::new(git_config.clone()))
+        .register::<ExternalTools, _>(settings::ExternalToolsHandler::new(git_config.clone()))
+        .register::<OpenDiffTool, _>(settings::OpenDiffToolHandler::new(git_config.clone()))
+        .register::<OpenMergeTool, _>(settings::OpenMergeToolHandler::new(git_config))
         // Ajustes
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(settings_store.clone()))
         .register::<UpdateSettings, _>(UpdateSettingsAndPaths {
@@ -445,6 +472,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<MarkBisect, _>(vc::MarkBisectHandler::new(bisect.clone()))
         .register::<ResetBisect, _>(vc::ResetBisectHandler::new(bisect))
+        // F-37: visor de imágenes y binarios
+        .register::<VcBlob, _>(vc::BlobQueryHandler::new(blobs))
         .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
             compare.clone(),
             working_tree.clone(),
@@ -469,6 +498,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs.clone()))
+        .register::<LfsFetch, _>(vc::LfsFetchHandler::new(lfs.clone()))
+        .register::<VcLfsFsck, _>(vc::LfsFsckQueryHandler::new(lfs.clone()))
         .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(lfs.clone()))
         .register::<VcLfsTrackPreview, _>(vc::LfsTrackPreviewHandler::new(lfs.clone()))
         .register::<ConfigureLfs, _>(vc::ConfigureLfsHandler::new(lfs))
@@ -478,6 +509,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
         .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
         .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
+        // F-40: sparse checkout
+        .register::<VcSparseCheckout, _>(vc::SparseCheckoutQueryHandler::new(sparse.clone()))
+        .register::<VcSparsePreview, _>(vc::SparsePreviewQueryHandler::new(sparse.clone()))
+        .register::<SetSparsePaths, _>(vc::SetSparsePathsHandler::new(sparse.clone()))
+        .register::<AddSparsePaths, _>(vc::AddSparsePathsHandler::new(sparse.clone()))
+        .register::<SetSparseEnabled, _>(vc::SetSparseEnabledHandler::new(sparse))
         // F-31: verificación de firmas GPG/SSH
         .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
             signatures.clone(),
@@ -831,6 +868,17 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
         .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
         .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
+        // F-41: mejoras de código con IA y diffs sugeridos
+        .register::<PlanImprovements, _>(review::PlanImprovementsHandler::new(
+            f41_improvements.clone(),
+        ))
+        .register::<AnalyzeImprovements, _>(review::AnalyzeImprovementsHandler::new(
+            f41_improvements,
+        ))
+        .register::<CheckSuggestedPatch, _>(review::CheckSuggestedPatchHandler::new(
+            f41_patches.clone(),
+        ))
+        .register::<ApplySuggestedPatch, _>(review::ApplySuggestedPatchHandler::new(f41_patches))
         // F-21: memoria del repositorio y MCP
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))

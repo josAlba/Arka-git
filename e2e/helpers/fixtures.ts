@@ -910,6 +910,13 @@ export const lfsStatus = {
   ],
 };
 
+/** F-26.14 (#206): resultado de `git lfs fsck --dry-run` (correcto por defecto). */
+export const lfsFsck = {
+  ok: true,
+  issues: [] as Array<{ scope: string; kind: string; detail: string }>,
+  output: 'Git LFS fsck OK',
+};
+
 /** F-25.7: caducidad del reflog (valores por defecto de git). */
 export const reflogExpiry = {
   reachable: { value: '90.days.ago', days: 90, never: false, isDefault: true },
@@ -1220,6 +1227,72 @@ export const reviewSuggestions = [
   },
 ];
 
+/** F-41.2: lo que se enviaría al proveedor (sin llamar al modelo). */
+export const improvementsPlan = {
+  files: ['src/review.rs', 'src/lib.rs'],
+  lines: 15,
+  chars: 9_800,
+  tokens: 2_450,
+  provider: 'OpenRouter',
+  model: 'openrouter/free',
+  omitted: ['.env'],
+  truncated: [],
+  memory: true,
+};
+
+/** F-41.3/F-41.5: hallazgos y estimaciones ya interpretados por el backend. */
+export const improvementsReport = {
+  findings: [
+    {
+      id: 'f1',
+      category: 'errors',
+      severity: 'important',
+      path: 'src/review.rs',
+      startLine: 2,
+      endLine: 4,
+      message: 'El resultado de guardar no se comprueba',
+      suggestedDiff:
+        '--- a/src/review.rs\n+++ b/src/review.rs\n@@ -2,1 +2,1 @@\n-    save(x);\n+    save(x)?;\n',
+      basis: 'evidence',
+    },
+    {
+      id: 'f2',
+      category: 'readability',
+      severity: 'minor',
+      path: 'src/lib.rs',
+      startLine: 1,
+      endLine: 1,
+      message: 'Nombre poco descriptivo',
+      basis: 'inference',
+    },
+    {
+      id: 'f3',
+      category: 'tests',
+      severity: 'nit',
+      path: 'src/review.rs',
+      startLine: 30,
+      endLine: 30,
+      message: 'Falta un test del caso vacío',
+      basis: 'inference',
+    },
+  ],
+  aiEstimates: [
+    {
+      path: 'src/review.rs',
+      startLine: 1,
+      endLine: 10,
+      likelihood: 'medium',
+      source: 'model',
+      signals: ['Comentarios que repiten el código'],
+    },
+  ],
+  analyzed: ['src/review.rs', 'src/lib.rs'],
+  omitted: ['.env'],
+  truncated: [],
+  headHash: 'c'.repeat(40),
+  aiDetection: true,
+};
+
 // F-35: bisect guiado (malo = historyRows[0], bueno = historyRows[6]).
 const bisectCommit = (row: (typeof historyRows)[number]) => ({
   hash: row.hash,
@@ -1337,6 +1410,159 @@ export const patchPlainPreview = {
   conflictingFiles: [],
 };
 
+/** F-37 (#211): PNG reales de 48×32 (rojo) y 64×32 (azul) y un SVG de 32×32 para el visor. */
+export const PNG_BEFORE =
+  'iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAN0lEQVR4nO3OMREAMAgEMASz4rdS6oJnyF0EpF7PKRUfCAkJCaUHQkJCQumBkJCQUHogJCS07AOLGoaX5c1NGAAAAABJRU5ErkJggg==';
+export const PNG_AFTER =
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAATUlEQVR4nO3PwQkAIBDAsJvbcVzSr0P4CEKhA6Sz9vm64YIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACx67av+Y8VObEk4AAAAASUVORK5CYII=';
+export const SVG_ICON =
+  'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTIiIGZpbGw9IiM5ZWNlNmEiLz48L3N2Zz4=';
+
+const pngBlob = (path: string, data: string, width: number, size: number, hash: string) => ({
+  path,
+  exists: true,
+  size,
+  mime: 'image/png',
+  kind: 'image',
+  format: 'PNG',
+  width,
+  height: 32,
+  shortHash: hash,
+  data,
+  tooLarge: false,
+});
+
+/**
+ * F-37: lados de `vc.blob` por `<lado>|<ruta>`. `rev^` es el padre (antes) y `rev` la revisión
+ * (después) en el detalle de commit; `index` y `workTree`, el antes/después de Cambios.
+ */
+export const blobs: Record<string, Record<string, unknown>> = {
+  'rev^|assets/logo.png': pngBlob('assets/logo.png', PNG_BEFORE, 48, 112, '1a2b3c4'),
+  'rev|assets/logo.png': pngBlob('assets/logo.png', PNG_AFTER, 64, 134, '5d6e7f8'),
+  'rev|assets/new.svg': {
+    path: 'assets/new.svg',
+    exists: true,
+    size: 116,
+    mime: 'image/svg+xml',
+    kind: 'image',
+    format: 'SVG',
+    width: 32,
+    height: 32,
+    shortHash: '9a8b7c6',
+    data: SVG_ICON,
+    tooLarge: false,
+  },
+  'rev|assets/huge.png': {
+    path: 'assets/huge.png',
+    exists: true,
+    size: 52428800,
+    mime: 'image/png',
+    kind: 'image',
+    format: 'PNG',
+    shortHash: 'fe12dc3',
+    tooLarge: true,
+  },
+  'rev^|media/video.psd': {
+    path: 'media/video.psd',
+    exists: true,
+    size: 131,
+    mime: 'image/vnd.adobe.photoshop',
+    kind: 'lfsPointer',
+    shortHash: 'aa11bb2',
+    lfs: { oid: 'sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393', size: 1048576 },
+  },
+  'rev|media/video.psd': {
+    path: 'media/video.psd',
+    exists: true,
+    size: 131,
+    mime: 'image/vnd.adobe.photoshop',
+    kind: 'lfsPointer',
+    shortHash: 'cc33dd4',
+    lfs: { oid: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08', size: 2097152 },
+  },
+  'index|assets/model.bin': {
+    path: 'assets/model.bin',
+    exists: true,
+    size: 2048,
+    mime: 'application/octet-stream',
+    kind: 'binary',
+    shortHash: '0f1e2d3',
+    tooLarge: false,
+  },
+  'workTree|assets/model.bin': {
+    path: 'assets/model.bin',
+    exists: true,
+    size: 3584,
+    mime: 'application/octet-stream',
+    kind: 'binary',
+    shortHash: '4c5b6a7',
+    tooLarge: false,
+  },
+  'index|assets/logo.png': pngBlob('assets/logo.png', PNG_BEFORE, 48, 112, '1a2b3c4'),
+  'workTree|assets/logo.png': pngBlob('assets/logo.png', PNG_AFTER, 64, 134, '5d6e7f8'),
+};
+
+/** F-39: configuración de git ya redactada por el backend (ningún secreto en claro). */
+const GLOBAL_FILE = '/home/ana/.gitconfig';
+const LOCAL_FILE = `${REPO}/.git/config`;
+export const gitConfig = {
+  global: [
+    { key: 'user.name', value: 'Ana Pruebas', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+    { key: 'pull.rebase', value: 'false', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: false },
+    { key: 'core.editor', value: 'code --wait', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+    { key: 'github.token', value: '••••••', origin: GLOBAL_FILE, scope: 'global', sensitive: true, readOnly: false, effective: true },
+    { key: 'credential.helper', value: '••••••', origin: GLOBAL_FILE, scope: 'global', sensitive: true, readOnly: true, effective: true },
+    { key: 'diff.tool', value: 'meld', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+  ],
+  local: [
+    { key: 'pull.rebase', value: 'true', origin: LOCAL_FILE, scope: 'local', sensitive: false, readOnly: false, effective: true },
+    { key: 'core.autocrlf', value: 'input', origin: LOCAL_FILE, scope: 'local', sensitive: false, readOnly: false, effective: true },
+  ],
+  hasLocal: true,
+  effective: [
+    { key: 'core.autocrlf', value: 'input', scope: 'local', sensitive: false },
+    { key: 'core.editor', value: 'code --wait', scope: 'global', sensitive: false },
+    { key: 'core.pager', value: 'less', scope: 'system', sensitive: false },
+    { key: 'diff.tool', value: 'meld', scope: 'global', sensitive: false },
+    { key: 'pull.rebase', value: 'true', scope: 'local', sensitive: false },
+  ],
+  conflicts: [{ key: 'pull.rebase', globalValue: 'false', localValue: 'true' }],
+};
+
+/** F-39.5: herramientas de `git difftool|mergetool --tool-help`. */
+export const externalTools = {
+  diffTools: [
+    { name: 'meld', description: 'Use Meld (requires a graphical session)', available: true, userDefined: false },
+    { name: 'vimdiff', description: 'Use Vim', available: true, userDefined: false },
+    { name: 'bc', description: 'Use Beyond Compare (requires a graphical session)', available: false, userDefined: false },
+  ],
+  mergeTools: [
+    { name: 'meld', description: 'Use Meld (requires a graphical session)', available: true, userDefined: false },
+    { name: 'kdiff3', description: 'Use KDiff3 (requires a graphical session)', available: false, userDefined: false },
+  ],
+  diffTool: 'meld',
+};
+
+/** F-40: worktree completo por defecto (la barra de estado no muestra modo). */
+export const sparseCheckout = {
+  mode: 'full',
+  sparse: false,
+  cone: false,
+  paths: [] as string[],
+  topLevel: ['apps', 'docs', 'libs'],
+} as Record<string, unknown>;
+
+/** F-40: monorepo parcial (blob:none) con sparse en cono. */
+export const sparseMonorepo = {
+  mode: 'partial-sparse',
+  sparse: true,
+  cone: true,
+  partialFilter: 'blob:none',
+  partialRemote: 'origin',
+  paths: ['apps/web', 'libs'],
+  topLevel: ['apps', 'docs', 'libs'],
+} as Record<string, unknown>;
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1397,6 +1623,7 @@ export const fixtures = {
   /** F-26.4: rutas que ya existen (la vista previa de «Añadir» las marca). */
   existingPaths: ['src'] as string[],
   lfsStatus: lfsStatus as Record<string, unknown>,
+  lfsFsck: lfsFsck as Record<string, unknown>,
   reflogExpiry: reflogExpiry as Record<string, unknown>,
   recoverPreview: recoverPreview as Record<string, unknown>,
   largeFiles: largeFiles as Record<string, unknown>,
@@ -1412,6 +1639,8 @@ export const fixtures = {
   rulesMatches: rulesMatches as Record<string, string[]>,
   trackedIgnored: trackedIgnored as Record<string, unknown>,
   sshKeys: sshKeys as Record<string, unknown>,
+  gitConfig: gitConfig as Record<string, unknown>,
+  externalTools: externalTools as Record<string, unknown>,
   reviewFiles: reviewFiles as Array<Record<string, unknown>>,
   /** F-33.2: estado «Revisado» inicial (ruta → blob revisado). */
   reviewReviewed: { 'docs/guia.md': 'e'.repeat(40) } as Record<string, string>,
@@ -1427,4 +1656,15 @@ export const fixtures = {
   patchExportCommits: patchExportCommits as Array<Record<string, unknown>>,
   patchPreview: patchPreview as Record<string, unknown>,
   patchPlainPreview: patchPlainPreview as Record<string, unknown>,
+  /** F-37: lados de `vc.blob` (ver `blobs`). */
+  blobs,
+  /** F-37: rutas que `vc.fileDiff` devuelve como binarias. */
+  binaryPaths: [] as string[],
+  /** F-40: estado inicial de sparse checkout y archivos con cambios sin commit. */
+  sparseCheckout,
+  sparseDirty: [] as string[],
+  /** F-41: estimación, informe y resultado de `git apply --check` de las mejoras con IA. */
+  improvementsPlan: improvementsPlan as Record<string, unknown>,
+  improvementsReport: improvementsReport as Record<string, unknown>,
+  patchCheck: { ok: true, files: ['src/review.rs'] } as Record<string, unknown>,
 };
