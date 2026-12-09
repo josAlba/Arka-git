@@ -1442,7 +1442,9 @@ fn Profiles() -> impl IntoView {
                                 </span>
                                 {target
                                     .map(|label| {
+                                        // #271: separador para que el correo y el aviso no salgan pegados.
                                         view! {
+                                            <span class="muted" aria-hidden="true">" · "</span>
                                             <span class="muted" style="font-size: var(--font-xs)">
                                                 {tf("settings.profile_global_target", &[("name", label)])}
                                             </span>

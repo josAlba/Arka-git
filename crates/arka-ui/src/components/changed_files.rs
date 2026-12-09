@@ -13,7 +13,7 @@ use leptos::tachys::html::attribute::custom::custom_attribute;
 use crate::components::commit_form::CommitForm;
 use crate::components::ui::{CommandPreview, Dialog};
 use crate::file_tree::{ChangeStatus, FileTree, TreeFile, TreeRow, wip_groups};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
@@ -919,7 +919,7 @@ pub fn WipPanel(
                                             class="btn danger solid"
                                             on:click=move |_| confirm_discard.run(())
                                         >
-                                            {tf("changed_files.discard_count", &[("n", count.to_string())])}
+                                            {tp("changed_files.discard_count_one", "changed_files.discard_count_many", count)}
                                         </button>
                                     }
                                         .into_any()

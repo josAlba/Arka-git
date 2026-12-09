@@ -14,7 +14,7 @@ use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::blob_viewer::{BinaryPreviews, BlobSides};
 use crate::components::signature::{SignatureBadge, SignatureDetails};
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::stash_leftovers::{leftovers_summary, stash_leftovers};
@@ -233,9 +233,10 @@ pub fn StashConfirmWizard(
             match result {
                 Ok(Some(out)) if out.in_progress => store.success(
                     t("stashes.applied_conflicts"),
-                    Some(tf(
-                        "stashes.conflicts_before",
-                        &[("n", out.conflicted_files.len().to_string())],
+                    Some(tp(
+                        "stashes.conflicts_before_one",
+                        "stashes.conflicts_before_many",
+                        out.conflicted_files.len(),
                     )),
                 ),
                 Ok(Some(out)) => store.success(t("stashes.applied_dropped"), Some(out.message)),
@@ -431,9 +432,10 @@ fn StashRow(
             {
                 Ok(out) if out.in_progress => store.success(
                     t("stashes.applied_conflicts"),
-                    Some(tf(
-                        "stashes.conflicts_review",
-                        &[("n", out.conflicted_files.len().to_string())],
+                    Some(tp(
+                        "stashes.conflicts_review_one",
+                        "stashes.conflicts_review_many",
+                        out.conflicted_files.len(),
                     )),
                 ),
                 Ok(out) => store.success(t("stashes.applied"), Some(out.message)),
@@ -895,7 +897,11 @@ pub fn PushTagsDialog(
                     if failed == 0 {
                         store.success(
                             t("tags.published"),
-                            Some(tf("tags.published_count", &[("n", list.len().to_string())])),
+                            Some(tp(
+                                "tags.published_count_one",
+                                "tags.published_count_many",
+                                list.len(),
+                            )),
                         );
                     } else {
                         store.success(
@@ -940,7 +946,7 @@ pub fn PushTagsDialog(
             })
         >
             <p class="muted">
-                {move || t("tags.publish_send")} {names.get_value().len()} {move || t("tags.publish_send_suffix")}
+                {move || tp("tags.publish_send_one", "tags.publish_send_many", names.get_value().len())} {names.get_value().len()} {move || tp("tags.publish_send_suffix_one", "tags.publish_send_suffix_many", names.get_value().len())}
                 <span class="mono">"git push origin refs/tags/…"</span> "."
             </p>
             <ul class="summary-list">

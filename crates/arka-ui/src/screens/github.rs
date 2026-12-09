@@ -18,7 +18,7 @@ use crate::components::ui::{
     Avatar, Callout, CommandPreview, Dialog, Empty, Field, Toggle, Wizard,
 };
 use crate::format::{basename, branch_name_problem, issue_branch_name};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::markdown::{Block, Inline, parse_blocks, parse_inline};
@@ -1260,7 +1260,7 @@ fn CreateIssueBranchWizard(
                         <span class="muted">{move || t("github.issue_branch_summary_worktree")}</span>
                         <strong>{move || {
                             if !base_ready() { t("github.issue_branch_checking_short") }
-                            else if dirty() > 0 { tf("github.issue_branch_dirty_count", &[("n", dirty().to_string())]) }
+                            else if dirty() > 0 { tp("github.issue_branch_dirty_count_one", "github.issue_branch_dirty_count_many", dirty()) }
                             else { t("github.issue_branch_clean_short") }
                         }}</strong>
                     </div>
@@ -1637,11 +1637,11 @@ pub fn GitHubView(
 
     let pr_subtitle = move || {
         let n = filtered_prs().len();
-        tf("github.open_count", &[("n", n.to_string())])
+        tp("github.open_count_one", "github.open_count_many", n)
     };
     let issue_subtitle = move || {
         let n = filtered_issues().len();
-        tf("github.open_count", &[("n", n.to_string())])
+        tp("github.open_count_one", "github.open_count_many", n)
     };
 
     view! {
@@ -2149,7 +2149,7 @@ pub fn GitHubView(
                                                             </button>
                                                             <span class="grow"></span>
                                                             <span class="muted">
-                                                                {tf("github.files_count", &[("added", detail.additions.to_string()), ("removed", detail.deletions.to_string()), ("n", detail.changed_files.to_string())])}
+                                                                {tpf("github.files_count_one", "github.files_count_many", detail.changed_files as usize, &[("added", detail.additions.to_string()), ("removed", detail.deletions.to_string())])}
                                                             </span>
                                                         </div>
                                                         {pr.is_draft.then(|| view! { <span class="badge draft">{move || t("github.draft_badge")}</span> })}

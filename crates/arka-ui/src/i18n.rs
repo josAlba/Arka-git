@@ -252,7 +252,7 @@ pub const DICT: &[Entry] = &[
     entry!("home.feature_review", "Revisión con IA", "AI review"),
     entry!("home.feature_bugs", "Contexto para bugs", "Bug context"),
     entry!("home.stat_repos", "Repositorios", "Repositories"),
-    entry!("home.stat_issues", "Issues abiertos", "Open issues"),
+    entry!("home.stat_issues", "Issues abiertas", "Open issues"),
     entry!("home.stat_dirty", "Con cambios", "With changes"),
     entry!("home.stat_review", "En revisión", "In review"),
     entry!(
@@ -494,7 +494,8 @@ pub const DICT: &[Entry] = &[
         "Cerrar resumen de fetch",
         "Close fetch summary"
     ),
-    entry!("projects.fetch_errors", "{n} errores", "{n} errors"),
+    entry!("projects.fetch_errors_one", "{n} error", "{n} error"),
+    entry!("projects.fetch_errors_many", "{n} errores", "{n} errors"),
     entry!(
         "projects.fetch_all_done",
         "Fetch de todos completado",
@@ -511,9 +512,14 @@ pub const DICT: &[Entry] = &[
         "{n} repositories updated"
     ),
     entry!(
-        "projects.fetch_partial_title",
-        "Fetch terminado con {n} error(es)",
-        "Fetch finished with {n} error(s)"
+        "projects.fetch_partial_title_one",
+        "Fetch terminado con {n} error",
+        "Fetch finished with {n} error"
+    ),
+    entry!(
+        "projects.fetch_partial_title_many",
+        "Fetch terminado con {n} errores",
+        "Fetch finished with {n} errors"
     ),
     entry!(
         "projects.fetch_errors_hint",
@@ -654,7 +660,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("projects.card_local_only", "solo local", "local only"),
     entry!("projects.card_group", "Grupo del proyecto", "Project group"),
-    entry!("projects.card_changes_badge", "{n} cambios", "{n} changes"),
+    entry!(
+        "projects.card_changes_badge_one",
+        "{n} cambio",
+        "{n} change"
+    ),
+    entry!(
+        "projects.card_changes_badge_many",
+        "{n} cambios",
+        "{n} changes"
+    ),
     entry!("projects.card_aria", "Proyecto {name}", "Project {name}"),
     entry!("projects.fetch_done", "Fetch completado", "Fetch completed"),
     entry!("projects.pull_done", "Pull completado", "Pull completed"),
@@ -753,7 +768,8 @@ pub const DICT: &[Entry] = &[
         "Prueba con otra carpeta o más profundidad.",
         "Try another folder or a greater depth."
     ),
-    entry!("projects.scan_found", "{n} encontrados", "{n} found"),
+    entry!("projects.scan_found_one", "{n} encontrado", "{n} found"),
+    entry!("projects.scan_found_many", "{n} encontrados", "{n} found"),
     entry!(
         "projects.scan_select_all",
         "Seleccionar todos",
@@ -891,9 +907,14 @@ pub const DICT: &[Entry] = &[
         "{name} in progress"
     ),
     entry!(
-        "repo.operation_conflicts",
-        "{name} en curso · {n} archivo(s) en conflicto",
-        "{name} in progress · {n} conflicted file(s)"
+        "repo.operation_conflicts_one",
+        "{name} en curso · {n} archivo en conflicto",
+        "{name} in progress · {n} conflicted file"
+    ),
+    entry!(
+        "repo.operation_conflicts_many",
+        "{name} en curso · {n} archivos en conflicto",
+        "{name} in progress · {n} conflicted files"
     ),
     entry!(
         "repo.branch_created",
@@ -1373,9 +1394,14 @@ pub const DICT: &[Entry] = &[
         "The rule suggests “{name}” for this repository."
     ),
     entry!(
-        "changes.conflict_bar",
-        "{n} archivo(s) en conflicto",
-        "{n} conflicted file(s)"
+        "changes.conflict_bar_one",
+        "{n} archivo en conflicto",
+        "{n} conflicted file"
+    ),
+    entry!(
+        "changes.conflict_bar_many",
+        "{n} archivos en conflicto",
+        "{n} conflicted files"
     ),
     entry!(
         "changes.ai_writing",
@@ -1639,8 +1665,8 @@ pub const DICT: &[Entry] = &[
     entry!("changes.ai_review", "Revisar propuesta", "Review proposal"),
     entry!(
         "changes.ai_pending",
-        "{pending} de {total} archivo(s) tienen propuesta pendiente. Nada se aplica ni se marca como resuelto hasta que revises cada archivo.",
-        "{pending} of {total} file(s) have a pending proposal. Nothing is applied or marked resolved until you review each file."
+        "Archivos con propuesta pendiente: {pending} de {total}. Nada se aplica ni se marca como resuelto hasta que revises cada archivo.",
+        "Files with a pending proposal: {pending} of {total}. Nothing is applied or marked resolved until you review each file."
     ),
     entry!(
         "changes.discard_selection_title",
@@ -2236,7 +2262,8 @@ pub const DICT: &[Entry] = &[
     entry!("github.prs", "Pull requests", "Pull requests"),
     entry!("github.issues", "Issues", "Issues"),
     entry!("github.notifications", "Notificaciones", "Notifications"),
-    entry!("github.open_count", "{n} abiertas", "{n} open"),
+    entry!("github.open_count_one", "{n} abierta", "{n} open"),
+    entry!("github.open_count_many", "{n} abiertas", "{n} open"),
     entry!("github.unread_count", "{n} sin leer", "{n} unread"),
     entry!(
         "github.filter_prs",
@@ -2369,7 +2396,12 @@ pub const DICT: &[Entry] = &[
     entry!("github.wants_merge", "quiere fusionar", "wants to merge"),
     entry!("github.into", "en", "into"),
     entry!(
-        "github.files_count",
+        "github.files_count_one",
+        "+{added} −{removed} · {n} archivo",
+        "+{added} −{removed} · {n} file"
+    ),
+    entry!(
+        "github.files_count_many",
         "+{added} −{removed} · {n} archivos",
         "+{added} −{removed} · {n} files"
     ),
@@ -2553,9 +2585,14 @@ pub const DICT: &[Entry] = &[
         "Discard changes?"
     ),
     entry!(
-        "changed_files.discard_count",
-        "Descartar {n} archivo(s)",
-        "Discard {n} file(s)"
+        "changed_files.discard_count_one",
+        "Descartar {n} archivo",
+        "Discard {n} file"
+    ),
+    entry!(
+        "changed_files.discard_count_many",
+        "Descartar {n} archivos",
+        "Discard {n} files"
     ),
     entry!(
         "changed_files.discard_warning",
@@ -3168,9 +3205,14 @@ pub const DICT: &[Entry] = &[
         "The scheduled task will be removed and the repository will stop receiving automatic maintenance. No data is deleted."
     ),
     entry!(
-        "health.integrity_problems",
-        "{n} problema(s) de integridad",
-        "{n} integrity problem(s)"
+        "health.integrity_problems_one",
+        "{n} problema de integridad",
+        "{n} integrity problem"
+    ),
+    entry!(
+        "health.integrity_problems_many",
+        "{n} problemas de integridad",
+        "{n} integrity problems"
     ),
     entry!(
         "health.integrity_ok_hint",
@@ -3522,9 +3564,14 @@ pub const DICT: &[Entry] = &[
     entry!("stashes.verb_pop", "Aplicar y borrar", "Apply and drop"),
     entry!("stashes.verb_drop", "Borrar stash", "Drop stash"),
     entry!(
-        "stashes.conflicts_before",
-        "{n} archivo(s) en conflicto. Resuélvelos antes de continuar.",
-        "{n} conflicted file(s). Resolve them before continuing."
+        "stashes.conflicts_before_one",
+        "{n} archivo en conflicto. Resuélvelo antes de continuar.",
+        "{n} conflicted file. Resolve it before continuing."
+    ),
+    entry!(
+        "stashes.conflicts_before_many",
+        "{n} archivos en conflicto. Resuélvelos antes de continuar.",
+        "{n} conflicted files. Resolve them before continuing."
     ),
     entry!(
         "stashes.applied_dropped",
@@ -3574,9 +3621,14 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("stashes.no_branch", "sin rama", "no branch"),
     entry!(
-        "stashes.conflicts_review",
-        "{n} archivo(s) en conflicto. Revísalos en Cambios.",
-        "{n} conflicted file(s). Review them in Changes."
+        "stashes.conflicts_review_one",
+        "{n} archivo en conflicto. Revísalo en Cambios.",
+        "{n} conflicted file. Review it in Changes."
+    ),
+    entry!(
+        "stashes.conflicts_review_many",
+        "{n} archivos en conflicto. Revísalos en Cambios.",
+        "{n} conflicted files. Review them in Changes."
     ),
     entry!(
         "stashes.diff_aria",
@@ -3660,9 +3712,14 @@ pub const DICT: &[Entry] = &[
     entry!("tags.publish_title", "Publicar tags", "Publish tags"),
     entry!("tags.published", "Tags publicados", "Tags published"),
     entry!(
-        "tags.published_count",
-        "{n} tag(s) enviados al remoto",
-        "{n} tag(s) pushed to the remote"
+        "tags.published_count_one",
+        "{n} tag enviado al remoto",
+        "{n} tag pushed to the remote"
+    ),
+    entry!(
+        "tags.published_count_many",
+        "{n} tags enviados al remoto",
+        "{n} tags pushed to the remote"
     ),
     entry!(
         "tags.publish_errors",
@@ -3671,19 +3728,25 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "tags.publish_failed_count",
-        "{failed} de {total} tag(s) fallaron",
-        "{failed} of {total} tag(s) failed"
+        "Tags con fallo: {failed} de {total}",
+        "Failed tags: {failed} of {total}"
     ),
     entry!(
         "tags.publish_failed",
         "No se pudieron publicar los tags",
         "Could not publish the tags"
     ),
-    entry!("tags.publish_send", "Se enviarán ", "Will push "),
+    entry!("tags.publish_send_one", "Se enviará ", "Will push "),
+    entry!("tags.publish_send_many", "Se enviarán ", "Will push "),
     entry!(
-        "tags.publish_send_suffix",
-        " tag(s) al remoto con ",
-        " tag(s) to the remote with "
+        "tags.publish_send_suffix_one",
+        " tag al remoto con ",
+        " tag to the remote with "
+    ),
+    entry!(
+        "tags.publish_send_suffix_many",
+        " tags al remoto con ",
+        " tags to the remote with "
     ),
     entry!("tags.publish", "Publicar", "Publish"),
     entry!(
@@ -3937,9 +4000,14 @@ pub const DICT: &[Entry] = &[
         "This worktree has "
     ),
     entry!(
-        "worktrees.delete_terminal_suffix",
-        " terminal(es) abierta(s). Se cerrarán antes de eliminarlo.",
-        " open terminal(s). They will be closed before deleting it."
+        "worktrees.delete_terminal_suffix_one",
+        " terminal abierta. Se cerrará antes de eliminarlo.",
+        " open terminal. It will be closed before deleting it."
+    ),
+    entry!(
+        "worktrees.delete_terminal_suffix_many",
+        " terminales abiertas. Se cerrarán antes de eliminarlo.",
+        " open terminals. They will be closed before deleting it."
     ),
     entry!(
         "worktrees.delete_dirty_prefix",
@@ -3973,14 +4041,24 @@ pub const DICT: &[Entry] = &[
         "Also delete branch {branch} (it is merged)"
     ),
     entry!(
-        "worktrees.delete_terminals_prefix",
+        "worktrees.delete_terminals_prefix_one",
+        "Se cerrará ",
+        "Will close "
+    ),
+    entry!(
+        "worktrees.delete_terminals_prefix_many",
         "Se cerrarán ",
         "Will close "
     ),
     entry!(
-        "worktrees.delete_terminals_suffix",
-        " terminal(es) de este worktree antes de eliminarlo.",
-        " terminal(s) of this worktree before deleting it."
+        "worktrees.delete_terminals_suffix_one",
+        " terminal de este worktree antes de eliminarlo.",
+        " terminal of this worktree before deleting it."
+    ),
+    entry!(
+        "worktrees.delete_terminals_suffix_many",
+        " terminales de este worktree antes de eliminarlo.",
+        " terminals of this worktree before deleting it."
     ),
     entry!(
         "worktrees.delete_force_warning",
@@ -4871,7 +4949,12 @@ pub const DICT: &[Entry] = &[
         "Checking…"
     ),
     entry!(
-        "github.issue_branch_dirty_count",
+        "github.issue_branch_dirty_count_one",
+        "{n} cambio sin commit",
+        "{n} uncommitted change"
+    ),
+    entry!(
+        "github.issue_branch_dirty_count_many",
         "{n} cambios sin commit",
         "{n} uncommitted changes"
     ),
@@ -5286,7 +5369,8 @@ pub const DICT: &[Entry] = &[
         "Recommendations"
     ),
     entry!("health.no_remotes", "sin remotos", "no remotes"),
-    entry!("health.stale_branches", "{n} obsoleta(s)", "{n} stale"),
+    entry!("health.stale_branches_one", "{n} obsoleta", "{n} stale"),
+    entry!("health.stale_branches_many", "{n} obsoletas", "{n} stale"),
     entry!(
         "health.maintenance_query_failed",
         "No se pudo consultar el mantenimiento",
@@ -5407,9 +5491,14 @@ pub const DICT: &[Entry] = &[
     entry!("health.check_remotes_ok", "Al día", "Up to date"),
     entry!("health.check_worktrees_ok", "Sin huérfanos", "No orphans"),
     entry!(
-        "health.check_worktrees_warn",
-        "{n} huérfano(s)",
-        "{n} orphan(s)"
+        "health.check_worktrees_warn_one",
+        "{n} huérfano",
+        "{n} orphan"
+    ),
+    entry!(
+        "health.check_worktrees_warn_many",
+        "{n} huérfanos",
+        "{n} orphans"
     ),
     entry!(
         "health.check_maintenance_ok",
@@ -5417,9 +5506,14 @@ pub const DICT: &[Entry] = &[
         "Nothing pending"
     ),
     entry!(
-        "health.check_maintenance_warn",
-        "{n} objeto(s) por compactar",
-        "{n} object(s) to pack"
+        "health.check_maintenance_warn_one",
+        "{n} objeto por compactar",
+        "{n} object to pack"
+    ),
+    entry!(
+        "health.check_maintenance_warn_many",
+        "{n} objetos por compactar",
+        "{n} objects to pack"
     ),
     entry!("health.integrity_verified", "Verificada", "Verified"),
     entry!(
@@ -5448,29 +5542,54 @@ pub const DICT: &[Entry] = &[
         "Needs maintenance"
     ),
     entry!(
-        "health.reco_broken",
-        "git fsck encontró {n} problema(s). Haz una copia del repositorio y revisa el detalle de integridad.",
-        "git fsck found {n} problem(s). Back up the repository and review the integrity details."
+        "health.reco_broken_one",
+        "git fsck encontró {n} problema. Haz una copia del repositorio y revisa el detalle de integridad.",
+        "git fsck found {n} problem. Back up the repository and review the integrity details."
     ),
     entry!(
-        "health.reco_stale",
-        "Hay {n} rama(s) remota(s) obsoleta(s). Pódalas para que el grafo refleje el remoto.",
-        "There are {n} stale remote branch(es). Prune them so the graph matches the remote."
+        "health.reco_broken_many",
+        "git fsck encontró {n} problemas. Haz una copia del repositorio y revisa el detalle de integridad.",
+        "git fsck found {n} problems. Back up the repository and review the integrity details."
     ),
     entry!(
-        "health.reco_orphans",
-        "Hay {n} worktree(s) huérfano(s). Límpialos para liberar sus registros.",
-        "There are {n} orphan worktree(s). Clean them to free their records."
+        "health.reco_stale_one",
+        "Hay {n} rama remota obsoleta. Pódala para que el grafo refleje el remoto.",
+        "There is {n} stale remote branch. Prune it so the graph matches the remote."
     ),
     entry!(
-        "health.reco_garbage",
-        "Hay {n} objeto(s) basura o redundante(s). Ejecuta una optimización para recuperar espacio.",
-        "There are {n} garbage or redundant object(s). Run an optimization to reclaim space."
+        "health.reco_stale_many",
+        "Hay {n} ramas remotas obsoletas. Pódalas para que el grafo refleje el remoto.",
+        "There are {n} stale remote branches. Prune them so the graph matches the remote."
     ),
     entry!(
-        "health.reco_loose",
-        "Hay {n} objeto(s) suelto(s). Ejecuta una optimización para mantener el repositorio ligero.",
-        "There are {n} loose object(s). Run an optimization to keep the repository lean."
+        "health.reco_orphans_one",
+        "Hay {n} worktree huérfano. Límpialo para liberar su registro.",
+        "There is {n} orphan worktree. Clean it to free its record."
+    ),
+    entry!(
+        "health.reco_orphans_many",
+        "Hay {n} worktrees huérfanos. Límpialos para liberar sus registros.",
+        "There are {n} orphan worktrees. Clean them to free their records."
+    ),
+    entry!(
+        "health.reco_garbage_one",
+        "Hay {n} objeto basura o redundante. Ejecuta una optimización para recuperar espacio.",
+        "There is {n} garbage or redundant object. Run an optimization to reclaim space."
+    ),
+    entry!(
+        "health.reco_garbage_many",
+        "Hay {n} objetos basura o redundantes. Ejecuta una optimización para recuperar espacio.",
+        "There are {n} garbage or redundant objects. Run an optimization to reclaim space."
+    ),
+    entry!(
+        "health.reco_loose_one",
+        "Hay {n} objeto suelto. Ejecuta una optimización para mantener el repositorio ligero.",
+        "There is {n} loose object. Run an optimization to keep the repository lean."
+    ),
+    entry!(
+        "health.reco_loose_many",
+        "Hay {n} objetos sueltos. Ejecuta una optimización para mantener el repositorio ligero.",
+        "There are {n} loose objects. Run an optimization to keep the repository lean."
     ),
     entry!(
         "health.reco_schedule",
@@ -5502,7 +5621,8 @@ pub const DICT: &[Entry] = &[
         "Reparto del tamaño entre objetos sueltos y empaquetados",
         "Size split between loose and packed objects"
     ),
-    entry!("health.packs", "{n} packs", "{n} packs"),
+    entry!("health.packs_one", "{n} pack", "{n} pack"),
+    entry!("health.packs_many", "{n} packs", "{n} packs"),
     entry!(
         "health.trend_title",
         "Evolución del repositorio",
@@ -5515,9 +5635,14 @@ pub const DICT: &[Entry] = &[
         "Last {n} days"
     ),
     entry!(
-        "health.trend_samples",
+        "health.trend_samples_one",
+        "{n} día con muestra",
+        "{n} day with a sample"
+    ),
+    entry!(
+        "health.trend_samples_many",
         "{n} días con muestra",
-        "{n} days sampled"
+        "{n} days with a sample"
     ),
     entry!(
         "health.trend_empty_title",
@@ -5687,7 +5812,8 @@ pub const DICT: &[Entry] = &[
         "No se pudo buscar en el índice",
         "Could not search the index"
     ),
-    entry!("memory.results", "{n} resultado(s)", "{n} result(s)"),
+    entry!("memory.results_one", "{n} resultado", "{n} result"),
+    entry!("memory.results_many", "{n} resultados", "{n} results"),
     entry!(
         "memory.truncated",
         "Resultados truncados; afina la búsqueda.",
@@ -5710,7 +5836,8 @@ pub const DICT: &[Entry] = &[
     entry!("memory.module", "Módulo", "Module"),
     entry!("memory.tokens", "Tokens", "Tokens"),
     entry!("memory.token_estimate", "≈ {n} tokens", "≈ {n} tokens"),
-    entry!("memory.test_count", "{n} test(s)", "{n} test(s)"),
+    entry!("memory.test_count_one", "{n} test", "{n} test"),
+    entry!("memory.test_count_many", "{n} tests", "{n} tests"),
     entry!("memory.consumers", "Consumidores", "Consumers"),
     entry!(
         "memory.consumers_empty",
@@ -5796,9 +5923,14 @@ pub const DICT: &[Entry] = &[
         "No issues found"
     ),
     entry!(
-        "memory.doctor_issues",
-        "{n} comprobación(es) con avisos",
-        "{n} check(s) with warnings"
+        "memory.doctor_issues_one",
+        "{n} comprobación con avisos",
+        "{n} check with warnings"
+    ),
+    entry!(
+        "memory.doctor_issues_many",
+        "{n} comprobaciones con avisos",
+        "{n} checks with warnings"
     ),
     entry!("memory.doctor_hint", "Sugerencia", "Hint"),
     entry!(
@@ -7023,7 +7155,8 @@ pub const DICT: &[Entry] = &[
         "El wizard no toca commits existentes: cherry-pick crea copias y revert crea commits nuevos.",
         "The wizard does not touch existing commits: cherry-pick creates copies and revert creates new commits."
     ),
-    entry!("wizard.pick_files", "{n} archivo(s) · ", "{n} file(s) · "),
+    entry!("wizard.pick_files_one", "{n} archivo · ", "{n} file · "),
+    entry!("wizard.pick_files_many", "{n} archivos · ", "{n} files · "),
     // ─────────── Wizards: reset ───────────
     entry!(
         "wizard.reset_soft_help",
@@ -7267,9 +7400,14 @@ pub const DICT: &[Entry] = &[
         "Commits included "
     ),
     entry!(
-        "wizard.merge_conflicts_expected",
-        "Conflictos previstos en {n} archivo(s)",
-        "Conflicts expected in {n} file(s)"
+        "wizard.merge_conflicts_expected_one",
+        "Conflictos previstos en {n} archivo",
+        "Conflicts expected in {n} file"
+    ),
+    entry!(
+        "wizard.merge_conflicts_expected_many",
+        "Conflictos previstos en {n} archivos",
+        "Conflicts expected in {n} files"
     ),
     entry!(
         "wizard.merge_continue_hint",
@@ -7567,7 +7705,8 @@ pub const DICT: &[Entry] = &[
         "Marcar como resuelto",
         "Mark as resolved"
     ),
-    entry!("conflict.blocks", "{n} bloque(s)", "{n} block(s)"),
+    entry!("conflict.blocks_one", "{n} bloque", "{n} block"),
+    entry!("conflict.blocks_many", "{n} bloques", "{n} blocks"),
     entry!(
         "conflict.previous",
         "Conflicto anterior",
@@ -7680,7 +7819,8 @@ pub const DICT: &[Entry] = &[
         "Could not change the theme"
     ),
     entry!("palette.theme_changed", "Tema {theme}", "Theme {theme}"),
-    entry!("palette.count", "{n} comando(s)", "{n} command(s)"),
+    entry!("palette.count_one", "{n} comando", "{n} command"),
+    entry!("palette.count_many", "{n} comandos", "{n} commands"),
     entry!("palette.counter", "{n} de {total}", "{n} of {total}"),
     entry!(
         "shortcuts.note",
@@ -11501,9 +11641,14 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("patch.export_button", "Exportar", "Export"),
     entry!(
-        "patch.export_done",
-        "{n} commit(s) exportados",
-        "{n} commit(s) exported"
+        "patch.export_done_one",
+        "{n} commit exportado",
+        "{n} commit exported"
+    ),
+    entry!(
+        "patch.export_done_many",
+        "{n} commits exportados",
+        "{n} commits exported"
     ),
     entry!(
         "patch.export_files",
@@ -11567,7 +11712,8 @@ pub const DICT: &[Entry] = &[
     entry!("patch.check_detail", "Salida de git", "git output"),
     entry!("patch.import_commits", "Commits", "Commits"),
     entry!("patch.import_files", "Archivos", "Files"),
-    entry!("patch.files_count", "{n} archivo(s)", "{n} file(s)"),
+    entry!("patch.files_count_one", "{n} archivo", "{n} file"),
+    entry!("patch.files_count_many", "{n} archivos", "{n} files"),
     entry!("patch.binary", "binario", "binary"),
     entry!("patch.import_mode", "Cómo aplicarlo", "How to apply it"),
     entry!(
@@ -12006,9 +12152,14 @@ pub const DICT: &[Entry] = &[
         "No top-level folder changes."
     ),
     entry!(
-        "sparse.at_risk",
-        "{n} archivo(s) con cambios sin commit quedarán fuera del conjunto",
-        "{n} file(s) with uncommitted changes will fall outside the set"
+        "sparse.at_risk_one",
+        "{n} archivo con cambios sin commit quedará fuera del conjunto",
+        "{n} file with uncommitted changes will fall outside the set"
+    ),
+    entry!(
+        "sparse.at_risk_many",
+        "{n} archivos con cambios sin commit quedarán fuera del conjunto",
+        "{n} files with uncommitted changes will fall outside the set"
     ),
     entry!(
         "sparse.at_risk_aria",
@@ -12849,8 +13000,21 @@ pub fn tf_lang(language: Language, key: &str, args: &[(&str, String)]) -> String
 
 /// Plural simple: elige la clave `one`/`many` y sustituye `{n}`.
 pub fn tp_lang(language: Language, one: &str, many: &str, n: usize) -> String {
+    tpf_lang(language, one, many, n, &[])
+}
+
+/// Plural con más marcadores: elige `one`/`many` según `n` e interpola `{n}` y `args`.
+pub fn tpf_lang(
+    language: Language,
+    one: &str,
+    many: &str,
+    n: usize,
+    args: &[(&str, String)],
+) -> String {
     let key = if n == 1 { one } else { many };
-    tf_lang(language, key, &[("n", n.to_string())])
+    let mut all = vec![("n", n.to_string())];
+    all.extend(args.iter().cloned());
+    tf_lang(language, key, &all)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -12909,10 +13073,15 @@ mod reactive {
     pub fn tp(one: &str, many: &str, n: usize) -> String {
         tp_lang(language().get(), one, many, n)
     }
+
+    /// Plural con marcadores adicionales y el idioma activo.
+    pub fn tpf(one: &str, many: &str, n: usize, args: &[(&str, String)]) -> String {
+        tpf_lang(language().get(), one, many, n, args)
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use reactive::{init_language, language, set_language, t, tf, tp, ts};
+pub use reactive::{init_language, language, set_language, t, tf, tp, tpf, ts};
 
 /// En nativo (tests de lógica pura) el idioma activo es siempre el español por defecto.
 #[cfg(not(target_arch = "wasm32"))]
@@ -12937,10 +13106,14 @@ mod plain {
     pub fn tp(one: &str, many: &str, n: usize) -> String {
         tp_lang(Language::Es, one, many, n)
     }
+
+    pub fn tpf(one: &str, many: &str, n: usize, args: &[(&str, String)]) -> String {
+        tpf_lang(Language::Es, one, many, n, args)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use plain::{t, tf, tp, ts};
+pub use plain::{t, tf, tp, tpf, ts};
 
 /// Código BCP-47 del idioma (para `<html lang>` y `toLocaleString`).
 pub fn locale(language: Language) -> &'static str {
@@ -13018,6 +13191,111 @@ mod tests {
         );
     }
 
+    /// #271: los recuentos se resuelven con `tp`/`tpf`, nunca con «(s)» o «(es)».
+    #[test]
+    fn issue_271_spanish_dictionary_has_no_parenthesized_plurals() {
+        for entry in DICT {
+            for marker in ["(s)", "(es)"] {
+                assert!(
+                    !entry.es.contains(marker),
+                    "plural con «{marker}» en {}: {}",
+                    entry.key,
+                    entry.es
+                );
+            }
+        }
+    }
+
+    /// #271: cada forma plural `_many` tiene su singular `_one`.
+    #[test]
+    fn issue_271_plural_keys_come_in_pairs() {
+        let keys: HashSet<&str> = DICT.iter().map(|entry| entry.key).collect();
+        for key in &keys {
+            if let Some(base) = key.strip_suffix("_many") {
+                assert!(
+                    keys.contains(format!("{base}_one").as_str()),
+                    "falta {base}_one"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn issue_271_counts_agree_with_one_and_many() {
+        let stale = |n| {
+            tp_lang(
+                Language::Es,
+                "health.reco_stale_one",
+                "health.reco_stale_many",
+                n,
+            )
+        };
+        assert!(stale(1).starts_with("Hay 1 rama remota obsoleta."));
+        assert!(stale(3).starts_with("Hay 3 ramas remotas obsoletas."));
+        assert_eq!(
+            tp_lang(Language::Es, "palette.count_one", "palette.count_many", 1),
+            "1 comando"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::Es,
+                "github.open_count_one",
+                "github.open_count_many",
+                1
+            ),
+            "1 abierta"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::En,
+                "projects.card_changes_badge_one",
+                "projects.card_changes_badge_many",
+                0
+            ),
+            "0 changes"
+        );
+        assert_eq!(
+            tpf_lang(
+                Language::Es,
+                "repo.operation_conflicts_one",
+                "repo.operation_conflicts_many",
+                2,
+                &[("name", "Rebase".into())]
+            ),
+            "Rebase en curso · 2 archivos en conflicto"
+        );
+    }
+
+    /// #271: glosario de género (docs/sdd/05): «la PR» y «la issue».
+    #[test]
+    fn issue_271_pr_and_issue_are_feminine() {
+        let masculine = [
+            "el PR",
+            "del PR",
+            "al PR",
+            "este PR",
+            "un PR",
+            "los PR",
+            "el issue",
+            "del issue",
+            "este issue",
+            "un issue",
+            "los issues",
+            "Issues abiertos",
+            "PRs abiertos",
+        ];
+        for entry in DICT {
+            for form in masculine {
+                assert!(
+                    !entry.es.contains(form),
+                    "género incoherente «{form}» en {}: {}",
+                    entry.key,
+                    entry.es
+                );
+            }
+        }
+    }
+
     #[test]
     fn missing_keys_fall_back_to_spanish_then_to_the_key() {
         // La clave existe: se usa el texto inglés.
@@ -13064,7 +13342,7 @@ mod tests {
         }
     }
 
-    /// Extrae las claves literales de `t`, `ts`, `tf` y las dos de `tp`.
+    /// Extrae las claves literales de `t`, `ts`, `tf` y las dos de `tp`/`tpf`.
     ///
     /// Acepta llamadas multilínea (`tp(\n  "una",\n  "muchas",\n  n,\n)`) y evita
     /// falsos positivos como `format!("…")`, que también termina en `t(`.
@@ -13081,7 +13359,13 @@ mod tests {
                 offset = start + end + 1;
             }
         }
-        for (name, second) in [("t", false), ("ts", false), ("tf", false), ("tp", true)] {
+        for (name, second) in [
+            ("t", false),
+            ("ts", false),
+            ("tf", false),
+            ("tp", true),
+            ("tpf", true),
+        ] {
             let mut offset = 0;
             while let Some(found) = source[offset..].find(name) {
                 let absolute = offset + found;

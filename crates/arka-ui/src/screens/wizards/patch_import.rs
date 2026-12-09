@@ -8,7 +8,7 @@ use leptos::prelude::*;
 
 use super::patch_export::radio_choice;
 use crate::components::ui::{Callout, CommandPreview, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::patches::{
@@ -365,7 +365,7 @@ fn commit_row(c: PatchCommitDto) -> impl IntoView {
         <li class="patch-commit">
             <div class="row">
                 <strong class="grow ellipsis">{c.subject.clone()}</strong>
-                <span class="muted">{tf("patch.files_count", &[("n", c.files.len().to_string())])}</span>
+                <span class="muted">{tp("patch.files_count_one", "patch.files_count_many", c.files.len())}</span>
             </div>
             <div class="muted patch-author">
                 {c.author_name.clone()} " <" {c.author_email.clone()} ">"

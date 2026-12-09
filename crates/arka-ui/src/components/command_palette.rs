@@ -11,7 +11,7 @@ use wasm_bindgen::JsCast;
 
 use crate::commands::{self, CommandContext, CommandId, CommandSpec};
 use crate::format::basename;
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::shortcuts::{self, Platform};
@@ -608,7 +608,7 @@ pub fn CommandPalette() -> impl IntoView {
                                     </span>
                                     <span class="grow"></span>
                                     <span class="muted">
-                                        {move || tf("palette.count", &[("n", commands.get().len().to_string())])}
+                                        {move || tp("palette.count_one", "palette.count_many", commands.get().len())}
                                     </span>
                                 </div>
                             </div>

@@ -110,6 +110,16 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - `t("clave")` devuelve el texto reactivo del idioma activo; `ts("clave")` es para props
   `&'static str`; `tf("clave", &[("n", n)])` interpola `{n}` y `tp("uno", "muchos", n)` aplica
   el plural simple. Las claves se declaran una sola vez y nunca se duplican.
+- **Plurales (#271):** todo recuento usa un par de claves `<clave>_one`/`<clave>_many` con
+  `tp("…_one", "…_many", n)` o, si hay más marcadores, `tpf("…_one", "…_many", n, &[…])`.
+  Nunca «archivo(s)» ni «terminal(es)»: el test `issue_271_spanish_dictionary_has_no_parenthesized_plurals`
+  lo prohíbe en el diccionario `es`. Cuando la frase no admite un plural limpio, se reformula
+  («Tags con fallo: {failed} de {total}»).
+- **Glosario de género (#271):** «la PR» / «las PR» y «la issue» / «las issues» (femenino, como
+  «la petición» y «la incidencia»): «PR abierta», «Issues abiertas», «Nueva issue». El test
+  `issue_271_pr_and_issue_are_feminine` vigila las formas masculinas más comunes.
+- **Separadores:** los datos que comparten fila se separan con « · » (nombre · correo · aviso),
+  nunca se concatenan sin espacio.
 - El selector «Idioma de la interfaz» de Ajustes → General persiste `Language` con
   `UpdateSettings` y aplica el cambio al instante (`set_language`), sin recargar. Al arrancar,
   `App` carga el idioma desde `GetSettings`.

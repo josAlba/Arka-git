@@ -329,7 +329,7 @@ fn ProjectCard(
                                 let n = current.as_ref().map_or(0, |s| s.dirty_count);
                                 view! {
                                     <span class="badge down" title=move || t("projects.card_dirty")>
-                                        <span class="dot"></span> {move || tf("projects.card_changes_badge", &[("n", n.to_string())])}
+                                        <span class="dot"></span> {move || tp("projects.card_changes_badge_one", "projects.card_changes_badge_many", n as usize)}
                                     </span>
                                 }
                             })}
@@ -928,7 +928,7 @@ pub(crate) fn ScanFolderWizard(
                     view! {
                         <div class="row scan-toolbar">
                             <span class="grow muted">
-                                {tf("projects.scan_found", &[("n", found_count.to_string())])}
+                                {tp("projects.scan_found_one", "projects.scan_found_many", found_count)}
                             </span>
                             <button
                                 class="btn ghost sm"
@@ -1162,9 +1162,10 @@ pub fn Projects() -> impl IntoView {
                     } else {
                         store.toast(
                             ToastKind::Error,
-                            tf(
-                                "projects.fetch_partial_title",
-                                &[("n", errors.len().to_string())],
+                            tp(
+                                "projects.fetch_partial_title_one",
+                                "projects.fetch_partial_title_many",
+                                errors.len(),
                             ),
                             Some(t("projects.fetch_errors_hint")),
                         );
@@ -1786,7 +1787,7 @@ pub fn Projects() -> impl IntoView {
                                         view! {
                                             <details>
                                                 <summary class="muted">
-                                                    {tf("projects.fetch_errors", &[("n", errors.len().to_string())])}
+                                                    {tp("projects.fetch_errors_one", "projects.fetch_errors_many", errors.len())}
                                                 </summary>
                                                 <ul class="fetch-errors">
                                                     {errors
