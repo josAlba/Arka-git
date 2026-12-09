@@ -1111,9 +1111,14 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             move || {
                 let at = js_sys::Date::now();
                 now.try_set(at);
-                let hidden = web_sys::window()
+                let document_hidden = web_sys::window()
                     .and_then(|w| w.document())
                     .is_some_and(|d| d.hidden());
+                // F-42: oculta en la bandeja, Arka sigue con el fetch automático.
+                let hidden = autofetch::paused_by_hidden_window(
+                    document_hidden,
+                    store.hidden_to_tray.get_untracked(),
+                );
                 let no_remote = branches
                     .data
                     .with_untracked(|b| b.as_ref().is_none_or(|b| b.remotes.is_empty()));

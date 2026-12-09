@@ -40,12 +40,15 @@ pub enum ShortcutAction {
     Settings,
     /// F-02.5 (#173): grafo inmersivo (solo actúa con el Historial visible).
     GraphFocus,
+    /// F-42.3: salir de verdad (con confirmación si hay operaciones en curso).
+    Quit,
 }
 
 impl ShortcutAction {
     /// Solo la propia paleta puede abrirse aunque el foco esté en un campo de texto.
     pub fn allowed_while_typing(self) -> bool {
-        matches!(self, Self::Palette)
+        // F-42.3: salir funciona también con el foco en un campo, como en cualquier app.
+        matches!(self, Self::Palette | Self::Quit)
     }
 }
 
@@ -77,6 +80,12 @@ pub const REGISTRY: &[ShortcutSpec] = &[
         action: ShortcutAction::Settings,
         chord: "Mod+,",
         label_key: "shortcuts.settings",
+        group_key: "shortcuts.group_general",
+    },
+    ShortcutSpec {
+        action: ShortcutAction::Quit,
+        chord: "Mod+Q",
+        label_key: "shortcuts.quit",
         group_key: "shortcuts.group_general",
     },
     ShortcutSpec {
@@ -439,6 +448,26 @@ mod tests {
         let mut dedup = titles.clone();
         dedup.dedup();
         assert_eq!(titles, dedup);
+    }
+
+    #[test]
+    fn f_42_6_mod_q_sale_tambien_escribiendo_y_sale_en_la_ayuda() {
+        assert_eq!(
+            resolve(&event("q", true, false), false),
+            Some(ShortcutAction::Quit)
+        );
+        assert_eq!(
+            resolve(&event("q", false, true), true),
+            Some(ShortcutAction::Quit),
+            "Cmd+Q con el foco en un campo"
+        );
+        assert_eq!(resolve(&event("q", false, false), false), None);
+        assert_eq!(
+            display_shortcut(ShortcutAction::Quit, Platform::Mac).as_deref(),
+            Some("⌘q")
+        );
+        let general = &help_groups(Platform::Other)[0];
+        assert!(general.items.iter().any(|item| item.keys == "Ctrl+q"));
     }
 
     #[test]

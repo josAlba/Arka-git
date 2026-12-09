@@ -1,5 +1,6 @@
 pub mod archive_wizard;
 pub mod audit_panel;
+pub mod background;
 pub mod blob_viewer;
 pub mod changed_files;
 pub mod command_palette;

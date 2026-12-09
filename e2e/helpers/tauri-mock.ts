@@ -192,6 +192,10 @@ export async function installTauriMock(
             return [];
           case 'settings.get':
             return data.settings;
+          // F-42.8: el registro del SO no existe en el navegador; basta con el ajuste.
+          case 'settings.setLaunchAtLogin':
+            (data.settings as Record<string, unknown>).launchAtLogin = payload.enabled;
+            return null;
           case 'settings.update': {
             const patch = (payload.patch ?? {}) as Record<string, unknown>;
             Object.assign(data.settings, patch);
@@ -1077,6 +1081,13 @@ export async function installTauriMock(
           return { id: `pty-${calls.length}`, title: `${String(args.cwd ?? '')} · bash` };
         }
         if (command.startsWith('terminal_')) {
+          return null;
+        }
+        // F-42: la bandeja vive en el shell; el mock solo dice si hay y registra «Salir».
+        if (command === 'app_background_info') {
+          return data.backgroundInfo;
+        }
+        if (command === 'app_quit') {
           return null;
         }
         // El backend devuelve errores como rechazo del Promise.

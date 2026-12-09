@@ -2670,3 +2670,117 @@ Escenario: Secretos
   Cuando veo la estimación
   Entonces .env aparece en «No se envían» y su contenido no llega al proveedor
 ```
+
+## F-42 · Seguir en segundo plano y restaurar el estado — P2
+
+Issue #258. Relacionado con F-08.1 (fetch automático), F-18 (terminal), F-19.5, F-21.3 (indexación) y F-28
+(notificaciones). Al cerrar la ventana, Arka puede seguir trabajando en segundo plano; al volver, se ve como se dejó.
+
+### F-42.1 Ajuste «Al cerrar la ventana»
+- Ajustes → General: «Seguir en segundo plano» (por defecto) o «Salir». Se guarda en `AppSettingsDto.closeBehavior`
+  (`background` | `quit`) con `settings.update`; los ajustes antiguos sin el campo leen `background`.
+- La primera vez que la ventana se oculta, una notificación del sistema explica que Arka sigue en la bandeja (se
+  recuerda con un marcador en la carpeta de datos).
+
+### F-42.2 Bandeja del sistema
+- Icono (el de la app) con «Abrir Arka», una línea de estado «N tareas en curso» (streams activos) y «Salir». Clic
+  izquierdo o «Abrir Arka» muestran y enfocan la ventana.
+- Linux: hay bandeja si está la librería de AppIndicator (`libayatana-appindicator3` / `libappindicator3`) y un host
+  StatusNotifier en el bus de sesión. Sin ella, «segundo plano» cae a «salir»; la UI avisa una vez (toast) y el ajuste
+  lo explica. `ARKA_NO_TRAY=1` fuerza ese modo.
+
+### F-42.3 Cerrar, salir y confirmación
+Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`arka-core::settings::domain`):
+
+| Disparador | Ajuste / bandeja | Sin trabajo | Con trabajo en curso |
+|---|---|---|---|
+| Botón cerrar | segundo plano + bandeja | Ocultar | Ocultar |
+| Botón cerrar | salir, o sin bandeja | Salir | Confirmar |
+| «Salir» (bandeja, Cmd/Ctrl+Q, menú de macOS) | cualquiera | Salir | Confirmar |
+
+- «Trabajo en curso» = streams con cancelación abiertos (push, clone, indexación, IA…).
+- Confirmar = la ventana se muestra con el diálogo «¿Salir de Arka?» («Seguir en Arka» / «Salir igualmente»).
+- Las ventanas del asistente (`assistant-*`) se cierran como siempre.
+
+### F-42.4 Lo que sigue en segundo plano
+- Ocultar no es cerrar: el WASM, los PTY de las terminales y las tareas siguen vivos; solo `RunEvent::Exit` cierra
+  las terminales. La ventana desactiva el throttling del webview (`backgroundThrottling: disabled`).
+- El fetch automático no se pausa con la ventana oculta en la bandeja (sí con la ventana minimizada, como hasta
+  ahora). Las notificaciones del sistema (F-28) se envían porque oculta nunca cuenta como «delante».
+
+### F-42.5 Una sola instancia y restaurar el estado
+- `tauri-plugin-single-instance`: abrir Arka de nuevo muestra la ventana existente. En macOS, el Dock
+  (`RunEvent::Reopen`) también.
+- `tauri-plugin-window-state`: posición, tamaño y maximizado de la ventana principal (nunca su visibilidad).
+- La UI guarda en `localStorage` (`arka.session`, versionado, pequeño) la pestaña activa y, por repositorio abierto:
+  vista, worktree, commit seleccionado, filtros del Historial, panel del asistente y conversación, panel de terminal y
+  terminales (carpeta, rama, color; máx. 8). Los anchos de paneles ya se guardaban (#173). Datos ausentes, antiguos,
+  corruptos o de una versión futura vuelven al estado por defecto; una pestaña ilegible no afecta a las demás.
+- Tras salir del todo y relanzar, las terminales se reabren en la misma carpeta con un shell nuevo y se avisa.
+
+### F-42.6 Scroll del Historial y atajo de salir (#260)
+- El desplazamiento vertical del Historial se guarda por repositorio (`historyScroll`, px redondeados; negativo o no
+  finito vuelve a 0) y se restaura una vez al montar el Historial con filas tras relanzar.
+- `Cmd/Ctrl+Q` («Salir de Arka») está en el registro de atajos F-53, aparece en la ayuda (grupo General) y funciona
+  también con el foco en un campo de texto.
+
+### F-42.7 Borrador del asistente (#260)
+- El texto sin enviar del asistente vive en el store por repositorio, se guarda (`assistantDraft`, máx. 8000
+  caracteres) y vuelve al relanzar. Enviar o empezar una conversación nueva lo vacía.
+- Las escrituras del estado de la sesión se agrupan (300 ms) para no escribir en cada tecla o paso de scroll.
+
+### F-42.8 Arrancar con el sistema (#260)
+- Ajustes → General: «Arrancar con el sistema», desactivado por defecto (`AppSettingsDto.launchAtLogin`). El command
+  `settings.setLaunchAtLogin { enabled }` registra o quita Arka del inicio de sesión del SO
+  (`tauri-plugin-autostart`: LaunchAgent en macOS, registro en Windows, `.desktop` en Linux) y solo si funciona guarda
+  el ajuste; si falla, el ajuste no cambia y se muestra el error.
+- El SO lanza Arka con `--autostart`. La ventana principal nace oculta y se muestra al arrancar salvo
+  `starts_hidden(lanzada por el sistema, ajuste activo, bandeja disponible)`: arrancada por el sistema, con el ajuste y
+  con bandeja, se queda en la bandeja. Sin bandeja, siempre visible (el ajuste lo explica).
+
+### F-42.9 Idioma de la bandeja (#260)
+- Al guardar los ajustes, «Abrir Arka», «Salir» y la línea de tareas de la bandeja cambian de idioma al momento, sin
+  reiniciar.
+
+### Alcance implementado y diferido
+- Implementado: F-42.1–F-42.9. La bandeja, los eventos reales de ventana, la instancia única y el registro de
+  autostart son capa fina en `src-tauri/src/background.rs`; no se pueden probar en Playwright y se prueban sus
+  funciones puras y el handler con un puerto falso.
+- Diferido: deep links.
+
+```gherkin
+Escenario: Cerrar con «seguir en segundo plano»
+  Dado el ajuste "Seguir en segundo plano" y bandeja disponible
+  Cuando cierro la ventana
+  Entonces el proceso sigue, el fetch automático continúa y al reabrir el estado es idéntico
+
+Escenario: Salir con trabajo en curso
+  Dado un push en curso
+  Cuando elijo "Salir" en la bandeja
+  Entonces veo "¿Salir de Arka?" y no se sale hasta que confirmo
+
+Escenario: Una sola instancia
+  Dado Arka en segundo plano
+  Cuando abro Arka otra vez
+  Entonces se muestra la ventana existente
+
+Escenario: Relanzar con «salir»
+  Dado el ajuste "Salir" y dos repositorios abiertos con el asistente y una terminal
+  Cuando salgo y vuelvo a abrir Arka
+  Entonces vuelven las pestañas, las vistas, el asistente, la ventana y la terminal con un shell nuevo
+
+Escenario: Linux sin bandeja
+  Dado un escritorio sin StatusNotifier
+  Cuando arranco Arka con "Seguir en segundo plano"
+  Entonces se avisa una vez y cerrar la ventana sale de la app
+
+Escenario: Arrancar con el sistema
+  Dado "Arrancar con el sistema" activado y bandeja disponible
+  Cuando inicio sesión en el sistema
+  Entonces Arka arranca oculto en la bandeja y el fetch automático funciona
+
+Escenario: Relanzar con un borrador y el Historial desplazado
+  Dado un borrador sin enviar en el asistente y el Historial desplazado
+  Cuando salgo y vuelvo a abrir Arka
+  Entonces vuelven el borrador y la misma posición del Historial
+```

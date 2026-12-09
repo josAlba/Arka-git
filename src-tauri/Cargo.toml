@@ -23,10 +23,14 @@ async-trait.workspace = true
 tokio.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 uuid.workspace = true
-tauri = { version = "~2.12.7", features = [] }
+tauri = { version = "~2.12.7", features = ["tray-icon"] }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-opener = "2.7"
 tauri-plugin-notification = "2.8.1"
+# F-42 (#258): una sola instancia y geometría de la ventana; versiones exactas compatibles con tauri ~2.12.
+tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-window-state = "=2.5.0"
+tauri-plugin-autostart = "=2.7.0"
 # F-34 (#56): solo se usa desde Rust (bus CQRS); TLS nativo como el resto de la app. `zip` hace
 # falta para desempaquetar el `.app.tar.gz` de macOS.
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"] }

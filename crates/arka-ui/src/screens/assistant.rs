@@ -1072,7 +1072,8 @@ pub fn AssistantPanel(
     let messages = RwSignal::new(Vec::<ChatMessageDto>::new());
     let streaming = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
-    let draft = RwSignal::new(String::new());
+    // F-42.7: el borrador vive en el store (por repositorio) y se restaura al relanzar.
+    let draft = store.assistant_draft(&repo);
     let attachments = RwSignal::new(Vec::<ChatAttachmentDto>::new());
     let preview = RwSignal::new(None::<ChatPreviewDto>);
     let preview_seq = StoredValue::new(0u64);
@@ -1510,6 +1511,33 @@ pub fn AssistantPanel(
                 Err(e) => store.report(&e, &t("assistant.conversation_load_failed")),
             }
         });
+    });
+
+    // F-42.5: la conversación abierta se recuerda (y se recupera al relanzar Arka).
+    let saved_conversation = store.assistant_conversation(&repo_sv.get_value());
+    if let Some(id) = saved_conversation.get_untracked() {
+        let repo = repo_sv.get_value();
+        spawn(async move {
+            match call(ChatHistoryGet { repo, id }).await {
+                Ok(Some(c)) if messages.with_untracked(Vec::is_empty) => {
+                    messages.try_set(c.messages);
+                    attachments.try_set(c.attachments);
+                    conversation_id.try_set(Some(c.id));
+                    conversation_title.try_set(Some(c.title));
+                }
+                // Borrada mientras tanto: se olvida sin avisar.
+                Ok(None) => {
+                    saved_conversation.try_set(None);
+                }
+                _ => {}
+            }
+        });
+    }
+    Effect::new(move |first: Option<()>| {
+        let id = conversation_id.get();
+        if first.is_some() && saved_conversation.get_untracked() != id {
+            saved_conversation.set(id);
+        }
     });
 
     let delete_conversation = Callback::new(move |id: String| {
