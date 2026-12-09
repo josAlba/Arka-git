@@ -535,6 +535,9 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
   contexto de bugs, métricas (repos, PRs, issues, con cambios, en revisión), tabla de repositorios con filtros
   (todos, favoritos, con cambios, inactivos ≥ 30 días sin commits) y menú de acciones, actividad reciente, PRs,
   tareas sugeridas a partir del estado real (revisar PR, pull, commit, push, indexar memoria) y cobertura de memoria.
+  Las tareas sugeridas salen de reglas, no de la IA: cada una lleva el icono de su motivo (↓ por traer, ↑ por
+  publicar, ● sin commitear). Pull y push no se ejecutan desde Inicio: abren el repositorio en «Comparar» con los
+  commits que entrarían o saldrían (ver antes de hacer). Sin repositorios, el panel invita a añadir uno.
   Las PRs/issues se consultan con `gh` en los 8 repos más relevantes (favoritos primero). La vista de tarjetas de
   F-19.1 pasa a la sección "Repositorios". Animaciones suaves que respetan `prefers-reduced-motion`.
 - **F-19.9** Barra superior con buscador (abre la paleta F-53, `Ctrl/⌘+K`) y botón de terminal: con un repositorio

@@ -286,6 +286,11 @@ pub const DICT: &[Entry] = &[
         "All caught up. Nice work!"
     ),
     entry!(
+        "home.tasks_no_repos",
+        "Añade un repositorio",
+        "Add a repository"
+    ),
+    entry!(
         "home.task_review_pr",
         "Revisar PR #{n} ({repo})",
         "Review PR #{n} ({repo})"
@@ -297,13 +302,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "home.task_pull",
-        "Traer commits remotos en {repo} (↓{n})",
-        "Pull remote commits in {repo} (↓{n})"
+        "Ver commits por traer en {repo} (↓{n})",
+        "Review incoming commits in {repo} (↓{n})"
     ),
     entry!(
         "home.task_push",
-        "Publicar commits de {repo} (↑{n})",
-        "Push commits from {repo} (↑{n})"
+        "Ver commits por publicar de {repo} (↑{n})",
+        "Review outgoing commits from {repo} (↑{n})"
     ),
     entry!(
         "home.task_memory",
