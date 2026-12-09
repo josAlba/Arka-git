@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
 ### Añadido
 
 - **Bisect guiado** (F-35, #208): «Buscar regresión desde aquí (bisect)…» en el menú contextual del Historial abre un
