@@ -23,6 +23,7 @@ use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
 use arka_core::ssh::application as ssh;
 use arka_core::ssh::domain::{SshConnection, SshRepository};
 use arka_core::system::application as system;
+use arka_core::updates::application as updates;
 use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
@@ -51,6 +52,7 @@ use crate::shell::{
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let data = |f: &str| data_dir.join(f);
     let app_version = app.package_info().version.to_string();
+    let updater = Arc::new(crate::updater::TauriUpdater::new(app.clone()));
 
     // Ajustes primero: la ruta de git configurada se comparte con el GitRunner.
     let settings_store = Arc::new(JsonDocumentStore::new(
@@ -238,6 +240,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
         .register::<OpenAssistantWindow, _>(OpenAssistantWindowHandler(app.clone()))
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
+        // F-34 (#56): actualizaciones firmadas desde GitHub Releases.
+        .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
+        .register::<InstallUpdate, _>(updates::InstallUpdateHandler::new(updater.clone()))
+        .register::<RestartApp, _>(updates::RestartAppHandler::new(updater))
         // F-18.4: abrir en la terminal del sistema (preferencia en Ajustes).
         .register::<OpenSystemTerminal, _>(OpenSystemTerminalHandler::new(settings_store.clone()))
         // Sistema: unidades con espacio libre (F-16.7)

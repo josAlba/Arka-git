@@ -32,6 +32,9 @@ use crate::ssh::application as ssh;
 use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
 use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
+use crate::updates::application as updates;
+use crate::updates::application::fakes::FakeUpdater;
+use crate::updates::domain::InstallKind;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
@@ -44,6 +47,7 @@ use crate::workspace::application::fakes::{FakeFactory, FakeInspector, FakeScann
 use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
+    let updater = Arc::new(FakeUpdater::new("", InstallKind::Development));
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
@@ -637,6 +641,9 @@ fn bus() -> Bus {
         .register::<McpStart, _>(memory::McpStartHandler::new(memory_service.clone()))
         .register::<McpStop, _>(memory::McpStopHandler::new(memory_service.clone()))
         .register::<McpRevokeClient, _>(memory::McpRevokeHandler::new(memory_service.clone()))
+        .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
+        .register::<InstallUpdate, _>(updates::InstallUpdateHandler::new(updater.clone()))
+        .register::<RestartApp, _>(updates::RestartAppHandler::new(updater))
 }
 
 #[test]
@@ -652,7 +659,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 246 - app_only.len());
+    assert_eq!(registered.len(), 249 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
