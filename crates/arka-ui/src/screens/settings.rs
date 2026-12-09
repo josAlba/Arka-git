@@ -1,9 +1,10 @@
 use arka_contract::{
-    AiProviderKind, AiSettings, ApplyProfile, ConfigureProvider, DEFAULT_AUTO_FETCH_MINUTES,
-    DeleteProfile, DeleteRule, GetSettings, GlobalIdentityDto, IdentityProfileDto, Language,
-    ListProfiles, PickDirectory, ProfileRuleDto, PullMode, RemoveProviderKey, RuleKind,
-    SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat, SyncGlobalIdentity,
-    SystemEnvironment, Theme, TrustedKeyDto, UpdateAiPreferences, UpdateSettings, VcTrustedKeys,
+    AiProviderKind, AiSettings, ApplyProfile, CloseBehavior, ConfigureProvider,
+    DEFAULT_AUTO_FETCH_MINUTES, DeleteProfile, DeleteRule, GetSettings, GlobalIdentityDto,
+    IdentityProfileDto, Language, ListProfiles, PickDirectory, ProfileRuleDto, PullMode,
+    RemoveProviderKey, RuleKind, SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch,
+    SigningFormat, SyncGlobalIdentity, SystemEnvironment, Theme, TrustedKeyDto,
+    UpdateAiPreferences, UpdateSettings, VcTrustedKeys,
 };
 use leptos::prelude::*;
 
@@ -41,6 +42,12 @@ fn General() -> impl IntoView {
     let store = Store::get();
     let data = use_async(|| call(GetSettings));
     let env = use_async(|| call(SystemEnvironment));
+    // F-42.2: ¿hay bandeja del sistema? (sin ella, «segundo plano» cae a «salir»).
+    let tray = RwSignal::new(None::<bool>);
+    spawn(async move {
+        let info = crate::components::background::background_info().await;
+        tray.try_set(Some(info.tray_available));
+    });
     let update = move |patch: SettingsPatch| {
         spawn(async move {
             let theme = patch.theme.clone();
@@ -74,6 +81,7 @@ fn General() -> impl IntoView {
         let language = d.language;
         let pull = d.pull_mode;
         let worktrees_base = d.worktrees_base_dir.clone().unwrap_or_default();
+        let close_behavior = d.close_behavior;
         Some(view! {
             <div class="col" style="gap: 18px">
                 <h2>{move || t("settings.general")}</h2>
@@ -203,6 +211,45 @@ fn General() -> impl IntoView {
                 <p class="muted" style="margin: -10px 0 0">
                     {move || t("settings.notifications_help")}
                 </p>
+                // F-42.1: qué hace el botón de cerrar la ventana.
+                <Field
+                    label=move || t("background.close_label")
+                    help=move || t("background.close_help")
+                >
+                    <select
+                        class="select close-behavior-select"
+                        aria-label=move || t("background.close_label")
+                        on:change=move |e| {
+                            let behavior = if event_target_value(&e) == "quit" {
+                                CloseBehavior::Quit
+                            } else {
+                                CloseBehavior::Background
+                            };
+                            update(SettingsPatch {
+                                close_behavior: Some(behavior),
+                                ..Default::default()
+                            });
+                        }
+                    >
+                        <option value="background" selected=close_behavior == CloseBehavior::Background>
+                            {move || t("background.close_background")}
+                        </option>
+                        <option value="quit" selected=close_behavior == CloseBehavior::Quit>
+                            {move || t("background.close_quit")}
+                        </option>
+                    </select>
+                </Field>
+                {move || {
+                    (close_behavior == CloseBehavior::Background
+                        && tray.get().is_some_and(|tray| !tray))
+                        .then(|| {
+                            view! {
+                                <div class="close-behavior-no-tray">
+                                    <Callout kind="warn">{move || t("background.no_tray_setting")}</Callout>
+                                </div>
+                            }
+                        })
+                }}
                 <Field
                     label=move || t("settings.auto_refresh")
                     help=move || t("settings.auto_refresh_help")

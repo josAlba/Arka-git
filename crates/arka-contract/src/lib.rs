@@ -159,6 +159,22 @@ pub struct AppSettingsDto {
     /// F-34.5: buscar actualizaciones al arrancar (solo si el updater está configurado).
     #[serde(default = "default_check_updates_on_start")]
     pub check_updates_on_start: bool,
+    /// F-42: qué hace el botón de cerrar la ventana (por defecto, seguir en segundo plano).
+    #[serde(default)]
+    pub close_behavior: CloseBehavior,
+}
+
+/// F-42: comportamiento al cerrar la ventana principal.
+///
+/// Sin bandeja del sistema (Linux sin StatusNotifier) «segundo plano» cae a «salir».
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CloseBehavior {
+    /// Oculta la ventana y deja Arka en la bandeja.
+    #[default]
+    Background,
+    /// Termina la app como siempre.
+    Quit,
 }
 
 /// F-02.5 (#173): disposición del grafo inmersivo.
@@ -382,6 +398,7 @@ impl Default for AppSettingsDto {
             signature_badges: DEFAULT_SIGNATURE_BADGES,
             gnupg_home: None,
             check_updates_on_start: DEFAULT_CHECK_UPDATES_ON_START,
+            close_behavior: CloseBehavior::Background,
         }
     }
 }
@@ -468,6 +485,9 @@ pub struct SettingsPatch {
     /// F-34.5: activa o desactiva la búsqueda al arrancar; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_updates_on_start: Option<bool>,
+    /// F-42: «seguir en segundo plano» o «salir» al cerrar; si falta, se conserva.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_behavior: Option<CloseBehavior>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -7603,6 +7623,26 @@ mod tests {
     }
 
     #[test]
+    fn f_42_al_cerrar_la_ventana_sigue_en_segundo_plano_por_defecto_y_es_compatible() {
+        assert_eq!(
+            AppSettingsDto::default().close_behavior,
+            CloseBehavior::Background
+        );
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.close_behavior, CloseBehavior::Background);
+        let quit: SettingsPatch = serde_json::from_str(r#"{"closeBehavior":"quit"}"#).unwrap();
+        assert_eq!(quit.close_behavior, Some(CloseBehavior::Quit));
+        assert_eq!(
+            serde_json::to_string(&CloseBehavior::Background).unwrap(),
+            r#""background""#
+        );
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"closeBehavior":"minimize"}"#).is_err());
+    }
+
+    #[test]
     fn la_ventana_del_asistente_tiene_una_etiqueta_estable_y_valida_por_repo() {
         let a = assistant_window_label("/home/ana/código/arka");
         assert_eq!(a, assistant_window_label("/home/ana/código/arka"));
@@ -8616,7 +8656,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true,"signatureBadges":true,"checkUpdatesOnStart":true}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true,"signatureBadges":true,"checkUpdatesOnStart":true,"closeBehavior":"background"}"#
         );
 
         let patch: SettingsPatch =

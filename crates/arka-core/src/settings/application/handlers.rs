@@ -93,6 +93,43 @@ mod tests {
     }
 
     #[test]
+    fn f_42_el_comportamiento_al_cerrar_se_guarda_y_se_conserva() {
+        use arka_contract::CloseBehavior;
+        let s = store();
+        assert_eq!(
+            run(&GetSettingsHandler::new(s.clone()), GetSettings)
+                .unwrap()
+                .close_behavior,
+            CloseBehavior::Background
+        );
+        let patch = SettingsPatch {
+            close_behavior: Some(CloseBehavior::Quit),
+            ..Default::default()
+        };
+        run(
+            &UpdateSettingsHandler::new(s.clone()),
+            UpdateSettings { patch },
+        )
+        .unwrap();
+        let other = SettingsPatch {
+            theme: Some(Theme::Light),
+            ..Default::default()
+        };
+        run(
+            &UpdateSettingsHandler::new(s.clone()),
+            UpdateSettings { patch: other },
+        )
+        .unwrap();
+        assert_eq!(
+            run(&GetSettingsHandler::new(s), GetSettings)
+                .unwrap()
+                .close_behavior,
+            CloseBehavior::Quit,
+            "un patch sin el campo no lo toca"
+        );
+    }
+
+    #[test]
     fn f_14_valida_valores() {
         let s = store();
         let bad_git = UpdateSettings {

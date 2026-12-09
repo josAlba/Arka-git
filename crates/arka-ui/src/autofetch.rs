@@ -64,6 +64,12 @@ impl Blockers {
     }
 }
 
+/// F-42: la ventana oculta pausa el fetch automático, salvo que esté en la bandeja: Arka
+/// sigue trabajando en segundo plano.
+pub fn paused_by_hidden_window(document_hidden: bool, hidden_to_tray: bool) -> bool {
+    document_hidden && !hidden_to_tray
+}
+
 /// ¿Toca un fetch automático ahora? `armed_ms` es cuándo se armó el temporizador (al abrir el
 /// repo o cambiar el ajuste); cuenta solo si el repo no tiene aún ningún intento.
 pub fn is_due(
@@ -186,6 +192,14 @@ mod tests {
         let mut running = FetchState::default();
         running.started(0.0);
         assert!(!is_due(&running, 10.0 * MIN, 0.0, 5, Blockers::default()));
+    }
+
+    #[test]
+    fn f_42_4_el_fetch_automatico_sigue_con_la_ventana_en_la_bandeja() {
+        assert!(paused_by_hidden_window(true, false), "minimizada: pausa");
+        assert!(!paused_by_hidden_window(true, true), "en la bandeja: sigue");
+        assert!(!paused_by_hidden_window(false, false));
+        assert!(!paused_by_hidden_window(false, true));
     }
 
     #[test]

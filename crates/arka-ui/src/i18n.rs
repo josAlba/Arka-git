@@ -12319,6 +12319,56 @@ pub const DICT: &[Entry] = &[
         "No se pudo abrir la página",
         "Could not open the page"
     ),
+    // F-42 (#258): segundo plano y restauración del estado.
+    entry!(
+        "background.close_label",
+        "Al cerrar la ventana",
+        "When closing the window"
+    ),
+    entry!(
+        "background.close_help",
+        "En segundo plano, el fetch automático, la memoria, el mantenimiento, las notificaciones y las terminales siguen activos. Vuelve desde el icono de la bandeja.",
+        "In the background, auto-fetch, memory, maintenance, notifications and terminals keep running. Come back from the tray icon."
+    ),
+    entry!(
+        "background.close_background",
+        "Seguir en segundo plano",
+        "Keep running in the background"
+    ),
+    entry!("background.close_quit", "Salir", "Quit"),
+    entry!(
+        "background.no_tray_setting",
+        "Este sistema no tiene bandeja: al cerrar la ventana, Arka se cerrará del todo.",
+        "This system has no tray: closing the window will quit Arka."
+    ),
+    entry!(
+        "background.no_tray_title",
+        "Sin bandeja del sistema",
+        "No system tray"
+    ),
+    entry!(
+        "background.no_tray_body",
+        "No se puede seguir en segundo plano: al cerrar la ventana, Arka se cerrará del todo.",
+        "Arka can't keep running in the background: closing the window will quit it."
+    ),
+    entry!("background.quit_title", "¿Salir de Arka?", "Quit Arka?"),
+    entry!(
+        "background.quit_body",
+        "Operaciones en curso: {n} (push, clonado, indexación…). Si sales ahora, se cancelarán.",
+        "Operations in progress: {n} (push, clone, indexing…). Quitting now will cancel them."
+    ),
+    entry!("background.quit_cancel", "Seguir en Arka", "Stay in Arka"),
+    entry!("background.quit_confirm", "Salir igualmente", "Quit anyway"),
+    entry!(
+        "background.terminals_restored",
+        "Terminales reabiertas: {n}",
+        "Terminals reopened: {n}"
+    ),
+    entry!(
+        "background.terminals_restored_body",
+        "Mismas carpetas que al salir, con un shell nuevo: los procesos anteriores terminaron al cerrar Arka.",
+        "Same folders as before, with a new shell: the previous processes ended when Arka quit."
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

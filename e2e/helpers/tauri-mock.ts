@@ -1079,6 +1079,13 @@ export async function installTauriMock(
         if (command.startsWith('terminal_')) {
           return null;
         }
+        // F-42: la bandeja vive en el shell; el mock solo dice si hay y registra «Salir».
+        if (command === 'app_background_info') {
+          return data.backgroundInfo;
+        }
+        if (command === 'app_quit') {
+          return null;
+        }
         // El backend devuelve errores como rechazo del Promise.
         const rejection = rejected[type];
         if (rejection) {

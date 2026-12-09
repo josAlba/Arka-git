@@ -7,6 +7,7 @@ use leptos::ev;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::components::background::BackgroundMode;
 use crate::components::command_palette::{CommandPalette, detect_platform};
 use crate::components::hook_output::HookFailurePanel;
 use crate::components::shortcut_help::ShortcutHelp;
@@ -675,6 +676,8 @@ pub fn App() -> impl IntoView {
             <CommandPalette />
             <ShortcutHelp />
             <HookFailurePanel />
+            // F-42: estado de la sesión, bandeja y «Salir» con confirmación.
+            <BackgroundMode />
             <Toasts />
         </div>
     }

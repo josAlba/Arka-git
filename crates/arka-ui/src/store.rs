@@ -13,6 +13,10 @@ use leptos::prelude::*;
 use crate::autofetch::FetchState;
 use crate::ipc::call;
 use crate::panels::{self, PanelSpec};
+use crate::session_state::{
+    ActiveTab, MAX_TERMINALS_PER_REPO, RepoSession, SESSION_KEY, SESSION_VERSION, SessionState,
+    TerminalSession,
+};
 use crate::util::spawn;
 
 const TABS_KEY: &str = "arka.tabs";
@@ -190,6 +194,10 @@ struct RepoArc {
     fetch_state: ArcRwSignal<FetchState>,
     /// F-08.1: hay un fetch/pull/push en curso; el fetch automático espera.
     network_busy: ArcRwSignal<bool>,
+    /// F-42.5: conversación abierta en el asistente (se restaura al relanzar).
+    assistant_conversation: ArcRwSignal<Option<String>>,
+    /// F-42.5: terminales de la sesión anterior pendientes de reabrir (cwd + shell nuevo).
+    restore_terminals: ArcRwSignal<Vec<TerminalRequest>>,
 }
 
 impl RepoArc {
@@ -224,7 +232,92 @@ impl RepoArc {
             review_request: ArcRwSignal::new(None),
             fetch_state: ArcRwSignal::new(FetchState::default()),
             network_busy: ArcRwSignal::new(false),
+            assistant_conversation: ArcRwSignal::new(None),
+            restore_terminals: ArcRwSignal::new(Vec::new()),
         }
+    }
+
+    /// F-42.5: aplica lo guardado de la sesión anterior.
+    fn restore(&self, saved: &RepoSession) {
+        self.view.set(view_from_id(&saved.view));
+        self.worktree.set(saved.worktree.clone());
+        self.selected.set(saved.selected.clone());
+        self.filter.set(saved.filter.clone());
+        self.assistant_open.set(saved.assistant_open);
+        self.assistant_conversation.set(saved.conversation.clone());
+        self.terminal_panel_open
+            .set(saved.terminal_panel_open && !saved.terminals.is_empty());
+        self.restore_terminals.set(
+            saved
+                .terminals
+                .iter()
+                .map(|t| TerminalRequest {
+                    worktree: t.cwd.clone(),
+                    branch: t.branch.clone(),
+                    color: t.color,
+                })
+                .collect(),
+        );
+    }
+
+    /// F-42.5: estado actual para guardar (lee las señales: el efecto se suscribe a ellas).
+    fn session(&self) -> RepoSession {
+        RepoSession {
+            view: view_id(self.view.get()).to_string(),
+            worktree: self.worktree.get(),
+            selected: self.selected.get(),
+            filter: self.filter.get(),
+            assistant_open: self.assistant_open.get(),
+            conversation: self.assistant_conversation.get(),
+            terminal_panel_open: self.terminal_panel_open.get(),
+            terminals: self.terminals.with(|list| {
+                list.iter()
+                    .filter(|t| t.alive)
+                    .take(MAX_TERMINALS_PER_REPO)
+                    .map(|t| TerminalSession {
+                        cwd: t.worktree.clone(),
+                        branch: t.branch.clone(),
+                        color: t.color,
+                    })
+                    .collect()
+            }),
+        }
+    }
+}
+
+/// F-42.5: id estable de cada vista en el estado guardado.
+fn view_id(view: RepoView) -> &'static str {
+    match view {
+        RepoView::Graph => "graph",
+        RepoView::Changes => "changes",
+        RepoView::Activity => "activity",
+        RepoView::GitHub => "github",
+        RepoView::Memory => "memory",
+        RepoView::Health => "health",
+        RepoView::Reflog => "reflog",
+        RepoView::Submodules => "submodules",
+        RepoView::Hooks => "hooks",
+        RepoView::Compare => "compare",
+        RepoView::Review => "review",
+        RepoView::Notes => "notes",
+    }
+}
+
+/// Una vista desconocida (de otra versión) vuelve al Historial.
+fn view_from_id(id: &str) -> RepoView {
+    match id {
+        "changes" => RepoView::Changes,
+        "activity" => RepoView::Activity,
+        "github" => RepoView::GitHub,
+        "memory" => RepoView::Memory,
+        "health" => RepoView::Health,
+        "reflog" => RepoView::Reflog,
+        "submodules" => RepoView::Submodules,
+        "hooks" => RepoView::Hooks,
+        "compare" => RepoView::Compare,
+        "review" => RepoView::Review,
+        "notes" => RepoView::Notes,
+        _ => RepoView::Graph,
     }
 }
 
@@ -342,6 +435,10 @@ pub struct Store {
     pub ssh_selected: RwSignal<Option<crate::ssh::RemoteTarget>>,
     /// F-29.2: hook que acaba de hacer fallar una operación (panel de detalle).
     pub hook_failure: RwSignal<Option<HookFailureView>>,
+    /// F-42: la ventana está oculta en la bandeja (el fetch automático no se pausa).
+    pub hidden_to_tray: RwSignal<bool>,
+    /// F-42.3: «Salir» pedido con N operaciones en curso: diálogo de confirmación.
+    pub quit_confirm: RwSignal<Option<u32>>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -373,6 +470,11 @@ fn persist_tabs(tabs: &[String]) {
     if let Some(json) = json {
         let _ = s.set_item(TABS_KEY, &json);
     }
+}
+
+fn load_session() -> SessionState {
+    let raw = storage().and_then(|s| s.get_item(SESSION_KEY).ok().flatten());
+    SessionState::parse(raw.as_deref())
 }
 
 fn load_width(spec: &PanelSpec) -> u32 {
@@ -424,10 +526,26 @@ impl Store {
 
     pub fn new() -> Self {
         let saved = load_tabs();
-        let repos = saved.iter().map(|p| (p.clone(), RepoArc::new())).collect();
+        // F-42.5: vista, worktree, asistente y terminales de cada pestaña al relanzar.
+        let session = load_session();
+        let repos = saved
+            .iter()
+            .map(|p| {
+                let arc = RepoArc::new();
+                if let Some(repo) = session.repos.get(p) {
+                    arc.restore(repo);
+                }
+                (p.clone(), arc)
+            })
+            .collect();
+        let active = match session.restored_active(&saved) {
+            ActiveTab::Projects => Active::Projects,
+            ActiveTab::Settings => Active::Settings,
+            ActiveTab::Repo(path) => Active::Repo(path),
+        };
         Self {
             open_repos: RwSignal::new(saved),
-            active: RwSignal::new(Active::Projects),
+            active: RwSignal::new(active),
             toasts: RwSignal::new(Vec::new()),
             ai_wizard_open: RwSignal::new(false),
             ai_wizard_edit: RwSignal::new(None),
@@ -446,6 +564,8 @@ impl Store {
             home_section: RwSignal::new(HomeSection::Dashboard),
             ssh_selected: RwSignal::new(None),
             hook_failure: RwSignal::new(None),
+            hidden_to_tray: RwSignal::new(false),
+            quit_confirm: RwSignal::new(None),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),
@@ -454,6 +574,41 @@ impl Store {
             toast_seq: StoredValue::new(0),
             terminal_seq: StoredValue::new(0),
         }
+    }
+
+    /// F-42.5: estado de la sesión a guardar. Se llama desde un efecto: lee (y sigue) las
+    /// señales de las pestañas abiertas.
+    pub fn session_state(&self) -> SessionState {
+        let tabs = self.open_repos.get();
+        let active = match self.active.get() {
+            Active::Projects => ActiveTab::Projects,
+            Active::Settings => ActiveTab::Settings,
+            Active::Repo(path) => ActiveTab::Repo(path),
+        };
+        let repos = tabs
+            .iter()
+            .map(|path| (path.clone(), self.arc(path).session()))
+            .collect();
+        SessionState {
+            version: SESSION_VERSION,
+            active,
+            repos,
+        }
+    }
+
+    /// F-42.5: guarda el estado de la sesión en `localStorage`.
+    pub fn persist_session(state: &SessionState) {
+        save_pref(SESSION_KEY, &state.to_json());
+    }
+
+    /// F-42.5: conversación del asistente abierta en el repositorio.
+    pub fn assistant_conversation(&self, repo: &str) -> RwSignal<Option<String>> {
+        RwSignal::from(self.arc(repo).assistant_conversation)
+    }
+
+    /// F-42.5: terminales de la sesión anterior pendientes de reabrir (se vacía al leerla).
+    pub fn restore_terminals(&self, repo: &str) -> RwSignal<Vec<TerminalRequest>> {
+        RwSignal::from(self.arc(repo).restore_terminals)
     }
 
     /// Store del contexto (lo provee `App`).

@@ -36,6 +36,7 @@ pub mod patches;
 pub mod reflog_view;
 pub mod remote_helpers;
 pub mod review;
+pub mod session_state;
 pub mod shortcuts;
 pub mod sparse_view;
 pub mod ssh;
