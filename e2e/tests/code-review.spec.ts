@@ -223,7 +223,8 @@ test.describe('F-33 E2E · Revisión de código', () => {
     await expect
       .poll(async () => (await calls(page, 'review.open')).at(-1)?.payload.target)
       .toEqual({ base: 'main', head: 'origin/develop' });
-    await expect(page.getByRole('textbox', { name: 'Rama revisada' })).toHaveValue('origin/develop');
+    // Con `list` (datalist de ramas) el input expone el rol implícito combobox, no textbox.
+    await expect(page.getByRole('combobox', { name: 'Rama revisada' })).toHaveValue('origin/develop');
     await expect(page.getByRole('button', { name: /^Publicar revisión/ })).toHaveCount(0);
     await expect(page.locator('.review-published')).toHaveCount(0);
     expect(await calls(page, 'review.prComments')).toEqual([]);

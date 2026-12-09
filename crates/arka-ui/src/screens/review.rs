@@ -12,7 +12,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::compare::{default_base, default_compared};
+use crate::compare::{default_base, default_compared, ref_suggestions};
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::ui::{Callout, CommandPreview, Empty, Wizard};
 use crate::diff::{DiffKind, parse_unified_diff};
@@ -384,6 +384,8 @@ pub fn ReviewView(
             repo: path.get_value(),
         })
     });
+    // Ramas locales, remotas y tags como sugerencias; el campo sigue aceptando cualquier ref.
+    let ref_options = Memo::new(move |_| branches.data.with(|b| ref_suggestions(b.as_ref(), &[])));
     let request = store.review_request(&tab.get_value());
     Effect::new(move |_| {
         if let Some(pending) = request.get() {
@@ -579,6 +581,8 @@ pub fn ReviewView(
                         <input
                             class="input mono"
                             type="text"
+                            list="review-refs"
+                            autocomplete="off"
                             spellcheck="false"
                             aria-label=move || t("review.base")
                             prop:value=move || base_input.get()
@@ -591,12 +595,23 @@ pub fn ReviewView(
                         <input
                             class="input mono"
                             type="text"
+                            list="review-refs"
+                            autocomplete="off"
                             spellcheck="false"
                             aria-label=move || t("review.head")
                             prop:value=move || head_input.get()
                             on:input=move |e| head_input.set(event_target_value(&e))
                         />
                     </label>
+                    <datalist id="review-refs">
+                        {move || {
+                            ref_options
+                                .get()
+                                .into_iter()
+                                .map(|name| view! { <option value=name></option> })
+                                .collect_view()
+                        }}
+                    </datalist>
                     <button class="btn sm review-run" type="submit">
                         <Icon name="search" />
                         {move || format!(" {}", t("review.open"))}
