@@ -23,12 +23,13 @@ use super::wizards::{clone::CloneWizard, init::InitWizard};
 use crate::components::ui::Dialog;
 use crate::dashboard::{
     self, ActivityItem, CheckState, REMOTE_QUERY_LIMIT, RepoFilter, RepoPr, Suggestion,
+    SuggestionAction, TasksEmpty,
 };
 use crate::format::{basename, hash_color, parent_dir};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
-use crate::store::{HomeSection, RepoCommand, RepoView, Store, ToastKind};
+use crate::store::{HomeSection, RepoView, Store, ToastKind};
 use crate::util::{Async, relative_time, spawn, use_async};
 
 /// Issue abierta de un repositorio del espacio de trabajo.
@@ -898,7 +899,7 @@ fn Dashboard(
 
                 <section class="dash-panel dash-in" style="--i: 4">
                     <header class="dash-panel-head">
-                        <h2 class="dash-ai-title"><Icon name="sparkle" /> {move || t("home.tasks")}</h2>
+                        <h2 class="dash-ai-title"><Icon name="lightbulb" /> {move || t("home.tasks")}</h2>
                     </header>
                     {move || {
                         let unindexed: Vec<(String, String)> = data.memory.with(|m| {
@@ -909,7 +910,19 @@ fn Dashboard(
                         });
                         let tasks = data.snaps.with(|s| data.prs.with(|p| dashboard::suggestions(s, p, &unindexed, 5)));
                         if tasks.is_empty() {
-                            return view! { <p class="dash-muted-block">{move || t("home.tasks_empty")}</p> }.into_any();
+                            let repos = data.recents.data.with(|r| r.as_ref().map(Vec::len));
+                            return match dashboard::tasks_empty(repos) {
+                                TasksEmpty::Loading => view! { <div class="dash-skeleton block"></div> }.into_any(),
+                                TasksEmpty::NoRepos => view! {
+                                    <p class="dash-muted-block">
+                                        <button class="dash-link" on:click=move |_| on_open.run(())>
+                                            <Icon name="plus" /> {move || t("home.tasks_no_repos")}
+                                        </button>
+                                    </p>
+                                }
+                                    .into_any(),
+                                TasksEmpty::AllDone => view! { <p class="dash-muted-block">{move || t("home.tasks_empty")}</p> }.into_any(),
+                            };
                         }
                         tasks.into_iter().enumerate().map(|(i, task)| view! { <TaskItem task=task index=i done=done /> }).collect_view().into_any()
                     }}
@@ -1022,25 +1035,19 @@ fn TaskItem(task: Suggestion, index: usize, done: RwSignal<HashSet<String>>) -> 
             tf("home.task_memory", &[("repo", repo_name.clone())])
         }
     };
+    // #272: pull y push no se ejecutan desde aquí: se abre la vista previa de sus commits.
     let act = {
-        let task = task.clone();
-        move || {
-            let repo = task.repo_path().to_string();
-            match &task {
-                Suggestion::ReviewPr { .. } => store.open_repo_view(&repo, RepoView::GitHub),
-                Suggestion::Commit { .. } => store.open_repo_view(&repo, RepoView::Changes),
-                Suggestion::Pull { .. } => {
-                    store.open_repo_view(&repo, RepoView::Graph);
-                    store.send_repo_command(&repo, RepoCommand::Pull);
-                }
-                Suggestion::Push { .. } => {
-                    store.open_repo_view(&repo, RepoView::Graph);
-                    store.send_repo_command(&repo, RepoCommand::Push);
-                }
-                Suggestion::IndexMemory { .. } => store.open_repo_view(&repo, RepoView::Memory),
+        let repo = task.repo_path().to_string();
+        let action = task.action();
+        move || match action.clone() {
+            SuggestionAction::Open(view) => store.open_repo_view(&repo, view),
+            SuggestionAction::Compare { base, compared } => {
+                store.open_repo(&repo);
+                store.request_compare(&repo, Some(base), Some(compared));
             }
         }
     };
+    let reason = task.reason();
     let label_title = label.clone();
     view! {
         <div class=move || if is_done.get() { "dash-task done" } else { "dash-task" } style=format!("--i: {index}")>
@@ -1057,8 +1064,8 @@ fn TaskItem(task: Suggestion, index: usize, done: RwSignal<HashSet<String>>) -> 
                     });
                 }
             />
+            <span class=format!("dash-task-icon {}", reason.class()) aria-hidden="true"><Icon name=reason.icon() /></span>
             <button class="dash-task-text ellipsis" title=label_title on:click=move |_| act()>{label}</button>
-            <span class="dash-task-chip">"IA"</span>
         </div>
     }
 }

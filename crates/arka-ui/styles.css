@@ -10792,8 +10792,7 @@ h4.assistant-md-h {
 .home-ai:hover {
   border-color: var(--dash-violet);
 }
-.home-ai-badge,
-.dash-task-chip {
+.home-ai-badge {
   flex: none;
   padding: 2px 6px;
   border-radius: 6px;
@@ -11581,6 +11580,33 @@ h4.assistant-md-h {
   height: 18px;
   accent-color: var(--dash-violet);
   cursor: pointer;
+}
+/* #272: motivo de la tarea (↓ por traer, ↑ por publicar, ● sin commitear). */
+.dash-task-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: var(--dash-violet);
+}
+.dash-task-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+.dash-task-icon.behind {
+  color: var(--dash-amber);
+}
+.dash-task-icon.ahead {
+  color: var(--dash-blue);
+}
+.dash-task-icon.dirty {
+  color: var(--dash-pink);
+}
+.dash-task-icon.memory {
+  color: var(--dash-green);
 }
 .dash-task-text {
   flex: 1;
@@ -16711,8 +16737,7 @@ button.sig-badge:focus-visible {
 :root[data-theme='light'] .dash-link {
   color: #5b45d6;
 }
-:root[data-theme='light'] .home-ai-badge,
-:root[data-theme='light'] .dash-task-chip {
+:root[data-theme='light'] .home-ai-badge {
   color: #44349e;
 }
 /* Inicio a ≤1100 px: la barra lateral queda en iconos, pero cada botón conserva su
