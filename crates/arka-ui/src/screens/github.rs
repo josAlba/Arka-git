@@ -155,7 +155,8 @@ fn open_url(url: String) {
 
 // ─────────────── Markdown seguro (F-13.5) ───────────────
 
-fn inline_nodes(text: &str) -> AnyView {
+/// Fragmentos en línea (código, énfasis, enlaces) como nodos seguros; también los usa el asistente.
+pub(crate) fn inline_nodes(text: &str) -> AnyView {
     let parts: Vec<AnyView> = parse_inline(text)
         .into_iter()
         .map(|part| match part {

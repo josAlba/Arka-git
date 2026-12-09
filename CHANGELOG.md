@@ -16,6 +16,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   leídos · 1 sin resultados · 1 error»), un icono por tipo de paso (búsqueda, repo map, lectura, contexto, git,
   historia), el estado de cada uno (OK, sin resultados o error, discreto pero visible) y los archivos citados como
   enlaces que abren la vista Cambios (diff, historial y blame). La traza se guarda con el mensaje en el historial.
+- **Asistente: panel rediseñado** (#227): estado vacío con sugerencias de preguntas que preparan el texto, el modo y
+  los adjuntos; respuestas maquetadas en Markdown (títulos, listas, código en línea) con bloques de código con
+  «Copiar» y «Ejecutar con wizard» (las acciones destructivas siguen pasando por un wizard) y «Copiar respuesta»;
+  composer en una tarjeta con los adjuntos como chips con icono, «Contexto / Investigar / Plan» como selector
+  segmentado accesible con flechas, botón de envío según el modo (o «Detener» mientras responde) y un indicador
+  de contexto legible («Contexto: 12 % · 4.1k tokens», con el detalle en el tooltip) en lugar del anillo con «0%».
+  Botón «Nueva conversación» en la cabecera, iconos nuevos y animaciones de entrada y escritura discretas, en tema
+  claro y oscuro y con `prefers-reduced-motion`.
 - **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
   `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
   salida conocida).

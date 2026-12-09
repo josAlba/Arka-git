@@ -62,7 +62,7 @@ impl StepKind {
 pub fn status_class(status: AgentStepStatusDto) -> &'static str {
     match status {
         AgentStepStatusDto::Ok => "ok",
-        AgentStepStatusDto::Empty => "empty",
+        AgentStepStatusDto::Empty => "no-results",
         AgentStepStatusDto::Error => "error",
     }
 }
@@ -205,9 +205,13 @@ pub fn citation_path(citation: &str) -> Option<String> {
     looks_like_path.then(|| path.to_string())
 }
 
-/// Archivos de un paso (sin repetir): las citas y, al leer, el archivo leído.
+/// Archivos de un paso (sin repetir): las citas y, al leer, el archivo leído. Un paso con error
+/// no enlaza nada (p. ej. un `.env` excluido por la política de secretos).
 pub fn step_files(step: &AgentStepDto) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
+    if step.status == AgentStepStatusDto::Error {
+        return files;
+    }
     let read = (StepKind::from_tool(&step.tool) == StepKind::ReadFile)
         .then(|| step.target.as_deref().and_then(citation_path))
         .flatten();
@@ -254,6 +258,143 @@ pub fn summarize(steps: &[AgentStepDto]) -> TraceSummary {
     }
     summary.files_read = read.len();
     summary
+}
+
+/// Nivel del indicador de contexto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsageLevel {
+    Normal,
+    Warning,
+    Danger,
+}
+
+/// Uso estimado de la ventana de contexto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextUsage {
+    pub used: u64,
+    pub limit: u64,
+    pub percent: u32,
+    pub level: UsageLevel,
+}
+
+pub fn context_usage(used: u64, limit: u64) -> ContextUsage {
+    let limit = limit.max(1);
+    let percent = (used.saturating_mul(100) / limit).min(100) as u32;
+    // Con algo de uso nunca se muestra «0 %»: se redondea hacia arriba a 1.
+    let percent = if used > 0 && percent == 0 { 1 } else { percent };
+    let level = if percent >= 90 {
+        UsageLevel::Danger
+    } else if percent >= 70 {
+        UsageLevel::Warning
+    } else {
+        UsageLevel::Normal
+    };
+    ContextUsage {
+        used,
+        limit,
+        percent,
+        level,
+    }
+}
+
+/// Tokens en formato compacto: `950`, `4.1k`, `128k`, `1.2M`.
+pub fn format_tokens(n: u64) -> String {
+    fn compact(value: f64, unit: &str) -> String {
+        let rounded = (value * 10.0).round() / 10.0;
+        if rounded >= 10.0 || rounded.fract() == 0.0 {
+            format!("{}{unit}", rounded.round() as u64)
+        } else {
+            format!("{rounded:.1}{unit}")
+        }
+    }
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => {
+            let k = n as f64 / 1000.0;
+            if k >= 999.5 {
+                compact(n as f64 / 1_000_000.0, "M")
+            } else {
+                compact(k, "k")
+            }
+        }
+        _ => compact(n as f64 / 1_000_000.0, "M"),
+    }
+}
+
+/// Modo del composer: chat con contexto, investigación o plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ComposerMode {
+    #[default]
+    Context,
+    Investigate,
+    Plan,
+}
+
+impl ComposerMode {
+    pub const ALL: [ComposerMode; 3] = [Self::Context, Self::Investigate, Self::Plan];
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Context => "sparkle",
+            Self::Investigate => "search",
+            Self::Plan => "list",
+        }
+    }
+
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Context => "context",
+            Self::Investigate => "investigate",
+            Self::Plan => "plan",
+        }
+    }
+
+    /// Modo siguiente/anterior con las flechas (navegación de un grupo de radios).
+    pub fn cycle(self, forward: bool) -> Self {
+        let i = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
+        let n = Self::ALL.len();
+        Self::ALL[if forward {
+            (i + 1) % n
+        } else {
+            (i + n - 1) % n
+        }]
+    }
+}
+
+/// Pregunta sugerida en el estado vacío (#227); el texto se traduce en la vista.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Suggestion {
+    Overview,
+    Changes,
+    Release,
+    Plan,
+}
+
+impl Suggestion {
+    pub const ALL: [Suggestion; 4] = [Self::Overview, Self::Changes, Self::Release, Self::Plan];
+
+    /// Modo con el que se envía.
+    pub fn mode(self) -> ComposerMode {
+        match self {
+            Self::Overview => ComposerMode::Investigate,
+            Self::Changes | Self::Release => ComposerMode::Context,
+            Self::Plan => ComposerMode::Plan,
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Overview => "map",
+            Self::Changes => "pencil",
+            Self::Release => "tag",
+            Self::Plan => "list",
+        }
+    }
+
+    /// «Resume mis cambios» necesita los cambios sin commit como adjunto.
+    pub fn attaches_changes(self) -> bool {
+        self == Self::Changes
+    }
 }
 
 #[cfg(test)]
@@ -315,7 +456,7 @@ mod tests {
             ]
         );
         assert_eq!(StepKind::from_tool("repo_map").class(), "repo-map");
-        assert_eq!(status_class(AgentStepStatusDto::Empty), "empty");
+        assert_eq!(status_class(AgentStepStatusDto::Empty), "no-results");
     }
 
     #[test]
@@ -410,6 +551,11 @@ mod tests {
             step_files(&search).is_empty(),
             "la consulta no es un archivo"
         );
+        let denied = step("read_file", AgentStepStatusDto::Error, Some(".env"), &[]);
+        assert!(
+            step_files(&denied).is_empty(),
+            "no se enlaza lo que no se pudo leer"
+        );
     }
 
     #[test]
@@ -454,5 +600,59 @@ mod tests {
             }
         );
         assert_eq!(summarize(&[]), TraceSummary::default());
+    }
+
+    #[test]
+    fn i_227_uso_del_contexto_comprensible() {
+        let u = context_usage(4_100, 128_000);
+        assert_eq!((u.percent, u.level), (3, UsageLevel::Normal));
+        assert_eq!(context_usage(10, 128_000).percent, 1, "nunca «0 %» con uso");
+        assert_eq!(context_usage(0, 128_000).percent, 0);
+        assert_eq!(context_usage(90_000, 128_000).level, UsageLevel::Warning);
+        assert_eq!(context_usage(500_000, 128_000).percent, 100);
+        assert_eq!(context_usage(500_000, 128_000).level, UsageLevel::Danger);
+        assert_eq!(
+            context_usage(5, 0).percent,
+            100,
+            "límite 0 no divide por cero"
+        );
+    }
+
+    #[test]
+    fn i_227_tokens_compactos() {
+        assert_eq!(format_tokens(0), "0");
+        assert_eq!(format_tokens(950), "950");
+        assert_eq!(format_tokens(4_100), "4.1k");
+        assert_eq!(format_tokens(4_000), "4k");
+        assert_eq!(format_tokens(12_345), "12k");
+        assert_eq!(format_tokens(128_000), "128k");
+        assert_eq!(format_tokens(999_999), "1M");
+        assert_eq!(format_tokens(1_200_000), "1.2M");
+    }
+
+    #[test]
+    fn i_227_los_modos_del_composer_rotan_con_las_flechas() {
+        assert_eq!(ComposerMode::default(), ComposerMode::Context);
+        assert_eq!(ComposerMode::Context.cycle(true), ComposerMode::Investigate);
+        assert_eq!(ComposerMode::Plan.cycle(true), ComposerMode::Context);
+        assert_eq!(ComposerMode::Context.cycle(false), ComposerMode::Plan);
+        assert_eq!(ComposerMode::Investigate.icon(), "search");
+    }
+
+    #[test]
+    fn i_227_las_sugerencias_eligen_modo_e_icono() {
+        let modes: Vec<ComposerMode> = Suggestion::ALL.iter().map(|s| s.mode()).collect();
+        assert_eq!(
+            modes,
+            [
+                ComposerMode::Investigate,
+                ComposerMode::Context,
+                ComposerMode::Context,
+                ComposerMode::Plan
+            ]
+        );
+        assert!(Suggestion::Changes.attaches_changes());
+        assert!(!Suggestion::Release.attaches_changes());
+        assert_eq!(Suggestion::Overview.icon(), "map");
     }
 }
