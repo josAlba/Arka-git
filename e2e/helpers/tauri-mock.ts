@@ -50,6 +50,10 @@ export async function installTauriMock(
         };
       };
       // F-33: estado local de la revisión (archivos revisados y borradores de la sesión).
+      // F-35: bisect simulado (empezar, marcar, saltar, terminar y abortar).
+      const clone = (v: unknown) => JSON.parse(JSON.stringify(v)) as Record<string, any>;
+      let bisect = clone(data.bisectState);
+      let bisectMarks = 0;
       const reviewState = {
         reviewed: { ...(data.reviewReviewed as Record<string, string>) },
         drafts: [] as Array<Record<string, unknown>>,
@@ -466,6 +470,38 @@ export async function installTauriMock(
               base: payload.base ?? data.compareRefs.base,
               compared: payload.compared ?? data.compareRefs.compared,
             };
+          case 'vc.bisectState':
+            return bisect;
+          case 'vc.bisectCheck':
+            return {
+              ...data.bisectCheck,
+              goodIsAncestor: payload.good !== payload.bad && payload.good !== 'HEAD',
+            };
+          case 'vc.bisectStart':
+            bisect = clone(data.bisectActive);
+            bisectMarks = 0;
+            return null;
+          case 'vc.bisectMark': {
+            const current = bisect.current as Record<string, unknown>;
+            bisect.log.push({ verdict: payload.verdict, hash: current.hash, summary: current.summary });
+            const pending = (bisect.pending as Array<Record<string, unknown>>).filter(
+              (c) => c.hash !== current.hash,
+            );
+            if (payload.verdict !== 'skip') bisectMarks += 1;
+            if (bisectMarks >= 2) {
+              bisect = { ...clone(data.bisectDone), log: bisect.log };
+            } else {
+              bisect.pending = pending;
+              bisect.remaining = pending.length;
+              bisect.steps = Math.max(1, bisect.steps - 1);
+              bisect.current = pending[Math.floor(pending.length / 2)];
+            }
+            return null;
+          }
+          case 'vc.bisectReset':
+            bisect = clone(data.bisectState);
+            bisect.active = false;
+            return null;
           case 'vc.compareFileDiff':
             return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
           // F-36: exportar e importar parches.
@@ -639,6 +675,24 @@ export async function installTauriMock(
             return { ...data.hookRun, hook: payload.name };
           case 'vc.hooks.setEnabled':
           case 'vc.hooks.installSample':
+            return null;
+          // F-38: archivar y notas de commit.
+          case 'vc.archive':
+            return {
+              path: `${String(payload.directory)}/${String(payload.fileName)}`,
+              sizeBytes: 1_572_864,
+            };
+          case 'vc.notes.list':
+            return data.commitNotes;
+          case 'vc.notes.show':
+            return (
+              (data.commitNotes as Array<Record<string, unknown>>).find(
+                (n) => n.hash === payload.hash,
+              )?.note ?? null
+            );
+          case 'vc.notes.set':
+          case 'vc.notes.remove':
+          case 'vc.notes.push':
             return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':

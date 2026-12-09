@@ -1,5 +1,6 @@
 pub mod activity_view;
 pub mod assistant;
+pub mod bisect;
 pub mod changes_view;
 pub mod compare;
 pub mod github;
@@ -11,6 +12,7 @@ pub mod hooks;
 pub mod integrations;
 pub mod memory;
 pub mod memory_stage;
+pub mod notes;
 pub mod projects;
 pub mod reflog;
 pub mod remotes;

@@ -16,6 +16,7 @@ use super::graph_view::GraphView;
 use super::health::RepoHealthView;
 use super::hooks::RepoHooksView;
 use super::memory::RepoMemoryView;
+use super::notes::RepoNotesView;
 use super::reflog::RepoReflogView;
 use super::remotes::RemoteManager;
 use super::review::ReviewView;
@@ -32,6 +33,7 @@ use super::wizards::reset::ResetWizard;
 use super::wizards::undo::UndoWizard;
 use crate::autofetch::{self, Blockers};
 use crate::compare::default_base;
+use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::audit_panel::AuditPanel;
 use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
@@ -335,6 +337,8 @@ fn Sidebar(
 
     // F-30: menú contextual de una rama con «Comparar con…» (la rama es la comparada).
     let branch_menu = RwSignal::new(None::<(String, f64, f64)>);
+    // F-38.1: «Archivar…» una rama desde su menú contextual.
+    let archive_ref = RwSignal::new(None::<String>);
     let open_branch_menu = move |name: String, event: web_sys::MouseEvent| {
         event.prevent_default();
         branch_menu.set(Some((
@@ -648,6 +652,7 @@ fn Sidebar(
                     .map(|(name, x, y)| {
                         let target = name.clone();
                         let review_head = name.clone();
+                        let archive_name = name.clone();
                         view! {
                             <div class="ctx-backdrop" on:click=move |_| branch_menu.set(None)></div>
                             <div
@@ -683,9 +688,31 @@ fn Sidebar(
                                     <Icon name="eye" />
                                     {move || format!(" {}", t("repo.review_branch"))}
                                 </button>
+                                <button
+                                    class="ctx-item side-archive"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        branch_menu.set(None);
+                                        archive_ref.set(Some(archive_name.clone()));
+                                    }
+                                >
+                                    <Icon name="download" />
+                                    {move || format!(" {}", t("archive.menu"))}
+                                </button>
                             </div>
                         }
                     })
+            }}
+            {move || {
+                archive_ref.get().map(|reference| {
+                    view! {
+                        <ArchiveWizard
+                            repo=current()
+                            reference=reference
+                            on_close=move |()| archive_ref.set(None)
+                        />
+                    }
+                })
             }}
             {move || {
                 del.get()
@@ -1631,6 +1658,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             </Show>
             <div class="main">
                 <OperationBanner repo=current() status=status_signal on_done=reload />
+                // F-35: bisect en curso (detectado al abrir el repo, como merge/rebase).
+                <super::bisect::BisectPanel repo=current() request_repo=base.get_value() on_changed=reload />
                 <ViewTabs view=state.view changes=Signal::derive(changes) />
                 <div class="content">
                     {move || match state.view.get() {
@@ -1686,6 +1715,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                         RepoView::Review => {
                             view! { <ReviewView repo=current() request_repo=base.get_value() /> }
+                                .into_any()
+                        }
+                        RepoView::Notes => {
+                            view! { <RepoNotesView repo=current() request_repo=base.get_value() /> }
                                 .into_any()
                         }
                     }}

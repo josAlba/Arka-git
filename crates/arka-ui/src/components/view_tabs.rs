@@ -21,7 +21,7 @@ use crate::tab_strip::{EDGE_PAD, key_target, overflow_edges, page_step, reveal_o
 /// el test de claves huérfanas de i18n la encuentre.
 type TabSpec = (RepoView, &'static str, fn() -> String);
 
-const TABS: [TabSpec; 11] = [
+const TABS: [TabSpec; 12] = [
     (RepoView::Graph, "branch", || t("repo.history")),
     (RepoView::Changes, "file", || t("repo.changes")),
     (RepoView::Activity, "chart", || t("repo.activity")),
@@ -33,6 +33,7 @@ const TABS: [TabSpec; 11] = [
     (RepoView::Hooks, "webhook", || t("repo.hooks")),
     (RepoView::Compare, "swap", || t("repo.compare")),
     (RepoView::Review, "eye", || t("repo.review")),
+    (RepoView::Notes, "note", || t("repo.notes")),
 ];
 
 fn index_of(view: RepoView) -> usize {

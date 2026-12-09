@@ -1220,6 +1220,76 @@ export const reviewSuggestions = [
   },
 ];
 
+// F-35: bisect guiado (malo = historyRows[0], bueno = historyRows[6]).
+const bisectCommit = (row: (typeof historyRows)[number]) => ({
+  hash: row.hash,
+  shortHash: row.shortHash,
+  summary: row.summary,
+  authorName: row.authorName,
+  date: row.date,
+});
+export const bisectInactive = {
+  active: false,
+  good: [],
+  pending: [],
+  remaining: 0,
+  steps: 0,
+  possibleFirstBad: [],
+  log: [],
+  truncated: false,
+};
+export const bisectActive = {
+  active: true,
+  originalHead: 'develop',
+  current: bisectCommit(historyRows[3]),
+  bad: historyRows[0].hash,
+  good: [historyRows[6].hash],
+  pending: historyRows.slice(1, 6).map(bisectCommit),
+  remaining: 5,
+  steps: 3,
+  possibleFirstBad: [],
+  log: [
+    { verdict: 'bad', hash: historyRows[0].hash, summary: historyRows[0].summary },
+    { verdict: 'good', hash: historyRows[6].hash, summary: historyRows[6].summary },
+  ],
+  truncated: false,
+};
+export const bisectDone = {
+  ...bisectInactive,
+  active: true,
+  originalHead: 'develop',
+  bad: historyRows[2].hash,
+  good: [historyRows[6].hash],
+  firstBad: bisectCommit(historyRows[2]),
+};
+export const bisectCheck = {
+  goodHash: historyRows[6].hash,
+  badHash: historyRows[0].hash,
+  goodIsAncestor: true,
+  candidates: 5,
+  steps: 3,
+};
+
+/** F-38: notas de commit (`refs/notes/commits`). */
+export const commitNotes = [
+  {
+    hash: historyRows[0].hash,
+    shortHash: historyRows[0].shortHash,
+    summary: historyRows[0].summary,
+    authorName: historyRows[0].authorName,
+    date: historyRows[0].date,
+    note: 'Revisado por QA\nListo para desplegar',
+  },
+  {
+    hash: historyRows[2].hash,
+    shortHash: historyRows[2].shortHash,
+    summary: historyRows[2].summary,
+    authorName: historyRows[2].authorName,
+    date: historyRows[2].date,
+    note: 'Desplegado en producción el viernes',
+  },
+];
+
 /** F-36: commits que se exportarían desde el Historial. */
 export const patchExportCommits = historyRows.slice(0, 2).map((row) => ({
   hash: row.hash,
@@ -1347,6 +1417,13 @@ export const fixtures = {
   reviewReviewed: { 'docs/guia.md': 'e'.repeat(40) } as Record<string, string>,
   reviewComments: reviewComments as Array<Record<string, unknown>>,
   reviewSuggestions: reviewSuggestions as Array<Record<string, unknown>>,
+  /** F-35: estado inicial del bisect y los que devuelve el mock al empezar y al terminar. */
+  bisectState: bisectInactive as Record<string, unknown>,
+  bisectActive: bisectActive as Record<string, unknown>,
+  bisectDone: bisectDone as Record<string, unknown>,
+  bisectCheck: bisectCheck as Record<string, unknown>,
+  /** F-38.4: commits con nota (`vc.notes.list`; `vc.notes.show` busca aquí). */
+  commitNotes: commitNotes as Array<Record<string, unknown>>,
   patchExportCommits: patchExportCommits as Array<Record<string, unknown>>,
   patchPreview: patchPreview as Record<string, unknown>,
   patchPlainPreview: patchPlainPreview as Record<string, unknown>,

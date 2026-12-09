@@ -6,6 +6,21 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Bisect guiado** (F-35, #208): «Buscar regresión desde aquí (bisect)…» en el menú contextual del Historial abre un
+  wizard que valida que el commit bueno sea ancestro del malo (HEAD por defecto) y estima los pasos. Un panel sobre
+  las pestañas muestra el commit a probar con sus cambios, «Bueno / Malo / Saltar», el rango pendiente, el registro
+  de decisiones (`git bisect log`) y, al terminar, el primer commit malo con «Ver detalle», «Crear rama», «Terminar y
+  revertir…» y «Abrir en el asistente». «Abortar bisect» pide confirmación y deja el repo como estaba. Un bisect a
+  medias se detecta al abrir el repositorio y sobrevive a reiniciar la app. `git bisect run` queda para más adelante.
+
+- **Archivar y notas de commit** (F-38, #212): «Archivar…» en el menú contextual de ramas y tags de la barra lateral y
+  «Archivar este commit…» en el Historial exportan el árbol con `git archive` a ZIP o tar.gz, con carpeta de destino
+  elegida en el diálogo nativo, carpeta raíz opcional, patrones a excluir (`:(exclude)`) y el tamaño resultante; nunca
+  incluye `.git` ni pisa un archivo existente sin permiso. El detalle del commit muestra su nota
+  (`refs/notes/commits`) y permite añadirla, editarla o eliminarla con confirmación; la nueva pestaña «Notas» lista y
+  busca los commits con nota y ofrece «Publicar notas» (`git push <remoto> refs/notes/*`) tras confirmar, porque el
+  push normal no las sube.
+
 - **Exportar e importar parches** (F-36, #210): «Exportar como parche…» en el menú contextual del Historial genera
   con `git format-patch` un commit, un rango o una rama como un solo `.patch` o como serie numerada en la carpeta
   elegida (sin sobrescribir archivos). «Aplicar parche…» en el menú Integrar acepta archivos `.patch`/`.mbox`/`.diff`

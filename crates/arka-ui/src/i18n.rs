@@ -10734,6 +10734,510 @@ pub const DICT: &[Entry] = &[
         "Clave subida a GitHub",
         "Key uploaded to GitHub"
     ),
+    // ─────────── F-35 · Bisect guiado (#208) ───────────
+    entry!(
+        "graph.bisect_from_here",
+        "Buscar regresión desde aquí (bisect)…",
+        "Find regression from here (bisect)…"
+    ),
+    entry!("bisect.title", "Bisect guiado", "Guided bisect"),
+    entry!("bisect.badge", "Bisect", "Bisect"),
+    entry!("bisect.step_commits", "Commits", "Commits"),
+    entry!(
+        "bisect.intro",
+        "Indica un commit donde todo funcionaba y otro donde ya falla. Arka irá sacando commits intermedios para que digas si están bien o mal hasta encontrar el que introdujo el fallo.",
+        "Pick a commit where everything worked and one where it already fails. Arka will check out commits in between for you to mark as good or bad until it finds the one that introduced the bug."
+    ),
+    entry!(
+        "bisect.good_label",
+        "Commit bueno (sin el fallo)",
+        "Good commit (without the bug)"
+    ),
+    entry!(
+        "bisect.good_help",
+        "Rama, tag o hash donde el fallo aún no existía.",
+        "Branch, tag or hash where the bug did not exist yet."
+    ),
+    entry!(
+        "bisect.good_placeholder",
+        "p. ej. v1.2.0 o a1b2c3d",
+        "e.g. v1.2.0 or a1b2c3d"
+    ),
+    entry!(
+        "bisect.bad_label",
+        "Commit malo (con el fallo)",
+        "Bad commit (with the bug)"
+    ),
+    entry!(
+        "bisect.bad_help",
+        "Normalmente HEAD: el estado actual en el que ves el fallo.",
+        "Usually HEAD: the current state where you see the bug."
+    ),
+    entry!(
+        "bisect.not_ancestor",
+        "El commit bueno debe ser un ancestro del malo.",
+        "The good commit must be an ancestor of the bad one."
+    ),
+    entry!(
+        "bisect.no_candidates",
+        "No hay commits entre el bueno y el malo: el culpable es el propio commit malo.",
+        "There are no commits between good and bad: the culprit is the bad commit itself."
+    ),
+    entry!(
+        "bisect.estimate",
+        "{n} commits por revisar · ≈ {steps} pasos",
+        "{n} commits to check · ≈ {steps} steps"
+    ),
+    entry!(
+        "bisect.detached_warning",
+        "Arka hará checkout de cada candidato (HEAD separado). Al terminar o abortar volverás a tu rama.",
+        "Arka will check out each candidate (detached HEAD). When you finish or abort you go back to your branch."
+    ),
+    entry!("bisect.start", "Empezar bisect", "Start bisect"),
+    entry!("bisect.started", "Bisect iniciado", "Bisect started"),
+    entry!(
+        "bisect.started_hint",
+        "Prueba el candidato y márcalo como bueno, malo o saltado.",
+        "Test the candidate and mark it as good, bad or skipped."
+    ),
+    entry!(
+        "bisect.start_failed",
+        "No se pudo empezar el bisect",
+        "Could not start the bisect"
+    ),
+    entry!("bisect.abort", "Abortar bisect", "Abort bisect"),
+    entry!(
+        "bisect.abort_title",
+        "¿Abortar el bisect?",
+        "Abort the bisect?"
+    ),
+    entry!(
+        "bisect.abort_summary",
+        "Volverás a «{ref}» y el repositorio quedará como antes de empezar.",
+        "You will go back to “{ref}” and the repository will be as it was before starting."
+    ),
+    entry!(
+        "bisect.abort_decisions",
+        "Se descartarán las {n} decisiones registradas.",
+        "The {n} recorded decisions will be discarded."
+    ),
+    entry!("bisect.aborted", "Bisect abortado", "Bisect aborted"),
+    entry!(
+        "bisect.reset_failed",
+        "No se pudo terminar el bisect",
+        "Could not finish the bisect"
+    ),
+    entry!(
+        "bisect.mark_failed",
+        "No se pudo marcar el commit",
+        "Could not mark the commit"
+    ),
+    entry!(
+        "bisect.progress",
+        "Buscando la regresión · paso {done} de ≈ {total}",
+        "Hunting the regression · step {done} of ≈ {total}"
+    ),
+    entry!(
+        "bisect.progress_label",
+        "Progreso del bisect",
+        "Bisect progress"
+    ),
+    entry!(
+        "bisect.found",
+        "Culpable encontrado: {hash}",
+        "Culprit found: {hash}"
+    ),
+    entry!(
+        "bisect.only_skipped",
+        "Solo quedan commits saltados",
+        "Only skipped commits are left"
+    ),
+    entry!(
+        "bisect.only_skipped_hint",
+        "git no puede decidir: el primer commit malo es uno de estos.",
+        "git cannot decide: the first bad commit is one of these."
+    ),
+    entry!("bisect.show_details", "Detalles", "Details"),
+    entry!("bisect.hide_details", "Ocultar detalles", "Hide details"),
+    entry!("bisect.candidate", "Commit a probar", "Commit to test"),
+    entry!(
+        "bisect.remaining",
+        "{n} pendientes · ≈ {steps} pasos",
+        "{n} pending · ≈ {steps} steps"
+    ),
+    entry!(
+        "bisect.verdict_group",
+        "Resultado de la prueba",
+        "Test result"
+    ),
+    entry!("bisect.verdict_good", "Bueno", "Good"),
+    entry!("bisect.verdict_bad", "Malo", "Bad"),
+    entry!("bisect.verdict_skip", "Saltar", "Skip"),
+    entry!(
+        "bisect.good_hint",
+        "El fallo no aparece en este commit (git bisect good)",
+        "The bug does not show up in this commit (git bisect good)"
+    ),
+    entry!(
+        "bisect.bad_hint",
+        "El fallo aparece en este commit (git bisect bad)",
+        "The bug shows up in this commit (git bisect bad)"
+    ),
+    entry!(
+        "bisect.skip_hint",
+        "No se puede probar este commit; no cuenta como bueno ni malo (git bisect skip)",
+        "This commit cannot be tested; it counts as neither good nor bad (git bisect skip)"
+    ),
+    entry!(
+        "bisect.changes",
+        "Cambios del candidato",
+        "Candidate changes"
+    ),
+    entry!("bisect.loading", "Cargando…", "Loading…"),
+    entry!(
+        "bisect.no_files",
+        "Sin cambios de archivos",
+        "No file changes"
+    ),
+    entry!(
+        "bisect.pending",
+        "Rango pendiente ({n})",
+        "Pending range ({n})"
+    ),
+    entry!(
+        "bisect.pending_aria",
+        "Commits aún sin decidir",
+        "Commits not decided yet"
+    ),
+    entry!(
+        "bisect.truncated",
+        "Se muestran los primeros 500.",
+        "Showing the first 500."
+    ),
+    entry!("bisect.log", "Decisiones", "Decisions"),
+    entry!("bisect.first_bad", "Primer commit malo", "First bad commit"),
+    entry!(
+        "bisect.culprit_actions",
+        "Acciones sobre el culpable",
+        "Culprit actions"
+    ),
+    entry!("bisect.view_detail", "Ver detalle", "View detail"),
+    entry!("bisect.create_branch", "Crear rama", "Create branch"),
+    entry!(
+        "bisect.revert",
+        "Terminar y revertir…",
+        "Finish and revert…"
+    ),
+    entry!(
+        "bisect.revert_hint",
+        "Vuelve a tu rama y abre el wizard para revertir el culpable",
+        "Go back to your branch and open the wizard to revert the culprit"
+    ),
+    entry!(
+        "bisect.ask_assistant",
+        "Abrir en el asistente",
+        "Open in the assistant"
+    ),
+    entry!("bisect.finish", "Terminar bisect", "Finish bisect"),
+    entry!(
+        "bisect.finish_hint",
+        "Al terminar volverás a «{ref}».",
+        "When you finish you will go back to “{ref}”."
+    ),
+    entry!(
+        "bisect.finished_done",
+        "Bisect terminado",
+        "Bisect finished"
+    ),
+    // ─────────── F-38 · Archivar y notas de commit ───────────
+    entry!("repo.notes", "Notas", "Notes"),
+    entry!("archive.menu", "Archivar…", "Archive…"),
+    entry!(
+        "archive.menu_commit",
+        "Archivar este commit…",
+        "Archive this commit…"
+    ),
+    entry!(
+        "archive.tag_menu_aria",
+        "Acciones del tag {name}",
+        "Actions for tag {name}"
+    ),
+    entry!("archive.title", "Archivar {ref}", "Archive {ref}"),
+    entry!("archive.step_options", "Opciones", "Options"),
+    entry!(
+        "archive.intro",
+        "Exporta el árbol de archivos de {ref} como un comprimido. Solo incluye los archivos versionados: nunca el historial ni la carpeta .git.",
+        "Exports the file tree of {ref} as a compressed archive. It only includes tracked files: never the history or the .git folder."
+    ),
+    entry!("archive.format", "Formato", "Format"),
+    entry!(
+        "archive.zip_hint",
+        "Se abre en cualquier sistema operativo.",
+        "Opens on any operating system."
+    ),
+    entry!(
+        "archive.targz_hint",
+        "Habitual en Linux y macOS; conserva los permisos de ejecución.",
+        "Common on Linux and macOS; keeps executable permissions."
+    ),
+    entry!(
+        "archive.destination",
+        "Carpeta de destino",
+        "Destination folder"
+    ),
+    entry!(
+        "archive.destination_placeholder",
+        "Ninguna carpeta elegida",
+        "No folder chosen"
+    ),
+    entry!("archive.pick", "Elegir carpeta…", "Choose folder…"),
+    entry!(
+        "archive.pick_title",
+        "Carpeta donde guardar el comprimido",
+        "Folder to save the archive in"
+    ),
+    entry!("archive.file_name", "Nombre del archivo", "File name"),
+    entry!(
+        "archive.file_name_invalid",
+        "Escribe un nombre sin barras que no empiece por «-».",
+        "Type a name without slashes that does not start with “-”."
+    ),
+    entry!(
+        "archive.prefix",
+        "Carpeta raíz dentro del comprimido (opcional)",
+        "Root folder inside the archive (optional)"
+    ),
+    entry!(
+        "archive.prefix_hint",
+        "Al descomprimir, todo quedará dentro de esta carpeta.",
+        "When extracted, everything will be inside this folder."
+    ),
+    entry!(
+        "archive.excludes",
+        "Excluir (opcional)",
+        "Exclude (optional)"
+    ),
+    entry!(
+        "archive.excludes_hint",
+        "Un patrón por línea, relativo a la raíz del repositorio (p. ej. target/ o *.log).",
+        "One pattern per line, relative to the repository root (e.g. target/ or *.log)."
+    ),
+    entry!("archive.summary_ref", "Origen: {ref}", "Source: {ref}"),
+    entry!(
+        "archive.summary_format",
+        "Formato: {format}",
+        "Format: {format}"
+    ),
+    entry!(
+        "archive.summary_prefix",
+        "Carpeta raíz: {prefix}",
+        "Root folder: {prefix}"
+    ),
+    entry!(
+        "archive.summary_no_prefix",
+        "Sin carpeta raíz",
+        "No root folder"
+    ),
+    entry!(
+        "archive.summary_excludes",
+        "Se excluye: {list}",
+        "Excluded: {list}"
+    ),
+    entry!(
+        "archive.summary_no_excludes",
+        "No se excluye nada",
+        "Nothing excluded"
+    ),
+    entry!(
+        "archive.no_git",
+        "El comprimido no incluye la carpeta .git ni el historial; no modifica el repositorio.",
+        "The archive does not include the .git folder or the history; the repository is not modified."
+    ),
+    entry!(
+        "archive.exists",
+        "Ya existe un archivo con ese nombre en la carpeta elegida.",
+        "A file with that name already exists in the chosen folder."
+    ),
+    entry!(
+        "archive.overwrite",
+        "Sobrescribir el archivo existente",
+        "Overwrite the existing file"
+    ),
+    entry!("archive.confirm", "Archivar", "Archive"),
+    entry!("archive.done", "Comprimido creado", "Archive created"),
+    entry!("archive.done_detail", "Tamaño: {size}", "Size: {size}"),
+    entry!("archive.size", "Tamaño: {size}", "Size: {size}"),
+    entry!(
+        "archive.failed",
+        "No se pudo crear el comprimido",
+        "Could not create the archive"
+    ),
+    entry!("archive.reveal", "Mostrar en la carpeta", "Show in folder"),
+    entry!(
+        "archive.reveal_failed",
+        "No se pudo abrir la carpeta",
+        "Could not open the folder"
+    ),
+    entry!("notes.section", "Nota", "Note"),
+    entry!("notes.has_note", "Con nota", "Has note"),
+    entry!(
+        "notes.none",
+        "Este commit no tiene nota.",
+        "This commit has no note."
+    ),
+    entry!("notes.loading", "Cargando notas…", "Loading notes…"),
+    entry!("notes.add", "Añadir nota", "Add note"),
+    entry!("notes.edit", "Editar nota", "Edit note"),
+    entry!("notes.remove", "Eliminar nota", "Remove note"),
+    entry!(
+        "notes.add_title",
+        "Añadir nota a {hash}",
+        "Add note to {hash}"
+    ),
+    entry!(
+        "notes.edit_title",
+        "Editar la nota de {hash}",
+        "Edit the note of {hash}"
+    ),
+    entry!("notes.step_write", "Escribir", "Write"),
+    entry!("notes.text", "Texto de la nota", "Note text"),
+    entry!(
+        "notes.placeholder",
+        "Por ejemplo: revisado por QA, desplegado en producción…",
+        "For example: reviewed by QA, deployed to production…"
+    ),
+    entry!(
+        "notes.empty",
+        "La nota no puede estar vacía.",
+        "The note cannot be empty."
+    ),
+    entry!(
+        "notes.confirm_intro",
+        "Se guardará esta nota en {hash} (refs/notes/commits):",
+        "This note will be saved on {hash} (refs/notes/commits):"
+    ),
+    entry!(
+        "notes.no_commit",
+        "La nota no crea un commit nuevo ni cambia el hash del commit.",
+        "The note does not create a new commit or change the commit hash."
+    ),
+    entry!(
+        "notes.not_pushed",
+        "Las notas no se suben con el push normal: usa «Publicar notas» en la pestaña Notas.",
+        "Notes are not uploaded by a normal push: use “Publish notes” in the Notes tab."
+    ),
+    entry!("notes.save", "Guardar nota", "Save note"),
+    entry!("notes.saved", "Nota guardada", "Note saved"),
+    entry!(
+        "notes.save_failed",
+        "No se pudo guardar la nota",
+        "Could not save the note"
+    ),
+    entry!(
+        "notes.remove_title",
+        "Eliminar la nota de {hash}",
+        "Remove the note of {hash}"
+    ),
+    entry!(
+        "notes.remove_intro",
+        "Se eliminará la nota de {hash}:",
+        "The note of {hash} will be removed:"
+    ),
+    entry!(
+        "notes.remove_warning",
+        "Queda en el historial de refs/notes/commits, pero desaparece del commit. Si ya la publicaste, el remoto la conserva hasta que vuelvas a publicar.",
+        "It stays in the refs/notes/commits history but disappears from the commit. If you already published it, the remote keeps it until you publish again."
+    ),
+    entry!("notes.remove_confirm", "Eliminar nota", "Remove note"),
+    entry!("notes.removed", "Nota eliminada", "Note removed"),
+    entry!(
+        "notes.remove_failed",
+        "No se pudo eliminar la nota",
+        "Could not remove the note"
+    ),
+    entry!("notes.title", "Notas de commit", "Commit notes"),
+    entry!(
+        "notes.subtitle",
+        "Anotaciones de refs/notes/commits: no cambian los commits.",
+        "Annotations from refs/notes/commits: they do not change the commits."
+    ),
+    entry!(
+        "notes.push_warning_title",
+        "Las notas no se publican automáticamente",
+        "Notes are not published automatically"
+    ),
+    entry!(
+        "notes.push_warning",
+        "El push normal no sube refs/notes/*. Publícalas de forma explícita cuando quieras compartirlas.",
+        "A normal push does not upload refs/notes/*. Publish them explicitly when you want to share them."
+    ),
+    entry!("notes.publish", "Publicar notas", "Publish notes"),
+    entry!(
+        "notes.publish_hint",
+        "Sube refs/notes/* a un remoto",
+        "Upload refs/notes/* to a remote"
+    ),
+    entry!(
+        "notes.publish_no_remote",
+        "Añade un remoto para publicar las notas",
+        "Add a remote to publish the notes"
+    ),
+    entry!("notes.publish_title", "Publicar notas", "Publish notes"),
+    entry!(
+        "notes.publish_intro",
+        "Notas locales: {n}. Elige el remoto donde publicarlas.",
+        "Local notes: {n}. Choose the remote to publish them to."
+    ),
+    entry!("notes.remote", "Remoto", "Remote"),
+    entry!(
+        "notes.publish_confirm_intro",
+        "Se subirán todas las notas locales a {remote}.",
+        "All local notes will be uploaded to {remote}."
+    ),
+    entry!(
+        "notes.publish_warning",
+        "Si alguien publicó otras notas en el remoto, git rechazará el envío: trae primero sus notas.",
+        "If someone else published other notes to the remote, git will reject the push: fetch their notes first."
+    ),
+    entry!("notes.publish_confirm", "Publicar", "Publish"),
+    entry!(
+        "notes.published",
+        "Notas publicadas en {remote}",
+        "Notes published to {remote}"
+    ),
+    entry!(
+        "notes.publish_failed",
+        "No se pudieron publicar las notas",
+        "Could not publish the notes"
+    ),
+    entry!("notes.search", "Buscar notas", "Search notes"),
+    entry!(
+        "notes.search_placeholder",
+        "Buscar por texto, asunto, autor o hash",
+        "Search by text, subject, author or hash"
+    ),
+    entry!("notes.count", "{shown} de {total}", "{shown} of {total}"),
+    entry!("notes.list_aria", "Commits con nota", "Commits with notes"),
+    entry!(
+        "notes.open_history",
+        "Ver en el historial",
+        "View in history"
+    ),
+    entry!(
+        "notes.empty_title",
+        "Ningún commit tiene notas",
+        "No commit has notes"
+    ),
+    entry!(
+        "notes.empty_hint",
+        "Añade una desde el detalle de un commit en el Historial.",
+        "Add one from a commit's detail in History."
+    ),
+    entry!(
+        "notes.no_match",
+        "Ninguna nota coincide con la búsqueda.",
+        "No note matches the search."
+    ),
     // ─────────── F-36 · Parches (#210) ───────────
     entry!(
         "graph.export_patch",
