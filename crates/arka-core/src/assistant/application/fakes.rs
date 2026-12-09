@@ -156,6 +156,7 @@ impl AiCompletionPort for FakeAi {
 
 pub struct FakeSource {
     pub staged: String,
+    pub status: String,
     pub branch: String,
     pub commits: String,
     pub commit_meta: CommitContext,
@@ -169,6 +170,7 @@ impl Default for FakeSource {
     fn default() -> Self {
         Self {
             staged: "diff --git a/a.ts b/a.ts\n+x".into(),
+            status: "## feature/x\nM  a.ts\n M b.ts\n?? nuevo.ts".into(),
             branch: "feature/x".into(),
             commits: "- feat: uno\n- fix: dos".into(),
             commit_meta: CommitContext {
@@ -200,6 +202,9 @@ impl RepoTextSource for FakeSource {
     }
     async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
         self.record(format!("unstaged:{repo}"), "diff --git a/b.ts b/b.ts\n+y")
+    }
+    async fn working_tree_status(&self, repo: &str) -> AppResult<String> {
+        self.record(format!("status:{repo}"), &self.status)
     }
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
         self.record(format!("commit:{repo}:{hash}"), "patch")

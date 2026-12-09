@@ -73,6 +73,9 @@ impl RepoTextSource for ChatRepoTextSource {
     async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
         self.git.unstaged_diff(repo).await
     }
+    async fn working_tree_status(&self, repo: &str) -> AppResult<String> {
+        self.git.working_tree_status(repo).await
+    }
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
         self.git.commit_patch(repo, hash).await
     }

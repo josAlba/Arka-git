@@ -1505,6 +1505,20 @@ impl RepoTextSource for GitRepoTextSource {
         self.git.exec(repo, &git_args!["diff", "-M"]).await
     }
 
+    async fn working_tree_status(&self, repo: &str) -> AppResult<String> {
+        self.git
+            .exec(
+                repo,
+                &git_args![
+                    "status",
+                    "--porcelain=v1",
+                    "--branch",
+                    "--untracked-files=all"
+                ],
+            )
+            .await
+    }
+
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
         let h = safe_ref(hash)?;
         self.git

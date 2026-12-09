@@ -387,6 +387,9 @@ impl PromptBuilder {
             "When you suggest git commands, put them in ```bash blocks; the app will offer to run them through a guided wizard.".into(),
         );
         system.push(
+            "Attached \"Cambios pendientes\" context is read live from git (git status, git diff --cached, git diff and new files) and is authoritative; the indexed memory may be stale. When it is present, review those changes directly (files, what changed, risks, suggestions) and never ask the user to run git status or git diff or to paste their output.".into(),
+        );
+        system.push(
             "When you propose a commit message, put it in a ```commit block. When you propose a pull request, put its title on the first line and the body after, inside a ```pr block.".into(),
         );
         if attachments
