@@ -15344,3 +15344,120 @@ button.sig-badge:focus-visible {
 .notes-no-match {
   margin: 0;
 }
+
+/* ─────────── F-36 · Exportar e importar parches (#210) ─────────── */
+.patch-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.patch-range-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-3);
+}
+.patch-commit-list,
+.patch-file-stats,
+.patch-file-picks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 220px;
+  overflow: auto;
+  font-size: var(--font-sm);
+}
+.patch-commit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  min-width: 0;
+}
+.patch-commits .patch-commit {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.patch-author {
+  font-size: var(--font-xs);
+  overflow-wrap: anywhere;
+}
+.patch-file-stats li,
+.patch-file-picks li {
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.patch-add,
+.patch-del {
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+.patch-add {
+  color: var(--ok);
+}
+.patch-del {
+  color: var(--danger);
+}
+:root[data-theme='light'] .patch-add {
+  color: #1a7f37;
+}
+:root[data-theme='light'] .patch-del {
+  color: #cf222e;
+}
+.patch-dir {
+  gap: var(--space-2);
+  align-items: center;
+}
+.patch-files,
+.patch-paste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.patch-pick {
+  align-self: flex-start;
+}
+.patch-textarea {
+  width: 100%;
+  min-height: 160px;
+  resize: vertical;
+  font-size: var(--font-sm);
+  white-space: pre;
+}
+.patch-conflicts {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.patch-check-detail {
+  margin-top: var(--space-1);
+  font-size: var(--font-sm);
+}
+.patch-check-detail pre {
+  margin: var(--space-1) 0 0;
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.patch-check-detail summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.callout.patch-ok {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
+}
+.patch-wizard .choice:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.patch-wizard .choice {
+  text-align: left;
+}

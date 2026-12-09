@@ -21,6 +21,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   busca los commits con nota y ofrece «Publicar notas» (`git push <remoto> refs/notes/*`) tras confirmar, porque el
   push normal no las sube.
 
+- **Exportar e importar parches** (F-36, #210): «Exportar como parche…» en el menú contextual del Historial genera
+  con `git format-patch` un commit, un rango o una rama como un solo `.patch` o como serie numerada en la carpeta
+  elegida (sin sobrescribir archivos). «Aplicar parche…» en el menú Integrar acepta archivos `.patch`/`.mbox`/`.diff`
+  o texto pegado, muestra commits, autor, asunto, archivos y los conflictos posibles (`git apply --check`) y, tras
+  un resumen con confirmación, aplica con `git am --3way` (conserva el autor) o `git apply` (solo árbol de trabajo).
+  Un conflicto en `git am` deja la operación en curso con Continuar, Saltar y Abortar y el editor de conflictos.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido

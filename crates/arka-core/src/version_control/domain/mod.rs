@@ -17,6 +17,7 @@ pub mod ignore;
 pub mod integration;
 pub mod maintenance_status;
 pub mod notes;
+pub mod patches;
 pub mod recover;
 pub mod reflog;
 pub mod refs;
@@ -85,6 +86,11 @@ pub use maintenance_status::{
 pub use notes::{
     NOTE_MAX_BYTES, NOTES_LIST_LIMIT, NOTES_LOG_FORMAT, NOTES_PUSH_REFSPEC, NOTES_REF,
     parse_note_show, parse_notes_list, parse_notes_log, validate_note_text,
+};
+pub use patches::{
+    PATCH_EXPORT_LIMIT, PATCH_LOG_FORMAT, PATCH_MAX_BYTES, ParsedPatch, decode_header,
+    parse_apply_check, parse_diff_files, parse_export_log, parse_patch, patch_file_name,
+    patch_range_args, read_patch, subject_slug, validate_out_dir, validate_patch_path,
 };
 pub use recover::{
     RECOVER_COMMITS_LIMIT, RECOVER_FILES_LIMIT, RecoverParts, build_recover_preview,

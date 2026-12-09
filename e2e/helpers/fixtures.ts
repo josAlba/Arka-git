@@ -1290,6 +1290,53 @@ export const commitNotes = [
   },
 ];
 
+/** F-36: commits que se exportarían desde el Historial. */
+export const patchExportCommits = historyRows.slice(0, 2).map((row) => ({
+  hash: row.hash,
+  subject: row.summary,
+  authorName: row.authorName,
+  authorEmail: row.authorEmail,
+  date: row.date,
+  files: [{ path: 'e2e/tests/a11y.spec.ts', additions: 40, deletions: 2, binary: false }],
+}));
+
+/** F-36: vista previa de dos parches de `format-patch` con un conflicto posible. */
+export const patchPreview = {
+  commits: [
+    {
+      subject: 'feat: saludo en el README',
+      authorName: 'José López',
+      authorEmail: 'jose@ejemplo.com',
+      date: 'Tue, 1 Dec 2026 10:00:00 +0100',
+      files: [{ path: 'README.md', additions: 2, deletions: 1, binary: false }],
+    },
+    {
+      subject: 'fix: logo',
+      authorName: 'José López',
+      authorEmail: 'jose@ejemplo.com',
+      date: 'Tue, 1 Dec 2026 11:00:00 +0100',
+      files: [{ path: 'logo.png', additions: 0, deletions: 0, binary: true }],
+    },
+  ],
+  files: [
+    { path: 'README.md', additions: 2, deletions: 1, binary: false },
+    { path: 'logo.png', additions: 0, deletions: 0, binary: true },
+  ],
+  isMailbox: true,
+  applies: false,
+  conflictingFiles: ['README.md'],
+  checkMessage: 'error: patch failed: README.md:1\nerror: README.md: patch does not apply',
+};
+
+/** F-36: un diff sin cabeceras pegado desde el portapapeles. */
+export const patchPlainPreview = {
+  commits: [],
+  files: [{ path: 'src/main.rs', additions: 1, deletions: 1, binary: false }],
+  isMailbox: false,
+  applies: true,
+  conflictingFiles: [],
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1377,4 +1424,7 @@ export const fixtures = {
   bisectCheck: bisectCheck as Record<string, unknown>,
   /** F-38.4: commits con nota (`vc.notes.list`; `vc.notes.show` busca aquí). */
   commitNotes: commitNotes as Array<Record<string, unknown>>,
+  patchExportCommits: patchExportCommits as Array<Record<string, unknown>>,
+  patchPreview: patchPreview as Record<string, unknown>,
+  patchPlainPreview: patchPlainPreview as Record<string, unknown>,
 };

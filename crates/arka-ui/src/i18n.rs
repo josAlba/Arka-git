@@ -11238,6 +11238,232 @@ pub const DICT: &[Entry] = &[
         "Ninguna nota coincide con la búsqueda.",
         "No note matches the search."
     ),
+    // ─────────── F-36 · Parches (#210) ───────────
+    entry!(
+        "graph.export_patch",
+        "Exportar como parche…",
+        "Export as patch…"
+    ),
+    entry!("repo.import_patch", "Aplicar parche…", "Apply patch…"),
+    entry!(
+        "patch.export_title",
+        "Exportar como parche",
+        "Export as patch"
+    ),
+    entry!("patch.step_what", "Qué exportar", "What to export"),
+    entry!("patch.step_destination", "Destino", "Destination"),
+    entry!("patch.export_scope", "Qué exportar", "What to export"),
+    entry!("patch.scope_commit", "Este commit", "This commit"),
+    entry!(
+        "patch.scope_commit_help",
+        "Un parche con el commit elegido en el Historial.",
+        "A patch with the commit selected in History."
+    ),
+    entry!(
+        "patch.scope_range",
+        "Un rango de commits",
+        "A range of commits"
+    ),
+    entry!(
+        "patch.scope_range_help",
+        "Los commits posteriores a «Desde» hasta el elegido (from..to).",
+        "The commits after «From» up to the selected one (from..to)."
+    ),
+    entry!("patch.scope_branch", "Una rama", "A branch"),
+    entry!(
+        "patch.scope_branch_help",
+        "Los commits de la rama que no están en su base.",
+        "The branch commits that are not in its base."
+    ),
+    entry!("patch.range_from", "Desde (excluido)", "From (excluded)"),
+    entry!(
+        "patch.range_from_help",
+        "Rama, tag o commit anterior al primero que quieres exportar.",
+        "Branch, tag or commit before the first one you want to export."
+    ),
+    entry!("patch.range_to", "Hasta (incluido)", "To (included)"),
+    entry!("patch.branch_name", "Rama", "Branch"),
+    entry!("patch.branch_base", "Base", "Base"),
+    entry!(
+        "patch.branch_base_help",
+        "Rama de la que salió (p. ej. main).",
+        "Branch it started from (e.g. main)."
+    ),
+    entry!(
+        "patch.export_commits",
+        "Commits a exportar",
+        "Commits to export"
+    ),
+    entry!(
+        "patch.export_empty",
+        "No hay commits en ese rango.",
+        "There are no commits in that range."
+    ),
+    entry!("patch.loading", "Leyendo el parche…", "Reading the patch…"),
+    entry!("patch.more_commits", "y {n} más", "and {n} more"),
+    entry!("patch.export_format", "Formato", "Format"),
+    entry!(
+        "patch.format_single",
+        "Un solo archivo .patch",
+        "A single .patch file"
+    ),
+    entry!(
+        "patch.format_single_help",
+        "Todos los commits en un archivo, fácil de adjuntar.",
+        "All commits in one file, easy to attach."
+    ),
+    entry!("patch.format_series", "Serie numerada", "Numbered series"),
+    entry!(
+        "patch.format_series_help",
+        "Un archivo por commit: 0001-…patch, 0002-…patch.",
+        "One file per commit: 0001-…patch, 0002-…patch."
+    ),
+    entry!("patch.export_dir", "Carpeta", "Folder"),
+    entry!(
+        "patch.export_dir_empty",
+        "Elige una carpeta",
+        "Choose a folder"
+    ),
+    entry!("patch.export_pick_dir", "Elegir carpeta…", "Choose folder…"),
+    entry!("patch.export_name", "Nombre del archivo", "File name"),
+    entry!(
+        "patch.export_name_help",
+        "Si ya existe no se sobrescribe.",
+        "An existing file is never overwritten."
+    ),
+    entry!(
+        "patch.export_name_auto",
+        "Automático (asunto del commit)",
+        "Automatic (commit subject)"
+    ),
+    entry!(
+        "patch.export_safe",
+        "Exportar no cambia el repositorio: solo escribe archivos en la carpeta elegida.",
+        "Exporting does not change the repository: it only writes files to the chosen folder."
+    ),
+    entry!("patch.export_button", "Exportar", "Export"),
+    entry!(
+        "patch.export_done",
+        "{n} commit(s) exportados",
+        "{n} commit(s) exported"
+    ),
+    entry!(
+        "patch.export_files",
+        "{n} archivos creados",
+        "{n} files created"
+    ),
+    entry!(
+        "patch.export_failed",
+        "No se pudo exportar el parche",
+        "Could not export the patch"
+    ),
+    entry!("patch.import_title", "Aplicar parche", "Apply patch"),
+    entry!("patch.step_source", "Origen", "Source"),
+    entry!("patch.import_source", "Origen del parche", "Patch source"),
+    entry!("patch.source_files", "Archivos", "Files"),
+    entry!(
+        "patch.source_files_help",
+        "Uno o varios .patch, .mbox o .diff.",
+        "One or more .patch, .mbox or .diff files."
+    ),
+    entry!("patch.source_paste", "Pegar", "Paste"),
+    entry!(
+        "patch.source_paste_help",
+        "Un parche copiado de un correo, una PR o el portapapeles.",
+        "A patch copied from an email, a PR or the clipboard."
+    ),
+    entry!("patch.import_pick", "Elegir archivos…", "Choose files…"),
+    entry!(
+        "patch.import_pick_failed",
+        "No se pudo abrir el selector de archivos",
+        "Could not open the file picker"
+    ),
+    entry!(
+        "patch.import_no_files",
+        "Aún no has elegido ningún archivo.",
+        "No files chosen yet."
+    ),
+    entry!("patch.import_selected", "Archivos elegidos", "Chosen files"),
+    entry!("patch.import_remove", "Quitar {name}", "Remove {name}"),
+    entry!("patch.paste_label", "Texto del parche", "Patch text"),
+    entry!(
+        "patch.paste_button",
+        "Pegar del portapapeles",
+        "Paste from clipboard"
+    ),
+    entry!(
+        "patch.clipboard_empty",
+        "El portapapeles está vacío o no se puede leer: pega con Ctrl+V",
+        "The clipboard is empty or cannot be read: paste with Ctrl+V"
+    ),
+    entry!(
+        "patch.check_ok",
+        "git apply --check: se aplica sin conflictos.",
+        "git apply --check: applies without conflicts."
+    ),
+    entry!(
+        "patch.check_conflicts",
+        "Puede haber conflictos en:",
+        "There may be conflicts in:"
+    ),
+    entry!("patch.check_detail", "Salida de git", "git output"),
+    entry!("patch.import_commits", "Commits", "Commits"),
+    entry!("patch.import_files", "Archivos", "Files"),
+    entry!("patch.files_count", "{n} archivo(s)", "{n} file(s)"),
+    entry!("patch.binary", "binario", "binary"),
+    entry!("patch.import_mode", "Cómo aplicarlo", "How to apply it"),
+    entry!(
+        "patch.mode_am",
+        "Crear commits (git am)",
+        "Create commits (git am)"
+    ),
+    entry!(
+        "patch.mode_am_help",
+        "Conserva autor, fecha y mensaje. Si hay conflictos podrás resolverlos y continuar, saltar o abortar.",
+        "Keeps author, date and message. If there are conflicts you can resolve them and continue, skip or abort."
+    ),
+    entry!(
+        "patch.mode_am_disabled",
+        "Este parche no trae autor ni asunto: no se puede crear el commit.",
+        "This patch has no author or subject: no commit can be created."
+    ),
+    entry!(
+        "patch.mode_apply",
+        "Solo árbol de trabajo (git apply)",
+        "Working tree only (git apply)"
+    ),
+    entry!(
+        "patch.mode_apply_help",
+        "Deja los cambios sin commit para revisarlos antes.",
+        "Leaves the changes uncommitted so you can review them first."
+    ),
+    entry!(
+        "patch.mode_apply_disabled",
+        "No se aplica limpio y git apply es todo o nada: usa git am o resuelve antes.",
+        "It does not apply cleanly and git apply is all or nothing: use git am or resolve first."
+    ),
+    entry!(
+        "patch.confirm_am",
+        "Se crearán los commits en la rama actual. Si hay conflictos, la operación quedará en curso.",
+        "The commits will be created on the current branch. If there are conflicts, the operation will stay in progress."
+    ),
+    entry!(
+        "patch.confirm_apply",
+        "Se modificarán los archivos del árbol de trabajo sin crear commits.",
+        "Working tree files will be modified without creating commits."
+    ),
+    entry!("patch.import_button", "Aplicar", "Apply"),
+    entry!("patch.import_done", "Parche aplicado", "Patch applied"),
+    entry!(
+        "patch.import_conflicts",
+        "git am se ha detenido por conflictos",
+        "git am stopped because of conflicts"
+    ),
+    entry!(
+        "patch.import_failed",
+        "No se pudo aplicar el parche",
+        "Could not apply the patch"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

@@ -504,6 +504,48 @@ export async function installTauriMock(
             return null;
           case 'vc.compareFileDiff':
             return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
+          // F-36: exportar e importar parches.
+          case 'vc.patchExportPreview': {
+            const range = payload.range as Record<string, unknown>;
+            const commits = data.patchExportCommits as Array<Record<string, unknown>>;
+            return range.kind === 'commit' ? commits.slice(0, 1) : commits;
+          }
+          case 'vc.exportPatches': {
+            const range = payload.range as Record<string, unknown>;
+            const n = range.kind === 'commit' ? 1 : (data.patchExportCommits as unknown[]).length;
+            const files = payload.singleFile
+              ? [`${payload.outDir}/${payload.fileName ?? 'feat-e2e-arnes.patch'}`]
+              : Array.from({ length: n }, (_, i) => `${payload.outDir}/000${i + 1}-parche.patch`);
+            return { files, commits: n };
+          }
+          case 'shell.pickPatchFiles':
+            return ['/home/ana/parches/0001-feat-saludo.patch', '/home/ana/parches/0002-fix-readme.patch'];
+          case 'vc.previewPatch': {
+            const source = payload.source as Record<string, unknown>;
+            if (source.kind === 'text') {
+              if (!String(source.content).includes('diff --git')) {
+                throw { code: 'patch.not-a-patch', message: 'El texto no contiene ningún diff que aplicar.' };
+              }
+              return data.patchPlainPreview;
+            }
+            return data.patchPreview;
+          }
+          case 'vc.applyPatch': {
+            const source = payload.source as Record<string, unknown>;
+            if (payload.mode === 'am' && source.kind === 'files') {
+              return {
+                operation: 'am',
+                inProgress: true,
+                conflictedFiles: ['README.md'],
+                message: 'Conflicto en 1 archivo(s). Resuélvelos y pulsa Continuar, salta el parche o aborta.',
+              };
+            }
+            return {
+              inProgress: false,
+              conflictedFiles: [],
+              message: 'Parche aplicado al árbol de trabajo (1 archivo(s)).',
+            };
+          }
           case 'review.open': {
             const files = (data.reviewFiles as Array<Record<string, unknown>>).map((f) => {
               const seen = reviewState.reviewed[String(f.path)];

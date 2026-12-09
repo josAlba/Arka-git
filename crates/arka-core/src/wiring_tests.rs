@@ -42,8 +42,8 @@ use crate::version_control::application as vc;
 use crate::version_control::application::fakes::FakeBisect;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
-    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures,
-    FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakePatches, FakeRefs, FakeRemotes,
+    FakeSignatures, FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -351,6 +351,17 @@ fn bus() -> Bus {
         .register::<StartBisect, _>(vc::StartBisectHandler::new(bisect.clone(), wt.clone()))
         .register::<MarkBisect, _>(vc::MarkBisectHandler::new(bisect.clone()))
         .register::<ResetBisect, _>(vc::ResetBisectHandler::new(bisect))
+        // F-36: parches
+        .register::<VcPatchExportPreview, _>(vc::PatchExportPreviewQueryHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcExportPatches, _>(vc::ExportPatchesHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcPreviewPatch, _>(vc::PreviewPatchQueryHandler::new(Arc::new(
+            FakePatches::default(),
+        )))
+        .register::<VcApplyPatch, _>(vc::ApplyPatchHandler::new(Arc::new(FakePatches::default())))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
@@ -712,9 +723,10 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         SaveMarkdown::TYPE,
         OpenAssistantWindow::TYPE,
         NotifySystem::TYPE,
+        PickPatchFiles::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 267 - app_only.len());
+    assert_eq!(registered.len(), 272 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
