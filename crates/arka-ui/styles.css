@@ -2587,8 +2587,55 @@ select {
   margin-top: 2px;
   color: var(--fg-2);
 }
+/* #270: la fila del tag es un botón (teclado) con la firma y las acciones como hermanos.
+   El hover y el foco pintan la fila entera. */
+.tag-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 12px;
+}
+.tag-row:hover,
+.tag-row:focus-within {
+  background: var(--bg-hover);
+}
+.tag-row .sig-badge {
+  flex-shrink: 0;
+  margin-right: 0;
+}
+/* La fecha va la última y la fila parte en líneas: si no cabe, baja a una segunda línea
+   que el `overflow` esconde (el `row-gap` la saca de la caja). El nombre nunca baja de 6ch. */
 .side-item.tag {
+  flex: 1 1 auto;
+  min-width: 0;
   gap: 6px;
+  padding-right: 4px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  row-gap: 26px;
+  overflow: hidden;
+}
+.side-item.tag:hover {
+  background: none;
+}
+.side-item.tag:focus-visible {
+  outline-offset: -2px;
+}
+.tag-name {
+  flex: 1 1 6ch;
+  min-width: 6ch;
+}
+.side-item.tag .tag-badge,
+.side-item.tag .tag-remote,
+.side-item.tag .side-date {
+  flex-shrink: 0;
+}
+.tag-remote {
+  display: inline-flex;
+  color: var(--fg-2);
+}
+.tag-remote:empty {
+  display: none;
 }
 .stash-main {
   display: flex;
@@ -2616,7 +2663,7 @@ select {
 }
 .tag-badge {
   flex: 0 0 auto;
-  font-size: 9px;
+  font-size: var(--font-xs);
   line-height: 14px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -2626,18 +2673,30 @@ select {
   color: var(--fg-2);
 }
 .side-item.stash .actions,
-.side-item.tag .actions {
+.tag-row .actions {
   display: flex;
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease;
 }
+/* #270: ocultas no ocupan sitio (el nombre del tag lo necesita); siguen en el orden de
+   tabulación y aparecen al llegar a ellas con el teclado. */
+.tag-row .actions {
+  flex-shrink: 0;
+  max-width: 0;
+  overflow: hidden;
+}
 .side-item.stash:hover .actions,
-.side-item.tag:hover .actions,
+.tag-row:hover .actions,
 .side-item.stash:focus-within .actions,
-.side-item.tag:focus-within .actions {
+.tag-row:focus-within .actions {
   opacity: 1;
   pointer-events: auto;
+}
+.tag-row:hover .actions,
+.tag-row:focus-within .actions {
+  max-width: none;
+  overflow: visible;
 }
 .side-empty,
 .side-error {

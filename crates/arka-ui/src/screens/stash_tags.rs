@@ -20,6 +20,7 @@ use crate::ipc::{call, stream};
 use crate::stash_leftovers::{leftovers_summary, stash_leftovers};
 use crate::stash_target::current_stash_index;
 use crate::store::{Store, ToastKind};
+use crate::tag_row::tag_row_label;
 use crate::util::{Async, spawn, use_async};
 
 /// Fecha `AAAA-MM-DD` a partir de una marca ISO o de `git` (`2026-12-01 10:00:00 +0100`).
@@ -1132,10 +1133,28 @@ pub fn TagsSection(
                                             let show = name.clone();
                                             let show_dbl = name.clone();
                                             let menu_name = name.clone();
+                                            let date = short_date(&t.date);
+                                            let annotated = t.annotated;
+                                            let label_name = name.clone();
+                                            let label_date = date.clone();
+                                            // #270: el nombre accesible reúne lo que la fila enseña con iconos.
+                                            let aria = move || {
+                                                tag_row_label(
+                                                    &label_name,
+                                                    annotated.then(|| crate::i18n::t("tags.annotated")).as_deref(),
+                                                    &label_date,
+                                                    &if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") },
+                                                )
+                                            };
                                             view! {
-                                                <div
+                                                // #270: la fila es un botón (teclado); la firma y las acciones son
+                                                // hermanos, no hijos, para no anidar controles interactivos.
+                                                <div class="tag-row">
+                                                <button
+                                                    type="button"
                                                     class="side-item tag"
                                                     title=crate::i18n::t("tags.show_only")
+                                                    aria-label=aria
                                                     on:click=move |_| on_show.run(show.clone())
                                                     on:dblclick=move |_| on_show.run(show_dbl.clone())
                                                     on:contextmenu=move |e: web_sys::MouseEvent| {
@@ -1147,12 +1166,23 @@ pub fn TagsSection(
                                                         )));
                                                     }
                                                 >
+                                                    // Los " " no se pintan (flex), pero separan las palabras del texto
+                                                    // visible para que coincida con el nombre accesible (WCAG 2.5.3).
                                                     <span class="side-ico"><Icon name="tag" /></span>
-                                                    <span class="grow ellipsis">{name.clone()}</span>
-                                                    {(t.annotated)
+                                                    <span class="tag-name ellipsis">{name.clone()}</span>
+                                                    " "
+                                                    {annotated
                                                         .then(|| view! {
                                                             <span class="tag-badge" title=move || crate::i18n::t("tags.annotated_hint")>{move || crate::i18n::t("tags.annotated")}</span>
                                                         })}
+                                                    " "
+                                                    <span class="tag-remote" title=move || if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") }>
+                                                        {published.then(|| view! { <Icon name="cloud" /> })}
+                                                    </span>
+                                                    " "
+                                                    // Última: si no cabe, pasa a una segunda línea que no se ve.
+                                                    <span class="muted side-date">{date}</span>
+                                                </button>
                                                     {
                                                         let sig_name = name.clone();
                                                         move || {
@@ -1172,10 +1202,6 @@ pub fn TagsSection(
                                                                 })
                                                         }
                                                     }
-                                                    <span class="muted side-date">{short_date(&t.date)}</span>
-                                                    <span title=move || if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") }>
-                                                        {published.then(|| view! { <Icon name="cloud" /> })}
-                                                    </span>
                                                     <span class="actions">
                                                         <Show when=move || has_remote.get() && !published>
                                                             <button
