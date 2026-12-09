@@ -4,6 +4,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Git LFS completo en Dependencias** (F-26.12–F-26.16, #206): tabla de objetos con ruta, OID, tamaño y estado
+  (descargado, en caché o solo puntero) a partir de `git lfs ls-files --json` (o `--long --size` en versiones
+  antiguas); «Descargar archivos» y «Traer objetos» para todo o para una ruta (`--include`), con progreso;
+  «Comprobar integridad» (`git lfs fsck --dry-run`) con la lista de problemas; aviso «Activar Git LFS» si faltan los
+  hooks (`git lfs install --local`); casilla «Descargar objetos LFS» al clonar (`GIT_LFS_SKIP_SMUDGE=1`); insignia
+  «LFS» en Cambios y bloque legible con OID y tamaño para el diff de un puntero. Sin `git-lfs`, todas las acciones
+  quedan deshabilitadas con enlace para instalarlo.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido

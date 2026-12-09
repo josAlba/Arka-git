@@ -8,7 +8,7 @@ use arka_contract::{
     FileState, GenerateCommitMessage, HooksDto, HunkSelectionDto, IdentityProfileDto,
     IdentityScope, IgnoreKindDto, IgnoreTargetDto, ListProfiles, ResolveAllConflicts,
     SigningFormat, Stage, StatusDto, SubmoduleChangeDto, Unstage, VcConflictFile, VcFileDiff,
-    VcHooks,
+    VcHooks, VcLfsStatus,
 };
 use leptos::html::Input;
 use leptos::prelude::*;
@@ -135,6 +135,9 @@ fn FileList(
     /// F-26.7: la insignia de un submódulo enlaza a la pestaña Submódulos.
     #[prop(optional, into)]
     on_submodule: Option<Callback<String>>,
+    /// F-26.12 (#206): rutas gestionadas por Git LFS (insignia «LFS»).
+    #[prop(optional, into)]
+    lfs_paths: Signal<HashSet<String>>,
 ) -> impl IntoView {
     let all = move || files.with(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     view! {
@@ -174,6 +177,7 @@ fn FileList(
                     let submodule = submodules
                         .with_untracked(|s| s.iter().find(|c| c.path == f.path).cloned());
                     let is_submodule = submodule.is_some();
+                    let lfs_path = f.path.clone();
                     view! {
                         <div
                             class=move || {
@@ -197,6 +201,9 @@ fn FileList(
                             <span class="grow ellipsis mono" style="font-size: 12px" title=f.path.clone()>
                                 {f.path.clone()}
                             </span>
+                            {move || lfs_paths.with(|l| l.contains(&lfs_path)).then(|| view! {
+                                <span class="badge lfs-badge" title=move || t("lfs.badge_hint")>{move || t("lfs.badge")}</span>
+                            })}
                             {submodule
                                 .map(|c| {
                                     let link = c.path.clone();
@@ -994,6 +1001,24 @@ pub fn ChangesView(
     let submodules = Signal::derive(move || {
         status.with(|s| s.as_ref().map(|s| s.submodules.clone()).unwrap_or_default())
     });
+    // F-26.12 (#206): rutas de Git LFS para la insignia (una consulta al abrir Cambios).
+    let lfs = use_async(move || {
+        call(VcLfsStatus {
+            repo: path.get_value(),
+        })
+    });
+    let lfs_paths = Signal::derive(move || {
+        lfs.data.with(|l| {
+            l.as_ref()
+                .map(|l| {
+                    l.files
+                        .iter()
+                        .map(|f| f.path.clone())
+                        .collect::<HashSet<_>>()
+                })
+                .unwrap_or_default()
+        })
+    });
     let conflict_selected = move || sel.with(|s| s.as_ref().is_some_and(|(p, _)| is_conflicted(p)));
     let selected_path =
         move || sel.with(|s| s.as_ref().map(|(p, _)| p.clone()).unwrap_or_default());
@@ -1075,6 +1100,7 @@ pub fn ChangesView(
                         on_context=move |m| ignore_menu.set(Some(m))
                         submodules=submodules
                         on_submodule=open_submodules
+                        lfs_paths=lfs_paths
                     />
                     <FileList
                         title=move || t("changes.staged")
@@ -1085,6 +1111,7 @@ pub fn ChangesView(
                         action_label=move || t("changes.unstage_all")
                         submodules=submodules
                         on_submodule=open_submodules
+                        lfs_paths=lfs_paths
                     />
                     <div class="commit-box">
                         <IdentityChip repo=path.get_value() />

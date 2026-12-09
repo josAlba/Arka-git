@@ -2,7 +2,7 @@ use leptos::prelude::*;
 
 use super::ui::Empty;
 use crate::diff::{DiffKind, parse_unified_diff};
-use crate::format::submodule_pointer_change;
+use crate::format::{LfsPointer, format_size, lfs_pointer_change, submodule_pointer_change};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::store::{RepoView, Store};
@@ -58,6 +58,10 @@ pub fn DiffView(
         if diff.with(|d| d.as_deref().is_none_or(str::is_empty)) {
             return view! { <Empty title=move || t("diff_view.select_file") /> }.into_any();
         }
+        // F-26.12: un puntero de Git LFS se muestra como metadatos, no como texto.
+        if let Some((old, new)) = diff.with(|d| d.as_deref().and_then(lfs_pointer_change)) {
+            return view! { <LfsPointerDiff old=old new=new /> }.into_any();
+        }
         if !lines.with(|l| l.iter().any(|l| l.kind != DiffKind::Meta)) {
             return view! { <Empty title=move || t("diff_view.no_text") /> }.into_any();
         }
@@ -82,4 +86,41 @@ pub fn DiffView(
         .into_any()
     };
     view! { {banner} {body} }
+}
+
+/// F-26.12: bloque legible para un cambio de puntero de Git LFS (OID y tamaño, antes y después).
+#[component]
+fn LfsPointerDiff(old: Option<LfsPointer>, new: Option<LfsPointer>) -> impl IntoView {
+    let side = |label: String, p: Option<LfsPointer>, class: &'static str| {
+        let (oid, short, size) = match p {
+            Some(p) => (
+                p.oid.clone(),
+                p.oid.chars().take(12).collect::<String>(),
+                p.size.map(format_size).unwrap_or_else(|| "—".into()),
+            ),
+            None => (String::new(), "—".into(), "—".into()),
+        };
+        view! {
+            <div class=format!("lfs-pointer-side {class}")>
+                <dt>{label}</dt>
+                <dd>
+                    <code class="mono lfs-pointer-oid" title=oid>{short}</code>
+                    <span class="lfs-pointer-size">{size}</span>
+                </dd>
+            </div>
+        }
+    };
+    view! {
+        <section class="lfs-pointer-diff" aria-labelledby="lfs-pointer-diff-title">
+            <div class="lfs-pointer-head">
+                <Icon name="layers" />
+                <strong id="lfs-pointer-diff-title">{move || t("lfs.pointer_diff_title")}</strong>
+            </div>
+            <p class="muted">{move || t("lfs.pointer_diff_hint")}</p>
+            <dl class="lfs-pointer-grid">
+                {side(t("lfs.pointer_diff_before"), old, "old")}
+                {side(t("lfs.pointer_diff_after"), new, "new")}
+            </dl>
+        </section>
+    }
 }

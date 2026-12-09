@@ -1247,7 +1247,51 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
   con `--` antes del patrón. **No hace commit** (`.gitattributes` queda en Cambios) ni migra historia.
 - Quitar un patrón desde la vista abre el mismo wizard con `untrack`.
 - **Fuera de alcance (#229)**: bloqueos LFS (`git lfs lock`), descargar un archivo concreto, `git lfs migrate` y
-  caducidad por patrón de referencia del reflog.
+  caducidad por patrón de referencia del reflog. (Descargar un archivo concreto llega con F-26.13.)
+
+### F-26.12 Objetos de Git LFS (#206)
+- La sección Git LFS de Dependencias muestra una **tabla de objetos** (`LfsFileDto`): ruta, **OID completo** (se ve
+  abreviado a 12 caracteres y entero en el `title`), tamaño y estado: **descargado** (el árbol tiene el contenido),
+  **en caché** (el objeto está en `.git/lfs` tras un `fetch`, pero el árbol aún tiene el puntero) o **puntero**.
+- Fuente: `git lfs ls-files --json` (git-lfs ≥ 3.3: `checkout` → descargado, `downloaded` → en caché); si la versión
+  no lo admite, `git lfs ls-files --long --size` (`*` descargado, `-` puntero; sin estado «en caché»). Ambos
+  parsers son puros (`parse_lfs_ls_files_json`, `parse_lfs_ls_files`) y tienen tests.
+- En **Cambios**, las rutas que son objetos LFS llevan la insignia «LFS» (consulta `vc.lfs.status` al abrir la
+  vista; solo archivos ya registrados por `ls-files`).
+- **Diff de un puntero**: si el diff de un archivo es solo un puntero LFS (`version https://git-lfs.github.com/spec/…`,
+  `oid sha256:…`, `size …`, `ext-*`), el visor muestra un bloque «Puntero de Git LFS» con OID y tamaño de antes y
+  después en lugar del texto (`lfs_pointer_change`, puro en `arka-ui`). Autocontenido: no depende del visor de
+  imágenes/binarios de F-37 (#211), que podrá reutilizarlo.
+
+### F-26.13 Descargar y traer objetos (#206)
+- **Descargar archivos** (`vc.lfs.pull`) y **Traer objetos** (`vc.lfs.fetch`) para todos los objetos o para **una
+  ruta** desde su fila (`--include=<ruta>`), con progreso en streaming. `fetch` solo llena `.git/lfs`; `pull`
+  además sustituye los punteros del árbol.
+- La ruta se valida (`validate_lfs_include`, `lfs.invalid-path`): sin `-` inicial, `/` inicial, comas (separan la
+  lista de `--include`), `\`, `..` ni caracteres de control. Va como un único argumento `--include=<ruta>`.
+
+### F-26.14 Integridad y hooks (#206)
+- **Comprobar integridad** (`vc.lfs.fsck`, query) ejecuta `git lfs fsck --dry-run` (no mueve objetos dañados a
+  `.git/lfs/bad`) y muestra «correcto» o la lista de problemas `<objects|pointer>: <tipo>: <detalle>`
+  (`corruptObject`, `openError`, `nonCanonicalPointer`, `unexpectedGitObject`…); si falla sin problemas
+  reconocibles, enseña la salida.
+- `LfsStatusDto.hooksInstalled`: el filtro `filter.lfs.process` apunta a git-lfs y el hook `pre-push` (de
+  `git rev-parse --git-path hooks/pre-push`) llama a git-lfs. Si el repositorio usa LFS, la herramienta está y faltan,
+  un aviso ofrece **Activar Git LFS**, que abre «Configurar LFS» con `git lfs install --local` (F-26.11).
+
+### F-26.15 Clonar sin objetos LFS (#206)
+- El asistente de clonar tiene en «Opciones avanzadas» la casilla **Descargar objetos LFS** (activada por defecto).
+  Desactivada, `CloneRepository.skipLfs` hace que el proceso `git clone` reciba `GIT_LFS_SKIP_SMUDGE=1` en su
+  entorno (nunca a través de una shell) y solo se clonan los punteros; la vista previa del comando lo refleja. Los
+  objetos se descargan después desde Dependencias.
+
+### F-26.16 Sin `git lfs` (#206)
+- Se mantiene el aviso «Falta git-lfs» y ahora incluye **Instalar git-lfs** (abre git-lfs.com en el navegador).
+  Descargar, Traer, Comprobar integridad y las acciones por fila quedan **deshabilitadas** y el núcleo las rechaza con
+  `lfs.not-installed` (también `fetch` y `fsck`); la insignia y el bloque de puntero siguen funcionando.
+- **Fuera de alcance (#206)**: bloqueos (`git lfs lock`), `git lfs migrate`, `git lfs prune`, progreso con porcentaje
+  propio de LFS, la insignia «LFS» en archivos nuevos que casan un patrón y la previsualización del contenido real de
+  un objeto (F-37).
 
 ```gherkin
 Escenario: Submódulo sin inicializar
@@ -1282,6 +1326,22 @@ Escenario: Llevar archivos grandes a LFS
   Cuando pulso «Buscar archivos grandes» y «Llevar todos a LFS…»
   Entonces el wizard muestra git lfs track "*.zip"
   Y al aplicar .gitattributes queda modificado en Cambios sin commit
+
+Escenario: Clonar solo con punteros y descargar un archivo
+  Dado un remoto con assets/logo.psd en Git LFS
+  Cuando clono con «Descargar objetos LFS» desactivado
+  Entonces assets/logo.psd aparece en Dependencias como «puntero» con su OID y tamaño
+  Y al pulsar «Descargar» en su fila se ejecuta git lfs pull --include=assets/logo.psd
+
+Escenario: Comprobar la integridad de LFS
+  Dado un repositorio con objetos LFS
+  Cuando pulso «Comprobar integridad»
+  Entonces se ejecuta git lfs fsck --dry-run y veo «Objetos y punteros LFS correctos» o la lista de problemas
+
+Escenario: Diff de un puntero LFS
+  Dado que cambié el contenido de assets/logo.psd (en LFS)
+  Cuando abro su diff
+  Entonces veo el bloque «Puntero de Git LFS» con el OID y el tamaño de antes y después
 ```
 
 ## F-27 · Ignorar desde Cambios — P2

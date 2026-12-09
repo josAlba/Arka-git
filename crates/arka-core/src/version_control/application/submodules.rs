@@ -4,11 +4,10 @@ use std::sync::Arc;
 
 use arka_contract::{
     AddSubmodule, ConfigureLfs, LargeFilesDto, LfsFetch, LfsFsckDto, LfsPull, LfsStatusDto,
-    LfsTrackPreviewDto, VcLfsFsck,
-    RemoveSubmodule, SubmoduleAddPreviewDto, SubmoduleDto, SubmoduleRemotePreviewDto,
-    SubmoduleRemovePreviewDto, SyncSubmodules, UpdateSubmoduleRemote, UpdateSubmodules,
-    VcLargeFiles, VcLfsStatus, VcLfsTrackPreview, VcSubmoduleAddPreview, VcSubmoduleRemotePreview,
-    VcSubmoduleRemovePreview, VcSubmodules,
+    LfsTrackPreviewDto, RemoveSubmodule, SubmoduleAddPreviewDto, SubmoduleDto,
+    SubmoduleRemotePreviewDto, SubmoduleRemovePreviewDto, SyncSubmodules, UpdateSubmoduleRemote,
+    UpdateSubmodules, VcLargeFiles, VcLfsFsck, VcLfsStatus, VcLfsTrackPreview,
+    VcSubmoduleAddPreview, VcSubmoduleRemotePreview, VcSubmoduleRemovePreview, VcSubmodules,
 };
 use async_trait::async_trait;
 

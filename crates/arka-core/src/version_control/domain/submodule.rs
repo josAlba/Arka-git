@@ -808,6 +808,7 @@ mod tests {
             oid: "x".into(),
             downloaded: true,
             size,
+            cached: None,
         }
     }
 
@@ -898,7 +899,15 @@ mod tests {
             validate_lfs_include(Some(" assets/logo con espacio.psd ")).unwrap(),
             Some("assets/logo con espacio.psd".into())
         );
-        for bad in ["-x", "/etc/passwd", "a,b", "a\\b", "../x", "a/../../b", "a\nb"] {
+        for bad in [
+            "-x",
+            "/etc/passwd",
+            "a,b",
+            "a\\b",
+            "../x",
+            "a/../../b",
+            "a\nb",
+        ] {
             assert_eq!(
                 validate_lfs_include(Some(bad)).unwrap_err().code,
                 "lfs.invalid-path",

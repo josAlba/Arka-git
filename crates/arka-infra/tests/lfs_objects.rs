@@ -81,8 +81,11 @@ impl Sandbox {
     /// Repositorio con `*.bin` en LFS, dos archivos y un remoto desnudo local con los objetos.
     async fn lfs_remote(&self) -> String {
         // El filtro `lfs` va a la configuración global temporal (la del sistema se ignora).
-        self.sh(&self.base.to_string_lossy(), &["lfs", "install", "--skip-repo"])
-            .await;
+        self.sh(
+            &self.base.to_string_lossy(),
+            &["lfs", "install", "--skip-repo"],
+        )
+        .await;
         let remote = self.dir("remote.git");
         std::fs::create_dir_all(&remote).unwrap();
         self.sh(&remote, &["init", "-q", "--bare", "-b", "main"])
@@ -93,7 +96,11 @@ impl Sandbox {
         self.sh(&src, &["lfs", "install", "--local"]).await;
         self.sh(&src, &["lfs", "track", "*.bin"]).await;
         std::fs::write(Path::new(&src).join("a.bin"), "contenido real de a\n").unwrap();
-        std::fs::write(Path::new(&src).join("b con espacio.bin"), "contenido de b\n").unwrap();
+        std::fs::write(
+            Path::new(&src).join("b con espacio.bin"),
+            "contenido de b\n",
+        )
+        .unwrap();
         self.sh(&src, &["add", "."]).await;
         self.sh(&src, &["commit", "-q", "-m", "assets"]).await;
         // En Windows la ruta empieza por la unidad: `file:///C:/…`.
@@ -169,7 +176,11 @@ async fn f_26_12_a_f_26_15_clon_sin_lfs_lista_punteros_y_pull_por_ruta_los_desca
         .await
         .expect("fetch");
     let s = status().await;
-    let b = s.files.iter().find(|f| f.path == "b con espacio.bin").unwrap();
+    let b = s
+        .files
+        .iter()
+        .find(|f| f.path == "b con espacio.bin")
+        .unwrap();
     assert!(!b.downloaded);
     if let Some(cached) = b.cached {
         assert!(cached, "b debería estar en .git/lfs tras el fetch");
@@ -189,7 +200,13 @@ async fn f_26_12_a_f_26_15_clon_sin_lfs_lista_punteros_y_pull_por_ruta_los_desca
     assert_eq!(read(&clone, "a.bin"), "contenido real de a\n");
     assert!(read(&clone, "b con espacio.bin").starts_with("version https://git-lfs"));
     let s = status().await;
-    assert!(s.files.iter().find(|f| f.path == "a.bin").unwrap().downloaded);
+    assert!(
+        s.files
+            .iter()
+            .find(|f| f.path == "a.bin")
+            .unwrap()
+            .downloaded
+    );
 
     // F-26.14: integridad correcta y hooks activables con `git lfs install --local`.
     let fsck = LfsFsckQueryHandler::new(gw.clone())

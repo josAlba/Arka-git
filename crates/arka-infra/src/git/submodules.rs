@@ -695,12 +695,17 @@ impl LfsGateway for GitLfs {
             .await;
         let hook_path = self
             .git
-            .try_exec(repo, &git_args!["rev-parse", "--git-path", "hooks/pre-push"])
+            .try_exec(
+                repo,
+                &git_args!["rev-parse", "--git-path", "hooks/pre-push"],
+            )
             .await
             .map(|p| p.trim().to_string())
             .filter(|p| !p.is_empty());
         let pre_push = match hook_path {
-            Some(p) => tokio::fs::read_to_string(Path::new(repo).join(p)).await.ok(),
+            Some(p) => tokio::fs::read_to_string(Path::new(repo).join(p))
+                .await
+                .ok(),
             None => None,
         };
         lfs_hooks_ready(filter.as_deref(), pre_push.as_deref())
@@ -798,7 +803,8 @@ mod tests {
         assert_eq!(parse_lfs_ls_files_json(r#"{"files": null}"#), Some(vec![]));
         // Versión antigua: no es JSON y se recurre al texto.
         assert_eq!(parse_lfs_ls_files_json("Error: unknown flag: --json"), None);
-        let long = "4d7a2146140000000000000000000000000000000000000000000000000000aa * a.psd (1.5 KB)\n";
+        let long =
+            "4d7a2146140000000000000000000000000000000000000000000000000000aa * a.psd (1.5 KB)\n";
         let text = parse_lfs_ls_files(long);
         assert_eq!(text[0].oid.len(), 64);
         assert_eq!(text[0].cached, None);
@@ -829,7 +835,10 @@ mod tests {
         ));
         assert!(!lfs_hooks_ready(Some("git-lfs filter-process"), None));
         assert!(!lfs_hooks_ready(None, Some("git lfs pre-push")));
-        assert!(!lfs_hooks_ready(Some("git-lfs filter-process"), Some("npm test")));
+        assert!(!lfs_hooks_ready(
+            Some("git-lfs filter-process"),
+            Some("npm test")
+        ));
         assert_eq!(
             lfs_transfer_args("pull", Some("a b.psd")),
             git_args!["lfs", "pull", "--include=a b.psd"]
