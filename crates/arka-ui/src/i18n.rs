@@ -10734,6 +10734,205 @@ pub const DICT: &[Entry] = &[
         "Clave subida a GitHub",
         "Key uploaded to GitHub"
     ),
+    // ───────── F-39: configuración de git y herramientas externas ─────────
+    entry!(
+        "settings.git_config_section",
+        "Configuración de git",
+        "Git configuration"
+    ),
+    entry!(
+        "git_config.intro",
+        "Consulta y cambia la configuración de git sin abrir la terminal. Arka escribe siempre con git config y nunca muestra secretos en claro.",
+        "View and change your git configuration without opening a terminal. Arka always writes through git config and never shows secrets in clear text."
+    ),
+    entry!("git_config.global", "Global", "Global"),
+    entry!("git_config.local", "Local", "Local"),
+    entry!("git_config.system", "Sistema", "System"),
+    entry!(
+        "git_config.scope_aria",
+        "Ámbito de la configuración",
+        "Configuration scope"
+    ),
+    entry!(
+        "git_config.no_repo",
+        "Abre un repositorio para ver su configuración local.",
+        "Open a repository to see its local configuration."
+    ),
+    entry!(
+        "git_config.conflicts_title",
+        "Claves definidas en global y en local con valores distintos (gana local):",
+        "Keys defined globally and locally with different values (local wins):"
+    ),
+    entry!(
+        "git_config.conflict_line",
+        "global {global} · local {local}",
+        "global {global} · local {local}"
+    ),
+    entry!("git_config.shortcuts", "Atajos", "Shortcuts"),
+    entry!(
+        "git_config.shortcuts_hint",
+        "Los cambios se guardan en el ámbito {scope}. Se indica el valor efectivo que usa git.",
+        "Changes are saved in the {scope} scope. The effective value git uses is shown."
+    ),
+    entry!(
+        "git_config.effective_value",
+        "Efectivo: {value} ({scope})",
+        "Effective: {value} ({scope})"
+    ),
+    entry!("git_config.not_set", "Sin definir", "Not set"),
+    entry!(
+        "git_config.not_set_here",
+        "Sin definir en este ámbito",
+        "Not set in this scope"
+    ),
+    entry!("git_config.save_key_aria", "Guardar {key}", "Save {key}"),
+    entry!(
+        "git_config.tool_not_installed",
+        "{tool} (no instalada)",
+        "{tool} (not installed)"
+    ),
+    entry!(
+        "git_config.no_tools",
+        "No se ha detectado ninguna herramienta de diff o merge instalada. Instala una (Meld, KDiff3, Beyond Compare, VS Code…) o define difftool.<nombre>.cmd.",
+        "No installed diff or merge tool was detected. Install one (Meld, KDiff3, Beyond Compare, VS Code…) or define difftool.<name>.cmd."
+    ),
+    entry!("git_config.entries", "Entradas", "Entries"),
+    entry!(
+        "git_config.search",
+        "Buscar clave, valor u origen",
+        "Search key, value or origin"
+    ),
+    entry!("git_config.add", "Añadir clave", "Add key"),
+    entry!(
+        "git_config.empty",
+        "No hay entradas en este ámbito",
+        "There are no entries in this scope"
+    ),
+    entry!(
+        "git_config.no_matches",
+        "Ninguna entrada coincide con la búsqueda",
+        "No entry matches the search"
+    ),
+    entry!("git_config.redacted", "Redactado", "Redacted"),
+    entry!("git_config.read_only", "Solo lectura", "Read-only"),
+    entry!("git_config.overridden", "Anulada", "Overridden"),
+    entry!(
+        "git_config.overridden_hint",
+        "git usa otro valor: una aparición posterior o la configuración local",
+        "git uses another value: a later occurrence or the local configuration"
+    ),
+    entry!("git_config.empty_value", "(vacío)", "(empty)"),
+    entry!(
+        "git_config.new_value_for",
+        "Valor nuevo de {key}",
+        "New value for {key}"
+    ),
+    entry!(
+        "git_config.new_secret_placeholder",
+        "Escribe un valor nuevo",
+        "Type a new value"
+    ),
+    entry!(
+        "git_config.secret_hint",
+        "El valor actual no se muestra: escribe uno nuevo para reemplazarlo.",
+        "The current value is not shown: type a new one to replace it."
+    ),
+    entry!("git_config.edit", "Editar", "Edit"),
+    entry!("git_config.edit_aria", "Editar {key}", "Edit {key}"),
+    entry!("git_config.delete", "Eliminar", "Delete"),
+    entry!("git_config.delete_aria", "Eliminar {key}", "Delete {key}"),
+    entry!(
+        "git_config.saved",
+        "Configuración guardada",
+        "Configuration saved"
+    ),
+    entry!(
+        "git_config.save_failed",
+        "No se pudo guardar la configuración",
+        "Could not save the configuration"
+    ),
+    entry!(
+        "git_config.add_title",
+        "Añadir clave de configuración",
+        "Add configuration key"
+    ),
+    entry!(
+        "git_config.add_scope",
+        "Se escribirá en la configuración {scope}.",
+        "It will be written to the {scope} configuration."
+    ),
+    entry!("git_config.key", "Clave", "Key"),
+    entry!("git_config.value", "Valor", "Value"),
+    entry!(
+        "git_config.key_help",
+        "Formato sección.nombre o sección.subsección.nombre",
+        "Format section.name or section.subsection.name"
+    ),
+    entry!(
+        "git_config.invalid_key",
+        "Clave no válida: usa sección.nombre (letras, números y guiones)",
+        "Invalid key: use section.name (letters, numbers and hyphens)"
+    ),
+    entry!("git_config.added", "Clave añadida", "Key added"),
+    entry!("git_config.delete_title", "Eliminar {key}", "Delete {key}"),
+    entry!(
+        "git_config.delete_summary",
+        "Se eliminarán todas las apariciones de esta clave en el ámbito elegido:",
+        "Every occurrence of this key in the chosen scope will be removed:"
+    ),
+    entry!("git_config.scope", "Ámbito", "Scope"),
+    entry!("git_config.origin", "Archivo", "File"),
+    entry!(
+        "git_config.delete_warning",
+        "git dejará de usar este valor; si otro ámbito la define, pasará a usar ese.",
+        "git will stop using this value; if another scope defines it, that value will be used."
+    ),
+    entry!("git_config.deleted", "Clave eliminada", "Key deleted"),
+    entry!(
+        "git_config.delete_failed",
+        "No se pudo eliminar la clave",
+        "Could not delete the key"
+    ),
+    entry!(
+        "git_config.open_diff_tool",
+        "Abrir en herramienta externa",
+        "Open in external tool"
+    ),
+    entry!(
+        "git_config.open_merge_tool",
+        "Resolver en herramienta externa",
+        "Resolve in external tool"
+    ),
+    entry!(
+        "git_config.tool_opened",
+        "Abierto en la herramienta externa",
+        "Opened in the external tool"
+    ),
+    entry!(
+        "git_config.tool_unavailable",
+        "Herramienta externa no disponible",
+        "External tool not available"
+    ),
+    entry!(
+        "git_config.tool_not_configured",
+        "No hay ninguna herramienta de diff o merge configurada.",
+        "No diff or merge tool is configured."
+    ),
+    entry!(
+        "git_config.tool_not_found",
+        "La herramienta configurada no está instalada o no está en el PATH.",
+        "The configured tool is not installed or not on the PATH."
+    ),
+    entry!(
+        "git_config.tool_fallback_hint",
+        "Elige una en Ajustes → Configuración de git o usa el diff de Arka.",
+        "Choose one in Settings → Git configuration or use Arka's diff."
+    ),
+    entry!(
+        "git_config.tool_failed",
+        "No se pudo abrir la herramienta externa",
+        "Could not open the external tool"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

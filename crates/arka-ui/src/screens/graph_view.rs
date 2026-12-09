@@ -12,6 +12,7 @@ use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::diff_view::DiffView;
+use crate::components::external_tool::ExternalToolButton;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::signature::CommitSignature;
 use crate::components::ui::{Avatar, Dialog, Empty, Splitter};
@@ -671,6 +672,8 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                 file.get()
                     .map(|path| {
                         let title = path.clone();
+                        // F-39.6: el mismo diff en la herramienta externa.
+                        let tool_path = path.clone();
                         view! {
                             <Dialog
                                 title=title
@@ -678,6 +681,12 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                 width=1100
                                 footer=Box::new(move || {
                                     view! {
+                                        <ExternalToolButton
+                                            repo=repo.get_value()
+                                            path=tool_path.clone()
+                                            commit=Some(hash.get_untracked())
+                                            parent=parent.get_untracked()
+                                        />
                                         <button class="btn primary" on:click=move |_| file.set(None)>
                                             {move || t("common.close")}
                                         </button>

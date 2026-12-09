@@ -14899,3 +14899,215 @@ button.sig-badge:focus-visible {
     margin-left: var(--space-3);
   }
 }
+
+/* ───────── F-39 (#209): configuración de git y herramientas externas ───────── */
+.git-config-scope {
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.git-config-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-1);
+}
+.git-config-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-1);
+  font-size: 12px;
+  cursor: pointer;
+}
+.git-config-tab .icon {
+  width: 12px;
+  height: 12px;
+}
+.git-config-tab:hover:not(:disabled) {
+  color: var(--fg-0);
+}
+.git-config-tab.active {
+  background: var(--bg-3);
+  color: var(--fg-0);
+  font-weight: 600;
+}
+.git-config-tab:disabled {
+  cursor: not-allowed;
+}
+.git-config-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.git-config-tab-repo {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.git-config-panel {
+  gap: 18px;
+}
+.git-config-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  min-width: 0;
+}
+.git-config-card h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.git-config-card > p {
+  margin: 0;
+}
+.git-config-conflict-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.git-config-shortcut-grid {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(180px, 1fr) minmax(140px, max-content);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.git-config-shortcut {
+  display: contents;
+}
+.git-config-shortcut-key {
+  font-size: 12px;
+  color: var(--fg-0);
+}
+.git-config-text {
+  gap: var(--space-2);
+  min-width: 0;
+}
+.git-config-text .input {
+  flex: 1;
+  min-width: 0;
+}
+.git-config-effective {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.git-config-toolbar {
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.git-config-search {
+  width: min(280px, 100%);
+}
+.git-config-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.git-config-entry {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(160px, 1.4fr) auto;
+  grid-template-areas:
+    "head value actions"
+    "origin hint actions";
+  align-items: center;
+  gap: 2px var(--space-3);
+  padding: 8px 4px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+.git-config-entry:first-child {
+  border-top: 0;
+}
+.git-config-entry-head {
+  grid-area: head;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.git-config-key {
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.git-config-value,
+.git-config-edit {
+  grid-area: value;
+  min-width: 0;
+}
+.git-config-value {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.git-config-edit {
+  gap: 6px;
+}
+.git-config-edit .input {
+  flex: 1;
+  min-width: 0;
+}
+.git-config-secret-hint {
+  grid-area: hint;
+  font-size: 11px;
+}
+.git-config-origin {
+  grid-area: origin;
+  font-size: 11px;
+}
+.git-config-actions {
+  grid-area: actions;
+  gap: 2px;
+}
+.git-config-entry.overridden .git-config-key,
+.git-config-entry.overridden .git-config-value {
+  text-decoration: line-through;
+  text-decoration-color: var(--fg-2);
+}
+.git-config-redacted .icon {
+  width: 10px;
+  height: 10px;
+}
+.git-config-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.git-config-summary dt {
+  color: var(--fg-1);
+}
+.git-config-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.external-tool-open .icon {
+  width: 12px;
+  height: 12px;
+}
+@media (max-width: 760px) {
+  .git-config-shortcut-grid {
+    grid-template-columns: 1fr;
+  }
+  .git-config-entry {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "head actions"
+      "value value"
+      "hint hint"
+      "origin origin";
+  }
+}

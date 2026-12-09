@@ -2,6 +2,7 @@ pub mod activity_view;
 pub mod assistant;
 pub mod changes_view;
 pub mod compare;
+pub mod git_config;
 pub mod github;
 pub mod github_repos;
 pub mod graph_view;

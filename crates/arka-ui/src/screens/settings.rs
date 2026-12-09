@@ -7,6 +7,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use super::git_config::GitConfigSection;
 use super::integrations::IntegrationsSection;
 use super::ssh_keys::SshKeysSection;
 use super::updates_card::UpdatesCard;
@@ -28,6 +29,8 @@ enum Section {
     Profiles,
     Integrations,
     SshKeys,
+    /// F-39: configuración de git y herramientas externas.
+    GitConfig,
     Signatures,
     /// F-25.5: operaciones avanzadas (limpieza del reflog).
     Advanced,
@@ -1700,6 +1703,7 @@ pub fn Settings() -> impl IntoView {
                 "profiles" => Section::Profiles,
                 "integrations" => Section::Integrations,
                 "ssh-keys" => Section::SshKeys,
+                "git-config" => Section::GitConfig,
                 "signatures" => Section::Signatures,
                 "advanced" => Section::Advanced,
                 _ => Section::General,
@@ -1714,6 +1718,7 @@ pub fn Settings() -> impl IntoView {
         (Section::Profiles, "user"),
         (Section::Integrations, "plug"),
         (Section::SshKeys, "key"),
+        (Section::GitConfig, "file-text"),
         (Section::Signatures, "shield-check"),
         (Section::Advanced, "warn"),
     ];
@@ -1738,6 +1743,7 @@ pub fn Settings() -> impl IntoView {
                                     Section::Profiles => t("settings.profiles"),
                                     Section::Integrations => t("settings.integrations"),
                                     Section::SshKeys => t("settings.ssh_keys_section"),
+                                    Section::GitConfig => t("settings.git_config_section"),
                                     Section::Signatures => t("settings.signatures"),
                                     Section::Advanced => t("settings.advanced"),
                                 }}
@@ -1754,6 +1760,7 @@ pub fn Settings() -> impl IntoView {
                     Section::Profiles => view! { <Profiles /> }.into_any(),
                     Section::Integrations => view! { <IntegrationsSection /> }.into_any(),
                     Section::SshKeys => view! { <SshKeysSection /> }.into_any(),
+                    Section::GitConfig => view! { <GitConfigSection /> }.into_any(),
                     Section::Signatures => view! { <SignaturesSection /> }.into_any(),
                     Section::Advanced => view! { <AdvancedSection /> }.into_any(),
                 }}

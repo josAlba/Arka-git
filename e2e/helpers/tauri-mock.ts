@@ -35,6 +35,15 @@ export async function installTauriMock(
       const sshKeyState = JSON.parse(JSON.stringify(data.sshKeys)) as {
         keys: Array<Record<string, unknown>>;
       } & Record<string, unknown>;
+      // F-39: configuración de git simulada (escribir o borrar la cambia durante la sesión).
+      type GitConfigEntry = Record<string, unknown> & { key: string; value: string; scope: string };
+      const gitConfigState = JSON.parse(JSON.stringify(data.gitConfig)) as {
+        global: GitConfigEntry[];
+        local: GitConfigEntry[];
+        effective: Array<Record<string, unknown> & { key: string }>;
+        conflicts: Array<Record<string, unknown> & { key: string }>;
+      } & Record<string, unknown>;
+      const toolsState = JSON.parse(JSON.stringify(data.externalTools)) as Record<string, unknown>;
       const sshPublicKey = (k: Record<string, unknown>) =>
         `${k.keyType === 'RSA' ? 'ssh-rsa' : 'ssh-ed25519'} AAAAC3NzaC1lZDI1NTE5AAAAIE2eFake${k.name}${k.comment ? ` ${k.comment}` : ''}`;
       const sshLabel = (c: Record<string, unknown>) =>
@@ -764,6 +773,49 @@ export async function installTauriMock(
             };
           }
           case 'sshKeys.uploadToGitHub':
+            return null;
+          // F-39: configuración de git (los valores sensibles ya llegan redactados).
+          case 'gitConfig.list':
+            return payload.repo
+              ? gitConfigState
+              : { ...gitConfigState, local: [], hasLocal: false, conflicts: [] };
+          case 'gitConfig.set': {
+            const scope = String(payload.scope ?? 'global') as 'global' | 'local';
+            const key = String(payload.key);
+            const sensitive = /token|password|secret/i.test(key);
+            const value = sensitive ? '••••••' : String(payload.value ?? '');
+            const list = gitConfigState[scope];
+            const existing = list.find((e) => e.key === key);
+            if (existing) existing.value = value;
+            else
+              list.push({
+                key,
+                value,
+                origin: scope === 'global' ? '/home/ana/.gitconfig' : '/home/ana/proyectos/arka-git/.git/config',
+                scope,
+                sensitive,
+                readOnly: false,
+                effective: true,
+              });
+            const eff = gitConfigState.effective.find((e) => e.key === key);
+            if (scope === 'local' || !gitConfigState.local.some((e) => e.key === key)) {
+              if (eff) Object.assign(eff, { value, scope });
+              else gitConfigState.effective.push({ key, value, scope, sensitive });
+            }
+            if (key === 'diff.tool') toolsState.diffTool = value;
+            if (key === 'merge.tool') toolsState.mergeTool = value;
+            return null;
+          }
+          case 'gitConfig.unset': {
+            const scope = String(payload.scope ?? 'global') as 'global' | 'local';
+            gitConfigState[scope] = gitConfigState[scope].filter((e) => e.key !== payload.key);
+            gitConfigState.conflicts = gitConfigState.conflicts.filter((c) => c.key !== payload.key);
+            return null;
+          }
+          case 'gitConfig.externalTools':
+            return toolsState;
+          case 'gitConfig.openDiffTool':
+          case 'gitConfig.openMergeTool':
             return null;
           case 'workspace.clone':
             return { path: `${payload.parentDir}/${payload.directoryName}` };

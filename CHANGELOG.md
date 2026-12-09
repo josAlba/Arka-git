@@ -4,6 +4,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Configuración de git y herramientas externas** (F-39, #209): nueva sección «Configuración de git» en Ajustes con
+  pestañas Global y Local (con un repositorio abierto), clave, valor y archivo de origen de cada entrada, búsqueda,
+  edición en línea, alta con validación de la clave y borrado con wizard de confirmación (`git config --unset-all`).
+  Atajos para `core.autocrlf`, `core.editor`, `core.pager`, `pull.rebase`, `fetch.prune`, `diff.tool` y
+  `merge.tool` con el valor efectivo y aviso cuando global y local definen la misma clave con valores distintos. Los
+  valores sensibles (tokens, contraseñas, `credential.*`, `http.*.extraheader`, URLs con credenciales) se redactan
+  antes de llegar a la interfaz y tampoco quedan en la auditoría; `credential.helper` es de solo lectura. Detecta las
+  herramientas de diff y merge instaladas y añade «Abrir en herramienta externa» en el diff de Cambios y del detalle
+  de commit y «Resolver en herramienta externa» en los conflictos (`git difftool` / `git mergetool` como proceso
+  aparte), con aviso si no hay ninguna configurada o instalada.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido
