@@ -28,13 +28,33 @@ struct Monorepo {
     url: String,
 }
 
+/// Sin el prefijo `\\?\` de Windows, que git no entiende.
+fn canonical(p: &Path) -> PathBuf {
+    let c = std::fs::canonicalize(p).expect("canonicalize");
+    let s = c.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => c,
+    }
+}
+
+/// `file://` de una ruta local; en Windows empieza por la unidad: `file:///C:/…`.
+fn file_url(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    if path.starts_with('/') {
+        format!("file://{path}")
+    } else {
+        format!("file:///{path}")
+    }
+}
+
 impl Monorepo {
     async fn new() -> Self {
         let tmp = tempfile::Builder::new()
             .prefix("arka-sparse-")
             .tempdir()
             .expect("tempdir");
-        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let base = canonical(tmp.path());
         let git = GitRunner::new()
             .with_env(
                 "GIT_CONFIG_GLOBAL",
@@ -77,7 +97,7 @@ impl Monorepo {
         )
         .await
         .unwrap();
-        let url = format!("file://{bare}");
+        let url = file_url(&bare);
         Self {
             _tmp: tmp,
             base,
