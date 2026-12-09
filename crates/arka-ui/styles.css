@@ -4160,6 +4160,16 @@ kbd {
   border-radius: var(--radius-md);
   background: var(--bg-1);
 }
+.provider-card.clickable {
+  cursor: pointer;
+}
+.provider-card.clickable:hover {
+  border-color: var(--accent);
+}
+.provider-card .provider-actions {
+  gap: 6px;
+  flex-shrink: 0;
+}
 .profile-card {
   display: flex;
   gap: 12px;
@@ -6464,6 +6474,27 @@ kbd {
   font-size: 11px;
   color: var(--fg-2);
 }
+.assistant-provider {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+.assistant-provider:hover,
+.assistant-provider:focus-visible {
+  text-decoration: underline;
+}
+.assistant-model {
+  margin-left: 6px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
 .assistant-head .icon-btn {
   width: 28px;
   height: 28px;
@@ -7679,16 +7710,60 @@ kbd {
   color: var(--ok);
 }
 .mg-canvas {
+  position: relative;
   flex: 1;
   min-height: 260px;
   padding: 6px 8px 0;
   display: flex;
+  overflow: hidden;
 }
+/* El dibujo no se sale del lienzo: con zoom se recorta y se mueve arrastrando. */
 .mg-svg {
   width: 100%;
   height: 100%;
-  overflow: visible;
+  overflow: hidden;
   font-family: var(--mono);
+  touch-action: none;
+  cursor: default;
+}
+.mg-svg.zoomed {
+  cursor: grab;
+}
+.mg-svg.zoomed:active {
+  cursor: grabbing;
+}
+.mg-zoom {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-1) 88%, transparent);
+  backdrop-filter: blur(6px);
+}
+.mg-zoom-level {
+  min-width: 58px;
+  font-variant-numeric: tabular-nums;
+}
+/* «Ver en grande»: el escenario pasa a un modal a pantalla completa. */
+.mg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: rgb(0 0 0 / 45%);
+}
+.memory-stage.expanded {
+  position: fixed;
+  inset: 16px;
+  z-index: 901;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 35%);
+}
+.memory-stage.expanded .mg-canvas {
+  min-height: 0;
 }
 .mg-lanes,
 .mg-links,
@@ -7742,17 +7817,10 @@ kbd {
 .mg-link.tree {
   stroke: color-mix(in srgb, var(--accent) 55%, var(--fg-2));
 }
-.mg-link.cross {
-  stroke: var(--mg-symbol);
-  stroke-width: 0.8;
-}
 .mg-link.active,
 .mg-link.done {
   stroke-dashoffset: 0;
   opacity: 0.45;
-}
-.mg-link.cross.done {
-  opacity: 0.22;
 }
 .mg-link.active {
   opacity: 1;
@@ -7800,6 +7868,7 @@ kbd {
   stroke-width: 1.5;
   stroke: var(--bg-1);
   transform-box: fill-box;
+  transform-origin: center;
   transition: transform 300ms ease;
 }
 .mg-node.root .mg-shape {
@@ -7876,6 +7945,59 @@ kbd {
 .mg-node.clickable:hover .mg-shape,
 .mg-node.clickable:focus-visible .mg-shape {
   transform: scale(1.35);
+}
+.mg-node.clickable:focus {
+  outline: none;
+}
+/* Nodo elegido: su detalle está abierto en el panel lateral. */
+.mg-node.selected .mg-halo {
+  opacity: 1;
+  stroke-width: 2;
+  fill: color-mix(in srgb, currentColor 16%, transparent);
+}
+.mg-node.selected .mg-shape {
+  transform: scale(1.35);
+}
+.mg-node.selected .mg-caption {
+  fill: var(--fg-0);
+  font-weight: 700;
+}
+
+/* Sin índice no hay grafo: estado vacío con la acción para crearlo. */
+.memory-stage.mg-empty {
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+}
+.mg-empty-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  padding: 32px 24px;
+  text-align: center;
+}
+.mg-empty-body h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.mg-empty-body p {
+  margin: 0;
+}
+.mg-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 22px;
+}
+.mg-empty-progress {
+  font-size: 20px;
+  color: var(--accent);
 }
 .mg-caption {
   font-size: 9.5px;
@@ -8019,6 +8141,20 @@ kbd {
 }
 
 /* Columna derecha */
+/* La cabecera del estado envuelve las píldoras bajo el título en columnas estrechas: sin scroll horizontal. */
+.memory-status-head {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.memory-status-head h3 {
+  white-space: nowrap;
+}
+.memory-status-head .health-pill {
+  padding: 3px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .memory-status .memory-revs {
   display: flex;
   flex-direction: column;
@@ -12192,6 +12328,421 @@ button.sig-badge:focus-visible {
 }
 @media (max-width: 1100px) {
   .compare-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ───────── F-25.3–F-25.6 · Reflog: diff, commits perdidos, aviso y limpieza (#199) ───────── */
+.toast-action {
+  margin-top: var(--space-2);
+}
+.reflog-subtitle {
+  margin: 0;
+  font-size: var(--font-lg);
+}
+.reflog-lost {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.reflog-lost-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.reflog-lost-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 2px var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+}
+.reflog-lost-row:last-child {
+  border-bottom: 0;
+}
+.reflog-lost-row:hover,
+.reflog-lost-row:focus-within {
+  background: var(--bg-hover);
+}
+.reflog-lost-empty {
+  font-size: var(--font-sm);
+}
+.reflog-diff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 70vh;
+  overflow: auto;
+}
+.reflog-diff > p {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.reflog-expire {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.reflog-expire p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.reflog-expire-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+}
+.reflog-expire-card h3,
+.reflog-expire-card p {
+  margin: 0;
+}
+
+/* ─────────── F-26.3–F-26.7 · Submódulos: rama, añadir, quitar, remoto y enlaces (#200) ─────────── */
+.submodule-branch,
+.submodule-nested {
+  font-size: var(--font-xs);
+}
+.submodule-tracking {
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+}
+.submodule-link {
+  cursor: pointer;
+  border: none;
+}
+.submodule-link:hover {
+  filter: brightness(1.1);
+}
+.submodule-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.submodule-wizard p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.submodule-hint {
+  font-size: var(--font-sm);
+}
+.submodule-range {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 40vh;
+  overflow: auto;
+}
+.submodule-range li {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.submodule-remove-input {
+  width: 100%;
+}
+.submodule-pointer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+/* ─────────── F-27.2–F-27.5 · Ignorar: carpeta, editor de reglas y seguimiento (#202) ─────────── */
+.ignore-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.ignore-scope-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.changes-tools {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-1) var(--space-2) 0;
+}
+.rules-docs-link {
+  align-self: flex-start;
+}
+.rules-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.rules-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.rules-file-row .btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rules-file-input {
+  min-width: 12rem;
+}
+.rules-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  min-height: 16rem;
+}
+@media (max-width: 760px) {
+  .rules-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.rules-textarea {
+  min-height: 16rem;
+  max-height: 50vh;
+  resize: vertical;
+  white-space: pre;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.rules-highlight {
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  font-size: var(--font-sm);
+}
+.rules-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 1.5em;
+}
+.rules-num {
+  width: 2.5em;
+  flex: none;
+  text-align: right;
+  color: var(--fg-2);
+  user-select: none;
+}
+.rules-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rule-comment .rules-text {
+  color: var(--fg-2);
+  font-style: italic;
+}
+.rule-negation .rules-text {
+  color: var(--ok);
+}
+.rule-pattern .rules-text,
+.rule-attr .rules-text {
+  color: var(--accent);
+}
+.rule-macro .rules-text {
+  color: var(--warn);
+}
+.rules-matches {
+  flex-basis: 100%;
+  margin-left: calc(2.5em + var(--space-2));
+}
+.rules-matches summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.rules-matches ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-3);
+}
+.rules-hint {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.rules-actions {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.rules-tracked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+.rules-tracked h3,
+.rules-tracked p {
+  margin: 0;
+}
+.rules-tracked-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 30vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.rules-untrack-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.rules-untrack-summary p {
+  margin: 0;
+}
+
+/* ─────────── F-32: claves SSH (Ajustes → Claves SSH) ─────────── */
+.ssh-keys-agent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+}
+.ssh-keys-agent > .icon,
+.ssh-key-head > .icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+  flex: none;
+}
+.ssh-keys-toolbar {
+  gap: var(--space-2);
+}
+.ssh-key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ssh-key-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  min-width: 0;
+}
+.ssh-key-head {
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ssh-key-type {
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+}
+.ssh-key-public-only {
+  color: var(--warn);
+}
+.ssh-key-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  padding-left: 38px;
+  font-size: var(--font-sm);
+}
+.ssh-key-fingerprint {
+  font-size: var(--font-xs);
+}
+.ssh-key-actions {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-left: 38px;
+}
+.ssh-keys-empty {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  text-align: center;
+}
+.ssh-public-key {
+  margin: 0;
+  padding: var(--space-3);
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: var(--font-xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  user-select: all;
+}
+.ssh-forge-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.ssh-forge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  color: var(--fg-0);
+  cursor: pointer;
+  transition:
+    border-color var(--transition),
+    background var(--transition);
+}
+.ssh-forge:hover {
+  background: var(--bg-hover);
+}
+.ssh-forge.current {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.ssh-forge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ssh-test-output {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-xs);
+  word-break: break-word;
+}
+.ssh-test-result.ok strong {
+  color: var(--ok);
+}
+@media (max-width: 720px) {
+  .ssh-key-meta {
+    grid-template-columns: 1fr;
+  }
+  .ssh-forge-picker {
     grid-template-columns: 1fr;
   }
 }

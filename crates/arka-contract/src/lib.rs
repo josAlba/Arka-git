@@ -2535,6 +2535,49 @@ pub struct RestoreRef {
 }
 message!(RestoreRef, "vc.restoreRef", Command, ());
 
+/// F-25.3: diff de una entrada del reflog o de un commit perdido.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefDiffDto {
+    pub target: String,
+    /// Diff unificado (`git diff HEAD <target>` o `git show <target>`).
+    pub patch: String,
+    /// El diff era más largo y se ha recortado.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// F-25.3: diff entre el estado actual (HEAD) y `target`, o solo los cambios del propio commit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcRefDiff {
+    pub repo: String,
+    pub target: String,
+    /// `true` = cambios que introduce el commit (`git show`); `false` = de HEAD a `target`.
+    #[serde(default)]
+    pub own_changes: bool,
+}
+message!(VcRefDiff, "vc.refDiff", Query, RefDiffDto);
+
+/// F-25.4: commits que ya no alcanza ninguna rama ni tag (`git fsck`), más recientes primero.
+/// Reutiliza `LostCommitDto` (F-08).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcLostCommits {
+    pub repo: String,
+}
+message!(VcLostCommits, "vc.lostCommits", Query, Vec<LostCommitDto>);
+
+/// F-25.5: `git reflog expire --all` con la antigüedad indicada (`0` = todo).
+///
+/// `confirm` debe ser el nombre de la carpeta del repositorio (confirmación escrita).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExpireReflog {
+    pub repo: String,
+    pub days: u32,
+    pub confirm: String,
+}
+message!(ExpireReflog, "vc.reflog.expire", Command, ());
+
 /// F-25.2: operación de historia hecha desde Arka y registrada en el diario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -2675,6 +2718,18 @@ pub struct SubmoduleDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_commit: Option<String>,
     pub state: SubmoduleStateDto,
+    /// F-26.3: rama configurada en `.gitmodules` (`submodule.<n>.branch`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// F-26.3: commits del submódulo por delante de su rama remota (según el último fetch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<u32>,
+    /// F-26.3: commits de la rama remota que el submódulo aún no tiene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<u32>,
+    /// F-26.3: nivel de anidamiento (0 = submódulo del repositorio; 1 = submódulo de un submódulo…).
+    #[serde(default)]
+    pub depth: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2700,6 +2755,145 @@ pub struct SyncSubmodules {
     pub path: Option<String>,
 }
 message!(SyncSubmodules, "vc.submodules.sync", Command, ());
+
+/// F-26.4: vista previa de `git submodule add` con el destino validado.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleAddPreviewDto {
+    /// Ruta normalizada (relativa a la raíz, sin `/` final).
+    pub path: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Comando equivalente.
+    pub command: String,
+    /// Ya existe algo en esa ruta (en disco o en el índice): no se puede añadir.
+    pub exists: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcSubmoduleAddPreview {
+    pub repo: String,
+    pub url: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+message!(
+    VcSubmoduleAddPreview,
+    "vc.submodules.addPreview",
+    Query,
+    SubmoduleAddPreviewDto
+);
+
+/// F-26.4: `git submodule add [-b <rama>] -- <url> <ruta>` (streaming). No hace commit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddSubmodule {
+    pub repo: String,
+    pub url: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+message!(AddSubmodule, "vc.submodules.add", Command, ());
+
+/// F-26.5: pasos que se ejecutarán al quitar un submódulo.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleRemovePreviewDto {
+    pub path: String,
+    pub name: String,
+    /// Comandos equivalentes, en orden.
+    pub commands: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcSubmoduleRemovePreview {
+    pub repo: String,
+    pub path: String,
+    /// Conservar los archivos del submódulo en disco (solo se deja de registrar).
+    #[serde(default)]
+    pub keep_files: bool,
+    /// No tocar `.gitmodules` (la entrada queda; se puede quitar a mano después).
+    #[serde(default)]
+    pub keep_gitmodules: bool,
+}
+message!(
+    VcSubmoduleRemovePreview,
+    "vc.submodules.removePreview",
+    Query,
+    SubmoduleRemovePreviewDto
+);
+
+/// F-26.5: quita un submódulo. `confirm` debe ser exactamente su ruta (confirmación escrita).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveSubmodule {
+    pub repo: String,
+    pub path: String,
+    #[serde(default)]
+    pub keep_files: bool,
+    #[serde(default)]
+    pub keep_gitmodules: bool,
+    pub confirm: String,
+}
+message!(RemoveSubmodule, "vc.submodules.remove", Command, ());
+
+/// F-26.6: commit del rango que traería «Actualizar al remoto».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+}
+
+/// F-26.6: rango entre el commit actual del submódulo y su rama remota (último fetch).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleRemotePreviewDto {
+    pub path: String,
+    /// Referencia remota usada (`origin/main`, `origin/HEAD`).
+    pub upstream: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Commits que se incorporarían (más recientes primero, 50 como máximo).
+    #[serde(default)]
+    pub commits: Vec<SubmoduleCommitDto>,
+    /// Hay más commits de los que se muestran.
+    #[serde(default)]
+    pub more: bool,
+    /// Comando que se ejecutará.
+    pub command: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcSubmoduleRemotePreview {
+    pub repo: String,
+    pub path: String,
+}
+message!(
+    VcSubmoduleRemotePreview,
+    "vc.submodules.remotePreview",
+    Query,
+    SubmoduleRemotePreviewDto
+);
+
+/// F-26.6: `git submodule update --remote -- <ruta>` (streaming). El nuevo puntero queda sin commit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateSubmoduleRemote {
+    pub repo: String,
+    pub path: String,
+}
+message!(
+    UpdateSubmoduleRemote,
+    "vc.submodules.updateRemote",
+    Command,
+    ()
+);
 
 /// F-26.2: archivo rastreado por LFS.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2762,6 +2956,18 @@ pub enum IgnoreTargetDto {
     Gitignore,
     /// `.git/info/exclude` (solo en este clon).
     Exclude,
+    /// F-27.2: `.gitignore` de la carpeta que contiene lo que se ignora (regla relativa a ella).
+    FolderGitignore,
+}
+
+/// F-27.2: regla que ya ignora una ruta (`git check-ignore -v`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IgnoreRuleDto {
+    /// Archivo de la regla (`.gitignore`, `web/.gitignore`, `.git/info/exclude`, global…).
+    pub file: String,
+    pub line: u32,
+    pub pattern: String,
 }
 
 /// F-27: vista previa de la regla antes de confirmar.
@@ -2778,6 +2984,9 @@ pub struct IgnorePreviewDto {
     pub tracked: bool,
     /// Ruta a la que se aplicaría `git rm --cached -r` (el archivo o la carpeta).
     pub affected: String,
+    /// F-27.2: la ruta ya está ignorada por esta regla.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored_by: Option<IgnoreRuleDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -3170,6 +3379,95 @@ pub struct VcCompareFileDiff {
     pub path: String,
 }
 message!(VcCompareFileDiff, "vc.compareFileDiff", Query, String);
+
+/// F-27.3: contenido de un `.gitignore` / `.gitattributes` para el editor.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RulesFileDto {
+    /// Ruta relativa a la raíz.
+    pub file: String,
+    /// Texto exacto (comentarios y líneas en blanco incluidos); vacío si no existe.
+    pub content: String,
+    /// El archivo existe; si no, guardarlo lo crea.
+    pub exists: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcRulesFile {
+    pub repo: String,
+    /// `.gitignore`, `web/.gitignore`, `.gitattributes`…
+    pub file: String,
+}
+message!(VcRulesFile, "vc.rules.file", Query, RulesFileDto);
+
+/// F-27.3: guarda exactamente el texto escrito (crea el archivo si falta).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveRulesFile {
+    pub repo: String,
+    pub file: String,
+    pub content: String,
+}
+message!(SaveRulesFile, "vc.rules.save", Command, ());
+
+/// F-27.3: archivos a los que se aplica un patrón del editor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RulePreviewDto {
+    /// Número de línea (desde 1).
+    pub line: u32,
+    pub pattern: String,
+    /// `!patrón` (vuelve a incluir).
+    #[serde(default)]
+    pub negated: bool,
+    /// Archivos (con seguimiento o no) que casan, relativos a la raíz.
+    #[serde(default)]
+    pub matches: Vec<String>,
+    /// Hay más archivos de los que se listan.
+    #[serde(default)]
+    pub more: bool,
+}
+
+/// F-27.3: vista previa del texto del editor (aún sin guardar).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcRulesPreview {
+    pub repo: String,
+    pub file: String,
+    pub content: String,
+}
+message!(
+    VcRulesPreview,
+    "vc.rules.preview",
+    Query,
+    Vec<RulePreviewDto>
+);
+
+/// F-27.4: archivos con seguimiento que las reglas actuales ignoran.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedIgnoredDto {
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub more: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcTrackedIgnored {
+    pub repo: String,
+}
+message!(
+    VcTrackedIgnored,
+    "vc.ignore.trackedIgnored",
+    Query,
+    TrackedIgnoredDto
+);
+
+/// F-27.4: `git rm --cached -r -- <rutas>` (deja de seguirlas sin borrarlas del disco).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UntrackPaths {
+    pub repo: String,
+    pub paths: Vec<String>,
+}
+message!(UntrackPaths, "vc.ignore.untrack", Command, ());
 
 // ───────────────────────────── Insights (F-03) ─────────────────────────────
 
@@ -3574,6 +3872,17 @@ pub enum ChatRole {
 pub struct ChatMessageDto {
     pub role: ChatRole,
     pub content: String,
+    /// #222: modelo que generó la respuesta (solo en mensajes del asistente).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// #222: respuesta del chat y modelo que la generó (el que informa el proveedor, p. ej. el modelo concreto
+/// al que enruta `openrouter/free`, o el configurado si no lo informa).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatReplyDto {
+    pub text: String,
+    pub model: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3872,7 +4181,7 @@ pub struct Chat {
     #[serde(default)]
     pub attachments: Vec<ChatAttachmentDto>,
 }
-message!(Chat, "assistant.chat", Query, String);
+message!(Chat, "assistant.chat", Query, ChatReplyDto);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3898,6 +4207,13 @@ message!(
     Command,
     ()
 );
+
+/// F-12.1: borra la clave del proveedor del llavero. Si era el activo, pasa a otro configurado (o a ninguno).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveProviderKey {
+    pub kind: AiProviderKind,
+}
+message!(RemoveProviderKey, "assistant.removeKey", Command, ());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TestConnection {
@@ -5428,6 +5744,169 @@ pub struct McpRevokeClient {
 }
 message!(McpRevokeClient, "mcp.revokeClient", Command, ());
 
+// ───────────────────────────── Claves SSH (F-32) ─────────────────────────────
+
+/// F-32.1: clave pública de `~/.ssh`. Nunca incluye la clave privada.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyDto {
+    /// Nombre de archivo sin `.pub` (`id_ed25519`).
+    pub name: String,
+    /// Ruta de la clave pública (`…/id_ed25519.pub`).
+    pub public_path: String,
+    /// Ruta de la clave privada si existe el archivo (nunca se lee su contenido).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_path: Option<String>,
+    /// Tipo de `ssh-keygen -lf` (`ED25519`, `RSA`, `ECDSA`…) o el algoritmo de la `.pub`.
+    pub key_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bits: Option<u32>,
+    #[serde(default)]
+    pub comment: String,
+    /// `SHA256:…`; `None` si `ssh-keygen` no pudo leer la clave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+    /// Su huella aparece en `ssh-add -l`.
+    #[serde(default)]
+    pub loaded: bool,
+}
+
+/// F-32.1: estado de ssh-agent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshAgentDto {
+    pub available: bool,
+    /// Explicación legible si no está disponible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// F-32.1: claves de `~/.ssh`, estado del agente y valores sugeridos para generar una nueva.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeysDto {
+    /// Carpeta de claves (`~/.ssh` expandida).
+    pub directory: String,
+    pub keys: Vec<SshKeyDto>,
+    pub agent: SshAgentDto,
+    /// Email global de git (comentario por defecto de una clave nueva).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_comment: Option<String>,
+    /// Nombre de archivo libre para una clave Ed25519 nueva.
+    #[serde(default)]
+    pub suggested_name: String,
+}
+
+/// F-32.2: tipo de clave que se puede generar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SshKeyTypeDto {
+    #[default]
+    Ed25519,
+    /// RSA de 4096 bits (servidores antiguos).
+    Rsa,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SshKeys;
+message!(SshKeys, "sshKeys.list", Query, SshKeysDto);
+
+/// F-32.2: genera una clave nueva con `ssh-keygen` sin sobrescribir nada.
+/// La passphrase solo viaja al proceso: no se registra ni aparece en `Debug`.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateSshKey {
+    #[serde(default)]
+    pub key_type: SshKeyTypeDto,
+    pub name: String,
+    #[serde(default)]
+    pub comment: String,
+    /// Vacía = sin passphrase.
+    #[serde(default)]
+    pub passphrase: String,
+}
+message!(GenerateSshKey, "sshKeys.generate", Command, SshKeyDto);
+
+impl std::fmt::Debug for GenerateSshKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let passphrase = if self.passphrase.is_empty() {
+            ""
+        } else {
+            "***"
+        };
+        f.debug_struct("GenerateSshKey")
+            .field("key_type", &self.key_type)
+            .field("name", &self.name)
+            .field("comment", &self.comment)
+            .field("passphrase", &passphrase)
+            .finish()
+    }
+}
+
+/// F-32.3: contenido de la clave pública `<name>.pub` (para copiarla).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SshPublicKey {
+    pub name: String,
+}
+message!(SshPublicKey, "sshKeys.publicKey", Query, String);
+
+/// F-32.3: `ssh-add <clave privada>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddSshKeyToAgent {
+    pub name: String,
+}
+message!(AddSshKeyToAgent, "sshKeys.addToAgent", Command, ());
+
+/// F-32.3: resultado interpretado de `ssh -T git@<host>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SshKeyTestStatus {
+    /// La forja reconoce la clave.
+    Authenticated,
+    /// `Permission denied (publickey)`: la forja no conoce la clave o no está cargada.
+    Denied,
+    /// La clave del servidor no coincide con `known_hosts`.
+    HostKeyChanged,
+    /// No se resuelve el host o no hay conexión.
+    Unreachable,
+    TimedOut,
+    Failed,
+}
+
+/// F-32.3: «Probar conexión».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyTestDto {
+    pub host: String,
+    pub status: SshKeyTestStatus,
+    /// Usuario de la forja si el saludo lo incluye.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// Última línea útil de la salida de `ssh` (sin secretos).
+    #[serde(default)]
+    pub message: String,
+}
+
+/// F-32.3: prueba `ssh -T git@<host>` con el agente o con una clave concreta.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestSshKey {
+    pub forge: ForgeKind,
+    /// Clave a usar (`-i … -o IdentitiesOnly=yes`); `None` = las del agente.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+message!(TestSshKey, "sshKeys.test", Query, SshKeyTestDto);
+
+/// F-32.3: `gh ssh-key add <pub> --title <título>` (requiere `gh` autenticado).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadSshKeyToGitHub {
+    pub name: String,
+    pub title: String,
+}
+message!(UploadSshKeyToGitHub, "sshKeys.uploadToGitHub", Command, ());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5612,6 +6091,7 @@ mod tests {
             ChatHistorySave::TYPE,
             ChatHistoryDelete::TYPE,
             ConfigureProvider::TYPE,
+            RemoveProviderKey::TYPE,
             UpdateAiPreferences::TYPE,
             TestConnection::TYPE,
             GhStatus::TYPE,
@@ -5638,12 +6118,21 @@ mod tests {
             // F-25
             VcReflog::TYPE,
             RestoreRef::TYPE,
+            VcRefDiff::TYPE,
+            VcLostCommits::TYPE,
+            ExpireReflog::TYPE,
             VcUndoPreview::TYPE,
             UndoLastOperation::TYPE,
             // F-26
             VcSubmodules::TYPE,
             UpdateSubmodules::TYPE,
             SyncSubmodules::TYPE,
+            VcSubmoduleAddPreview::TYPE,
+            AddSubmodule::TYPE,
+            VcSubmoduleRemovePreview::TYPE,
+            RemoveSubmodule::TYPE,
+            VcSubmoduleRemotePreview::TYPE,
+            UpdateSubmoduleRemote::TYPE,
             VcLfsStatus::TYPE,
             LfsPull::TYPE,
             VcIgnorePreview::TYPE,
@@ -5661,6 +6150,18 @@ mod tests {
             // F-30
             VcCompareRefs::TYPE,
             VcCompareFileDiff::TYPE,
+            VcRulesFile::TYPE,
+            SaveRulesFile::TYPE,
+            VcRulesPreview::TYPE,
+            VcTrackedIgnored::TYPE,
+            UntrackPaths::TYPE,
+            // F-32
+            SshKeys::TYPE,
+            GenerateSshKey::TYPE,
+            SshPublicKey::TYPE,
+            AddSshKeyToAgent::TYPE,
+            TestSshKey::TYPE,
+            UploadSshKeyToGitHub::TYPE,
         ];
         let mut sorted = types.to_vec();
         sorted.sort_unstable();
@@ -5753,6 +6254,27 @@ mod tests {
     }
 
     #[test]
+    fn f_25_diff_perdidos_y_limpieza_serializan_en_camel_case() {
+        let q: VcRefDiff = serde_json::from_str(r#"{"repo":"/r","target":"abc"}"#).unwrap();
+        assert!(!q.own_changes);
+        let q: VcRefDiff =
+            serde_json::from_str(r#"{"repo":"/r","target":"abc","ownChanges":true}"#).unwrap();
+        assert!(q.own_changes);
+        let lost = LostCommitDto {
+            hash: "abcdef0".into(),
+            short_hash: "abcdef0".into(),
+            summary: "wip".into(),
+            author_name: "Ana".into(),
+            date: "2026-12-08T10:00:00+01:00".into(),
+        };
+        assert_eq!(serde_json::to_value(&lost).unwrap()["shortHash"], "abcdef0");
+        let e: ExpireReflog =
+            serde_json::from_str(r#"{"repo":"/r","days":30,"confirm":"r"}"#).unwrap();
+        assert_eq!(e.days, 30);
+        assert_eq!(ExpireReflog::TYPE, "vc.reflog.expire");
+    }
+
+    #[test]
     fn f_27_ignorar_serializa_en_camel_case() {
         let preview = IgnorePreviewDto {
             pattern: "*.log".into(),
@@ -5760,10 +6282,30 @@ mod tests {
             already_present: false,
             tracked: true,
             affected: "logs/a.log".into(),
+            ignored_by: Some(IgnoreRuleDto {
+                file: "web/.gitignore".into(),
+                line: 3,
+                pattern: "*.log".into(),
+            }),
         };
         let json = serde_json::to_value(&preview).unwrap();
         assert_eq!(json["alreadyPresent"], false);
         assert_eq!(json["tracked"], true);
+        assert_eq!(json["ignoredBy"]["file"], "web/.gitignore");
+        let folder: IgnoreTargetDto = serde_json::from_str(r#""folder-gitignore""#).unwrap();
+        assert_eq!(folder, IgnoreTargetDto::FolderGitignore);
+        let rule = RulePreviewDto {
+            line: 2,
+            pattern: "dist/".into(),
+            negated: false,
+            matches: vec!["dist/app.js".into()],
+            more: true,
+        };
+        assert_eq!(serde_json::to_value(&rule).unwrap()["more"], true);
+        let untrack: UntrackPaths =
+            serde_json::from_str(r#"{"repo":"/r","paths":["a","b"]}"#).unwrap();
+        assert_eq!(untrack.paths.len(), 2);
+        assert_eq!(VcTrackedIgnored::TYPE, "vc.ignore.trackedIgnored");
         let add: IgnorePath = serde_json::from_str(
             r#"{"repo":"/r","path":"a.log","kind":"extension","target":"exclude"}"#,
         )
@@ -5830,11 +6372,34 @@ mod tests {
             expected_commit: Some("abc".into()),
             current_commit: None,
             state: SubmoduleStateDto::CommitDiffers,
+            branch: Some("main".into()),
+            ahead: Some(0),
+            behind: Some(3),
+            depth: 1,
         };
         let json = serde_json::to_value(&sub).unwrap();
         assert_eq!(json["state"], "commit-differs");
         assert_eq!(json["expectedCommit"], "abc");
+        assert_eq!(json["behind"], 3);
+        assert_eq!(json["depth"], 1);
         assert!(json.get("url").is_none());
+        // Un submódulo de la versión anterior (sin rama ni ahead/behind) sigue siendo válido.
+        let old: SubmoduleDto =
+            serde_json::from_str(r#"{"name":"a","path":"a","state":"up-to-date"}"#).unwrap();
+        assert_eq!((old.branch, old.ahead, old.depth), (None, None, 0));
+        let rm: RemoveSubmodule = serde_json::from_str(
+            r#"{"repo":"/r","path":"vendor/lib","keepFiles":true,"confirm":"vendor/lib"}"#,
+        )
+        .unwrap();
+        assert!(rm.keep_files && !rm.keep_gitmodules);
+        let preview = SubmoduleRemotePreviewDto {
+            upstream: "origin/main".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&preview).unwrap()["upstream"],
+            "origin/main"
+        );
         let lfs: LfsStatusDto =
             serde_json::from_str(r#"{"usesLfs":true,"installed":false}"#).unwrap();
         assert!(lfs.uses_lfs && lfs.files.is_empty());
@@ -6634,5 +7199,43 @@ mod tests {
         assert!(prompt.id.is_none());
         let list: ChatHistoryList = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
         assert_eq!(list.repo, "/r");
+    }
+
+    #[test]
+    fn f_32_generar_clave_nunca_muestra_la_passphrase_en_debug() {
+        let msg: GenerateSshKey = serde_json::from_str(
+            r#"{"keyType":"ed25519","name":"id_ed25519","comment":"ana@ejemplo.com","passphrase":"s3creta-larga"}"#,
+        )
+        .unwrap();
+        assert_eq!(msg.key_type, SshKeyTypeDto::Ed25519);
+        let debug = format!("{msg:?}");
+        assert!(!debug.contains("s3creta-larga"));
+        assert!(debug.contains("***"));
+        assert_eq!(GenerateSshKey::TYPE, "sshKeys.generate");
+        assert_eq!(GenerateSshKey::KIND, MessageKind::Command);
+    }
+
+    #[test]
+    fn f_32_claves_ssh_serializan_en_camel_case_sin_privada() {
+        let key = SshKeyDto {
+            name: "id_ed25519".into(),
+            public_path: "/home/ana/.ssh/id_ed25519.pub".into(),
+            key_type: "ED25519".into(),
+            bits: Some(256),
+            fingerprint: Some("SHA256:abc".into()),
+            loaded: true,
+            ..SshKeyDto::default()
+        };
+        let json = serde_json::to_value(&key).unwrap();
+        assert_eq!(json["publicPath"], "/home/ana/.ssh/id_ed25519.pub");
+        assert_eq!(json["keyType"], "ED25519");
+        assert!(json.get("privatePath").is_none());
+        assert_eq!(
+            serde_json::to_value(SshKeyTestStatus::HostKeyChanged).unwrap(),
+            "host-key-changed"
+        );
+        let q: TestSshKey = serde_json::from_str(r#"{"forge":"gitlab"}"#).unwrap();
+        assert_eq!(q.forge, ForgeKind::Gitlab);
+        assert_eq!(q.name, None);
     }
 }

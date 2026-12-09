@@ -3,6 +3,7 @@
 //! `diff` y `format` son lógica pura (se prueban en nativo con `cargo test -p arka-ui`);
 //! el resto necesita el navegador y solo se compila para `wasm32`.
 
+pub mod ai_setup;
 pub mod autofetch;
 pub mod branch_drop;
 pub mod chat;
@@ -27,6 +28,7 @@ pub mod panels;
 pub mod remote_helpers;
 pub mod shortcuts;
 pub mod ssh;
+pub mod ssh_keys;
 pub mod tab_strip;
 pub mod terminal_rules;
 

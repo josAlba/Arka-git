@@ -29,7 +29,7 @@ use crate::memory::application::handlers::MemoryService;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
-use crate::ssh::application::fakes::{FakeSshGateway, SeqSshIds};
+use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
 use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
 use crate::version_control::application as vc;
@@ -102,6 +102,7 @@ fn bus() -> Bus {
     let ssh_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
     let ssh_repos = Arc::new(InMemoryDocumentStore::new(Vec::new()));
     let ssh_gateway = Arc::new(FakeSshGateway::default());
+    let ssh_keys = Arc::new(FakeSshKeys::default());
 
     Bus::new()
         .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
@@ -139,6 +140,18 @@ fn bus() -> Bus {
         .register::<SshRepositoryStatus, _>(ssh::SshRepositoryStatusHandler::new(
             ssh_store,
             ssh_gateway,
+        ))
+        .register::<SshKeys, _>(ssh::SshKeysHandler::new(
+            ssh_keys.clone(),
+            git_identity.clone(),
+        ))
+        .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
+        .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
+        .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
+        .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
+            ssh_keys,
+            github.clone(),
         ))
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             FakeVolumes::default(),
@@ -233,6 +246,21 @@ fn bus() -> Bus {
             FakeIgnore::default(),
         )))
         .register::<IgnorePath, _>(vc::IgnorePathHandler::new(Arc::new(FakeIgnore::default())))
+        .register::<VcRulesFile, _>(vc::RulesFileQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<SaveRulesFile, _>(vc::SaveRulesFileHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<VcRulesPreview, _>(vc::RulesPreviewQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<VcTrackedIgnored, _>(vc::TrackedIgnoredQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(
+            Arc::new(FakeIgnore::default()),
+        ))
         // F-26: submódulos y LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(Arc::new(
             FakeSubmodules::default(),
@@ -241,6 +269,24 @@ fn bus() -> Bus {
             FakeSubmodules::default(),
         )))
         .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleAddPreview, _>(vc::SubmoduleAddPreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<AddSubmodule, _>(vc::AddSubmoduleHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleRemovePreview, _>(vc::SubmoduleRemovePreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<RemoveSubmodule, _>(vc::RemoveSubmoduleHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleRemotePreview, _>(vc::SubmoduleRemotePreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(Arc::new(
             FakeSubmodules::default(),
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
@@ -280,6 +326,9 @@ fn bus() -> Bus {
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
+        .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
+        .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
+        .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
         .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
             refs.clone(),
             wt.clone(),
@@ -506,6 +555,10 @@ fn bus() -> Bus {
             ai_store.clone(),
             secrets.clone(),
         ))
+        .register::<RemoveProviderKey, _>(assistant::RemoveProviderKeyHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
         .register::<UpdateAiPreferences, _>(assistant::UpdateAiPreferencesHandler::new(
             ai_store.clone(),
         ))
@@ -580,7 +633,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 219 - app_only.len());
+    assert_eq!(registered.len(), 240 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

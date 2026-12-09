@@ -47,12 +47,15 @@ use crate::util::{spawn, use_async};
 pub(crate) fn NewBranchDialog(
     repo: String,
     from: String,
+    /// F-25: desde el Reflog la rama se crea sin mover HEAD (checkout desactivado al abrir).
+    #[prop(optional)]
+    keep_head: bool,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let name = RwSignal::new(String::new());
-    let checkout = RwSignal::new(true);
+    let checkout = RwSignal::new(!keep_head);
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
     Effect::new(move |_| {

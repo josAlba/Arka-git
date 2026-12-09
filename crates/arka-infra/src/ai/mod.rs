@@ -47,9 +47,13 @@ pub(crate) fn http_error(status: u16, provider: &str, detail: Option<&str>) -> D
             "ai.model-not-found",
             format!("{provider}: el modelo no existe o no está disponible"),
         ),
+        // el detalle distingue p. ej. el límite por minuto del diario de los modelos gratuitos de OpenRouter
         429 => DomainError::new(
             "ai.rate-limited",
-            format!("{provider}: límite de uso alcanzado, espera un momento"),
+            match detail {
+                Some(d) => format!("{provider}: límite de uso alcanzado, espera un momento ({d})"),
+                None => format!("{provider}: límite de uso alcanzado, espera un momento"),
+            },
         ),
         s if s >= 500 => DomainError::new(
             "ai.provider-down",

@@ -150,6 +150,166 @@ pub fn append_rule(content: &str, pattern: &str) -> Option<String> {
     Some(out)
 }
 
+// ─────────── F-27.2–F-27.5: carpeta, «ya ignorado», editor de reglas y seguimiento (#202) ───────────
+
+/// Máximo de patrones que se previsualizan en el editor (uno lanza un proceso git).
+pub const RULES_PREVIEW_MAX_PATTERNS: usize = 200;
+/// Máximo de archivos que se listan por patrón en la vista previa.
+pub const RULES_PREVIEW_MAX_MATCHES: usize = 20;
+/// Máximo de archivos con seguimiento e ignorados que se listan.
+pub const TRACKED_IGNORED_MAX: usize = 500;
+
+/// Carpeta de una ruta relativa (`""` en la raíz).
+fn parent_dir(path: &str) -> &str {
+    path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("")
+}
+
+/// Archivo `.gitignore` de una carpeta (`.gitignore` en la raíz).
+fn gitignore_in(dir: &str) -> String {
+    if dir.is_empty() {
+        ".gitignore".into()
+    } else {
+        format!("{dir}/.gitignore")
+    }
+}
+
+/// F-27.2: regla para el `.gitignore` de la carpeta y ese archivo.
+///
+/// La carpeta es la que contiene lo que se ignora (el archivo, o la carpeta en `Folder`), y la
+/// regla se escribe relativa a ella (`/nombre`, `/carpeta/` o `*.ext`).
+pub fn folder_rule(path: &str, kind: IgnoreKind) -> AppResult<(String, String)> {
+    let path = validate_relative(path)?;
+    let is_dir = path.ends_with('/');
+    let clean = path.trim_end_matches('/');
+    let affected = match kind {
+        IgnoreKind::Folder if !is_dir => match clean.rsplit_once('/') {
+            Some((dir, _)) => dir,
+            None => {
+                return fail(
+                    "ignore.no-folder",
+                    "El archivo está en la raíz: no hay carpeta que ignorar",
+                );
+            }
+        },
+        _ => clean,
+    };
+    let dir = parent_dir(affected);
+    let relative = if dir.is_empty() {
+        path
+    } else {
+        &path[dir.len() + 1..]
+    };
+    Ok((gitignore_in(dir), ignore_pattern(relative, kind)?))
+}
+
+/// Tipo de archivo de reglas que se edita.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RulesFileKind {
+    Gitignore,
+    Gitattributes,
+}
+
+/// F-27.3: valida la ruta del archivo de reglas (relativa y llamada `.gitignore` o `.gitattributes`).
+pub fn validate_rules_file(file: &str) -> AppResult<(String, RulesFileKind)> {
+    let invalid = || {
+        fail(
+            "ignore.invalid-rules-file",
+            "Solo se editan .gitignore y .gitattributes",
+        )
+    };
+    let Ok(path) = validate_relative(file) else {
+        return invalid();
+    };
+    if path.ends_with('/') || path.split('/').any(|seg| seg == ".git" || seg.is_empty()) {
+        return invalid();
+    }
+    let kind = match path.rsplit('/').next() {
+        Some(".gitignore") => RulesFileKind::Gitignore,
+        Some(".gitattributes") => RulesFileKind::Gitattributes,
+        _ => return invalid(),
+    };
+    Ok((path.to_string(), kind))
+}
+
+/// Carpeta del archivo de reglas (`""` en la raíz).
+pub fn rules_dir(file: &str) -> &str {
+    parent_dir(file)
+}
+
+/// Un patrón del archivo de reglas, con su número de línea (desde 1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RulePattern {
+    pub line: u32,
+    pub pattern: String,
+    /// `!patrón`: vuelve a incluir lo que otra regla ignoraba.
+    pub negated: bool,
+}
+
+/// F-27.3: patrones de un archivo de reglas (sin comentarios ni líneas en blanco).
+///
+/// En `.gitattributes` el patrón es la primera palabra; se saltan las macros `[attr]`.
+pub fn rule_patterns(content: &str, kind: RulesFileKind) -> Vec<RulePattern> {
+    let mut out = Vec::new();
+    for (i, raw) in content.lines().enumerate() {
+        let line = raw.trim_end_matches('\r');
+        let candidate = match kind {
+            RulesFileKind::Gitignore => trim_unescaped_end(line),
+            RulesFileKind::Gitattributes => {
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("[attr]") {
+                    continue;
+                }
+                trimmed.split_whitespace().next().unwrap_or("")
+            }
+        };
+        if candidate.is_empty() || candidate.starts_with('#') {
+            continue;
+        }
+        let (negated, pattern) = match candidate.strip_prefix('!') {
+            Some(rest) if kind == RulesFileKind::Gitignore => (true, rest),
+            Some(_) => continue,
+            None => (false, candidate),
+        };
+        if pattern.is_empty() {
+            continue;
+        }
+        out.push(RulePattern {
+            line: (i + 1) as u32,
+            pattern: pattern.to_string(),
+            negated,
+        });
+    }
+    out
+}
+
+/// F-27.3: patrón equivalente para `git ls-files --exclude=…` (anclado a la raíz).
+///
+/// Un patrón con `/` (salvo el final) es relativo a la carpeta del archivo de reglas, así que se
+/// le antepone esa carpeta; uno sin `/` vale a cualquier profundidad y se limita con el pathspec.
+pub fn scoped_exclude(dir: &str, pattern: &str) -> String {
+    let body = pattern.trim_end_matches('/');
+    if dir.is_empty() || !body.contains('/') {
+        return pattern.to_string();
+    }
+    format!("/{dir}/{}", pattern.trim_start_matches('/'))
+}
+
+/// Regla que hace que una ruta se ignore (`git check-ignore -v`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoreMatch {
+    /// Archivo de reglas (`.gitignore`, `a/.gitignore`, `info/exclude` o el global).
+    pub source: String,
+    pub line: u32,
+    pub pattern: String,
+}
+
+impl IgnoreMatch {
+    /// Una regla `!patrón` vuelve a incluir la ruta: no la ignora.
+    pub fn ignores(&self) -> bool {
+        !self.pattern.starts_with('!')
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +396,119 @@ mod tests {
         assert_eq!(append_rule("x\n", "/a").unwrap(), "x\n/a\n");
         // Un espacio final escapado forma parte de la regla.
         assert!(has_rule("fin\\ \n", "fin\\ "));
+    }
+    #[test]
+    fn f_27_2_regla_en_el_gitignore_de_la_carpeta() {
+        assert_eq!(
+            folder_rule("src/app/debug.log", IgnoreKind::File).unwrap(),
+            ("src/app/.gitignore".into(), "/debug.log".into())
+        );
+        assert_eq!(
+            folder_rule("src/app/debug.log", IgnoreKind::Extension).unwrap(),
+            ("src/app/.gitignore".into(), "*.log".into())
+        );
+        // La carpeta se ignora desde el .gitignore de su carpeta padre.
+        assert_eq!(
+            folder_rule("src/app/debug.log", IgnoreKind::Folder).unwrap(),
+            ("src/.gitignore".into(), "/app/".into())
+        );
+        assert_eq!(
+            folder_rule("src/tmp/", IgnoreKind::File).unwrap(),
+            ("src/.gitignore".into(), "/tmp/".into())
+        );
+        // En la raíz es el .gitignore de siempre.
+        assert_eq!(
+            folder_rule("notas.txt", IgnoreKind::File).unwrap(),
+            (".gitignore".into(), "/notas.txt".into())
+        );
+        assert_eq!(
+            folder_rule("tmp/x", IgnoreKind::Folder).unwrap(),
+            (".gitignore".into(), "/tmp/".into())
+        );
+        assert_eq!(
+            folder_rule("x.log", IgnoreKind::Folder).unwrap_err().code,
+            "ignore.no-folder"
+        );
+        assert_eq!(
+            folder_rule("../x", IgnoreKind::File).unwrap_err().code,
+            "ignore.invalid-path"
+        );
+    }
+
+    #[test]
+    fn f_27_3_solo_se_editan_gitignore_y_gitattributes() {
+        assert_eq!(
+            validate_rules_file(".gitignore").unwrap(),
+            (".gitignore".into(), RulesFileKind::Gitignore)
+        );
+        assert_eq!(
+            validate_rules_file("./web/.gitattributes").unwrap(),
+            ("web/.gitattributes".into(), RulesFileKind::Gitattributes)
+        );
+        for bad in [
+            "",
+            "README.md",
+            "/etc/.gitignore",
+            "../.gitignore",
+            ".git/.gitignore",
+            "a//.gitignore",
+            "x.gitignore",
+            ".gitignore/",
+        ] {
+            assert_eq!(
+                validate_rules_file(bad).unwrap_err().code,
+                "ignore.invalid-rules-file",
+                "{bad:?}"
+            );
+        }
+        assert_eq!(rules_dir("web/app/.gitignore"), "web/app");
+        assert_eq!(rules_dir(".gitignore"), "");
+    }
+
+    #[test]
+    fn f_27_3_extrae_los_patrones_con_su_linea() {
+        let content = "# build\n\n/target/\n!keep.log  \r\n*.log\n\\#raro\n!\n";
+        let got = rule_patterns(content, RulesFileKind::Gitignore);
+        let lines: Vec<_> = got
+            .iter()
+            .map(|r| (r.line, r.pattern.as_str(), r.negated))
+            .collect();
+        assert_eq!(
+            lines,
+            vec![
+                (3, "/target/", false),
+                (4, "keep.log", true),
+                (5, "*.log", false),
+                (6, "\\#raro", false),
+            ]
+        );
+        let attrs = "# lfs\n[attr]binario -diff\n*.psd filter=lfs diff=lfs\n  *.sh text eol=lf\n";
+        let got = rule_patterns(attrs, RulesFileKind::Gitattributes);
+        assert_eq!(
+            got.iter()
+                .map(|r| (r.line, r.pattern.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(3, "*.psd"), (4, "*.sh")]
+        );
+    }
+
+    #[test]
+    fn f_27_3_ancla_a_la_carpeta_los_patrones_con_barra() {
+        assert_eq!(scoped_exclude("", "/target/"), "/target/");
+        assert_eq!(scoped_exclude("web", "*.log"), "*.log");
+        assert_eq!(scoped_exclude("web", "dist/"), "dist/");
+        assert_eq!(scoped_exclude("web", "/dist/"), "/web/dist/");
+        assert_eq!(scoped_exclude("web", "build/out"), "/web/build/out");
+    }
+
+    #[test]
+    fn f_27_2_una_negacion_no_ignora() {
+        let m = |p: &str| IgnoreMatch {
+            source: ".gitignore".into(),
+            line: 1,
+            pattern: p.into(),
+        };
+        assert!(m("*.log").ignores());
+        assert!(!m("!keep.log").ignores());
     }
 }

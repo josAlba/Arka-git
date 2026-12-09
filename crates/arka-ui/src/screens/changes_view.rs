@@ -15,6 +15,7 @@ use leptos::prelude::*;
 
 use super::submodules::change_label;
 use super::wizards::ignore::{IgnoreChoice, IgnoreWizard};
+use super::wizards::rules_editor::RulesEditor;
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
@@ -131,6 +132,9 @@ fn FileList(
     /// F-27: menú contextual (ruta, x, y) para ignorar el archivo.
     #[prop(optional, into)]
     on_context: Option<Callback<(String, f64, f64)>>,
+    /// F-26.7: la insignia de un submódulo enlaza a la pestaña Submódulos.
+    #[prop(optional, into)]
+    on_submodule: Option<Callback<String>>,
 ) -> impl IntoView {
     let all = move || files.with(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     view! {
@@ -195,11 +199,31 @@ fn FileList(
                             </span>
                             {submodule
                                 .map(|c| {
-                                    view! {
-                                        <span class="badge submodule-badge" title=change_label(&c)>
-                                            <Icon name="package" />
-                                            {move || format!(" {}", t("submodules.badge"))}
-                                        </span>
+                                    let link = c.path.clone();
+                                    match on_submodule {
+                                        Some(open) => view! {
+                                            <button
+                                                class="badge submodule-badge submodule-link"
+                                                type="button"
+                                                title=change_label(&c)
+                                                aria-label=move || t("submodules.view_link")
+                                                on:click=move |e: web_sys::MouseEvent| {
+                                                    e.stop_propagation();
+                                                    open.run(link.clone());
+                                                }
+                                            >
+                                                <Icon name="package" />
+                                                {move || format!(" {}", t("submodules.badge"))}
+                                            </button>
+                                        }
+                                        .into_any(),
+                                        None => view! {
+                                            <span class="badge submodule-badge" title=change_label(&c)>
+                                                <Icon name="package" />
+                                                {move || format!(" {}", t("submodules.badge"))}
+                                            </span>
+                                        }
+                                        .into_any(),
                                     }
                                 })}
                             {on_context
@@ -956,10 +980,17 @@ pub fn ChangesView(
     // F-27: menú «Ignorar…» y su wizard.
     let ignore_menu = RwSignal::new(None::<(String, f64, f64)>);
     let ignore_wizard = RwSignal::new(None::<(String, IgnoreChoice)>);
+    // F-27.3: editor de .gitignore / .gitattributes.
+    let rules_editor = RwSignal::new(false);
     let pick_ignore = move |path: String, kind: IgnoreKindDto, target: IgnoreTargetDto| {
         ignore_menu.set(None);
         ignore_wizard.set(Some((path, IgnoreChoice { kind, target })));
     };
+    // F-26.7: el cambio de puntero de un submódulo enlaza a su pestaña.
+    let base_tab = StoredValue::new(request_repo.clone());
+    let open_submodules = Callback::new(move |_path: String| {
+        store.set_view(&base_tab.get_value(), RepoView::Submodules);
+    });
     let submodules = Signal::derive(move || {
         status.with(|s| s.as_ref().map(|s| s.submodules.clone()).unwrap_or_default())
     });
@@ -1022,6 +1053,17 @@ pub fn ChangesView(
                             submodules=submodules
                     />
                     </Show>
+                    <div class="changes-tools">
+                        <button
+                            type="button"
+                            class="btn ghost sm rules-edit-btn"
+                            title=move || t("rules.edit_hint")
+                            on:click=move |_| rules_editor.set(true)
+                        >
+                            <span class="icon"><Icon name="eye-off" /></span>
+                            {move || format!(" {}", t("rules.edit"))}
+                        </button>
+                    </div>
                     <FileList
                         title=move || t("changes.unstaged")
                         files=unstaged
@@ -1032,6 +1074,7 @@ pub fn ChangesView(
                         on_discard=move |p| discard.set(Some(p))
                         on_context=move |m| ignore_menu.set(Some(m))
                         submodules=submodules
+                        on_submodule=open_submodules
                     />
                     <FileList
                         title=move || t("changes.staged")
@@ -1041,6 +1084,7 @@ pub fn ChangesView(
                         on_action=move |p| act(false, p)
                         action_label=move || t("changes.unstage_all")
                         submodules=submodules
+                        on_submodule=open_submodules
                     />
                     <div class="commit-box">
                         <IdentityChip repo=path.get_value() />
@@ -1638,6 +1682,13 @@ pub fn ChangesView(
                             }
                         })
                 }}
+                <Show when=move || rules_editor.get()>
+                    <RulesEditor
+                        repo=path.get_value()
+                        on_close=move |()| rules_editor.set(false)
+                        on_changed=move |()| on_changed.run(())
+                    />
+                </Show>
             </div>
         </Show>
     }

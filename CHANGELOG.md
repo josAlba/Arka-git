@@ -30,10 +30,82 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   archivos cambiados en ambos lados». Acciones: crear una PR (con `gh`), preguntar al asistente con la comparación
   adjunta y lanzar merge (`--ff-only` si es fast-forward) o rebase con el wizard precargado. Se abre con «Comparar
   con…» en el menú contextual de las ramas de la barra lateral o desde la paleta.
+- **Proveedor y modelo visibles en el chat del asistente** (F-12.7): la cabecera muestra «Proveedor · modelo»
+  (p. ej. «OpenRouter · openrouter/free») con acceso directo a Ajustes → IA, y cada respuesta indica el modelo que la
+  generó: el que informa el proveedor (el modelo concreto al que enruta `openrouter/free`, o el real tras el fallback
+  de servidor de Anthropic) o, si no lo informa, el configurado. `assistant.chat` devuelve ahora `ChatReplyDto`
+  (`text`, `model`) y el modelo se guarda con el mensaje en el historial.
+- **Reflog más completo** (F-25.3–F-25.6, #199): cada entrada muestra sus cambios respecto a HEAD y copia su hash;
+  la nueva sección «Commits perdidos» (`git fsck --no-reflogs`) permite inspeccionar commits que ya no alcanza
+  ninguna rama y recuperarlos creando una rama sin mover HEAD; tras un `reset --hard`, un rebase o un force push
+  aparece el aviso «Puedes deshacerlo desde Reflog» con enlace, y Ajustes → Avanzado permite limpiar el reflog
+  (`git reflog expire`) con resumen y confirmación escrita.
+- **Submódulos completos** (F-26.3–F-26.7, #200): cada submódulo muestra su rama de `.gitmodules`, cuántos commits
+  va por delante o por detrás de su remoto y los anidados sangrados; asistentes para añadir un submódulo con la ruta
+  validada, quitarlo (deinit + rm) eligiendo si se conservan la carpeta y la entrada de `.gitmodules` con
+  confirmación escrita, y actualizar su puntero al remoto viendo antes el rango de commits, siempre sin hacer commit.
+  También se abre en la terminal integrada, y la insignia de Cambios y el diff de un commit con cambio de puntero
+  enlazan a la pestaña Submódulos.
+- **Ignorar con más control** (F-27.2–F-27.5, #202): al ignorar se elige el `.gitignore` de la raíz o el de la
+  carpeta del archivo y se avisa si ya está ignorado y por qué regla (`git check-ignore -v`); nuevo editor de
+  `.gitignore`/`.gitattributes` que guarda exactamente lo escrito, resalta cada línea, muestra qué archivos casa
+  cada patrón y crea el archivo si falta; detecta archivos con seguimiento que ya se ignoran y ofrece
+  `git rm --cached` tras confirmar; enlace a la documentación de patrones.
+- **Gestión de claves SSH** (F-32, #204): nueva sección Ajustes → Claves SSH con las claves públicas de `~/.ssh`
+  (tipo, bits, comentario, huella de `ssh-keygen -lf`) y si están cargadas en `ssh-agent`.
+  - Wizard «Generar clave» (Ed25519 por defecto o RSA 4096, comentario = email global de git, passphrase opcional
+    con confirmación y resumen): usa `ssh-keygen` con argumentos en array, crea `~/.ssh` con 0700 si falta y nunca
+    sobrescribe una clave existente. La passphrase solo llega al proceso: no se guarda, no aparece en `Debug`, en
+    errores ni en la auditoría y el wizard la borra al terminar.
+  - Por clave: copiar la pública, añadirla al agente (`ssh-add`, con explicación si pide passphrase o no hay agente),
+    probar la conexión con GitHub, GitLab o Bitbucket (`ssh -T` con `BatchMode` y `accept-new`, distinguiendo
+    autenticado, clave rechazada, clave de host cambiada e inalcanzable) y, con `gh` autenticado, subirla a GitHub
+    (`gh ssh-key add`) tras un resumen y confirmación.
 
 ### Corregido
 
 - Las etiquetas de los adjuntos del asistente (commit, rama y archivo) mostraban `{ref}` en lugar de la referencia.
+- **Memoria** (F-21.4, #216):
+  - el grafo de indexación solo dibuja lo que hay en el índice: módulos del repo map, símbolos centrales y puntos de entrada, y tests reales, sin relleno ni arcos inventados;
+  - sin nada indexado muestra un estado vacío con «Indexar ahora» en lugar de un grafo y de «Índice completo»;
+  - todo nodo se puede seleccionar con ratón o teclado: un módulo abre el Mapa y un símbolo, concentrador o test abre su detalle;
+  - los rombos salen centrados y ningún nodo se sale del carril;
+  - las píldoras «Desactualizado» y «Cambios sin indexar» ya no desbordan la tarjeta de estado.
+  - el grafo ya no se sale del lienzo; se puede hacer zoom (rueda o botones), moverse arrastrando, encajarlo todo con doble clic y verlo en grande en un modal a pantalla completa (Esc para cerrar).
+
+- **Respuesta final de la investigación como Markdown** (F-22.1): al terminar, el chat podía mostrar el JSON crudo
+  `{"final":"…"}` con comillas escapadas. El protocolo del agente se interpreta ahora de forma tolerante (JSON plano,
+  dentro de una valla ```json, con texto antes o después, con saltos o comillas sin escapar y `final` doblemente
+  codificado) y se desescapa; si el modelo ignora el formato se muestra su texto tal cual, nunca JSON.
+
+- **El chat usa la memoria indexada del repositorio**: solo se adjuntaban los extractos que coincidían con la
+  pregunta, así que una pregunta general («¿de qué trata el proyecto?») llegaba con un contexto vacío y el modelo
+  respondía que no tenía información. Ahora cada mensaje incluye el mapa del repositorio (módulos, símbolos centrales,
+  puntos de entrada), el README (acotado, con aviso si se recorta) y los extractos de la búsqueda, y el prompt de
+  sistema indica al modelo que tiene ese contexto y no debe negarlo ni proponer `ls`/`cat` para obtenerlo.
+
+- **Avatar del usuario en el chat del asistente**: mostraba la inicial de «Tú». Ahora usa la identidad git efectiva
+  del repositorio (`user.name`/`user.email`) con el mismo componente que el historial: Gravatar si está activado y
+  existe, e iniciales del nombre si no.
+
+- **Enter envía en el chat del asistente**: antes solo Ctrl/Cmd+Enter enviaba. Ahora Enter envía, Shift+Enter
+  inserta un salto de línea y no se envía durante una composición IME ni con una respuesta en curso.
+
+- **Editar un proveedor de IA ya configurado** (F-12.1): en Ajustes → Inteligencia artificial cada tarjeta se puede
+  pulsar (o usar «Editar») para abrir el asistente con ese proveedor directamente en la clave: «Siguiente» conserva la
+  clave guardada y permite cambiar el modelo por defecto. Nuevos botones «Activar» (elige el proveedor activo entre los
+  configurados) y «Quitar clave», que pide confirmación y borra la clave del llavero (`assistant.removeKey`); si era el
+  activo, pasa a otro configurado.
+
+- **Probar la conexión con modelos razonadores de OpenRouter** (F-12.1): con `openrouter/free` (o cualquier modelo
+  que razona) el paso «Probar» fallaba con «El modelo no devolvió texto» porque el ping mínimo se gastaba entero en
+  razonamiento. Ahora la prueba da la conexión por buena cuando el modelo responde pero agota el límite razonando, el
+  razonamiento nunca se muestra como texto, se entiende el contenido como array de partes y OpenRouter recibe
+  `max_tokens` (su parámetro documentado). Nuevos códigos estables: `ai.truncated` (límite de tokens agotado antes de
+  responder) y `ai.reasoning-only`; los errores dentro de una respuesta 200 (`choices[].error`,
+  `finish_reason: "error"`) se traducen a códigos estables y el límite de uso muestra el detalle del proveedor (p. ej.
+  el límite diario de los modelos gratuitos).
+
 - Con el asistente abierto, la barra de pestañas del repositorio partía «Cambios (2)» en dos líneas y cortaba las
   últimas pestañas (#230). Ahora las pestañas nunca se parten, el contador va en una insignia y, si no caben, la
   barra se desplaza en horizontal con degradado y botón en cada borde (también con la rueda). La pestaña activa se

@@ -136,6 +136,7 @@ mod tests {
         ChatMessageDto {
             role,
             content: content.into(),
+            model: None,
         }
     }
 

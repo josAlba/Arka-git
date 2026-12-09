@@ -26,10 +26,7 @@ pub const REPLAY_SECONDS: f64 = 16.0;
 const MAX_MODULES: usize = 14;
 const MAX_SYMBOLS: usize = 84;
 const MAX_HUBS: usize = 12;
-const MAX_CROSS: usize = 36;
 const MAX_TESTS: usize = 18;
-/// Módulos de relleno cuando todavía no hay repo map.
-const PLACEHOLDER_MODULES: usize = 8;
 
 /// Carriles del grafo, en el orden en que el indexador los recorre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -139,7 +136,7 @@ pub struct GraphNode {
     pub y: f64,
     /// Instante (0..=1) en que el nodo aparece.
     pub appear: f64,
-    /// Nombre visible (los nodos de relleno no tienen).
+    /// Nombre visible.
     pub label: Option<String>,
     /// Ruta del módulo o del archivo del símbolo.
     pub path: Option<String>,
@@ -153,8 +150,6 @@ pub struct GraphLink {
     pub from: usize,
     pub to: usize,
     pub appear: f64,
-    /// Relación entre símbolos (arco) en vez de jerarquía (curva vertical).
-    pub cross: bool,
 }
 
 /// Carril con su total real (no el número de nodos dibujados, que está acotado).
@@ -169,6 +164,13 @@ pub struct MemoryGraph {
     pub lanes: Vec<LaneRow>,
     pub nodes: Vec<GraphNode>,
     pub links: Vec<GraphLink>,
+}
+
+impl MemoryGraph {
+    /// No hay nada indexado que pintar.
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
 }
 
 /// Estado de un nodo o arista en el instante `t`.
@@ -197,16 +199,6 @@ pub fn node_state(appear: f64, t: f64) -> NodeState {
     } else {
         NodeState::Done
     }
-}
-
-/// Hash FNV-1a: reparto determinista (sin aleatoriedad) de arcos y desplazamientos.
-fn hash(text: &str, salt: u64) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ salt;
-    for b in text.bytes() {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    h
 }
 
 /// Instante `k`-ésimo de `n` repartido en el tramo de un carril.
@@ -263,8 +255,14 @@ pub fn module_for_file(graph: &MemoryGraph, file: &str) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
-/// Construye el grafo a partir del estado del índice y del repo map (si lo hay).
+/// Construye el grafo a partir del estado del índice y del repo map.
+///
+/// Solo pinta lo que de verdad hay en el índice: sin repo map (o sin módulos) el grafo
+/// queda vacío y la UI muestra el estado «sin indexar» en vez de un dibujo inventado.
 pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str) -> MemoryGraph {
+    let Some(map) = map.filter(|m| !m.modules.is_empty()) else {
+        return MemoryGraph::default();
+    };
     let mut nodes: Vec<GraphNode> = Vec::new();
     let mut links: Vec<GraphLink> = Vec::new();
 
@@ -281,32 +279,20 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
         symbol_id: None,
     });
 
-    // 01 · Escanear: módulos, los más centrales primero y luego por ruta (orden de lectura).
-    let mut modules: Vec<(String, String, u64)> = map
-        .map(|m| {
-            let mut list = m.modules.clone();
-            list.sort_by(|a, b| b.centrality.cmp(&a.centrality).then(a.path.cmp(&b.path)));
-            list.truncate(MAX_MODULES);
-            list.sort_by(|a, b| a.path.cmp(&b.path));
-            list.into_iter()
-                .map(|m| (m.name, m.path, m.symbols))
-                .collect()
-        })
-        .unwrap_or_default();
-    let synthetic = modules.is_empty();
-    if synthetic {
-        let n = if status.files == 0 {
-            PLACEHOLDER_MODULES
-        } else {
-            (status.files as usize).clamp(3, PLACEHOLDER_MODULES)
-        };
-        modules = (0..n).map(|_| (String::new(), String::new(), 1)).collect();
-    }
+    // 01 · Escanear: los módulos más centrales del repo map, en orden de lectura.
+    let mut modules = map.modules.clone();
+    modules.sort_by(|a, b| b.centrality.cmp(&a.centrality).then(a.path.cmp(&b.path)));
+    modules.truncate(MAX_MODULES);
+    modules.sort_by(|a, b| a.path.cmp(&b.path));
+    let module_keys: Vec<(String, String)> = modules
+        .iter()
+        .map(|m| (m.name.clone(), m.path.clone()))
+        .collect();
     let xs = columns(modules.len());
     let module_nodes: Vec<usize> = modules
         .iter()
         .enumerate()
-        .map(|(i, (name, path, _))| {
+        .map(|(i, module)| {
             let idx = nodes.len();
             let appear = spread(Lane::Scan, i, modules.len());
             nodes.push(GraphNode {
@@ -315,122 +301,93 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
                 x: xs[i],
                 y: Lane::Scan.y(),
                 appear,
-                label: (!synthetic).then(|| name.clone()),
-                path: (!synthetic).then(|| path.clone()),
+                label: Some(module.name.clone()),
+                path: Some(module.path.clone()),
                 symbol_id: None,
             });
             links.push(GraphLink {
                 from: root,
                 to: idx,
                 appear,
-                cross: false,
             });
             idx
         })
         .collect();
 
-    // 02 · Extraer: símbolos repartidos por módulo en proporción a los que tiene.
-    let named: Vec<(RepoMapSymbolDto, bool)> = map
-        .map(|m| {
-            let mut seen = std::collections::HashSet::new();
-            m.central_symbols
-                .iter()
-                .map(|s| (s.clone(), true))
-                .chain(m.entry_points.iter().map(|s| (s.clone(), true)))
-                .filter(|(s, _)| seen.insert(s.id.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
-    let module_keys: Vec<(String, String)> = modules
-        .iter()
-        .map(|(n, p, _)| (n.clone(), p.clone()))
-        .collect();
-    let total_symbols = if status.symbols == 0 {
-        modules.len() as u64 * 3
-    } else {
-        status.symbols
-    };
-    let budget = (total_symbols as usize)
-        .min(MAX_SYMBOLS)
-        .max(named.len().min(MAX_HUBS));
-    let weights: Vec<u64> = modules.iter().map(|(_, _, s)| (*s).max(1)).collect();
-    let weight_sum: u64 = weights.iter().sum::<u64>().max(1);
-    let mut per_module: Vec<usize> = weights
-        .iter()
-        .map(|w| ((budget as u64 * w) / weight_sum).max(1) as usize)
-        .collect();
-    // Ajusta el redondeo para no pasarse del presupuesto.
-    while per_module.iter().sum::<usize>() > budget.max(modules.len()) {
-        if let Some(max) = per_module.iter_mut().max() {
-            *max -= 1;
+    // 02 · Extraer: los símbolos centrales y los puntos de entrada, bajo su módulo.
+    let mut seen = std::collections::HashSet::new();
+    let mut by_module: Vec<Vec<RepoMapSymbolDto>> = vec![Vec::new(); modules.len()];
+    for symbol in map.central_symbols.iter().chain(&map.entry_points) {
+        if by_module.iter().map(Vec::len).sum::<usize>() >= MAX_SYMBOLS {
+            break;
+        }
+        if !seen.insert(symbol.id.clone()) {
+            continue;
+        }
+        if let Some(m) = owner(&module_keys, &symbol.path) {
+            by_module[m].push(symbol.clone());
         }
     }
-    // Los símbolos con nombre van a su módulo (o al primero si no encaja ninguno).
-    let mut named_by_module: Vec<Vec<RepoMapSymbolDto>> = vec![Vec::new(); modules.len()];
-    for (symbol, _) in named.iter().take(MAX_HUBS) {
-        let m = owner(&module_keys, &symbol.path).unwrap_or(0);
-        named_by_module[m].push(symbol.clone());
-    }
-    for (m, list) in named_by_module.iter().enumerate() {
-        per_module[m] = per_module[m].max(list.len());
-    }
-
-    let total_dots: usize = per_module.iter().sum();
     let slot = if modules.len() > 1 {
         (xs[1] - xs[0]) * 0.8
     } else {
-        WIDTH - GUTTER - RIGHT_PAD - 60.0
+        (WIDTH - GUTTER - RIGHT_PAD) * 0.6
     };
+    let total_symbols: usize = by_module.iter().map(Vec::len).sum();
     let mut order = 0usize;
     let mut symbol_nodes: Vec<usize> = Vec::new();
-    let mut hub_sources: Vec<usize> = Vec::new();
-    for (m, &count) in per_module.iter().enumerate() {
+    for (m, list) in by_module.iter().enumerate() {
         let parent = module_nodes[m];
         let cx = nodes[parent].x;
-        for k in 0..count {
+        let count = list.len();
+        // Abanico compacto (24 u por símbolo hasta el hueco del módulo), desplazado lo justo
+        // para no salirse del carril en los módulos de los extremos.
+        let fan = (24.0 * count.saturating_sub(1) as f64).min(slot);
+        let (lo, hi) = (GUTTER + 12.0, WIDTH - RIGHT_PAD - 12.0);
+        let center = cx.clamp(lo + fan / 2.0, hi - fan / 2.0);
+        for (k, symbol) in list.iter().enumerate() {
             let offset = if count == 1 {
                 0.0
             } else {
-                -slot / 2.0 + slot * k as f64 / (count - 1) as f64
+                -fan / 2.0 + fan * k as f64 / (count - 1) as f64
             };
-            let appear = spread(Lane::Extract, order, total_dots);
+            let appear = spread(Lane::Extract, order, total_symbols);
             order += 1;
-            // Los símbolos con nombre se reparten por el abanico del módulo, no al inicio.
-            let named_list = &named_by_module[m];
-            let named_symbol = (0..named_list.len())
-                .find(|&j| (2 * j + 1) * count / (2 * named_list.len()) == k)
-                .and_then(|j| named_list.get(j));
             let idx = nodes.len();
             nodes.push(GraphNode {
                 kind: NodeKind::Symbol,
                 lane: Lane::Extract,
-                x: cx + offset,
+                x: center + offset,
                 y: Lane::Extract.y(),
                 appear,
-                label: named_symbol.map(|s| s.name.clone()),
-                path: named_symbol.map(|s| s.path.clone()),
-                symbol_id: named_symbol.map(|s| s.id.clone()),
+                label: Some(symbol.name.clone()),
+                path: Some(symbol.path.clone()),
+                symbol_id: Some(symbol.id.clone()),
             });
             links.push(GraphLink {
                 from: parent,
                 to: idx,
                 appear,
-                cross: false,
             });
-            if named_symbol.is_some() {
-                hub_sources.push(idx);
-            }
             symbol_nodes.push(idx);
         }
     }
 
-    // 03 · Enlazar: los símbolos centrales se convierten en concentradores y aparecen
-    // los arcos entre símbolos (relaciones resueltas).
-    if hub_sources.is_empty() && !symbol_nodes.is_empty() {
-        // Sin repo map: elige unos pocos de forma determinista para que haya enlace.
-        let step = (symbol_nodes.len() / 5).max(1);
-        hub_sources = symbol_nodes.iter().copied().step_by(step).take(5).collect();
-    }
+    // 03 · Enlazar: los símbolos centrales (los que concentran relaciones resueltas)
+    // se convierten en concentradores.
+    let central: std::collections::HashSet<&str> =
+        map.central_symbols.iter().map(|s| s.id.as_str()).collect();
+    let mut hub_sources: Vec<usize> = symbol_nodes
+        .iter()
+        .copied()
+        .filter(|&n| {
+            nodes[n]
+                .symbol_id
+                .as_deref()
+                .is_some_and(|id| central.contains(id))
+        })
+        .take(MAX_HUBS)
+        .collect();
     hub_sources.sort_by(|a, b| nodes[*a].x.total_cmp(&nodes[*b].x));
     let hub_nodes: Vec<usize> = hub_sources
         .iter()
@@ -453,64 +410,49 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
                 from: source,
                 to: idx,
                 appear,
-                cross: false,
             });
             idx
         })
         .collect();
-    let cross = (status.edges as usize).min(MAX_CROSS);
-    if symbol_nodes.len() > 1 {
-        for i in 0..cross {
-            let a = symbol_nodes[(hash("from", i as u64) % symbol_nodes.len() as u64) as usize];
-            let b = symbol_nodes[(hash("to", i as u64) % symbol_nodes.len() as u64) as usize];
-            if a == b {
-                continue;
-            }
-            links.push(GraphLink {
-                from: a,
-                to: b,
-                appear: spread(Lane::Link, i, cross),
-                cross: true,
-            });
-        }
-    }
 
-    // 04 · Tests: los tests con nombre del repo map y relleno hasta el total real.
-    let named_tests: Vec<RepoMapSymbolDto> = map.map(|m| m.tests.clone()).unwrap_or_default();
-    let test_count = (status.tests as usize)
-        .max(named_tests.len())
-        .min(MAX_TESTS);
-    for i in 0..test_count {
-        let named_test = named_tests.get(i);
-        let target = named_test
-            .and_then(|s| owner(&module_keys, &s.path))
-            .and_then(|m| {
-                symbol_nodes
-                    .iter()
-                    .copied()
-                    .find(|&n| nodes[n].x >= nodes[module_nodes[m]].x - slot / 2.0)
-            })
-            .unwrap_or_else(|| {
-                symbol_nodes[(hash("test", i as u64) % symbol_nodes.len().max(1) as u64) as usize]
-            });
-        let appear = spread(Lane::Test, i, test_count);
+    // 04 · Tests: los tests del repo map, colgando de un símbolo de su módulo (o del módulo).
+    let tests: Vec<(usize, &RepoMapSymbolDto)> = map
+        .tests
+        .iter()
+        .filter_map(|t| owner(&module_keys, &t.path).map(|m| (m, t)))
+        .take(MAX_TESTS)
+        .collect();
+    for (i, (m, test)) in tests.iter().enumerate() {
+        let in_module: Vec<usize> = symbol_nodes
+            .iter()
+            .copied()
+            .filter(|&n| owner(&module_keys, nodes[n].path.as_deref().unwrap_or("")) == Some(*m))
+            .collect();
+        let target = in_module
+            .iter()
+            .copied()
+            .find(|&n| nodes[n].path.as_deref() == Some(test.path.as_str()))
+            .or_else(|| in_module.first().copied())
+            .unwrap_or(module_nodes[*m]);
+        let siblings = tests[..i].iter().filter(|(mm, _)| mm == m).count();
+        let appear = spread(Lane::Test, i, tests.len());
         let idx = nodes.len();
-        let x = nodes[target].x + ((hash("tx", i as u64) % 9) as f64 - 4.0);
+        let x = (nodes[target].x + siblings as f64 * 10.0)
+            .clamp(GUTTER + 12.0, WIDTH - RIGHT_PAD - 12.0);
         nodes.push(GraphNode {
             kind: NodeKind::Test,
             lane: Lane::Test,
             x,
             y: Lane::Test.y(),
             appear,
-            label: named_test.map(|s| s.name.clone()),
-            path: named_test.map(|s| s.path.clone()),
-            symbol_id: named_test.map(|s| s.id.clone()),
+            label: Some(test.name.clone()),
+            path: Some(test.path.clone()),
+            symbol_id: Some(test.id.clone()),
         });
         links.push(GraphLink {
             from: target,
             to: idx,
             appear,
-            cross: false,
         });
     }
 
@@ -535,7 +477,6 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
             from: hub,
             to: store,
             appear: start,
-            cross: false,
         });
     }
     if status.mcp_enabled {
@@ -557,7 +498,6 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
             from: store,
             to: idx,
             appear: start + 0.06,
-            cross: false,
         });
     }
 
@@ -691,23 +631,10 @@ pub fn markers(graph: &MemoryGraph) -> Vec<f64> {
         .collect()
 }
 
-/// Curva de la arista: vertical (jerarquía) o arco por encima del carril (relación).
+/// Curva de la arista entre un nodo y el que cuelga de él en el carril siguiente.
 pub fn link_path(graph: &MemoryGraph, link: &GraphLink) -> String {
     let a = &graph.nodes[link.from];
     let b = &graph.nodes[link.to];
-    if link.cross {
-        let lift = 18.0 + (b.x - a.x).abs() * 0.18;
-        let mx = (a.x + b.x) / 2.0;
-        return format!(
-            "M{:.1} {:.1} Q{:.1} {:.1} {:.1} {:.1}",
-            a.x,
-            a.y,
-            mx,
-            a.y - lift.min(LANE_GAP * 0.85),
-            b.x,
-            b.y
-        );
-    }
     let my = (a.y + b.y) / 2.0;
     format!(
         "M{:.1} {:.1} C{:.1} {:.1} {:.1} {:.1} {:.1} {:.1}",
@@ -719,6 +646,76 @@ pub fn link_path(graph: &MemoryGraph, link: &GraphLink) -> String {
 pub fn clock(t: f64) -> String {
     let secs = (t.clamp(0.0, 1.0) * REPLAY_SECONDS).round() as u64;
     format!("{:02}:{:02}", secs / 60, secs % 60)
+}
+
+/// Encuadre del lienzo: zoom (1 = todo el grafo) y esquina superior izquierda visible.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewport {
+    pub zoom: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Zoom máximo del lienzo.
+pub const MAX_ZOOM: f64 = 8.0;
+
+impl Default for Viewport {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            x: 0.0,
+            y: 0.0,
+        }
+    }
+}
+
+impl Viewport {
+    /// Ancho y alto del mundo visibles con este zoom.
+    pub fn size(self) -> (f64, f64) {
+        (WIDTH / self.zoom, height() / self.zoom)
+    }
+
+    /// Atributo `viewBox` del SVG.
+    pub fn view_box(self) -> String {
+        let (w, h) = self.size();
+        format!("{:.2} {:.2} {:.2} {:.2}", self.x, self.y, w, h)
+    }
+
+    /// Mantiene el encuadre dentro del mundo.
+    fn clamped(self) -> Self {
+        let zoom = self.zoom.clamp(1.0, MAX_ZOOM);
+        let (w, h) = (WIDTH / zoom, height() / zoom);
+        Self {
+            zoom,
+            x: self.x.clamp(0.0, WIDTH - w),
+            y: self.y.clamp(0.0, height() - h),
+        }
+    }
+
+    /// Zoom por `factor` dejando fijo el punto bajo el cursor (`fx`, `fy` en 0..=1 del lienzo).
+    pub fn zoom_at(self, factor: f64, fx: f64, fy: f64) -> Self {
+        let (w, h) = self.size();
+        let (px, py) = (self.x + fx * w, self.y + fy * h);
+        let zoom = (self.zoom * factor).clamp(1.0, MAX_ZOOM);
+        let (nw, nh) = (WIDTH / zoom, height() / zoom);
+        Self {
+            zoom,
+            x: px - fx * nw,
+            y: py - fy * nh,
+        }
+        .clamped()
+    }
+
+    /// Desplaza el encuadre una fracción (`dx`, `dy`) del lienzo visible (arrastre).
+    pub fn pan_by(self, dx: f64, dy: f64) -> Self {
+        let (w, h) = self.size();
+        Self {
+            x: self.x - dx * w,
+            y: self.y - dy * h,
+            ..self
+        }
+        .clamped()
+    }
 }
 
 #[cfg(test)]
@@ -818,42 +815,71 @@ mod tests {
     }
 
     #[test]
-    fn sin_repo_map_dibuja_modulos_de_relleno_sin_nombre() {
-        let g = build(&MemoryStatusDto::default(), None, "nuevo");
-        let modules = of_kind(&g, NodeKind::Module);
-        assert_eq!(modules.len(), PLACEHOLDER_MODULES);
-        assert!(modules.iter().all(|m| m.label.is_none()));
-        assert!(!of_kind(&g, NodeKind::Symbol).is_empty());
+    fn sin_nada_indexado_no_hay_grafo() {
+        assert!(build(&MemoryStatusDto::default(), None, "nuevo").is_empty());
+        // Un repo map sin módulos tampoco dibuja nada (ni datos de relleno).
+        let vacio = RepoMapDto::default();
+        assert!(build(&status(), Some(&vacio), "arka").is_empty());
+        assert!(!build(&status(), Some(&map()), "arka").is_empty());
     }
 
     #[test]
-    fn los_simbolos_se_acotan_y_se_reparten_por_peso() {
+    fn solo_dibuja_simbolos_reales_aunque_el_indice_tenga_miles() {
         let mut s = status();
         s.symbols = 10_000;
+        s.edges = 9_000;
         let g = build(&s, Some(&map()), "arka");
         let symbols = of_kind(&g, NodeKind::Symbol);
-        assert!(symbols.len() <= MAX_SYMBOLS);
-        // `core` (80 símbolos) recibe más puntos que `infra` (15).
-        let core_x = g
-            .nodes
-            .iter()
-            .find(|n| n.label.as_deref() == Some("core"))
-            .unwrap()
-            .x;
-        let infra_x = g
-            .nodes
-            .iter()
-            .find(|n| n.label.as_deref() == Some("infra"))
-            .unwrap()
-            .x;
-        let near = |x: f64| {
-            g.links
+        let ids: Vec<_> = symbols.iter().filter_map(|n| n.symbol_id.clone()).collect();
+        assert_eq!(ids, ["s1", "s2"]);
+        // Ni arcos inventados entre símbolos: ninguna arista une dos símbolos.
+        assert!(g.links.iter().all(|l| {
+            !(g.nodes[l.from].kind == NodeKind::Symbol && g.nodes[l.to].kind == NodeKind::Symbol)
+        }));
+        assert!(g.links.iter().all(|l| g.nodes[l.to].y >= g.nodes[l.from].y));
+    }
+
+    #[test]
+    fn todo_nodo_salvo_la_raiz_y_la_publicacion_es_seleccionable() {
+        let g = build(&status(), Some(&map()), "arka");
+        for n in &g.nodes {
+            match n.kind {
+                NodeKind::Module => assert!(n.path.is_some(), "{n:?}"),
+                NodeKind::Symbol | NodeKind::Hub | NodeKind::Test => {
+                    assert!(n.symbol_id.is_some() && n.label.is_some(), "{n:?}")
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn ningun_nodo_se_sale_del_carril() {
+        let mut m = map();
+        m.central_symbols = (0..9)
+            .map(|i| symbol(&format!("c{i}"), &format!("Sym{i}"), "crates/ui/x.rs"))
+            .collect();
+        let g = build(&status(), Some(&m), "arka");
+        for n in &g.nodes {
+            assert!(
+                n.x >= GUTTER && n.x <= WIDTH - RIGHT_PAD,
+                "{:?} en x={}",
+                n.kind,
+                n.x
+            );
+        }
+    }
+
+    #[test]
+    fn los_simbolos_que_no_pertenecen_a_ningun_modulo_dibujado_se_omiten() {
+        let mut m = map();
+        m.entry_points.push(symbol("x", "fuera", "otro/sitio.rs"));
+        let g = build(&status(), Some(&m), "arka");
+        assert!(
+            of_kind(&g, NodeKind::Symbol)
                 .iter()
-                .filter(|l| !l.cross && g.nodes[l.to].kind == NodeKind::Symbol)
-                .filter(|l| (g.nodes[l.from].x - x).abs() < 0.1)
-                .count()
-        };
-        assert!(near(core_x) > near(infra_x));
+                .all(|n| n.symbol_id.as_deref() != Some("x"))
+        );
     }
 
     #[test]
@@ -861,8 +887,8 @@ mod tests {
         let g = build(&status(), Some(&map()), "arka");
         let hubs = of_kind(&g, NodeKind::Hub);
         let ids: Vec<_> = hubs.iter().filter_map(|h| h.symbol_id.clone()).collect();
-        assert!(ids.contains(&"s1".to_string()));
-        assert!(ids.contains(&"s2".to_string()));
+        // Solo los centrales concentran relaciones; el punto de entrada `main` no.
+        assert_eq!(ids, ["s1"]);
         assert!(hubs.iter().all(|h| h.lane == Lane::Link));
         // Cada concentrador cuelga del símbolo extraído con el mismo id.
         for (i, hub) in g
@@ -885,8 +911,8 @@ mod tests {
         let g = build(&status(), Some(&m), "arka");
         let mut xs: Vec<f64> = of_kind(&g, NodeKind::Hub).iter().map(|h| h.x).collect();
         xs.sort_by(f64::total_cmp);
-        // Cuatro centrales de `core` más el punto de entrada `main` de `ui`.
-        assert_eq!(xs.len(), 5);
+        // Los cuatro centrales de `core`.
+        assert_eq!(xs.len(), 4);
         for pair in xs.windows(2) {
             assert!(pair[1] - pair[0] > 12.0, "{xs:?}");
         }
@@ -909,11 +935,9 @@ mod tests {
     #[test]
     fn las_aristas_aparecen_cuando_aparece_su_destino_o_despues() {
         let g = build(&status(), Some(&map()), "arka");
-        for l in g.links.iter().filter(|l| !l.cross) {
+        for l in &g.links {
             assert!(l.appear >= g.nodes[l.from].appear);
         }
-        let cross = g.links.iter().filter(|l| l.cross).count();
-        assert!(cross > 0 && cross <= MAX_CROSS);
     }
 
     #[test]
@@ -936,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn los_tests_cuelgan_de_un_simbolo() {
+    fn los_tests_reales_cuelgan_de_un_simbolo_de_su_modulo() {
         let g = build(&status(), Some(&map()), "arka");
         let tests: Vec<usize> = g
             .nodes
@@ -945,12 +969,11 @@ mod tests {
             .filter(|(_, n)| n.kind == NodeKind::Test)
             .map(|(i, _)| i)
             .collect();
-        assert_eq!(tests.len(), 4);
+        // Solo el test que trae el repo map, aunque el índice cuente 4.
+        assert_eq!(tests.len(), 1);
         assert_eq!(g.nodes[tests[0]].label.as_deref(), Some("bus_dispatches"));
-        for t in tests {
-            let parent = g.links.iter().find(|l| l.to == t).unwrap().from;
-            assert_eq!(g.nodes[parent].kind, NodeKind::Symbol);
-        }
+        let parent = g.links.iter().find(|l| l.to == tests[0]).unwrap().from;
+        assert_eq!(g.nodes[parent].symbol_id.as_deref(), Some("s1"));
     }
 
     #[test]
@@ -1035,11 +1058,45 @@ mod tests {
         let marks = markers(&g);
         assert!(marks.iter().all(|m| (0.0..=1.0).contains(m)));
         assert!(!marks.is_empty());
-        let vertical = g.links.iter().find(|l| !l.cross).unwrap();
+        let vertical = g.links.first().unwrap();
         assert!(link_path(&g, vertical).starts_with('M') && link_path(&g, vertical).contains('C'));
-        let arc = g.links.iter().find(|l| l.cross).unwrap();
-        assert!(link_path(&g, arc).contains('Q'));
         assert_eq!(clock(0.0), "00:00");
         assert_eq!(clock(1.0), format!("00:{:02}", REPLAY_SECONDS as u64));
+    }
+
+    #[test]
+    fn el_encuadre_inicial_muestra_todo_el_grafo() {
+        let v = Viewport::default();
+        assert_eq!(
+            v.view_box(),
+            format!("0.00 0.00 {WIDTH:.2} {:.2}", height())
+        );
+    }
+
+    #[test]
+    fn el_zoom_deja_fijo_el_punto_bajo_el_cursor_y_se_acota() {
+        let v = Viewport::default().zoom_at(2.0, 0.25, 0.5);
+        assert_eq!(v.zoom, 2.0);
+        // El punto que estaba al 25 % del ancho sigue al 25 % tras el zoom.
+        let (w, _) = v.size();
+        assert!((v.x + 0.25 * w - 0.25 * WIDTH).abs() < 1e-9);
+        assert_eq!(
+            Viewport::default().zoom_at(0.5, 0.5, 0.5),
+            Viewport::default()
+        );
+        assert_eq!(Viewport::default().zoom_at(100.0, 0.5, 0.5).zoom, MAX_ZOOM);
+    }
+
+    #[test]
+    fn arrastrar_mueve_el_encuadre_sin_salirse_del_mundo() {
+        let v = Viewport::default().zoom_at(4.0, 0.5, 0.5);
+        let moved = v.pan_by(0.1, 0.0);
+        let (w, _) = v.size();
+        assert!((moved.x - (v.x - 0.1 * w)).abs() < 1e-9);
+        let far = v.pan_by(-100.0, -100.0);
+        let (w, h) = far.size();
+        assert!((far.x - (WIDTH - w)).abs() < 1e-9 && (far.y - (height() - h)).abs() < 1e-9);
+        // Sin zoom no hay a dónde moverse.
+        assert_eq!(Viewport::default().pan_by(0.3, 0.3), Viewport::default());
     }
 }

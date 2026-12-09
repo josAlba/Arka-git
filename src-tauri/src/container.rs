@@ -37,8 +37,8 @@ use arka_infra::{
     GitLfs, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
     GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner,
     GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, HookRunLog,
-    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SystemClock,
-    SystemVolumesProbe, UuidIdGenerator,
+    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SshKeysCli,
+    SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -76,6 +76,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         Vec::<SshRepository>::new(),
     ));
     let ssh_gateway = Arc::new(SshCli::new());
+    // F-32: claves de ~/.ssh con ssh-keygen, ssh-add y ssh (la passphrase solo va al proceso).
+    let ssh_keys = Arc::new(SshKeysCli::new());
     // F-29: última salida conocida de los hooks (operaciones fallidas y «Ejecutar ahora»).
     let hook_log = HookRunLog::default();
     let git = GitRunner::new()
@@ -138,6 +140,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let inspector = Arc::new(GitRepositoryInspector::new(git.clone()).with_clock(clock.clone()));
     let factory = Arc::new(GitRepositoryFactory::new(git.clone()));
     let identity_git = Arc::new(GitIdentityConfig::new(git.clone()));
+    let ssh_key_identity = identity_git.clone();
     // F-12.7: el chat lee git y, si está disponible, la PR actual vía `gh`.
     let text_source = Arc::new(ChatRepoTextSource::new(
         GitRepoTextSource::new(git.clone()),
@@ -380,14 +383,32 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<DeleteBranch, _>(journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())))
         // F-27: ignorar desde Cambios
         .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(ignore.clone()))
-        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore))
+        .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore.clone()))
+        // F-27.3/F-27.4: editor de reglas y archivos con seguimiento ignorados
+        .register::<VcRulesFile, _>(vc::RulesFileQueryHandler::new(ignore.clone()))
+        .register::<SaveRulesFile, _>(vc::SaveRulesFileHandler::new(ignore.clone()))
+        .register::<VcRulesPreview, _>(vc::RulesPreviewQueryHandler::new(ignore.clone()))
+        .register::<VcTrackedIgnored, _>(vc::TrackedIgnoredQueryHandler::new(ignore.clone()))
+        .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(ignore))
         // F-30: comparar refs
         .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(compare.clone()))
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare))
         // F-26: submódulos y Git LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
         .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))
-        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules))
+        .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(submodules.clone()))
+        .register::<VcSubmoduleAddPreview, _>(vc::SubmoduleAddPreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<AddSubmodule, _>(vc::AddSubmoduleHandler::new(submodules.clone()))
+        .register::<VcSubmoduleRemovePreview, _>(vc::SubmoduleRemovePreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<RemoveSubmodule, _>(vc::RemoveSubmoduleHandler::new(submodules.clone()))
+        .register::<VcSubmoduleRemotePreview, _>(vc::SubmoduleRemotePreviewHandler::new(
+            submodules.clone(),
+        ))
+        .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs))
         // F-29: hooks de git
@@ -418,6 +439,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         // F-25: reflog, restaurar referencias y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
+        .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
+        .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
+        .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
         .register::<RestoreRef, _>(journaled.wrap(vc::RestoreRefHandler::new(
             refs.clone(),
             working_tree.clone(),
@@ -644,6 +668,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             ssh_store,
             ssh_gateway,
         ))
+        .register::<SshKeys, _>(ssh::SshKeysHandler::new(ssh_keys.clone(), ssh_key_identity))
+        .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
+        .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
+        .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
+        .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
+            ssh_keys,
+            gateway.clone(),
+        ))
         .register::<ForgeAccounts, _>(forge::ForgeAccountsHandler::new(forge_store.clone()))
         .register::<ConnectForge, _>(forge::ConnectForgeHandler::new(
             forge_store.clone(),
@@ -660,6 +693,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             forge_api,
         ))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
+        .register::<RemoveProviderKey, _>(assistant::RemoveProviderKeyHandler::new(
             ai_store.clone(),
             secrets.clone(),
         ))

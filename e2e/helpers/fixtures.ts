@@ -772,6 +772,25 @@ export const undoPlan = {
   warnings: ['dirty-tree'],
 };
 
+/** F-25.3: diff de HEAD a una entrada del reflog. */
+export const refDiff = {
+  target: historyRows[1].hash,
+  patch:
+    'diff --git a/README.md b/README.md\nindex 1111111..2222222 100644\n--- a/README.md\n+++ b/README.md\n@@ -1,2 +1,3 @@\n # Arka Git\n+Línea recuperada del reflog\n',
+  truncated: false,
+};
+
+/** F-25.4: commits que ya no alcanza ninguna referencia. */
+export const lostCommits = [
+  {
+    hash: 'f00dbabe00000000000000000000000000000001',
+    shortHash: 'f00dbab',
+    summary: 'wip: experimento perdido',
+    authorName: 'Ana García',
+    date: '2026-12-08T08:00:00+01:00',
+  },
+];
+
 /** F-26: submódulos del repositorio principal. */
 export const submodules = [
   {
@@ -781,6 +800,10 @@ export const submodules = [
     expectedCommit: historyRows[1].hash,
     currentCommit: historyRows[1].hash,
     state: 'up-to-date',
+    branch: 'main',
+    ahead: 0,
+    behind: 2,
+    depth: 0,
   },
   {
     name: 'docs/theme',
@@ -790,7 +813,30 @@ export const submodules = [
     currentCommit: null,
     state: 'uninitialized',
   },
+  {
+    name: 'vendor/lib/deps/core',
+    path: 'vendor/lib/deps/core',
+    url: 'https://github.com/arka/core.git',
+    expectedCommit: historyRows[3].hash,
+    currentCommit: historyRows[3].hash,
+    state: 'up-to-date',
+    depth: 1,
+  },
 ];
+
+/** F-26.6: rango que traería «Actualizar al remoto» en vendor/lib. */
+export const submoduleRemote = {
+  path: 'vendor/lib',
+  upstream: 'origin/main',
+  from: historyRows[1].hash,
+  to: historyRows[0].hash,
+  commits: [
+    { hash: historyRows[0].hash, shortHash: historyRows[0].hash.slice(0, 7), summary: 'feat: nueva API' },
+    { hash: historyRows[2].hash, shortHash: historyRows[2].hash.slice(0, 7), summary: 'fix: arranque' },
+  ],
+  more: false,
+  command: 'git submodule update --remote -- vendor/lib',
+};
 
 /** F-26: estado de Git LFS (el repo lo usa pero falta la herramienta). */
 export const lfsStatus = {
@@ -802,6 +848,23 @@ export const lfsStatus = {
     { path: 'assets/logo.psd', oid: '4d7a214614', downloaded: true },
     { path: 'video/intro.mp4', oid: '9e2f001ab3', downloaded: false },
   ],
+};
+
+/** F-27.3: archivos de reglas que existen (ruta → contenido exacto). */
+export const rulesFiles: Record<string, string> = {
+  '.gitignore': '# build\n/target/\n\n*.log\n!keep.log\n',
+};
+
+/** F-27.3: archivos que casa cada patrón en la vista previa del editor. */
+export const rulesMatches: Record<string, string[]> = {
+  '/target/': ['target/debug/arka'],
+  '*.log': ['logs/app.log', 'logs/old.log'],
+};
+
+/** F-27.4: archivos con seguimiento que las reglas ya ignoran. */
+export const trackedIgnored = {
+  paths: ['logs/old.log', 'target/stale.bin'],
+  more: false,
 };
 
 /** F-27: vista previa de «Ignorar» (la UI muestra lo que devuelve el backend). */
@@ -962,6 +1025,36 @@ export const compareRefs = {
   truncated: false,
 };
 
+/** F-32: claves de `~/.ssh` (nunca hay claves privadas en las fixtures). */
+export const sshKeys = {
+  directory: '/home/ana/.ssh',
+  keys: [
+    {
+      name: 'id_ed25519',
+      publicPath: '/home/ana/.ssh/id_ed25519.pub',
+      privatePath: '/home/ana/.ssh/id_ed25519',
+      keyType: 'ED25519',
+      bits: 256,
+      comment: 'ana.pruebas@e2e.test',
+      fingerprint: 'SHA256:e2eFakeFingerprintEd25519AAAAAAAAAAAAAAAAAAA',
+      loaded: true,
+    },
+    {
+      name: 'servidor_rsa',
+      publicPath: '/home/ana/.ssh/servidor_rsa.pub',
+      privatePath: '/home/ana/.ssh/servidor_rsa',
+      keyType: 'RSA',
+      bits: 4096,
+      comment: '',
+      fingerprint: 'SHA256:e2eFakeFingerprintRsaBBBBBBBBBBBBBBBBBBBBBBBBB',
+      loaded: false,
+    },
+  ],
+  agent: { available: true },
+  suggestedComment: 'ana.pruebas@e2e.test',
+  suggestedName: 'id_ed25519_2',
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1006,7 +1099,14 @@ export const fixtures = {
   memoryRepoMap,
   reflog,
   undoPlan: undoPlan as Record<string, unknown>,
+  refDiff: refDiff as Record<string, unknown>,
+  lostCommits: lostCommits as Array<Record<string, unknown>>,
   submodules: submodules as Array<Record<string, unknown>>,
+  submoduleRemote: submoduleRemote as Record<string, unknown>,
+  /** F-26.7: sobrescribe el parche de `vc.commitFileDiff` (p. ej. un puntero de submódulo). */
+  commitFileDiff: null as string | null,
+  /** F-26.4: rutas que ya existen (la vista previa de «Añadir» las marca). */
+  existingPaths: ['src'] as string[],
   lfsStatus: lfsStatus as Record<string, unknown>,
   ignorePreview: ignorePreview as Record<string, unknown>,
   hooks: hooks as Record<string, unknown>,
@@ -1016,4 +1116,8 @@ export const fixtures = {
   tagSignatures: tagSignatures as Array<Record<string, unknown>>,
   trustedKeys: trustedKeys as Record<string, unknown>,
   compareRefs: compareRefs as Record<string, unknown>,
+  rulesFiles: rulesFiles as Record<string, string>,
+  rulesMatches: rulesMatches as Record<string, string[]>,
+  trackedIgnored: trackedIgnored as Record<string, unknown>,
+  sshKeys: sshKeys as Record<string, unknown>,
 };

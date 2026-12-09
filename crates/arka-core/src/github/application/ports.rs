@@ -57,4 +57,6 @@ pub trait GitHubGateway: Send + Sync {
     async fn mark_notification_read(&self, id: &str) -> AppResult<()>;
     /// F-13.1: marca todas las notificaciones como leídas (`PUT notifications`).
     async fn mark_all_notifications_read(&self) -> AppResult<()>;
+    /// F-32.3: `gh ssh-key add <pub> --title <título>` (clave de autenticación).
+    async fn add_ssh_key(&self, public_key_path: &str, title: &str) -> AppResult<()>;
 }

@@ -1,12 +1,14 @@
-//! F-24: aplicación del contexto `ssh`.
+//! F-24 y F-32: aplicación del contexto `ssh`.
 
 #[cfg(test)]
 pub mod fakes;
 pub mod handlers;
+pub mod keys;
 pub mod ports;
 
 pub use handlers::*;
+pub use keys::*;
 pub use ports::{
-    RemoteCloneRequest, RemoteScan, SshConnectionsStore, SshGateway, SshIdGenerator,
-    SshRepositoriesStore,
+    AgentKeys, KeyFingerprint, RemoteCloneRequest, RemoteScan, SshConnectionsStore, SshGateway,
+    SshIdGenerator, SshKeyFile, SshKeyGateway, SshRepositoriesStore,
 };

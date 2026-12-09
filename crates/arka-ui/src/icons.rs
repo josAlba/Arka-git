@@ -74,6 +74,7 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "commit" => include_str!("icons/commit.svg"),
         "undo" => include_str!("icons/undo.svg"),
         "webhook" => include_str!("icons/webhook.svg"),
+        "trash" => include_str!("icons/trash.svg"),
         "history" => include_str!("icons/history.svg"),
         "package" => include_str!("icons/package.svg"),
         "eye-off" => include_str!("icons/eye-off.svg"),

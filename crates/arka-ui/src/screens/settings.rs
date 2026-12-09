@@ -1,13 +1,15 @@
 use arka_contract::{
-    AiSettings, ApplyProfile, DEFAULT_AUTO_FETCH_MINUTES, DeleteProfile, DeleteRule, GetSettings,
-    GlobalIdentityDto, IdentityProfileDto, Language, ListProfiles, PickDirectory, ProfileRuleDto,
-    PullMode, RuleKind, SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat,
-    SyncGlobalIdentity, SystemEnvironment, Theme, TrustedKeyDto, UpdateAiPreferences,
-    UpdateSettings, VcTrustedKeys,
+    AiProviderKind, AiSettings, ApplyProfile, ConfigureProvider, DEFAULT_AUTO_FETCH_MINUTES,
+    DeleteProfile, DeleteRule, GetSettings, GlobalIdentityDto, IdentityProfileDto, Language,
+    ListProfiles, PickDirectory, ProfileRuleDto, PullMode, RemoveProviderKey, RuleKind,
+    SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch, SigningFormat, SyncGlobalIdentity,
+    SystemEnvironment, Theme, TrustedKeyDto, UpdateAiPreferences, UpdateSettings, VcTrustedKeys,
 };
 use leptos::prelude::*;
 
 use super::integrations::IntegrationsSection;
+use super::ssh_keys::SshKeysSection;
+use crate::ai_setup::card_actions;
 use crate::autofetch::AUTO_FETCH_OPTIONS;
 use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
 use crate::format::{email_looks_valid, lane_color};
@@ -24,7 +26,10 @@ enum Section {
     Ai,
     Profiles,
     Integrations,
+    SshKeys,
     Signatures,
+    /// F-25.5: operaciones avanzadas (limpieza del reflog).
+    Advanced,
 }
 
 #[component]
@@ -579,15 +584,53 @@ fn AiSection() -> impl IntoView {
             data.reload();
         });
     };
-    move || {
+    let removing = RwSignal::new(None::<(AiProviderKind, String)>);
+    let activate = move |kind: AiProviderKind, model: String| {
+        spawn(async move {
+            let r = call(ConfigureProvider {
+                kind,
+                model,
+                api_key: None,
+                activate: true,
+            })
+            .await;
+            if let Err(e) = r {
+                store.report(&e, &t("common.error"));
+            }
+            data.reload();
+        });
+    };
+    let dialog = move || {
+        removing.get().map(|(kind, label)| {
+            view! {
+                <RemoveAiKeyDialog
+                    kind=kind
+                    label=label
+                    on_close=move |()| removing.set(None)
+                    on_removed=move |()| data.reload()
+                />
+            }
+        })
+    };
+    let cards = move || {
         let d = data.data.get()?;
         let providers = d
             .providers
             .iter()
             .map(|p| {
                 let active = d.active_provider == Some(p.kind);
+                let actions = card_actions(&d, p.kind);
+                let kind = p.kind;
+                let label = p.label.clone();
+                let model = p.model.clone().unwrap_or_else(|| p.default_model.clone());
+                // Toda la tarjeta abre el asistente con este proveedor; el botón «Editar»/«Conectar» da el
+                // acceso por teclado (sin anidar controles interactivos).
+                let open = move || store.edit_ai_provider(kind);
+                let label_aria = label.clone();
+                let label_remove = label.clone();
+                let model_activate = model.clone();
                 view! {
-                    <div class="provider-card">
+                    <div class="provider-card clickable" on:click=move |_| open()>
                         <div class="grow">
                             <div class="row">
                                 <strong>{p.label.clone()}</strong>
@@ -603,6 +646,38 @@ fn AiSection() -> impl IntoView {
                             </div>
                         </div>
                         <span class="muted"><Icon name="key" />{if p.configured { format!(" {}", t("settings.ai_key_saved")) } else { format!(" {}", t("settings.ai_not_configured")) }}</span>
+                        <div class="row provider-actions" on:click=|e| e.stop_propagation()>
+                            {actions.can_activate.then(|| {
+                                let model = model_activate.clone();
+                                view! {
+                                    <button class="btn sm" on:click=move |_| activate(kind, model.clone())>
+                                        {move || t("settings.ai_activate")}
+                                    </button>
+                                }
+                            })}
+                            <button
+                                class="btn sm"
+                                aria-label=move || {
+                                    let provider = [("provider", label_aria.clone())];
+                                    if actions.configured {
+                                        tf("settings.ai_edit_aria", &provider)
+                                    } else {
+                                        tf("settings.ai_connect_aria", &provider)
+                                    }
+                                }
+                                on:click=move |_| open()
+                            >
+                                {move || if actions.configured { t("settings.ai_edit") } else { t("settings.ai_connect_one") }}
+                            </button>
+                            {actions.can_remove_key.then(|| {
+                                let label = label_remove.clone();
+                                view! {
+                                    <button class="btn sm danger" on:click=move |_| removing.set(Some((kind, label.clone())))>
+                                        {move || t("settings.ai_remove_key")}
+                                    </button>
+                                }
+                            })}
+                        </div>
                     </div>
                 }
             })
@@ -639,6 +714,66 @@ fn AiSection() -> impl IntoView {
                 />
             </div>
         })
+    };
+    view! {
+        {cards}
+        {dialog}
+    }
+}
+
+/// F-12.1: quitar la clave de un proveedor del llavero (acción destructiva → confirmación).
+#[component]
+fn RemoveAiKeyDialog(
+    kind: AiProviderKind,
+    label: String,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_removed: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let busy = RwSignal::new(false);
+    let label = StoredValue::new(label);
+    let confirm = move || {
+        busy.set(true);
+        spawn(async move {
+            match call(RemoveProviderKey { kind }).await {
+                Ok(()) => {
+                    store.success(
+                        tf(
+                            "settings.ai_key_removed",
+                            &[("provider", label.get_value())],
+                        ),
+                        None,
+                    );
+                    on_removed.run(());
+                    on_close.run(());
+                }
+                Err(e) => {
+                    store.report(&e, &t("common.error"));
+                    busy.set(false);
+                }
+            }
+        });
+    };
+    view! {
+        <Dialog
+            title=move || t("settings.ai_remove_key_title")
+            on_close=on_close
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" disabled=move || busy.get() on:click=move |_| on_close.run(())>
+                        {move || t("common.cancel")}
+                    </button>
+                    <button class="btn danger" disabled=move || busy.get() on:click=move |_| confirm()>
+                        {move || t("settings.ai_remove_key")}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            <Callout kind="danger">
+                {move || tf("settings.ai_remove_key_warning", &[("provider", label.get_value())])}
+            </Callout>
+        </Dialog>
     }
 }
 
@@ -1451,6 +1586,98 @@ fn Profiles() -> impl IntoView {
     }
 }
 
+/// F-25.5: Ajustes avanzados. La limpieza del reflog vive aquí (y no en la vista Reflog) para
+/// que no se pulse por accidente; siempre pasa por un wizard con confirmación escrita.
+#[component]
+fn AdvancedSection() -> impl IntoView {
+    let store = Store::get();
+    let repos = move || store.open_repos.get();
+    let repo = RwSignal::new(None::<String>);
+    let selected = move || {
+        let list = repos();
+        repo.get()
+            .filter(|r| list.contains(r))
+            .or_else(|| list.first().cloned())
+    };
+    let days = RwSignal::new(90u32);
+    let wizard = RwSignal::new(false);
+    view! {
+        <div class="col settings-advanced" style="gap: 18px">
+            <h2>{move || t("settings.advanced")}</h2>
+            <p class="muted" style="margin: 0">{move || t("settings.advanced_intro")}</p>
+            <section class="settings-card reflog-expire-card" aria-labelledby="reflog-expire-title">
+                <h3 id="reflog-expire-title">{move || t("reflog.expire_title")}</h3>
+                <p class="muted">{move || t("reflog.expire_intro")}</p>
+                <Show
+                    when=move || !repos().is_empty()
+                    fallback=move || view! { <Callout kind="info">{move || t("reflog.expire_no_repo")}</Callout> }
+                >
+                    <Field label=move || t("reflog.expire_repo_label")>
+                        <select
+                            class="select reflog-expire-repo"
+                            aria-label=move || t("reflog.expire_repo_label")
+                            on:change=move |e| repo.set(Some(event_target_value(&e)))
+                        >
+                            {move || {
+                                repos()
+                                    .into_iter()
+                                    .map(|p| {
+                                        let is_selected = selected().as_deref() == Some(p.as_str());
+                                        view! { <option value=p.clone() selected=is_selected>{p.clone()}</option> }
+                                    })
+                                    .collect_view()
+                            }}
+                        </select>
+                    </Field>
+                    <Field label=move || t("reflog.expire_days")>
+                        <select
+                            class="select reflog-expire-days"
+                            aria-label=move || t("reflog.expire_days")
+                            on:change=move |e| days.set(event_target_value(&e).parse().unwrap_or(90))
+                        >
+                            {[0u32, 30, 90, 180]
+                                .into_iter()
+                                .map(|d| {
+                                    let label = if d == 0 {
+                                        t("reflog.expire_days_all")
+                                    } else {
+                                        tf("reflog.expire_days_n", &[("days", d.to_string())])
+                                    };
+                                    view! { <option value=d.to_string() selected=move || days.get() == d>{label}</option> }
+                                })
+                                .collect_view()}
+                        </select>
+                    </Field>
+                    <div>
+                        <button
+                            class="btn danger reflog-expire-open"
+                            disabled=move || selected().is_none()
+                            on:click=move |_| wizard.set(true)
+                        >
+                            <Icon name="history" />
+                            {move || format!(" {}", t("reflog.expire_open"))}
+                        </button>
+                    </div>
+                </Show>
+            </section>
+            {move || {
+                (wizard.get())
+                    .then(selected)
+                    .flatten()
+                    .map(|r| {
+                        view! {
+                            <super::wizards::reflog_expire::ReflogExpireWizard
+                                repo=r
+                                days=days.get_untracked()
+                                on_close=move |()| wizard.set(false)
+                            />
+                        }
+                    })
+            }}
+        </div>
+    }
+}
+
 #[component]
 pub fn Settings() -> impl IntoView {
     let store = Store::get();
@@ -1462,7 +1689,9 @@ pub fn Settings() -> impl IntoView {
                 "ai" => Section::Ai,
                 "profiles" => Section::Profiles,
                 "integrations" => Section::Integrations,
+                "ssh-keys" => Section::SshKeys,
                 "signatures" => Section::Signatures,
+                "advanced" => Section::Advanced,
                 _ => Section::General,
             });
             store.settings_target.set(None);
@@ -1474,7 +1703,9 @@ pub fn Settings() -> impl IntoView {
         (Section::Ai, "sparkle"),
         (Section::Profiles, "user"),
         (Section::Integrations, "plug"),
+        (Section::SshKeys, "key"),
         (Section::Signatures, "shield-check"),
+        (Section::Advanced, "warn"),
     ];
     view! {
         <div class="settings">
@@ -1496,7 +1727,9 @@ pub fn Settings() -> impl IntoView {
                                     Section::Ai => t("settings.ai"),
                                     Section::Profiles => t("settings.profiles"),
                                     Section::Integrations => t("settings.integrations"),
+                                    Section::SshKeys => t("settings.ssh_keys_section"),
                                     Section::Signatures => t("settings.signatures"),
+                                    Section::Advanced => t("settings.advanced"),
                                 }}
                             </button>
                         }
@@ -1510,7 +1743,9 @@ pub fn Settings() -> impl IntoView {
                     Section::Ai => view! { <AiSection /> }.into_any(),
                     Section::Profiles => view! { <Profiles /> }.into_any(),
                     Section::Integrations => view! { <IntegrationsSection /> }.into_any(),
+                    Section::SshKeys => view! { <SshKeysSection /> }.into_any(),
                     Section::Signatures => view! { <SignaturesSection /> }.into_any(),
+                    Section::Advanced => view! { <AdvancedSection /> }.into_any(),
                 }}
             </div>
         </div>

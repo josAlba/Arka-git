@@ -344,6 +344,96 @@ pub fn has_folder(path: &str) -> bool {
     path.ends_with('/') || path.contains('/')
 }
 
+/// F-25.6: operación terminada que puede «perder» commits a ojos del usuario.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryRewrite {
+    Reset {
+        hard: bool,
+    },
+    /// `in_progress`: el rebase se detuvo por conflictos y aún no ha terminado.
+    Rebase {
+        in_progress: bool,
+    },
+    ForcePush,
+}
+
+/// F-25.6: ¿mostrar el aviso «Puedes deshacerlo desde Reflog»?
+pub fn offers_reflog_hint(op: HistoryRewrite) -> bool {
+    match op {
+        HistoryRewrite::Reset { hard } => hard,
+        HistoryRewrite::Rebase { in_progress } => !in_progress,
+        HistoryRewrite::ForcePush => true,
+    }
+}
+
+/// F-25.5: comando equivalente a la limpieza del reflog, para la vista previa.
+pub fn reflog_expire_command(days: u32) -> String {
+    let expire = if days == 0 {
+        "now".to_string()
+    } else {
+        format!("{days}.days.ago")
+    };
+    format!("git reflog expire --expire={expire} --expire-unreachable={expire} --all")
+}
+
+/// F-27.3: clase CSS de una línea del editor de reglas (resaltado simple).
+///
+/// `attributes` indica un `.gitattributes` (la primera palabra es el patrón y el resto, atributos).
+pub fn rule_line_class(line: &str, attributes: bool) -> &'static str {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        "rule-blank"
+    } else if trimmed.starts_with('#') {
+        "rule-comment"
+    } else if attributes && trimmed.starts_with("[attr]") {
+        "rule-macro"
+    } else if !attributes && trimmed.starts_with('!') {
+        "rule-negation"
+    } else if attributes {
+        "rule-attr"
+    } else {
+        "rule-pattern"
+    }
+}
+
+/// F-27.3: ¿el archivo de reglas es un `.gitattributes`?
+pub fn is_gitattributes(file: &str) -> bool {
+    file.rsplit('/').next() == Some(".gitattributes")
+}
+
+/// F-27.4: comando que deja de seguir las rutas (resumen del asistente).
+pub fn untrack_command(paths: &[String]) -> String {
+    let mut out = String::from("git rm --cached -r --");
+    for p in paths {
+        out.push(' ');
+        out.push_str(p);
+    }
+    out
+}
+
+/// F-26.4: ruta propuesta para un submódulo a partir de su URL (`…/lib.git` → `lib`).
+pub fn default_submodule_path(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches(['/', '\\']);
+    let last = trimmed.rsplit(['/', '\\', ':']).next().unwrap_or_default();
+    last.strip_suffix(".git").unwrap_or(last).to_string()
+}
+
+/// F-26.7: cambio de puntero de submódulo en un diff (`-Subproject commit a` / `+Subproject commit b`).
+///
+/// Devuelve `(antes, después)`; cualquiera de los dos puede faltar (submódulo añadido o quitado).
+pub fn submodule_pointer_change(diff: &str) -> Option<(Option<String>, Option<String>)> {
+    let mut old = None;
+    let mut new = None;
+    for line in diff.lines() {
+        if let Some(rest) = line.strip_prefix("-Subproject commit ") {
+            old = Some(rest.trim().trim_end_matches("-dirty").to_string());
+        } else if let Some(rest) = line.strip_prefix("+Subproject commit ") {
+            new = Some(rest.trim().trim_end_matches("-dirty").to_string());
+        }
+    }
+    (old.is_some() || new.is_some()).then_some((old, new))
+}
+
 /// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
 pub fn terminal_title(branch: &str, shell: &str) -> String {
     format!("{branch} · {shell}")
@@ -1043,6 +1133,60 @@ mod head_anchor_tests {
     }
 
     #[test]
+    fn f_25_6_el_aviso_de_reflog_solo_tras_operaciones_que_reescriben() {
+        assert!(offers_reflog_hint(HistoryRewrite::Reset { hard: true }));
+        assert!(!offers_reflog_hint(HistoryRewrite::Reset { hard: false }));
+        assert!(offers_reflog_hint(HistoryRewrite::Rebase {
+            in_progress: false
+        }));
+        assert!(!offers_reflog_hint(HistoryRewrite::Rebase {
+            in_progress: true
+        }));
+        assert!(offers_reflog_hint(HistoryRewrite::ForcePush));
+    }
+
+    #[test]
+    fn f_26_4_ruta_propuesta_desde_la_url() {
+        assert_eq!(
+            default_submodule_path("https://github.com/org/lib.git"),
+            "lib"
+        );
+        assert_eq!(
+            default_submodule_path("git@github.com:org/theme.git/"),
+            "theme"
+        );
+        assert_eq!(default_submodule_path("../local-lib"), "local-lib");
+        assert_eq!(default_submodule_path("git@host:repo"), "repo");
+        assert_eq!(default_submodule_path(""), "");
+    }
+
+    #[test]
+    fn f_26_7_detecta_el_cambio_de_puntero_de_un_submodulo() {
+        let diff = "diff --git a/vendor/lib b/vendor/lib\nindex aaa..bbb 160000\n--- a/vendor/lib\n+++ b/vendor/lib\n@@ -1 +1 @@\n-Subproject commit aaaa\n+Subproject commit bbbb-dirty\n";
+        assert_eq!(
+            submodule_pointer_change(diff),
+            Some((Some("aaaa".into()), Some("bbbb".into())))
+        );
+        assert_eq!(
+            submodule_pointer_change("+Subproject commit cccc\n"),
+            Some((None, Some("cccc".into())))
+        );
+        assert_eq!(submodule_pointer_change("+normal\n-line\n"), None);
+    }
+
+    #[test]
+    fn f_25_5_comando_de_limpieza_del_reflog() {
+        assert_eq!(
+            reflog_expire_command(0),
+            "git reflog expire --expire=now --expire-unreachable=now --all"
+        );
+        assert_eq!(
+            reflog_expire_command(90),
+            "git reflog expire --expire=90.days.ago --expire-unreachable=90.days.ago --all"
+        );
+    }
+
+    #[test]
     fn wip_anchors_to_the_head_row_even_below_incoming_commits() {
         let rows = vec![row(1, 4, Vec::new()), row(0, 2, vec![head()])];
         assert_eq!(head_anchor(&rows), Some((1, 0, 2)));
@@ -1053,5 +1197,24 @@ mod head_anchor_tests {
         let rows = vec![row(2, 3, Vec::new()), row(0, 0, Vec::new())];
         assert_eq!(head_anchor(&rows), Some((0, 2, 3)));
         assert_eq!(head_anchor(&[]), None);
+    }
+    #[test]
+    fn f_27_3_resalta_cada_linea_de_reglas() {
+        assert_eq!(rule_line_class("", false), "rule-blank");
+        assert_eq!(rule_line_class("  # build", false), "rule-comment");
+        assert_eq!(rule_line_class("!keep.log", false), "rule-negation");
+        assert_eq!(rule_line_class("/target/", false), "rule-pattern");
+        assert_eq!(rule_line_class("*.psd filter=lfs", true), "rule-attr");
+        assert_eq!(rule_line_class("[attr]bin -diff", true), "rule-macro");
+        assert!(is_gitattributes("web/.gitattributes"));
+        assert!(!is_gitattributes(".gitignore"));
+    }
+
+    #[test]
+    fn f_27_4_comando_para_dejar_de_seguir() {
+        assert_eq!(
+            untrack_command(&["dist/app.js".into(), "a b.log".into()]),
+            "git rm --cached -r -- dist/app.js a b.log"
+        );
     }
 }
