@@ -61,6 +61,21 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
     probar la conexión con GitHub, GitLab o Bitbucket (`ssh -T` con `BatchMode` y `accept-new`, distinguiendo
     autenticado, clave rechazada, clave de host cambiada e inalcanzable) y, con `gh` autenticado, subirla a GitHub
     (`gh ssh-key add`) tras un resumen y confirmación.
+- **Actualizaciones automáticas firmadas** (F-33, #56): Ajustes → General → «Buscar actualizaciones» consulta el
+  `latest.json` de GitHub Releases y abre un wizard con la versión nueva y sus notas, confirmación, descarga con
+  progreso y «Reiniciar». La firma se verifica antes de instalar (también la versión firmada); si falla, la app sigue
+  en la versión actual. «Comprobar al iniciar» (activado) solo avisa si hay versión nueva. Se autoactualizan `.app`,
+  NSIS y AppImage; con `.deb`/`.rpm` se remite al gestor de paquetes. Mientras no haya clave pública del updater la
+  app indica «Actualizaciones no configuradas» sin hacer peticiones de red.
+- **Firma de código y updater en las releases** (#55, #56, ADR-0011): `release.yml` firma y notariza en macOS
+  (app y DMG) y firma en Windows (`.pfx` o Azure Trusted Signing), y publica los artefactos del updater y
+  `latest.json`, cada cosa solo si existe su secreto; sin secretos la release sale como hasta ahora. Guía paso a paso
+  en `docs/release/firma-y-actualizaciones.md`.
+
+### Cambiado
+
+- **macOS x64 se compila en el mismo runner Apple Silicon que arm64** (ADR-0011): la 0.12.0 perdió cuatro veces el
+  job x64 esperando un segundo runner de macOS; ahora un único job genera las dos DMG.
 
 ### Corregido
 

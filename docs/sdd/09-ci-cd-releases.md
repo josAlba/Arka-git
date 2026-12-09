@@ -18,9 +18,15 @@ Flujo: `feature/*` → PR a `develop` → `release/x.y.z` → PR a `main` → ta
 - Pasos: `cargo fmt --check` → `trunk build` (UI WASM) → `cargo clippy -D warnings` (nativo y WASM) → `cargo test`.
 
 ### `release.yml` (tag `v*.*.*`)
-- `cargo tauri build --target <triple>` en: macOS arm64 y x64, Windows x64 y arm64, Linux x64 y arm64.
+- `cargo tauri build --target <triple>` en: macOS arm64 y x64 (los dos en un único runner Apple Silicon, x64 en
+  cruzado), Windows x64 y arm64, Linux x64 y arm64.
 - Renombra los artefactos a `Arka-Git-<versión>-<so>-<arch>.<ext>` y los sube a un **draft release**.
-- Sin certificados el resultado no está firmado (documentado en el README y en las notas).
+- Firma (#55) y updater (#56) se activan solos cuando existen sus secretos (ADR-0011,
+  [guía](../release/firma-y-actualizaciones.md)):
+  - macOS: Developer ID + notarización (app y DMG) con `APPLE_*`; sin ellos, firma ad-hoc.
+  - Windows: `.pfx` (`WINDOWS_CERTIFICATE*`) o Azure Trusted Signing (`AZURE_*`); sin ellos, sin firmar.
+  - Updater: con `TAURI_SIGNING_PRIVATE_KEY` y la clave pública se suben `.app.tar.gz`/`.sig` y el job
+    `updater-manifest` publica `latest.json`; sin ellos no hay manifiesto y la app dice «no configurado» (F-33).
 
 ### `installer-smoke.yml` (al publicar una release o manual)
 - Descarga los instaladores publicados, los instala como un usuario (NSIS silencioso, DMG, `.deb`), arranca la app en
