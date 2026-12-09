@@ -42,7 +42,17 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 ## Componentes base
 `Button` (primary/secondary/danger/ghost) · `Wizard` + `WizardStep` · `Field` (label, ayuda, error inline) ·
 `TextInput` · `Select` · `Toggle` · `Chip` · `Badge` · `Tabs` · `Dialog` · `Toast` · `EmptyState` · `Spinner` ·
-`Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel`.
+`Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel` ·
+`ErrorState`.
+
+### Errores que enseñan (#268)
+- **`ErrorState`**: cuando una vista o tarjeta no puede cargar, muestra qué no se pudo hacer, la explicación
+  (título, causa y acción de `explain_git_error(code, stderr)`), «Reintentar» y un plegable «Detalle técnico» con el
+  mensaje original de git. Nunca se confunde con un estado vacío: si `vc.history` falla, el Historial no dice «sin
+  commits»; si el análisis de Salud falla, las tarjetas muestran «Sin datos» en vez de un skeleton eterno.
+- **Toasts**: todos tienen un botón «Cerrar aviso». Los de error van en una región `role="alert"`
+  (`aria-live="assertive"`) y se quedan hasta cerrarlos; los demás, en `role="status"` y desaparecen solos
+  (4 s; 8 s si llevan enlace).
 
 ## Patrón Wizard
 ```

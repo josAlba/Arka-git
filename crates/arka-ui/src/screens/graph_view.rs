@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::branch_reveal::{RevealMiss, RevealStep, reveal_miss, reveal_step, should_arm_reveal};
 use arka_contract::{
-    Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
+    Checkout, CommitDetailDto, ErrorDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
     GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergeStrategyDto,
     MergesFilter, RefKind, SettingsPatch, SignatureDto, StatusDto, UpdateSettings, VcAuthors,
     VcBranches, VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
@@ -21,7 +21,7 @@ use crate::components::external_tool::ExternalToolButton;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::signature::CommitSignature;
-use crate::components::ui::{Avatar, Dialog, Empty, Splitter};
+use crate::components::ui::{Avatar, Dialog, Empty, ErrorState, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
 use crate::history_filters::{active_filter_count, active_filters_label};
@@ -776,6 +776,8 @@ pub fn GraphView(
     let chips = RwSignal::new(Vec::<FilterChipDto>::new());
     let has_more = RwSignal::new(false);
     let loading = RwSignal::new(true);
+    // #268: si la primera página falla se muestra el error, no «sin commits».
+    let load_error = RwSignal::new(None::<ErrorDto>);
     let loading_more = StoredValue::new(false);
     let seq = StoredValue::new(0u64);
     // Ancho máximo de carril de lo ya cargado, actualizado por página (no se re-escanea el
@@ -878,6 +880,7 @@ pub fn GraphView(
             match r {
                 Ok(page) => {
                     if replace {
+                        load_error.try_set(None);
                         max_width.try_set(page_max_width(&page.rows));
                         rows.try_set(page.rows);
                     } else if !page.rows.is_empty() {
@@ -889,10 +892,14 @@ pub fn GraphView(
                     has_more.try_set(page.has_more);
                 }
                 Err(e) => {
-                    if !replace {
+                    if replace {
+                        rows.try_set(Vec::new());
+                        has_more.try_set(false);
+                        load_error.try_set(Some(e));
+                    } else {
                         reveal_pages.try_set_value(None);
+                        store.report(&e, &t("graph.load_failed"));
                     }
-                    store.report(&e, &t("graph.load_failed"));
                 }
             }
             if replace {
@@ -1220,7 +1227,10 @@ pub fn GraphView(
                     </div>
                 </FilterBar>
                 // Sin commits (repo recién creado) la fila WIP no tiene grafo donde ir.
-                <Show when=move || has_wip() && !loading.get() && rows.with(Vec::is_empty)>
+                <Show when=move || {
+                    has_wip() && !loading.get() && rows.with(Vec::is_empty)
+                        && load_error.with(Option::is_none)
+                }>
                     <button
                         class="wip-row"
                         type="button"
@@ -1242,6 +1252,19 @@ pub fn GraphView(
                 {move || {
                     if loading.get() {
                         view! { <Empty title=move || t("graph.loading") /> }.into_any()
+                    } else if let Some(error) = load_error.get() {
+                        let retry = move |()| {
+                            loading.set(true);
+                            load(0, true);
+                        };
+                        view! {
+                            <ErrorState
+                                title=move || t("graph.load_failed")
+                                error=error
+                                on_retry=retry
+                            />
+                        }
+                        .into_any()
                     } else if rows.with(Vec::is_empty) {
                         let title = if chips.with(Vec::is_empty) {
                             t("graph.empty_repo")
