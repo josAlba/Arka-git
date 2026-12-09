@@ -85,6 +85,11 @@ pub fn relative_time(iso: &str) -> String {
     format::relative_from_diff((then - js_sys::Date::now()) / 1000.0)
 }
 
+/// F-25.7: antigüedad en días de una fecha ISO (`NaN` si no se puede leer).
+pub fn age_days(iso: &str) -> f64 {
+    (js_sys::Date::now() - js_sys::Date::parse(iso)) / 86_400_000.0
+}
+
 /// `05 mar 2024, 14:30` en hora local.
 pub fn format_date(iso: &str) -> String {
     let d = js_sys::Date::new(&iso.into());

@@ -291,6 +291,13 @@ fn bus() -> Bus {
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(
+            Arc::new(FakeLfs::default()),
+        ))
+        .register::<VcLfsTrackPreview, _>(vc::LfsTrackPreviewHandler::new(Arc::new(
+            FakeLfs::default(),
+        )))
+        .register::<ConfigureLfs, _>(vc::ConfigureLfsHandler::new(Arc::new(FakeLfs::default())))
         // F-29: hooks de git
         .register::<VcHooks, _>(vc::HooksQueryHandler::new(hooks.clone()))
         .register::<VcHookContent, _>(vc::HookContentQueryHandler::new(hooks.clone()))
@@ -329,6 +336,18 @@ fn bus() -> Bus {
         .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
         .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
         .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
+        .register::<VcReflogExpiry, _>(vc::ReflogExpiryQueryHandler::new(refs.clone()))
+        .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
+            Arc::new(FakeCompare::default()),
+            wt.clone(),
+            branches.clone(),
+            clock.clone(),
+        ))
+        .register::<RecoverState, _>(vc::RecoverStateHandler::new(
+            integration.clone(),
+            wt.clone(),
+            branches.clone(),
+        ))
         .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
             refs.clone(),
             wt.clone(),
@@ -633,7 +652,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 240 - app_only.len());
+    assert_eq!(registered.len(), 246 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

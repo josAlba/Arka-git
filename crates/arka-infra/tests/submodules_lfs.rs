@@ -4,13 +4,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arka_contract::{
-    AddSubmodule, LfsPull, RemoveSubmodule, SubmoduleStateDto, UpdateSubmoduleRemote,
-    UpdateSubmodules, VcLfsStatus, VcSubmoduleRemotePreview, VcSubmodules,
+    AddSubmodule, ConfigureLfs, LfsPull, RemoveSubmodule, SubmoduleStateDto, UpdateSubmoduleRemote,
+    UpdateSubmodules, VcLargeFiles, VcLfsStatus, VcLfsTrackPreview, VcSubmoduleRemotePreview,
+    VcSubmodules,
 };
 use arka_core::shared::{Ctx, Handler};
-use arka_core::version_control::application::ports::WorkingTreeGateway;
+use arka_core::version_control::application::ports::{LfsGateway, WorkingTreeGateway};
 use arka_core::version_control::application::{
-    AddSubmoduleHandler, LfsPullHandler, LfsStatusQueryHandler, RemoveSubmoduleHandler,
+    AddSubmoduleHandler, ConfigureLfsHandler, LargeFilesQueryHandler, LfsPullHandler,
+    LfsStatusQueryHandler, LfsTrackPreviewHandler, RemoveSubmoduleHandler,
     SubmoduleRemotePreviewHandler, SubmodulesQueryHandler, UpdateSubmoduleRemoteHandler,
     UpdateSubmodulesHandler,
 };
@@ -110,6 +112,8 @@ async fn f_26_lista_inicializa_y_detecta_cambios_en_submodulos() {
     // Un cambio dentro del submódulo: «modificado», y Cambios lo marca como submódulo.
     std::fs::write(Path::new(&app).join("vendor/lib/README.md"), "otro").unwrap();
     assert_eq!(list(&sb, &app).await[0].state, SubmoduleStateDto::Modified);
+    // F-26.8: cambios locales dentro del submódulo.
+    assert!(list(&sb, &app).await[0].dirty);
     let status = GitWorkingTree::new(sb.git.clone())
         .status(&app)
         .await
@@ -330,5 +334,114 @@ async fn f_26_detecta_lfs_por_gitattributes_y_si_falta_la_herramienta_lo_dice() 
             .await
             .unwrap_err();
         assert_eq!(e.code, "lfs.not-installed");
+    }
+}
+
+#[tokio::test]
+async fn f_26_10_detecta_archivos_grandes_del_commit_y_nuevos_fuera_de_lfs() {
+    let sb = Sandbox::new();
+    let app = sb.repo("app").await;
+    let mb = 1024 * 1024;
+    let root = Path::new(&app);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::write(root.join("assets/grande.bin"), vec![1u8; 2 * mb]).unwrap();
+    std::fs::write(root.join("pequeno.txt"), "hola").unwrap();
+    sb.sh(&app, &["add", "."]).await;
+    sb.sh(&app, &["commit", "-q", "-m", "binario"]).await;
+    // Nuevos sin seguimiento: uno grande, uno ignorado y uno que ya cubre LFS.
+    std::fs::write(root.join("video.mov"), vec![2u8; 3 * mb]).unwrap();
+    std::fs::write(root.join("build.log"), vec![3u8; 3 * mb]).unwrap();
+    std::fs::write(root.join("logo.psd"), vec![4u8; 3 * mb]).unwrap();
+    std::fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+    std::fs::write(
+        root.join(".gitattributes"),
+        "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+
+    let gw = Arc::new(GitLfs::new(sb.git.clone()));
+    let sizes = gw.file_sizes(&app).await.expect("sizes");
+    assert!(
+        sizes
+            .iter()
+            .any(|f| f.path == "assets/grande.bin" && f.tracked && f.size == (2 * mb) as u64)
+    );
+    assert!(sizes.iter().all(|f| f.path != "build.log"));
+
+    let report = LargeFilesQueryHandler::new(gw)
+        .handle(
+            VcLargeFiles {
+                repo: app.clone(),
+                threshold_mb: Some(1),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("large files");
+    assert_eq!(
+        report
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.tracked))
+            .collect::<Vec<_>>(),
+        vec![("video.mov", false), ("assets/grande.bin", true)]
+    );
+    assert_eq!(report.suggestions[0].pattern, "*.mov");
+}
+
+#[tokio::test]
+async fn f_26_11_configurar_lfs_previsualiza_y_solo_ejecuta_con_git_lfs() {
+    let sb = Sandbox::new();
+    let app = sb.repo("app").await;
+    let gw = Arc::new(GitLfs::new(sb.git.clone()));
+    let preview = LfsTrackPreviewHandler::new(gw.clone())
+        .handle(
+            VcLfsTrackPreview {
+                repo: app.clone(),
+                install: true,
+                track: vec!["*.psd".into()],
+                untrack: vec![],
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("preview");
+    assert_eq!(
+        preview.commands,
+        vec!["git lfs install --local", "git lfs track \"*.psd\""]
+    );
+    let result = ConfigureLfsHandler::new(gw.clone())
+        .handle(
+            ConfigureLfs {
+                repo: app.clone(),
+                install: true,
+                track: vec!["*.psd".into()],
+                untrack: vec![],
+            },
+            &Ctx::default(),
+        )
+        .await;
+    // Según la máquina, git-lfs puede estar instalado o no: ambos caminos son válidos.
+    if preview.lfs_installed {
+        result.expect("configure");
+        let attrs = std::fs::read_to_string(Path::new(&app).join(".gitattributes")).unwrap();
+        assert!(attrs.contains("*.psd filter=lfs"));
+        ConfigureLfsHandler::new(gw)
+            .handle(
+                ConfigureLfs {
+                    repo: app.clone(),
+                    install: false,
+                    track: vec![],
+                    untrack: vec!["*.psd".into()],
+                },
+                &Ctx::default(),
+            )
+            .await
+            .expect("untrack");
+        let attrs = std::fs::read_to_string(Path::new(&app).join(".gitattributes")).unwrap();
+        assert!(!attrs.contains("*.psd filter=lfs"));
+    } else {
+        assert_eq!(result.unwrap_err().code, "lfs.not-installed");
+        assert!(!Path::new(&app).join(".gitattributes").exists());
     }
 }

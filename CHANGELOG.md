@@ -6,6 +6,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Reflog rediseñado y «Recuperar estado»** (F-25.7, F-25.8, #228): métricas (movimientos, HEAD actual, puntos
+  anteriores), filtros por operación, búsqueda, línea de tiempo con un color por tipo y panel de detalle con
+  «Comparar con HEAD», «Crear rama aquí», «Recuperar este estado» y «¿Por qué se hizo este cambio?» (adjunta el commit
+  al asistente). Muestra la caducidad configurada (`gc.reflogExpire*`). «Recuperar estado» es un wizard que enseña
+  qué archivos cambian, qué commits salen de la rama y los cambios sin commit, deja elegir soft/mixed/hard y crea
+  antes una rama de seguridad (activada por defecto).
+- **Pestaña «Dependencias»** (F-26.8–F-26.11, #229): sustituye a «Submódulos» con métricas (sincronización,
+  actualizaciones disponibles, tamaño LFS), la estructura del repositorio con submódulos anidados, tabla con «Abrir en
+  Arka», «Actualizar» y «Más…», insignia de cambios locales, enlace «Ver N commits nuevos», barra de LFS por tipo de
+  archivo, detector de archivos grandes y el wizard «Configurar LFS» (`git lfs install --local`, `track` y
+  `untrack`, sin commit).
 - **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
   `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
   salida conocida).

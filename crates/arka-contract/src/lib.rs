@@ -2578,6 +2578,123 @@ pub struct ExpireReflog {
 }
 message!(ExpireReflog, "vc.reflog.expire", Command, ());
 
+/// F-25.7: una regla de caducidad del reflog (`gc.reflogExpire` o `gc.reflogExpireUnreachable`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReflogExpiryRuleDto {
+    /// Valor efectivo tal como lo entiende git (`90.days`, `never`…).
+    pub value: String,
+    /// Días que se conservan las entradas; `None` si nunca caducan o no se puede interpretar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    /// `never`/`false`: las entradas no caducan.
+    #[serde(default)]
+    pub never: bool,
+    /// No está configurada: es el valor por defecto de git.
+    #[serde(default)]
+    pub is_default: bool,
+}
+
+/// F-25.7: política de caducidad del reflog del repositorio.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReflogExpiryDto {
+    /// Entradas alcanzables desde alguna referencia (por defecto 90 días).
+    pub reachable: ReflogExpiryRuleDto,
+    /// Entradas que ya no alcanza ninguna rama (por defecto 30 días).
+    pub unreachable: ReflogExpiryRuleDto,
+}
+
+/// F-25.7: lee `gc.reflogExpire` y `gc.reflogExpireUnreachable` (no muta nada).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcReflogExpiry {
+    pub repo: String,
+}
+message!(VcReflogExpiry, "vc.reflog.expiry", Query, ReflogExpiryDto);
+
+/// F-25.8: commit que entra o sale de la rama al recuperar un estado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoverCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    /// ISO 8601.
+    pub date: String,
+}
+
+/// F-25.8: qué cambiaría al llevar HEAD a otro estado del reflog.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoverPreviewDto {
+    /// Hash completo del estado que se recupera.
+    pub target: String,
+    pub short_target: String,
+    /// Hash actual de HEAD.
+    pub head: String,
+    /// Rama actual; `None` con HEAD separado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// El estado ya es el actual: no hay nada que recuperar.
+    #[serde(default)]
+    pub same_as_head: bool,
+    /// Archivos que difieren entre HEAD y el estado recuperado (`+/−`).
+    #[serde(default)]
+    pub files: Vec<CommitFileDto>,
+    #[serde(default)]
+    pub files_more: bool,
+    /// Commits que dejarían de estar en la rama (en HEAD pero no en el estado).
+    #[serde(default)]
+    pub leaving: Vec<RecoverCommitDto>,
+    #[serde(default)]
+    pub leaving_more: bool,
+    /// Commits que vuelven a la rama (en el estado pero no en HEAD).
+    #[serde(default)]
+    pub returning: Vec<RecoverCommitDto>,
+    #[serde(default)]
+    pub returning_more: bool,
+    /// Archivos con cambios sin commit (preparados o no).
+    #[serde(default)]
+    pub dirty: Vec<String>,
+    /// Hay un rebase, merge… a medias: no se puede recuperar.
+    #[serde(default)]
+    pub in_progress: bool,
+    /// Nombre libre propuesto para la rama de seguridad.
+    pub suggested_backup: String,
+}
+
+/// F-25.8: vista previa de «Recuperar estado».
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcRecoverPreview {
+    pub repo: String,
+    pub target: String,
+}
+message!(
+    VcRecoverPreview,
+    "vc.recoverPreview",
+    Query,
+    RecoverPreviewDto
+);
+
+/// F-25.8: crea (opcional) una rama de seguridad en HEAD y hace `git reset --<tipo> <target>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoverState {
+    pub repo: String,
+    pub target: String,
+    pub kind: ResetKindDto,
+    /// Rama que se crea en el HEAD actual antes del reset; `None` = sin rama de seguridad.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_branch: Option<String>,
+}
+message!(
+    RecoverState,
+    "vc.recoverState",
+    Command,
+    OperationOutcomeDto
+);
+
 /// F-25.2: operación de historia hecha desde Arka y registrada en el diario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -2730,6 +2847,9 @@ pub struct SubmoduleDto {
     /// F-26.3: nivel de anidamiento (0 = submódulo del repositorio; 1 = submódulo de un submódulo…).
     #[serde(default)]
     pub depth: u32,
+    /// F-26.8: hay archivos modificados o sin seguimiento dentro del submódulo.
+    #[serde(default)]
+    pub dirty: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2903,6 +3023,28 @@ pub struct LfsFileDto {
     pub oid: String,
     /// `false` = en el árbol solo está el puntero (falta `git lfs pull`).
     pub downloaded: bool,
+    /// F-26.9: tamaño del objeto (`git lfs ls-files -s`), en bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+}
+
+/// F-26.9: tipo de archivo para el desglose de Git LFS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LfsCategoryDto {
+    Images,
+    Media,
+    Binaries,
+    Other,
+}
+
+/// F-26.9: archivos y bytes de una categoría.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsBreakdownDto {
+    pub category: LfsCategoryDto,
+    pub files: u32,
+    pub bytes: u64,
 }
 
 /// F-26.2: uso de Git LFS en el repositorio.
@@ -2919,6 +3061,12 @@ pub struct LfsStatusDto {
     pub patterns: Vec<String>,
     #[serde(default)]
     pub files: Vec<LfsFileDto>,
+    /// F-26.9: suma de los tamaños conocidos.
+    #[serde(default)]
+    pub total_bytes: u64,
+    /// F-26.9: desglose por tipo (solo categorías con archivos, de mayor a menor).
+    #[serde(default)]
+    pub breakdown: Vec<LfsBreakdownDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2933,6 +3081,106 @@ pub struct LfsPull {
     pub repo: String,
 }
 message!(LfsPull, "vc.lfs.pull", Command, ());
+
+/// F-26.10: archivo grande que convendría llevar a Git LFS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LargeFileDto {
+    pub path: String,
+    pub size: u64,
+    /// `true` = ya está en el último commit; `false` = archivo nuevo sin seguimiento.
+    pub tracked: bool,
+    /// Patrón de LFS recomendado (`*.psd` o la propia ruta si no tiene extensión).
+    pub pattern: String,
+}
+
+/// F-26.10: patrón recomendado con los archivos que cubriría.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsSuggestionDto {
+    pub pattern: String,
+    pub files: u32,
+    pub bytes: u64,
+}
+
+/// F-26.10: detector de archivos grandes fuera de LFS.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LargeFilesDto {
+    pub threshold_bytes: u64,
+    /// Más grandes primero (100 como máximo).
+    #[serde(default)]
+    pub files: Vec<LargeFileDto>,
+    #[serde(default)]
+    pub more: bool,
+    #[serde(default)]
+    pub suggestions: Vec<LfsSuggestionDto>,
+}
+
+/// F-26.10: archivos del último commit y nuevos sin seguimiento que superan el umbral (no muta).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcLargeFiles {
+    pub repo: String,
+    /// Umbral en MB (por defecto 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold_mb: Option<u32>,
+}
+message!(VcLargeFiles, "vc.lfs.largeFiles", Query, LargeFilesDto);
+
+/// F-26.11: vista previa de «Configurar LFS» (patrones validados y comandos).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsTrackPreviewDto {
+    #[serde(default)]
+    pub install: bool,
+    /// Patrones nuevos que se añadirán (sin los que ya estaban).
+    #[serde(default)]
+    pub track: Vec<String>,
+    /// Patrones que se dejarán de gestionar.
+    #[serde(default)]
+    pub untrack: Vec<String>,
+    /// Patrones pedidos que ya estaban en `.gitattributes`.
+    #[serde(default)]
+    pub already: Vec<String>,
+    /// Comandos equivalentes, en orden.
+    #[serde(default)]
+    pub commands: Vec<String>,
+    /// `git-lfs` está instalado (si no, no se puede confirmar).
+    #[serde(default)]
+    pub lfs_installed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcLfsTrackPreview {
+    pub repo: String,
+    #[serde(default)]
+    pub install: bool,
+    #[serde(default)]
+    pub track: Vec<String>,
+    #[serde(default)]
+    pub untrack: Vec<String>,
+}
+message!(
+    VcLfsTrackPreview,
+    "vc.lfs.trackPreview",
+    Query,
+    LfsTrackPreviewDto
+);
+
+/// F-26.11: `git lfs install --local` (opcional) y `git lfs track/untrack`. Solo cambia `.gitattributes`
+/// y la configuración local; no hace commit ni migra archivos ya confirmados.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConfigureLfs {
+    pub repo: String,
+    #[serde(default)]
+    pub install: bool,
+    #[serde(default)]
+    pub track: Vec<String>,
+    #[serde(default)]
+    pub untrack: Vec<String>,
+}
+message!(ConfigureLfs, "vc.lfs.configure", Command, ());
 
 // ───────────────────────────── Ignorar desde Cambios (F-27) ─────────────────────────────
 
@@ -6123,6 +6371,9 @@ mod tests {
             ExpireReflog::TYPE,
             VcUndoPreview::TYPE,
             UndoLastOperation::TYPE,
+            VcReflogExpiry::TYPE,
+            VcRecoverPreview::TYPE,
+            RecoverState::TYPE,
             // F-26
             VcSubmodules::TYPE,
             UpdateSubmodules::TYPE,
@@ -6135,6 +6386,9 @@ mod tests {
             UpdateSubmoduleRemote::TYPE,
             VcLfsStatus::TYPE,
             LfsPull::TYPE,
+            VcLargeFiles::TYPE,
+            VcLfsTrackPreview::TYPE,
+            ConfigureLfs::TYPE,
             VcIgnorePreview::TYPE,
             IgnorePath::TYPE,
             VcHooks::TYPE,
@@ -6364,6 +6618,66 @@ mod tests {
     }
 
     #[test]
+    fn f_25_7_y_f_25_8_caducidad_y_recuperar_estado_en_camel_case() {
+        let rule = ReflogExpiryRuleDto {
+            value: "90.days".into(),
+            days: Some(90),
+            never: false,
+            is_default: true,
+        };
+        let json = serde_json::to_value(&rule).unwrap();
+        assert_eq!(json["isDefault"], true);
+        assert_eq!(json["days"], 90);
+        let msg: RecoverState = serde_json::from_str(
+            r#"{"repo":"/r","target":"abc","kind":"hard","backupBranch":"respaldo/x"}"#,
+        )
+        .unwrap();
+        assert_eq!(msg.kind, ResetKindDto::Hard);
+        assert_eq!(msg.backup_branch.as_deref(), Some("respaldo/x"));
+        let no_backup: RecoverState =
+            serde_json::from_str(r#"{"repo":"/r","target":"abc","kind":"soft"}"#).unwrap();
+        assert!(no_backup.backup_branch.is_none());
+        let preview = RecoverPreviewDto {
+            same_as_head: true,
+            suggested_backup: "respaldo/main".into(),
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&preview).unwrap();
+        assert_eq!(json["sameAsHead"], true);
+        assert_eq!(json["suggestedBackup"], "respaldo/main");
+        assert_eq!(RecoverState::TYPE, "vc.recoverState");
+        assert_eq!(VcReflogExpiry::TYPE, "vc.reflog.expiry");
+    }
+
+    #[test]
+    fn f_26_9_a_f_26_11_lfs_y_archivos_grandes_en_camel_case() {
+        let file: LfsFileDto =
+            serde_json::from_str(r#"{"path":"a.psd","oid":"x","downloaded":true}"#).unwrap();
+        assert_eq!(file.size, None);
+        let status = LfsStatusDto {
+            total_bytes: 10,
+            breakdown: vec![LfsBreakdownDto {
+                category: LfsCategoryDto::Images,
+                files: 1,
+                bytes: 10,
+            }],
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&status).unwrap();
+        assert_eq!(json["totalBytes"], 10);
+        assert_eq!(json["breakdown"][0]["category"], "images");
+        let q: VcLargeFiles = serde_json::from_str(r#"{"repo":"/r","thresholdMb":5}"#).unwrap();
+        assert_eq!(q.threshold_mb, Some(5));
+        let c: ConfigureLfs = serde_json::from_str(r#"{"repo":"/r","track":["*.psd"]}"#).unwrap();
+        assert!(!c.install && c.untrack.is_empty());
+        let p = LfsTrackPreviewDto {
+            lfs_installed: true,
+            ..Default::default()
+        };
+        assert_eq!(serde_json::to_value(&p).unwrap()["lfsInstalled"], true);
+    }
+
+    #[test]
     fn f_26_submodulos_y_lfs_serializan_en_camel_case() {
         let sub = SubmoduleDto {
             name: "vendor/lib".into(),
@@ -6376,8 +6690,10 @@ mod tests {
             ahead: Some(0),
             behind: Some(3),
             depth: 1,
+            dirty: true,
         };
         let json = serde_json::to_value(&sub).unwrap();
+        assert_eq!(json["dirty"], true);
         assert_eq!(json["state"], "commit-differs");
         assert_eq!(json["expectedCommit"], "abc");
         assert_eq!(json["behind"], 3);

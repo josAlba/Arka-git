@@ -1005,6 +1005,8 @@ pub struct FakeRefs {
     pub diff: Mutex<String>,
     /// F-25.4: commits perdidos que devuelve `lost_commits`.
     pub lost: Mutex<Vec<crate::version_control::domain::UnreachableCommit>>,
+    /// F-25.7: `(gc.reflogExpire, gc.reflogExpireUnreachable)` configurados.
+    pub expiry: Mutex<(Option<String>, Option<String>)>,
 }
 
 impl FakeRefs {
@@ -1111,6 +1113,9 @@ impl super::ports::RefGateway for FakeRefs {
     async fn expire_reflog(&self, _repo: &str, expire: &str) -> AppResult<()> {
         self.calls.lock().unwrap().push(format!("expire:{expire}"));
         Ok(())
+    }
+    async fn expiry_config(&self, _repo: &str) -> AppResult<(Option<String>, Option<String>)> {
+        Ok(self.expiry.lock().unwrap().clone())
     }
 }
 
@@ -1222,6 +1227,8 @@ pub struct FakeLfs {
     pub version: Option<String>,
     pub files: Vec<arka_contract::LfsFileDto>,
     pub calls: Mutex<Vec<String>>,
+    /// F-26.10: tamaños que devuelve `file_sizes`.
+    pub sizes: Vec<crate::version_control::domain::RepoFileSize>,
 }
 
 impl FakeLfs {
@@ -1243,6 +1250,27 @@ impl super::ports::LfsGateway for FakeLfs {
     }
     async fn pull(&self, _repo: &str, _progress: Option<Progress>) -> AppResult<()> {
         self.calls.lock().unwrap().push("pull".into());
+        Ok(())
+    }
+    async fn file_sizes(
+        &self,
+        _repo: &str,
+    ) -> AppResult<Vec<crate::version_control::domain::RepoFileSize>> {
+        Ok(self.sizes.clone())
+    }
+    async fn install(&self, _repo: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push("install".into());
+        Ok(())
+    }
+    async fn track(&self, _repo: &str, pattern: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("track:{pattern}"));
+        Ok(())
+    }
+    async fn untrack(&self, _repo: &str, pattern: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("untrack:{pattern}"));
         Ok(())
     }
 }
