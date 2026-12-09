@@ -28,24 +28,24 @@ use crate::version_control::application::ports::RefCompareGateway;
 const AI_MAX_TOKENS: u32 = 4096;
 
 /// Hashes de la revisión: base, head y merge base (desde donde se calcula el diff agregado, F-30).
-struct ResolvedRange {
-    base_hash: String,
-    head_hash: String,
-    merge_base: Option<String>,
+pub(super) struct ResolvedRange {
+    pub(super) base_hash: String,
+    pub(super) head_hash: String,
+    pub(super) merge_base: Option<String>,
 }
 
 impl ResolvedRange {
-    fn from(&self) -> &str {
+    pub(super) fn from(&self) -> &str {
         self.merge_base.as_deref().unwrap_or(&self.base_hash)
     }
 
-    fn identical(&self) -> bool {
+    pub(super) fn identical(&self) -> bool {
         self.base_hash == self.head_hash
     }
 }
 
 /// Una ref de la revisión que no existe en local suele ser la rama de una PR sin fetch.
-fn explain_unknown(e: DomainError, reference: &str) -> DomainError {
+pub(super) fn explain_unknown(e: DomainError, reference: &str) -> DomainError {
     if e.code == "compare.unknown-ref" {
         DomainError::new(
             "review.unknown-ref",
@@ -69,7 +69,7 @@ async fn resolve_head(
         .map_err(|e| explain_unknown(e, &target.head))
 }
 
-async fn resolve_range(
+pub(super) async fn resolve_range(
     compare: &dyn RefCompareGateway,
     repo: &str,
     target: &ReviewTarget,

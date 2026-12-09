@@ -59,6 +59,7 @@ fn bus() -> Bus {
     let review_gateway = Arc::new(FakeReviewGateway::default());
     // F-38: notas de commit.
     let f38_notes = Arc::new(crate::version_control::application::fakes::FakeNotes::default());
+    let f41_patches = Arc::new(crate::review::application::fakes::FakePatches::default());
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
@@ -119,6 +120,11 @@ fn bus() -> Bus {
     let ssh_gateway = Arc::new(FakeSshGateway::default());
     let ssh_keys = Arc::new(FakeSshKeys::default());
 
+    let f41_improvements = review::ImprovementsService::new(
+        assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+        Arc::new(FakeCompare::default()),
+        Arc::new(FakeReviewGit::default()),
+    );
     Bus::new()
         .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
         .register::<SaveSshConnection, _>(ssh::SaveSshConnectionHandler::new(
@@ -587,6 +593,17 @@ fn bus() -> Bus {
         .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
         .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
         .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
+        // F-41: mejoras de código con IA y diffs sugeridos
+        .register::<PlanImprovements, _>(review::PlanImprovementsHandler::new(
+            f41_improvements.clone(),
+        ))
+        .register::<AnalyzeImprovements, _>(review::AnalyzeImprovementsHandler::new(
+            f41_improvements,
+        ))
+        .register::<CheckSuggestedPatch, _>(review::CheckSuggestedPatchHandler::new(
+            f41_patches.clone(),
+        ))
+        .register::<ApplySuggestedPatch, _>(review::ApplySuggestedPatchHandler::new(f41_patches))
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
@@ -714,7 +731,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 267 - app_only.len());
+    assert_eq!(registered.len(), 271 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
