@@ -14,11 +14,13 @@ use leptos::prelude::*;
 use super::github::CreatePullRequestWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::rebase::RebaseWizard;
+use crate::binary_diff::compare_sides;
 use crate::compare::{
     assistant_reference, authors, decode_recent, default_base, default_compared, encode_recent,
     filter_commits, filter_files, merge_preset, pr_branches, push_recent, ref_suggestions,
     state_class, state_label,
 };
+use crate::components::blob_viewer::BlobSides;
 use crate::components::changed_files::{FilesPanel, FilesToolbar};
 use crate::components::diff_view::DiffView;
 use crate::components::ui::{Callout, Empty};
@@ -580,6 +582,16 @@ pub fn CompareView(
                         <DiffView
                             diff=Signal::derive(move || diff.data.get().flatten())
                             loading=Signal::derive(move || diff.loading.get() && selected.with(Option::is_some))
+                            blobs=Signal::derive(move || {
+                                result
+                                    .with(|r| {
+                                        r.as_ref()
+                                            .map(|d| {
+                                                compare_sides(&d.base_hash, &d.compared_hash, d.merge_base.as_deref())
+                                            })
+                                    })
+                                    .map(|(old, new)| BlobSides { repo: path.get_value(), old, new })
+                            })
                         />
                     </section>
                 </div>

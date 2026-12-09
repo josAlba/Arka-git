@@ -37,7 +37,8 @@ test.describe('#231 · botón dividido de la barra de acciones', () => {
     await expect(caret).toHaveAttribute('aria-expanded', 'true');
     const menu = page.locator('#integrate-menu');
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitem')).toHaveCount(3);
+    // Merge, rebase, reset y «Aplicar parche…» (F-36).
+    await expect(menu.getByRole('menuitem')).toHaveCount(4);
     const transform = await caret
       .locator('.caret-icon')
       .evaluate((el) => getComputedStyle(el).transform);

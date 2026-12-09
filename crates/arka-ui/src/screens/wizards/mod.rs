@@ -7,6 +7,8 @@ pub mod init;
 pub mod lfs;
 pub mod merge;
 pub mod optimize;
+pub mod patch_export;
+pub mod patch_import;
 pub mod pick_revert;
 pub mod profile_setup;
 pub mod rebase;

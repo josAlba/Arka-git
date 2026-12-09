@@ -677,6 +677,7 @@ impl IntegrationGateway for GitIntegration {
             Some(RepoOperation::Merge) => git_args!["merge", "--continue"],
             Some(RepoOperation::CherryPick) => git_args!["cherry-pick", "--continue"],
             Some(RepoOperation::Revert) => git_args!["revert", "--continue"],
+            Some(RepoOperation::Am) => git_args!["am", "--continue"],
             None => {
                 return fail(
                     "integration.no-operation",
@@ -717,6 +718,7 @@ impl IntegrationGateway for GitIntegration {
             Some(RepoOperation::Merge) => git_args!["merge", "--abort"],
             Some(RepoOperation::CherryPick) => git_args!["cherry-pick", "--abort"],
             Some(RepoOperation::Revert) => git_args!["revert", "--abort"],
+            Some(RepoOperation::Am) => git_args!["am", "--abort"],
             None => {
                 return fail(
                     "integration.no-operation",
@@ -742,6 +744,7 @@ impl IntegrationGateway for GitIntegration {
             Some(RepoOperation::Rebase) => git_args!["rebase", "--skip"],
             Some(RepoOperation::CherryPick) => git_args!["cherry-pick", "--skip"],
             Some(RepoOperation::Revert) => git_args!["revert", "--skip"],
+            Some(RepoOperation::Am) => git_args!["am", "--skip"],
             Some(RepoOperation::Merge) => {
                 return fail(
                     "integration.skip-unsupported",
@@ -755,7 +758,13 @@ impl IntegrationGateway for GitIntegration {
                 );
             }
         };
-        self.git.exec(repo, &args).await?;
+        if let Err(e) = self.git.exec(repo, &args).await {
+            // F-36: al saltar, el siguiente parche de `git am` puede volver a chocar.
+            if self.has_conflict(repo).await {
+                return Ok(self.in_progress(repo).await);
+            }
+            return Err(e);
+        }
         Ok(self.outcome(repo, "Commit actual saltado.").await)
     }
 }

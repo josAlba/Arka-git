@@ -767,6 +767,67 @@ pub trait RefCompareGateway: Send + Sync {
     async fn file_diff(&self, repo: &str, from: &str, to: &str, path: &str) -> AppResult<String>;
 }
 
+/// F-35: bisect guiado sobre git (salidas crudas; el estado se construye en el dominio).
+#[async_trait]
+pub trait BisectGateway: Send + Sync {
+    /// Hash del commit al que apunta la ref; `bisect.unknown-ref` si no existe.
+    async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String>;
+    /// `git merge-base --is-ancestor <ancestor> <descendant>`.
+    async fn is_ancestor(&self, repo: &str, ancestor: &str, descendant: &str) -> AppResult<bool>;
+    /// Número de commits de `<good>..<bad>` (incluye el malo).
+    async fn count_range(&self, repo: &str, good: &str, bad: &str) -> AppResult<u32>;
+    /// Salida de `git bisect log`; `None` si no hay un bisect en curso.
+    async fn log(&self, repo: &str) -> AppResult<Option<String>>;
+    /// Rama o commit previo al bisect (`.git/BISECT_START`).
+    async fn original_head(&self, repo: &str) -> AppResult<Option<String>>;
+    /// Commit en [`crate::version_control::domain::BISECT_LOG_FORMAT`] (vacío si no existe).
+    async fn describe(&self, repo: &str, rev: &str) -> AppResult<String>;
+    /// `git log <bad> --not <good>…` en [`crate::version_control::domain::BISECT_LOG_FORMAT`].
+    async fn range(&self, repo: &str, bad: &str, good: &[String]) -> AppResult<String>;
+    /// `git bisect start <bad> <good>`.
+    async fn start(&self, repo: &str, bad: &str, good: &str) -> AppResult<()>;
+    /// `git bisect good|bad|skip` sobre HEAD.
+    async fn mark(&self, repo: &str, verdict: arka_contract::BisectVerdictDto) -> AppResult<()>;
+    /// `git bisect reset`: vuelve al HEAD previo y borra el estado.
+    async fn reset(&self, repo: &str) -> AppResult<()>;
+}
+
+/// F-38.1: archivar una rama, tag o commit con `git archive`.
+#[async_trait]
+pub trait ArchiveGateway: Send + Sync {
+    /// Hash del commit al que apunta la ref; `archive.unknown-ref` si no existe.
+    async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String>;
+    /// ¿Existe ya un archivo en esa ruta?
+    async fn exists(&self, path: &str) -> bool;
+    /// Ejecuta `git archive` con [`crate::version_control::domain::archive_args`] y devuelve el
+    /// tamaño en bytes del archivo creado. Si falla, no deja un archivo a medias.
+    async fn archive(
+        &self,
+        repo: &str,
+        plan: &crate::version_control::domain::ArchivePlan,
+        commit: &str,
+        progress: Option<Progress>,
+    ) -> AppResult<u64>;
+}
+
+/// F-38.2–F-38.5: notas de commit en `refs/notes/commits` (salidas crudas).
+#[async_trait]
+pub trait NotesGateway: Send + Sync {
+    /// Salida de `git notes show <hash>` (vacía si el commit no tiene nota).
+    async fn show(&self, repo: &str, hash: &str) -> AppResult<String>;
+    /// `git notes add -f -F - <hash>` con el texto por stdin.
+    async fn set(&self, repo: &str, hash: &str, text: &str) -> AppResult<()>;
+    /// `git notes remove --ignore-missing <hash>`.
+    async fn remove(&self, repo: &str, hash: &str) -> AppResult<()>;
+    /// Salida de `git notes list` (vacía si no hay notas).
+    async fn list(&self, repo: &str) -> AppResult<String>;
+    /// `git log --no-walk` de esos commits con
+    /// [`crate::version_control::domain::NOTES_LOG_FORMAT`].
+    async fn log(&self, repo: &str, hashes: &[String]) -> AppResult<String>;
+    /// `git push <remoto> refs/notes/*:refs/notes/*`.
+    async fn push(&self, repo: &str, remote: &str, progress: Option<Progress>) -> AppResult<()>;
+}
+
 /// F-40: sparse checkout en cono y clonado parcial del worktree.
 #[async_trait]
 pub trait SparseGateway: Send + Sync {
@@ -787,4 +848,24 @@ pub trait SparseGateway: Send + Sync {
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()
+}
+
+/// F-36: exportar e importar parches con git (salidas crudas; se interpretan en el dominio).
+#[async_trait]
+pub trait PatchFileGateway: Send + Sync {
+    /// Salida de `git log --numstat --format=PATCH_LOG_FORMAT <revs>`.
+    async fn export_log(&self, repo: &str, revs: &[String]) -> AppResult<String>;
+    /// `git format-patch --stdout <revs>` escrito en `path`; `patch.file-exists` si ya existe.
+    async fn export_single(&self, repo: &str, revs: &[String], path: &str) -> AppResult<()>;
+    /// `git format-patch -o <dir> <revs>`: rutas de la serie numerada creada.
+    async fn export_series(&self, repo: &str, revs: &[String], dir: &str)
+    -> AppResult<Vec<String>>;
+    /// Contenido de un archivo de parche (ya validado).
+    async fn read_file(&self, path: &str) -> AppResult<String>;
+    /// `git apply --check`: `None` si aplica limpio; si no, la salida de error.
+    async fn check(&self, repo: &str, patch: &str) -> AppResult<Option<String>>;
+    /// `git am --3way`: los conflictos dejan la operación en curso.
+    async fn am(&self, repo: &str, patch: &str) -> AppResult<OperationOutcome>;
+    /// `git apply`: solo el árbol de trabajo, todo o nada.
+    async fn apply(&self, repo: &str, patch: &str) -> AppResult<()>;
 }

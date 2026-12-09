@@ -27,13 +27,17 @@ pub use assistant_context::{ChatRepoTextSource, format_pull_request};
 pub use audit::{AuditLog, DEFAULT_AUDIT_CAPACITY, redact};
 pub use binary::resolve_program;
 pub use env::{EnvironmentProbe, ToolVersions};
+pub use git::GitBisect;
 pub use git::{
-    GitBranches, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles,
-    GitIntegration, GitLfs, GitOptions, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
-    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
-    GitReview, GitRunner, GitSignatures, GitSparseCheckout, GitStashes, GitSubmodules, GitTags,
-    GitWorkingTree, GitWorktrees, HookRunLog, map_git_error,
+    GitBlobs, GitBranches, GitConfigCli, GitConflict, GitHistoryReader, GitHooks,
+    GitIdentityConfig, GitIgnoreFiles, GitIntegration, GitLfs, GitOptions, GitPatches,
+    GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
+    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitReview, GitRunner,
+    GitSignatures, GitSparseCheckout, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
+    GitWorktrees, HookRunLog, map_git_error,
 };
+// F-38: archivar y notas de commit.
+pub use git::{GitArchive, GitNotes};
 pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};
 pub use ssh::SshCli;
