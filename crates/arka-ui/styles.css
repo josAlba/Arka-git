@@ -41,6 +41,10 @@
   --space-7: 28px;
   --space-8: 32px;
   --transition: 150ms ease;
+  /* Presupuesto de movimiento (05-ux-ui): microinteracciones ≤ 150 ms; superficies y progreso ≤ 200 ms. */
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --font-xs: 11px;
   --font-sm: 12px;
   --font-base: 13px;
@@ -171,6 +175,28 @@ select {
   * {
     transition: none !important;
     animation: none !important;
+  }
+  /* Los indicadores de carga no se congelan: pulso de opacidad lento, sin movimiento.
+     `:root` sube la especificidad por encima de los `.vista *` de cada pantalla. */
+  :root .spinner,
+  :root .health-refresh-icon.spin .icon,
+  :root .assistant-live-orb::after,
+  :root .loading-logo,
+  :root .loading-bar span {
+    animation: reduced-pulse 1.6s ease-in-out infinite !important;
+  }
+  /* Conserva el retardo anti-parpadeo del overlay de carga, sin fundido. */
+  :root .loading-overlay {
+    animation: loading-in 1ms linear 300ms forwards !important;
+  }
+}
+@keyframes reduced-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
   }
 }
 .mono {
@@ -417,7 +443,7 @@ select {
   place-items: center;
   background: var(--bg-0);
   opacity: 0;
-  animation: loading-in 160ms ease 300ms forwards;
+  animation: loading-in var(--dur-1) ease 300ms forwards;
 }
 @keyframes loading-in {
   to {
@@ -477,15 +503,7 @@ select {
     transform: translateX(350%);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .loading-overlay {
-    animation-delay: 0s;
-  }
-  .loading-logo,
-  .loading-bar span {
-    animation: none;
-  }
-}
+/* Con `prefers-reduced-motion` el logo y la barra pulsan en opacidad (regla global de arriba). */
 .profile-wrap {
   position: relative;
 }
@@ -974,7 +992,7 @@ select {
   height: 100%;
   background: var(--accent);
   border-radius: var(--radius-sm);
-  transition: width 0.2s;
+  transition: width var(--dur-2);
 }
 
 /* ───────── Toasts ───────── */
@@ -1637,8 +1655,8 @@ select {
 /* Solo en el dashboard de Salud: Memoria reutiliza .health-card en su columna y no debe recortarse. */
 .health-view:not(.memory-view) .health-card {
   overflow: hidden;
-  animation: health-card-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  animation-delay: calc(var(--i, 0) * 70ms);
+  animation: health-card-in var(--dur-2) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
 }
 .health-card-score {
   grid-column: span 7;
@@ -1701,7 +1719,7 @@ select {
 .health-chevron .icon {
   width: 16px;
   height: 16px;
-  transition: transform 0.2s ease;
+  transition: transform var(--dur-1) ease;
 }
 .health-chevron.open .icon {
   transform: rotate(90deg);
@@ -1777,7 +1795,7 @@ select {
   stroke-dasharray: var(--ring-c);
   stroke-dashoffset: var(--ring-offset);
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ring-color) 45%, transparent));
-  animation: health-ring-fill 1.2s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  animation: health-ring-fill var(--dur-2) var(--ease-out) both;
 }
 .health-ring-label {
   position: absolute;
@@ -1838,8 +1856,8 @@ select {
   border-radius: 999px;
   color: var(--fg-2);
   background: color-mix(in srgb, var(--fg-2) 16%, transparent);
-  animation: health-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  animation-delay: calc(350ms + var(--i, 0) * 110ms);
+  animation: health-pop var(--dur-1) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
 }
 .health-check-icon .icon {
   width: 13px;
@@ -1877,7 +1895,7 @@ select {
   gap: 8px;
   font-size: 12px;
   color: var(--fg-1);
-  animation: health-card-in 0.3s ease both;
+  animation: health-card-in var(--dur-2) var(--ease-out) both;
 }
 .health-reco-list li {
   display: flex;
@@ -1917,14 +1935,14 @@ select {
   width: var(--w);
   min-width: 0;
   transform-origin: left center;
-  animation: health-grow 0.9s cubic-bezier(0.25, 0.8, 0.25, 1) both 0.25s;
+  animation: health-grow var(--dur-2) var(--ease-out) both;
 }
 .health-bar-seg.loose {
   background: var(--hl-loose);
 }
 .health-bar-seg.packed {
   background: var(--hl-packed);
-  animation-delay: 0.4s;
+  animation-delay: 60ms;
 }
 .health-legend {
   list-style: none;
@@ -2014,7 +2032,7 @@ select {
 }
 .health-chart-area {
   fill: url(#health-area-fill);
-  animation: health-fade 0.8s ease both 0.7s;
+  animation: health-fade var(--dur-2) ease both var(--dur-2);
 }
 .health-chart-line {
   fill: none;
@@ -2024,14 +2042,14 @@ select {
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: health-draw 1.2s cubic-bezier(0.45, 0.05, 0.25, 1) both 0.2s;
+  animation: health-draw var(--dur-2) var(--ease-out) both;
 }
 .health-chart-dot {
   fill: var(--bg-1);
   stroke: var(--accent);
   stroke-width: 2;
-  animation: health-fade 0.3s ease both;
-  animation-delay: calc(0.9s + var(--i, 0) * 40ms);
+  animation: health-fade var(--dur-1) ease both;
+  animation-delay: calc(var(--dur-2) + var(--i, 0) * 20ms);
 }
 .health-trend-empty {
   flex: 1;
@@ -2045,7 +2063,7 @@ select {
   text-align: center;
   border: 1px dashed var(--border);
   border-radius: var(--radius);
-  animation: health-fade 0.5s ease both;
+  animation: health-fade var(--dur-2) ease both;
 }
 .health-trend-empty > .icon {
   width: 26px;
@@ -2087,7 +2105,7 @@ select {
   gap: 8px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
-  animation: health-card-in 0.3s ease both;
+  animation: health-card-in var(--dur-2) var(--ease-out) both;
 }
 .health-chip {
   align-self: flex-start;
@@ -2251,7 +2269,7 @@ select {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  animation: health-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: health-pop var(--dur-1) var(--ease-out) both;
 }
 .health-pill .icon {
   width: 14px;
@@ -3523,7 +3541,7 @@ kbd {
 .graph-node-ring {
   transform-box: fill-box;
   transform-origin: center;
-  animation: graph-ring-in 220ms ease-out;
+  animation: graph-ring-in var(--dur-1) var(--ease-out);
 }
 @keyframes graph-ring-in {
   from {
@@ -7003,7 +7021,7 @@ kbd {
       color-mix(in srgb, var(--accent-2) 7%, transparent) 100%
     ),
     var(--bg-1);
-  animation: assistant-rise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: assistant-rise var(--dur-2) var(--ease-out) both;
 }
 .assistant-live-orb {
   position: relative;
@@ -7113,7 +7131,7 @@ kbd {
   border-radius: 4px;
   color: var(--step);
   background: color-mix(in srgb, var(--step) 14%, transparent);
-  animation: assistant-pop 0.25s ease-out both;
+  animation: assistant-pop var(--dur-1) var(--ease-out) both;
 }
 .assistant-live-step .icon {
   width: 10px;
@@ -7302,7 +7320,7 @@ kbd {
   padding: 4px 10px 10px;
   list-style: none;
   border-top: 1px solid var(--border);
-  animation: assistant-rise 0.2s ease-out both;
+  animation: assistant-rise var(--dur-2) var(--ease-out) both;
 }
 .assistant-step {
   position: relative;
@@ -7455,7 +7473,7 @@ kbd {
   --mode-plan: #6d28d9;
 }
 .assistant-msg {
-  animation: assistant-rise 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: assistant-rise var(--dur-2) var(--ease-out) both;
 }
 .assistant-avatar-ai {
   display: grid;
@@ -7605,7 +7623,7 @@ h4.assistant-md-h {
   margin: auto 0;
   padding: 18px 6px 8px;
   text-align: center;
-  animation: assistant-rise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: assistant-rise var(--dur-2) var(--ease-out) both;
 }
 .assistant-empty-mark {
   display: grid;
@@ -7617,7 +7635,6 @@ h4.assistant-md-h {
   color: #0b0e14;
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 30%, transparent);
-  animation: assistant-float 4s ease-in-out infinite;
 }
 .assistant-empty-mark .icon {
   width: 22px;
@@ -7854,7 +7871,7 @@ h4.assistant-md-h {
   inset: 0 auto 0 0;
   border-radius: 2px;
   background: var(--accent);
-  transition: width 0.3s ease;
+  transition: width var(--dur-2) ease;
 }
 .assistant-context-text {
   overflow: hidden;
@@ -7936,15 +7953,6 @@ h4.assistant-md-h {
 }
 .assistant-keys {
   white-space: nowrap;
-}
-@keyframes assistant-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
 }
 @media (max-width: 1100px) {
   .repo.assistant-open {
@@ -8820,7 +8828,7 @@ h4.assistant-md-h {
 }
 .mg-band {
   fill: transparent;
-  transition: fill 300ms ease;
+  transition: fill var(--dur-1) ease;
 }
 .mg-lane.current .mg-band {
   fill: color-mix(in srgb, var(--accent) 6%, transparent);
@@ -8838,7 +8846,7 @@ h4.assistant-md-h {
   font-size: 11px;
   font-weight: 700;
   fill: var(--fg-2);
-  transition: fill 300ms ease;
+  transition: fill var(--dur-1) ease;
 }
 .mg-lane-count {
   font-size: 10px;
@@ -8857,8 +8865,8 @@ h4.assistant-md-h {
   stroke-width: 1.1;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  transition: stroke-dashoffset 650ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease,
-    stroke 300ms ease;
+  transition: stroke-dashoffset var(--dur-2) var(--ease-out), opacity var(--dur-1) ease,
+    stroke var(--dur-1) ease;
   opacity: 0;
 }
 .mg-link.tree {
@@ -8892,13 +8900,13 @@ h4.assistant-md-h {
   stroke-width: 1.6;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: mg-draw 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: mg-draw var(--dur-2) var(--ease-out) forwards;
   filter: drop-shadow(0 0 4px color-mix(in srgb, var(--mg-hub) 70%, transparent));
 }
 
 .mg-node {
   opacity: 0;
-  transition: opacity 300ms ease;
+  transition: opacity var(--dur-1) ease;
 }
 .mg-node.active,
 .mg-node.done {
@@ -8916,7 +8924,7 @@ h4.assistant-md-h {
   stroke: var(--bg-1);
   transform-box: fill-box;
   transform-origin: center;
-  transition: transform 300ms ease;
+  transition: transform var(--dur-1) ease;
 }
 .mg-node.root .mg-shape {
   fill: var(--mg-root);
@@ -9141,7 +9149,7 @@ h4.assistant-md-h {
   overflow: auto;
 }
 .mg-event {
-  animation: mg-slide-in 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: mg-slide-in var(--dur-2) var(--ease-out);
 }
 .mg-event-btn {
   display: flex;
@@ -9520,7 +9528,7 @@ h4.assistant-md-h {
   display: block;
   height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--mg-hub, var(--accent)));
-  transition: width 600ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width var(--dur-2) var(--ease-out);
 }
 .memory-progress.live > span {
   background-image: linear-gradient(
@@ -9601,7 +9609,7 @@ h4.assistant-md-h {
   place-items: center;
   background: color-mix(in srgb, var(--bg-0) 55%, transparent);
   backdrop-filter: blur(6px);
-  animation: gf-fade 240ms ease-out;
+  animation: gf-fade var(--dur-2) ease-out;
 }
 .gf-modal {
   --gf-dim: 0.2;
@@ -9617,12 +9625,12 @@ h4.assistant-md-h {
   overflow: hidden;
   transform-origin: var(--gf-origin-x, 50%) var(--gf-origin-y, 50%);
   transition:
-    width 260ms ease,
-    height 260ms ease,
-    border-radius 260ms ease;
+    width var(--dur-2) ease,
+    height var(--dur-2) ease,
+    border-radius var(--dur-2) ease;
 }
 .gf-modal.gf-intro {
-  animation: gf-open 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: gf-open var(--dur-2) var(--ease-out);
 }
 .gf-modal.is-fullscreen {
   width: 100vw;
@@ -9757,7 +9765,7 @@ h4.assistant-md-h {
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg-1) 70%, var(--bg-0));
-  animation: gf-fade 180ms ease-out;
+  animation: gf-fade var(--dur-1) ease-out;
 }
 .gf-filter-row,
 .gf-chips {
@@ -9879,9 +9887,9 @@ h4.assistant-md-h {
   stroke-linejoin: round;
   cursor: pointer;
   transition:
-    opacity 220ms ease,
-    stroke-width 220ms ease,
-    stroke 220ms ease;
+    opacity var(--dur-1) ease,
+    stroke-width var(--dur-1) ease,
+    stroke var(--dur-1) ease;
 }
 .gf-track.topo {
   stroke-width: 3;
@@ -9907,7 +9915,7 @@ h4.assistant-md-h {
 }
 .gf-intro .gf-track {
   stroke-dasharray: 1;
-  animation: gf-draw 420ms ease-out both;
+  animation: gf-draw var(--dur-2) ease-out both;
 }
 @keyframes gf-draw {
   from {
@@ -9918,10 +9926,10 @@ h4.assistant-md-h {
   }
 }
 .gf-station {
-  transition: opacity 220ms ease;
+  transition: opacity var(--dur-1) ease;
 }
 .gf-intro .gf-station {
-  animation: gf-pop 260ms ease-out both;
+  animation: gf-pop var(--dur-1) ease-out both;
 }
 @keyframes gf-pop {
   from {
@@ -9937,7 +9945,7 @@ h4.assistant-md-h {
   stroke-width: 3;
   transition:
     stroke-width 120ms ease,
-    fill 220ms ease;
+    fill var(--dur-1) ease;
 }
 .gf-dot.unpushed {
   stroke-dasharray: 4 3;
@@ -10640,7 +10648,7 @@ h4.assistant-md-h {
   --dash-amber: #f0b45b;
   --dash-panel: color-mix(in srgb, var(--bg-1) 88%, var(--dash-violet) 3%);
   --dash-border: color-mix(in srgb, var(--border) 75%, var(--dash-violet) 25%);
-  --dash-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dash-ease: var(--ease-out);
 }
 :root[data-theme='light'] {
   --dash-panel: #ffffff;
@@ -10665,45 +10673,6 @@ h4.assistant-md-h {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-@keyframes dash-float {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-2deg);
-  }
-  50% {
-    transform: translateY(-9px) rotate(2deg);
-  }
-}
-@keyframes dash-wave {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-160px);
-  }
-}
-@keyframes dash-twinkle {
-  0%,
-  100% {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@keyframes dash-glow {
-  0%,
-  100% {
-    transform: translate(0, 0) scale(1);
-    opacity: 0.55;
-  }
-  50% {
-    transform: translate(-30px, 12px) scale(1.15);
-    opacity: 0.85;
   }
 }
 @keyframes dash-grow {
@@ -10743,8 +10712,8 @@ h4.assistant-md-h {
 }
 
 .dash-in {
-  animation: dash-rise 520ms var(--dash-ease) both;
-  animation-delay: calc(var(--i, 0) * 60ms);
+  animation: dash-rise var(--dur-2) var(--dash-ease) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
 }
 
 /* ── Marco: barra lateral + contenido ── */
@@ -10775,14 +10744,13 @@ h4.assistant-md-h {
   align-items: center;
   gap: 10px;
   padding: 4px 8px 16px;
-  animation: dash-fade-left 500ms var(--dash-ease) both;
+  animation: dash-fade-left var(--dur-2) var(--dash-ease) both;
 }
 .home-brand-logo {
   width: 34px;
   height: 34px;
   object-fit: contain;
   filter: drop-shadow(0 4px 12px color-mix(in srgb, var(--dash-violet) 55%, transparent));
-  animation: dash-float 6s ease-in-out infinite;
 }
 .home-brand-name {
   font-size: 20px;
@@ -10815,7 +10783,7 @@ h4.assistant-md-h {
   color: var(--fg-1);
   text-align: left;
   cursor: pointer;
-  transition: background var(--transition), color var(--transition), transform 200ms var(--dash-ease);
+  transition: background var(--transition), color var(--transition), transform var(--dur-1) var(--dash-ease);
 }
 .home-nav-item:hover,
 .home-nav-group:hover {
@@ -10866,7 +10834,7 @@ h4.assistant-md-h {
 }
 .home-nav-group .chev {
   display: inline-grid;
-  transition: transform 200ms var(--dash-ease);
+  transition: transform var(--dur-1) var(--dash-ease);
   transform: rotate(-90deg);
 }
 .home-nav-group .chev.open {
@@ -10890,8 +10858,8 @@ h4.assistant-md-h {
   color: var(--fg-1);
   text-align: left;
   cursor: pointer;
-  animation: dash-fade-left 360ms var(--dash-ease) both;
-  animation-delay: calc(var(--i, 0) * 45ms);
+  animation: dash-fade-left var(--dur-2) var(--dash-ease) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
 }
 .home-fav:hover {
   background: var(--bg-hover);
@@ -11081,7 +11049,7 @@ h4.assistant-md-h {
   transform: translateX(3px);
 }
 .dash-link .icon {
-  transition: transform 200ms var(--dash-ease);
+  transition: transform var(--dur-1) var(--dash-ease);
 }
 .dash-muted-block {
   margin: 4px 0;
@@ -11113,7 +11081,6 @@ h4.assistant-md-h {
   border-radius: 50%;
   background: radial-gradient(circle, color-mix(in srgb, var(--dash-violet) 45%, transparent), transparent 70%);
   filter: blur(10px);
-  animation: dash-glow 9s ease-in-out infinite;
   pointer-events: none;
 }
 .dash-hero-text {
@@ -11159,7 +11126,7 @@ h4.assistant-md-h {
   font-weight: 600;
   cursor: pointer;
   backdrop-filter: blur(6px);
-  transition: transform 220ms var(--dash-ease), border-color var(--transition), box-shadow 220ms var(--dash-ease);
+  transition: transform var(--dur-1) var(--dash-ease), border-color var(--transition), box-shadow var(--dur-1) var(--dash-ease);
 }
 .dash-feature:hover {
   transform: translateY(-3px);
@@ -11200,7 +11167,6 @@ h4.assistant-md-h {
   width: 128px;
   margin-left: -64px;
   filter: drop-shadow(0 18px 24px color-mix(in srgb, var(--dash-violet-2) 60%, transparent));
-  animation: dash-float 5s ease-in-out infinite;
 }
 .dash-waves {
   position: absolute;
@@ -11212,16 +11178,11 @@ h4.assistant-md-h {
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 35%);
   mask-image: linear-gradient(90deg, transparent, #000 35%);
 }
-.dash-waves .wave {
-  animation: dash-wave 6s linear infinite;
-}
 .dash-waves .w1 {
   fill: color-mix(in srgb, var(--dash-blue) 30%, transparent);
 }
 .dash-waves .w2 {
   fill: color-mix(in srgb, var(--dash-violet-2) 40%, transparent);
-  animation-duration: 4.5s;
-  animation-direction: reverse;
 }
 .spark {
   position: absolute;
@@ -11230,7 +11191,6 @@ h4.assistant-md-h {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 0 10px 2px color-mix(in srgb, var(--dash-violet) 80%, transparent);
-  animation: dash-twinkle 3s ease-in-out infinite;
 }
 .spark.s1 {
   top: 12px;
@@ -11239,12 +11199,10 @@ h4.assistant-md-h {
 .spark.s2 {
   top: 48px;
   right: 14px;
-  animation-delay: 1s;
 }
 .spark.s3 {
   top: 2px;
   right: 70px;
-  animation-delay: 2s;
 }
 @media (max-width: 860px) {
   .dash-hero-art {
@@ -11270,7 +11228,7 @@ h4.assistant-md-h {
   color: var(--fg-0);
   text-align: left;
   cursor: pointer;
-  transition: transform 220ms var(--dash-ease), border-color var(--transition), box-shadow 220ms var(--dash-ease);
+  transition: transform var(--dur-1) var(--dash-ease), border-color var(--transition), box-shadow var(--dur-1) var(--dash-ease);
 }
 .dash-stat:hover {
   transform: translateY(-3px);
@@ -11289,7 +11247,7 @@ h4.assistant-md-h {
   border-radius: 12px;
   background: color-mix(in srgb, var(--sc) 20%, transparent);
   color: var(--sc);
-  transition: transform 260ms var(--dash-ease);
+  transition: transform var(--dur-1) var(--dash-ease);
 }
 .dash-stat-icon .icon {
   display: grid;
@@ -11345,7 +11303,7 @@ h4.assistant-md-h {
   color: var(--fg-1);
   font-size: var(--font-sm);
   cursor: pointer;
-  transition: all 200ms var(--dash-ease);
+  transition: all var(--dur-1) var(--dash-ease);
 }
 .dash-chip:hover {
   color: var(--fg-0);
@@ -11407,9 +11365,9 @@ h4.assistant-md-h {
   border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   border-radius: 10px;
   cursor: pointer;
-  animation: dash-rise 420ms var(--dash-ease) both;
-  animation-delay: calc(200ms + var(--i, 0) * 40ms);
-  transition: background var(--transition), transform 200ms var(--dash-ease);
+  animation: dash-rise var(--dur-2) var(--dash-ease) both;
+  animation-delay: calc(60ms + var(--i, 0) * 30ms);
+  transition: background var(--transition), transform var(--dur-1) var(--dash-ease);
 }
 .home-repo-row:hover {
   background: var(--bg-hover);
@@ -11434,7 +11392,7 @@ h4.assistant-md-h {
   background: none;
   color: var(--fg-2);
   cursor: pointer;
-  transition: transform 200ms var(--dash-ease), color var(--transition);
+  transition: transform var(--dur-1) var(--dash-ease), color var(--transition);
 }
 .dash-star:hover {
   transform: scale(1.18) rotate(-8deg);
@@ -11463,7 +11421,7 @@ h4.assistant-md-h {
   color: color-mix(in srgb, var(--c) 60%, var(--fg-0));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 50%, transparent);
   font-weight: 700;
-  transition: transform 220ms var(--dash-ease);
+  transition: transform var(--dur-1) var(--dash-ease);
 }
 .dash-repo-text {
   display: flex;
@@ -11547,8 +11505,8 @@ h4.assistant-md-h {
   border-radius: 2px;
   background: var(--heat-1);
   transform-origin: bottom;
-  animation: dash-grow 500ms var(--dash-ease) both;
-  animation-delay: calc(300ms + var(--i) * 25ms);
+  animation: dash-grow var(--dur-2) var(--dash-ease) both;
+  animation-delay: calc(60ms + var(--i) * 20ms);
 }
 .dash-bar.l0 {
   background: var(--bg-3);
@@ -11585,7 +11543,7 @@ h4.assistant-md-h {
   border-radius: 12px;
   background: var(--bg-1);
   box-shadow: var(--shadow-md), 0 20px 40px -20px rgba(0, 0, 0, 0.7);
-  animation: dash-rise 180ms var(--dash-ease) both;
+  animation: dash-rise var(--dur-2) var(--dash-ease) both;
   cursor: default;
 }
 .dash-menu button {
@@ -11653,8 +11611,8 @@ h4.assistant-md-h {
   color: var(--fg-0);
   text-align: left;
   cursor: pointer;
-  animation: dash-fade-left 400ms var(--dash-ease) both;
-  animation-delay: calc(250ms + var(--i, 0) * 60ms);
+  animation: dash-fade-left var(--dur-2) var(--dash-ease) both;
+  animation-delay: calc(60ms + var(--i, 0) * 30ms);
   transition: background var(--transition);
 }
 .dash-feed-item:hover,
@@ -11745,9 +11703,9 @@ h4.assistant-md-h {
   min-height: 40px;
   padding: 0 6px;
   border-radius: 10px;
-  animation: dash-fade-left 400ms var(--dash-ease) both;
-  animation-delay: calc(300ms + var(--i, 0) * 60ms);
-  transition: background var(--transition), opacity 300ms;
+  animation: dash-fade-left var(--dur-2) var(--dash-ease) both;
+  animation-delay: calc(60ms + var(--i, 0) * 30ms);
+  transition: background var(--transition), opacity var(--dur-1);
 }
 .dash-task:hover {
   background: var(--bg-hover);
@@ -11829,17 +11787,6 @@ h4.assistant-md-h {
   inset: -4px;
   border-radius: 50%;
   border: 1px solid color-mix(in srgb, var(--dash-violet) 45%, transparent);
-  animation: dash-ring 2.8s ease-out infinite;
-}
-@keyframes dash-ring {
-  from {
-    transform: scale(0.9);
-    opacity: 0.9;
-  }
-  to {
-    transform: scale(1.35);
-    opacity: 0;
-  }
 }
 .dash-memory-icon .icon {
   display: grid;
@@ -11878,7 +11825,7 @@ h4.assistant-md-h {
   overflow: hidden;
   border-radius: inherit;
   background: linear-gradient(90deg, var(--dash-violet-2), var(--dash-violet), var(--dash-blue));
-  transition: width 1.2s var(--dash-ease);
+  transition: width var(--dur-2) var(--dash-ease);
 }
 .dash-progress > span::after {
   content: '';
@@ -11916,7 +11863,7 @@ h4.assistant-md-h {
   border: 1px solid var(--dash-border);
   border-radius: 12px;
   background: var(--dash-panel);
-  transition: transform 200ms var(--dash-ease), border-color var(--transition);
+  transition: transform var(--dur-1) var(--dash-ease), border-color var(--transition);
 }
 .home-list-row:hover {
   transform: translateX(3px);
@@ -11959,7 +11906,7 @@ h4.assistant-md-h {
   color: var(--fg-2);
   cursor: text;
   -webkit-app-region: no-drag;
-  transition: border-color var(--transition), box-shadow 200ms var(--dash-ease), background var(--transition);
+  transition: border-color var(--transition), box-shadow var(--dur-1) var(--dash-ease), background var(--transition);
 }
 .titlebar-search:hover {
   border-color: var(--dash-violet);
@@ -12027,12 +11974,6 @@ h4.assistant-md-h {
   .dash-menu {
     animation: none;
   }
-  .home-brand-logo,
-  .dash-hero-logo,
-  .dash-hero-glow,
-  .dash-waves .wave,
-  .spark,
-  .dash-memory-icon::after,
   .dash-progress > span::after,
   .home-status-row.on .home-status-dot,
   .dash-check.pending,
@@ -12275,7 +12216,7 @@ h4.assistant-md-h {
   background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent));
   background-size: 200% 100%;
   animation: clone-shimmer 1.6s linear infinite;
-  transition: width 0.35s ease;
+  transition: width var(--dur-2) ease;
 }
 .clone-bar.error > div {
   background: var(--danger);
@@ -13902,7 +13843,7 @@ button.sig-badge:focus-visible {
   overflow-wrap: anywhere;
 }
 .update-progress > span {
-  transition: width 0.2s ease-out;
+  transition: width var(--dur-2) ease-out;
 }
 .update-progress-text {
   margin: 0;
@@ -15140,7 +15081,7 @@ button.sig-badge:focus-visible {
   height: 100%;
   background: linear-gradient(90deg, var(--bisect-accent), var(--accent));
   border-radius: inherit;
-  transition: width 300ms ease;
+  transition: width var(--dur-2) ease;
 }
 .bisect-candidate-info {
   display: flex;
