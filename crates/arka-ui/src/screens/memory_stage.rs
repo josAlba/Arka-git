@@ -10,7 +10,7 @@ use leptos::prelude::*;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::memory_graph::{
-    self, GUTTER, GraphNode, Lane, MemoryGraph, NodeKind, NodeState, RIGHT_PAD, WIDTH,
+    self, GUTTER, GraphNode, Lane, MemoryGraph, NodeKind, NodeState, RIGHT_PAD, Viewport, WIDTH,
 };
 
 /// Paso del reloj de animación.
@@ -137,8 +137,8 @@ fn shape(node: &GraphNode) -> AnyView {
         NodeKind::Symbol => view! { <circle class="mg-shape" r="3.2"></circle> }.into_any(),
         NodeKind::Test => view! { <circle class="mg-shape" r="3.6"></circle> }.into_any(),
         NodeKind::Hub => {
-            view! { <rect class="mg-shape" x="-6" y="-6" width="12" height="12" rx="1.5" transform="rotate(45)"></rect> }
-                .into_any()
+            // Rombo como polígono centrado: un `transform` CSS en `.mg-shape` anularía un rotate().
+            view! { <polygon class="mg-shape" points="0,-8 8,0 0,8 -8,0"></polygon> }.into_any()
         }
         NodeKind::Store => {
             view! { <rect class="mg-shape" x="-16" y="-9" width="32" height="18" rx="5"></rect> }
@@ -178,14 +178,57 @@ fn caption(node: &GraphNode, stagger: bool) -> Option<AnyView> {
     )
 }
 
+/// Tamaño en píxeles del dibujo dentro del SVG (`meet` deja bandas a los lados).
+fn content_size(e: &web_sys::MouseEvent, view: Viewport) -> Option<(f64, f64)> {
+    use wasm_bindgen::JsCast;
+    let el = e.current_target()?.dyn_into::<web_sys::Element>().ok()?;
+    let rect = el.get_bounding_client_rect();
+    let (vw, vh) = view.size();
+    let scale = (rect.width() / vw).min(rect.height() / vh);
+    (scale > 0.0).then_some((vw * scale, vh * scale))
+}
+
+/// Posición del cursor como fracción (0..=1) del dibujo visible.
+fn canvas_fraction(e: &web_sys::MouseEvent, view: Viewport) -> Option<(f64, f64)> {
+    use wasm_bindgen::JsCast;
+    let el = e.current_target()?.dyn_into::<web_sys::Element>().ok()?;
+    let rect = el.get_bounding_client_rect();
+    let (w, h) = content_size(e, view)?;
+    let left = rect.left() + (rect.width() - w) / 2.0;
+    let top = rect.top() + (rect.height() - h) / 2.0;
+    Some((
+        ((f64::from(e.client_x()) - left) / w).clamp(0.0, 1.0),
+        ((f64::from(e.client_y()) - top) / h).clamp(0.0, 1.0),
+    ))
+}
+
 #[component]
 pub fn MemoryStage(
     graph: Memo<MemoryGraph>,
     timeline: Timeline,
     status: Signal<Option<MemoryStatusDto>>,
     #[prop(into)] on_select: Callback<String>,
+    /// Pulsar un módulo: muestra su sitio en el repo map.
+    #[prop(into)]
+    on_module: Callback<String>,
+    /// Estado vacío: lanza la primera indexación.
+    #[prop(into)]
+    on_index: Callback<()>,
 ) -> impl IntoView {
     let t_sig = timeline.t;
+    let selected = RwSignal::new(None::<usize>);
+    // Zoom y desplazamiento del lienzo, y modo «en grande» (modal a pantalla completa).
+    let viewport = RwSignal::new(Viewport::default());
+    let expanded = RwSignal::new(false);
+    // Último punto del arrastre y si hubo movimiento (para no tomarlo como clic en un nodo).
+    let drag = StoredValue::new(None::<(f64, f64)>);
+    let dragged = StoredValue::new(false);
+    let escape = window_event_listener(leptos::ev::keydown, move |e: web_sys::KeyboardEvent| {
+        if e.key() == "Escape" && expanded.get_untracked() {
+            expanded.set(false);
+        }
+    });
+    on_cleanup(move || escape.remove());
     let running = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(|s| s.running)));
     let current_file = Memo::new(move |_| {
         status.with(|s| {
@@ -203,7 +246,6 @@ pub fn MemoryStage(
         let t = t_sig.get();
         (t < 1.0).then(|| memory_graph::current_lane(t))
     });
-    let height = memory_graph::height();
 
     let toggle = move |_| {
         if running.get_untracked() {
@@ -293,37 +335,21 @@ pub fn MemoryStage(
             .map(|link| {
                 let d = memory_graph::link_path(&g, link);
                 let appear = link.appear;
-                let cross = link.cross;
                 let state = Memo::new(move |_| memory_graph::node_state(appear, t_sig.get()));
                 let comet_path = format!("path('{d}')");
                 view! {
                     <path
-                        class=move || {
-                            format!(
-                                "mg-link {} {}",
-                                if cross { "cross" } else { "tree" },
-                                state.get().class(),
-                            )
-                        }
+                        class=move || format!("mg-link tree {}", state.get().class())
                         d=d
                         pathLength="1"
                     ></path>
-                    {(!cross)
-                        .then(|| {
-                            view! {
-                                <circle
-                                    class=move || {
-                                        if state.get() == NodeState::Active {
-                                            "mg-comet on"
-                                        } else {
-                                            "mg-comet"
-                                        }
-                                    }
-                                    r="2.6"
-                                    style=format!("offset-path: {comet_path}")
-                                ></circle>
-                            }
-                        })}
+                    <circle
+                        class=move || {
+                            if state.get() == NodeState::Active { "mg-comet on" } else { "mg-comet" }
+                        }
+                        r="2.6"
+                        style=format!("offset-path: {comet_path}")
+                    ></circle>
                 }
             })
             .collect_view()
@@ -344,7 +370,10 @@ pub fn MemoryStage(
                 let state = Memo::new(move |_| memory_graph::node_state(appear, t_sig.get()));
                 let kind = node.kind;
                 let symbol = node.symbol_id.clone();
-                let clickable = symbol.is_some();
+                let module = (kind == NodeKind::Module)
+                    .then(|| node.path.clone())
+                    .flatten();
+                let clickable = symbol.is_some() || module.is_some();
                 let title = match (&node.label, &node.path) {
                     (Some(label), Some(path)) => {
                         format!("{} · {label}\n{path}", kind_label(kind))
@@ -360,15 +389,37 @@ pub fn MemoryStage(
                     if clickable {
                         class.push_str(" clickable");
                     }
+                    if selected.get() == Some(i) {
+                        class.push_str(" selected");
+                    }
                     class
                 };
+                let activate = move || {
+                    if dragged.get_value() {
+                        return;
+                    }
+                    if let Some(id) = symbol.clone() {
+                        selected.set(Some(i));
+                        on_select.run(id);
+                    } else if let Some(path) = module.clone() {
+                        selected.set(Some(i));
+                        on_module.run(path);
+                    }
+                };
+                let activate_key = activate.clone();
+                let aria = clickable.then(|| title.clone());
                 view! {
                     <g
                         class=class
                         transform=format!("translate({:.1} {:.1})", node.x, node.y)
-                        on:click=move |_| {
-                            if let Some(id) = symbol.clone() {
-                                on_select.run(id);
+                        role=clickable.then_some("button")
+                        tabindex=clickable.then_some("0")
+                        aria-label=aria
+                        on:click=move |_| activate()
+                        on:keydown=move |e| {
+                            if e.key() == "Enter" || e.key() == " " {
+                                e.prevent_default();
+                                activate_key();
                             }
                         }
                     >
@@ -422,8 +473,63 @@ pub fn MemoryStage(
             .collect_view()
     };
 
+    let empty = Memo::new(move |_| graph.with(MemoryGraph::is_empty));
+    let empty_view = move || {
+        let progress = status.with(|s| {
+            s.as_ref()
+                .filter(|s| s.running)
+                .map(|s| s.progress.unwrap_or(0))
+        });
+        // Hay índice pero aún no ha llegado su repo map: no es «sin indexar».
+        let indexed = status.with(|s| s.as_ref().is_some_and(|s| s.indexed_rev.is_some()));
+        view! {
+            <section class="memory-stage mg-empty" aria-label=move || t("memory.stage_title")>
+                <div class="mg-empty-body">
+                    <span class="mg-empty-icon">
+                        <Icon name="memory" />
+                    </span>
+                    {match progress {
+                        Some(p) => {
+                            view! {
+                                <h3>{move || t("memory.graph_indexing")}</h3>
+                                <p class="muted">{move || t("memory.graph_indexing_hint")}</p>
+                                <strong class="mg-empty-progress mono">{format!("{p} %")}</strong>
+                            }
+                                .into_any()
+                        }
+                        None if indexed => {
+                            view! {
+                                <h3>{move || t("memory.graph_loading")}</h3>
+                                <p class="muted">{move || t("memory.graph_loading_hint")}</p>
+                            }
+                                .into_any()
+                        }
+                        None => {
+                            view! {
+                                <h3>{move || t("memory.graph_empty")}</h3>
+                                <p class="muted">{move || t("memory.graph_empty_hint")}</p>
+                                <button class="btn primary" on:click=move |_| on_index.run(())>
+                                    <Icon name="refresh" />
+                                    {move || t("memory.index_now")}
+                                </button>
+                            }
+                                .into_any()
+                        }
+                    }}
+                </div>
+            </section>
+        }
+    };
+
     view! {
-        <section class="memory-stage" aria-label=move || t("memory.stage_title")>
+        <Show when=move || !empty.get() fallback=empty_view>
+        {move || expanded.get().then(|| view! { <div class="mg-backdrop" on:click=move |_| expanded.set(false)></div> })}
+        <section
+            class=move || { if expanded.get() { "memory-stage expanded" } else { "memory-stage" } }
+            aria-label=move || t("memory.stage_title")
+            role=move || expanded.get().then_some("dialog")
+            aria-modal=move || expanded.get().then_some("true")
+        >
             <div class="mg-bar">
                 <button
                     class="btn sm icon-only"
@@ -551,12 +657,89 @@ pub fn MemoryStage(
             </div>
 
             <div class="mg-canvas">
+                <div class="mg-zoom" role="toolbar" aria-label=move || t("memory.zoom")>
+                    <button
+                        class="btn sm icon-only"
+                        on:click=move |_| viewport.update(|v| *v = v.zoom_at(1.4, 0.5, 0.5))
+                        disabled=move || { viewport.get().zoom >= memory_graph::MAX_ZOOM }
+                        aria-label=move || t("memory.zoom_in")
+                        title=move || t("memory.zoom_in")
+                    >
+                        <Icon name="plus" />
+                    </button>
+                    <button
+                        class="btn sm icon-only"
+                        on:click=move |_| viewport.update(|v| *v = v.zoom_at(1.0 / 1.4, 0.5, 0.5))
+                        disabled=move || { viewport.get().zoom <= 1.0 }
+                        aria-label=move || t("memory.zoom_out")
+                        title=move || t("memory.zoom_out")
+                    >
+                        <Icon name="minus" />
+                    </button>
+                    <button
+                        class="btn sm mg-zoom-level"
+                        on:click=move |_| viewport.set(Viewport::default())
+                        aria-label=move || t("memory.zoom_fit")
+                        title=move || t("memory.zoom_fit")
+                    >
+                        {move || format!("{:.0} %", viewport.get().zoom * 100.0)}
+                    </button>
+                    <button
+                        class="btn sm icon-only mg-expand"
+                        on:click=move |_| expanded.update(|e| *e = !*e)
+                        aria-pressed=move || expanded.get().to_string()
+                        aria-label=move || { if expanded.get() { t("memory.collapse") } else { t("memory.expand") } }
+                        title=move || { if expanded.get() { t("memory.collapse") } else { t("memory.expand") } }
+                    >
+                        {move || {
+                            if expanded.get() {
+                                view! { <Icon name="fullscreen-exit" /> }.into_any()
+                            } else {
+                                view! { <Icon name="fullscreen" /> }.into_any()
+                            }
+                        }}
+                    </button>
+                </div>
                 <svg
-                    class="mg-svg"
-                    viewBox=format!("0 0 {WIDTH} {height}")
-                    preserveAspectRatio="xMidYMin meet"
+                    class=move || { if viewport.get().zoom > 1.0 { "mg-svg zoomed" } else { "mg-svg" } }
+                    viewBox=move || viewport.get().view_box()
+                    preserveAspectRatio="xMidYMid meet"
                     role="img"
                     aria-label=move || t("memory.stage_title")
+                    on:wheel=move |e: web_sys::WheelEvent| {
+                        let Some((fx, fy)) = canvas_fraction(&e, viewport.get_untracked()) else {
+                            return;
+                        };
+                        e.prevent_default();
+                        let factor = (-e.delta_y() * 0.0015).exp();
+                        viewport.update(|v| *v = v.zoom_at(factor, fx, fy));
+                    }
+                    on:pointerdown=move |e: web_sys::PointerEvent| {
+                        if e.button() == 0 {
+                            drag.set_value(Some((f64::from(e.client_x()), f64::from(e.client_y()))));
+                            dragged.set_value(false);
+                        }
+                    }
+                    on:pointermove=move |e: web_sys::PointerEvent| {
+                        let Some((lx, ly)) = drag.get_value() else {
+                            return;
+                        };
+                        let (cx, cy) = (f64::from(e.client_x()), f64::from(e.client_y()));
+                        if !dragged.get_value() && (cx - lx).hypot(cy - ly) < 4.0 {
+                            return;
+                        }
+                        dragged.set_value(true);
+                        if let Some((w, h)) = content_size(&e, viewport.get_untracked()) {
+                            viewport.update(|v| *v = v.pan_by((cx - lx) / w, (cy - ly) / h));
+                        }
+                        drag.set_value(Some((cx, cy)));
+                    }
+                    on:pointerup=move |_| drag.set_value(None)
+                    on:pointerleave=move |_| {
+                        drag.set_value(None);
+                        dragged.set_value(false);
+                    }
+                    on:dblclick=move |_| viewport.set(Viewport::default())
                 >
                     <g class="mg-lanes">{lanes}</g>
                     <g class="mg-links">{links}</g>
@@ -587,6 +770,7 @@ pub fn MemoryStage(
                     .collect_view()}
             </div>
         </section>
+        </Show>
     }
 }
 

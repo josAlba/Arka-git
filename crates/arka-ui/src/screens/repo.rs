@@ -10,12 +10,15 @@ use leptos::prelude::*;
 use super::activity_view::ActivityView;
 use super::assistant::{AssistantPanel, ChatWizard};
 use super::changes_view::ChangesView;
+use super::compare::CompareView;
 use super::github::GitHubView;
 use super::graph_view::GraphView;
 use super::health::RepoHealthView;
+use super::hooks::RepoHooksView;
 use super::memory::RepoMemoryView;
 use super::reflog::RepoReflogView;
 use super::remotes::RemoteManager;
+use super::review::ReviewView;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
 };
@@ -27,14 +30,18 @@ use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
 use super::wizards::undo::UndoWizard;
 use crate::autofetch::{self, Blockers};
+use crate::compare::default_base;
 use crate::components::audit_panel::AuditPanel;
+use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
+use crate::components::view_tabs::ViewTabs;
 use crate::format::{basename, worktree_color};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::panels;
+use crate::review::branch_target;
 use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -43,12 +50,15 @@ use crate::util::{spawn, use_async};
 pub(crate) fn NewBranchDialog(
     repo: String,
     from: String,
+    /// F-25: desde el Reflog la rama se crea sin mover HEAD (checkout desactivado al abrir).
+    #[prop(optional)]
+    keep_head: bool,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let name = RwSignal::new(String::new());
-    let checkout = RwSignal::new(true);
+    let checkout = RwSignal::new(!keep_head);
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
     Effect::new(move |_| {
@@ -271,6 +281,8 @@ fn Sidebar(
     });
     let worktrees_open = RwSignal::new(true);
 
+    // F-29.2: si un hook (post-checkout) hace fallar el cambio, el panel ofrece «Reintentar».
+    let retry_checkout = StoredValue::new(None::<Callback<String>>);
     let checkout = move |reference: String| {
         let repo = current();
         spawn(async move {
@@ -284,10 +296,17 @@ fn Sidebar(
                     store.success(tf("repo.switched", &[("ref", reference.clone())]), None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, &tf("repo.switch_failed", &[("ref", reference)])),
+                Err(e) => {
+                    let retry = retry_checkout.get_value().map(|cb| {
+                        let reference = reference.clone();
+                        Callback::new(move |()| cb.run(reference.clone()))
+                    });
+                    store.report_retry(&e, &tf("repo.switch_failed", &[("ref", reference)]), retry);
+                }
             }
         });
     };
+    retry_checkout.set_value(Some(Callback::new(checkout)));
     let show_only = move |name: String| {
         let path = current();
         store.set_filter(
@@ -313,17 +332,30 @@ fn Sidebar(
         store.reveal_commit(&path, head);
     };
 
+    // F-30: menú contextual de una rama con «Comparar con…» (la rama es la comparada).
+    let branch_menu = RwSignal::new(None::<(String, f64, f64)>);
+    let open_branch_menu = move |name: String, event: web_sys::MouseEvent| {
+        event.prevent_default();
+        branch_menu.set(Some((
+            name,
+            f64::from(event.client_x()),
+            f64::from(event.client_y()),
+        )));
+    };
+
     let local = move || {
         branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
             let short = b.short_name.clone();
             let current = b.is_current;
             let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
+            let s5 = short.clone();
             let bd = b.clone();
             let head_click = b.head.clone();
             view! {
                 <div
                     class=if current { "side-item current" } else { "side-item " }
                     on:click=move |_| focus_branch(s4.clone(), head_click.clone())
+                    on:contextmenu=move |e| open_branch_menu(s5.clone(), e)
                     on:dblclick=move |_| {
                         if !current {
                             checkout(s1.clone());
@@ -384,11 +416,13 @@ fn Sidebar(
                         let short = b.short_name.clone();
                         let label = short.get(remote.len() + 1..).unwrap_or(&short).to_string();
                         let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
+                        let s4 = short.clone();
                         let head_click = b.head.clone();
                         view! {
                             <div
                                 class="side-item"
                                 on:click=move |_| focus_branch(s3.clone(), head_click.clone())
+                                on:contextmenu=move |e| open_branch_menu(s4.clone(), e)
                                 on:dblclick=move |_| checkout(s1.clone())
                                 title=move || t("repo.branch_tracks_remote")
                             >
@@ -604,6 +638,51 @@ fn Sidebar(
                                 on_close=move |()| new_from.set(None)
                                 on_done=on_changed
                             />
+                        }
+                    })
+            }}
+            {move || {
+                branch_menu
+                    .get()
+                    .map(|(name, x, y)| {
+                        let target = name.clone();
+                        let review_head = name.clone();
+                        view! {
+                            <div class="ctx-backdrop" on:click=move |_| branch_menu.set(None)></div>
+                            <div
+                                class="ctx-menu side-branch-menu"
+                                style=format!("left: {x}px; top: {y}px")
+                                role="menu"
+                                aria-label=tf("repo.compare_with_aria", &[("name", name)])
+                            >
+                                <button
+                                    class="ctx-item side-compare"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        branch_menu.set(None);
+                                        store.request_compare(&base.get_value(), None, Some(target.clone()));
+                                    }
+                                >
+                                    <Icon name="swap" />
+                                    {move || format!(" {}", t("repo.compare_with"))}
+                                </button>
+                                <button
+                                    class="ctx-item side-review"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        branch_menu.set(None);
+                                        let head = review_head.clone();
+                                        let base_ref = branches
+                                            .with_untracked(|b| b.as_ref().and_then(default_base))
+                                            .filter(|b| *b != head)
+                                            .unwrap_or_else(|| "main".into());
+                                        store.request_review(&base.get_value(), branch_target(&base_ref, &head));
+                                    }
+                                >
+                                    <Icon name="eye" />
+                                    {move || format!(" {}", t("repo.review_branch"))}
+                                </button>
+                            </div>
                         }
                     })
             }}
@@ -854,6 +933,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
 
     // F-08.1: último fetch y ocupación de red, por pestaña (los worktrees comparten refs).
     let fetch_state = store.fetch_state(&repo);
+    // F-29.2: «Reintentar» del panel del hook (pre-push) repite la misma operación de red.
+    let retry_remote = StoredValue::new(None::<Callback<RemoteOp>>);
     let remote_op = move |op: RemoteOp| {
         let tab = base.get_value();
         if !store.begin_network(&tab) {
@@ -926,7 +1007,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             match result {
                 Ok(()) => store.success(format!("{} completado", op.label()), None),
                 Err(e) => {
-                    store.report(&e, &format!("{} ha fallado", op.label()));
+                    let retry = retry_remote
+                        .get_value()
+                        .map(|cb| Callback::new(move |()| cb.run(op)));
+                    store.report_retry(&e, &format!("{} ha fallado", op.label()), retry);
                     crate::notify::notify(
                         store,
                         tf("notify.remote_failed", &[("op", op.label().to_string())]),
@@ -948,6 +1032,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             reload.run(());
         });
     };
+    retry_remote.set_value(Some(Callback::new(remote_op)));
 
     // F-08.1: fetch automático silencioso. Comprueba cada `CHECK_PERIOD_MS` si toca; se rearma al
     // cambiar el ajuste y se limpia al cerrar o cambiar de repositorio (desmontaje de la pantalla).
@@ -1106,18 +1191,6 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
         }
     };
-    let view_tab = move |v: RepoView, icon: &'static str, label: Signal<String>| {
-        view! {
-            <button
-                role="tab"
-                aria-selected=move || if state.view.get() == v { "true" } else { "false" }
-                class=move || if state.view.get() == v { "viewtab active" } else { "viewtab " }
-                on:click=move |_| state.view.set(v)
-            >
-                <Icon name=icon /> " " {move || label.get()}
-            </button>
-        }
-    };
     let status_signal = Signal::derive(move || status.data.get());
     let branches_signal = Signal::derive(move || branches.data.get());
 
@@ -1255,7 +1328,40 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     <span class="ico">{spinner_or(&[RemoteOp::Fetch], "refresh")}</span>
                     {move || t("repo.fetch")}
                 </button>
-                <div class="tool-wrap">
+                <SplitTool
+                    open=pull_menu
+                    menu_id="pull-kind-menu"
+                    caret_label=Signal::derive(|| t("repo.pull_kind"))
+                    caret_title=Signal::derive(|| t("repo.pull_kind_hint"))
+                    menu=move || {
+                        view! {
+                            <div class="tool-menu-head">{move || t("repo.pull_kind_hint")}</div>
+                            {[PullKind::FfIfPossible, PullKind::FfOnly, PullKind::Rebase]
+                                .into_iter()
+                                .map(|k| {
+                                    let selected = move || pull_kind.get() == k;
+                                    view! {
+                                        <button
+                                            class="tool-menu-item"
+                                            class:active=selected
+                                            role="menuitemradio"
+                                            aria-checked=move || if selected() { "true" } else { "false" }
+                                            on:click=move |_| {
+                                                pull_kind.set(k);
+                                                pull_menu.set(false);
+                                            }
+                                        >
+                                            <span class="check">
+                                                {move || selected().then(|| view! { <Icon name="check" /> })}
+                                            </span>
+                                            {k.label()}
+                                        </button>
+                                    }
+                                })
+                                .collect_view()}
+                        }
+                    }
+                >
                     <button
                         class="tool"
                         disabled=move || net_busy() || !st(|s| s.upstream.is_some())
@@ -1269,54 +1375,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             (n > 0).then(|| view! { <span class="badge down">{n}</span> })
                         }}
                     </button>
-                    <button
-                        class="tool-caret"
-                        aria-label=move || t("repo.pull_kind")
-                        title=move || t("repo.pull_kind_hint")
-                        on:click=move |_| pull_menu.update(|o| *o = !*o)
-                    >
-                        <span class="icon"><Icon name="chevron-down" /></span>
-                    </button>
-                    {move || {
-                        pull_menu
-                            .get()
-                            .then(|| {
-                                view! {
-                                    <div class="tool-menu" role="menu">
-                                        <div class="tool-menu-head">
-                                            {move || t("repo.pull_kind_hint")}
-                                        </div>
-                                        {[PullKind::FfIfPossible, PullKind::FfOnly, PullKind::Rebase]
-                                            .into_iter()
-                                            .map(|k| {
-                                                let selected = move || pull_kind.get() == k;
-                                                view! {
-                                                    <button
-                                                        class="tool-menu-item"
-                                                        class:active=selected
-                                                        role="menuitemradio"
-                                                        aria-checked=move || if selected() { "true" } else { "false" }
-                                                        on:click=move |_| {
-                                                            pull_kind.set(k);
-                                                            pull_menu.set(false);
-                                                        }
-                                                    >
-                                                        <span class="check">
-                                                            {move || {
-                                                                selected()
-                                                                    .then(|| view! { <Icon name="check" /> })
-                                                            }}
-                                                        </span>
-                                                        {k.label()}
-                                                    </button>
-                                                }
-                                            })
-                                            .collect_view()}
-                                    </div>
-                                }
-                            })
-                    }}
-                </div>
+                </SplitTool>
                 <button
                     class="tool"
                     disabled=move || net_busy() || !has_remote() || !st(|s| s.branch.is_some())
@@ -1371,70 +1430,65 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     <span class="ico"><Icon name="pop" /></span>
                     "Pop"
                 </button>
-                <div class="tool-wrap">
+                <SplitTool
+                    open=integrate_menu
+                    menu_id="integrate-menu"
+                    caret_label=Signal::derive(|| t("repo.integrate_actions"))
+                    caret_title=Signal::derive(|| t("repo.integrate_hint"))
+                    caret_disabled=Signal::derive(move || busy.get().is_some())
+                    menu=move || {
+                        view! {
+                            <div class="tool-menu-head">{move || t("repo.integration")}</div>
+                            <button
+                                class="tool-menu-item"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    integration_op.set(Some(IntegrationOp::Merge));
+                                    integrate_menu.set(false);
+                                }
+                            >
+                                <span class="check"><Icon name="swap" /></span>
+                                {move || t("repo.merge")}
+                            </button>
+                            <button
+                                class="tool-menu-item"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    integration_op.set(Some(IntegrationOp::Rebase));
+                                    integrate_menu.set(false);
+                                }
+                            >
+                                <span class="check"><Icon name="list" /></span>
+                                {move || t("repo.rebase")}
+                            </button>
+                            <button
+                                class="tool-menu-item"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    integration_target.set(None);
+                                    integration_op.set(Some(IntegrationOp::Reset));
+                                    integrate_menu.set(false);
+                                }
+                            >
+                                <span class="check"><Icon name="refresh" /></span>
+                                {move || t("repo.reset")}
+                            </button>
+                        }
+                    }
+                >
                     <button
                         class="tool"
                         disabled=move || busy.get().is_some()
+                        aria-haspopup="menu"
+                        aria-expanded=move || integrate_menu.get().to_string()
+                        aria-controls="integrate-menu"
                         on:click=move |_| integrate_menu.update(|o| *o = !*o)
                         title=move || t("repo.integrate_hint")
                     >
                         <span class="ico"><Icon name="swap" /></span>
                         {move || t("repo.integrate")}
                     </button>
-                    <button
-                        class="tool-caret"
-                        aria-label=move || t("repo.integrate_actions")
-                        title=move || t("repo.integrate_hint")
-                        on:click=move |_| integrate_menu.update(|o| *o = !*o)
-                    >
-                        <span class="icon"><Icon name="chevron-down" /></span>
-                    </button>
-                    {move || {
-                        integrate_menu
-                            .get()
-                            .then(|| {
-                                view! {
-                                    <div class="tool-menu" role="menu">
-                                        <div class="tool-menu-head">{move || t("repo.integration")}</div>
-                                        <button
-                                            class="tool-menu-item"
-                                            role="menuitem"
-                                            on:click=move |_| {
-                                                integration_op.set(Some(IntegrationOp::Merge));
-                                                integrate_menu.set(false);
-                                            }
-                                        >
-                                            <span class="check"><Icon name="swap" /></span>
-                                            {move || t("repo.merge")}
-                                        </button>
-                                        <button
-                                            class="tool-menu-item"
-                                            role="menuitem"
-                                            on:click=move |_| {
-                                                integration_op.set(Some(IntegrationOp::Rebase));
-                                                integrate_menu.set(false);
-                                            }
-                                        >
-                                            <span class="check"><Icon name="list" /></span>
-                                            {move || t("repo.rebase")}
-                                        </button>
-                                        <button
-                                            class="tool-menu-item"
-                                            role="menuitem"
-                                            on:click=move |_| {
-                                                integration_target.set(None);
-                                                integration_op.set(Some(IntegrationOp::Reset));
-                                                integrate_menu.set(false);
-                                            }
-                                        >
-                                            <span class="check"><Icon name="refresh" /></span>
-                                            {move || t("repo.reset")}
-                                        </button>
-                                    </div>
-                                }
-                            })
-                    }}
-                </div>
+                </SplitTool>
                 <button
                     class=move || if assistant_open.get() { "tool active" } else { "tool" }
                     on:click=move |_| store.toggle_assistant(&base.get_value())
@@ -1563,23 +1617,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             </Show>
             <div class="main">
                 <OperationBanner repo=current() status=status_signal on_done=reload />
-                <div class="viewtabs" role="tablist">
-                    {view_tab(RepoView::Graph, "branch", Signal::derive(|| t("repo.history")))}
-                    {view_tab(
-                        RepoView::Changes,
-                        "file",
-                        Signal::derive(move || {
-                            let n = changes();
-                            if n > 0 { tf("repo.changes_count", &[("n", n.to_string())]) } else { t("repo.changes") }
-                        }),
-                    )}
-                    {view_tab(RepoView::Activity, "chart", Signal::derive(|| t("repo.activity")))}
-                    {view_tab(RepoView::GitHub, "pull-request", Signal::derive(|| t("repo.github")))}
-                    {view_tab(RepoView::Memory, "memory", Signal::derive(|| t("repo.memory")))}
-                    {view_tab(RepoView::Health, "health", Signal::derive(|| t("repo.health")))}
-                    {view_tab(RepoView::Reflog, "history", Signal::derive(|| t("repo.reflog")))}
-                    {view_tab(RepoView::Submodules, "package", Signal::derive(|| t("repo.submodules")))}
-                </div>
+                <ViewTabs view=state.view changes=Signal::derive(changes) />
                 <div class="content">
                     {move || match state.view.get() {
                         RepoView::Graph => {
@@ -1605,7 +1643,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                         RepoView::Activity => view! { <ActivityView repo=current() /> }.into_any(),
                         RepoView::GitHub => {
-                            view! { <GitHubView repo=current() on_changed=reload /> }.into_any()
+                            view! { <GitHubView repo=current() request_repo=base.get_value() on_changed=reload /> }
+                                .into_any()
                         }
                         RepoView::Memory => {
                             view! { <RepoMemoryView repo=current() /> }.into_any()
@@ -1614,10 +1653,25 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()
                         }
                         RepoView::Reflog => {
-                            view! { <RepoReflogView repo=current() on_changed=reload /> }.into_any()
+                            view! { <RepoReflogView repo=current() request_repo=base.get_value() on_changed=reload /> }.into_any()
                         }
                         RepoView::Submodules => {
                             view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
+                                .into_any()
+                        }
+                        RepoView::Hooks => view! { <RepoHooksView repo=current() /> }.into_any(),
+                        RepoView::Compare => {
+                            view! {
+                                <CompareView
+                                    repo=current()
+                                    request_repo=base.get_value()
+                                    on_changed=reload
+                                />
+                            }
+                                .into_any()
+                        }
+                        RepoView::Review => {
+                            view! { <ReviewView repo=current() request_repo=base.get_value() /> }
                                 .into_any()
                         }
                     }}

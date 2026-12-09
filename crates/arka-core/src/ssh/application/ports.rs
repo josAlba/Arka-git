@@ -4,6 +4,7 @@ use arka_contract::{RemoteDirectoryDto, RemoteRepoStatusDto, SshProbeDto};
 use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, DocumentStore};
+use crate::ssh::domain::keys::{KeyName, NewSshKey, SshTestOutput};
 use crate::ssh::domain::{RemotePath, SshConnection, SshRepository};
 
 /// Conexiones guardadas (JSON sin secretos).
@@ -65,4 +66,53 @@ pub trait SshGateway: Send + Sync {
         connection: &SshConnection,
         path: &RemotePath,
     ) -> AppResult<RemoteRepoStatusDto>;
+}
+
+// ───────────────────────────── F-32: claves SSH ─────────────────────────────
+
+/// F-32.1: clave pública encontrada en la carpeta de claves.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SshKeyFile {
+    /// Nombre sin `.pub`.
+    pub name: String,
+    pub public_path: String,
+    /// Ruta de la privada si el archivo existe (nunca se lee).
+    pub private_path: Option<String>,
+    /// Primera línea de la `.pub` (algoritmo, blob y comentario).
+    pub public_key: String,
+}
+
+/// F-32.1: `ssh-keygen -lf` interpretado.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyFingerprint {
+    pub bits: Option<u32>,
+    pub fingerprint: String,
+    pub comment: String,
+    pub key_type: String,
+}
+
+/// F-32.1: huellas de `ssh-add -l` o por qué no hay agente.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentKeys {
+    Loaded(Vec<String>),
+    Unavailable(String),
+}
+
+/// Claves del usuario a través de `ssh-keygen`, `ssh-add` y `ssh` (F-32).
+#[async_trait]
+pub trait SshKeyGateway: Send + Sync {
+    /// Carpeta de claves (`~/.ssh`).
+    fn directory(&self) -> String;
+    /// Claves públicas (`*.pub`) ordenadas por nombre.
+    async fn key_files(&self) -> AppResult<Vec<SshKeyFile>>;
+    async fn fingerprint(&self, file: &SshKeyFile) -> AppResult<KeyFingerprint>;
+    async fn agent_keys(&self) -> AgentKeys;
+    /// Existe la privada o la `.pub` con ese nombre.
+    async fn exists(&self, name: &KeyName) -> AppResult<bool>;
+    /// `ssh-keygen` sin sobrescribir nada.
+    async fn generate(&self, key: &NewSshKey) -> AppResult<()>;
+    /// `ssh-add <privada>`.
+    async fn add_to_agent(&self, name: &KeyName) -> AppResult<()>;
+    /// `ssh -T git@<host>` (con `-i` si se indica clave).
+    async fn test_connection(&self, host: &str, key: Option<&KeyName>) -> AppResult<SshTestOutput>;
 }

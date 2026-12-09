@@ -3,11 +3,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arka_contract::{LfsPull, SubmoduleStateDto, UpdateSubmodules, VcLfsStatus, VcSubmodules};
+use arka_contract::{
+    AddSubmodule, ConfigureLfs, LfsPull, RemoveSubmodule, SubmoduleStateDto, UpdateSubmoduleRemote,
+    UpdateSubmodules, VcLargeFiles, VcLfsStatus, VcLfsTrackPreview, VcSubmoduleRemotePreview,
+    VcSubmodules,
+};
 use arka_core::shared::{Ctx, Handler};
-use arka_core::version_control::application::ports::WorkingTreeGateway;
+use arka_core::version_control::application::ports::{LfsGateway, WorkingTreeGateway};
 use arka_core::version_control::application::{
-    LfsPullHandler, LfsStatusQueryHandler, SubmodulesQueryHandler, UpdateSubmodulesHandler,
+    AddSubmoduleHandler, ConfigureLfsHandler, LargeFilesQueryHandler, LfsPullHandler,
+    LfsStatusQueryHandler, LfsTrackPreviewHandler, RemoveSubmoduleHandler,
+    SubmoduleRemotePreviewHandler, SubmodulesQueryHandler, UpdateSubmoduleRemoteHandler,
+    UpdateSubmodulesHandler,
 };
 use arka_infra::{GitLfs, GitRunner, GitSubmodules, GitWorkingTree};
 use tempfile::TempDir;
@@ -105,6 +112,8 @@ async fn f_26_lista_inicializa_y_detecta_cambios_en_submodulos() {
     // Un cambio dentro del submódulo: «modificado», y Cambios lo marca como submódulo.
     std::fs::write(Path::new(&app).join("vendor/lib/README.md"), "otro").unwrap();
     assert_eq!(list(&sb, &app).await[0].state, SubmoduleStateDto::Modified);
+    // F-26.8: cambios locales dentro del submódulo.
+    assert!(list(&sb, &app).await[0].dirty);
     let status = GitWorkingTree::new(sb.git.clone())
         .status(&app)
         .await
@@ -132,6 +141,162 @@ async fn f_26_lista_inicializa_y_detecta_cambios_en_submodulos() {
         .await
         .expect("update");
     assert_eq!(list(&sb, &app).await[0].state, SubmoduleStateDto::UpToDate);
+}
+
+/// F-26.3–F-26.6: añadir, ahead/behind, actualizar al remoto y quitar contra submódulos locales.
+#[tokio::test]
+async fn f_26_anade_actualiza_al_remoto_y_quita_submodulos_reales() {
+    let sb = Sandbox::new();
+    let lib = sb.repo("lib").await;
+    let app = sb.repo("app").await;
+    let gw = Arc::new(GitSubmodules::new(sb.git.clone()));
+    let ctx = Ctx::default();
+
+    // Añadir: destino ocupado → error; libre → .gitmodules preparado y sin commit.
+    let taken = AddSubmoduleHandler::new(gw.clone())
+        .handle(
+            AddSubmodule {
+                repo: app.clone(),
+                url: lib.clone(),
+                path: "README.md".into(),
+                branch: None,
+            },
+            &ctx,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(taken.code, "submodule.path-exists");
+    let head_before = sb.sh(&app, &["rev-parse", "HEAD"]).await;
+    AddSubmoduleHandler::new(gw.clone())
+        .handle(
+            AddSubmodule {
+                repo: app.clone(),
+                url: lib.clone(),
+                path: "vendor/lib".into(),
+                branch: Some("main".into()),
+            },
+            &ctx,
+        )
+        .await
+        .expect("add");
+    assert_eq!(sb.sh(&app, &["rev-parse", "HEAD"]).await, head_before);
+    let staged = sb.sh(&app, &["diff", "--cached", "--name-only"]).await;
+    assert!(
+        staged.contains(".gitmodules") && staged.contains("vendor/lib"),
+        "{staged}"
+    );
+    sb.sh(&app, &["commit", "-q", "-m", "submódulo"]).await;
+    let subs = list(&sb, &app).await;
+    assert_eq!(subs[0].branch.as_deref(), Some("main"));
+    assert_eq!((subs[0].ahead, subs[0].behind), (Some(0), Some(0)));
+
+    // Nuevo commit en lib + fetch dentro del submódulo → behind 1 y rango con ese commit.
+    std::fs::write(Path::new(&lib).join("nuevo.txt"), "x").unwrap();
+    sb.sh(&lib, &["add", "."]).await;
+    sb.sh(&lib, &["commit", "-q", "-m", "feat: nuevo"]).await;
+    let sub_dir = format!("{app}/vendor/lib");
+    sb.sh(&sub_dir, &["fetch", "-q", "origin"]).await;
+    assert_eq!(list(&sb, &app).await[0].behind, Some(1));
+    let preview = SubmoduleRemotePreviewHandler::new(gw.clone())
+        .handle(
+            VcSubmoduleRemotePreview {
+                repo: app.clone(),
+                path: "vendor/lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .expect("preview");
+    assert_eq!(preview.upstream, "origin/main");
+    assert_eq!(preview.commits.len(), 1);
+    assert_eq!(preview.commits[0].summary, "feat: nuevo");
+    UpdateSubmoduleRemoteHandler::new(gw.clone())
+        .handle(
+            UpdateSubmoduleRemote {
+                repo: app.clone(),
+                path: "vendor/lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .expect("update --remote");
+    assert_eq!(
+        sb.sh(&sub_dir, &["rev-parse", "HEAD"]).await.trim(),
+        preview.to.clone().unwrap()
+    );
+    // El nuevo puntero queda sin commit en el superproyecto.
+    let pinned = sb.sh(&app, &["ls-tree", "HEAD", "vendor/lib"]).await;
+    assert!(!pinned.contains(preview.to.as_deref().unwrap()), "{pinned}");
+    assert!(
+        sb.sh(&app, &["status", "--porcelain"])
+            .await
+            .contains("vendor/lib")
+    );
+    sb.sh(&app, &["commit", "-q", "-am", "puntero"]).await;
+
+    // Quitar conservando archivos: deja de registrarse, .gitmodules sin la entrada, disco intacto.
+    let remove = RemoveSubmoduleHandler::new(gw.clone());
+    let e = remove
+        .handle(
+            RemoveSubmodule {
+                repo: app.clone(),
+                path: "vendor/lib".into(),
+                keep_files: false,
+                keep_gitmodules: false,
+                confirm: "lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "submodule.confirm-mismatch");
+    assert!(Path::new(&sub_dir).join("README.md").exists());
+    remove
+        .handle(
+            RemoveSubmodule {
+                repo: app.clone(),
+                path: "vendor/lib".into(),
+                keep_files: true,
+                keep_gitmodules: false,
+                confirm: "vendor/lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .expect("remove keep files");
+    assert!(Path::new(&sub_dir).join("README.md").exists());
+    let gitmodules = std::fs::read_to_string(Path::new(&app).join(".gitmodules")).unwrap();
+    assert!(!gitmodules.contains("vendor/lib"), "{gitmodules}");
+    assert!(
+        sb.sh(&app, &["ls-files", "--", "vendor/lib"])
+            .await
+            .is_empty()
+    );
+    sb.sh(&app, &["reset", "-q", "--hard"]).await;
+
+    // Quitar del todo: deinit + git rm borra el directorio y la entrada de .gitmodules.
+    let app2 = sb.repo("app2").await;
+    sb.sh(&app2, &["submodule", "add", "-q", &lib, "vendor/lib"])
+        .await;
+    sb.sh(&app2, &["commit", "-q", "-m", "sub"]).await;
+    remove
+        .handle(
+            RemoveSubmodule {
+                repo: app2.clone(),
+                path: "vendor/lib".into(),
+                keep_files: false,
+                keep_gitmodules: false,
+                confirm: "vendor/lib".into(),
+            },
+            &ctx,
+        )
+        .await
+        .expect("remove");
+    assert!(!Path::new(&app2).join("vendor/lib").exists());
+    let gitmodules =
+        std::fs::read_to_string(Path::new(&app2).join(".gitmodules")).unwrap_or_default();
+    assert!(!gitmodules.contains("vendor/lib"));
+    assert!(list(&sb, &app2).await.is_empty());
 }
 
 #[tokio::test]
@@ -169,5 +334,114 @@ async fn f_26_detecta_lfs_por_gitattributes_y_si_falta_la_herramienta_lo_dice() 
             .await
             .unwrap_err();
         assert_eq!(e.code, "lfs.not-installed");
+    }
+}
+
+#[tokio::test]
+async fn f_26_10_detecta_archivos_grandes_del_commit_y_nuevos_fuera_de_lfs() {
+    let sb = Sandbox::new();
+    let app = sb.repo("app").await;
+    let mb = 1024 * 1024;
+    let root = Path::new(&app);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::write(root.join("assets/grande.bin"), vec![1u8; 2 * mb]).unwrap();
+    std::fs::write(root.join("pequeno.txt"), "hola").unwrap();
+    sb.sh(&app, &["add", "."]).await;
+    sb.sh(&app, &["commit", "-q", "-m", "binario"]).await;
+    // Nuevos sin seguimiento: uno grande, uno ignorado y uno que ya cubre LFS.
+    std::fs::write(root.join("video.mov"), vec![2u8; 3 * mb]).unwrap();
+    std::fs::write(root.join("build.log"), vec![3u8; 3 * mb]).unwrap();
+    std::fs::write(root.join("logo.psd"), vec![4u8; 3 * mb]).unwrap();
+    std::fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+    std::fs::write(
+        root.join(".gitattributes"),
+        "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+
+    let gw = Arc::new(GitLfs::new(sb.git.clone()));
+    let sizes = gw.file_sizes(&app).await.expect("sizes");
+    assert!(
+        sizes
+            .iter()
+            .any(|f| f.path == "assets/grande.bin" && f.tracked && f.size == (2 * mb) as u64)
+    );
+    assert!(sizes.iter().all(|f| f.path != "build.log"));
+
+    let report = LargeFilesQueryHandler::new(gw)
+        .handle(
+            VcLargeFiles {
+                repo: app.clone(),
+                threshold_mb: Some(1),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("large files");
+    assert_eq!(
+        report
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.tracked))
+            .collect::<Vec<_>>(),
+        vec![("video.mov", false), ("assets/grande.bin", true)]
+    );
+    assert_eq!(report.suggestions[0].pattern, "*.mov");
+}
+
+#[tokio::test]
+async fn f_26_11_configurar_lfs_previsualiza_y_solo_ejecuta_con_git_lfs() {
+    let sb = Sandbox::new();
+    let app = sb.repo("app").await;
+    let gw = Arc::new(GitLfs::new(sb.git.clone()));
+    let preview = LfsTrackPreviewHandler::new(gw.clone())
+        .handle(
+            VcLfsTrackPreview {
+                repo: app.clone(),
+                install: true,
+                track: vec!["*.psd".into()],
+                untrack: vec![],
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("preview");
+    assert_eq!(
+        preview.commands,
+        vec!["git lfs install --local", "git lfs track \"*.psd\""]
+    );
+    let result = ConfigureLfsHandler::new(gw.clone())
+        .handle(
+            ConfigureLfs {
+                repo: app.clone(),
+                install: true,
+                track: vec!["*.psd".into()],
+                untrack: vec![],
+            },
+            &Ctx::default(),
+        )
+        .await;
+    // Según la máquina, git-lfs puede estar instalado o no: ambos caminos son válidos.
+    if preview.lfs_installed {
+        result.expect("configure");
+        let attrs = std::fs::read_to_string(Path::new(&app).join(".gitattributes")).unwrap();
+        assert!(attrs.contains("*.psd filter=lfs"));
+        ConfigureLfsHandler::new(gw)
+            .handle(
+                ConfigureLfs {
+                    repo: app.clone(),
+                    install: false,
+                    track: vec![],
+                    untrack: vec!["*.psd".into()],
+                },
+                &Ctx::default(),
+            )
+            .await
+            .expect("untrack");
+        let attrs = std::fs::read_to_string(Path::new(&app).join(".gitattributes")).unwrap();
+        assert!(!attrs.contains("*.psd filter=lfs"));
+    } else {
+        assert_eq!(result.unwrap_err().code, "lfs.not-installed");
+        assert!(!Path::new(&app).join(".gitattributes").exists());
     }
 }

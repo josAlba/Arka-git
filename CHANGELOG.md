@@ -4,6 +4,178 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
+### Añadido
+
+- **Reflog rediseñado y «Recuperar estado»** (F-25.7, F-25.8, #228): métricas (movimientos, HEAD actual, puntos
+  anteriores), filtros por operación, búsqueda, línea de tiempo con un color por tipo y panel de detalle con
+  «Comparar con HEAD», «Crear rama aquí», «Recuperar este estado» y «¿Por qué se hizo este cambio?» (adjunta el commit
+  al asistente). Muestra la caducidad configurada (`gc.reflogExpire*`). «Recuperar estado» es un wizard que enseña
+  qué archivos cambian, qué commits salen de la rama y los cambios sin commit, deja elegir soft/mixed/hard y crea
+  antes una rama de seguridad (activada por defecto).
+- **Pestaña «Dependencias»** (F-26.8–F-26.11, #229): sustituye a «Submódulos» con métricas (sincronización,
+  actualizaciones disponibles, tamaño LFS), la estructura del repositorio con submódulos anidados, tabla con «Abrir en
+  Arka», «Actualizar» y «Más…», insignia de cambios locales, enlace «Ver N commits nuevos», barra de LFS por tipo de
+  archivo, detector de archivos grandes y el wizard «Configurar LFS» (`git lfs install --local`, `track` y
+  `untrack`, sin commit).
+- **Revisión de código** (F-33, #191, MVP): nueva pestaña «Revisión» que se abre con «Revisar» en una PR de la
+  pestaña GitHub o con «Revisar rama» en el menú contextual de una rama. Reutiliza la comparación de F-30
+  (`base...head`) y añade:
+  - casilla «Revisado» por archivo guardada en local por repositorio, PR o rama y blob: si el archivo cambia vuelve a
+    pendiente («Cambió desde tu revisión»); barra de progreso «7 / 12 revisados» y filtros Todos / Pendientes /
+    Revisados;
+  - comentarios en borrador en cualquier línea del diff (ruta, línea, lado y commit head), editables y eliminables,
+    y «Publicar revisión…» en PRs de GitHub con un wizard de resumen y confirmación que envía una única revisión con
+    `gh api` (cuerpo por stdin);
+  - comentarios de revisión ya publicados en la PR, en línea en el diff;
+  - «Revisar con IA» de todo el cambio o de un archivo con el proveedor configurado: los hallazgos (severidad, línea,
+    mensaje y sugerencia) llegan como comentarios sugeridos que se aceptan, editan o descartan; nunca se muestra el
+    JSON crudo ni se publica nada sin confirmar;
+  - seguimiento de correcciones: cada comentario indica «Posiblemente corregido» si sus líneas cambiaron desde el
+    commit en que se escribió o «Pendiente» si no.
+  Fuera de esta entrega: resolver hilos, aprobar o pedir cambios, GitLab/Bitbucket y aprobaciones de varios revisores.
+- **Asistente: indicador vivo mientras investiga o responde** (#224): un icono animado con el paso actual
+  («Buscando `favicon`…», «Leyendo `README.md`…», «Consultando el repo map…»), el tiempo transcurrido en directo
+  («1 min 13 s»), los pasos ya hechos y «Detener». `assistant.agent` ahora se lanza por `dispatch_stream` y emite su
+  progreso como JSON (`AgentProgressDto`); el texto interno del modelo ya no se mezcla con el progreso. Respeta
+  `prefers-reduced-motion`.
+- **Asistente: resumen de la investigación dentro de la respuesta** (#225): la lista plana «Investigación · N paso(s)»
+  del pie se sustituye por un bloque plegable en el propio mensaje con un resumen de una línea («5 pasos · 2 archivos
+  leídos · 1 sin resultados · 1 error»), un icono por tipo de paso (búsqueda, repo map, lectura, contexto, git,
+  historia), el estado de cada uno (OK, sin resultados o error, discreto pero visible) y los archivos citados como
+  enlaces que abren la vista Cambios (diff, historial y blame). La traza se guarda con el mensaje en el historial.
+- **Asistente: panel rediseñado** (#227): estado vacío con sugerencias de preguntas que preparan el texto, el modo y
+  los adjuntos; respuestas maquetadas en Markdown (títulos, listas, código en línea) con bloques de código con
+  «Copiar» y «Ejecutar con wizard» (las acciones destructivas siguen pasando por un wizard) y «Copiar respuesta»;
+  composer en una tarjeta con los adjuntos como chips con icono, «Contexto / Investigar / Plan» como selector
+  segmentado accesible con flechas, botón de envío según el modo (o «Detener» mientras responde) y un indicador
+  de contexto legible («Contexto: 12 % · 4.1k tokens», con el detalle en el tooltip) en lugar del anillo con «0%».
+  Botón «Nueva conversación» en la cabecera, iconos nuevos y animaciones de entrada y escritura discretas, en tema
+  claro y oscuro y con `prefers-reduced-motion`.
+- **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
+  `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
+  salida conocida).
+  - Cuando un commit, un push o un cambio de rama fallan por un hook, Arka lo detecta con trace2 y abre un panel con
+    el hook, su código, su duración y su salida («Ver salida completa», «Copiar salida» y «Reintentar»). Nunca salta
+    el hook.
+  - Acciones con confirmación: activar/desactivar (renombrado reversible a `.disabled`), ver el contenido en solo
+    lectura y copiar la ruta, «Ejecutar ahora» (`git hook run`, o el script directamente con git < 2.36) con salida,
+    código y duración, e instalar un `commit-msg` de ejemplo que valida Conventional Commits sin pisar uno existente.
+  - El formulario de commit avisa cuando se ejecutarán `pre-commit` o `commit-msg`.
+- **Verificación de firmas GPG/SSH en commits y tags** (F-31, #205): el historial marca con un badge discreto los
+  commits con firma verificada, en ámbar los de clave no confiable, caducada, revocada o desconocida y en rojo los de
+  firma inválida; los commits sin firma no llevan badge. La verificación va en segundo plano, solo para los commits
+  visibles y por lotes, con caché por hash que se invalida al cambiar la configuración de confianza. El detalle del
+  commit y los tags anotados muestran estado, firmante, clave o huella, fecha de la firma y una explicación. En
+  Ajustes → Firmas se ocultan los badges, se elige el `GNUPGHOME` y se ven (solo lectura) las claves del llavero GPG
+  y de `allowed_signers`.
+- **Comparar dos ramas, tags o commits** (F-30, #203): nueva pestaña «Comparar» del repositorio con selectores de
+  base y comparada (autocompletado y recientes), estado (iguales, fast-forward posible, ya integrada o divergidas),
+  `↑ahead ↓behind`, merge base y los commits exclusivos de cada lado, que abren su detalle en el Historial. El diff
+  agregado reutiliza el árbol de archivos y el visor del detalle de commit, con filtros por ruta, por autor y «solo
+  archivos cambiados en ambos lados». Acciones: crear una PR (con `gh`), preguntar al asistente con la comparación
+  adjunta y lanzar merge (`--ff-only` si es fast-forward) o rebase con el wizard precargado. Se abre con «Comparar
+  con…» en el menú contextual de las ramas de la barra lateral o desde la paleta.
+- **Proveedor y modelo visibles en el chat del asistente** (F-12.7): la cabecera muestra «Proveedor · modelo»
+  (p. ej. «OpenRouter · openrouter/free») con acceso directo a Ajustes → IA, y cada respuesta indica el modelo que la
+  generó: el que informa el proveedor (el modelo concreto al que enruta `openrouter/free`, o el real tras el fallback
+  de servidor de Anthropic) o, si no lo informa, el configurado. `assistant.chat` devuelve ahora `ChatReplyDto`
+  (`text`, `model`) y el modelo se guarda con el mensaje en el historial.
+- **Reflog más completo** (F-25.3–F-25.6, #199): cada entrada muestra sus cambios respecto a HEAD y copia su hash;
+  la nueva sección «Commits perdidos» (`git fsck --no-reflogs`) permite inspeccionar commits que ya no alcanza
+  ninguna rama y recuperarlos creando una rama sin mover HEAD; tras un `reset --hard`, un rebase o un force push
+  aparece el aviso «Puedes deshacerlo desde Reflog» con enlace, y Ajustes → Avanzado permite limpiar el reflog
+  (`git reflog expire`) con resumen y confirmación escrita.
+- **Submódulos completos** (F-26.3–F-26.7, #200): cada submódulo muestra su rama de `.gitmodules`, cuántos commits
+  va por delante o por detrás de su remoto y los anidados sangrados; asistentes para añadir un submódulo con la ruta
+  validada, quitarlo (deinit + rm) eligiendo si se conservan la carpeta y la entrada de `.gitmodules` con
+  confirmación escrita, y actualizar su puntero al remoto viendo antes el rango de commits, siempre sin hacer commit.
+  También se abre en la terminal integrada, y la insignia de Cambios y el diff de un commit con cambio de puntero
+  enlazan a la pestaña Submódulos.
+- **Ignorar con más control** (F-27.2–F-27.5, #202): al ignorar se elige el `.gitignore` de la raíz o el de la
+  carpeta del archivo y se avisa si ya está ignorado y por qué regla (`git check-ignore -v`); nuevo editor de
+  `.gitignore`/`.gitattributes` que guarda exactamente lo escrito, resalta cada línea, muestra qué archivos casa
+  cada patrón y crea el archivo si falta; detecta archivos con seguimiento que ya se ignoran y ofrece
+  `git rm --cached` tras confirmar; enlace a la documentación de patrones.
+- **Gestión de claves SSH** (F-32, #204): nueva sección Ajustes → Claves SSH con las claves públicas de `~/.ssh`
+  (tipo, bits, comentario, huella de `ssh-keygen -lf`) y si están cargadas en `ssh-agent`.
+  - Wizard «Generar clave» (Ed25519 por defecto o RSA 4096, comentario = email global de git, passphrase opcional
+    con confirmación y resumen): usa `ssh-keygen` con argumentos en array, crea `~/.ssh` con 0700 si falta y nunca
+    sobrescribe una clave existente. La passphrase solo llega al proceso: no se guarda, no aparece en `Debug`, en
+    errores ni en la auditoría y el wizard la borra al terminar.
+  - Por clave: copiar la pública, añadirla al agente (`ssh-add`, con explicación si pide passphrase o no hay agente),
+    probar la conexión con GitHub, GitLab o Bitbucket (`ssh -T` con `BatchMode` y `accept-new`, distinguiendo
+    autenticado, clave rechazada, clave de host cambiada e inalcanzable) y, con `gh` autenticado, subirla a GitHub
+    (`gh ssh-key add`) tras un resumen y confirmación.
+- **Actualizaciones automáticas firmadas** (F-34, #56): Ajustes → General → «Buscar actualizaciones» consulta el
+  `latest.json` de GitHub Releases y abre un wizard con la versión nueva y sus notas, confirmación, descarga con
+  progreso y «Reiniciar». La firma se verifica antes de instalar (también la versión firmada); si falla, la app sigue
+  en la versión actual. «Comprobar al iniciar» (activado) solo avisa si hay versión nueva. Se autoactualizan `.app`,
+  NSIS y AppImage; con `.deb`/`.rpm` se remite al gestor de paquetes. Mientras no haya clave pública del updater la
+  app indica «Actualizaciones no configuradas» sin hacer peticiones de red.
+- **Firma de código y updater en las releases** (#55, #56, ADR-0011): `release.yml` firma y notariza en macOS
+  (app y DMG) y firma en Windows (`.pfx` o Azure Trusted Signing), y publica los artefactos del updater y
+  `latest.json`, cada cosa solo si existe su secreto; sin secretos la release sale como hasta ahora. Guía paso a paso
+  en `docs/release/firma-y-actualizaciones.md`.
+
+### Cambiado
+
+- **macOS x64 se compila en el mismo runner Apple Silicon que arm64** (ADR-0011): la 0.12.0 perdió cuatro veces el
+  job x64 esperando un segundo runner de macOS; ahora un único job genera las dos DMG.
+
+### Corregido
+
+- Las etiquetas de los adjuntos del asistente (commit, rama y archivo) mostraban `{ref}` en lugar de la referencia.
+- **Memoria** (F-21.4, #216):
+  - el grafo de indexación solo dibuja lo que hay en el índice: módulos del repo map, símbolos centrales y puntos de entrada, y tests reales, sin relleno ni arcos inventados;
+  - sin nada indexado muestra un estado vacío con «Indexar ahora» en lugar de un grafo y de «Índice completo»;
+  - todo nodo se puede seleccionar con ratón o teclado: un módulo abre el Mapa y un símbolo, concentrador o test abre su detalle;
+  - los rombos salen centrados y ningún nodo se sale del carril;
+  - las píldoras «Desactualizado» y «Cambios sin indexar» ya no desbordan la tarjeta de estado.
+  - el grafo ya no se sale del lienzo; se puede hacer zoom (rueda o botones), moverse arrastrando, encajarlo todo con doble clic y verlo en grande en un modal a pantalla completa (Esc para cerrar).
+
+- **Respuesta final de la investigación como Markdown** (F-22.1): al terminar, el chat podía mostrar el JSON crudo
+  `{"final":"…"}` con comillas escapadas. El protocolo del agente se interpreta ahora de forma tolerante (JSON plano,
+  dentro de una valla ```json, con texto antes o después, con saltos o comillas sin escapar y `final` doblemente
+  codificado) y se desescapa; si el modelo ignora el formato se muestra su texto tal cual, nunca JSON.
+
+- **El chat usa la memoria indexada del repositorio**: solo se adjuntaban los extractos que coincidían con la
+  pregunta, así que una pregunta general («¿de qué trata el proyecto?») llegaba con un contexto vacío y el modelo
+  respondía que no tenía información. Ahora cada mensaje incluye el mapa del repositorio (módulos, símbolos centrales,
+  puntos de entrada), el README (acotado, con aviso si se recorta) y los extractos de la búsqueda, y el prompt de
+  sistema indica al modelo que tiene ese contexto y no debe negarlo ni proponer `ls`/`cat` para obtenerlo.
+
+- **Avatar del usuario en el chat del asistente**: mostraba la inicial de «Tú». Ahora usa la identidad git efectiva
+  del repositorio (`user.name`/`user.email`) con el mismo componente que el historial: Gravatar si está activado y
+  existe, e iniciales del nombre si no.
+
+- **Enter envía en el chat del asistente**: antes solo Ctrl/Cmd+Enter enviaba. Ahora Enter envía, Shift+Enter
+  inserta un salto de línea y no se envía durante una composición IME ni con una respuesta en curso.
+
+- **Editar un proveedor de IA ya configurado** (F-12.1): en Ajustes → Inteligencia artificial cada tarjeta se puede
+  pulsar (o usar «Editar») para abrir el asistente con ese proveedor directamente en la clave: «Siguiente» conserva la
+  clave guardada y permite cambiar el modelo por defecto. Nuevos botones «Activar» (elige el proveedor activo entre los
+  configurados) y «Quitar clave», que pide confirmación y borra la clave del llavero (`assistant.removeKey`); si era el
+  activo, pasa a otro configurado.
+
+- **Probar la conexión con modelos razonadores de OpenRouter** (F-12.1): con `openrouter/free` (o cualquier modelo
+  que razona) el paso «Probar» fallaba con «El modelo no devolvió texto» porque el ping mínimo se gastaba entero en
+  razonamiento. Ahora la prueba da la conexión por buena cuando el modelo responde pero agota el límite razonando, el
+  razonamiento nunca se muestra como texto, se entiende el contenido como array de partes y OpenRouter recibe
+  `max_tokens` (su parámetro documentado). Nuevos códigos estables: `ai.truncated` (límite de tokens agotado antes de
+  responder) y `ai.reasoning-only`; los errores dentro de una respuesta 200 (`choices[].error`,
+  `finish_reason: "error"`) se traducen a códigos estables y el límite de uso muestra el detalle del proveedor (p. ej.
+  el límite diario de los modelos gratuitos).
+
+- Con el asistente abierto, la barra de pestañas del repositorio partía «Cambios (2)» en dos líneas y cortaba las
+  últimas pestañas (#230). Ahora las pestañas nunca se parten, el contador va en una insignia y, si no caben, la
+  barra se desplaza en horizontal con degradado y botón en cada borde (también con la rueda). La pestaña activa se
+  mantiene siempre a la vista y las flechas, `Inicio` y `Fin` recorren las pestañas.
+- La flecha que abre el submenú de «Integrar» y de «Pull» aparecía como una píldora gris suelta, más alta que el botón
+  (#231). Ahora es un botón dividido: acción y chevron forman un único control con la misma altura, un separador
+  sutil, hover y foco compartidos, `aria-haspopup`/`aria-expanded`, chevron que gira al abrir y `Escape` para cerrar.
+
 ## [0.12.0] - 2026-12-08
 
 ### Cambiado

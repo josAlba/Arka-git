@@ -7,7 +7,7 @@ type Fixtures = typeof defaultFixtures;
 export interface TauriMockOptions {
   fixtures?: Partial<Fixtures>;
   /** Mensajes que deben rechazarse con `{ code, message }`. */
-  reject?: Record<string, { code: string; message: string }>;
+  reject?: Record<string, { code: string; message: string; hook?: Record<string, unknown> }>;
 }
 
 /**
@@ -31,6 +31,12 @@ export async function installTauriMock(
       let forgeAccounts = [...(data.forgeAccounts as Array<Record<string, unknown>>)];
       let sshConnections = [...(data.sshConnections as Array<Record<string, unknown>>)];
       let sshRepos = [...(data.sshRepositories as Array<Record<string, unknown>>)];
+      // F-32: `~/.ssh` simulado (estado de la sesión: generar o cargar en el agente lo cambia).
+      const sshKeyState = JSON.parse(JSON.stringify(data.sshKeys)) as {
+        keys: Array<Record<string, unknown>>;
+      } & Record<string, unknown>;
+      const sshPublicKey = (k: Record<string, unknown>) =>
+        `${k.keyType === 'RSA' ? 'ssh-rsa' : 'ssh-ed25519'} AAAAC3NzaC1lZDI1NTE5AAAAIE2eFake${k.name}${k.comment ? ` ${k.comment}` : ''}`;
       const sshLabel = (c: Record<string, unknown>) =>
         `${c.user ? `${c.user}@` : ''}${c.host}${c.port && c.port !== 22 ? `:${c.port}` : ''}`;
       const sshRepoDto = (r: Record<string, unknown>) => {
@@ -42,6 +48,12 @@ export async function installTauriMock(
           path: r.path,
           name: String(r.path).split('/').pop(),
         };
+      };
+      // F-33: estado local de la revisión (archivos revisados y borradores de la sesión).
+      const reviewState = {
+        reviewed: { ...(data.reviewReviewed as Record<string, string>) },
+        drafts: [] as Array<Record<string, unknown>>,
+        seq: 0,
       };
       const w = window as unknown as Record<string, unknown>;
 
@@ -217,6 +229,7 @@ export async function installTauriMock(
             return detailFor(String(payload.hash ?? ''));
           case 'vc.commitFileDiff':
           case 'vc.diff':
+            if (data.commitFileDiff) return data.commitFileDiff;
             return 'diff --git a/crates/arka-ui/src/a11y.rs b/crates/arka-ui/src/a11y.rs\nindex 1111111..2222222 100644\n--- a/crates/arka-ui/src/a11y.rs\n+++ b/crates/arka-ui/src/a11y.rs\n@@ -1,2 +1,3 @@\n # Arka Git\n+Nueva línea E2E\n';
           case 'vc.fileDiff':
             return fileDiff(String(payload.path ?? 'README.md'));
@@ -250,10 +263,58 @@ export async function installTauriMock(
             return data.activity;
           case 'assistant.settings':
             return data.aiSettings;
+          case 'assistant.configure': {
+            // F-12.1: misma semántica que el handler (la clave nunca vuelve a la UI, solo `configured`)
+            const ai = data.aiSettings as { activeProvider: string | null; providers: Array<Record<string, unknown>> };
+            const p = ai.providers.find((x) => x.kind === payload.kind);
+            if (p) {
+              p.model = payload.model;
+              if (payload.apiKey) p.configured = true;
+            }
+            if (payload.activate || ai.activeProvider === null) ai.activeProvider = String(payload.kind);
+            return null;
+          }
+          case 'assistant.removeKey': {
+            const ai = data.aiSettings as { activeProvider: string | null; providers: Array<Record<string, unknown>> };
+            const p = ai.providers.find((x) => x.kind === payload.kind);
+            if (p) p.configured = false;
+            if (ai.activeProvider === payload.kind) {
+              const next = ai.providers.find((x) => x.configured);
+              ai.activeProvider = next ? String(next.kind) : null;
+            }
+            return null;
+          }
+          case 'assistant.models':
+            return [
+              { id: 'openrouter/free', name: 'Free router' },
+              { id: 'anthropic/claude-opus-5.5', name: 'Claude Opus 5.5' },
+            ];
+          case 'assistant.testConnection':
+            return { latencyMs: 42 };
           case 'assistant.prompts':
             return data.chatPrompts;
           case 'assistant.history':
             return data.chatHistory;
+          case 'assistant.historySave':
+            return {
+              id: 'conv-e2e',
+              repo: payload.repo,
+              title: 'Conversación E2E',
+              createdAt: '2026-12-09T10:00:00Z',
+              updatedAt: '2026-12-09T10:00:00Z',
+              messages: payload.messages,
+              attachments: payload.attachments ?? [],
+            };
+          case 'assistant.chatPreview':
+            return {
+              characters: String(payload.text ?? '').length,
+              estimatedTokens: Math.max(1, Math.ceil(String(payload.text ?? '').length / 4)) + 4000,
+              attachments: [],
+            };
+          case 'assistant.agent':
+            return data.agentRun;
+          case 'assistant.chat':
+            return { text: data.chatReply, model: 'openrouter/free' };
           case 'mcp.status':
             return {
               enabled: true,
@@ -336,18 +397,206 @@ export async function installTauriMock(
             return data.undoPlan;
           case 'vc.undo':
           case 'vc.restoreRef':
+          case 'vc.reflog.expire':
             return null;
+          case 'vc.refDiff':
+            return { ...data.refDiff, target: payload.target };
+          case 'vc.lostCommits':
+            return data.lostCommits;
+          case 'vc.reflog.expiry':
+            return data.reflogExpiry;
+          case 'vc.recoverPreview':
+            return { ...data.recoverPreview, target: payload.target };
+          case 'vc.recoverState':
+            return { inProgress: false, conflictedFiles: [], message: 'HEAD movido' };
+          case 'vc.lfs.largeFiles':
+            return data.largeFiles;
+          case 'vc.lfs.trackPreview': {
+            const track = (payload.track ?? []) as string[];
+            const untrack = (payload.untrack ?? []) as string[];
+            const commands: string[] = [];
+            if (payload.install) commands.push('git lfs install --local');
+            for (const p of track) commands.push(`git lfs track "${p}"`);
+            for (const p of untrack) commands.push(`git lfs untrack "${p}"`);
+            return {
+              install: Boolean(payload.install),
+              track,
+              untrack,
+              already: [],
+              commands,
+              lfsInstalled: true,
+            };
+          }
+          case 'vc.lfs.configure':
+            return null;
+          case 'vc.reset':
+            return { inProgress: false, conflictedFiles: [], message: 'HEAD movido' };
           case 'vc.submodules':
             return data.submodules;
+          case 'vc.signatures': {
+            const sigs = data.signatures as Record<string, unknown>;
+            return ((payload.hashes ?? []) as string[]).map((hash) => ({
+              hash,
+              signature: sigs[hash] ?? data.unsignedSignature,
+            }));
+          }
+          case 'vc.commitSignature':
+            return (
+              (data.signatures as Record<string, unknown>)[String(payload.hash ?? '')] ??
+              data.unsignedSignature
+            );
+          case 'vc.tagSignatures':
+            return data.tagSignatures;
+          case 'vc.trustedKeys':
+            return data.trustedKeys;
           case 'vc.lfs.status':
             return data.lfsStatus;
-          case 'vc.ignore.preview':
+          case 'vc.ignore.preview': {
+            // F-27.2: con el .gitignore de la carpeta, el archivo destino es el de su carpeta.
+            if (payload.target === 'folder-gitignore') {
+              const path = String(payload.path).replace(/\/$/, '');
+              const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+              return { ...data.ignorePreview, file: dir ? `${dir}/.gitignore` : '.gitignore' };
+            }
             return data.ignorePreview;
+          }
+          case 'vc.compareRefs':
+            return {
+              ...data.compareRefs,
+              base: payload.base ?? data.compareRefs.base,
+              compared: payload.compared ?? data.compareRefs.compared,
+            };
+          case 'vc.compareFileDiff':
+            return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
+          case 'review.open': {
+            const files = (data.reviewFiles as Array<Record<string, unknown>>).map((f) => {
+              const seen = reviewState.reviewed[String(f.path)];
+              const state = seen === undefined ? 'pending' : seen === f.blob ? 'reviewed' : 'changed';
+              return { ...f, state };
+            });
+            return {
+              target: payload.target,
+              baseHash: 'b'.repeat(40),
+              headHash: 'f'.repeat(40),
+              mergeBase: '1'.repeat(40),
+              files,
+              reviewed: files.filter((f) => f.state === 'reviewed').length,
+              total: files.length,
+              drafts: reviewState.drafts,
+            };
+          }
+          case 'review.markFile':
+            if (payload.reviewed) {
+              reviewState.reviewed[String(payload.path)] = String(payload.blob);
+            } else {
+              delete reviewState.reviewed[String(payload.path)];
+            }
+            return null;
+          case 'review.saveDraft': {
+            const existing = reviewState.drafts.find((d) => d.id === payload.id);
+            if (existing) {
+              Object.assign(existing, { body: payload.body, line: payload.line, side: payload.side });
+              return existing.id;
+            }
+            reviewState.seq += 1;
+            const id = `d${reviewState.seq}`;
+            reviewState.drafts.push({
+              id,
+              path: payload.path,
+              line: payload.line,
+              side: payload.side ?? 'right',
+              body: payload.body,
+              commit: payload.commit,
+              draft: true,
+              createdAt: '2026-12-09T10:00:00Z',
+              fixStatus: 'current',
+            });
+            return id;
+          }
+          case 'review.deleteDraft':
+            reviewState.drafts = reviewState.drafts.filter((d) => d.id !== payload.id);
+            return null;
+          case 'review.publish':
+            reviewState.drafts = [];
+            return null;
+          case 'review.prComments':
+            return data.reviewComments;
+          case 'review.ai':
+            return data.reviewSuggestions;
+          case 'vc.rules.file': {
+            const file = String(payload.file);
+            const files = data.rulesFiles as Record<string, string>;
+            return file in files
+              ? { file, content: files[file], exists: true }
+              : { file, content: '', exists: false };
+          }
+          case 'vc.rules.save':
+            (data.rulesFiles as Record<string, string>)[String(payload.file)] = String(
+              payload.content,
+            );
+            return null;
+          case 'vc.rules.preview': {
+            const matches = data.rulesMatches as Record<string, string[]>;
+            return String(payload.content)
+              .split('\n')
+              .map((line, i) => ({ line: i + 1, text: line.trim() }))
+              .filter((l) => l.text && !l.text.startsWith('#'))
+              .map((l) => {
+                const negated = l.text.startsWith('!');
+                const pattern = negated ? l.text.slice(1) : l.text;
+                return { line: l.line, pattern, negated, matches: matches[pattern] ?? [], more: false };
+              });
+          }
+          case 'vc.ignore.trackedIgnored':
+            return data.trackedIgnored;
+          case 'vc.ignore.untrack':
+            return null;
           case 'vc.ignore.add':
             return null;
+          case 'vc.submodules.addPreview': {
+            const path = String(payload.path).trim();
+            const url = String(payload.url).trim();
+            const branch = (payload.branch as string | null) ?? null;
+            return {
+              path,
+              url,
+              branch,
+              command: `git submodule add${branch ? ` -b ${branch}` : ''} -- ${url} ${path}`,
+              exists: (data.existingPaths as string[]).includes(path),
+            };
+          }
+          case 'vc.submodules.removePreview': {
+            const path = String(payload.path);
+            const commands = payload.keepFiles
+              ? [`git rm --cached -- ${path}`]
+              : [`git submodule deinit -f -- ${path}`, `git rm -f -- ${path}`];
+            if (payload.keepFiles && !payload.keepGitmodules) {
+              commands.push(`git config -f .gitmodules --remove-section submodule.${path}`);
+            }
+            return { path, name: path, commands };
+          }
+          case 'vc.submodules.remotePreview':
+            return { ...data.submoduleRemote, path: payload.path };
+          case 'vc.submodules.add':
+          case 'vc.submodules.remove':
+          case 'vc.submodules.updateRemote':
           case 'vc.submodules.update':
           case 'vc.submodules.sync':
           case 'vc.lfs.pull':
+            return null;
+          case 'vc.hooks':
+            return data.hooks;
+          case 'vc.hooks.content':
+            return {
+              name: payload.name,
+              path: `${(data.hooks as Record<string, unknown>).dir}/${payload.name}`,
+              content: `#!/bin/sh\n# hook ${payload.name}\nexit 0\n`,
+              truncated: false,
+            };
+          case 'vc.hooks.run':
+            return { ...data.hookRun, hook: payload.name };
+          case 'vc.hooks.setEnabled':
+          case 'vc.hooks.installSample':
             return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
@@ -464,6 +713,58 @@ export async function installTauriMock(
           }
           case 'ssh.repositoryStatus':
             return { branch: 'main', dirtyCount: 2, ahead: 1, behind: 0 };
+          case 'sshKeys.list':
+            return sshKeyState;
+          case 'sshKeys.generate': {
+            const name = String(payload.name ?? '').trim();
+            if (sshKeyState.keys.some((k) => k.name === name)) {
+              throw { code: 'ssh-key.exists', message: `Ya existe una clave con el nombre ${name}; elige otro` };
+            }
+            const rsa = payload.keyType === 'rsa';
+            const key = {
+              name,
+              publicPath: `/home/ana/.ssh/${name}.pub`,
+              privatePath: `/home/ana/.ssh/${name}`,
+              keyType: rsa ? 'RSA' : 'ED25519',
+              bits: rsa ? 4096 : 256,
+              comment: String(payload.comment ?? ''),
+              fingerprint: `SHA256:e2eGenerated${name}`,
+              loaded: false,
+            };
+            sshKeyState.keys = [...sshKeyState.keys, key];
+            sshKeyState.suggestedName = `${name}_2`;
+            return key;
+          }
+          case 'sshKeys.publicKey': {
+            const key = sshKeyState.keys.find((k) => k.name === payload.name);
+            if (!key) throw { code: 'ssh-key.not-found', message: 'No existe la clave' };
+            return sshPublicKey(key);
+          }
+          case 'sshKeys.addToAgent':
+            sshKeyState.keys = sshKeyState.keys.map((k) =>
+              k.name === payload.name ? { ...k, loaded: true } : k,
+            );
+            return null;
+          case 'sshKeys.test': {
+            const host = ({ github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' } as Record<string, string>)[
+              String(payload.forge)
+            ];
+            if (payload.forge === 'gitlab') {
+              return {
+                host,
+                status: 'denied',
+                message: 'git@gitlab.com: Permission denied (publickey).',
+              };
+            }
+            return {
+              host,
+              status: 'authenticated',
+              user: 'ana-e2e',
+              message: "Hi ana-e2e! You've successfully authenticated, but GitHub does not provide shell access.",
+            };
+          }
+          case 'sshKeys.uploadToGitHub':
+            return null;
           case 'workspace.clone':
             return { path: `${payload.parentDir}/${payload.directoryName}` };
           case 'shell.notify':
@@ -523,6 +824,16 @@ export async function installTauriMock(
               if (data.cloneStepMs) await new Promise((r) => setTimeout(r, data.cloneStepMs));
             }
             if (data.cloneStepMs) await new Promise(() => undefined);
+          } else if (type === 'assistant.agent') {
+            // #224: el agente emite su progreso como JSON (`AgentProgressDto`).
+            for (const step of data.agentProgress as unknown[]) {
+              if (data.agentStepMs) await new Promise((r) => setTimeout(r, data.agentStepMs));
+              channel.onmessage(JSON.stringify(step));
+            }
+            if (data.agentHold) await new Promise(() => undefined);
+            if (data.agentStepMs) await new Promise((r) => setTimeout(r, data.agentStepMs));
+          } else if (type === 'assistant.chat') {
+            for (const word of String(data.chatReply).split(' ')) channel.onmessage(`${word} `);
           } else {
             channel.onmessage('Progreso simulado');
           }

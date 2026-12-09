@@ -3,21 +3,25 @@
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;
+pub mod compare;
 pub mod conflict;
 pub mod diff_selection;
 pub mod file_history;
 pub mod fsck_report;
 pub mod graph_layout;
 pub mod history_filter;
+pub mod hooks;
 pub mod ignore;
 pub mod integration;
 pub mod maintenance_status;
+pub mod recover;
 pub mod reflog;
 pub mod refs;
 pub mod remote;
 pub mod repository_health;
 pub mod repository_size;
 pub mod repository_size_history;
+pub mod signature;
 pub mod stash;
 pub mod submodule;
 pub mod tag;
@@ -30,6 +34,10 @@ pub mod worktree_location;
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
 pub use commit_message::{CommitMessage, CommitMessageWarning, ConventionalHeader};
+pub use compare::{
+    COMPARE_COMMIT_LIMIT, COMPARE_LOG_FORMAT, CompareLog, ComparisonParts, build_comparison,
+    compare_state, parse_compare_log, parse_left_right_count, parse_merge_base,
+};
 pub use conflict::{
     BlockResolution, ConflictBlock, ConflictChoice, ConflictFile, ConflictMarkerKind,
     ConflictSegment,
@@ -45,7 +53,16 @@ pub use file_history::{
 pub use fsck_report::{FsckFinding, FsckFindingKind, FsckReport};
 pub use graph_layout::{GraphCommitInput, GraphLayout, GraphRowLayout, PALETTE_SIZE, layout_graph};
 pub use history_filter::HistoryFilter;
-pub use ignore::{IgnoreKind, append_rule, escape_segment, has_rule, ignore_pattern};
+pub use hooks::{
+    DEFAULT_TEST_MESSAGE, DISABLED_SUFFIX, HookFile, HookSnapshot, KNOWN_HOOKS,
+    SAMPLE_COMMIT_MSG_HOOK, SAMPLE_HOOK, build_hooks, classify_hook_file, detect_manager,
+    find_hook_file, parse_git_version, supports_hook_run, takes_message, validate_hook_name,
+};
+pub use ignore::{
+    IgnoreKind, IgnoreMatch, RULES_PREVIEW_MAX_MATCHES, RULES_PREVIEW_MAX_PATTERNS, RulePattern,
+    RulesFileKind, TRACKED_IGNORED_MAX, append_rule, escape_segment, folder_rule, has_rule,
+    ignore_pattern, rule_patterns, rules_dir, scoped_exclude, validate_rules_file,
+};
 pub use integration::{
     MergeStrategy, MergeTreePreview, RebaseAction, RebasePlan, RebaseStep, ResetKind,
 };
@@ -53,16 +70,32 @@ pub use maintenance_status::{
     MaintenanceStatus, MaintenanceTask, parse_maintenance_tasks, repo_is_registered,
     supports_maintenance,
 };
-pub use reflog::ReflogEntry;
+pub use recover::{
+    RECOVER_COMMITS_LIMIT, RECOVER_FILES_LIMIT, RecoverParts, build_recover_preview,
+    parse_expiry_days, reflog_expiry, suggest_backup_branch, uncommitted_paths,
+};
+pub use reflog::{
+    REF_DIFF_MAX_BYTES, ReflogEntry, UnreachableCommit, check_expire_confirmation, lost_commits,
+    reflog_expire_arg, repo_folder_name, truncate_patch,
+};
 pub use refs::decorate_refs;
 pub use remote::{RemoteEntry, RemoteName, parse_remote_verbose};
 pub use repository_health::{StaleRemoteBranch, parse_remote_prune};
 pub use repository_size::{RepositorySize, SizeSavings};
 pub use repository_size_history::{RepositorySizeHistory, SIZE_HISTORY_RETENTION_DAYS, SizeSample};
+pub use signature::{
+    SIGNATURE_LOG_FORMAT, Signature, SignatureStatus, parse_allowed_signers, parse_gpg_keys,
+    parse_signature_log, parse_verify_output,
+};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{
-    SubmoduleConfig, SubmoduleLine, SubmoduleSnapshot, build_submodules, classify_submodule,
-    lfs_patterns, lfs_status,
+    LARGE_FILE_DEFAULT_MB, LARGE_FILES_LIMIT, RepoFileSize, SUBMODULE_RANGE_LIMIT, SubmoduleConfig,
+    SubmoduleLine, SubmoduleRemovalStep, SubmoduleSnapshot, SubmoduleTracking, build_submodules,
+    check_submodule_confirmation, classify_submodule, large_file_report, lfs_breakdown,
+    lfs_category, lfs_pattern_matches, lfs_patterns, lfs_status, nesting_depth, plan_lfs_configure,
+    plan_submodule_removal, removal_command, submodule_add_command, submodule_upstream,
+    suggest_lfs_pattern, validate_lfs_pattern, validate_submodule_branch, validate_submodule_path,
+    validate_submodule_url,
 };
 pub use tag::{TagEntry, TagName, parse_tag_list};
 pub use undo::{

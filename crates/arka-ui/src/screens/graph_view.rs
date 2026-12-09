@@ -1,8 +1,10 @@
+use std::collections::{HashMap, HashSet};
+
 use arka_contract::{
     Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
     GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergeStrategyDto,
-    MergesFilter, RefKind, SettingsPatch, StatusDto, UpdateSettings, VcAuthors, VcBranches,
-    VcCommitDetail, VcCommitFileDiff, VcHistory,
+    MergesFilter, RefKind, SettingsPatch, SignatureDto, StatusDto, UpdateSettings, VcAuthors,
+    VcBranches, VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
 };
 use leptos::prelude::*;
 
@@ -11,9 +13,10 @@ use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::diff_view::DiffView;
 use crate::components::graph_focus_modal::GraphFocusModal;
+use crate::components::signature::CommitSignature;
 use crate::components::ui::{Avatar, Dialog, Empty, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
-use crate::format::{basename, page_max_width};
+use crate::format::{basename, page_max_width, signature_batches};
 use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
@@ -29,6 +32,8 @@ use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
 /// Tamaño de página del grafo (F-02.1): suficiente para varias pantallas y barato de parsear.
 const PAGE: u32 = 400;
+/// F-31: commits por petición de firmas (cada firmado cuesta ~15 ms de gpg/ssh-keygen).
+const SIGNATURE_BATCH: usize = 40;
 
 fn get_text(f: &HistoryFilterDto, key: FilterKey) -> String {
     match key {
@@ -572,6 +577,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                             }
                         })}
                 </section>
+                <CommitSignature repo=repo.get_value() hash=hash />
                 {move || {
                     (explaining.get() || explanation.with(Option::is_some))
                         .then(|| {
@@ -683,6 +689,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                     <DiffView
                                         diff=diff
                                         loading=Signal::derive(move || diff.with(Option::is_none))
+                                        repo=repo.get_value()
                                     />
                                 </div>
                             </Dialog>
@@ -860,11 +867,49 @@ pub fn GraphView(
         });
     };
 
+    // F-31: firmas de los commits visibles, pedidas en segundo plano por lotes. El backend las
+    // cachea por hash; aquí solo se recuerda qué se ha pedido para no repetir peticiones.
+    let signatures = RwSignal::new(HashMap::<String, SignatureDto>::new());
+    let requested = StoredValue::new(HashSet::<String>::new());
+    let sig_seq = StoredValue::new(0u64);
+    let on_visible = Callback::new(move |visible: Vec<String>| {
+        let batches =
+            requested.with_value(|known| signature_batches(&visible, known, SIGNATURE_BATCH));
+        let id = sig_seq.get_value();
+        for batch in batches {
+            requested.update_value(|known| known.extend(batch.iter().cloned()));
+            let repo = path.get_value();
+            spawn(async move {
+                // Sin GPG o con un error puntual, el grafo sigue igual: solo falta el badge.
+                let result = call(VcCommitSignatures {
+                    repo,
+                    hashes: batch,
+                })
+                .await;
+                if sig_seq.try_with_value(|n| *n) != Some(id) {
+                    return;
+                }
+                if let Ok(found) = result {
+                    signatures.try_update(|map| {
+                        for item in found {
+                            map.insert(item.hash, item.signature);
+                        }
+                    });
+                }
+            });
+        }
+    });
+
     Effect::new(move |_| {
         state.filter.track();
         state.tick.track();
         loading.set(true);
         loading_more.set_value(false);
+        // F-31: el historial puede haber cambiado; las firmas se vuelven a pedir (el backend
+        // responde desde su caché salvo que haya cambiado la configuración de confianza).
+        sig_seq.update_value(|n| *n += 1);
+        requested.update_value(HashSet::clear);
+        signatures.set(HashMap::new());
         load(0, true);
     });
 
@@ -1134,6 +1179,8 @@ pub fn GraphView(
                         {move || t("graph.list_aria")}
                     </p>
                     <CommitGraph
+                        signatures=signatures
+                        on_visible=on_visible
                         rows=rows
                         max_width=max_width
                         columns=columns

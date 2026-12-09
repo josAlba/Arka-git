@@ -1001,6 +1001,12 @@ pub struct FakeRefs {
     pub pending: Mutex<Option<(String, String)>>,
     pub snapshots: Mutex<u32>,
     pub calls: Mutex<Vec<String>>,
+    /// F-25.3: diff que devuelve `diff_to`.
+    pub diff: Mutex<String>,
+    /// F-25.4: commits perdidos que devuelve `lost_commits`.
+    pub lost: Mutex<Vec<crate::version_control::domain::UnreachableCommit>>,
+    /// F-25.7: `(gc.reflogExpire, gc.reflogExpireUnreachable)` configurados.
+    pub expiry: Mutex<(Option<String>, Option<String>)>,
 }
 
 impl FakeRefs {
@@ -1091,6 +1097,26 @@ impl super::ports::RefGateway for FakeRefs {
             .push(format!("branch-f:{branch}:{target}"));
         Ok(())
     }
+    async fn diff_to(&self, _repo: &str, target: &str, own_changes: bool) -> AppResult<String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("diff:{target}:{own_changes}"));
+        Ok(self.diff.lock().unwrap().clone())
+    }
+    async fn lost_commits(
+        &self,
+        _repo: &str,
+    ) -> AppResult<Vec<crate::version_control::domain::UnreachableCommit>> {
+        Ok(self.lost.lock().unwrap().clone())
+    }
+    async fn expire_reflog(&self, _repo: &str, expire: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("expire:{expire}"));
+        Ok(())
+    }
+    async fn expiry_config(&self, _repo: &str) -> AppResult<(Option<String>, Option<String>)> {
+        Ok(self.expiry.lock().unwrap().clone())
+    }
 }
 
 /// F-26: submódulos en memoria.
@@ -1098,6 +1124,10 @@ impl super::ports::RefGateway for FakeRefs {
 pub struct FakeSubmodules {
     pub snapshot: crate::version_control::domain::SubmoduleSnapshot,
     pub calls: Mutex<Vec<String>>,
+    /// F-26.4: rutas ocupadas.
+    pub existing: Vec<String>,
+    /// F-26.6: rango que devuelve `remote_range`.
+    pub range: super::ports::SubmoduleRange,
 }
 
 impl FakeSubmodules {
@@ -1133,6 +1163,61 @@ impl super::ports::SubmoduleGateway for FakeSubmodules {
             .push(format!("sync:{}", path.unwrap_or("*")));
         Ok(())
     }
+    async fn path_exists(&self, _repo: &str, path: &str) -> AppResult<bool> {
+        Ok(self.existing.iter().any(|p| p == path))
+    }
+    async fn add(
+        &self,
+        _repo: &str,
+        url: &str,
+        path: &str,
+        branch: Option<&str>,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("add:{url}:{path}:{}", branch.unwrap_or("-")));
+        Ok(())
+    }
+    async fn remove_step(
+        &self,
+        _repo: &str,
+        step: crate::version_control::domain::SubmoduleRemovalStep,
+        path: &str,
+        name: &str,
+    ) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("{step:?}:{path}:{name}"));
+        Ok(())
+    }
+    async fn remote_range(
+        &self,
+        _repo: &str,
+        path: &str,
+        upstream: &str,
+        limit: usize,
+    ) -> AppResult<super::ports::SubmoduleRange> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("range:{path}:{upstream}:{limit}"));
+        Ok(self.range.clone())
+    }
+    async fn update_remote(
+        &self,
+        _repo: &str,
+        path: &str,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("update-remote:{path}"));
+        Ok(())
+    }
 }
 
 /// F-26: Git LFS en memoria (`version: None` = no instalado).
@@ -1142,6 +1227,8 @@ pub struct FakeLfs {
     pub version: Option<String>,
     pub files: Vec<arka_contract::LfsFileDto>,
     pub calls: Mutex<Vec<String>>,
+    /// F-26.10: tamaños que devuelve `file_sizes`.
+    pub sizes: Vec<crate::version_control::domain::RepoFileSize>,
 }
 
 impl FakeLfs {
@@ -1165,6 +1252,27 @@ impl super::ports::LfsGateway for FakeLfs {
         self.calls.lock().unwrap().push("pull".into());
         Ok(())
     }
+    async fn file_sizes(
+        &self,
+        _repo: &str,
+    ) -> AppResult<Vec<crate::version_control::domain::RepoFileSize>> {
+        Ok(self.sizes.clone())
+    }
+    async fn install(&self, _repo: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push("install".into());
+        Ok(())
+    }
+    async fn track(&self, _repo: &str, pattern: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("track:{pattern}"));
+        Ok(())
+    }
+    async fn untrack(&self, _repo: &str, pattern: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("untrack:{pattern}"));
+        Ok(())
+    }
 }
 
 /// F-27: archivos de reglas en memoria.
@@ -1174,6 +1282,14 @@ pub struct FakeIgnore {
     pub exclude: Mutex<String>,
     pub tracked: Vec<String>,
     pub calls: Mutex<Vec<String>>,
+    /// Archivos de reglas por ruta relativa (`web/.gitignore`, `.gitattributes`…).
+    pub files: Mutex<std::collections::HashMap<String, String>>,
+    /// Resultado de `check-ignore -v` por ruta.
+    pub ignored:
+        Mutex<std::collections::HashMap<String, crate::version_control::domain::IgnoreMatch>>,
+    /// Archivos que casan con cada patrón `--exclude`.
+    pub matches: Mutex<std::collections::HashMap<String, Vec<String>>>,
+    pub tracked_ignored: Vec<String>,
 }
 
 impl FakeIgnore {
@@ -1183,7 +1299,8 @@ impl FakeIgnore {
 
     fn slot(&self, target: arka_contract::IgnoreTargetDto) -> &Mutex<String> {
         match target {
-            arka_contract::IgnoreTargetDto::Gitignore => &self.gitignore,
+            arka_contract::IgnoreTargetDto::Gitignore
+            | arka_contract::IgnoreTargetDto::FolderGitignore => &self.gitignore,
             arka_contract::IgnoreTargetDto::Exclude => &self.exclude,
         }
     }
@@ -1197,7 +1314,8 @@ impl super::ports::IgnoreGateway for FakeIgnore {
         target: arka_contract::IgnoreTargetDto,
     ) -> AppResult<String> {
         Ok(match target {
-            arka_contract::IgnoreTargetDto::Gitignore => ".gitignore".into(),
+            arka_contract::IgnoreTargetDto::Gitignore
+            | arka_contract::IgnoreTargetDto::FolderGitignore => ".gitignore".into(),
             arka_contract::IgnoreTargetDto::Exclude => ".git/info/exclude".into(),
         })
     }
@@ -1228,5 +1346,297 @@ impl super::ports::IgnoreGateway for FakeIgnore {
     async fn untrack(&self, _repo: &str, path: &str) -> AppResult<()> {
         self.calls.lock().unwrap().push(format!("untrack {path}"));
         Ok(())
+    }
+    async fn read_file(&self, _repo: &str, file: &str) -> AppResult<Option<String>> {
+        Ok(self.files.lock().unwrap().get(file).cloned())
+    }
+    async fn write_file(&self, _repo: &str, file: &str, content: &str) -> AppResult<()> {
+        self.files
+            .lock()
+            .unwrap()
+            .insert(file.to_string(), content.to_string());
+        self.calls.lock().unwrap().push(format!("write {file}"));
+        Ok(())
+    }
+    async fn check_ignore(
+        &self,
+        _repo: &str,
+        path: &str,
+    ) -> AppResult<Option<crate::version_control::domain::IgnoreMatch>> {
+        Ok(self.ignored.lock().unwrap().get(path).cloned())
+    }
+    async fn matching_files(
+        &self,
+        _repo: &str,
+        dir: &str,
+        exclude: &str,
+        limit: usize,
+    ) -> AppResult<Vec<String>> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("match {dir}:{exclude}"));
+        Ok(self
+            .matches
+            .lock()
+            .unwrap()
+            .get(exclude)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .take(limit)
+            .collect())
+    }
+    async fn tracked_ignored(&self, _repo: &str, limit: usize) -> AppResult<Vec<String>> {
+        Ok(self.tracked_ignored.iter().take(limit).cloned().collect())
+    }
+    async fn untrack_paths(&self, _repo: &str, paths: &[String]) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("untrack {}", paths.join(" ")));
+        Ok(())
+    }
+}
+
+/// F-29: carpeta de hooks en memoria. `rename`/`install` modifican el snapshot.
+#[derive(Default)]
+pub struct FakeHooks {
+    pub snapshot: Mutex<crate::version_control::domain::HookSnapshot>,
+    pub contents: HashMap<String, String>,
+    pub exit_code: i32,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeHooks {
+    pub fn with(snapshot: crate::version_control::domain::HookSnapshot) -> Self {
+        Self {
+            snapshot: Mutex::new(snapshot),
+            ..Default::default()
+        }
+    }
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl super::ports::HookGateway for FakeHooks {
+    async fn snapshot(
+        &self,
+        _repo: &str,
+    ) -> AppResult<crate::version_control::domain::HookSnapshot> {
+        Ok(self.snapshot.lock().unwrap().clone())
+    }
+    async fn read(&self, _repo: &str, file_name: &str, limit: usize) -> AppResult<(String, bool)> {
+        let content = self.contents.get(file_name).cloned().unwrap_or_default();
+        let truncated = content.len() > limit;
+        Ok((content.chars().take(limit).collect(), truncated))
+    }
+    async fn rename(&self, _repo: &str, from: &str, to: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("rename:{from}->{to}"));
+        for f in self.snapshot.lock().unwrap().files.iter_mut() {
+            if f.file_name == from {
+                f.file_name = to.to_string();
+            }
+        }
+        Ok(())
+    }
+    async fn run(
+        &self,
+        _repo: &str,
+        name: &str,
+        message: Option<&str>,
+        via_git: bool,
+    ) -> AppResult<arka_contract::HookRunDto> {
+        self.calls.lock().unwrap().push(format!(
+            "run:{name}:{}:{}",
+            message.unwrap_or("-"),
+            if via_git { "git" } else { "direct" }
+        ));
+        Ok(arka_contract::HookRunDto {
+            hook: name.to_string(),
+            exit_code: self.exit_code,
+            stdout: String::new(),
+            stderr: String::new(),
+            duration_ms: 1,
+            via_git,
+            at: String::new(),
+        })
+    }
+    async fn install(&self, _repo: &str, name: &str, content: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("install:{name}"));
+        self.snapshot
+            .lock()
+            .unwrap()
+            .files
+            .push(crate::version_control::domain::HookFile {
+                file_name: name.to_string(),
+                path: format!("/r/.git/hooks/{name}"),
+                executable: true,
+                head: content.chars().take(200).collect(),
+            });
+        Ok(())
+    }
+}
+
+/// F-31: verificación de firmas en memoria. Registra cada «proceso» lanzado.
+#[derive(Default)]
+pub struct FakeSignatures {
+    pub token: Mutex<String>,
+    /// Salida de `signature_log` por hash (una línea con `SIGNATURE_LOG_FORMAT`).
+    pub log: HashMap<String, String>,
+    pub verify: HashMap<String, String>,
+    pub tags: Vec<super::ports::AnnotatedTag>,
+    pub gpg: Option<String>,
+    pub allowed: Option<(String, String)>,
+    pub calls: Mutex<Vec<String>>,
+    pub envs: Mutex<Vec<super::ports::SignatureEnv>>,
+}
+
+impl FakeSignatures {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: String, env: &super::ports::SignatureEnv) {
+        self.calls.lock().unwrap().push(call);
+        self.envs.lock().unwrap().push(env.clone());
+    }
+}
+
+#[async_trait]
+impl super::ports::SignatureGateway for FakeSignatures {
+    async fn trust_token(&self, _repo: Option<&str>, _env: &super::ports::SignatureEnv) -> String {
+        self.token.lock().unwrap().clone()
+    }
+    async fn signature_log(
+        &self,
+        _repo: &str,
+        hashes: &[String],
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("log:{}", hashes.join(",")), env);
+        Ok(hashes
+            .iter()
+            .filter_map(|h| self.log.get(h).cloned())
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+    async fn verify_commit(
+        &self,
+        _repo: &str,
+        hash: &str,
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("verify-commit:{hash}"), env);
+        Ok(self.verify.get(hash).cloned().unwrap_or_default())
+    }
+    async fn annotated_tags(&self, _repo: &str) -> AppResult<Vec<super::ports::AnnotatedTag>> {
+        Ok(self.tags.clone())
+    }
+    async fn verify_tag(
+        &self,
+        _repo: &str,
+        name: &str,
+        env: &super::ports::SignatureEnv,
+    ) -> AppResult<String> {
+        self.record(format!("verify-tag:{name}"), env);
+        Ok(self.verify.get(name).cloned().unwrap_or_default())
+    }
+    async fn gpg_keys(&self, _env: &super::ports::SignatureEnv) -> Option<String> {
+        self.gpg.clone()
+    }
+    async fn gnupg_home(&self, env: &super::ports::SignatureEnv) -> Option<String> {
+        env.gnupg_home
+            .clone()
+            .or_else(|| Some("/home/ana/.gnupg".into()))
+    }
+    async fn allowed_signers(&self, _repo: Option<&str>) -> Option<(String, String)> {
+        self.allowed.clone()
+    }
+}
+
+/// F-30: comparación de refs en memoria.
+#[derive(Default)]
+pub struct FakeCompare {
+    /// Ref → hash; las que no están fallan con `compare.unknown-ref`.
+    pub refs: HashMap<String, String>,
+    pub counts: String,
+    pub merge_base: String,
+    pub log: String,
+    pub files: Vec<arka_contract::CommitFileDto>,
+    pub base_paths: Vec<String>,
+    pub diff: String,
+    /// F-33.7: diff por `"<from>..<to>:<ruta>"`; si no está, `diff`.
+    pub diffs: HashMap<String, String>,
+    /// F-33.7: commits que «no existen» en local (`file_diff` falla).
+    pub missing: Vec<String>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeCompare {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: String) {
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl super::ports::RefCompareGateway for FakeCompare {
+    async fn resolve(&self, _repo: &str, reference: &str) -> AppResult<String> {
+        match self.refs.get(reference) {
+            Some(hash) => Ok(hash.clone()),
+            None => fail("compare.unknown-ref", format!("No existe {reference}")),
+        }
+    }
+    async fn left_right_count(&self, _repo: &str, base: &str, compared: &str) -> AppResult<String> {
+        self.record(format!("count:{base}...{compared}"));
+        Ok(self.counts.clone())
+    }
+    async fn merge_base(&self, _repo: &str, base: &str, compared: &str) -> AppResult<String> {
+        self.record(format!("merge-base:{base} {compared}"));
+        Ok(self.merge_base.clone())
+    }
+    async fn exclusive_log(
+        &self,
+        _repo: &str,
+        base: &str,
+        compared: &str,
+        limit: usize,
+    ) -> AppResult<String> {
+        self.record(format!("log:{base}...{compared}:{limit}"));
+        Ok(self.log.clone())
+    }
+    async fn changed_files(
+        &self,
+        _repo: &str,
+        from: &str,
+        to: &str,
+    ) -> AppResult<Vec<arka_contract::CommitFileDto>> {
+        self.record(format!("files:{from}..{to}"));
+        Ok(self.files.clone())
+    }
+    async fn changed_paths(&self, _repo: &str, from: &str, to: &str) -> AppResult<Vec<String>> {
+        self.record(format!("paths:{from}..{to}"));
+        Ok(self.base_paths.clone())
+    }
+    async fn file_diff(&self, _repo: &str, from: &str, to: &str, path: &str) -> AppResult<String> {
+        let key = format!("{from}..{to}:{path}");
+        self.record(format!("diff:{key}"));
+        if self.missing.iter().any(|m| m == from || m == to) {
+            return fail("git.unknown-revision", format!("No existe {from}"));
+        }
+        Ok(self
+            .diffs
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| self.diff.clone()))
     }
 }

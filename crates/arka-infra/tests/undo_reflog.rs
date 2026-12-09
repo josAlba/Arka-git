@@ -4,17 +4,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arka_contract::{
-    Commit, DeleteBranch, ReflogActionDto, RestoreRef, UndoActionDto, UndoLastOperation,
-    UndoWarningDto, VcReflog, VcUndoPreview,
+    Commit, DeleteBranch, ExpireReflog, RecoverState, ReflogActionDto, ResetKindDto, RestoreRef,
+    UndoActionDto, UndoLastOperation, UndoWarningDto, VcLostCommits, VcRecoverPreview, VcRefDiff,
+    VcReflog, VcReflogExpiry, VcUndoPreview,
 };
 use arka_core::shared::{Ctx, FixedClock, Handler, InMemoryDocumentStore};
 use arka_core::version_control::application::ports::RefGateway;
 use arka_core::version_control::application::{
-    CommitHandler, DeleteBranchHandler, JournaledHandler, ReflogQueryHandler, RestoreRefHandler,
-    UndoLastOperationHandler, UndoPreviewHandler,
+    CommitHandler, DeleteBranchHandler, ExpireReflogHandler, JournaledHandler,
+    LostCommitsQueryHandler, RecoverPreviewQueryHandler, RecoverStateHandler, RefDiffQueryHandler,
+    ReflogExpiryQueryHandler, ReflogQueryHandler, RestoreRefHandler, UndoLastOperationHandler,
+    UndoPreviewHandler,
 };
 use arka_core::version_control::domain::OperationJournal;
-use arka_infra::{GitBranches, GitRefs, GitRunner, GitWorkingTree};
+use arka_infra::{GitBranches, GitIntegration, GitRefCompare, GitRefs, GitRunner, GitWorkingTree};
 use tempfile::TempDir;
 
 fn canonical(p: &Path) -> PathBuf {
@@ -317,4 +320,195 @@ async fn f_25_restaurar_otra_rama_la_mueve_sin_tocar_head() {
         .expect("restore dev");
     assert_eq!(sb.head().await, head);
     assert_eq!(sb.sh(&["rev-parse", "dev"]).await, first);
+}
+
+/// F-25.3–F-25.5: diff de una entrada, commit perdido recuperable y limpieza del reflog.
+#[tokio::test]
+async fn f_25_diff_perdidos_y_limpieza_del_reflog_real() {
+    let sb = Sandbox::new().await;
+    let first = sb.head().await;
+    sb.commit_file("b.txt", "perdido\n", "wip: se perderá")
+        .await;
+    let lost = sb.head().await;
+    sb.sh(&["reset", "-q", "--hard", &first]).await;
+    let refs = Arc::new(GitRefs::new(sb.git.clone()));
+
+    // Diff entre HEAD y la entrada anterior al reset: añade b.txt.
+    let diff = RefDiffQueryHandler::new(refs.clone())
+        .handle(
+            VcRefDiff {
+                repo: sb.root(),
+                target: "HEAD@{1}".into(),
+                own_changes: false,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("diff");
+    assert!(diff.patch.contains("+++ b/b.txt"), "{}", diff.patch);
+    assert!(diff.patch.contains("+perdido"));
+
+    // El commit solo lo sostiene el reflog: fsck --no-reflogs lo da por perdido.
+    let found = LostCommitsQueryHandler::new(refs.clone())
+        .handle(VcLostCommits { repo: sb.root() }, &Ctx::default())
+        .await
+        .expect("lost");
+    let item = found.iter().find(|c| c.hash == lost).expect("perdido");
+    assert_eq!(item.summary, "wip: se perderá");
+    assert_eq!(item.author_name, "Test");
+    let own = RefDiffQueryHandler::new(refs.clone())
+        .handle(
+            VcRefDiff {
+                repo: sb.root(),
+                target: lost.clone(),
+                own_changes: true,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("show");
+    assert!(own.patch.contains("+perdido"));
+
+    // Recuperarlo creando una rama lo hace alcanzable de nuevo.
+    sb.sh(&["branch", "rescate", &lost]).await;
+    let after = LostCommitsQueryHandler::new(refs.clone())
+        .handle(VcLostCommits { repo: sb.root() }, &Ctx::default())
+        .await
+        .expect("lost again");
+    assert!(after.iter().all(|c| c.hash != lost));
+
+    // Limpieza: sin confirmación no toca nada; con ella vacía el reflog.
+    let expire = ExpireReflogHandler::new(refs.clone());
+    let name = sb.dir.file_name().unwrap().to_string_lossy().into_owned();
+    let e = expire
+        .handle(
+            ExpireReflog {
+                repo: sb.root(),
+                days: 0,
+                confirm: "otro".into(),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "reflog.confirm-mismatch");
+    assert!(
+        !refs
+            .reflog(&sb.root(), "HEAD", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    expire
+        .handle(
+            ExpireReflog {
+                repo: sb.root(),
+                days: 0,
+                confirm: name,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("expire");
+    assert!(
+        refs.reflog(&sb.root(), "HEAD", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn f_25_7_lee_la_caducidad_configurada_o_la_de_git() {
+    let sb = Sandbox::new().await;
+    let refs = Arc::new(GitRefs::new(sb.git.clone()));
+    let h = ReflogExpiryQueryHandler::new(refs);
+    let policy = h
+        .handle(VcReflogExpiry { repo: sb.root() }, &Ctx::default())
+        .await
+        .expect("expiry");
+    assert!(policy.reachable.is_default);
+    assert_eq!(policy.reachable.days, Some(90));
+    assert_eq!(policy.unreachable.days, Some(30));
+
+    sb.sh(&["config", "gc.reflogExpire", "2.weeks"]).await;
+    sb.sh(&["config", "gc.reflogExpireUnreachable", "never"])
+        .await;
+    let policy = h
+        .handle(VcReflogExpiry { repo: sb.root() }, &Ctx::default())
+        .await
+        .expect("expiry");
+    assert_eq!(policy.reachable.value, "2.weeks");
+    assert_eq!(policy.reachable.days, Some(14));
+    assert!(policy.unreachable.never);
+}
+
+#[tokio::test]
+async fn f_25_8_recuperar_estado_con_rama_de_seguridad_sobre_git_real() {
+    let sb = Sandbox::new().await;
+    let base = sb.head().await;
+    sb.commit_file("b.txt", "dos\n", "feat: b").await;
+    sb.commit_file("a.txt", "uno\ncambio\n", "feat: a").await;
+    let tip = sb.head().await;
+    std::fs::write(sb.dir.join("a.txt"), "uno\ncambio\nsucio\n").unwrap();
+
+    let compare = Arc::new(GitRefCompare::new(sb.git.clone()));
+    let wt = Arc::new(GitWorkingTree::new(sb.git.clone()));
+    let branches = Arc::new(GitBranches::new(sb.git.clone()));
+    let preview = RecoverPreviewQueryHandler::new(
+        compare,
+        wt.clone(),
+        branches.clone(),
+        Arc::new(FixedClock::at("2026-12-09T15:30:00Z")),
+    )
+    .handle(
+        VcRecoverPreview {
+            repo: sb.root(),
+            target: "HEAD~2".into(),
+        },
+        &Ctx::default(),
+    )
+    .await
+    .expect("preview");
+    assert_eq!(preview.target, base);
+    assert_eq!(preview.head, tip);
+    assert_eq!(
+        preview
+            .leaving
+            .iter()
+            .map(|c| c.summary.as_str())
+            .collect::<Vec<_>>(),
+        vec!["feat: a", "feat: b"]
+    );
+    assert!(preview.returning.is_empty());
+    let mut files: Vec<_> = preview.files.iter().map(|f| f.path.as_str()).collect();
+    files.sort_unstable();
+    assert_eq!(files, vec!["a.txt", "b.txt"]);
+    assert_eq!(preview.dirty, vec!["a.txt"]);
+    assert_eq!(preview.suggested_backup, "backup/main-20261209-1530");
+
+    // Soft: HEAD vuelve atrás, la rama de seguridad conserva los commits y nada se pierde.
+    let integration = Arc::new(GitIntegration::new(sb.git.clone()));
+    RecoverStateHandler::new(integration, wt, branches)
+        .handle(
+            RecoverState {
+                repo: sb.root(),
+                target: base.clone(),
+                kind: ResetKindDto::Soft,
+                backup_branch: Some(preview.suggested_backup.clone()),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("recover");
+    assert_eq!(sb.head().await, base);
+    assert_eq!(
+        sb.sh(&["rev-parse", "backup/main-20261209-1530"]).await,
+        tip
+    );
+    let content = std::fs::read_to_string(sb.dir.join("a.txt")).unwrap();
+    assert!(
+        content.contains("sucio"),
+        "soft conserva el árbol de trabajo"
+    );
 }

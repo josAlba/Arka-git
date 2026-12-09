@@ -6,24 +6,34 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use arka_contract::{
-    AgentModeDto, AgentRun, AgentStepDto, AiSettings, Chat, ChatAttachmentDto, ChatAttachmentKind,
-    ChatContextPreview, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
-    ChatHistoryList, ChatHistorySave, ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts,
-    ChatRole, Checkout, DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt,
-    SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
+    AgentModeDto, AgentProgressDto, AgentRun, AgentStepDto, AgentStepStatusDto, AiSettings, Chat,
+    ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto,
+    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatMessageDto,
+    ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout, CurrentIdentity,
+    DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, SaveMarkdown,
+    Stash, VcBranches,
 };
-use leptos::html::Div;
+use leptos::html::{Div, Textarea};
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
+use crate::ai_setup::active_provider_label;
+use crate::assistant_state::{
+    ComposerMode, LivePhase, LiveRun, StepKind, Suggestion, UsageLevel, context_usage,
+    format_elapsed, format_tokens, short_target, status_class, step_files, summarize,
+};
 use crate::chat::{
-    ChatCommand, ChatSegment, CommandKind, commands_in_block, commit_proposal,
-    context_limit_for_model, estimate_tokens, parse_markdown, pull_request_proposal,
+    ChatCommand, ChatSegment, CommandKind, ComposerKey, chat_user, commands_in_block,
+    commit_proposal, composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
+    pull_request_proposal,
 };
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
 use crate::format::basename;
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
+use crate::markdown::{Block, parse_blocks};
+use crate::screens::github::inline_nodes;
 use crate::store::{CommitDraft, PrDraft, Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
@@ -49,15 +59,15 @@ fn attachment_label(a: &ChatAttachmentDto) -> String {
         ChatAttachmentKind::Unstaged => t("assistant.unstaged_attachment"),
         ChatAttachmentKind::Commit => tf(
             "assistant.commit_attachment",
-            &[("r", a.reference.as_deref().unwrap_or("HEAD").to_string())],
+            &[("ref", a.reference.as_deref().unwrap_or("HEAD").to_string())],
         ),
         ChatAttachmentKind::Branch => tf(
             "assistant.branch_attachment",
-            &[("r", a.reference.as_deref().unwrap_or("…").to_string())],
+            &[("ref", a.reference.as_deref().unwrap_or("…").to_string())],
         ),
         ChatAttachmentKind::File => tf(
             "assistant.file_attachment",
-            &[("r", a.reference.as_deref().unwrap_or("…").to_string())],
+            &[("ref", a.reference.as_deref().unwrap_or("…").to_string())],
         ),
         ChatAttachmentKind::PullRequest => match a.reference.as_deref() {
             Some(n) if !n.trim().is_empty() => format!("PR #{n}"),
@@ -68,17 +78,58 @@ fn attachment_label(a: &ChatAttachmentDto) -> String {
     }
 }
 
+fn attachment_icon(kind: &ChatAttachmentKind) -> &'static str {
+    match kind {
+        ChatAttachmentKind::Staged | ChatAttachmentKind::Unstaged => "pencil",
+        ChatAttachmentKind::Commit => "commit",
+        ChatAttachmentKind::Branch => "branch",
+        ChatAttachmentKind::File => "file",
+        ChatAttachmentKind::PullRequest => "pull-request",
+        ChatAttachmentKind::Conflicts => "warn",
+        ChatAttachmentKind::Memory => "memory",
+    }
+}
+
 fn same_attachment(a: &ChatAttachmentDto, b: &ChatAttachmentDto) -> bool {
     a.kind == b.kind && a.reference == b.reference
 }
 
+/// Bloque de Markdown de una respuesta (sin HTML: todo son nodos de texto seguros).
+fn md_block(block: Block) -> AnyView {
+    match block {
+        Block::Heading { level, text } => match level {
+            1 | 2 => view! { <h3 class="assistant-md-h">{inline_nodes(&text)}</h3> }.into_any(),
+            _ => view! { <h4 class="assistant-md-h">{inline_nodes(&text)}</h4> }.into_any(),
+        },
+        Block::Paragraph(text) => view! { <p>{inline_nodes(&text)}</p> }.into_any(),
+        Block::List(items) => view! {
+            <ul>{items.into_iter().map(|i| view! { <li>{inline_nodes(&i)}</li> }).collect_view()}</ul>
+        }
+        .into_any(),
+        Block::Quote(text) => view! { <blockquote>{inline_nodes(&text)}</blockquote> }.into_any(),
+        Block::Code { text, .. } => view! { <pre class="assistant-md-pre"><code>{text}</code></pre> }.into_any(),
+    }
+}
+
 #[component]
-fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>) -> impl IntoView {
+fn MessageContent(
+    text: String,
+    #[prop(into)] on_action: Callback<MessageAction>,
+    /// Las respuestas se maquetan como Markdown; lo que escribe el usuario se muestra tal cual.
+    #[prop(optional)]
+    markdown: bool,
+) -> impl IntoView {
     let store = Store::get();
     parse_markdown(&text)
         .into_iter()
         .map(|segment| match segment {
-            ChatSegment::Text(t) => view! { <div class="assistant-text">{t}</div> }.into_any(),
+            ChatSegment::Text(t) if markdown => view! {
+                <div class="assistant-text assistant-md">
+                    {parse_blocks(&t).into_iter().map(md_block).collect_view()}
+                </div>
+            }
+            .into_any(),
+            ChatSegment::Text(t) => view! { <div class="assistant-text plain">{t}</div> }.into_any(),
             ChatSegment::Code { lang, body } => {
                 let copy = body.clone();
                 let copy_click = move |_| {
@@ -127,7 +178,7 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
                                 title=move || t("assistant.command_review_hint")
                                 on:click=move |_| act.run(MessageAction::Command(content.clone()))
                             >
-                                <Icon name="sparkle" /> " " {move || t("assistant.run_wizard_button")}
+                                <Icon name="play" /> " " {move || t("assistant.run_wizard_button")}
                             </button>
                         })
                         .map(|v| v.into_any())
@@ -137,15 +188,18 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
                 view! {
                     <div class="assistant-code">
                         <div class="assistant-code-head">
-                            <span class="assistant-lang">{if lang.is_empty() {
+                            <span class="assistant-lang">
+                                <Icon name="terminal" />
+                                {if lang.is_empty() {
                                 t("assistant.code")
                             } else {
                                 lang.clone()
-                            }}</span>
+                            }}
+                            </span>
                             <div class="assistant-code-actions">
                                 {action}
-                                <button class="btn ghost sm" on:click=copy_click>
-                                    {move || t("assistant.copy")}
+                                <button class="btn ghost sm assistant-copy" on:click=copy_click>
+                                    <Icon name="copy" /> " " {move || t("assistant.copy")}
                                 </button>
                             </div>
                         </div>
@@ -158,23 +212,385 @@ fn MessageContent(text: String, #[prop(into)] on_action: Callback<MessageAction>
         .collect_view()
 }
 
+// ───────────────────────── Resumen de la investigación (#225) ─────────────────────────
+
+fn step_kind_label(kind: StepKind) -> String {
+    match kind {
+        StepKind::Search => t("assistant.step_search"),
+        StepKind::RepoMap => t("assistant.step_repo_map"),
+        StepKind::ReadFile => t("assistant.step_read_file"),
+        StepKind::Context => t("assistant.step_context"),
+        StepKind::Git => t("assistant.step_git"),
+        StepKind::History => t("assistant.step_history"),
+        StepKind::Other => t("assistant.step_other"),
+    }
+}
+
+fn step_status_label(status: AgentStepStatusDto) -> String {
+    match status {
+        AgentStepStatusDto::Ok => t("assistant.step_ok"),
+        AgentStepStatusDto::Empty => t("assistant.step_empty"),
+        AgentStepStatusDto::Error => t("assistant.step_error"),
+    }
+}
+
+thread_local! {
+    static NEXT_TRACE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Bloque plegable con los pasos de la investigación: icono por tipo, estado y archivos.
+#[component]
+fn AgentTrace(
+    steps: Vec<AgentStepDto>,
+    #[prop(into)] on_open_file: Callback<String>,
+) -> impl IntoView {
+    let summary = summarize(&steps);
+    let open = RwSignal::new(false);
+    let id = NEXT_TRACE.with(|n| {
+        n.set(n.get() + 1);
+        format!("assistant-trace-{}", n.get())
+    });
+    let steps = StoredValue::new(steps);
+    let list = move || {
+        steps
+            .get_value()
+            .into_iter()
+            .map(|step| {
+                let kind = StepKind::from_tool(&step.tool);
+                let status = step.status;
+                let files = step_files(&step);
+                let target = step.target.clone().filter(|t| !t.trim().is_empty());
+                let detail = step.detail.clone();
+                view! {
+                    <li class=format!("assistant-step {}", status_class(status))>
+                        <span class=format!("assistant-step-icon {}", kind.class()) aria-hidden="true">
+                            <Icon name=kind.icon() />
+                        </span>
+                        <div class="assistant-step-body">
+                            <div class="assistant-step-head">
+                                <span class="assistant-step-kind">{step_kind_label(kind)}</span>
+                                {target.map(|t| {
+                                    let full = t.clone();
+                                    view! { <code class="assistant-step-target" title=full>{short_target(&t, 60)}</code> }
+                                })}
+                                <span class=format!("assistant-step-status {}", status_class(status))>
+                                    {step_status_label(status)}
+                                </span>
+                            </div>
+                            <div class="assistant-step-detail">{detail}</div>
+                            {(!files.is_empty()).then(|| {
+                                view! {
+                                    <div class="assistant-step-files">
+                                        {files
+                                            .into_iter()
+                                            .map(|path| {
+                                                let open_path = path.clone();
+                                                let label = tf("assistant.open_file_aria", &[("path", path.clone())]);
+                                                view! {
+                                                    <button
+                                                        type="button"
+                                                        class="assistant-step-file"
+                                                        title=move || t("assistant.open_file_hint")
+                                                        aria-label=label
+                                                        on:click=move |_| on_open_file.run(open_path.clone())
+                                                    >
+                                                        <Icon name="file" />
+                                                        <span class="mono ellipsis">{path}</span>
+                                                    </button>
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </div>
+                                }
+                            })}
+                        </div>
+                    </li>
+                }
+            })
+            .collect_view()
+    };
+    let list_id = id.clone();
+    view! {
+        <div class=move || if open.get() { "assistant-trace open" } else { "assistant-trace" }>
+            <button
+                type="button"
+                class="assistant-trace-toggle"
+                aria-expanded=move || open.get().to_string()
+                aria-controls=id
+                on:click=move |_| open.update(|o| *o = !*o)
+            >
+                <span class="assistant-trace-icon" aria-hidden="true"><Icon name="search" /></span>
+                <span class="assistant-trace-text">
+                    <span class="assistant-trace-title">{move || t("assistant.trace_title")}</span>
+                    <span class="assistant-trace-summary">
+                        <span>
+                            {move || tp("assistant.trace_steps_one", "assistant.trace_steps_many", summary.steps)}
+                        </span>
+                        {(summary.files_read > 0).then(|| view! {
+                            <span>
+                                {move || tp("assistant.trace_files_one", "assistant.trace_files_many", summary.files_read)}
+                            </span>
+                        })}
+                        {(summary.empty > 0).then(|| view! {
+                            <span class="no-results">
+                                {move || tp("assistant.trace_empty_one", "assistant.trace_empty_many", summary.empty)}
+                            </span>
+                        })}
+                        {(summary.errors > 0).then(|| view! {
+                            <span class="error">
+                                {move || tp("assistant.trace_errors_one", "assistant.trace_errors_many", summary.errors)}
+                            </span>
+                        })}
+                    </span>
+                </span>
+                <span class="assistant-trace-chevron" aria-hidden="true"><Icon name="chevron-down" /></span>
+            </button>
+            <Show when=move || open.get()>
+                <ol class="assistant-trace-steps" id=list_id.clone()>{list}</ol>
+            </Show>
+        </div>
+    }
+}
+
 #[component]
 fn Bubble(
     role: ChatRole,
     content: String,
     #[prop(optional)] streaming: bool,
     #[prop(into)] on_action: Callback<MessageAction>,
+    /// Identidad git del usuario para su avatar (Gravatar o iniciales).
+    #[prop(default = None)]
+    me: Option<(String, Option<String>)>,
+    /// #222: modelo que generó la respuesta.
+    #[prop(default = None)]
+    model: Option<String>,
+    /// #225: pasos de la investigación que produjo la respuesta.
+    #[prop(default = Vec::new())]
+    steps: Vec<AgentStepDto>,
+    #[prop(optional, into)] on_open_file: Option<Callback<String>>,
 ) -> impl IntoView {
     let user = role == ChatRole::User;
+    let store = Store::get();
+    let copy_text = content.clone();
+    let avatar = if user {
+        let (name, email) = me.unwrap_or_else(|| (t("assistant.you"), None));
+        view! { <Avatar name=name email=email.unwrap_or_default() size=24 /> }.into_any()
+    } else {
+        view! { <span class="assistant-avatar-ai" aria-hidden="true"><Icon name="sparkle" /></span> }.into_any()
+    };
     view! {
         <div class=if user { "assistant-msg user" } else { "assistant-msg" }>
-            <Avatar name=if user { t("assistant.you") } else { t("assistant.arka") } size=24 />
+            {avatar}
             <div class="assistant-bubble">
-                <div class="assistant-author">{if user { t("assistant.you") } else { t("assistant.arka") }}</div>
-                <MessageContent text=content on_action=on_action />
+                <div class="assistant-author">
+                    {if user { t("assistant.you") } else { t("assistant.arka") }}
+                    {(!user)
+                        .then_some(model)
+                        .flatten()
+                        .map(|m| {
+                            let title = tf("assistant.answered_by", &[("model", m.clone())]);
+                            view! { <span class="assistant-model mono" title=title>{m}</span> }
+                        })}
+                </div>
+                {(!steps.is_empty())
+                    .then(|| {
+                        let open_file = on_open_file.unwrap_or_else(|| Callback::new(|_: String| {}));
+                        view! { <AgentTrace steps=steps on_open_file=open_file /> }
+                    })}
+                <MessageContent text=content on_action=on_action markdown=!user />
                 {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
+                {(!user && !streaming)
+                    .then(|| {
+                        view! {
+                            <div class="assistant-msg-actions">
+                                <button
+                                    type="button"
+                                    class="icon-btn"
+                                    aria-label=move || t("assistant.copy_answer")
+                                    title=move || t("assistant.copy_answer")
+                                    on:click=move |_| {
+                                        copy_to_clipboard(&copy_text);
+                                        store.toast(ToastKind::Info, t("assistant.copied"), None);
+                                    }
+                                >
+                                    <Icon name="copy" />
+                                </button>
+                            </div>
+                        }
+                    })}
             </div>
         </div>
+    }
+}
+
+// ───────────────────────── Modos del composer (#227) ─────────────────────────
+
+fn mode_label(mode: ComposerMode) -> String {
+    match mode {
+        ComposerMode::Context => t("assistant.context"),
+        ComposerMode::Investigate => t("assistant.agent"),
+        ComposerMode::Plan => t("assistant.plan"),
+    }
+}
+
+fn mode_hint(mode: ComposerMode) -> String {
+    match mode {
+        ComposerMode::Context => t("assistant.context_hint"),
+        ComposerMode::Investigate => t("assistant.agent_hint"),
+        ComposerMode::Plan => t("assistant.plan_hint"),
+    }
+}
+
+fn send_label(mode: ComposerMode) -> String {
+    match mode {
+        ComposerMode::Context => t("assistant.send"),
+        ComposerMode::Investigate => t("assistant.send_investigate"),
+        ComposerMode::Plan => t("assistant.send_plan"),
+    }
+}
+
+// ───────────────────────── Indicador «investigando» (#224) ─────────────────────────
+
+/// `Date.now()` en milisegundos.
+fn now_ms() -> u64 {
+    js_sys::Date::now().max(0.0) as u64
+}
+
+/// Fragmento del stream del agente: progreso JSON (`AgentProgressDto`).
+fn parse_progress(chunk: &str) -> Option<AgentProgressDto> {
+    let value = js_sys::JSON::parse(chunk).ok()?;
+    serde_wasm_bindgen::from_value(value).ok()
+}
+
+/// Verbo de la fase actual (el objetivo se pinta aparte, en monoespaciada).
+fn live_verb(phase: &LivePhase) -> String {
+    match phase {
+        LivePhase::Thinking => t("assistant.live_thinking"),
+        LivePhase::Analyzing => t("assistant.live_analyzing"),
+        LivePhase::Answering => t("assistant.live_answering"),
+        LivePhase::Waiting => t("assistant.live_waiting"),
+        LivePhase::Writing => t("assistant.live_writing"),
+        LivePhase::Running { kind, .. } => match kind {
+            StepKind::Search => t("assistant.live_search"),
+            StepKind::RepoMap => t("assistant.live_repo_map"),
+            StepKind::ReadFile => t("assistant.live_read_file"),
+            StepKind::Context => t("assistant.live_context"),
+            StepKind::Git => t("assistant.live_git"),
+            StepKind::History => t("assistant.live_history"),
+            StepKind::Other => t("assistant.live_other"),
+        },
+    }
+}
+
+/// Estado vivo mientras el asistente investiga o responde: icono animado, paso actual y
+/// tiempo transcurrido. Respeta `prefers-reduced-motion` (solo CSS).
+#[component]
+fn LiveIndicator(
+    #[prop(into)] run: Signal<Option<LiveRun>>,
+    #[prop(into)] now: Signal<u64>,
+    #[prop(into)] on_stop: Callback<()>,
+) -> impl IntoView {
+    let phase = Memo::new(move |_| run.with(|r| r.as_ref().map(|r| r.phase.clone())));
+    let done = Memo::new(move |_| {
+        run.with(|r| {
+            r.as_ref()
+                .map(|r| {
+                    r.steps
+                        .iter()
+                        .map(|s| StepKind::from_tool(&s.tool))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
+    });
+    let elapsed = move || {
+        run.with(|r| {
+            r.as_ref()
+                .map(|r| format_elapsed(r.elapsed_ms(now.get())))
+                .unwrap_or_default()
+        })
+    };
+    let phase_class = move || {
+        phase.with(|p| match p {
+            Some(LivePhase::Running { kind, .. }) => format!("assistant-live-orb {}", kind.class()),
+            Some(LivePhase::Answering | LivePhase::Writing) => "assistant-live-orb writing".into(),
+            _ => "assistant-live-orb".into(),
+        })
+    };
+    view! {
+        <Show when=move || phase.with(Option::is_some)>
+            <div class="assistant-live">
+                <span class=phase_class aria-hidden="true">
+                    {move || phase.get().map(|p| view! { <Icon name=p.icon() /> })}
+                </span>
+                <div class="assistant-live-body">
+                    <div class="assistant-live-label" role="status" aria-live="polite">
+                        {move || {
+                            phase
+                                .get()
+                                .map(|p| {
+                                    let target = match &p {
+                                        LivePhase::Running { target, .. } => target.clone(),
+                                        _ => None,
+                                    };
+                                    view! {
+                                        <span>{live_verb(&p)}</span>
+                                        {target
+                                            .map(|t| {
+                                                let full = t.clone();
+                                                view! {
+                                                    " "
+                                                    <code class="assistant-live-target" title=full>
+                                                        {short_target(&t, 48)}
+                                                    </code>
+                                                }
+                                            })}
+                                        <span class="assistant-live-dots">"…"</span>
+                                    }
+                                })
+                        }}
+                    </div>
+                    <div class="assistant-live-meta">
+                        <span class="assistant-live-time" title=move || t("assistant.live_elapsed")>
+                            <Icon name="clock" />
+                            <span class="assistant-live-clock">{elapsed}</span>
+                        </span>
+                        <Show when=move || done.with(|d| !d.is_empty())>
+                            <span class="assistant-live-steps">
+                                {move || {
+                                    tp(
+                                        "assistant.live_steps_one",
+                                        "assistant.live_steps_many",
+                                        done.with(Vec::len),
+                                    )
+                                }}
+                            </span>
+                            <span class="assistant-live-trail" aria-hidden="true">
+                                {move || {
+                                    done.get()
+                                        .into_iter()
+                                        .map(|k| {
+                                            view! {
+                                                <span class=format!("assistant-live-step {}", k.class())>
+                                                    <Icon name=k.icon() />
+                                                </span>
+                                            }
+                                        })
+                                        .collect_view()
+                                }}
+                            </span>
+                        </Show>
+                    </div>
+                </div>
+                <button
+                    class="btn ghost sm assistant-live-stop"
+                    title=move || t("assistant.live_stop_hint")
+                    on:click=move |_| on_stop.run(())
+                >
+                    {move || t("common.stop")}
+                </button>
+            </div>
+        </Show>
     }
 }
 
@@ -639,6 +1055,20 @@ pub fn AssistantPanel(
     let store = Store::get();
     let repo_sv = StoredValue::new(repo.clone());
     let repo_label = basename(&repo).to_string();
+    // Identidad git efectiva del repositorio para el avatar del usuario (Gravatar o iniciales).
+    let me = RwSignal::new(None::<(String, Option<String>)>);
+    {
+        let repo = repo.clone();
+        spawn(async move {
+            if let Ok(id) = call(CurrentIdentity { repo }).await {
+                me.try_set(Some(chat_user(
+                    id.user_name.as_deref(),
+                    id.email.as_deref(),
+                    &t("assistant.you"),
+                )));
+            }
+        });
+    }
     let messages = RwSignal::new(Vec::<ChatMessageDto>::new());
     let streaming = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
@@ -649,7 +1079,10 @@ pub fn AssistantPanel(
     let running = RwSignal::new(false);
     // F-22.1/F-22.2: agente interno de solo lectura y último plan exportable.
     let agent_running = RwSignal::new(false);
-    let agent_steps = RwSignal::new(Vec::<AgentStepDto>::new());
+    // #224: paso actual y tiempo transcurrido mientras investiga o responde.
+    let live = RwSignal::new(None::<LiveRun>);
+    let now = RwSignal::new(now_ms());
+    let ticker = StoredValue::new(None::<IntervalHandle>);
     let last_plan = RwSignal::new(None::<String>);
     let conversation_id = RwSignal::new(None::<String>);
     let conversation_title = RwSignal::new(None::<String>);
@@ -658,6 +1091,8 @@ pub fn AssistantPanel(
     let prompts_open = RwSignal::new(false);
     let attach_open = RwSignal::new(false);
     let ai_ready = RwSignal::new(None::<bool>);
+    // #222: «Proveedor · modelo» activo en la cabecera.
+    let provider_label = RwSignal::new(None::<String>);
     // #130: anillo de contexto. La ventana se estima por familia de modelo; el uso incluye
     // conversación, borrador y adjuntos automáticos (memoria) vía la vista previa.
     let context_limit = RwSignal::new(128_000u64);
@@ -669,6 +1104,9 @@ pub fn AssistantPanel(
     let branch_base = RwSignal::new("main".to_string());
     let branch_head = RwSignal::new(String::new());
     let command_block = RwSignal::new(None::<String>);
+    // #227: modo del composer (chat con contexto, investigar o plan).
+    let mode = RwSignal::new(ComposerMode::default());
+    let input_ref = NodeRef::<Textarea>::new();
 
     let branches = use_async(move || {
         call(VcBranches {
@@ -720,6 +1158,7 @@ pub fn AssistantPanel(
                     .unwrap_or_default();
                 context_limit.try_set(context_limit_for_model(&model));
                 ai_ready.try_set(Some(ready));
+                provider_label.try_set(active_provider_label(&settings));
             }
             if let Ok(list) = call(ChatHistoryList { repo }).await {
                 history.try_set(list);
@@ -796,10 +1235,36 @@ pub fn AssistantPanel(
         );
     });
 
+    // #224: el reloj solo late mientras hay algo en curso.
+    Effect::new(move |_| {
+        let active = live.with(Option::is_some);
+        if let Some(h) = ticker.get_value() {
+            h.clear();
+            ticker.set_value(None);
+        }
+        if active {
+            now.set(now_ms());
+            let h = set_interval_with_handle(
+                move || {
+                    now.try_set(now_ms());
+                },
+                Duration::from_millis(1000),
+            )
+            .ok();
+            ticker.set_value(h);
+        }
+    });
+    on_cleanup(move || {
+        if let Some(h) = ticker.try_get_value().flatten() {
+            h.clear();
+        }
+    });
+
     // Mantiene el hilo al final mientras llega el streaming.
     Effect::new(move |_| {
         let _ = messages.get();
         let _ = streaming.get();
+        let _ = live.with(Option::is_some);
         if let Some(el) = scroller.get() {
             el.set_scroll_top(el.scroll_height());
         }
@@ -817,6 +1282,8 @@ pub fn AssistantPanel(
         next.push(ChatMessageDto {
             role: ChatRole::User,
             content,
+            model: None,
+            steps: Vec::new(),
         });
         let atts = attachments.get_untracked();
         messages.set(next.clone());
@@ -825,6 +1292,7 @@ pub fn AssistantPanel(
         error.set(None);
         running.set(true);
         streaming.set(Some(String::new()));
+        live.set(Some(LiveRun::chat(now_ms())));
         let repo = repo_sv.get_value();
         let (fut, c) = stream(
             Chat {
@@ -838,26 +1306,39 @@ pub fn AssistantPanel(
                         text.push_str(&chunk);
                     }
                 });
+                if live
+                    .with_untracked(|r| r.as_ref().is_some_and(|r| r.phase == LivePhase::Waiting))
+                {
+                    live.try_update(|r| {
+                        if let Some(r) = r {
+                            r.writing();
+                        }
+                    });
+                }
             },
         );
         cancel.set_value(Some(c));
         spawn(async move {
             let result = fut.await;
             running.try_set(false);
+            live.try_set(None);
             cancel.set_value(None);
             match result {
                 Ok(reply) => {
                     let partial = streaming.get_untracked().unwrap_or_default();
                     streaming.set(None);
-                    let reply = if reply.trim().is_empty() {
+                    let text = if reply.text.trim().is_empty() {
                         partial
                     } else {
-                        reply
+                        reply.text
                     };
                     let mut all = next.clone();
                     all.push(ChatMessageDto {
                         role: ChatRole::Assistant,
-                        content: reply,
+                        content: text,
+                        // #222: el modelo que respondió (el concreto si se pidió un router)
+                        model: Some(reply.model).filter(|m| !m.is_empty()),
+                        steps: Vec::new(),
                     });
                     messages.set(all.clone());
                     persist.run((all, atts));
@@ -891,33 +1372,50 @@ pub fn AssistantPanel(
         next.push(ChatMessageDto {
             role: ChatRole::User,
             content: task.clone(),
+            model: None,
+            steps: Vec::new(),
         });
         let atts = attachments.get_untracked();
         messages.set(next.clone());
         draft.set(String::new());
         preview.set(None);
         error.set(None);
-        agent_steps.set(Vec::new());
         agent_running.set(true);
-        spawn(async move {
-            match call(AgentRun {
+        live.set(Some(LiveRun::agent(now_ms())));
+        let (fut, c) = stream(
+            AgentRun {
                 repo,
                 task,
                 mode,
                 max_steps: 8,
                 budget_bytes: 24_000,
-            })
-            .await
-            {
+            },
+            move |chunk| {
+                if let Some(progress) = parse_progress(&chunk) {
+                    live.try_update(|r| {
+                        if let Some(r) = r {
+                            r.apply(progress);
+                        }
+                    });
+                }
+            },
+        );
+        cancel.set_value(Some(c));
+        spawn(async move {
+            let result = fut.await;
+            live.try_set(None);
+            cancel.set_value(None);
+            match result {
                 Ok(result) => {
                     if let Some(plan) = result.plan_markdown.clone() {
                         last_plan.set(Some(plan));
                     }
-                    agent_steps.set(result.steps);
                     let mut all = next;
                     all.push(ChatMessageDto {
                         role: ChatRole::Assistant,
                         content: result.answer,
+                        model: None,
+                        steps: result.steps,
                     });
                     messages.set(all.clone());
                     persist.run((all, atts));
@@ -926,7 +1424,11 @@ pub fn AssistantPanel(
                     if e.code == "ai.not-configured" {
                         store.set_ai_wizard(true);
                     }
-                    error.set(Some(e.message));
+                    if e.code == "agent.cancelled" || e.code == "ai.cancelled" {
+                        store.toast(ToastKind::Info, t("assistant.agent_cancelled"), None);
+                    } else {
+                        error.set(Some(e.message));
+                    }
                 }
             }
             agent_running.try_set(false);
@@ -1046,6 +1548,14 @@ pub fn AssistantPanel(
         });
         attach_open.set(false);
     });
+    // F-30: otra vista (Comparar) pide adjuntar su contexto al abrir el asistente.
+    let pending_attachment = store.assistant_attachment(&repo_sv.get_value());
+    Effect::new(move |_| {
+        if let Some(attachment) = pending_attachment.get() {
+            pending_attachment.set(None);
+            add_attachment.run(attachment);
+        }
+    });
 
     let on_action = Callback::new(move |action: MessageAction| match action {
         MessageAction::Command(block) => command_block.set(Some(block)),
@@ -1069,7 +1579,38 @@ pub fn AssistantPanel(
         }
     });
 
-    let can_send = move || !draft.with(|t| t.trim().is_empty()) && !running.get();
+    let open_file = Callback::new(move |path: String| {
+        let repo = repo_sv.get_value();
+        store.request_changes_focus(&repo, path, false);
+        store.set_view(&repo, crate::store::RepoView::Changes);
+    });
+
+    let busy = move || running.get() || agent_running.get();
+    let can_send = move || !draft.with(|t| t.trim().is_empty()) && !busy();
+    let submit = move || match mode.get_untracked() {
+        ComposerMode::Context => send(),
+        ComposerMode::Investigate => run_agent(AgentModeDto::Investigate),
+        ComposerMode::Plan => run_agent(AgentModeDto::Plan),
+    };
+    let use_suggestion = move |s: Suggestion| {
+        let text = match s {
+            Suggestion::Overview => t("assistant.suggest_overview"),
+            Suggestion::Changes => t("assistant.suggest_changes"),
+            Suggestion::Release => t("assistant.suggest_release"),
+            Suggestion::Plan => t("assistant.suggest_plan"),
+        };
+        draft.set(text);
+        mode.set(s.mode());
+        if s.attaches_changes() {
+            add_attachment.run(ChatAttachmentDto {
+                kind: ChatAttachmentKind::Unstaged,
+                reference: None,
+            });
+        }
+        if let Some(el) = input_ref.get_untracked() {
+            let _ = el.focus();
+        }
+    };
     let branch_names = move || {
         let mut names = Vec::new();
         branches.data.with(|b| {
@@ -1092,9 +1633,11 @@ pub fn AssistantPanel(
                 .map(|a| {
                     let label = attachment_label(a);
                     let remove = a.clone();
+                    let icon = attachment_icon(&a.kind);
                     view! {
-                        <span class="chip">
-                            {label}
+                        <span class="chip assistant-chip">
+                            <Icon name=icon />
+                            <span class="ellipsis">{label}</span>
                             <button
                                 aria-label=move || t("assistant.remove_context")
                                 title=move || t("assistant.remove_context_hint")
@@ -1112,21 +1655,18 @@ pub fn AssistantPanel(
         })
     };
 
-    let preview_line = move || {
-        preview.get().map(|p| {
-            let details = p
-                .attachments
-                .iter()
-                .map(|a| format!("{}: {} car.", a.label, a.characters))
-                .collect::<Vec<_>>()
-                .join(" · ");
-            view! {
-                <div class="assistant-preview" role="status" aria-live="polite">
-                    <span class="mono">{tf("assistant.tokens", &[("n", p.estimated_tokens.to_string())])}</span>
-                    <span>{tf("assistant.characters", &[("n", p.characters.to_string())])}</span>
-                    {(!details.is_empty()).then(|| view! { <span class="muted ellipsis">{details}</span> })}
-                </div>
-            }
+    // Detalle de lo que se enviará (adjuntos y su tamaño) para el tooltip del medidor.
+    let preview_details = move || {
+        preview.with(|p| {
+            p.as_ref()
+                .map(|p| {
+                    p.attachments
+                        .iter()
+                        .map(|a| format!("{}: {} car.", a.label, a.characters))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                })
+                .unwrap_or_default()
         })
     };
 
@@ -1139,10 +1679,7 @@ pub fn AssistantPanel(
                 .sum::<u64>()
         });
         let draft = preview.get().map(|p| p.estimated_tokens).unwrap_or(0);
-        let used = history + draft;
-        let limit = context_limit.get().max(1);
-        let percent = ((used.saturating_mul(100)) / limit).min(100) as u32;
-        (used, limit, percent)
+        context_usage(history + draft, context_limit.get())
     });
 
     let history_items = move || {
@@ -1189,7 +1726,34 @@ pub fn AssistantPanel(
                 <div class="grow">
                     <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
                     <div class="assistant-head-sub ellipsis">{repo_label.clone()}</div>
+                    {move || {
+                        provider_label
+                            .get()
+                            .map(|label| {
+                                view! {
+                                    <button
+                                        class="assistant-provider ellipsis"
+                                        title=move || t("assistant.provider_settings")
+                                        on:click=move |_| store.open_settings("ai")
+                                    >
+                                        <Icon name="sparkle" />
+                                        " "
+                                        {label}
+                                    </button>
+                                }
+                            })
+                    }}
                 </div>
+                <Show when=move || !messages.with(Vec::is_empty)>
+                    <button
+                        class="icon-btn assistant-new"
+                        aria-label=move || t("assistant.new_conversation")
+                        title=move || t("assistant.new_conversation")
+                        on:click=move |_| reset()
+                    >
+                        <Icon name="plus" />
+                    </button>
+                </Show>
                 <button
                     class="icon-btn"
                     aria-label=move || t("assistant.history_aria")
@@ -1238,13 +1802,10 @@ pub fn AssistantPanel(
 
             <div class="assistant-thread" node_ref=scroller aria-live="polite">
                 <Show when=move || messages.with(Vec::is_empty) && streaming.get().is_none() fallback=|| ()>
-                    <Empty
-                        title=move || t("assistant.ask")
-                        icon="sparkle"
-                    >
-                        <p class="muted">
-                            {move || t("assistant.ask_hint")}
-                        </p>
+                    <div class="assistant-empty">
+                        <div class="assistant-empty-mark" aria-hidden="true"><Icon name="sparkle" /></div>
+                        <h3 class="assistant-empty-title">{move || t("assistant.ask")}</h3>
+                        <p class="assistant-empty-hint">{move || t("assistant.ask_hint")}</p>
                         {move || {
                             (ai_ready.get() == Some(false))
                                 .then(|| {
@@ -1255,7 +1816,34 @@ pub fn AssistantPanel(
                                     }
                                 })
                         }}
-                    </Empty>
+                        <div class="assistant-suggestions" role="group" aria-label=move || t("assistant.suggestions")>
+                            {Suggestion::ALL
+                                .into_iter()
+                                .map(|sug| {
+                                    let text = move || match sug {
+                                        Suggestion::Overview => t("assistant.suggest_overview"),
+                                        Suggestion::Changes => t("assistant.suggest_changes"),
+                                        Suggestion::Release => t("assistant.suggest_release"),
+                                        Suggestion::Plan => t("assistant.suggest_plan"),
+                                    };
+                                    let mode_class = format!("assistant-suggestion-mode {}", sug.mode().class());
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class="assistant-suggestion"
+                                            on:click=move |_| use_suggestion(sug)
+                                        >
+                                            <span class="assistant-suggestion-icon" aria-hidden="true">
+                                                <Icon name=sug.icon() />
+                                            </span>
+                                            <span class="assistant-suggestion-text">{text}</span>
+                                            <span class=mode_class>{move || mode_label(sug.mode())}</span>
+                                        </button>
+                                    }
+                                })
+                                .collect_view()}
+                        </div>
+                    </div>
                 </Show>
                 {move || {
                     messages
@@ -1263,7 +1851,15 @@ pub fn AssistantPanel(
                         .into_iter()
                         .map(|m| {
                             view! {
-                                <Bubble role=m.role content=m.content on_action=on_action />
+                                <Bubble
+                                    role=m.role
+                                    content=m.content
+                                    model=m.model
+                                    steps=m.steps
+                                    on_action=on_action
+                                    on_open_file=open_file
+                                    me=me.get()
+                                />
                             }
                         })
                         .collect_view()
@@ -1271,12 +1867,14 @@ pub fn AssistantPanel(
                 {move || {
                     streaming
                         .get()
+                        .filter(|text| !text.is_empty())
                         .map(|text| {
                             view! {
                                 <Bubble role=ChatRole::Assistant content=text streaming=true on_action=on_action />
                             }
                         })
                 }}
+                <LiveIndicator run=live now=now on_stop=move |()| cancel_run() />
                 {move || {
                     error
                         .get()
@@ -1285,7 +1883,6 @@ pub fn AssistantPanel(
             </div>
 
             <div class="assistant-composer">
-                <div class="assistant-chips">{chips}</div>
                 <Show when=move || attach_open.get() fallback=|| ()>
                     <div class="assistant-attach" role="dialog" aria-label=move || t("assistant.attach_context")>
                         <div class="assistant-attach-row">
@@ -1404,157 +2001,199 @@ pub fn AssistantPanel(
                         </div>
                     </div>
                 </Show>
-                {preview_line}
-                <Show when=move || !agent_steps.with(Vec::is_empty)>
-                    <details class="assistant-agent-trace" open>
-                        <summary>
-                            {move || {
-                                tf(
-                                    "assistant.agent_steps",
-                                    &[("n", agent_steps.with(Vec::len).to_string())],
-                                )
-                            }}
-                        </summary>
-                        <ol>
-                            {move || {
-                                agent_steps
-                                    .get()
-                                    .into_iter()
-                                    .map(|step| {
-                                        let citations = step.citations.join(" · ");
-                                        view! {
-                                            <li>
-                                                <span class="mono">{step.tool}</span>
-                                                " — "
-                                                {step.detail}
-                                                {(!citations.is_empty()).then(|| {
-                                                    view! { <div class="muted mono">{citations}</div> }
-                                                })}
-                                            </li>
+                <div
+                    class="assistant-modes"
+                    role="radiogroup"
+                    aria-label=move || t("assistant.mode_label")
+                >
+                    {ComposerMode::ALL
+                        .into_iter()
+                        .map(|m| {
+                            view! {
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    class=move || {
+                                        format!(
+                                            "assistant-mode {}{}",
+                                            m.class(),
+                                            if mode.get() == m { " active" } else { "" },
+                                        )
+                                    }
+                                    aria-checked=move || (mode.get() == m).to_string()
+                                    tabindex=move || if mode.get() == m { "0" } else { "-1" }
+                                    title=move || mode_hint(m)
+                                    on:click=move |_| mode.set(m)
+                                    on:keydown=move |e| {
+                                        let forward = match e.key().as_str() {
+                                            "ArrowRight" | "ArrowDown" => true,
+                                            "ArrowLeft" | "ArrowUp" => false,
+                                            _ => return,
+                                        };
+                                        e.prevent_default();
+                                        let next = m.cycle(forward);
+                                        mode.set(next);
+                                        let target = e
+                                            .current_target()
+                                            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                            .and_then(|el| el.parent_element())
+                                            .and_then(|group| {
+                                                group.query_selector(&format!(".assistant-mode.{}", next.class())).ok().flatten()
+                                            })
+                                            .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+                                        if let Some(el) = target {
+                                            let _ = el.focus();
                                         }
-                                    })
-                                    .collect_view()
-                            }}
-                        </ol>
-                    </details>
-                </Show>
-                <textarea
-                    class="textarea assistant-input"
-                    aria-label=move || t("assistant.message_label")
-                    placeholder=move || t("assistant.message_placeholder")
-                    prop:value=move || draft.get()
-                    on:input=move |e| draft.set(event_target_value(&e))
-                    on:keydown=move |e| {
-                        if e.key() == "Enter" && (e.ctrl_key() || e.meta_key()) && can_send() {
-                            e.prevent_default();
-                            send();
+                                    }
+                                >
+                                    <Icon name=m.icon() />
+                                    <span>{move || mode_label(m)}</span>
+                                </button>
+                            }
+                        })
+                        .collect_view()}
+                </div>
+                <div class="assistant-box">
+                    <div class="assistant-chips">{chips}</div>
+                    <textarea
+                        class="textarea assistant-input"
+                        node_ref=input_ref
+                        aria-label=move || t("assistant.message_label")
+                        aria-describedby="assistant-mode-hint"
+                        placeholder=move || match mode.get() {
+                            ComposerMode::Context => t("assistant.message_placeholder"),
+                            ComposerMode::Investigate => t("assistant.placeholder_investigate"),
+                            ComposerMode::Plan => t("assistant.placeholder_plan"),
                         }
-                    }
-                ></textarea>
-                <div class="assistant-actions">
-                    <button
-                        class=move || if attach_open.get() { "btn ghost sm active" } else { "btn ghost sm" }
-                        aria-label=move || t("assistant.attach_context")
-                        title=move || t("assistant.attach_context_hint")
-                        on:click=move |_| attach_open.update(|o| *o = !*o)
-                    >
-                        <Icon name="plus" /> " " {move || t("assistant.context")}
-                    </button>
-                    <button
-                        class="btn ghost sm"
-                        disabled=move || agent_running.get() || running.get()
-                        on:click=move |_| run_agent(AgentModeDto::Investigate)
-                        title=move || t("assistant.agent_hint")
-                    >
-                        <Icon name="search" /> " " {move || t("assistant.agent")}
-                    </button>
-                    <button
-                        class="btn ghost sm"
-                        disabled=move || agent_running.get() || running.get()
-                        on:click=move |_| run_agent(AgentModeDto::Plan)
-                        title=move || t("assistant.plan_hint")
-                    >
-                        <Icon name="list" /> " " {move || t("assistant.plan")}
-                    </button>
-                    <Show when=move || last_plan.get().is_some()>
-                        <button class="btn ghost sm" on:click=move |_| download_plan.get_value()()>
-                            <Icon name="download" /> " " {move || t("assistant.plan_download")}
-                        </button>
-                    </Show>
-                    <Show when=move || agent_running.get()>
-                        <span class="muted" role="status">
-                            {move || t("assistant.agent_running")}
-                        </span>
-                    </Show>
-                    <span class="grow"></span>
-                    <div
-                        class=move || {
-                            let (_, _, percent) = context_usage.get();
-                            format!(
-                                "assistant-context-ring {}",
-                                if percent >= 90 {
-                                    "danger"
-                                } else if percent >= 70 {
-                                    "warning"
-                                } else {
-                                    ""
-                                },
-                            )
-                        }
-                        title=move || {
-                            let (used, limit, percent) = context_usage.get();
-                            tf(
-                                "assistant.context_usage_hint",
-                                &[
-                                    ("used", used.to_string()),
-                                    ("limit", limit.to_string()),
-                                    ("percent", percent.to_string()),
-                                ],
-                            )
-                        }
-                        aria-label=move || {
-                            let (used, limit, percent) = context_usage.get();
-                            tf(
-                                "assistant.context_usage_aria",
-                                &[
-                                    ("used", used.to_string()),
-                                    ("limit", limit.to_string()),
-                                    ("percent", percent.to_string()),
-                                ],
-                            )
-                        }
-                        role="img"
-                    >
-                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-                            <circle cx="12" cy="12" r="9" fill="none" stroke="var(--border)" stroke-width="3" />
-                            <circle
-                                cx="12"
-                                cy="12"
-                                r="9"
-                                fill="none"
-                                stroke-width="3"
-                                stroke-linecap="round"
-                                transform="rotate(-90 12 12)"
-                                style=move || {
-                                    let (_, _, percent) = context_usage.get();
-                                    let circumference = 2.0 * std::f64::consts::PI * 9.0;
-                                    let filled = circumference * (percent as f64 / 100.0);
-                                    format!("stroke-dasharray: {filled:.2} {circumference:.2}; stroke-dashoffset: 0;")
+                        prop:value=move || draft.get()
+                        on:input=move |e| draft.set(event_target_value(&e))
+                        on:keydown=move |e| {
+                            let key = e.key();
+                            let pressed = ComposerKey {
+                                key: &key,
+                                shift: e.shift_key(),
+                                composing: e.is_composing(),
+                            };
+                            if key == "Enter" && !e.shift_key() {
+                                // Enter nunca inserta un salto: envía (si se puede) o no hace nada
+                                if !e.is_composing() {
+                                    e.prevent_default();
                                 }
-                            />
-                        </svg>
-                        <span class="assistant-context-pct">
-                            {move || format!("{}%", context_usage.get().2)}
-                        </span>
-                    </div>
-                    <Show when=move || running.get() fallback=|| ()>
-                        <button class="btn ghost sm" on:click=move |_| cancel_run()>
-                            {move || t("common.stop")}
+                                if composer_sends(pressed, can_send()) {
+                                    submit();
+                                }
+                            }
+                        }
+                    ></textarea>
+                    <div class="assistant-actions">
+                        <button
+                            class=move || if attach_open.get() { "icon-btn assistant-attach-btn active" } else { "icon-btn assistant-attach-btn" }
+                            aria-label=move || t("assistant.attach_context")
+                            aria-expanded=move || attach_open.get().to_string()
+                            title=move || t("assistant.attach_context_hint")
+                            on:click=move |_| attach_open.update(|o| *o = !*o)
+                        >
+                            <Icon name="paperclip" />
                         </button>
-                    </Show>
-                    <button class="btn ai sm" disabled=move || !can_send() on:click=move |_| send()>
-                        <Icon name="sparkle" /> " " {move || t("assistant.send")}
-                    </button>
+                        <Show when=move || last_plan.get().is_some()>
+                            <button
+                                class="icon-btn"
+                                aria-label=move || t("assistant.plan_download")
+                                title=move || t("assistant.plan_download")
+                                on:click=move |_| download_plan.get_value()()
+                            >
+                                <Icon name="download" />
+                            </button>
+                        </Show>
+                        <span class="grow"></span>
+                        <div
+                            class=move || {
+                                let level = match context_usage.get().level {
+                                    UsageLevel::Normal => "",
+                                    UsageLevel::Warning => " warning",
+                                    UsageLevel::Danger => " danger",
+                                };
+                                format!("assistant-context-meter{level}")
+                            }
+                            role="img"
+                            title=move || {
+                                let u = context_usage.get();
+                                let mut hint = tf(
+                                    "assistant.context_usage_hint",
+                                    &[
+                                        ("used", u.used.to_string()),
+                                        ("limit", u.limit.to_string()),
+                                        ("percent", u.percent.to_string()),
+                                    ],
+                                );
+                                let details = preview_details();
+                                if !details.is_empty() {
+                                    hint.push('\n');
+                                    hint.push_str(&details);
+                                }
+                                hint
+                            }
+                            aria-label=move || {
+                                let u = context_usage.get();
+                                tf(
+                                    "assistant.context_usage_aria",
+                                    &[
+                                        ("used", u.used.to_string()),
+                                        ("limit", u.limit.to_string()),
+                                        ("percent", u.percent.to_string()),
+                                    ],
+                                )
+                            }
+                        >
+                            <span class="assistant-context-bar" aria-hidden="true">
+                                <span style=move || format!("width: {}%", context_usage.get().percent.max(2))></span>
+                            </span>
+                            <span class="assistant-context-text" aria-hidden="true">
+                                {move || {
+                                    let u = context_usage.get();
+                                    tf(
+                                        "assistant.context_usage_label",
+                                        &[
+                                            ("percent", u.percent.to_string()),
+                                            ("tokens", format_tokens(u.used)),
+                                        ],
+                                    )
+                                }}
+                            </span>
+                        </div>
+                        {move || {
+                            if busy() {
+                                view! {
+                                    <button
+                                        class="assistant-send stop"
+                                        aria-label=move || t("common.stop")
+                                        title=move || t("assistant.live_stop_hint")
+                                        on:click=move |_| cancel_run()
+                                    >
+                                        <span class="assistant-stop-square" aria-hidden="true"></span>
+                                    </button>
+                                }
+                                    .into_any()
+                            } else {
+                                view! {
+                                    <button
+                                        class=move || format!("assistant-send {}", mode.get().class())
+                                        disabled=move || !can_send()
+                                        aria-label=move || send_label(mode.get())
+                                        title=move || send_label(mode.get())
+                                        on:click=move |_| submit()
+                                    >
+                                        <Icon name="send" />
+                                    </button>
+                                }
+                                    .into_any()
+                            }
+                        }}
+                    </div>
+                </div>
+                <div class="assistant-mode-hint" id="assistant-mode-hint">
+                    <span>{move || mode_hint(mode.get())}</span>
+                    <span class="assistant-keys">{move || t("assistant.keys_hint")}</span>
                 </div>
             </div>
 

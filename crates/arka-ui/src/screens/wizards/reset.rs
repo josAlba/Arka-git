@@ -9,7 +9,7 @@ use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{spawn, use_async};
 
-fn kind_label(k: ResetKindDto) -> &'static str {
+pub(crate) fn kind_label(k: ResetKindDto) -> &'static str {
     match k {
         ResetKindDto::Soft => "Soft",
         ResetKindDto::Mixed => "Mixed",
@@ -25,7 +25,7 @@ fn kind_flag(k: ResetKindDto) -> &'static str {
     }
 }
 
-fn kind_help(k: ResetKindDto) -> &'static str {
+pub(crate) fn kind_help(k: ResetKindDto) -> &'static str {
     match k {
         ResetKindDto::Soft => ts("wizard.reset_soft_help"),
         ResetKindDto::Mixed => ts("wizard.reset_mixed_help"),
@@ -35,7 +35,7 @@ fn kind_help(k: ResetKindDto) -> &'static str {
 
 /// Una fila del diagrama: qué pasa con HEAD, índice y working tree.
 #[component]
-fn ResetDiagram(kind: ResetKindDto) -> impl IntoView {
+pub(crate) fn ResetDiagram(kind: ResetKindDto) -> impl IntoView {
     let (index, worktree) = match kind {
         ResetKindDto::Soft => (ts("wizard.reset_kept_staged"), ts("wizard.reset_kept")),
         ResetKindDto::Mixed => (ts("wizard.reset_unstaged"), ts("wizard.reset_kept")),
@@ -99,6 +99,7 @@ pub fn ResetWizard(
         let repo = path.get_value();
         let t = target.get_untracked();
         let k = kind.get_untracked();
+        let hint_repo = repo.clone();
         spawn(async move {
             match call(Reset {
                 repo,
@@ -115,6 +116,11 @@ pub fn ResetWizard(
                         ),
                         Some(out.message),
                     );
+                    if crate::format::offers_reflog_hint(crate::format::HistoryRewrite::Reset {
+                        hard: k == ResetKindDto::Hard,
+                    }) {
+                        store.undo_hint(&hint_repo);
+                    }
                     on_done.run(());
                     on_close.run(());
                 }

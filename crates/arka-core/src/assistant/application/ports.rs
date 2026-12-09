@@ -3,7 +3,7 @@
 use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
-pub use crate::assistant::domain::{AiSettingsState, PromptMessage};
+pub use crate::assistant::domain::{AiSettingsState, Prompt, PromptMessage};
 use crate::shared::{AppResult, Ctx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +14,14 @@ pub struct CompletionRequest {
     pub max_tokens: u32,
 }
 
+/// Texto generado y el modelo que lo generó según el proveedor (p. ej. el modelo concreto al que enruta
+/// `openrouter/free`), si lo informa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Completed {
+    pub text: String,
+    pub model: Option<String>,
+}
+
 /// Puerto único para todos los proveedores. Sin estado: la clave llega en cada llamada.
 #[async_trait]
 pub trait AiCompletionPort: Send + Sync {
@@ -21,6 +29,17 @@ pub trait AiCompletionPort: Send + Sync {
     /// Emite los fragmentos por `ctx` (streaming) y devuelve el texto completo. Respeta `ctx.is_cancelled()`.
     async fn complete(&self, req: CompletionRequest, api_key: &str, ctx: &Ctx)
     -> AppResult<String>;
+    /// #222: como `complete`, informando además del modelo que respondió (si el proveedor lo dice).
+    async fn complete_reporting(
+        &self,
+        req: CompletionRequest,
+        api_key: &str,
+        ctx: &Ctx,
+    ) -> AppResult<Completed> {
+        self.complete(req, api_key, ctx)
+            .await
+            .map(|text| Completed { text, model: None })
+    }
     async fn list_models(&self, api_key: &str) -> AppResult<Vec<AiModelDto>>;
 }
 

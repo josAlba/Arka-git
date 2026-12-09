@@ -86,6 +86,7 @@ pub fn ForcePushWizard(
         log.set(Vec::new());
         run_error.set(None);
         let repo = path.get_value();
+        let hint_repo = repo.clone();
         let log_signal = log;
         let (fut, handle) = stream(
             ForcePush {
@@ -107,6 +108,9 @@ pub fn ForcePushWizard(
                         ),
                         Some(t("wizard.force_push_done_hint")),
                     );
+                    if crate::format::offers_reflog_hint(crate::format::HistoryRewrite::ForcePush) {
+                        store.undo_hint(&hint_repo);
+                    }
                     on_done.run(());
                     on_close.run(());
                 }

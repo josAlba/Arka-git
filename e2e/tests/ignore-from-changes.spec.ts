@@ -115,4 +115,97 @@ test.describe('F-27 E2E · Ignorar desde Cambios', () => {
     await expect(wizard.locator('.callout.info')).toContainText('ya está en el archivo');
     await expect(wizard.getByRole('button', { name: 'Ignorar', exact: true })).toBeDisabled();
   });
+
+  test('deja elegir el .gitignore de la carpeta y avisa si ya está ignorado', async ({ page }) => {
+    await openChanges(page, {
+      ignorePreview: {
+        ...ignorePreview,
+        ignoredBy: { file: 'logs/.gitignore', line: 2, pattern: '*.log' },
+      },
+    });
+    await page.locator('.file-row', { hasText: 'logs/app.log' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ignorar todos los *.log' }).click();
+    const wizard = page.getByRole('dialog', { name: 'Ignorar por extensión' });
+    await expect(wizard.locator('.ignore-already-ignored')).toContainText(
+      'Ya está ignorado por «*.log» (logs/.gitignore, línea 2).',
+    );
+    await expect(wizard.locator('.ignore-file')).toHaveText('.gitignore');
+    await wizard.getByRole('button', { name: 'Carpeta del archivo' }).click();
+    await expect(wizard.locator('.ignore-file')).toHaveText('logs/.gitignore');
+    await wizard.getByRole('button', { name: 'Ignorar', exact: true }).click();
+    await expect
+      .poll(async () => (await calls(page, 'vc.ignore.add')).map((c) => c.payload.target))
+      .toEqual(['folder-gitignore']);
+  });
+
+  test('un archivo de la raíz no ofrece el .gitignore de carpeta', async ({ page }) => {
+    await openChanges(page);
+    await page.locator('.file-row', { hasText: 'README.md' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ignorar este archivo' }).click();
+    const wizard = page.getByRole('dialog', { name: 'Ignorar el archivo' });
+    await expect(wizard.locator('.ignore-scope')).toHaveCount(0);
+    await wizard.getByRole('button', { name: 'Formato de los patrones' }).click();
+    await expect
+      .poll(async () => (await calls(page, 'shell.openExternal')).map((c) => c.payload.url))
+      .toEqual(['https://git-scm.com/docs/gitignore#_pattern_format']);
+  });
+
+  test('el editor guarda el texto exacto y previsualiza cada patrón', async ({ page }) => {
+    await openChanges(page);
+    await page.locator('.rules-edit-btn').click();
+    const editor = page.getByRole('dialog', { name: 'Editar .gitignore' });
+    const textarea = editor.getByLabel('Contenido del archivo');
+    await expect(textarea).toHaveValue('# build\n/target/\n\n*.log\n!keep.log\n');
+    await expect(editor.locator('.rules-line.rule-comment')).toHaveText(['1# build']);
+    await expect(editor.locator('.rules-line.rule-negation')).toContainText('!keep.log');
+
+    await editor.locator('.rules-preview-btn').click();
+    await expect(editor.locator('.rules-line', { hasText: '*.log' }).locator('.rules-matches summary')).toHaveText(
+      '2 archivos',
+    );
+
+    // Comentarios y líneas en blanco se guardan tal cual.
+    const text = '# build\n/target/\n\n# logs\n*.log\n\n';
+    await textarea.fill(text);
+    await editor.locator('.rules-save').click();
+    await expect
+      .poll(async () => (await calls(page, 'vc.rules.save')).map((c) => c.payload))
+      .toEqual([{ repo: REPO, file: '.gitignore', content: text }]);
+  });
+
+  test('el editor crea un .gitattributes que no existe', async ({ page }) => {
+    await openChanges(page);
+    await page.locator('.rules-edit-btn').click();
+    const editor = page.getByRole('dialog', { name: 'Editar .gitignore' });
+    await editor.getByRole('button', { name: '.gitattributes' }).click();
+    const attrs = page.getByRole('dialog', { name: 'Editar .gitattributes' });
+    await expect(attrs.locator('.rules-new')).toContainText('se creará al guardar');
+    await attrs.getByLabel('Contenido del archivo').fill('*.psd filter=lfs diff=lfs merge=lfs -text\n');
+    await expect(attrs.locator('.rules-line.rule-attr')).toHaveCount(1);
+    await attrs.locator('.rules-save').click();
+    await expect
+      .poll(async () => (await calls(page, 'vc.rules.save')).map((c) => c.payload.file))
+      .toEqual(['.gitattributes']);
+  });
+
+  test('detecta archivos con seguimiento ya ignorados y los deja de seguir tras confirmar', async ({
+    page,
+  }) => {
+    await openChanges(page);
+    await page.locator('.rules-edit-btn').click();
+    const editor = page.getByRole('dialog', { name: 'Editar .gitignore' });
+    const tracked = editor.locator('.rules-tracked');
+    await expect(tracked.locator('.rules-tracked-list li')).toHaveCount(2);
+    // Desmarca uno: solo se deja de seguir el otro.
+    await tracked.getByText('target/stale.bin').click();
+    await tracked.locator('.rules-untrack').click();
+
+    const wizard = page.getByRole('dialog', { name: 'Dejar de seguir archivos' });
+    await expect(wizard.locator('.cmd-preview')).toHaveText('git rm --cached -r -- logs/old.log');
+    expect(await calls(page, 'vc.ignore.untrack')).toHaveLength(0);
+    await wizard.getByRole('button', { name: 'Dejar de seguir', exact: true }).click();
+    await expect
+      .poll(async () => (await calls(page, 'vc.ignore.untrack')).map((c) => c.payload))
+      .toEqual([{ repo: REPO, paths: ['logs/old.log'] }]);
+  });
 });

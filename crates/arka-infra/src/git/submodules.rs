@@ -2,10 +2,15 @@
 
 use std::path::Path;
 
-use arka_contract::LfsFileDto;
-use arka_core::shared::{AppResult, Progress};
-use arka_core::version_control::application::ports::{LfsGateway, SubmoduleGateway};
-use arka_core::version_control::domain::{SubmoduleConfig, SubmoduleLine, SubmoduleSnapshot};
+use arka_contract::{LfsFileDto, SubmoduleCommitDto};
+use arka_core::shared::{AppResult, DomainError, Progress};
+use arka_core::version_control::application::ports::{
+    LfsGateway, SubmoduleGateway, SubmoduleRange,
+};
+use arka_core::version_control::domain::{
+    RepoFileSize, SubmoduleConfig, SubmoduleLine, SubmoduleRemovalStep, SubmoduleSnapshot,
+    SubmoduleTracking, submodule_upstream,
+};
 use async_trait::async_trait;
 
 use super::parsers::parse_status_v2;
@@ -62,6 +67,7 @@ pub fn parse_gitmodules(stdout: &str) -> Vec<SubmoduleConfig> {
         match field {
             "path" => out[idx].path = value.trim().to_string(),
             "url" => out[idx].url = Some(value.trim().to_string()),
+            "branch" => out[idx].branch = Some(value.trim().to_string()),
             _ => {}
         }
     }
@@ -69,7 +75,32 @@ pub fn parse_gitmodules(stdout: &str) -> Vec<SubmoduleConfig> {
     out
 }
 
-/// Interpreta `git lfs ls-files`: `<oid> <*|-> <ruta>` (`*` = descargado, `-` = solo puntero).
+/// F-26.9: tamaño legible de git-lfs (`12 B`, `1.5 KB`, `3.4 MiB`) en bytes.
+pub fn parse_human_size(raw: &str) -> Option<u64> {
+    let mut parts = raw.split_whitespace();
+    let number: f64 = parts.next()?.parse().ok()?;
+    let unit = parts.next().unwrap_or("B");
+    if parts.next().is_some() || number < 0.0 {
+        return None;
+    }
+    let factor: f64 = match unit {
+        "B" => 1.0,
+        "KB" => 1e3,
+        "MB" => 1e6,
+        "GB" => 1e9,
+        "TB" => 1e12,
+        "PB" => 1e15,
+        "KiB" => 1024.0,
+        "MiB" => 1024.0 * 1024.0,
+        "GiB" => 1024.0 * 1024.0 * 1024.0,
+        "TiB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => return None,
+    };
+    Some((number * factor).round() as u64)
+}
+
+/// Interpreta `git lfs ls-files [-s]`: `<oid> <*|-> <ruta>[ (<tamaño>)]`
+/// (`*` = descargado, `-` = solo puntero).
 pub fn parse_lfs_ls_files(stdout: &str) -> Vec<LfsFileDto> {
     stdout
         .lines()
@@ -77,7 +108,17 @@ pub fn parse_lfs_ls_files(stdout: &str) -> Vec<LfsFileDto> {
             let mut parts = line.splitn(3, ' ');
             let oid = parts.next()?.trim();
             let marker = parts.next()?;
-            let path = parts.next()?.trim();
+            let rest = parts.next()?.trim();
+            // Con `-s` el tamaño va al final entre paréntesis.
+            let (path, size) = match rest.rfind(" (") {
+                Some(i) if rest.ends_with(')') => {
+                    match parse_human_size(&rest[i + 2..rest.len() - 1]) {
+                        Some(size) => (&rest[..i], Some(size)),
+                        None => (rest, None),
+                    }
+                }
+                _ => (rest, None),
+            };
             if oid.is_empty() || path.is_empty() {
                 return None;
             }
@@ -85,9 +126,87 @@ pub fn parse_lfs_ls_files(stdout: &str) -> Vec<LfsFileDto> {
                 path: path.to_string(),
                 oid: oid.to_string(),
                 downloaded: marker == "*",
+                size,
             })
         })
         .collect()
+}
+
+/// F-26.10: interpreta `git ls-tree -r -l -z HEAD` (`<modo> <tipo> <oid> <tamaño>\t<ruta>`):
+/// solo blobs (los gitlinks de submódulos no tienen tamaño).
+pub fn parse_ls_tree_sizes(stdout: &str) -> Vec<RepoFileSize> {
+    stdout
+        .split('\0')
+        .filter_map(|record| {
+            let (meta, path) = record.split_once('\t')?;
+            let fields: Vec<&str> = meta.split_whitespace().collect();
+            let [_, kind, _, size] = fields.as_slice() else {
+                return None;
+            };
+            if *kind != "blob" || path.is_empty() {
+                return None;
+            }
+            Some(RepoFileSize {
+                path: path.to_string(),
+                size: size.parse().ok()?,
+                tracked: true,
+            })
+        })
+        .collect()
+}
+
+/// F-26.10: como mucho se miden estos archivos nuevos sin seguimiento.
+const MAX_UNTRACKED_SIZES: usize = 20_000;
+
+/// F-26.11: argumentos de `git lfs track|untrack -- <patrón>`.
+pub fn lfs_pattern_args(action: &str, pattern: &str) -> Vec<String> {
+    git_args!["lfs", action, "--", pattern]
+}
+
+/// F-26.3: `git rev-list --left-right --count HEAD...<upstream>` → `(ahead, behind)`.
+pub fn parse_left_right(stdout: &str) -> Option<(u32, u32)> {
+    let mut parts = stdout.split_whitespace();
+    let ahead = parts.next()?.parse().ok()?;
+    let behind = parts.next()?.parse().ok()?;
+    Some((ahead, behind))
+}
+
+/// `%H␟%h␟%s` de los commits del rango de «Actualizar al remoto».
+pub const RANGE_FORMAT: &str = "%H%x1f%h%x1f%s";
+
+/// F-26.6: interpreta `git log --format=RANGE_FORMAT`.
+pub fn parse_range_log(stdout: &str) -> Vec<SubmoduleCommitDto> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\u{1f}');
+            let hash = parts.next()?.trim();
+            if hash.is_empty() {
+                return None;
+            }
+            Some(SubmoduleCommitDto {
+                hash: hash.to_string(),
+                short_hash: parts.next().unwrap_or_default().to_string(),
+                summary: parts.next().unwrap_or_default().to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Argumentos de git para un paso de la retirada (F-26.5).
+pub fn removal_args(step: SubmoduleRemovalStep, path: &str, name: &str) -> Vec<String> {
+    match step {
+        SubmoduleRemovalStep::Deinit => git_args!["submodule", "deinit", "-f", "--", path],
+        SubmoduleRemovalStep::Remove => git_args!["rm", "-f", "-q", "--", path],
+        SubmoduleRemovalStep::RemoveCached => git_args!["rm", "--cached", "-q", "--", path],
+        SubmoduleRemovalStep::DropGitmodulesEntry => git_args![
+            "config",
+            "-f",
+            ".gitmodules",
+            "--remove-section",
+            format!("submodule.{name}")
+        ],
+    }
 }
 
 fn path_args(base: Vec<String>, path: Option<&str>) -> Vec<String> {
@@ -145,12 +264,167 @@ impl SubmoduleGateway for GitSubmodules {
             .try_exec(repo, &git_args!["status", "--porcelain=v2", "-z"])
             .await
             .unwrap_or_default();
+        let current = parse_submodule_status(&current);
+        let config = parse_gitmodules(&config);
+        // F-26.3: ahead/behind de cada submódulo inicializado frente a su rama remota local.
+        let mut tracking = Vec::new();
+        for line in current.iter().filter(|l| l.prefix != '-') {
+            let branch = config
+                .iter()
+                .find(|c| c.path == line.path)
+                .and_then(|c| c.branch.as_deref());
+            let dir = Path::new(repo).join(&line.path);
+            let out = self
+                .git
+                .try_exec(
+                    &dir.to_string_lossy(),
+                    &git_args![
+                        "rev-list",
+                        "--left-right",
+                        "--count",
+                        format!("HEAD...{}", submodule_upstream(branch))
+                    ],
+                )
+                .await;
+            if let Some((ahead, behind)) = out.as_deref().and_then(parse_left_right) {
+                tracking.push(SubmoduleTracking {
+                    path: line.path.clone(),
+                    ahead,
+                    behind,
+                });
+            }
+        }
         Ok(SubmoduleSnapshot {
-            current: parse_submodule_status(&current),
+            current,
             cached: parse_submodule_status(&cached),
-            config: parse_gitmodules(&config),
+            config,
             changes: parse_status_v2(&status).submodules,
+            tracking,
         })
+    }
+
+    async fn path_exists(&self, repo: &str, path: &str) -> AppResult<bool> {
+        if tokio::fs::symlink_metadata(Path::new(repo).join(path))
+            .await
+            .is_ok()
+        {
+            return Ok(true);
+        }
+        let out = self
+            .git
+            .exec(repo, &git_args!["ls-files", "-z", "--", path])
+            .await?;
+        Ok(!out.trim_matches('\0').is_empty())
+    }
+
+    async fn add(
+        &self,
+        repo: &str,
+        url: &str,
+        path: &str,
+        branch: Option<&str>,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let mut args = git_args!["submodule", "add", "--progress"];
+        if let Some(b) = branch {
+            args.push("-b".into());
+            args.push(b.to_string());
+        }
+        args.extend(git_args!["--", url, path]);
+        self.git
+            .exec_with(Some(repo), &args, &GitOptions::with_progress(progress))
+            .await
+            .map(drop)
+    }
+
+    async fn remove_step(
+        &self,
+        repo: &str,
+        step: SubmoduleRemovalStep,
+        path: &str,
+        name: &str,
+    ) -> AppResult<()> {
+        self.git.exec(repo, &removal_args(step, path, name)).await?;
+        if step == SubmoduleRemovalStep::DropGitmodulesEntry {
+            // El cambio de `.gitmodules` queda preparado, igual que con `git rm`.
+            self.git
+                .exec(repo, &git_args!["add", "--", ".gitmodules"])
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn remote_range(
+        &self,
+        repo: &str,
+        path: &str,
+        upstream: &str,
+        limit: usize,
+    ) -> AppResult<SubmoduleRange> {
+        let dir = Path::new(repo).join(path).to_string_lossy().into_owned();
+        let from = self
+            .git
+            .try_exec(&dir, &git_args!["rev-parse", "--verify", "--quiet", "HEAD"])
+            .await
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let to = self
+            .git
+            .try_exec(
+                &dir,
+                &git_args![
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    format!("{upstream}^{{commit}}")
+                ],
+            )
+            .await
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let Some(to) = to else {
+            return Err(DomainError::new(
+                "submodule.no-upstream",
+                format!(
+                    "El submódulo no tiene {upstream}. Haz fetch dentro del submódulo o configura su rama."
+                ),
+            ));
+        };
+        let log = self
+            .git
+            .exec(
+                &dir,
+                &git_args![
+                    "log",
+                    format!("--format={RANGE_FORMAT}"),
+                    "-n",
+                    (limit + 1).to_string(),
+                    format!("HEAD..{to}"),
+                    "--"
+                ],
+            )
+            .await?;
+        Ok(SubmoduleRange {
+            from,
+            to: Some(to),
+            commits: parse_range_log(&log),
+        })
+    }
+
+    async fn update_remote(
+        &self,
+        repo: &str,
+        path: &str,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        self.git
+            .exec_with(
+                Some(repo),
+                &git_args!["submodule", "update", "--remote", "--progress", "--", path],
+                &GitOptions::with_progress(progress),
+            )
+            .await
+            .map(drop)
     }
 
     async fn update(
@@ -205,8 +479,65 @@ impl LfsGateway for GitLfs {
     }
 
     async fn files(&self, repo: &str) -> AppResult<Vec<LfsFileDto>> {
-        let out = self.git.exec(repo, &git_args!["lfs", "ls-files"]).await?;
+        let out = self
+            .git
+            .exec(repo, &git_args!["lfs", "ls-files", "-s"])
+            .await?;
         Ok(parse_lfs_ls_files(&out))
+    }
+
+    async fn file_sizes(&self, repo: &str) -> AppResult<Vec<RepoFileSize>> {
+        // Sin commits no hay árbol que medir: solo cuentan los archivos nuevos.
+        let tree = self
+            .git
+            .try_exec(repo, &git_args!["ls-tree", "-r", "-l", "-z", "HEAD"])
+            .await
+            .unwrap_or_default();
+        let mut out = parse_ls_tree_sizes(&tree);
+        let untracked = self
+            .git
+            .exec(
+                repo,
+                &git_args!["ls-files", "-z", "--others", "--exclude-standard"],
+            )
+            .await?;
+        for path in untracked
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .take(MAX_UNTRACKED_SIZES)
+        {
+            if let Ok(meta) = tokio::fs::metadata(Path::new(repo).join(path)).await
+                && meta.is_file()
+            {
+                out.push(RepoFileSize {
+                    path: path.to_string(),
+                    size: meta.len(),
+                    tracked: false,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    async fn install(&self, repo: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &git_args!["lfs", "install", "--local"])
+            .await
+            .map(drop)
+    }
+
+    async fn track(&self, repo: &str, pattern: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &lfs_pattern_args("track", pattern))
+            .await
+            .map(drop)
+    }
+
+    async fn untrack(&self, repo: &str, pattern: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &lfs_pattern_args("untrack", pattern))
+            .await
+            .map(drop)
     }
 
     async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()> {
@@ -266,6 +597,71 @@ mod tests {
         assert!(files[0].downloaded);
         assert_eq!(files[1].path, "video/intro con espacio.mp4");
         assert!(!files[1].downloaded);
+        assert_eq!(files[0].size, None);
+    }
+
+    #[test]
+    fn f_26_9_parsea_el_tamano_de_git_lfs_ls_files_s() {
+        let out = "4d7a214614 * assets/logo.psd (1.5 MB)\n\
+                   9e2f001ab3 - video/intro (final).mp4 (12 B)\n\
+                   aa11 * raro (sin tamaño)\n";
+        let files = parse_lfs_ls_files(out);
+        assert_eq!(files[0].path, "assets/logo.psd");
+        assert_eq!(files[0].size, Some(1_500_000));
+        assert_eq!(files[1].path, "video/intro (final).mp4");
+        assert_eq!(files[1].size, Some(12));
+        // Un paréntesis que no es un tamaño forma parte de la ruta.
+        assert_eq!(files[2].path, "raro (sin tamaño)");
+        assert_eq!(files[2].size, None);
+        assert_eq!(parse_human_size("2 KiB"), Some(2048));
+        assert_eq!(parse_human_size("3.4 GB"), Some(3_400_000_000));
+        assert_eq!(parse_human_size("x MB"), None);
+        assert_eq!(parse_human_size("1 parsec"), None);
+    }
+
+    #[test]
+    fn f_26_10_parsea_los_tamanos_de_ls_tree() {
+        let out = "100644 blob aaaa    1234\tassets/logo.psd\0\
+                   160000 commit bbbb       -\tvendor/lib\0\
+                   100755 blob cccc 9\truta con espacio.bin\0";
+        let sizes = parse_ls_tree_sizes(out);
+        assert_eq!(sizes.len(), 2);
+        assert_eq!(sizes[0].path, "assets/logo.psd");
+        assert_eq!(sizes[0].size, 1234);
+        assert!(sizes[0].tracked);
+        assert_eq!(sizes[1].path, "ruta con espacio.bin");
+        assert!(parse_ls_tree_sizes("").is_empty());
+        assert_eq!(
+            lfs_pattern_args("track", "*.psd"),
+            git_args!["lfs", "track", "--", "*.psd"]
+        );
+    }
+
+    #[test]
+    fn f_26_3_parsea_ahead_behind_rango_y_rama() {
+        assert_eq!(parse_left_right("2\t5\n"), Some((2, 5)));
+        assert_eq!(parse_left_right(""), None);
+        assert_eq!(parse_left_right("x 1"), None);
+        let log = "aaaa\u{1f}aaa\u{1f}feat: x\nbbbb\u{1f}bbb\u{1f}\n";
+        let commits = parse_range_log(log);
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].summary, "feat: x");
+        assert_eq!(commits[1].short_hash, "bbb");
+        let cfg = parse_gitmodules("submodule.lib.path vendor/lib\nsubmodule.lib.branch dev\n");
+        assert_eq!(cfg[0].branch.as_deref(), Some("dev"));
+        assert_eq!(
+            removal_args(SubmoduleRemovalStep::RemoveCached, "vendor/lib", "lib"),
+            git_args!["rm", "--cached", "-q", "--", "vendor/lib"]
+        );
+        assert_eq!(
+            removal_args(
+                SubmoduleRemovalStep::DropGitmodulesEntry,
+                "vendor/lib",
+                "lib"
+            )
+            .last(),
+            Some(&"submodule.lib".to_string())
+        );
     }
 
     #[test]

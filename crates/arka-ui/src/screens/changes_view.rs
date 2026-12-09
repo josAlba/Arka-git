@@ -5,26 +5,28 @@ use arka_contract::{
     AiSettings, AiSettingsDto, ApplyDiffSelection, ApplyProfile, Commit, ConflictConfidenceDto,
     ConflictFileDto, ConflictFileSuggestionDto, ConflictSuggestionDto, CurrentIdentity,
     CurrentIdentityDto, DiffApplyModeDto, DiffLineKindDto, Discard, FileChangeDto, FileDiffDto,
-    FileState, GenerateCommitMessage, HunkSelectionDto, IdentityProfileDto, IdentityScope,
-    IgnoreKindDto, IgnoreTargetDto, ListProfiles, ResolveAllConflicts, SigningFormat, Stage,
-    StatusDto, SubmoduleChangeDto, Unstage, VcConflictFile, VcFileDiff,
+    FileState, GenerateCommitMessage, HooksDto, HunkSelectionDto, IdentityProfileDto,
+    IdentityScope, IgnoreKindDto, IgnoreTargetDto, ListProfiles, ResolveAllConflicts,
+    SigningFormat, Stage, StatusDto, SubmoduleChangeDto, Unstage, VcConflictFile, VcFileDiff,
+    VcHooks,
 };
 use leptos::html::Input;
 use leptos::prelude::*;
 
 use super::submodules::change_label;
 use super::wizards::ignore::{IgnoreChoice, IgnoreWizard};
+use super::wizards::rules_editor::RulesEditor;
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon, Toggle};
 use crate::format::{IdentityWarning, identity_warning};
-use crate::format::{file_extension, has_folder};
+use crate::format::{commit_form_hooks, file_extension, has_folder};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::{Active, RepoView, Store};
-use crate::util::spawn;
+use crate::util::{spawn, use_async};
 
 /// Archivo seleccionado: (ruta, preparado).
 type Sel = Option<(String, bool)>;
@@ -130,6 +132,9 @@ fn FileList(
     /// F-27: menú contextual (ruta, x, y) para ignorar el archivo.
     #[prop(optional, into)]
     on_context: Option<Callback<(String, f64, f64)>>,
+    /// F-26.7: la insignia de un submódulo enlaza a la pestaña Submódulos.
+    #[prop(optional, into)]
+    on_submodule: Option<Callback<String>>,
 ) -> impl IntoView {
     let all = move || files.with(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     view! {
@@ -194,11 +199,31 @@ fn FileList(
                             </span>
                             {submodule
                                 .map(|c| {
-                                    view! {
-                                        <span class="badge submodule-badge" title=change_label(&c)>
-                                            <Icon name="package" />
-                                            {move || format!(" {}", t("submodules.badge"))}
-                                        </span>
+                                    let link = c.path.clone();
+                                    match on_submodule {
+                                        Some(open) => view! {
+                                            <button
+                                                class="badge submodule-badge submodule-link"
+                                                type="button"
+                                                title=change_label(&c)
+                                                aria-label=move || t("submodules.view_link")
+                                                on:click=move |e: web_sys::MouseEvent| {
+                                                    e.stop_propagation();
+                                                    open.run(link.clone());
+                                                }
+                                            >
+                                                <Icon name="package" />
+                                                {move || format!(" {}", t("submodules.badge"))}
+                                            </button>
+                                        }
+                                        .into_any(),
+                                        None => view! {
+                                            <span class="badge submodule-badge" title=change_label(&c)>
+                                                <Icon name="package" />
+                                                {move || format!(" {}", t("submodules.badge"))}
+                                            </span>
+                                        }
+                                        .into_any(),
                                     }
                                 })}
                             {on_context
@@ -501,6 +526,41 @@ pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
                 }
             }}
         </div>
+    }
+}
+
+/// F-29.4: aviso en el formulario de commit cuando `pre-commit` o `commit-msg` se ejecutarán.
+#[component]
+fn CommitHooksNotice(repo: String, tab: String) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo);
+    let tab = StoredValue::new(tab);
+    let hooks = use_async(move || {
+        call(VcHooks {
+            repo: path.get_value(),
+        })
+    });
+    move || {
+        let names = hooks.data.with(|h: &Option<HooksDto>| {
+            h.as_ref()
+                .map(|h| commit_form_hooks(&h.hooks))
+                .unwrap_or_default()
+        });
+        (!names.is_empty()).then(|| {
+            let list = names.join(", ");
+            view! {
+                <div class="callout info commit-hooks-notice" role="status">
+                    <Icon name="webhook" />
+                    <span class="grow">{tf("changes.hooks_notice", &[("hooks", list)])}</span>
+                    <button
+                        class="btn ghost sm"
+                        on:click=move |_| store.set_view(&tab.get_value(), RepoView::Hooks)
+                    >
+                        {move || t("changes.hooks_manage")}
+                    </button>
+                </div>
+            }
+        })
     }
 }
 
@@ -851,6 +911,8 @@ pub fn ChangesView(
             && conflicts() == 0
     };
 
+    // F-29.2: «Reintentar» del panel del hook repite el commit con el formulario actual.
+    let retry_commit = StoredValue::new(None::<Callback<()>>);
     let commit = move || {
         busy.set(true);
         let msg = Commit {
@@ -879,11 +941,14 @@ pub fn ChangesView(
                     sel.try_set(None);
                     on_changed.run(());
                 }
-                Err(e) => store.report(&e, &t("changes.commit_failed")),
+                Err(e) => {
+                    store.report_retry(&e, &t("changes.commit_failed"), retry_commit.get_value())
+                }
             }
             busy.try_set(false);
         });
     };
+    retry_commit.set_value(Some(Callback::new(move |()| commit())));
 
     let confirm_discard_paths = move || {
         let paths = discard.get_untracked().unwrap_or_default();
@@ -915,10 +980,17 @@ pub fn ChangesView(
     // F-27: menú «Ignorar…» y su wizard.
     let ignore_menu = RwSignal::new(None::<(String, f64, f64)>);
     let ignore_wizard = RwSignal::new(None::<(String, IgnoreChoice)>);
+    // F-27.3: editor de .gitignore / .gitattributes.
+    let rules_editor = RwSignal::new(false);
     let pick_ignore = move |path: String, kind: IgnoreKindDto, target: IgnoreTargetDto| {
         ignore_menu.set(None);
         ignore_wizard.set(Some((path, IgnoreChoice { kind, target })));
     };
+    // F-26.7: el cambio de puntero de un submódulo enlaza a su pestaña.
+    let base_tab = StoredValue::new(request_repo.clone());
+    let open_submodules = Callback::new(move |_path: String| {
+        store.set_view(&base_tab.get_value(), RepoView::Submodules);
+    });
     let submodules = Signal::derive(move || {
         status.with(|s| s.as_ref().map(|s| s.submodules.clone()).unwrap_or_default())
     });
@@ -981,6 +1053,17 @@ pub fn ChangesView(
                             submodules=submodules
                     />
                     </Show>
+                    <div class="changes-tools">
+                        <button
+                            type="button"
+                            class="btn ghost sm rules-edit-btn"
+                            title=move || t("rules.edit_hint")
+                            on:click=move |_| rules_editor.set(true)
+                        >
+                            <span class="icon"><Icon name="eye-off" /></span>
+                            {move || format!(" {}", t("rules.edit"))}
+                        </button>
+                    </div>
                     <FileList
                         title=move || t("changes.unstaged")
                         files=unstaged
@@ -991,6 +1074,7 @@ pub fn ChangesView(
                         on_discard=move |p| discard.set(Some(p))
                         on_context=move |m| ignore_menu.set(Some(m))
                         submodules=submodules
+                        on_submodule=open_submodules
                     />
                     <FileList
                         title=move || t("changes.staged")
@@ -1000,9 +1084,11 @@ pub fn ChangesView(
                         on_action=move |p| act(false, p)
                         action_label=move || t("changes.unstage_all")
                         submodules=submodules
+                        on_submodule=open_submodules
                     />
                     <div class="commit-box">
                         <IdentityChip repo=path.get_value() />
+                        <CommitHooksNotice repo=path.get_value() tab=request_repo.clone() />
                         <div class="row">
                             <input
                                 node_ref=summary_ref
@@ -1596,6 +1682,13 @@ pub fn ChangesView(
                             }
                         })
                 }}
+                <Show when=move || rules_editor.get()>
+                    <RulesEditor
+                        repo=path.get_value()
+                        on_close=move |()| rules_editor.set(false)
+                        on_changed=move |()| on_changed.run(())
+                    />
+                </Show>
             </div>
         </Show>
     }

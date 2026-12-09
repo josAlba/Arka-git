@@ -278,6 +278,56 @@ pub fn should_notify(enabled: bool, focused: bool) -> bool {
     enabled && !focused
 }
 
+/// F-31: icono de Lucide del badge de firma.
+pub fn signature_icon(level: arka_contract::SignatureLevelDto) -> &'static str {
+    use arka_contract::SignatureLevelDto::*;
+    match level {
+        Verified => "shield-check",
+        Invalid => "shield-x",
+        Unverified | Unsigned => "shield-alert",
+    }
+}
+
+/// F-31: clases CSS del badge de firma (estables para E2E).
+pub fn signature_class(level: arka_contract::SignatureLevelDto) -> &'static str {
+    use arka_contract::SignatureLevelDto::*;
+    match level {
+        Verified => "sig-badge sig-verified",
+        Unverified => "sig-badge sig-unverified",
+        Invalid => "sig-badge sig-invalid",
+        Unsigned => "sig-badge sig-unsigned",
+    }
+}
+
+/// F-31: hashes visibles aún no pedidos, en lotes de `size` (en orden de pantalla).
+pub fn signature_batches(
+    visible: &[String],
+    known: &std::collections::HashSet<String>,
+    size: usize,
+) -> Vec<Vec<String>> {
+    let missing: Vec<String> = visible
+        .iter()
+        .filter(|h| !known.contains(*h))
+        .cloned()
+        .collect();
+    missing
+        .chunks(size.max(1))
+        .map(<[String]>::to_vec)
+        .collect()
+}
+
+/// F-31: huella hexadecimal en grupos de cuatro; las huellas `SHA256:` de SSH se dejan igual.
+pub fn group_fingerprint(raw: &str) -> String {
+    if !raw.chars().all(|c| c.is_ascii_hexdigit()) {
+        return raw.to_string();
+    }
+    raw.as_bytes()
+        .chunks(4)
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// F-27: extensión del archivo para «Ignorar todos los *.ext» (`None` en carpetas,
 /// archivos sin punto u ocultos sin extensión como `.env`).
 pub fn file_extension(path: &str) -> Option<&str> {
@@ -292,6 +342,96 @@ pub fn file_extension(path: &str) -> Option<&str> {
 /// F-27: ¿la ruta está dentro de una carpeta (para «Ignorar la carpeta»)?
 pub fn has_folder(path: &str) -> bool {
     path.ends_with('/') || path.contains('/')
+}
+
+/// F-25.6: operación terminada que puede «perder» commits a ojos del usuario.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryRewrite {
+    Reset {
+        hard: bool,
+    },
+    /// `in_progress`: el rebase se detuvo por conflictos y aún no ha terminado.
+    Rebase {
+        in_progress: bool,
+    },
+    ForcePush,
+}
+
+/// F-25.6: ¿mostrar el aviso «Puedes deshacerlo desde Reflog»?
+pub fn offers_reflog_hint(op: HistoryRewrite) -> bool {
+    match op {
+        HistoryRewrite::Reset { hard } => hard,
+        HistoryRewrite::Rebase { in_progress } => !in_progress,
+        HistoryRewrite::ForcePush => true,
+    }
+}
+
+/// F-25.5: comando equivalente a la limpieza del reflog, para la vista previa.
+pub fn reflog_expire_command(days: u32) -> String {
+    let expire = if days == 0 {
+        "now".to_string()
+    } else {
+        format!("{days}.days.ago")
+    };
+    format!("git reflog expire --expire={expire} --expire-unreachable={expire} --all")
+}
+
+/// F-27.3: clase CSS de una línea del editor de reglas (resaltado simple).
+///
+/// `attributes` indica un `.gitattributes` (la primera palabra es el patrón y el resto, atributos).
+pub fn rule_line_class(line: &str, attributes: bool) -> &'static str {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        "rule-blank"
+    } else if trimmed.starts_with('#') {
+        "rule-comment"
+    } else if attributes && trimmed.starts_with("[attr]") {
+        "rule-macro"
+    } else if !attributes && trimmed.starts_with('!') {
+        "rule-negation"
+    } else if attributes {
+        "rule-attr"
+    } else {
+        "rule-pattern"
+    }
+}
+
+/// F-27.3: ¿el archivo de reglas es un `.gitattributes`?
+pub fn is_gitattributes(file: &str) -> bool {
+    file.rsplit('/').next() == Some(".gitattributes")
+}
+
+/// F-27.4: comando que deja de seguir las rutas (resumen del asistente).
+pub fn untrack_command(paths: &[String]) -> String {
+    let mut out = String::from("git rm --cached -r --");
+    for p in paths {
+        out.push(' ');
+        out.push_str(p);
+    }
+    out
+}
+
+/// F-26.4: ruta propuesta para un submódulo a partir de su URL (`…/lib.git` → `lib`).
+pub fn default_submodule_path(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches(['/', '\\']);
+    let last = trimmed.rsplit(['/', '\\', ':']).next().unwrap_or_default();
+    last.strip_suffix(".git").unwrap_or(last).to_string()
+}
+
+/// F-26.7: cambio de puntero de submódulo en un diff (`-Subproject commit a` / `+Subproject commit b`).
+///
+/// Devuelve `(antes, después)`; cualquiera de los dos puede faltar (submódulo añadido o quitado).
+pub fn submodule_pointer_change(diff: &str) -> Option<(Option<String>, Option<String>)> {
+    let mut old = None;
+    let mut new = None;
+    for line in diff.lines() {
+        if let Some(rest) = line.strip_prefix("-Subproject commit ") {
+            old = Some(rest.trim().trim_end_matches("-dirty").to_string());
+        } else if let Some(rest) = line.strip_prefix("+Subproject commit ") {
+            new = Some(rest.trim().trim_end_matches("-dirty").to_string());
+        }
+    }
+    (old.is_some() || new.is_some()).then_some((old, new))
 }
 
 /// Título de una pestaña de terminal integrada (F-18.1): `<rama> · <shell>`.
@@ -526,9 +666,125 @@ pub fn wip_connector_end(head_idx: usize, first: usize, last: usize, row: f64) -
     }
 }
 
+/// F-29.4: hooks activos y ejecutables que correrán al hacer commit (`pre-commit`, `commit-msg`).
+pub fn commit_form_hooks(hooks: &[arka_contract::HookDto]) -> Vec<&'static str> {
+    ["pre-commit", "commit-msg"]
+        .into_iter()
+        .filter(|name| {
+            hooks
+                .iter()
+                .any(|h| h.name == *name && h.active && h.executable)
+        })
+        .collect()
+}
+
+/// F-29.2: salida combinada de un hook (stdout y luego stderr) y sus últimas `max` líneas.
+/// Devuelve el texto y si se ha recortado.
+pub fn hook_output(stdout: &str, stderr: &str, max: usize) -> (String, bool) {
+    let lines: Vec<&str> = [stdout.trim_end(), stderr.trim_end()]
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .flat_map(str::lines)
+        .collect();
+    let cut = lines.len() > max;
+    let tail = &lines[lines.len().saturating_sub(max)..];
+    (tail.join("\n"), cut)
+}
+
+/// Duración legible de una ejecución (`850 ms`, `1.5 s`, `2 min 5 s`).
+pub fn format_duration_ms(ms: u64) -> String {
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else if ms < 60_000 {
+        let tenths = ms / 100;
+        format!("{}.{} s", tenths / 10, tenths % 10)
+    } else {
+        let secs = ms / 1000;
+        format!("{} min {} s", secs / 60, secs % 60)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hook(name: &str, active: bool, executable: bool) -> arka_contract::HookDto {
+        arka_contract::HookDto {
+            name: name.into(),
+            path: format!("/r/.git/hooks/{name}"),
+            active,
+            executable,
+            manager: None,
+            last_run: None,
+        }
+    }
+
+    #[test]
+    fn f_29_el_formulario_avisa_solo_de_pre_commit_y_commit_msg_que_se_ejecutaran() {
+        let hooks = vec![
+            hook("commit-msg", true, true),
+            hook("pre-push", true, true),
+            hook("pre-commit", false, true),
+        ];
+        assert_eq!(commit_form_hooks(&hooks), vec!["commit-msg"]);
+        let hooks = vec![
+            hook("pre-commit", true, false),
+            hook("commit-msg", true, true),
+            hook("pre-commit", true, true),
+        ];
+        assert_eq!(commit_form_hooks(&hooks), vec!["pre-commit", "commit-msg"]);
+        assert!(commit_form_hooks(&[]).is_empty());
+    }
+
+    #[test]
+    fn f_29_la_salida_del_hook_se_resume_con_las_ultimas_lineas() {
+        let (text, cut) = hook_output("a\nb\n", "c\nd\ne\n", 3);
+        assert_eq!(text, "c\nd\ne");
+        assert!(cut);
+        let (text, cut) = hook_output("", "solo\n", 3);
+        assert_eq!(text, "solo");
+        assert!(!cut);
+        assert_eq!(hook_output("", "  \n", 3).0, "");
+        assert_eq!(format_duration_ms(850), "850 ms");
+        assert_eq!(format_duration_ms(1500), "1.5 s");
+        assert_eq!(format_duration_ms(125_000), "2 min 5 s");
+    }
+
+    #[test]
+    fn f_31_icono_y_clase_del_badge_segun_la_gravedad() {
+        use arka_contract::SignatureLevelDto::*;
+        assert_eq!(signature_icon(Verified), "shield-check");
+        assert_eq!(signature_icon(Unverified), "shield-alert");
+        assert_eq!(signature_icon(Invalid), "shield-x");
+        assert_eq!(signature_class(Verified), "sig-badge sig-verified");
+        assert_eq!(signature_class(Invalid), "sig-badge sig-invalid");
+        assert_eq!(signature_class(Unsigned), "sig-badge sig-unsigned");
+    }
+
+    #[test]
+    fn f_31_pide_solo_los_hashes_nuevos_en_lotes() {
+        let visible: Vec<String> = (0..7).map(|i| format!("h{i}")).collect();
+        let known: std::collections::HashSet<String> =
+            ["h1".to_string(), "h4".to_string()].into_iter().collect();
+        assert_eq!(
+            signature_batches(&visible, &known, 2),
+            vec![
+                vec!["h0".to_string(), "h2".to_string()],
+                vec!["h3".to_string(), "h5".to_string()],
+                vec!["h6".to_string()],
+            ]
+        );
+        assert!(signature_batches(&[], &known, 2).is_empty());
+    }
+
+    #[test]
+    fn f_31_huella_agrupada_de_cuatro_en_cuatro() {
+        assert_eq!(
+            group_fingerprint("EFA12710B1E067127B8E"),
+            "EFA1 2710 B1E0 6712 7B8E"
+        );
+        assert_eq!(group_fingerprint("SHA256:abc"), "SHA256:abc");
+    }
 
     #[test]
     fn f_28_solo_se_notifica_sin_foco_y_con_el_ajuste_activo() {
@@ -877,6 +1133,60 @@ mod head_anchor_tests {
     }
 
     #[test]
+    fn f_25_6_el_aviso_de_reflog_solo_tras_operaciones_que_reescriben() {
+        assert!(offers_reflog_hint(HistoryRewrite::Reset { hard: true }));
+        assert!(!offers_reflog_hint(HistoryRewrite::Reset { hard: false }));
+        assert!(offers_reflog_hint(HistoryRewrite::Rebase {
+            in_progress: false
+        }));
+        assert!(!offers_reflog_hint(HistoryRewrite::Rebase {
+            in_progress: true
+        }));
+        assert!(offers_reflog_hint(HistoryRewrite::ForcePush));
+    }
+
+    #[test]
+    fn f_26_4_ruta_propuesta_desde_la_url() {
+        assert_eq!(
+            default_submodule_path("https://github.com/org/lib.git"),
+            "lib"
+        );
+        assert_eq!(
+            default_submodule_path("git@github.com:org/theme.git/"),
+            "theme"
+        );
+        assert_eq!(default_submodule_path("../local-lib"), "local-lib");
+        assert_eq!(default_submodule_path("git@host:repo"), "repo");
+        assert_eq!(default_submodule_path(""), "");
+    }
+
+    #[test]
+    fn f_26_7_detecta_el_cambio_de_puntero_de_un_submodulo() {
+        let diff = "diff --git a/vendor/lib b/vendor/lib\nindex aaa..bbb 160000\n--- a/vendor/lib\n+++ b/vendor/lib\n@@ -1 +1 @@\n-Subproject commit aaaa\n+Subproject commit bbbb-dirty\n";
+        assert_eq!(
+            submodule_pointer_change(diff),
+            Some((Some("aaaa".into()), Some("bbbb".into())))
+        );
+        assert_eq!(
+            submodule_pointer_change("+Subproject commit cccc\n"),
+            Some((None, Some("cccc".into())))
+        );
+        assert_eq!(submodule_pointer_change("+normal\n-line\n"), None);
+    }
+
+    #[test]
+    fn f_25_5_comando_de_limpieza_del_reflog() {
+        assert_eq!(
+            reflog_expire_command(0),
+            "git reflog expire --expire=now --expire-unreachable=now --all"
+        );
+        assert_eq!(
+            reflog_expire_command(90),
+            "git reflog expire --expire=90.days.ago --expire-unreachable=90.days.ago --all"
+        );
+    }
+
+    #[test]
     fn wip_anchors_to_the_head_row_even_below_incoming_commits() {
         let rows = vec![row(1, 4, Vec::new()), row(0, 2, vec![head()])];
         assert_eq!(head_anchor(&rows), Some((1, 0, 2)));
@@ -887,5 +1197,24 @@ mod head_anchor_tests {
         let rows = vec![row(2, 3, Vec::new()), row(0, 0, Vec::new())];
         assert_eq!(head_anchor(&rows), Some((0, 2, 3)));
         assert_eq!(head_anchor(&[]), None);
+    }
+    #[test]
+    fn f_27_3_resalta_cada_linea_de_reglas() {
+        assert_eq!(rule_line_class("", false), "rule-blank");
+        assert_eq!(rule_line_class("  # build", false), "rule-comment");
+        assert_eq!(rule_line_class("!keep.log", false), "rule-negation");
+        assert_eq!(rule_line_class("/target/", false), "rule-pattern");
+        assert_eq!(rule_line_class("*.psd filter=lfs", true), "rule-attr");
+        assert_eq!(rule_line_class("[attr]bin -diff", true), "rule-macro");
+        assert!(is_gitattributes("web/.gitattributes"));
+        assert!(!is_gitattributes(".gitignore"));
+    }
+
+    #[test]
+    fn f_27_4_comando_para_dejar_de_seguir() {
+        assert_eq!(
+            untrack_command(&["dist/app.js".into(), "a b.log".into()]),
+            "git rm --cached -r -- dist/app.js a b.log"
+        );
     }
 }

@@ -10,10 +10,13 @@ use arka_core::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
     IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
 };
+use arka_core::review::application::{
+    PublishedComment, PullRequestReviewGateway, ReviewSubmission,
+};
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
 
-use super::parser;
+use super::{parser, review};
 use crate::env::parse_gh_version;
 use crate::git::{CommandAudit, CommandRecord, GitRunner};
 use crate::git_args;
@@ -386,6 +389,16 @@ pub fn map_gh_error(stderr: &str, code: i32) -> DomainError {
         Some((
             "gh.notifications-forbidden",
             "Tu sesión de gh no puede leer las notificaciones. Ejecuta `gh auth refresh -s notifications` y vuelve a intentarlo.",
+        ))
+    } else if has(&["admin:public_key"]) {
+        Some((
+            "gh.ssh-key-scope",
+            "Tu sesión de gh no puede añadir claves SSH. Ejecuta `gh auth refresh -h github.com -s admin:public_key` y vuelve a intentarlo.",
+        ))
+    } else if has(&["key is already in use"]) {
+        Some((
+            "gh.ssh-key-exists",
+            "Esa clave SSH ya está registrada en GitHub (en tu cuenta o en otra).",
         ))
     } else if has(&["not a git repository"]) {
         Some((
@@ -774,6 +787,57 @@ impl GitHubGateway for GhCli {
         .await
         .map(drop)
     }
+
+    async fn add_ssh_key(&self, public_key_path: &str, title: &str) -> AppResult<()> {
+        self.exec(
+            None,
+            args(&["ssh-key", "add", public_key_path, "--title", title]),
+            None,
+            None,
+        )
+        .await
+        .map(drop)
+    }
+}
+
+/// F-33.4/F-33.5: revisiones de PR con `gh api`, en el `cwd` del repositorio para que `gh` resuelva
+/// `{owner}/{repo}`. El cuerpo de la revisión va por stdin, nunca interpolado en los argumentos.
+#[async_trait]
+impl PullRequestReviewGateway for GhCli {
+    async fn review_comments(&self, repo: &str, number: u32) -> AppResult<Vec<PublishedComment>> {
+        let out = self
+            .exec(
+                Some(repo),
+                args(&["api", "--paginate", &review::comments_endpoint(number)]),
+                None,
+                None,
+            )
+            .await?;
+        review::parse_review_comments(&out)
+    }
+
+    async fn publish_review(
+        &self,
+        repo: &str,
+        number: u32,
+        submission: &ReviewSubmission,
+    ) -> AppResult<()> {
+        self.exec(
+            Some(repo),
+            args(&[
+                "api",
+                "-X",
+                "POST",
+                &review::reviews_endpoint(number),
+                "--input",
+                "-",
+            ]),
+            Some(review::review_payload(submission)),
+            None,
+        )
+        .await
+        .map(drop)
+    }
 }
 
 #[cfg(test)]
@@ -813,6 +877,14 @@ mod tests {
                 "gh.notifications-forbidden",
             ),
             ("Could not resolve host: api.github.com", "gh.network"),
+            (
+                "HTTP 404: Not Found (https://api.github.com/user/keys)\nThis API operation needs the \"admin:public_key\" scope. To request it, run:  gh auth refresh -h github.com -s admin:public_key",
+                "gh.ssh-key-scope",
+            ),
+            (
+                "HTTP 422: Validation Failed (https://api.github.com/user/keys)\nkey is already in use",
+                "gh.ssh-key-exists",
+            ),
             ("unknown flag: --json", "gh.unsupported"),
             ("algo raro", "gh.failed"),
         ];
@@ -885,6 +957,43 @@ esac"#,
             assert!(status.installed);
             assert!(!status.authenticated);
             assert!(status.detail.unwrap().contains("gh auth login"));
+        }
+
+        #[tokio::test]
+        async fn f_32_3_sube_la_clave_publica_con_gh_ssh_key_add() {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("args.log");
+            let (path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"for a in "$@"; do printf '%s\n' "$a" >> '{}'; done
+case "$1 $2" in
+  "ssh-key add") [ "$5" = "Clave rota" ] && {{ echo 'HTTP 422: Validation Failed\nkey is already in use' >&2; exit 1; }}; exit 0;;
+esac"#,
+                    log.display()
+                ),
+            );
+            let client = GhCli::with_shared_path(path);
+            client
+                .add_ssh_key("/home/ana/.ssh/id ed.pub", "Portátil de Ana")
+                .await
+                .unwrap();
+            let args = std::fs::read_to_string(&log).unwrap();
+            assert_eq!(
+                args.lines().collect::<Vec<_>>(),
+                [
+                    "ssh-key",
+                    "add",
+                    "/home/ana/.ssh/id ed.pub",
+                    "--title",
+                    "Portátil de Ana"
+                ]
+            );
+            let e = client
+                .add_ssh_key("/k.pub", "Clave rota")
+                .await
+                .unwrap_err();
+            assert_eq!(e.code, "gh.ssh-key-exists");
         }
 
         #[tokio::test]
@@ -1441,6 +1550,69 @@ esac"#,
             assert_eq!(entries[0].args, ["--version"]);
             assert_eq!(entries[0].cwd.as_deref(), Some(repo.as_str()));
             assert!(entries[0].summary.contains("gh version"), "{entries:?}");
+        }
+
+        #[tokio::test]
+        async fn f_33_publica_la_revision_por_stdin_y_lee_comentarios_en_el_repo() {
+            use arka_contract::ReviewSideDto;
+            use arka_core::review::application::SubmissionComment;
+
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("gh.log");
+            let input = dir.path().join("input.json");
+            let (path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"echo "$PWD|$@" >> '{}'
+case "$*" in
+  *"--input -"*) cat > '{}'; echo '{{"id":1}}';;
+  *comments*) echo '[{{"id":5,"path":"a.rs","line":2,"original_line":2,"side":"RIGHT","body":"b","user":{{"login":"luis"}},"original_commit_id":"abc"}}]';;
+esac"#,
+                    log.display(),
+                    input.display()
+                ),
+            );
+            let gh = GhCli::with_shared_path(path);
+            let repo = dir.path().to_string_lossy().into_owned();
+            let comments = gh.review_comments(&repo, 7).await.unwrap();
+            assert_eq!(comments[0].author, "luis");
+            gh.publish_review(
+                &repo,
+                7,
+                &ReviewSubmission {
+                    commit_id: "abc".into(),
+                    body: String::new(),
+                    comments: vec![SubmissionComment {
+                        path: "a.rs".into(),
+                        line: 2,
+                        side: ReviewSideDto::Right,
+                        body: "x; rm -rf /".into(),
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+            let calls = std::fs::read_to_string(&log).unwrap();
+            let canonical = std::fs::canonicalize(dir.path()).unwrap();
+            assert!(
+                calls.contains(&format!(
+                    "{}|api --paginate repos/{{owner}}/{{repo}}/pulls/7/comments?per_page=100",
+                    canonical.display()
+                )),
+                "{calls}"
+            );
+            assert!(
+                calls.contains("api -X POST repos/{owner}/{repo}/pulls/7/reviews --input -"),
+                "{calls}"
+            );
+            assert!(
+                !calls.contains("rm -rf"),
+                "el cuerpo no va en los argumentos"
+            );
+            let sent: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&input).unwrap()).unwrap();
+            assert_eq!(sent["event"], "COMMENT");
+            assert_eq!(sent["comments"][0]["body"], "x; rm -rf /");
         }
     }
 }

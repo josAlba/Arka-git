@@ -1,11 +1,14 @@
 //! F-09/F-10: secciones de Stashes y Tags de la barra lateral, con sus diálogos.
 
+use std::collections::HashMap;
+
 use arka_contract::{
-    CreateTag, DeleteTag, OperationOutcomeDto, PushTags, Stash, StashApply, StashDrop, StashDto,
-    StashPop, TagInfoDto, TagPushResultDto, VcStashDiff,
+    CreateTag, DeleteTag, OperationOutcomeDto, PushTags, SignatureDto, Stash, StashApply,
+    StashDrop, StashDto, StashPop, TagInfoDto, TagPushResultDto, VcStashDiff, VcTagSignatures,
 };
 use leptos::prelude::*;
 
+use crate::components::signature::{SignatureBadge, SignatureDetails};
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
@@ -936,6 +939,24 @@ pub fn TagsSection(
         }
     });
 
+    // F-31: firma de los tags anotados, en segundo plano (solo se verifican los firmados).
+    let tag_sigs = RwSignal::new(HashMap::<String, SignatureDto>::new());
+    let sig_open = RwSignal::new(None::<(String, SignatureDto)>);
+    Effect::new(move |_| {
+        let annotated = tags
+            .data
+            .with(|d| d.as_ref().is_some_and(|l| l.iter().any(|t| t.annotated)));
+        if !annotated {
+            return;
+        }
+        let repo = path.get_value();
+        spawn(async move {
+            if let Ok(list) = call(VcTagSignatures { repo }).await {
+                tag_sigs.try_set(list.into_iter().map(|t| (t.name, t.signature)).collect());
+            }
+        });
+    });
+
     let count = move || tags.data.with(|s| s.as_ref().map_or(0, Vec::len));
     let all_names = move || {
         tags.data
@@ -1039,6 +1060,25 @@ pub fn TagsSection(
                                                         .then(|| view! {
                                                             <span class="tag-badge" title=move || crate::i18n::t("tags.annotated_hint")>{move || crate::i18n::t("tags.annotated")}</span>
                                                         })}
+                                                    {
+                                                        let sig_name = name.clone();
+                                                        move || {
+                                                            let open_name = sig_name.clone();
+                                                            tag_sigs
+                                                                .with(|m| m.get(&sig_name).cloned())
+                                                                .map(|sig| {
+                                                                    let detail = sig.clone();
+                                                                    view! {
+                                                                        <SignatureBadge
+                                                                            signature=sig
+                                                                            on_click=Callback::new(move |()| {
+                                                                                sig_open.set(Some((open_name.clone(), detail.clone())));
+                                                                            })
+                                                                        />
+                                                                    }
+                                                                })
+                                                        }
+                                                    }
                                                     <span class="muted side-date">{short_date(&t.date)}</span>
                                                     <span title=move || if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") }>
                                                         {published.then(|| view! { <Icon name="cloud" /> })}
@@ -1084,6 +1124,28 @@ pub fn TagsSection(
                 }
             }}
         </Show>
+        {move || {
+            sig_open
+                .get()
+                .map(|(name, sig)| {
+                    view! {
+                        <Dialog
+                            title=tf("signature.tag_title", &[("name", name)])
+                            on_close=move |()| sig_open.set(None)
+                            footer=Box::new(move || {
+                                view! {
+                                    <button class="btn primary" on:click=move |_| sig_open.set(None)>
+                                        {move || t("common.close")}
+                                    </button>
+                                }
+                                    .into_any()
+                            })
+                        >
+                            <SignatureDetails signature=sig />
+                        </Dialog>
+                    }
+                })
+        }}
         {move || {
             create_open
                 .get()

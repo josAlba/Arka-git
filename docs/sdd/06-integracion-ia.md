@@ -70,6 +70,13 @@ cliente HTTP falso; así cualquier proveedor nuevo (Ollama, Gemini, …) cumple 
 2. **Clave API** — campo password + enlace a dónde obtenerla; validación de formato básica.
 3. **Modelo** — selector con búsqueda (lista dinámica) + campo libre.
 4. **Probar** — petición mínima; muestra latencia y éxito/error comprensible (401 → "clave inválida", 429 → "límite de uso").
+   Los modelos razonadores (p. ej. `openrouter/free`) pueden gastar el ping entero razonando: `ai.truncated`
+   (`finish_reason: "length"` sin texto) y `ai.reasoning-only` cuentan como conexión correcta en la prueba; en el resto
+   de usos son errores. El razonamiento (`reasoning`, `reasoning_content`, `reasoning_details`) nunca se emite como texto.
+
+En Ajustes → IA cada proveedor configurado se **edita** (la tarjeta o «Editar» abren el wizard en el paso Clave con
+ese proveedor; dejar la clave vacía conserva la guardada), se **activa** («Activar») o se **desconecta** («Quitar
+clave», con confirmación: `assistant.removeKey` borra la clave del llavero y, si era el activo, activa otro configurado).
 
 ### Agente interno de solo lectura y modo Plan (F-22.1/F-22.2)
 - `assistant.agent` ejecuta un bucle acotado de herramientas en proceso: `repo_map`, `search`, `context`,

@@ -3,10 +3,10 @@
 use arka_contract::ReflogActionDto;
 use arka_core::shared::AppResult;
 use arka_core::version_control::application::ports::{RefGateway, RestoreMode};
-use arka_core::version_control::domain::{RefSnapshot, ReflogEntry};
+use arka_core::version_control::domain::{RefSnapshot, ReflogEntry, UnreachableCommit};
 use async_trait::async_trait;
 
-use super::runner::GitRunner;
+use super::runner::{GitOptions, GitRunner};
 use super::version_control::safe_ref;
 use crate::git_args;
 
@@ -83,6 +83,41 @@ pub fn parse_reflog(stdout: &str, reference: &str) -> Vec<ReflogEntry> {
             action,
             message,
             date,
+        })
+        .collect()
+}
+
+/// `%H␟%s␟%an␟%aI`: hash, asunto, autor y fecha de un commit perdido.
+pub const LOST_COMMIT_FORMAT: &str = "%H%x1f%s%x1f%an%x1f%aI";
+/// Como mucho se inspeccionan estos commits colgantes (el dominio muestra menos).
+const MAX_DANGLING: usize = 500;
+
+/// Hashes de `dangling commit <hash>` en la salida de `git fsck`.
+pub fn parse_dangling_commits(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("dangling commit "))
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_hexdigit()))
+        .collect()
+}
+
+/// Interpreta `git show -s --format=LOST_COMMIT_FORMAT <hashes…>`.
+pub fn parse_lost_commits(stdout: &str) -> Vec<UnreachableCommit> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(4, '\u{1f}');
+            let hash = parts.next()?.trim();
+            if hash.is_empty() {
+                return None;
+            }
+            Some(UnreachableCommit {
+                hash: hash.to_string(),
+                summary: parts.next().unwrap_or_default().to_string(),
+                author: parts.next().unwrap_or_default().to_string(),
+                date: parts.next().unwrap_or_default().trim().to_string(),
+            })
         })
         .collect()
 }
@@ -184,11 +219,103 @@ impl RefGateway for GitRefs {
             .await
             .map(drop)
     }
+
+    async fn diff_to(&self, repo: &str, target: &str, own_changes: bool) -> AppResult<String> {
+        let target = safe_ref(target)?;
+        let args = if own_changes {
+            git_args![
+                "show",
+                "--format=",
+                "--no-ext-diff",
+                "--no-color",
+                target,
+                "--"
+            ]
+        } else {
+            git_args!["diff", "--no-ext-diff", "--no-color", "HEAD", target, "--"]
+        };
+        self.git.exec(repo, &args).await
+    }
+
+    async fn lost_commits(&self, repo: &str) -> AppResult<Vec<UnreachableCommit>> {
+        // `--no-reflogs`: un commit que solo sostiene el reflog cuenta como perdido.
+        // fsck devuelve otro código si además encuentra problemas; la lista sigue valiendo.
+        let out = self
+            .git
+            .exec_with(
+                Some(repo),
+                &git_args!["fsck", "--no-reflogs", "--no-progress"],
+                &GitOptions {
+                    ok_codes: Some(vec![0, 1, 2]),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        let hashes = parse_dangling_commits(&out);
+        if hashes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut args = git_args!["show", "-s", format!("--format={LOST_COMMIT_FORMAT}")];
+        args.extend(hashes.into_iter().take(MAX_DANGLING));
+        args.push("--".into());
+        let out = self.git.exec(repo, &args).await?;
+        Ok(parse_lost_commits(&out))
+    }
+
+    async fn expire_reflog(&self, repo: &str, expire: &str) -> AppResult<()> {
+        self.git
+            .exec(
+                repo,
+                &git_args![
+                    "reflog",
+                    "expire",
+                    format!("--expire={expire}"),
+                    format!("--expire-unreachable={expire}"),
+                    "--all"
+                ],
+            )
+            .await
+            .map(drop)
+    }
+
+    async fn expiry_config(&self, repo: &str) -> AppResult<(Option<String>, Option<String>)> {
+        // `git config --get` sale con código 1 si la clave no existe: no es un error.
+        let reachable = self
+            .optional(repo, &expiry_args(EXPIRE_REACHABLE_KEY))
+            .await;
+        let unreachable = self
+            .optional(repo, &expiry_args(EXPIRE_UNREACHABLE_KEY))
+            .await;
+        Ok((reachable, unreachable))
+    }
+}
+
+/// F-25.7: claves de caducidad del reflog.
+pub const EXPIRE_REACHABLE_KEY: &str = "gc.reflogExpire";
+pub const EXPIRE_UNREACHABLE_KEY: &str = "gc.reflogExpireUnreachable";
+
+/// F-25.7: `git config --get <clave>` (valor efectivo: local, global o del sistema).
+pub fn expiry_args(key: &str) -> Vec<String> {
+    git_args!["config", "--get", key]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_25_7_lee_la_caducidad_con_config_get() {
+        assert_eq!(
+            expiry_args(EXPIRE_REACHABLE_KEY),
+            git_args!["config", "--get", "gc.reflogExpire"]
+        );
+        assert_eq!(
+            expiry_args(EXPIRE_UNREACHABLE_KEY)
+                .last()
+                .map(String::as_str),
+            Some("gc.reflogExpireUnreachable")
+        );
+    }
 
     #[test]
     fn f_25_clasifica_los_asuntos_del_reflog() {
@@ -266,6 +393,30 @@ mod tests {
         assert_eq!(entries[0].date, "2026-12-08T18:32:54+01:00");
         assert_eq!(entries[1].selector, "HEAD@{1}");
         assert_eq!(entries[1].message, "moving to HEAD~1");
+    }
+
+    #[test]
+    fn f_25_4_parsea_los_commits_colgantes_de_fsck() {
+        let out = "Checking object directories\n\
+                   dangling blob 1111111111111111111111111111111111111111\n\
+                   dangling commit 2222222222222222222222222222222222222222\n\
+                   unreachable tree 3333333333333333333333333333333333333333\n\
+                   dangling commit 4444444444444444444444444444444444444444\n\
+                   dangling commit -x\n";
+        assert_eq!(
+            parse_dangling_commits(out),
+            vec![
+                "2222222222222222222222222222222222222222",
+                "4444444444444444444444444444444444444444"
+            ]
+        );
+        let shown = "2222\u{1f}wip: algo\u{1f}Ana\u{1f}2026-12-08T10:00:00+01:00\n\
+                     4444\u{1f}\u{1f}\u{1f}\n";
+        let lost = parse_lost_commits(shown);
+        assert_eq!(lost.len(), 2);
+        assert_eq!(lost[0].summary, "wip: algo");
+        assert_eq!(lost[0].date, "2026-12-08T10:00:00+01:00");
+        assert_eq!(lost[1].author, "");
     }
 
     #[test]

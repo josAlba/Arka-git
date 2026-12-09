@@ -3,14 +3,15 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    AgentModeDto, AgentRun, AgentRunDto, AgentStepDto, AiModelDto, AiProviderInfoDto,
-    AiProviderKind, AiSettings, AiSettingsDto, Chat, ChatAttachmentDto, ChatAttachmentKind,
-    ChatAttachmentPreviewDto, ChatContextPreview, ChatConversationDto, ChatConversationSummaryDto,
-    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatPreviewDto,
-    ChatPromptDto, ChatPrompts, ChatPromptsDto, ChatRole, CommitSuggestionDto, ConfidenceDto,
-    ConfigureProvider, ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto,
-    ContextIntentDto, ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage,
-    GeneratePullRequest, LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto,
+    AgentModeDto, AgentProgressDto, AgentRun, AgentRunDto, AgentStepDto, AgentStepStatusDto,
+    AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
+    ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
+    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
+    ChatHistoryList, ChatHistorySave, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatPromptsDto,
+    ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
+    ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto,
+    ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest,
+    LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto, RemoveProviderKey,
     RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
     TestConnection, UpdateAiPreferences,
 };
@@ -22,14 +23,17 @@ use super::ports::{
     ConflictContextSource, RepoTextSource, SecretStore, secret_key,
 };
 use crate::assistant::domain::{
-    AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt, ConflictPrompt,
-    Prompt, PromptBuilder, PromptLibrary, PromptMessage, SavedConversation, SavedPrompt,
-    attachment_block, estimate_tokens, is_builtin, normalize_title, parse_commit_suggestion,
+    AgentAction, AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt,
+    ConflictPrompt, MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
+    SavedConversation, SavedPrompt, agent_final_text, attachment_block, estimate_tokens,
+    is_builtin, normalize_title, parse_agent_action, parse_commit_suggestion,
     parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
     validate_prompt,
 };
 use crate::memory::application::ports::ContextFacade;
-use crate::memory::domain::context::{ContextRequest, render_bundle_for_chat};
+use crate::memory::domain::context::{
+    ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
+};
 use crate::memory::domain::redaction::SecretsPolicy;
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DomainError, Handler, fail};
 use crate::version_control::application::handlers::safe_diff_path;
@@ -135,6 +139,30 @@ impl Completion {
         active.port.complete(req, &active.key, ctx).await
     }
 
+    /// #222: como `run`, devolviendo también el modelo que respondió (el informado por el proveedor o,
+    /// si no lo dice, el configurado).
+    pub async fn run_reporting(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<ChatReplyDto> {
+        let active = self.active().await?;
+        let configured = active.model.clone();
+        let req = CompletionRequest {
+            model: active.model,
+            system: prompt.system,
+            messages: prompt.messages,
+            max_tokens: prompt.max_tokens,
+        };
+        let done = active
+            .port
+            .complete_reporting(req, &active.key, ctx)
+            .await?;
+        Ok(ChatReplyDto {
+            text: done.text,
+            model: done
+                .model
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or(configured),
+        })
+    }
+
     async fn active(&self) -> AppResult<ActiveProvider> {
         active_provider(
             self.store.as_ref(),
@@ -148,6 +176,11 @@ impl Completion {
     /// Comprueba proveedor + clave sin llamar al modelo (para no leer archivos si no hay IA).
     pub async fn ensure_configured(&self) -> AppResult<()> {
         self.active().await.map(drop)
+    }
+
+    /// F-33.6: idioma en el que deben responder los modelos.
+    pub async fn language(&self) -> AppResult<arka_contract::Language> {
+        Ok(self.store.load().await?.language)
     }
 }
 
@@ -542,12 +575,22 @@ fn chat_memory_intent(task: &str) -> ContextIntentDto {
     }
 }
 
-/// #130: recupera el bundle de memoria del repo para el chat interno.
+/// Presupuesto del repo map que acompaña a cada mensaje (módulos, símbolos centrales, entradas).
+const CHAT_REPO_MAP_BUDGET_BYTES: u64 = 5_000;
+/// Máximo del README adjunto; si se recorta, el texto lo indica.
+const CHAT_README_MAX_BYTES: usize = 3_000;
+const README_CANDIDATES: [&str; 3] = ["README.md", "readme.md", "README"];
+
+/// #130/#221: recupera la memoria del repo para el chat interno: mapa del repositorio, README y los
+/// extractos que encajan con la pregunta.
 ///
 /// Es el mismo `MemoryService` que usa MCP, pero llamado en proceso: no requiere servidor,
 /// token ni configuración MCP. Si no hay índice, falla o está vacío, el chat sigue sin él.
+/// Antes solo se adjuntaban los extractos de la búsqueda: una pregunta general («¿de qué va el
+/// proyecto?») no coincide con ningún símbolo y el modelo recibía un contexto vacío.
 async fn chat_memory_attachment(
     memory: &dyn ContextFacade,
+    source: Option<&dyn RepoTextSource>,
     repo: &str,
     task: &str,
 ) -> Option<Attachment> {
@@ -567,17 +610,45 @@ async fn chat_memory_attachment(
             symbol: None,
         })
         .await
-        .ok()?;
-    if bundle.indexed_rev.is_none() && bundle.fragments.is_empty() {
+        .ok();
+    let map = memory
+        .repo_map(&MemoryRepoMap {
+            repo: repo.to_string(),
+            budget_bytes: CHAT_REPO_MAP_BUDGET_BYTES,
+            cursor: None,
+            client: None,
+        })
+        .await
+        .ok()
+        .filter(|m| m.indexed_rev.is_some());
+    let indexed = map.is_some()
+        || bundle
+            .as_ref()
+            .is_some_and(|b| b.indexed_rev.is_some() || !b.fragments.is_empty());
+    if !indexed {
         return None;
     }
-    let content = render_bundle_for_chat(&bundle, task);
+    let mut sections = Vec::new();
+    if let Some(map) = &map {
+        sections.push(render_repo_overview(map));
+    }
+    if let Some(source) = source {
+        for path in README_CANDIDATES {
+            if let Ok(text) = source.file_content(repo, path).await
+                && !text.trim().is_empty()
+            {
+                sections.push(render_readme(path, &text, CHAT_README_MAX_BYTES));
+                break;
+            }
+        }
+    }
+    let fragments = bundle.as_ref().map_or(0, |b| b.fragments.len());
+    if let Some(bundle) = &bundle {
+        sections.push(render_bundle_for_chat(bundle, task));
+    }
     Some(Attachment {
-        label: format!(
-            "Memoria del repositorio · {} extracto(s)",
-            bundle.fragments.len()
-        ),
-        content,
+        label: format!("{MEMORY_ATTACHMENT_LABEL} · mapa, README y {fragments} extracto(s)"),
+        content: sections.join("\n"),
     })
 }
 
@@ -585,6 +656,7 @@ async fn chat_memory_attachment(
 pub struct ChatHandler {
     completion: Completion,
     context: ChatContextResolver,
+    source: Arc<dyn RepoTextSource>,
     memory: Option<Arc<dyn ContextFacade>>,
 }
 
@@ -601,7 +673,8 @@ impl ChatHandler {
                 secrets,
                 registry,
             },
-            context: ChatContextResolver::new(source),
+            context: ChatContextResolver::new(source.clone()),
+            source,
             memory: None,
         }
     }
@@ -615,7 +688,7 @@ impl ChatHandler {
 
 #[async_trait]
 impl Handler<Chat> for ChatHandler {
-    async fn handle(&self, p: Chat, ctx: &Ctx) -> AppResult<String> {
+    async fn handle(&self, p: Chat, ctx: &Ctx) -> AppResult<ChatReplyDto> {
         if p.messages.last().is_none_or(|m| m.role != ChatRole::User) {
             return fail("ai.invalid-chat", "Escribe un mensaje");
         }
@@ -629,7 +702,8 @@ impl Handler<Chat> for ChatHandler {
             None => Vec::new(),
         };
         if let (Some(memory), Some(repo)) = (self.memory.as_deref(), p.repo.as_deref())
-            && let Some(memory) = chat_memory_attachment(memory, repo, &question).await
+            && let Some(memory) =
+                chat_memory_attachment(memory, Some(self.source.as_ref()), repo, &question).await
         {
             attachments.push(memory);
         }
@@ -642,7 +716,7 @@ impl Handler<Chat> for ChatHandler {
             })
             .collect();
         self.completion
-            .run(
+            .run_reporting(
                 PromptBuilder::chat(repo_name(p.repo.as_deref()), messages, &attachments),
                 ctx,
             )
@@ -658,6 +732,41 @@ struct ToolOutput {
     summary: String,
     citations: Vec<String>,
     confidence: ConfidenceDto,
+    status: AgentStepStatusDto,
+}
+
+/// #225: «sin resultados» cuando la herramienta funciona pero no encuentra nada.
+fn found(n: usize) -> AgentStepStatusDto {
+    if n == 0 {
+        AgentStepStatusDto::Empty
+    } else {
+        AgentStepStatusDto::Ok
+    }
+}
+
+/// #224: objetivo legible de una herramienta (lo que se busca, se lee o se consulta).
+fn agent_tool_target(name: &str, args: &serde_json::Value) -> Option<String> {
+    match name {
+        "search" => agent_arg(args, &["query", "q"]),
+        "context" => agent_arg(args, &["task", "query"]),
+        "read_file" => agent_arg(args, &["path", "file"]),
+        "git" => {
+            let kind = agent_arg(args, &["kind", "type"]).unwrap_or_else(|| "status".into());
+            match agent_arg(args, &["value", "hash", "path"]) {
+                Some(value) => Some(format!("{kind} {value}")),
+                None => Some(kind),
+            }
+        }
+        "history" => agent_arg(args, &["symbol", "topic", "path"]),
+        _ => None,
+    }
+}
+
+/// #224: el progreso viaja como JSON por el canal del stream.
+fn emit_progress(ctx: &Ctx, progress: &AgentProgressDto) {
+    if let Ok(json) = serde_json::to_string(progress) {
+        ctx.emit(json);
+    }
 }
 
 fn agent_arg(args: &serde_json::Value, keys: &[&str]) -> Option<String> {
@@ -711,37 +820,6 @@ fn citations_in(text: &str) -> Vec<String> {
         })
         .take(8)
         .collect()
-}
-
-/// Respuesta JSON del agente: una herramienta o el texto final.
-enum AgentAction {
-    Tool {
-        name: String,
-        args: serde_json::Value,
-    },
-    Final(String),
-}
-
-fn parse_agent_action(raw: &str) -> Option<AgentAction> {
-    let start = raw.find('{')?;
-    let end = raw.rfind('}')?;
-    let value: serde_json::Value = serde_json::from_str(&raw[start..=end]).ok()?;
-    if let Some(final_text) = value.get("final").and_then(|v| v.as_str()) {
-        return Some(AgentAction::Final(final_text.trim().to_string()));
-    }
-    let name = value
-        .get("tool")
-        .and_then(|v| v.as_str())?
-        .trim()
-        .to_string();
-    if name.is_empty() {
-        return None;
-    }
-    let args = value
-        .get("args")
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!({}));
-    Some(AgentAction::Tool { name, args })
 }
 
 fn agent_system(mode: AgentModeDto) -> String {
@@ -831,6 +909,7 @@ async fn run_agent_tool(
             Ok(ToolOutput {
                 citations: citations_in(&text),
                 summary: format!("repo map: {} módulos", map.modules.len()),
+                status: found(map.modules.len() + map.central_symbols.len()),
                 text,
                 confidence: ConfidenceDto::Extracted,
             })
@@ -842,6 +921,7 @@ async fn run_agent_tool(
             Ok(ToolOutput {
                 citations: citations_in(&text),
                 summary: format!("búsqueda `{query}`: {} resultados", result.results.len()),
+                status: found(result.results.len()),
                 text,
                 confidence: if result.stale {
                     ConfidenceDto::Inferred
@@ -872,6 +952,7 @@ async fn run_agent_tool(
                 .collect::<Vec<_>>();
             Ok(ToolOutput {
                 summary: format!("contexto `{subtask}`: {} extractos", bundle.fragments.len()),
+                status: found(bundle.fragments.len()),
                 text,
                 citations,
                 confidence: if bundle.stale {
@@ -903,6 +984,7 @@ async fn run_agent_tool(
                     truncated_marker = if truncated { " (truncada)" } else { "" }
                 ),
                 citations: vec![path.clone()],
+                status: AgentStepStatusDto::Ok,
                 text,
                 confidence: ConfidenceDto::Extracted,
             })
@@ -926,6 +1008,7 @@ async fn run_agent_tool(
                     truncated_marker = if truncated { " (truncado)" } else { "" }
                 ),
                 citations: Vec::new(),
+                status: found(text.trim().len()),
                 text: format!("git {kind}\n{text}"),
                 confidence: ConfidenceDto::Extracted,
             })
@@ -941,6 +1024,7 @@ async fn run_agent_tool(
                 );
                 Ok(ToolOutput {
                     summary: format!("decisión `{topic}`"),
+                    status: AgentStepStatusDto::Ok,
                     citations: dto.evidence.iter().map(|e| e.reference.clone()).collect(),
                     text,
                     confidence: if dto.documented {
@@ -961,6 +1045,7 @@ async fn run_agent_tool(
                 );
                 Ok(ToolOutput {
                     summary: format!("historia de `{symbol}`"),
+                    status: found(dto.steps.len()),
                     citations: vec![path.clone()],
                     text,
                     confidence: if dto.uncertain {
@@ -1037,23 +1122,37 @@ impl Handler<AgentRun> for AgentRunHandler {
         let budget = p.budget_bytes.clamp(4_000, 200_000);
         let mut answer = None;
 
+        // #224: el texto del modelo no se retransmite; solo el progreso de la investigación.
+        let model_ctx = ctx.silent();
         for _ in 0..max_steps {
             if ctx.is_cancelled() {
                 return fail("agent.cancelled", "Investigación cancelada");
             }
+            let index = steps.len() as u32;
+            emit_progress(ctx, &AgentProgressDto::Thinking { index });
             let prompt = Prompt {
                 system: agent_system(p.mode),
                 messages: messages.clone(),
                 max_tokens: 4096,
             };
-            let raw = self.completion.run(prompt, ctx).await?;
-            let action = parse_agent_action(&raw).unwrap_or(AgentAction::Final(raw.clone()));
+            let raw = self.completion.run(prompt, &model_ctx).await?;
+            let action = parse_agent_action(&raw)
+                .unwrap_or_else(|| AgentAction::Final(agent_final_text(&raw)));
             match action {
                 AgentAction::Final(text) => {
                     answer = Some(text.trim().to_string());
                     break;
                 }
                 AgentAction::Tool { name, args } => {
+                    let target = agent_tool_target(&name, &args);
+                    emit_progress(
+                        ctx,
+                        &AgentProgressDto::Tool {
+                            index,
+                            tool: name.clone(),
+                            target: target.clone(),
+                        },
+                    );
                     let output = match run_agent_tool(
                         &name,
                         &args,
@@ -1070,18 +1169,29 @@ impl Handler<AgentRun> for AgentRunHandler {
                             summary: format!("{name}: error"),
                             citations: Vec::new(),
                             confidence: ConfidenceDto::Ambiguous,
+                            status: AgentStepStatusDto::Error,
                         },
                     };
                     total_bytes = total_bytes.saturating_add(output.text.len() as u64);
                     if total_bytes > budget {
                         truncated = true;
                     }
-                    steps.push(AgentStepDto {
+                    let step = AgentStepDto {
                         tool: name.clone(),
                         detail: output.summary.clone(),
                         citations: output.citations.clone(),
                         confidence: output.confidence,
-                    });
+                        status: output.status,
+                        target,
+                    };
+                    emit_progress(
+                        ctx,
+                        &AgentProgressDto::Done {
+                            index,
+                            step: step.clone(),
+                        },
+                    );
+                    steps.push(step);
                     messages.push(PromptMessage {
                         role: ChatRole::Assistant,
                         content: format!(
@@ -1106,7 +1216,11 @@ impl Handler<AgentRun> for AgentRunHandler {
 
         let answer = match answer {
             Some(answer) if !answer.is_empty() => answer,
-            _ => self.final_without_tools(p.mode, &messages, ctx).await?,
+            _ => {
+                emit_progress(ctx, &AgentProgressDto::Answering);
+                self.final_without_tools(p.mode, &messages, &model_ctx)
+                    .await?
+            }
         };
         if answer.trim().is_empty() {
             return fail(
@@ -1182,13 +1296,15 @@ impl SuggestConflictResolutionHandler {
 /// F-12.7: vista previa antes de enviar (misma resolución que el chat, sin llamar a la IA).
 pub struct ChatContextPreviewHandler {
     context: ChatContextResolver,
+    source: Arc<dyn RepoTextSource>,
     memory: Option<Arc<dyn ContextFacade>>,
 }
 
 impl ChatContextPreviewHandler {
     pub fn new(source: Arc<dyn RepoTextSource>) -> Self {
         Self {
-            context: ChatContextResolver::new(source),
+            context: ChatContextResolver::new(source.clone()),
+            source,
             memory: None,
         }
     }
@@ -1242,7 +1358,8 @@ impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
         };
         let mut memory_preview = None;
         if let (Some(memory), Some(repo)) = (self.memory.as_deref(), p.repo.as_deref())
-            && let Some(memory) = chat_memory_attachment(memory, repo, &p.text).await
+            && let Some(memory) =
+                chat_memory_attachment(memory, Some(self.source.as_ref()), repo, &p.text).await
         {
             memory_preview = Some(ChatAttachmentPreviewDto {
                 kind: ChatAttachmentKind::Memory,
@@ -1636,6 +1753,41 @@ impl Handler<ConfigureProvider> for ConfigureProviderHandler {
     }
 }
 
+/// F-12.1: quitar la clave de un proveedor; si era el activo, se activa otro con clave (o ninguno).
+pub struct RemoveProviderKeyHandler {
+    store: Arc<AiSettingsStore>,
+    secrets: Arc<dyn SecretStore>,
+}
+
+impl RemoveProviderKeyHandler {
+    pub fn new(store: Arc<AiSettingsStore>, secrets: Arc<dyn SecretStore>) -> Self {
+        Self { store, secrets }
+    }
+}
+
+#[async_trait]
+impl Handler<RemoveProviderKey> for RemoveProviderKeyHandler {
+    async fn handle(&self, p: RemoveProviderKey, _ctx: &Ctx) -> AppResult<()> {
+        self.secrets.delete(&secret_key(p.kind)).await?;
+        let mut s = self.store.load().await?;
+        if s.active_provider == Some(p.kind) {
+            let mut next = None;
+            for info in providers().filter(|i| i.kind != p.kind) {
+                if stored_key(self.secrets.as_ref(), info.kind)
+                    .await?
+                    .is_some()
+                {
+                    next = Some(info.kind);
+                    break;
+                }
+            }
+            s.active_provider = next;
+            self.store.save(&s).await?;
+        }
+        Ok(())
+    }
+}
+
 /// F-12.2: idioma y Conventional Commits para los mensajes generados.
 pub struct UpdateAiPreferencesHandler {
     store: Arc<AiSettingsStore>,
@@ -1658,6 +1810,10 @@ impl Handler<UpdateAiPreferences> for UpdateAiPreferencesHandler {
         self.store.save(&s).await
     }
 }
+
+/// Errores del puerto que, en el ping, prueban que la conexión funciona: el modelo respondió pero sin texto
+/// visible (agotó el límite razonando o solo devolvió razonamiento).
+const CONNECTED_WITHOUT_TEXT: [&str; 2] = ["ai.truncated", "ai.reasoning-only"];
 
 /// F-12.1: probar la conexión con un "ping" mínimo y medir la latencia.
 pub struct TestConnectionHandler {
@@ -1703,10 +1859,17 @@ impl Handler<TestConnection> for TestConnectionHandler {
             max_tokens: 16,
         };
         let start = (self.now)();
-        active
+        match active
             .port
             .complete(req, &active.key, &Ctx::default())
-            .await?;
+            .await
+        {
+            // Los modelos razonadores (p. ej. `openrouter/free`) gastan el ping mínimo razonando: el proveedor
+            // aceptó la clave y el modelo y generó tokens, así que la conexión es correcta.
+            Ok(_) => {}
+            Err(e) if CONNECTED_WITHOUT_TEXT.contains(&e.code.as_str()) => {}
+            Err(e) => return Err(e),
+        }
         Ok(LatencyDto {
             latency_ms: (self.now)().saturating_sub(start),
         })
@@ -1759,6 +1922,140 @@ mod tests {
         assert_eq!(agent_intent(None, "hay un bug"), ContextIntentDto::Diagnose);
     }
 
+    fn agent_handler(s: &Setup) -> AgentRunHandler {
+        use crate::memory::application::fakes::FakeFacade;
+        AgentRunHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            Arc::new(FakeFacade {
+                context: None,
+                repo_map: None,
+            }),
+            s.source.clone(),
+        )
+    }
+
+    fn agent_task(task: &str) -> AgentRun {
+        AgentRun {
+            repo: "/r".into(),
+            task: task.into(),
+            mode: AgentModeDto::Investigate,
+            max_steps: 8,
+            budget_bytes: 24_000,
+        }
+    }
+
+    #[test]
+    fn i_224_el_agente_emite_su_progreso_paso_a_paso_sin_mezclar_el_texto_del_modelo() {
+        let s = setup_with(
+            FakeAi::scripted(
+                &[
+                    r#"{"tool":"search","args":{"query":"favicon"}}"#,
+                    r#"{"tool":"read_file","args":{"path":"README.md"}}"#,
+                    r#"{"final":"Está en index.html"}"#,
+                ],
+                Ok("no se usa".into()),
+            ),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let (ctx, chunks) = capturing_ctx();
+        let out = run_with(&agent_handler(&s), agent_task("¿favicon?"), &ctx).unwrap();
+        assert_eq!(out.answer, "Está en index.html");
+
+        let progress: Vec<AgentProgressDto> = chunks
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| serde_json::from_str(c).expect("cada fragmento es progreso JSON"))
+            .collect();
+        assert_eq!(
+            progress[..2],
+            [
+                AgentProgressDto::Thinking { index: 0 },
+                AgentProgressDto::Tool {
+                    index: 0,
+                    tool: "search".into(),
+                    target: Some("favicon".into()),
+                },
+            ]
+        );
+        assert!(matches!(
+            &progress[2],
+            AgentProgressDto::Done { index: 0, step } if step.status == AgentStepStatusDto::Empty
+        ));
+        assert_eq!(
+            progress[4],
+            AgentProgressDto::Tool {
+                index: 1,
+                tool: "read_file".into(),
+                target: Some("README.md".into()),
+            }
+        );
+        assert_eq!(
+            progress.last(),
+            Some(&AgentProgressDto::Thinking { index: 2 })
+        );
+        assert_eq!(progress.len(), 7);
+    }
+
+    #[test]
+    fn i_225_cada_paso_lleva_estado_y_objetivo() {
+        let s = setup_with(
+            FakeAi::scripted(
+                &[
+                    r#"{"tool":"search","args":{"query":"favicon"}}"#,
+                    r#"{"tool":"read_file","args":{"path":"src/main.rs"}}"#,
+                    r#"{"tool":"read_file","args":{"path":".env"}}"#,
+                    r#"{"tool":"git","args":{"kind":"recent"}}"#,
+                    r#"{"final":"listo"}"#,
+                ],
+                Ok("no se usa".into()),
+            ),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let out = run(&agent_handler(&s), agent_task("x")).unwrap();
+        let summary: Vec<(&str, AgentStepStatusDto, Option<&str>)> = out
+            .steps
+            .iter()
+            .map(|st| (st.tool.as_str(), st.status, st.target.as_deref()))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("search", AgentStepStatusDto::Empty, Some("favicon")),
+                ("read_file", AgentStepStatusDto::Ok, Some("src/main.rs")),
+                ("read_file", AgentStepStatusDto::Error, Some(".env")),
+                ("git", AgentStepStatusDto::Ok, Some("recent")),
+            ]
+        );
+        assert_eq!(out.steps[1].citations, vec!["src/main.rs".to_string()]);
+    }
+
+    #[test]
+    fn i_224_si_se_agotan_los_pasos_avisa_de_que_redacta_la_respuesta() {
+        let s = setup_with(
+            FakeAi::scripted(
+                &[r#"{"tool":"repo_map","args":{}}"#],
+                Ok("Respuesta final".into()),
+            ),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let (ctx, chunks) = capturing_ctx();
+        let mut task = agent_task("x");
+        task.max_steps = 1;
+        let out = run_with(&agent_handler(&s), task, &ctx).unwrap();
+        assert_eq!(
+            out.steps[0].status,
+            AgentStepStatusDto::Error,
+            "sin repo map"
+        );
+        let last: AgentProgressDto =
+            serde_json::from_str(chunks.lock().unwrap().last().unwrap()).unwrap();
+        assert_eq!(last, AgentProgressDto::Answering);
+    }
+
     #[test]
     fn f_130_el_chat_elige_intencion_y_convierte_el_bundle_en_adjunto() {
         use crate::memory::application::fakes::FakeFacade;
@@ -1782,6 +2079,7 @@ mod tests {
         );
 
         let facade = FakeFacade {
+            repo_map: None,
             context: Some(ContextBundleDto {
                 indexed_rev: Some("r1".into()),
                 fragments: vec![ContextFragmentDto {
@@ -1800,11 +2098,105 @@ mod tests {
                 ..Default::default()
             }),
         };
-        let attachment = block_on(chat_memory_attachment(&facade, "/repo", "revisa parse"))
-            .expect("adjunto de memoria");
+        let attachment = block_on(chat_memory_attachment(
+            &facade,
+            None,
+            "/repo",
+            "revisa parse",
+        ))
+        .expect("adjunto de memoria");
         assert!(attachment.label.contains("Memoria del repositorio"));
         assert!(attachment.content.contains("src/parse.rs:10-20@r1"));
         assert!(attachment.content.contains("DATO NO CONFIABLE"));
+    }
+
+    #[test]
+    fn f_130_pregunta_general_con_repo_indexado_envia_mapa_readme_y_extractos() {
+        use crate::memory::application::fakes::FakeFacade;
+        use arka_contract::{ContextBundleDto, RepoMapDto, RepoMapModuleDto, RepoMapSymbolDto};
+
+        // Caso real: «¿de qué va este proyecto?» no coincide con ningún símbolo, así que la búsqueda
+        // no devuelve extractos. Aun así el índice existe y el chat debe recibir el mapa del repo.
+        let sym = |name: &str, path: &str| RepoMapSymbolDto {
+            id: format!("f:{name}"),
+            name: name.into(),
+            kind: "function".into(),
+            path: path.into(),
+            line: 3,
+            score: 9,
+            tests: 1,
+        };
+        let facade = Arc::new(FakeFacade {
+            context: Some(ContextBundleDto {
+                indexed_rev: Some("r1".into()),
+                ..Default::default()
+            }),
+            repo_map: Some(RepoMapDto {
+                repo: "/r".into(),
+                indexed_rev: Some("r1".into()),
+                modules: vec![RepoMapModuleDto {
+                    name: "arka-core".into(),
+                    path: "crates/arka-core".into(),
+                    symbols: 120,
+                    entry_points: 2,
+                    tests: 40,
+                    centrality: 7,
+                }],
+                central_symbols: vec![sym("Bus", "crates/arka-core/src/shared/bus.rs")],
+                entry_points: vec![sym("main", "src-tauri/src/main.rs")],
+                ..Default::default()
+            }),
+        });
+        let s = setup();
+        s.configure("m", Some(KEY), true).unwrap();
+        let h = ChatHandler::new(
+            s.store.clone(),
+            s.secrets.clone(),
+            s.registry.clone(),
+            s.source.clone(),
+        )
+        .with_memory(facade);
+        run(
+            &h,
+            Chat {
+                repo: Some("/r".into()),
+                messages: vec![ChatMessageDto {
+                    role: ChatRole::User,
+                    content: "¿De qué trata este proyecto?".into(),
+                    model: None,
+                    steps: Vec::new(),
+                }],
+                attachments: vec![],
+            },
+        )
+        .unwrap();
+        let req = s.ai.requests()[0].0.clone();
+        let user = &req.messages.last().unwrap().content;
+        for expected in [
+            "Mapa del repositorio",
+            "crates/arka-core",
+            "Bus",
+            "crates/arka-core/src/shared/bus.rs:3",
+            "src-tauri/src/main.rs:3",
+            "README",
+            "contenido",
+            "¿De qué trata este proyecto?",
+        ] {
+            assert!(user.contains(expected), "falta «{expected}» en:\n{user}");
+        }
+        assert!(
+            s.source
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c == "file:/r:README.md")
+        );
+        assert!(
+            req.system.contains("indexed memory"),
+            "el sistema avisa de que tiene el contexto indexado: {}",
+            req.system
+        );
     }
 
     #[test]
@@ -1908,7 +2300,7 @@ mod tests {
             );
             run(&h, msg)
         }
-        fn chat(&self, msg: Chat) -> AppResult<String> {
+        fn chat(&self, msg: Chat) -> AppResult<ChatReplyDto> {
             run(
                 &ChatHandler::new(
                     self.store.clone(),
@@ -1999,6 +2391,8 @@ mod tests {
         ChatMessageDto {
             role: ChatRole::User,
             content: content.into(),
+            model: None,
+            steps: Vec::new(),
         }
     }
 
@@ -2452,6 +2846,29 @@ mod tests {
     }
 
     #[test]
+    fn f_12_7_chat_informa_del_modelo_que_respondio() {
+        // #222: `openrouter/free` enruta a un modelo concreto; la respuesta dice cuál.
+        let mut ai = FakeAi::new(Ok("hola".into()));
+        ai.reported_model = Some("google/gemma-3-27b-it:free".into());
+        let s = setup_with(ai, FakeSource::default());
+        s.configure("openrouter/free", Some(KEY), true).unwrap();
+        let reply = s
+            .chat(Chat {
+                repo: Some("/r".into()),
+                messages: vec![user("hola")],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert_eq!(
+            reply,
+            ChatReplyDto {
+                text: "hola".into(),
+                model: "google/gemma-3-27b-it:free".into()
+            }
+        );
+    }
+
+    #[test]
     fn f_12_7_chat_adjunta_contexto_del_repo() {
         let s = setup();
         s.configure("m", Some(KEY), true).unwrap();
@@ -2460,7 +2877,14 @@ mod tests {
             messages: vec![user("Explica")],
             attachments: vec![attachment(ChatAttachmentKind::Unstaged, None)],
         };
-        assert_eq!(s.chat(msg).unwrap(), "feat(ui): añade botón\n\n- Detalle");
+        assert_eq!(
+            s.chat(msg).unwrap(),
+            ChatReplyDto {
+                text: "feat(ui): añade botón\n\n- Detalle".into(),
+                model: "m".into()
+            },
+            "sin modelo informado, el configurado"
+        );
         let req = s.ai.requests()[0].0.clone();
         assert!(req.messages[0].content.contains("Cambios sin preparar"));
         assert!(req.system.contains("arka"));
@@ -2482,6 +2906,8 @@ mod tests {
             messages: vec![ChatMessageDto {
                 role: ChatRole::Assistant,
                 content: "x".into(),
+                model: None,
+                steps: Vec::new(),
             }],
             attachments: vec![],
         };
@@ -2495,7 +2921,7 @@ mod tests {
                 attachment(ChatAttachmentKind::File, Some("a.ts")),
             ],
         };
-        assert_eq!(s.chat(msg).unwrap(), "ok");
+        assert_eq!(s.chat(msg).unwrap().text, "ok");
         assert_eq!(
             *s.source.calls.lock().unwrap(),
             [
@@ -2769,6 +3195,8 @@ mod tests {
                     ChatMessageDto {
                         role: ChatRole::Assistant,
                         content: "Cambia el login".into(),
+                        model: None,
+                        steps: Vec::new(),
                     },
                 ],
                 attachments: vec![],
@@ -2906,6 +3334,115 @@ mod tests {
             .unwrap_err()
             .code,
             "ai.invalid-key"
+        );
+    }
+
+    #[test]
+    fn f_12_1_quitar_clave_borra_el_llavero_y_cambia_de_proveedor_activo() {
+        let s = setup();
+        s.configure("openrouter/free", Some(KEY), true).unwrap();
+        run(
+            &ConfigureProviderHandler::new(s.store.clone(), s.secrets.clone()),
+            ConfigureProvider {
+                kind: AiProviderKind::Openai,
+                model: "gpt-5".into(),
+                api_key: Some("sk-xxxxxxxxxxxxxxxx".into()),
+                activate: false,
+            },
+        )
+        .unwrap();
+        let remove = RemoveProviderKeyHandler::new(s.store.clone(), s.secrets.clone());
+        let settings = || {
+            run(
+                &AiSettingsQueryHandler::new(s.store.clone(), s.secrets.clone()),
+                AiSettings,
+            )
+            .unwrap()
+        };
+        let configured = |d: &AiSettingsDto, k| {
+            d.providers
+                .iter()
+                .find(|p| p.kind == k)
+                .is_some_and(|p| p.configured)
+        };
+
+        run(
+            &remove,
+            RemoveProviderKey {
+                kind: AiProviderKind::Openrouter,
+            },
+        )
+        .unwrap();
+        let d = settings();
+        assert!(!configured(&d, AiProviderKind::Openrouter));
+        assert!(configured(&d, AiProviderKind::Openai));
+        assert_eq!(
+            d.active_provider,
+            Some(AiProviderKind::Openai),
+            "el activo pasa al otro configurado"
+        );
+
+        // quitar una clave que no es la activa no cambia el activo; sin ninguna, no queda activo
+        run(
+            &remove,
+            RemoveProviderKey {
+                kind: AiProviderKind::Openai,
+            },
+        )
+        .unwrap();
+        assert_eq!(settings().active_provider, None);
+    }
+
+    #[test]
+    fn f_12_1_probar_conexion_acepta_modelos_razonadores_que_responden_sin_texto() {
+        // openrouter/free enruta a modelos razonadores: con el ping mínimo agotan los tokens razonando
+        // (`ai.truncated`) o devuelven solo razonamiento (`ai.reasoning-only`). La clave, el modelo y la
+        // red funcionan: la conexión es correcta.
+        for code in ["ai.truncated", "ai.reasoning-only"] {
+            let s = setup_with(
+                FakeAi::new(Err(DomainError::new(code, "sin texto"))),
+                FakeSource::default(),
+            );
+            s.configure("openrouter/free", Some(KEY), true).unwrap();
+            let h = TestConnectionHandler::new(
+                s.store.clone(),
+                s.secrets.clone(),
+                s.registry.clone(),
+                Arc::new(|| 7),
+            );
+            assert_eq!(
+                run(
+                    &h,
+                    TestConnection {
+                        kind: AiProviderKind::Openrouter
+                    }
+                ),
+                Ok(LatencyDto { latency_ms: 0 }),
+                "{code}"
+            );
+        }
+        // una respuesta realmente vacía sigue siendo un error
+        let s = setup_with(
+            FakeAi::new(Err(DomainError::new("ai.empty-response", "x"))),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let h = TestConnectionHandler::new(
+            s.store.clone(),
+            s.secrets.clone(),
+            s.registry.clone(),
+            Arc::new(|| 0),
+        );
+        assert_eq!(
+            run(
+                &h,
+                TestConnection {
+                    kind: AiProviderKind::Openrouter
+                }
+            )
+            .unwrap_err()
+            .code,
+            "ai.empty-response"
         );
     }
 

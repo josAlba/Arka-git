@@ -92,6 +92,17 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(enabled) = patch.notifications_enabled {
         next.notifications_enabled = enabled;
     }
+    // F-31: badges de firma y `GNUPGHOME`; vaciar el campo vuelve al del entorno.
+    if let Some(enabled) = patch.signature_badges {
+        next.signature_badges = enabled;
+    }
+    if let Some(home) = patch.gnupg_home {
+        next.gnupg_home = normalize_optional(home);
+    }
+    // F-34.5: sin el campo se conserva la preferencia guardada.
+    if let Some(enabled) = patch.check_updates_on_start {
+        next.check_updates_on_start = enabled;
+    }
     Ok(next)
 }
 
@@ -297,6 +308,34 @@ mod tests {
     }
 
     #[test]
+    fn f_31_badges_de_firma_y_gnupghome_se_mezclan_y_se_conservan() {
+        let base = AppSettingsDto::default();
+        let off = apply_patch(
+            &base,
+            SettingsPatch {
+                signature_badges: Some(false),
+                gnupg_home: Some(Some("  /home/ana/.gnupg-test ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!off.signature_badges);
+        assert_eq!(off.gnupg_home.as_deref(), Some("/home/ana/.gnupg-test"));
+        let kept = apply_patch(&off, SettingsPatch::default()).unwrap();
+        assert!(!kept.signature_badges);
+        assert_eq!(kept.gnupg_home, off.gnupg_home);
+        let cleared = apply_patch(
+            &off,
+            SettingsPatch {
+                gnupg_home: Some(Some("   ".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cleared.gnupg_home, None);
+    }
+
+    #[test]
     fn f_28_las_notificaciones_se_desactivan_y_se_conservan() {
         let off = apply_patch(
             &AppSettingsDto::default(),
@@ -447,5 +486,29 @@ mod tests {
             kept.auto_fetch_minutes, 0,
             "sin el campo se conserva lo guardado"
         );
+    }
+
+    #[test]
+    fn f_34_5_buscar_actualizaciones_al_arrancar_se_activa_y_desactiva() {
+        let off = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                check_updates_on_start: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!off.check_updates_on_start);
+        let kept = apply_patch(&off, SettingsPatch::default()).unwrap();
+        assert!(!kept.check_updates_on_start, "sin el campo se conserva");
+        let on = apply_patch(
+            &off,
+            SettingsPatch {
+                check_updates_on_start: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(on.check_updates_on_start);
     }
 }

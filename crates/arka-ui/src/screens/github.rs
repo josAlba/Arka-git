@@ -22,6 +22,7 @@ use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::markdown::{Block, Inline, parse_blocks, parse_inline};
+use crate::review::pr_target;
 use crate::store::Store;
 use crate::util::{copy_to_clipboard, format_date, relative_time, spawn, use_async};
 
@@ -155,7 +156,8 @@ fn open_url(url: String) {
 
 // ─────────────── Markdown seguro (F-13.5) ───────────────
 
-fn inline_nodes(text: &str) -> AnyView {
+/// Fragmentos en línea (código, énfasis, enlaces) como nodos seguros; también los usa el asistente.
+pub(crate) fn inline_nodes(text: &str) -> AnyView {
     let parts: Vec<AnyView> = parse_inline(text)
         .into_iter()
         .map(|part| match part {
@@ -349,21 +351,25 @@ pub(crate) fn GhStatusCard(
 // ─────────────── Crear PR (F-13.3) ───────────────
 
 #[component]
-fn CreatePullRequestWizard(
+pub(crate) fn CreatePullRequestWizard(
     repo: String,
     #[prop(into)] branches: Signal<Option<BranchesDto>>,
     /// F-12.9: propuesta del asistente para el título/cuerpo.
     #[prop(optional, into)]
     initial_title: Option<String>,
     #[prop(optional, into)] initial_body: Option<String>,
+    /// F-30: ramas precargadas desde la vista «Comparar».
+    #[prop(optional, into)]
+    initial_base: Option<String>,
+    #[prop(optional, into)] initial_head: Option<String>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
     let step = RwSignal::new(0usize);
-    let base = RwSignal::new(String::new());
-    let head = RwSignal::new(String::new());
+    let base = RwSignal::new(initial_base.unwrap_or_default());
+    let head = RwSignal::new(initial_head.unwrap_or_default());
     let title = RwSignal::new(initial_title.unwrap_or_default());
     let body = RwSignal::new(initial_body.unwrap_or_default());
     let draft = RwSignal::new(false);
@@ -1307,8 +1313,18 @@ struct CheckoutTarget {
 }
 
 #[component]
-pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl IntoView {
+pub fn GitHubView(
+    repo: String,
+    /// F-33: pestaña del repositorio a la que se envía «Revisar» (por defecto, `repo`).
+    #[prop(optional)]
+    request_repo: Option<String>,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
     let store = Store::get();
+    let review_tab = StoredValue::new(request_repo.unwrap_or_else(|| repo.clone()));
+    let review_pr = move |pr: &PullRequestDto| {
+        store.request_review(&review_tab.get_value(), pr_target(pr));
+    };
     let path = StoredValue::new(repo.clone());
     let tick = RwSignal::new(0u32);
     let tab = RwSignal::new(GhTab::PullRequests);
@@ -1950,6 +1966,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                     let number = pr.number;
                                                     let check_pr = pr.clone();
                                                     let checkout_pr = pr.clone();
+                                                    let review_row = pr.clone();
                                                     let open = pr.url.clone();
                                                     view! {
                                                         <article
@@ -2029,6 +2046,17 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                             </div>
                                                             <div class="gh-pr-actions">
                                                                 <button
+                                                                    class="btn ghost sm gh-pr-review"
+                                                                    title=move || t("github.review_pr")
+                                                                    aria-label=move || t("github.review_pr")
+                                                                    on:click=move |e: web_sys::MouseEvent| {
+                                                                        e.stop_propagation();
+                                                                        review_pr(&review_row);
+                                                                    }
+                                                                >
+                                                                    <Icon name="eye" />
+                                                                </button>
+                                                                <button
                                                                     class="btn ghost sm"
                                                                     title=move || t("github.open_github")
                                                                     on:click=move |e: web_sys::MouseEvent| {
@@ -2086,6 +2114,7 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                 let pr = detail.pull_request.clone();
                                                 let url = pr.url.clone();
                                                 let checkout_pr = pr.clone();
+                                                let review_detail = pr.clone();
                                                 view! {
                                                     <div class="gh-detail-inner">
                                                         <div class="gh-detail-head">
@@ -2105,6 +2134,12 @@ pub fn GitHubView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl 
                                                         <div class="gh-detail-actions">
                                                             <button class="btn" on:click=move |_| open_url(url.clone())>
                                                                 <Icon name="cloud" /> " " {move || t("github.open_github")}
+                                                            </button>
+                                                            <button
+                                                                class="btn gh-detail-review"
+                                                                on:click=move |_| review_pr(&review_detail)
+                                                            >
+                                                                <Icon name="eye" /> " " {move || t("github.review_pr")}
                                                             </button>
                                                             <button
                                                                 class="btn primary"

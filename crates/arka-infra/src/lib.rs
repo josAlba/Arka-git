@@ -17,6 +17,7 @@ pub mod mcp;
 pub mod memory;
 pub mod process;
 pub mod ssh;
+pub mod ssh_keys;
 pub mod store;
 pub mod system;
 pub mod terminal;
@@ -27,14 +28,16 @@ pub use audit::{AuditLog, DEFAULT_AUDIT_CAPACITY, redact};
 pub use binary::resolve_program;
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::{
-    GitBranches, GitConflict, GitHistoryReader, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
-    GitLfs, GitOptions, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
-    GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitRunner, GitStashes,
-    GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, map_git_error,
+    GitBranches, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles,
+    GitIntegration, GitLfs, GitOptions, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
+    GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
+    GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
+    GitWorktrees, HookRunLog, map_git_error,
 };
 pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};
 pub use ssh::SshCli;
+pub use ssh_keys::SshKeysCli;
 pub use store::{
     JsonDocumentStore, KEYRING_SERVICE, KeyringSecretStore, SystemClock, UuidIdGenerator,
 };

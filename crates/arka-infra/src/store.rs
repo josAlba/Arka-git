@@ -187,6 +187,13 @@ impl ChatIdGenerator for UuidIdGenerator {
     }
 }
 
+/// F-33.3: ids de los borradores de revisión.
+impl arka_core::review::application::DraftIdGenerator for UuidIdGenerator {
+    fn next_id(&self) -> String {
+        <Self as IdGenerator>::next_id(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -26,17 +26,23 @@ use crate::memory::application::fakes::{
     NullHistory,
 };
 use crate::memory::application::handlers::MemoryService;
+use crate::review::application as review;
+use crate::review::application::fakes::{FakeReviewGateway, FakeReviewGit, SeqDraftIds};
+use crate::review::domain::ReviewBook;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
-use crate::ssh::application::fakes::{FakeSshGateway, SeqSshIds};
+use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
 use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
+use crate::updates::application as updates;
+use crate::updates::application::fakes::FakeUpdater;
+use crate::updates::domain::InstallKind;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
-    FakeBranches, FakeConflicts, FakeFileHistory, FakeHistory, FakeIgnore, FakeIntegration,
-    FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeStashes, FakeSubmodules,
-    FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
+    FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures,
+    FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -44,8 +50,14 @@ use crate::workspace::application::fakes::{FakeFactory, FakeInspector, FakeScann
 use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
+    let updater = Arc::new(FakeUpdater::new("", InstallKind::Development));
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    let review_compare = Arc::new(FakeCompare::default());
+    let review_git = Arc::new(FakeReviewGit::default());
+    let review_store = Arc::new(InMemoryDocumentStore::new(ReviewBook::default()));
+    let review_gateway = Arc::new(FakeReviewGateway::default());
     let refs = Arc::new(FakeRefs::default());
+    let hooks = Arc::new(FakeHooks::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
         crate::version_control::domain::OperationJournal::default(),
     ));
@@ -83,6 +95,8 @@ fn bus() -> Bus {
     let registry = Arc::new(AiProviderRegistry::new(vec![Arc::new(FakeAi::default())]));
     let source = Arc::new(FakeSource::default());
     let app_settings = Arc::new(InMemoryDocumentStore::new(AppSettingsDto::default()));
+    let signatures = Arc::new(FakeSignatures::default());
+    let signature_cache = Arc::new(vc::SignatureCache::default());
     let github = Arc::new(FakeGitHub::ready());
     let audit_trail = Arc::new(FakeAuditTrail::default());
 
@@ -99,6 +113,7 @@ fn bus() -> Bus {
     let ssh_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
     let ssh_repos = Arc::new(InMemoryDocumentStore::new(Vec::new()));
     let ssh_gateway = Arc::new(FakeSshGateway::default());
+    let ssh_keys = Arc::new(FakeSshKeys::default());
 
     Bus::new()
         .register::<SshConnections, _>(ssh::SshConnectionsHandler::new(ssh_store.clone()))
@@ -136,6 +151,18 @@ fn bus() -> Bus {
         .register::<SshRepositoryStatus, _>(ssh::SshRepositoryStatusHandler::new(
             ssh_store,
             ssh_gateway,
+        ))
+        .register::<SshKeys, _>(ssh::SshKeysHandler::new(
+            ssh_keys.clone(),
+            git_identity.clone(),
+        ))
+        .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
+        .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
+        .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
+        .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
+            ssh_keys,
+            github.clone(),
         ))
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             FakeVolumes::default(),
@@ -230,6 +257,21 @@ fn bus() -> Bus {
             FakeIgnore::default(),
         )))
         .register::<IgnorePath, _>(vc::IgnorePathHandler::new(Arc::new(FakeIgnore::default())))
+        .register::<VcRulesFile, _>(vc::RulesFileQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<SaveRulesFile, _>(vc::SaveRulesFileHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<VcRulesPreview, _>(vc::RulesPreviewQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<VcTrackedIgnored, _>(vc::TrackedIgnoredQueryHandler::new(Arc::new(
+            FakeIgnore::default(),
+        )))
+        .register::<UntrackPaths, _>(vc::UntrackPathsHandler::new(
+            Arc::new(FakeIgnore::default()),
+        ))
         // F-26: submódulos y LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(Arc::new(
             FakeSubmodules::default(),
@@ -240,11 +282,83 @@ fn bus() -> Bus {
         .register::<SyncSubmodules, _>(vc::SyncSubmodulesHandler::new(Arc::new(
             FakeSubmodules::default(),
         )))
+        .register::<VcSubmoduleAddPreview, _>(vc::SubmoduleAddPreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<AddSubmodule, _>(vc::AddSubmoduleHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleRemovePreview, _>(vc::SubmoduleRemovePreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<RemoveSubmodule, _>(vc::RemoveSubmoduleHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<VcSubmoduleRemotePreview, _>(vc::SubmoduleRemotePreviewHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
+        .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(Arc::new(
+            FakeSubmodules::default(),
+        )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(
+            Arc::new(FakeLfs::default()),
+        ))
+        .register::<VcLfsTrackPreview, _>(vc::LfsTrackPreviewHandler::new(Arc::new(
+            FakeLfs::default(),
+        )))
+        .register::<ConfigureLfs, _>(vc::ConfigureLfsHandler::new(Arc::new(FakeLfs::default())))
+        // F-29: hooks de git
+        .register::<VcHooks, _>(vc::HooksQueryHandler::new(hooks.clone()))
+        .register::<VcHookContent, _>(vc::HookContentQueryHandler::new(hooks.clone()))
+        .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
+        .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
+        .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
+        .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
+            signatures.clone(),
+            app_settings.clone(),
+            signature_cache.clone(),
+        ))
+        .register::<VcCommitSignature, _>(vc::CommitSignatureQueryHandler::new(
+            signatures.clone(),
+            app_settings.clone(),
+            signature_cache.clone(),
+        ))
+        .register::<VcTagSignatures, _>(vc::TagSignaturesQueryHandler::new(
+            signatures.clone(),
+            app_settings.clone(),
+            signature_cache,
+        ))
+        .register::<VcTrustedKeys, _>(vc::TrustedKeysQueryHandler::new(
+            signatures,
+            app_settings.clone(),
+        ))
+        // F-30: comparar refs
+        .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(Arc::new(
+            FakeCompare::default(),
+        )))
+        .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(Arc::new(
+            FakeCompare::default(),
+        )))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
+        .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
+        .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
+        .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
+        .register::<VcReflogExpiry, _>(vc::ReflogExpiryQueryHandler::new(refs.clone()))
+        .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
+            Arc::new(FakeCompare::default()),
+            wt.clone(),
+            branches.clone(),
+            clock.clone(),
+        ))
+        .register::<RecoverState, _>(vc::RecoverStateHandler::new(
+            integration.clone(),
+            wt.clone(),
+            branches.clone(),
+        ))
         .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
             refs.clone(),
             wt.clone(),
@@ -425,6 +539,35 @@ fn bus() -> Bus {
             assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
             ai_conflicts,
         ))
+        // F-33: revisión de código
+        .register::<ReviewOpen, _>(review::OpenReviewHandler::new(
+            review_compare.clone(),
+            review_git.clone(),
+            review_store.clone(),
+        ))
+        .register::<MarkReviewFile, _>(review::MarkReviewFileHandler::new(review_store.clone()))
+        .register::<SaveReviewDraft, _>(review::SaveReviewDraftHandler::new(
+            review_store.clone(),
+            Arc::new(SeqDraftIds::default()),
+            clock.clone(),
+        ))
+        .register::<DeleteReviewDraft, _>(review::DeleteReviewDraftHandler::new(
+            review_store.clone(),
+        ))
+        .register::<PublishReview, _>(review::PublishReviewHandler::new(
+            review_compare.clone(),
+            review_store,
+            review_gateway.clone(),
+        ))
+        .register::<ReviewPrComments, _>(review::ReviewPrCommentsHandler::new(
+            review_compare.clone(),
+            review_gateway,
+        ))
+        .register::<ReviewWithAi, _>(review::ReviewWithAiHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            review_compare,
+            review_git,
+        ))
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
@@ -468,6 +611,10 @@ fn bus() -> Bus {
             forge_api.clone(),
         ))
         .register::<ConfigureProvider, _>(assistant::ConfigureProviderHandler::new(
+            ai_store.clone(),
+            secrets.clone(),
+        ))
+        .register::<RemoveProviderKey, _>(assistant::RemoveProviderKeyHandler::new(
             ai_store.clone(),
             secrets.clone(),
         ))
@@ -530,6 +677,9 @@ fn bus() -> Bus {
         .register::<McpStart, _>(memory::McpStartHandler::new(memory_service.clone()))
         .register::<McpStop, _>(memory::McpStopHandler::new(memory_service.clone()))
         .register::<McpRevokeClient, _>(memory::McpRevokeHandler::new(memory_service.clone()))
+        .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
+        .register::<InstallUpdate, _>(updates::InstallUpdateHandler::new(updater.clone()))
+        .register::<RestartApp, _>(updates::RestartAppHandler::new(updater))
 }
 
 #[test]
@@ -545,7 +695,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 208 - app_only.len());
+    assert_eq!(registered.len(), 256 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
