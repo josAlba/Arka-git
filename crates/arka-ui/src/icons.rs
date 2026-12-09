@@ -78,6 +78,10 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "history" => include_str!("icons/history.svg"),
         "package" => include_str!("icons/package.svg"),
         "eye-off" => include_str!("icons/eye-off.svg"),
+        "map" => include_str!("icons/map.svg"),
+        "file-text" => include_str!("icons/file-text.svg"),
+        "send" => include_str!("icons/send.svg"),
+        "paperclip" => include_str!("icons/paperclip.svg"),
         _ => panic!("unknown icon name: {name}"),
     };
     view! {

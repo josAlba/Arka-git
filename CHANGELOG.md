@@ -6,6 +6,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Asistente: indicador vivo mientras investiga o responde** (#224): un icono animado con el paso actual
+  («Buscando `favicon`…», «Leyendo `README.md`…», «Consultando el repo map…»), el tiempo transcurrido en directo
+  («1 min 13 s»), los pasos ya hechos y «Detener». `assistant.agent` ahora se lanza por `dispatch_stream` y emite su
+  progreso como JSON (`AgentProgressDto`); el texto interno del modelo ya no se mezcla con el progreso. Respeta
+  `prefers-reduced-motion`.
 - **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
   `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
   salida conocida).

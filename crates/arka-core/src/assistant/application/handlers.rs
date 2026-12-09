@@ -3,16 +3,17 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    AgentModeDto, AgentRun, AgentRunDto, AgentStepDto, AiModelDto, AiProviderInfoDto,
-    AiProviderKind, AiSettings, AiSettingsDto, Chat, ChatAttachmentDto, ChatAttachmentKind,
-    ChatAttachmentPreviewDto, ChatContextPreview, ChatConversationDto, ChatConversationSummaryDto,
-    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatPreviewDto,
-    ChatPromptDto, ChatPrompts, ChatPromptsDto, ChatReplyDto, ChatRole, CommitSuggestionDto,
-    ConfidenceDto, ConfigureProvider, ConflictConfidenceDto, ConflictFileSuggestionDto,
-    ConflictSuggestionDto, ContextIntentDto, ContextScopeDto, DeleteChatPrompt, ExplainCommit,
-    GenerateCommitMessage, GeneratePullRequest, LatencyDto, ListModels, MemoryRepoMap,
-    PullRequestSuggestionDto, RemoveProviderKey, RenderChatPrompt, ResolveAllConflicts,
-    SaveChatPrompt, SuggestConflictResolution, TestConnection, UpdateAiPreferences,
+    AgentModeDto, AgentProgressDto, AgentRun, AgentRunDto, AgentStepDto, AgentStepStatusDto,
+    AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
+    ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
+    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
+    ChatHistoryList, ChatHistorySave, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatPromptsDto,
+    ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
+    ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto,
+    ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest,
+    LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto, RemoveProviderKey,
+    RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
+    TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
@@ -726,6 +727,41 @@ struct ToolOutput {
     summary: String,
     citations: Vec<String>,
     confidence: ConfidenceDto,
+    status: AgentStepStatusDto,
+}
+
+/// #225: «sin resultados» cuando la herramienta funciona pero no encuentra nada.
+fn found(n: usize) -> AgentStepStatusDto {
+    if n == 0 {
+        AgentStepStatusDto::Empty
+    } else {
+        AgentStepStatusDto::Ok
+    }
+}
+
+/// #224: objetivo legible de una herramienta (lo que se busca, se lee o se consulta).
+fn agent_tool_target(name: &str, args: &serde_json::Value) -> Option<String> {
+    match name {
+        "search" => agent_arg(args, &["query", "q"]),
+        "context" => agent_arg(args, &["task", "query"]),
+        "read_file" => agent_arg(args, &["path", "file"]),
+        "git" => {
+            let kind = agent_arg(args, &["kind", "type"]).unwrap_or_else(|| "status".into());
+            match agent_arg(args, &["value", "hash", "path"]) {
+                Some(value) => Some(format!("{kind} {value}")),
+                None => Some(kind),
+            }
+        }
+        "history" => agent_arg(args, &["symbol", "topic", "path"]),
+        _ => None,
+    }
+}
+
+/// #224: el progreso viaja como JSON por el canal del stream.
+fn emit_progress(ctx: &Ctx, progress: &AgentProgressDto) {
+    if let Ok(json) = serde_json::to_string(progress) {
+        ctx.emit(json);
+    }
 }
 
 fn agent_arg(args: &serde_json::Value, keys: &[&str]) -> Option<String> {
@@ -868,6 +904,7 @@ async fn run_agent_tool(
             Ok(ToolOutput {
                 citations: citations_in(&text),
                 summary: format!("repo map: {} módulos", map.modules.len()),
+                status: found(map.modules.len() + map.central_symbols.len()),
                 text,
                 confidence: ConfidenceDto::Extracted,
             })
@@ -879,6 +916,7 @@ async fn run_agent_tool(
             Ok(ToolOutput {
                 citations: citations_in(&text),
                 summary: format!("búsqueda `{query}`: {} resultados", result.results.len()),
+                status: found(result.results.len()),
                 text,
                 confidence: if result.stale {
                     ConfidenceDto::Inferred
@@ -909,6 +947,7 @@ async fn run_agent_tool(
                 .collect::<Vec<_>>();
             Ok(ToolOutput {
                 summary: format!("contexto `{subtask}`: {} extractos", bundle.fragments.len()),
+                status: found(bundle.fragments.len()),
                 text,
                 citations,
                 confidence: if bundle.stale {
@@ -940,6 +979,7 @@ async fn run_agent_tool(
                     truncated_marker = if truncated { " (truncada)" } else { "" }
                 ),
                 citations: vec![path.clone()],
+                status: AgentStepStatusDto::Ok,
                 text,
                 confidence: ConfidenceDto::Extracted,
             })
@@ -963,6 +1003,7 @@ async fn run_agent_tool(
                     truncated_marker = if truncated { " (truncado)" } else { "" }
                 ),
                 citations: Vec::new(),
+                status: found(text.trim().len()),
                 text: format!("git {kind}\n{text}"),
                 confidence: ConfidenceDto::Extracted,
             })
@@ -978,6 +1019,7 @@ async fn run_agent_tool(
                 );
                 Ok(ToolOutput {
                     summary: format!("decisión `{topic}`"),
+                    status: AgentStepStatusDto::Ok,
                     citations: dto.evidence.iter().map(|e| e.reference.clone()).collect(),
                     text,
                     confidence: if dto.documented {
@@ -998,6 +1040,7 @@ async fn run_agent_tool(
                 );
                 Ok(ToolOutput {
                     summary: format!("historia de `{symbol}`"),
+                    status: found(dto.steps.len()),
                     citations: vec![path.clone()],
                     text,
                     confidence: if dto.uncertain {
@@ -1074,16 +1117,20 @@ impl Handler<AgentRun> for AgentRunHandler {
         let budget = p.budget_bytes.clamp(4_000, 200_000);
         let mut answer = None;
 
+        // #224: el texto del modelo no se retransmite; solo el progreso de la investigación.
+        let model_ctx = ctx.silent();
         for _ in 0..max_steps {
             if ctx.is_cancelled() {
                 return fail("agent.cancelled", "Investigación cancelada");
             }
+            let index = steps.len() as u32;
+            emit_progress(ctx, &AgentProgressDto::Thinking { index });
             let prompt = Prompt {
                 system: agent_system(p.mode),
                 messages: messages.clone(),
                 max_tokens: 4096,
             };
-            let raw = self.completion.run(prompt, ctx).await?;
+            let raw = self.completion.run(prompt, &model_ctx).await?;
             let action = parse_agent_action(&raw)
                 .unwrap_or_else(|| AgentAction::Final(agent_final_text(&raw)));
             match action {
@@ -1092,6 +1139,15 @@ impl Handler<AgentRun> for AgentRunHandler {
                     break;
                 }
                 AgentAction::Tool { name, args } => {
+                    let target = agent_tool_target(&name, &args);
+                    emit_progress(
+                        ctx,
+                        &AgentProgressDto::Tool {
+                            index,
+                            tool: name.clone(),
+                            target: target.clone(),
+                        },
+                    );
                     let output = match run_agent_tool(
                         &name,
                         &args,
@@ -1108,18 +1164,29 @@ impl Handler<AgentRun> for AgentRunHandler {
                             summary: format!("{name}: error"),
                             citations: Vec::new(),
                             confidence: ConfidenceDto::Ambiguous,
+                            status: AgentStepStatusDto::Error,
                         },
                     };
                     total_bytes = total_bytes.saturating_add(output.text.len() as u64);
                     if total_bytes > budget {
                         truncated = true;
                     }
-                    steps.push(AgentStepDto {
+                    let step = AgentStepDto {
                         tool: name.clone(),
                         detail: output.summary.clone(),
                         citations: output.citations.clone(),
                         confidence: output.confidence,
-                    });
+                        status: output.status,
+                        target,
+                    };
+                    emit_progress(
+                        ctx,
+                        &AgentProgressDto::Done {
+                            index,
+                            step: step.clone(),
+                        },
+                    );
+                    steps.push(step);
                     messages.push(PromptMessage {
                         role: ChatRole::Assistant,
                         content: format!(
@@ -1144,7 +1211,11 @@ impl Handler<AgentRun> for AgentRunHandler {
 
         let answer = match answer {
             Some(answer) if !answer.is_empty() => answer,
-            _ => self.final_without_tools(p.mode, &messages, ctx).await?,
+            _ => {
+                emit_progress(ctx, &AgentProgressDto::Answering);
+                self.final_without_tools(p.mode, &messages, &model_ctx)
+                    .await?
+            }
         };
         if answer.trim().is_empty() {
             return fail(
@@ -1846,6 +1917,140 @@ mod tests {
         assert_eq!(agent_intent(None, "hay un bug"), ContextIntentDto::Diagnose);
     }
 
+    fn agent_handler(s: &Setup) -> AgentRunHandler {
+        use crate::memory::application::fakes::FakeFacade;
+        AgentRunHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            Arc::new(FakeFacade {
+                context: None,
+                repo_map: None,
+            }),
+            s.source.clone(),
+        )
+    }
+
+    fn agent_task(task: &str) -> AgentRun {
+        AgentRun {
+            repo: "/r".into(),
+            task: task.into(),
+            mode: AgentModeDto::Investigate,
+            max_steps: 8,
+            budget_bytes: 24_000,
+        }
+    }
+
+    #[test]
+    fn i_224_el_agente_emite_su_progreso_paso_a_paso_sin_mezclar_el_texto_del_modelo() {
+        let s = setup_with(
+            FakeAi::scripted(
+                &[
+                    r#"{"tool":"search","args":{"query":"favicon"}}"#,
+                    r#"{"tool":"read_file","args":{"path":"README.md"}}"#,
+                    r#"{"final":"Está en index.html"}"#,
+                ],
+                Ok("no se usa".into()),
+            ),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let (ctx, chunks) = capturing_ctx();
+        let out = run_with(&agent_handler(&s), agent_task("¿favicon?"), &ctx).unwrap();
+        assert_eq!(out.answer, "Está en index.html");
+
+        let progress: Vec<AgentProgressDto> = chunks
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| serde_json::from_str(c).expect("cada fragmento es progreso JSON"))
+            .collect();
+        assert_eq!(
+            progress[..2],
+            [
+                AgentProgressDto::Thinking { index: 0 },
+                AgentProgressDto::Tool {
+                    index: 0,
+                    tool: "search".into(),
+                    target: Some("favicon".into()),
+                },
+            ]
+        );
+        assert!(matches!(
+            &progress[2],
+            AgentProgressDto::Done { index: 0, step } if step.status == AgentStepStatusDto::Empty
+        ));
+        assert_eq!(
+            progress[4],
+            AgentProgressDto::Tool {
+                index: 1,
+                tool: "read_file".into(),
+                target: Some("README.md".into()),
+            }
+        );
+        assert_eq!(
+            progress.last(),
+            Some(&AgentProgressDto::Thinking { index: 2 })
+        );
+        assert_eq!(progress.len(), 7);
+    }
+
+    #[test]
+    fn i_225_cada_paso_lleva_estado_y_objetivo() {
+        let s = setup_with(
+            FakeAi::scripted(
+                &[
+                    r#"{"tool":"search","args":{"query":"favicon"}}"#,
+                    r#"{"tool":"read_file","args":{"path":"src/main.rs"}}"#,
+                    r#"{"tool":"read_file","args":{"path":".env"}}"#,
+                    r#"{"tool":"git","args":{"kind":"recent"}}"#,
+                    r#"{"final":"listo"}"#,
+                ],
+                Ok("no se usa".into()),
+            ),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let out = run(&agent_handler(&s), agent_task("x")).unwrap();
+        let summary: Vec<(&str, AgentStepStatusDto, Option<&str>)> = out
+            .steps
+            .iter()
+            .map(|st| (st.tool.as_str(), st.status, st.target.as_deref()))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("search", AgentStepStatusDto::Empty, Some("favicon")),
+                ("read_file", AgentStepStatusDto::Ok, Some("src/main.rs")),
+                ("read_file", AgentStepStatusDto::Error, Some(".env")),
+                ("git", AgentStepStatusDto::Ok, Some("recent")),
+            ]
+        );
+        assert_eq!(out.steps[1].citations, vec!["src/main.rs".to_string()]);
+    }
+
+    #[test]
+    fn i_224_si_se_agotan_los_pasos_avisa_de_que_redacta_la_respuesta() {
+        let s = setup_with(
+            FakeAi::scripted(
+                &[r#"{"tool":"repo_map","args":{}}"#],
+                Ok("Respuesta final".into()),
+            ),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let (ctx, chunks) = capturing_ctx();
+        let mut task = agent_task("x");
+        task.max_steps = 1;
+        let out = run_with(&agent_handler(&s), task, &ctx).unwrap();
+        assert_eq!(
+            out.steps[0].status,
+            AgentStepStatusDto::Error,
+            "sin repo map"
+        );
+        let last: AgentProgressDto =
+            serde_json::from_str(chunks.lock().unwrap().last().unwrap()).unwrap();
+        assert_eq!(last, AgentProgressDto::Answering);
+    }
+
     #[test]
     fn f_130_el_chat_elige_intencion_y_convierte_el_bundle_en_adjunto() {
         use crate::memory::application::fakes::FakeFacade;
@@ -1954,6 +2159,7 @@ mod tests {
                     role: ChatRole::User,
                     content: "¿De qué trata este proyecto?".into(),
                     model: None,
+                    steps: Vec::new(),
                 }],
                 attachments: vec![],
             },
@@ -2181,6 +2387,7 @@ mod tests {
             role: ChatRole::User,
             content: content.into(),
             model: None,
+            steps: Vec::new(),
         }
     }
 
@@ -2695,6 +2902,7 @@ mod tests {
                 role: ChatRole::Assistant,
                 content: "x".into(),
                 model: None,
+                steps: Vec::new(),
             }],
             attachments: vec![],
         };
@@ -2983,6 +3191,7 @@ mod tests {
                         role: ChatRole::Assistant,
                         content: "Cambia el login".into(),
                         model: None,
+                        steps: Vec::new(),
                     },
                 ],
                 attachments: vec![],

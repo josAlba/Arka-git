@@ -4925,10 +4925,67 @@ pub const DICT: &[Entry] = &[
         "Genera un plan citado tras revisar el repositorio",
         "Generate a cited plan after reviewing the repository"
     ),
+    // #224: indicador vivo
+    entry!("assistant.live_thinking", "Pensando", "Thinking"),
     entry!(
-        "assistant.agent_running",
-        "Investigando el repositorio…",
-        "Investigating the repository…"
+        "assistant.live_analyzing",
+        "Analizando lo encontrado",
+        "Analyzing the findings"
+    ),
+    entry!(
+        "assistant.live_answering",
+        "Redactando la respuesta",
+        "Writing the answer"
+    ),
+    entry!("assistant.live_waiting", "Pensando", "Thinking"),
+    entry!("assistant.live_writing", "Escribiendo", "Writing"),
+    entry!("assistant.live_search", "Buscando", "Searching for"),
+    entry!(
+        "assistant.live_repo_map",
+        "Consultando el repo map",
+        "Checking the repo map"
+    ),
+    entry!("assistant.live_read_file", "Leyendo", "Reading"),
+    entry!(
+        "assistant.live_context",
+        "Reuniendo contexto sobre",
+        "Gathering context on"
+    ),
+    entry!("assistant.live_git", "Consultando git", "Checking git"),
+    entry!(
+        "assistant.live_history",
+        "Revisando la historia de",
+        "Reviewing the history of"
+    ),
+    entry!(
+        "assistant.live_other",
+        "Usando una herramienta",
+        "Using a tool"
+    ),
+    entry!(
+        "assistant.live_elapsed",
+        "Tiempo transcurrido",
+        "Elapsed time"
+    ),
+    entry!(
+        "assistant.live_steps_one",
+        "{n} paso hecho",
+        "{n} step done"
+    ),
+    entry!(
+        "assistant.live_steps_many",
+        "{n} pasos hechos",
+        "{n} steps done"
+    ),
+    entry!(
+        "assistant.live_stop_hint",
+        "Detener la respuesta en curso",
+        "Stop the current answer"
+    ),
+    entry!(
+        "assistant.agent_cancelled",
+        "Investigación detenida",
+        "Investigation stopped"
     ),
     entry!(
         "assistant.agent_steps",

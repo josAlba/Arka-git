@@ -6,16 +6,17 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use arka_contract::{
-    AgentModeDto, AgentRun, AgentStepDto, AiSettings, Chat, ChatAttachmentDto, ChatAttachmentKind,
-    ChatContextPreview, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
-    ChatHistoryList, ChatHistorySave, ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts,
-    ChatRole, Checkout, CurrentIdentity, DeleteChatPrompt, ErrorDto, Fetch, Pull, Push,
-    RenderChatPrompt, SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
+    AgentModeDto, AgentProgressDto, AgentRun, AgentStepDto, AiSettings, Chat, ChatAttachmentDto,
+    ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto, ChatHistoryDelete,
+    ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatMessageDto, ChatPreviewDto,
+    ChatPromptDto, ChatPrompts, ChatRole, Checkout, CurrentIdentity, DeleteChatPrompt, ErrorDto,
+    Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::ai_setup::active_provider_label;
+use crate::assistant_state::{LivePhase, LiveRun, StepKind, format_elapsed, short_target};
 use crate::chat::{
     ChatCommand, ChatSegment, CommandKind, ComposerKey, chat_user, commands_in_block,
     commit_proposal, composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
@@ -23,7 +24,7 @@ use crate::chat::{
 };
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
 use crate::format::basename;
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::{CommitDraft, PrDraft, Store, ToastKind};
@@ -198,6 +199,151 @@ fn Bubble(
                 {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
             </div>
         </div>
+    }
+}
+
+// ───────────────────────── Indicador «investigando» (#224) ─────────────────────────
+
+/// `Date.now()` en milisegundos.
+fn now_ms() -> u64 {
+    js_sys::Date::now().max(0.0) as u64
+}
+
+/// Fragmento del stream del agente: progreso JSON (`AgentProgressDto`).
+fn parse_progress(chunk: &str) -> Option<AgentProgressDto> {
+    let value = js_sys::JSON::parse(chunk).ok()?;
+    serde_wasm_bindgen::from_value(value).ok()
+}
+
+/// Verbo de la fase actual (el objetivo se pinta aparte, en monoespaciada).
+fn live_verb(phase: &LivePhase) -> String {
+    match phase {
+        LivePhase::Thinking => t("assistant.live_thinking"),
+        LivePhase::Analyzing => t("assistant.live_analyzing"),
+        LivePhase::Answering => t("assistant.live_answering"),
+        LivePhase::Waiting => t("assistant.live_waiting"),
+        LivePhase::Writing => t("assistant.live_writing"),
+        LivePhase::Running { kind, .. } => match kind {
+            StepKind::Search => t("assistant.live_search"),
+            StepKind::RepoMap => t("assistant.live_repo_map"),
+            StepKind::ReadFile => t("assistant.live_read_file"),
+            StepKind::Context => t("assistant.live_context"),
+            StepKind::Git => t("assistant.live_git"),
+            StepKind::History => t("assistant.live_history"),
+            StepKind::Other => t("assistant.live_other"),
+        },
+    }
+}
+
+/// Estado vivo mientras el asistente investiga o responde: icono animado, paso actual y
+/// tiempo transcurrido. Respeta `prefers-reduced-motion` (solo CSS).
+#[component]
+fn LiveIndicator(
+    #[prop(into)] run: Signal<Option<LiveRun>>,
+    #[prop(into)] now: Signal<u64>,
+    #[prop(into)] on_stop: Callback<()>,
+) -> impl IntoView {
+    let phase = Memo::new(move |_| run.with(|r| r.as_ref().map(|r| r.phase.clone())));
+    let done = Memo::new(move |_| {
+        run.with(|r| {
+            r.as_ref()
+                .map(|r| {
+                    r.steps
+                        .iter()
+                        .map(|s| StepKind::from_tool(&s.tool))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
+    });
+    let elapsed = move || {
+        run.with(|r| {
+            r.as_ref()
+                .map(|r| format_elapsed(r.elapsed_ms(now.get())))
+                .unwrap_or_default()
+        })
+    };
+    let phase_class = move || {
+        phase.with(|p| match p {
+            Some(LivePhase::Running { kind, .. }) => format!("assistant-live-orb {}", kind.class()),
+            Some(LivePhase::Answering | LivePhase::Writing) => "assistant-live-orb writing".into(),
+            _ => "assistant-live-orb".into(),
+        })
+    };
+    view! {
+        <Show when=move || phase.with(Option::is_some)>
+            <div class="assistant-live">
+                <span class=phase_class aria-hidden="true">
+                    {move || phase.get().map(|p| view! { <Icon name=p.icon() /> })}
+                </span>
+                <div class="assistant-live-body">
+                    <div class="assistant-live-label" role="status" aria-live="polite">
+                        {move || {
+                            phase
+                                .get()
+                                .map(|p| {
+                                    let target = match &p {
+                                        LivePhase::Running { target, .. } => target.clone(),
+                                        _ => None,
+                                    };
+                                    view! {
+                                        <span>{live_verb(&p)}</span>
+                                        {target
+                                            .map(|t| {
+                                                let full = t.clone();
+                                                view! {
+                                                    " "
+                                                    <code class="assistant-live-target" title=full>
+                                                        {short_target(&t, 48)}
+                                                    </code>
+                                                }
+                                            })}
+                                        <span class="assistant-live-dots">"…"</span>
+                                    }
+                                })
+                        }}
+                    </div>
+                    <div class="assistant-live-meta">
+                        <span class="assistant-live-time mono" title=move || t("assistant.live_elapsed")>
+                            <Icon name="clock" />
+                            <span class="assistant-live-clock">{elapsed}</span>
+                        </span>
+                        <Show when=move || done.with(|d| !d.is_empty())>
+                            <span class="assistant-live-steps">
+                                {move || {
+                                    tp(
+                                        "assistant.live_steps_one",
+                                        "assistant.live_steps_many",
+                                        done.with(Vec::len),
+                                    )
+                                }}
+                            </span>
+                            <span class="assistant-live-trail" aria-hidden="true">
+                                {move || {
+                                    done.get()
+                                        .into_iter()
+                                        .map(|k| {
+                                            view! {
+                                                <span class=format!("assistant-live-step {}", k.class())>
+                                                    <Icon name=k.icon() />
+                                                </span>
+                                            }
+                                        })
+                                        .collect_view()
+                                }}
+                            </span>
+                        </Show>
+                    </div>
+                </div>
+                <button
+                    class="btn ghost sm assistant-live-stop"
+                    title=move || t("assistant.live_stop_hint")
+                    on:click=move |_| on_stop.run(())
+                >
+                    {move || t("common.stop")}
+                </button>
+            </div>
+        </Show>
     }
 }
 
@@ -687,6 +833,10 @@ pub fn AssistantPanel(
     // F-22.1/F-22.2: agente interno de solo lectura y último plan exportable.
     let agent_running = RwSignal::new(false);
     let agent_steps = RwSignal::new(Vec::<AgentStepDto>::new());
+    // #224: paso actual y tiempo transcurrido mientras investiga o responde.
+    let live = RwSignal::new(None::<LiveRun>);
+    let now = RwSignal::new(now_ms());
+    let ticker = StoredValue::new(None::<IntervalHandle>);
     let last_plan = RwSignal::new(None::<String>);
     let conversation_id = RwSignal::new(None::<String>);
     let conversation_title = RwSignal::new(None::<String>);
@@ -836,10 +986,36 @@ pub fn AssistantPanel(
         );
     });
 
+    // #224: el reloj solo late mientras hay algo en curso.
+    Effect::new(move |_| {
+        let active = live.with(Option::is_some);
+        if let Some(h) = ticker.get_value() {
+            h.clear();
+            ticker.set_value(None);
+        }
+        if active {
+            now.set(now_ms());
+            let h = set_interval_with_handle(
+                move || {
+                    now.try_set(now_ms());
+                },
+                Duration::from_millis(1000),
+            )
+            .ok();
+            ticker.set_value(h);
+        }
+    });
+    on_cleanup(move || {
+        if let Some(h) = ticker.try_get_value().flatten() {
+            h.clear();
+        }
+    });
+
     // Mantiene el hilo al final mientras llega el streaming.
     Effect::new(move |_| {
         let _ = messages.get();
         let _ = streaming.get();
+        let _ = live.with(Option::is_some);
         if let Some(el) = scroller.get() {
             el.set_scroll_top(el.scroll_height());
         }
@@ -858,6 +1034,7 @@ pub fn AssistantPanel(
             role: ChatRole::User,
             content,
             model: None,
+            steps: Vec::new(),
         });
         let atts = attachments.get_untracked();
         messages.set(next.clone());
@@ -866,6 +1043,7 @@ pub fn AssistantPanel(
         error.set(None);
         running.set(true);
         streaming.set(Some(String::new()));
+        live.set(Some(LiveRun::chat(now_ms())));
         let repo = repo_sv.get_value();
         let (fut, c) = stream(
             Chat {
@@ -879,12 +1057,22 @@ pub fn AssistantPanel(
                         text.push_str(&chunk);
                     }
                 });
+                if live
+                    .with_untracked(|r| r.as_ref().is_some_and(|r| r.phase == LivePhase::Waiting))
+                {
+                    live.try_update(|r| {
+                        if let Some(r) = r {
+                            r.writing();
+                        }
+                    });
+                }
             },
         );
         cancel.set_value(Some(c));
         spawn(async move {
             let result = fut.await;
             running.try_set(false);
+            live.try_set(None);
             cancel.set_value(None);
             match result {
                 Ok(reply) => {
@@ -901,6 +1089,7 @@ pub fn AssistantPanel(
                         content: text,
                         // #222: el modelo que respondió (el concreto si se pidió un router)
                         model: Some(reply.model).filter(|m| !m.is_empty()),
+                        steps: Vec::new(),
                     });
                     messages.set(all.clone());
                     persist.run((all, atts));
@@ -935,6 +1124,7 @@ pub fn AssistantPanel(
             role: ChatRole::User,
             content: task.clone(),
             model: None,
+            steps: Vec::new(),
         });
         let atts = attachments.get_untracked();
         messages.set(next.clone());
@@ -943,16 +1133,31 @@ pub fn AssistantPanel(
         error.set(None);
         agent_steps.set(Vec::new());
         agent_running.set(true);
-        spawn(async move {
-            match call(AgentRun {
+        live.set(Some(LiveRun::agent(now_ms())));
+        let (fut, c) = stream(
+            AgentRun {
                 repo,
                 task,
                 mode,
                 max_steps: 8,
                 budget_bytes: 24_000,
-            })
-            .await
-            {
+            },
+            move |chunk| {
+                if let Some(progress) = parse_progress(&chunk) {
+                    live.try_update(|r| {
+                        if let Some(r) = r {
+                            r.apply(progress);
+                        }
+                    });
+                }
+            },
+        );
+        cancel.set_value(Some(c));
+        spawn(async move {
+            let result = fut.await;
+            live.try_set(None);
+            cancel.set_value(None);
+            match result {
                 Ok(result) => {
                     if let Some(plan) = result.plan_markdown.clone() {
                         last_plan.set(Some(plan));
@@ -963,6 +1168,7 @@ pub fn AssistantPanel(
                         role: ChatRole::Assistant,
                         content: result.answer,
                         model: None,
+                        steps: Vec::new(),
                     });
                     messages.set(all.clone());
                     persist.run((all, atts));
@@ -971,7 +1177,11 @@ pub fn AssistantPanel(
                     if e.code == "ai.not-configured" {
                         store.set_ai_wizard(true);
                     }
-                    error.set(Some(e.message));
+                    if e.code == "agent.cancelled" || e.code == "ai.cancelled" {
+                        store.toast(ToastKind::Info, t("assistant.agent_cancelled"), None);
+                    } else {
+                        error.set(Some(e.message));
+                    }
                 }
             }
             agent_running.try_set(false);
@@ -1347,6 +1557,7 @@ pub fn AssistantPanel(
                             }
                         })
                 }}
+                <LiveIndicator run=live now=now on_stop=move |()| cancel_run() />
                 {move || {
                     error
                         .get()
@@ -1561,11 +1772,6 @@ pub fn AssistantPanel(
                         <button class="btn ghost sm" on:click=move |_| download_plan.get_value()()>
                             <Icon name="download" /> " " {move || t("assistant.plan_download")}
                         </button>
-                    </Show>
-                    <Show when=move || agent_running.get()>
-                        <span class="muted" role="status">
-                            {move || t("assistant.agent_running")}
-                        </span>
                     </Show>
                     <span class="grow"></span>
                     <div
