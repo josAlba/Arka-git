@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Visor de imágenes y binarios en el diff** (F-37, #211): en el detalle de commit, Cambios, el stash y Comparar,
+  las imágenes (PNG, JPEG, GIF, WebP, SVG y AVIF) se ven antes/después lado a lado o con cortinilla, con formato,
+  dimensiones, tamaño y hash, y un placeholder si el archivo se añadió o se borró. El SVG se muestra siempre dentro
+  de `<img>` (sus scripts no se ejecutan). Los demás binarios muestran tamaño antes/después, hash corto y tipo MIME
+  sin intentar pintar su contenido, y los punteros de Git LFS su OID y tamaño. Por encima de 10 MiB no se carga el
+  contenido y se ofrece «Abrir en el visor del sistema». La carga es perezosa y respeta `prefers-reduced-motion`.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido

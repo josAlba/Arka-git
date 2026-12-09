@@ -1888,3 +1888,112 @@ Escenario: Instalada con .deb
   Cuando pulso "Buscar actualizaciones"
   Entonces se me indica que la actualice con el gestor de paquetes
 ```
+
+## F-37 · Visor de imágenes y binarios en el diff — P2
+
+**Objetivo**: revisar de forma útil los cambios en imágenes y otros binarios en lugar de «Binary files differ» o de un
+volcado ilegible. Relacionado con F-02.3 (detalle de commit), F-04 (Cambios), F-10 (stash) y F-30 (Comparar) (#211).
+
+### F-37.1 Detección
+- Un archivo del diff se previsualiza si git lo marca como binario (`Binary files … differ` o `GIT binary patch`; en
+  Cambios, `FileDiffDto.binary`), si su extensión es de imagen (`png`, `jpg`/`jpeg`, `gif`, `webp`, `svg`, `avif`;
+  el SVG es texto para git y se previsualiza encima de su diff) o si el diff es un puntero de Git LFS.
+- El tipo de cada lado lo decide el **contenido**: firma de la cabecera (PNG, JPEG, GIF, WebP, AVIF, `<svg` al
+  principio en el SVG), puntero LFS y heurística de git (byte NUL en los primeros 8000 bytes). La extensión solo
+  sirve para el MIME de binarios conocidos o cuando no se lee el contenido. Un `.png` que no empieza por la firma PNG
+  es un binario desconocido: **nunca** se intenta mostrar un binario desconocido como texto ni como imagen.
+- Dimensiones leídas de la cabecera sin dependencias externas: IHDR (PNG), pantalla lógica (GIF), SOFn (JPEG),
+  `VP8 `/`VP8L`/`VP8X` (WebP), caja `ispe` (AVIF) y `width`/`height` o `viewBox` (SVG).
+
+### F-37.2 Imágenes
+- **Antes / Después** lado a lado (en una columna en pantallas estrechas) sobre un fondo de tablero para distinguir
+  la transparencia, con formato, dimensiones (`640 × 480`), tamaño y hash corto de cada lado.
+- **Cortinilla** (solo con los dos lados cargados): las dos versiones superpuestas y un control deslizante accesible
+  («Posición de la cortinilla», teclado con flechas) que descubre la nueva sobre la anterior.
+- **Placeholder** del lado que falta: «No existía: archivo añadido» o «Ya no existe: archivo borrado».
+- Se muestran con `<img src="data:<mime>;base64,…">`. El **SVG** también va en `<img>`: nunca se inserta en el DOM,
+  así que sus scripts no se ejecutan. La CSP de Tauri ya permite `img-src data:` (no se cambia).
+- Si el WebView no sabe decodificar el formato (p. ej. AVIF en un WebView antiguo) se muestra «Este visor no puede
+  mostrar el formato» con «Abrir en el visor del sistema».
+
+### F-37.3 Otros binarios
+- Tabla con **tamaño** antes/después (y la diferencia, `+1.5 KB`), **hash corto** de cada lado y **tipo MIME**
+  (por firma: PDF, ZIP, gzip, WASM, ELF, SQLite, WOFF2; si no, por extensión; si no, `application/octet-stream`),
+  y el aviso «Archivo binario: no se muestra su contenido».
+- Acción **«Abrir en el visor del sistema»**.
+
+### F-37.4 Límite de tamaño y carga
+- Límite de **10 MiB** por lado (`BLOB_PREVIEW_LIMIT`): por encima no se lee el contenido, solo tamaño, tipo y hash,
+  con el aviso «El archivo supera el límite de vista previa (10 MB)» y «Abrir en el visor del sistema».
+- «Abrir en el visor del sistema» abre el archivo del árbol de trabajo en su sitio; una revisión o el índice se
+  copian antes a un temporal (`<hash>-<nombre>` en la carpeta temporal del sistema) y se abren con la aplicación
+  predeterminada.
+- **Perezoso**: cada visor pide sus lados cuando entra en pantalla (`IntersectionObserver`) y las imágenes llevan
+  `loading="lazy"`. La única transición (opacidad de la imagen) solo existe con `prefers-reduced-motion:
+  no-preference`.
+
+### F-37.5 Git LFS
+- Si un lado es un puntero de Git LFS se muestran sus metadatos (**OID** y **tamaño** del objeto real) en lugar del
+  contenido, con la nota de que el contenido está en el almacenamiento LFS. Descargar y previsualizar el objeto LFS
+  es parte de #206.
+
+### F-37.6 Dónde
+| Pantalla | Antes | Después |
+|---|---|---|
+| Detalle de commit (Historial) | padre elegido o `<hash>^` | `<hash>` |
+| Cambios, sin preparar | índice | árbol de trabajo (disco) |
+| Cambios, preparado | `HEAD` | índice |
+| Stash | `stash@{n}^1` | `stash@{n}` |
+| Comparar (F-30) | merge base (o la base sin ancestro común) | comparada |
+
+### F-37.7 Contrato y arquitectura
+- Query `vc.blob` (`VcBlob { repo, path, side }` → `BlobDto`) con `BlobSideDto` = `rev { rev }` | `index` |
+  `workTree`. `BlobDto`: `exists`, `size`, `mime`, `kind` (`image`, `binary`, `text`, `lfsPointer`), `format`,
+  `width`, `height`, `shortHash`, `data` (base64, solo imágenes dentro del límite), `tooLarge` y `lfs { oid, size }`.
+  Un lado que no existe no es un error (`exists: false`). Errores: `blob.invalid-path` (vacía, absoluta, `..`,
+  empieza por `-` o con caracteres de control) y `blob.invalid-rev` (vacía, espacios, `:`, `..` o empieza por `-`).
+- Comando de aplicación `shell.openBlob` (`OpenBlob { repo, path, side }`) en `src-tauri` con
+  `tauri-plugin-opener` desde Rust (la ventana no gana permisos).
+- Lógica pura en `arka-core` (`version_control::domain::blob`: detección, dimensiones, LFS, base64, validación) y
+  handler `BlobQueryHandler` sobre el puerto `BlobGateway`. El adaptador `GitBlobs` (`arka-infra`) usa
+  `git cat-file --batch-check` y `git cat-file blob` (sin filtros: un puntero LFS llega tal cual) con argumentos en
+  array y lee el árbol de trabajo del disco (`git hash-object --no-filters` para el hash); se prueba contra
+  repositorios temporales.
+- En la UI, `binary_diff.rs` (puro, con tests nativos) decide qué archivos de un parche se previsualizan y los lados
+  de cada pantalla; el componente `BlobCompare`/`BinaryPreviews` se usa desde `DiffView`, `SelectableDiff` y el
+  diálogo del stash.
+
+### Fuera de alcance (F-37, MVP)
+- Límite de tamaño **configurable** en Ajustes (ahora fijo en 10 MiB).
+- Visor de PDF con páginas, edición o anotación de imágenes y diferencia píxel a píxel.
+- Descargar y mostrar el contenido de objetos Git LFS (#206).
+- Archivos sin seguimiento guardados en el tercer padre de un stash (`stash@{n}^3`).
+
+```gherkin
+Escenario: Imagen modificada
+  Dado un commit que cambia logo.png de 48×32 a 64×32
+  Cuando abro su diff en el detalle del commit
+  Entonces veo las dos versiones con sus dimensiones, tamaño y hash
+  Y puedo cambiar a la cortinilla y moverla con el teclado
+
+Escenario: Imagen añadida
+  Dado un commit que añade icon.svg
+  Cuando abro su diff
+  Entonces veo solo la versión nueva dentro de <img> y un placeholder «No existía» en el lado anterior
+
+Escenario: Binario desconocido
+  Dado un cambio sin preparar en model.bin
+  Cuando lo selecciono en Cambios
+  Entonces veo tamaño antes/después, hash corto y tipo MIME
+  Y no se muestra su contenido como texto
+
+Escenario: Archivo demasiado grande
+  Dado una imagen de 50 MB en un commit
+  Cuando abro su diff
+  Entonces veo el aviso de límite y «Abrir en el visor del sistema» la abre con la aplicación predeterminada
+
+Escenario: Puntero de Git LFS
+  Dado un archivo gestionado con Git LFS
+  Cuando abro su diff
+  Entonces veo el OID y el tamaño del objeto LFS de cada lado
+```
