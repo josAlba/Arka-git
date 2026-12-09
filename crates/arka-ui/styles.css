@@ -15461,3 +15461,228 @@ button.sig-badge:focus-visible {
 .patch-wizard .choice {
   text-align: left;
 }
+
+/* ─────────── F-37 (#211): visor de imágenes y binarios en el diff ─────────── */
+.blob-viewer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  font-size: var(--font-sm);
+}
+.blob-viewer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.blob-viewer-path {
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.blob-mode {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+.blob-mode .btn {
+  border-color: transparent;
+}
+.blob-mode .btn.active {
+  background: var(--bg-3);
+  border-color: var(--accent);
+  color: var(--fg-0);
+}
+.blob-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-1);
+  padding: var(--space-3);
+}
+.blob-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.blob-side {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.blob-side-label {
+  font-weight: 600;
+  color: var(--fg-1);
+  font-size: var(--font-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+/* Tablero de ajedrez para distinguir las zonas transparentes de la imagen. */
+.blob-canvas,
+.blob-curtain-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+  max-height: 360px;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-2);
+  background-image:
+    linear-gradient(45deg, var(--bg-3) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--bg-3) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--bg-3) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--bg-3) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  overflow: hidden;
+}
+.blob-image {
+  display: block;
+  max-width: 100%;
+  max-height: 340px;
+  object-fit: contain;
+  image-rendering: auto;
+}
+.blob-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--fg-1);
+}
+.blob-hash {
+  font-family: var(--mono);
+  color: var(--fg-2);
+}
+.blob-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 140px;
+  padding: var(--space-3);
+  text-align: center;
+  color: var(--fg-1);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+.blob-side.missing .blob-placeholder {
+  min-height: 180px;
+}
+.blob-curtain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.blob-curtain-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.blob-curtain-stage {
+  padding: 0;
+}
+/* Las dos versiones ocupan la misma caja para que la cortinilla las alinee. */
+.blob-curtain-stage > .blob-image {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 320px;
+  max-height: none;
+}
+.blob-curtain-after {
+  position: relative;
+}
+.blob-curtain-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.blob-curtain-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--fg-1);
+}
+.blob-curtain-range {
+  flex: 1;
+  accent-color: var(--accent);
+}
+.blob-binary-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.blob-binary-table th,
+.blob-binary-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: normal;
+}
+.blob-binary-table thead th,
+.blob-binary-table tbody th {
+  color: var(--fg-1);
+}
+.blob-note {
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.blob-too-large {
+  align-items: center;
+}
+.blob-lfs-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+.blob-lfs-meta dt {
+  color: var(--fg-1);
+}
+.blob-lfs-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+}
+.blob-viewer .btn:focus-visible,
+.blob-curtain-range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .blob-image {
+    transition: opacity var(--transition);
+  }
+}
+@media (max-width: 720px) {
+  .blob-sides {
+    grid-template-columns: 1fr;
+  }
+}

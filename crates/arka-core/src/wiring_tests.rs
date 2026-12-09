@@ -362,6 +362,10 @@ fn bus() -> Bus {
             FakePatches::default(),
         )))
         .register::<VcApplyPatch, _>(vc::ApplyPatchHandler::new(Arc::new(FakePatches::default())))
+        // F-37: visor de imágenes y binarios
+        .register::<VcBlob, _>(vc::BlobQueryHandler::new(
+            Arc::new(vc::FakeBlobs::default()),
+        ))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
@@ -724,9 +728,10 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenAssistantWindow::TYPE,
         NotifySystem::TYPE,
         PickPatchFiles::TYPE,
+        OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 272 - app_only.len());
+    assert_eq!(registered.len(), 274 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

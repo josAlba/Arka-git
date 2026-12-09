@@ -16,6 +16,8 @@ use leptos::prelude::*;
 use super::submodules::change_label;
 use super::wizards::ignore::{IgnoreChoice, IgnoreWizard};
 use super::wizards::rules_editor::RulesEditor;
+use crate::binary_diff::working_sides;
+use crate::components::blob_viewer::BlobSides;
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
@@ -1439,6 +1441,10 @@ pub fn ChangesView(
                                 <SelectableDiff
                                     diff=Signal::derive(move || file_diff.get())
                                     selection=selection
+                                    blobs=Signal::derive(move || {
+                                        sel.with(|s| s.as_ref().map(|(_, staged)| working_sides(*staged)))
+                                            .map(|(old, new)| BlobSides { repo: path.get_value(), old, new })
+                                    })
                                 />
                             }
                                 .into_any()

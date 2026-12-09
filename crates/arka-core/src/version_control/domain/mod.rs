@@ -2,6 +2,7 @@
 
 pub mod archive;
 pub mod bisect;
+pub mod blob;
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;

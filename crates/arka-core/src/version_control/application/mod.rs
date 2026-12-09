@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod bisect;
+pub mod blobs;
 pub mod compare;
 pub mod conflicts;
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub mod worktrees;
 
 pub use archive::*;
 pub use bisect::*;
+pub use blobs::*;
 pub use compare::*;
 pub use conflicts::*;
 pub use handlers::*;

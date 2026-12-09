@@ -35,9 +35,9 @@ use arka_infra::git_history::GitHistorySource;
 use arka_infra::mcp::McpServer;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
 use arka_infra::{
-    AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBranches,
-    GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
-    GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
+    AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBlobs,
+    GitBranches, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles,
+    GitIntegration, GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource,
     GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner,
     GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
     GitWorktrees, HookRunLog, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
@@ -47,7 +47,7 @@ use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
 use crate::shell::{
-    NotifySystemHandler, OpenAssistantWindowHandler, OpenExternalHandler,
+    NotifySystemHandler, OpenAssistantWindowHandler, OpenBlobHandler, OpenExternalHandler,
     OpenSystemTerminalHandler, PickDirectoryHandler, PickPatchFilesHandler, SaveMarkdownHandler,
     ShowInFolderHandler,
 };
@@ -140,6 +140,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let bisect = Arc::new(arka_infra::git::GitBisect::new(git.clone()));
     // F-36: exportar e importar parches.
     let patches = Arc::new(GitPatches::new(git.clone()));
+    // F-37: visor de imágenes y binarios del diff.
+    let blobs: Arc<dyn vc::BlobGateway> = Arc::new(GitBlobs::new(git.clone()));
     // F-33: revisión de código (estado local por repo y revisión; reutiliza F-30 y gh).
     let review_git = Arc::new(GitReview::new(git.clone()));
     let review_store = Arc::new(JsonDocumentStore::new(
@@ -259,6 +261,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
         .register::<OpenAssistantWindow, _>(OpenAssistantWindowHandler(app.clone()))
+        .register::<OpenBlob, _>(OpenBlobHandler {
+            app: app.clone(),
+            blobs: blobs.clone(),
+        })
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
         // F-34 (#56): actualizaciones firmadas desde GitHub Releases.
         .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
@@ -441,6 +447,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<MarkBisect, _>(vc::MarkBisectHandler::new(bisect.clone()))
         .register::<ResetBisect, _>(vc::ResetBisectHandler::new(bisect))
+        // F-37: visor de imágenes y binarios
+        .register::<VcBlob, _>(vc::BlobQueryHandler::new(blobs))
         .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
             compare.clone(),
             working_tree.clone(),

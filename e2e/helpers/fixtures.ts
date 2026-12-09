@@ -1337,6 +1337,98 @@ export const patchPlainPreview = {
   conflictingFiles: [],
 };
 
+/** F-37 (#211): PNG reales de 48×32 (rojo) y 64×32 (azul) y un SVG de 32×32 para el visor. */
+export const PNG_BEFORE =
+  'iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAN0lEQVR4nO3OMREAMAgEMASz4rdS6oJnyF0EpF7PKRUfCAkJCaUHQkJCQumBkJCQUHogJCS07AOLGoaX5c1NGAAAAABJRU5ErkJggg==';
+export const PNG_AFTER =
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAATUlEQVR4nO3PwQkAIBDAsJvbcVzSr0P4CEKhA6Sz9vm64YIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACx67av+Y8VObEk4AAAAASUVORK5CYII=';
+export const SVG_ICON =
+  'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTIiIGZpbGw9IiM5ZWNlNmEiLz48L3N2Zz4=';
+
+const pngBlob = (path: string, data: string, width: number, size: number, hash: string) => ({
+  path,
+  exists: true,
+  size,
+  mime: 'image/png',
+  kind: 'image',
+  format: 'PNG',
+  width,
+  height: 32,
+  shortHash: hash,
+  data,
+  tooLarge: false,
+});
+
+/**
+ * F-37: lados de `vc.blob` por `<lado>|<ruta>`. `rev^` es el padre (antes) y `rev` la revisión
+ * (después) en el detalle de commit; `index` y `workTree`, el antes/después de Cambios.
+ */
+export const blobs: Record<string, Record<string, unknown>> = {
+  'rev^|assets/logo.png': pngBlob('assets/logo.png', PNG_BEFORE, 48, 112, '1a2b3c4'),
+  'rev|assets/logo.png': pngBlob('assets/logo.png', PNG_AFTER, 64, 134, '5d6e7f8'),
+  'rev|assets/new.svg': {
+    path: 'assets/new.svg',
+    exists: true,
+    size: 116,
+    mime: 'image/svg+xml',
+    kind: 'image',
+    format: 'SVG',
+    width: 32,
+    height: 32,
+    shortHash: '9a8b7c6',
+    data: SVG_ICON,
+    tooLarge: false,
+  },
+  'rev|assets/huge.png': {
+    path: 'assets/huge.png',
+    exists: true,
+    size: 52428800,
+    mime: 'image/png',
+    kind: 'image',
+    format: 'PNG',
+    shortHash: 'fe12dc3',
+    tooLarge: true,
+  },
+  'rev^|media/video.psd': {
+    path: 'media/video.psd',
+    exists: true,
+    size: 131,
+    mime: 'image/vnd.adobe.photoshop',
+    kind: 'lfsPointer',
+    shortHash: 'aa11bb2',
+    lfs: { oid: 'sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393', size: 1048576 },
+  },
+  'rev|media/video.psd': {
+    path: 'media/video.psd',
+    exists: true,
+    size: 131,
+    mime: 'image/vnd.adobe.photoshop',
+    kind: 'lfsPointer',
+    shortHash: 'cc33dd4',
+    lfs: { oid: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08', size: 2097152 },
+  },
+  'index|assets/model.bin': {
+    path: 'assets/model.bin',
+    exists: true,
+    size: 2048,
+    mime: 'application/octet-stream',
+    kind: 'binary',
+    shortHash: '0f1e2d3',
+    tooLarge: false,
+  },
+  'workTree|assets/model.bin': {
+    path: 'assets/model.bin',
+    exists: true,
+    size: 3584,
+    mime: 'application/octet-stream',
+    kind: 'binary',
+    shortHash: '4c5b6a7',
+    tooLarge: false,
+  },
+  'index|assets/logo.png': pngBlob('assets/logo.png', PNG_BEFORE, 48, 112, '1a2b3c4'),
+  'workTree|assets/logo.png': pngBlob('assets/logo.png', PNG_AFTER, 64, 134, '5d6e7f8'),
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1427,4 +1519,8 @@ export const fixtures = {
   patchExportCommits: patchExportCommits as Array<Record<string, unknown>>,
   patchPreview: patchPreview as Record<string, unknown>,
   patchPlainPreview: patchPlainPreview as Record<string, unknown>,
+  /** F-37: lados de `vc.blob` (ver `blobs`). */
+  blobs,
+  /** F-37: rutas que `vc.fileDiff` devuelve como binarias. */
+  binaryPaths: [] as string[],
 };

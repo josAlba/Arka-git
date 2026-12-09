@@ -2,6 +2,7 @@
 
 pub mod archive;
 pub mod bisect;
+pub mod blobs;
 pub mod compare;
 pub mod conflict;
 pub mod hooks;
@@ -25,6 +26,7 @@ pub mod worktrees;
 
 pub use archive::GitArchive;
 pub use bisect::GitBisect;
+pub use blobs::GitBlobs;
 pub use compare::GitRefCompare;
 pub use conflict::GitConflict;
 pub use hooks::{GitHooks, HookRunLog};
