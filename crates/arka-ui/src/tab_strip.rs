@@ -80,15 +80,24 @@ fn row_width(widths: &[f64], indices: &[usize], gap: f64) -> f64 {
 /// - `more`: ancho del botón «Más» (con su separación), que solo se reserva si hace falta.
 /// - `active`: pestaña activa, que siempre queda visible. Si no cabía, sustituye a las
 ///   últimas visibles hasta que entra.
+/// - `primary`: solo las `primary` primeras pestañas (las principales) optan a la barra; el
+///   resto va siempre al menú «Más» salvo la activa, que se añade tras las principales.
 ///
 /// Las pestañas se muestran enteras o no se muestran: nunca se cortan.
-pub fn fit_tabs(widths: &[f64], gap: f64, available: f64, more: f64, active: usize) -> TabFit {
+pub fn fit_tabs(
+    widths: &[f64],
+    gap: f64,
+    available: f64,
+    more: f64,
+    active: usize,
+    primary: usize,
+) -> TabFit {
     let len = widths.len();
     if len == 0 {
         return TabFit::default();
     }
     let all: Vec<usize> = (0..len).collect();
-    if row_width(widths, &all, gap) <= available + EPSILON {
+    if primary >= len && row_width(widths, &all, gap) <= available + EPSILON {
         return TabFit::all(len);
     }
     let active = active.min(len - 1);
@@ -96,7 +105,7 @@ pub fn fit_tabs(widths: &[f64], gap: f64, available: f64, more: f64, active: usi
     let fits = |indices: &[usize]| row_width(widths, indices, gap) <= budget + EPSILON;
 
     let mut visible: Vec<usize> = Vec::new();
-    for i in 0..len {
+    for i in 0..len.min(primary) {
         visible.push(i);
         if !fits(&visible) {
             visible.pop();
@@ -172,11 +181,11 @@ mod tests {
 
     #[test]
     fn f_256_everything_fits_without_the_more_button() {
-        let fit = fit_tabs(&[100.0, 100.0, 100.0], 2.0, 304.0, 80.0, 0);
+        let fit = fit_tabs(&[100.0, 100.0, 100.0], 2.0, 304.0, 80.0, 0, usize::MAX);
         assert_eq!(fit, TabFit::all(3));
         // Medio píxel de redondeo no manda una pestaña al menú.
         assert_eq!(
-            fit_tabs(&[100.0, 100.0], 2.0, 201.6, 80.0, 1),
+            fit_tabs(&[100.0, 100.0], 2.0, 201.6, 80.0, 1, usize::MAX),
             TabFit::all(2)
         );
     }
@@ -184,7 +193,7 @@ mod tests {
     #[test]
     fn f_256_the_tabs_that_do_not_fit_go_to_the_menu() {
         // 5 × 100 + gaps no caben en 400; con «Más» (80) quedan 320 → 3 pestañas (304).
-        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 0);
+        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 0, usize::MAX);
         assert_eq!(fit.visible, [0, 1, 2]);
         assert_eq!(fit.overflow, [3, 4]);
     }
@@ -193,7 +202,7 @@ mod tests {
     fn f_256_no_tab_is_cut_in_half() {
         // Con 319 px tras reservar «Más», la tercera pestaña (hasta 304) cabe y la cuarta no.
         let widths = [100.0; 4];
-        let fit = fit_tabs(&widths, 2.0, 399.0, 80.0, 0);
+        let fit = fit_tabs(&widths, 2.0, 399.0, 80.0, 0, usize::MAX);
         assert_eq!(fit.visible, [0, 1, 2]);
         assert_eq!(fit.overflow, [3]);
         let used = row_width(&widths, &fit.visible, 2.0) + 80.0;
@@ -202,7 +211,7 @@ mod tests {
 
     #[test]
     fn f_256_an_overflowed_active_tab_replaces_the_last_visible() {
-        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 4);
+        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 4, usize::MAX);
         assert_eq!(fit.visible, [0, 1, 4]);
         assert_eq!(fit.overflow, [2, 3]);
     }
@@ -211,27 +220,61 @@ mod tests {
     fn f_256_a_wide_active_tab_displaces_as_many_tabs_as_needed() {
         // La activa (200) no cabe en el hueco de la última visible: salen dos.
         let widths = [100.0, 100.0, 100.0, 100.0, 200.0];
-        let fit = fit_tabs(&widths, 2.0, 400.0, 80.0, 4);
+        let fit = fit_tabs(&widths, 2.0, 400.0, 80.0, 4, usize::MAX);
         assert_eq!(fit.visible, [0, 4]);
         assert_eq!(fit.overflow, [1, 2, 3]);
     }
 
     #[test]
     fn f_256_the_active_tab_stays_visible_even_without_room() {
-        let fit = fit_tabs(&[100.0, 100.0, 300.0], 2.0, 200.0, 80.0, 2);
+        let fit = fit_tabs(&[100.0, 100.0, 300.0], 2.0, 200.0, 80.0, 2, usize::MAX);
         assert_eq!(fit.visible, [2]);
         assert_eq!(fit.overflow, [0, 1]);
     }
 
     #[test]
     fn f_256_a_visible_active_tab_keeps_the_natural_order() {
-        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 1);
+        let fit = fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 1, usize::MAX);
         assert_eq!(fit.visible, [0, 1, 2]);
         assert!(fit.is_overflowed(4) && !fit.is_overflowed(1));
     }
 
     #[test]
     fn f_256_an_empty_bar_has_nothing_to_place() {
-        assert_eq!(fit_tabs(&[], 2.0, 400.0, 80.0, 0), TabFit::default());
+        assert_eq!(
+            fit_tabs(&[], 2.0, 400.0, 80.0, 0, usize::MAX),
+            TabFit::default()
+        );
+    }
+
+    #[test]
+    fn only_the_primary_tabs_go_to_the_bar_even_with_room() {
+        // Sobra sitio para las 6, pero solo las 3 principales van a la barra.
+        let fit = fit_tabs(&[100.0; 6], 2.0, 2000.0, 80.0, 0, 3);
+        assert_eq!(fit.visible, [0, 1, 2]);
+        assert_eq!(fit.overflow, [3, 4, 5]);
+    }
+
+    #[test]
+    fn an_active_secondary_tab_is_shown_after_the_primaries() {
+        let fit = fit_tabs(&[100.0; 6], 2.0, 2000.0, 80.0, 4, 3);
+        assert_eq!(fit.visible, [0, 1, 2, 4]);
+        assert_eq!(fit.overflow, [3, 5]);
+    }
+
+    #[test]
+    fn primary_tabs_still_overflow_when_the_bar_is_narrow() {
+        // 3 principales no caben en 250 − 80: solo entra una.
+        let fit = fit_tabs(&[100.0; 6], 2.0, 250.0, 80.0, 0, 3);
+        assert_eq!(fit.visible, [0]);
+        assert_eq!(fit.overflow, [1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn with_every_tab_primary_and_room_there_is_no_menu() {
+        assert_eq!(
+            fit_tabs(&[100.0; 3], 2.0, 2000.0, 80.0, 0, 3),
+            TabFit::all(3)
+        );
     }
 }
