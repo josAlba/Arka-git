@@ -498,6 +498,11 @@ export async function installTauriMock(
             return data.trustedKeys;
           case 'vc.lfs.status':
             return data.lfsStatus;
+          // F-26.13/F-26.14 (#206)
+          case 'vc.lfs.fetch':
+            return null;
+          case 'vc.lfs.fsck':
+            return data.lfsFsck;
           case 'vc.ignore.preview': {
             // F-27.2: con el .gitignore de la carpeta, el archivo destino es el de su carpeta.
             if (payload.target === 'folder-gitignore') {

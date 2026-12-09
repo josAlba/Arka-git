@@ -16114,3 +16114,144 @@ button.sig-badge:focus-visible {
     animation: none;
   }
 }
+
+/* ─────────── F-26.12–F-26.15 · Objetos y acciones de Git LFS (#206) ─────────── */
+.lfs-objects-wrap {
+  overflow-x: auto;
+}
+.lfs-objects .lfs-file {
+  display: table-row;
+  min-height: 0;
+  padding: 0;
+}
+.lfs-objects .lfs-file td {
+  border-bottom: 1px solid var(--border);
+}
+.lfs-objects .lfs-file:last-child td {
+  border-bottom: 0;
+}
+.lfs-objects .lfs-file:hover,
+.lfs-objects .lfs-file:focus-within {
+  background: var(--bg-hover);
+}
+.lfs-objects .num {
+  text-align: right;
+  white-space: nowrap;
+}
+.lfs-objects .lfs-path {
+  max-width: 320px;
+}
+.lfs-oid {
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  font-size: var(--font-xs);
+}
+/* El color va en el punto: el texto conserva el contraste AA en ambos temas. */
+.lfs-objects .lfs-file .lfs-state {
+  color: var(--fg-1);
+}
+.lfs-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-2);
+}
+.lfs-state.pointer::before {
+  background: var(--warn);
+}
+.lfs-state.cached::before {
+  background: var(--accent);
+}
+.lfs-state.downloaded::before {
+  background: var(--ok);
+}
+.lfs-row-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.lfs-hooks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.lfs-fsck-result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  font-size: var(--font-sm);
+}
+.lfs-fsck-result.bad {
+  border-left-color: var(--danger);
+}
+.lfs-fsck-issues {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--font-xs);
+}
+.lfs-fsck-output {
+  margin: var(--space-1) 0 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--font-xs);
+}
+.file-row .lfs-badge {
+  font-size: var(--font-xs);
+}
+.lfs-pointer-diff {
+  margin: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  font-size: var(--font-sm);
+}
+.lfs-pointer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lfs-pointer-diff p {
+  margin: var(--space-1) 0 var(--space-2);
+}
+.lfs-pointer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+.lfs-pointer-side {
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+}
+.lfs-pointer-side dt {
+  color: var(--fg-2);
+  font-size: var(--font-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.lfs-pointer-side dd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 2px 0 0;
+}
+.lfs-pointer-side.old {
+  border-left: 3px solid var(--danger);
+}
+.lfs-pointer-side.new {
+  border-left: 3px solid var(--ok);
+}
+.clone-lfs-hint {
+  margin: 0;
+  font-size: var(--font-xs);
+}

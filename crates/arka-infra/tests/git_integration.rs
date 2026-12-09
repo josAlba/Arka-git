@@ -1387,6 +1387,7 @@ async fn clonar_emite_progreso_y_respeta_la_cancelacion() {
         path: target.clone(),
         branch: Some("dev".into()),
         depth: None,
+        skip_lfs: false,
         ..Default::default()
     };
     factory.clone_repo(req.clone(), &ctx).await.expect("clone");

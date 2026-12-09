@@ -252,7 +252,8 @@ impl RepositoryFactory for GitRepositoryFactory {
             args.push("--sparse".into());
         }
         args.extend(git_args!["--", &req.url, &req.path]);
-        let opts = GitOptions::from_ctx(ctx);
+        let mut opts = GitOptions::from_ctx(ctx);
+        opts.env.extend(clone_lfs_env(req.skip_lfs));
         self.git.exec_with(None, &args, &opts).await?;
         if let Some(dirs) = req.sparse.as_ref().filter(|d| !d.is_empty()) {
             let mut set = git_args!["sparse-checkout", "set", "--cone", "--"];
@@ -271,9 +272,27 @@ impl RepositoryFactory for GitRepositoryFactory {
     }
 }
 
+/// F-26.15: entorno del clon sin objetos LFS (solo punteros; `git lfs pull` los trae después).
+pub fn clone_lfs_env(skip_lfs: bool) -> Vec<(String, String)> {
+    if skip_lfs {
+        vec![("GIT_LFS_SKIP_SMUDGE".into(), "1".into())]
+    } else {
+        Vec::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_26_15_clonar_sin_lfs_salta_el_smudge() {
+        assert_eq!(
+            clone_lfs_env(true),
+            vec![("GIT_LFS_SKIP_SMUDGE".to_string(), "1".to_string())]
+        );
+        assert!(clone_lfs_env(false).is_empty());
+    }
 
     #[test]
     fn normaliza_la_raiz_de_git_al_formato_de_windows() {

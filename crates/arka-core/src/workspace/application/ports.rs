@@ -47,6 +47,8 @@ pub struct CloneRequest {
     pub filter: Option<arka_contract::PartialCloneFilterDto>,
     /// F-40.1: carpetas cono ya validadas (`Some(vec![])` = solo la raíz).
     pub sparse: Option<Vec<String>>,
+    /// F-26.15: clonar sin descargar los objetos de LFS (`GIT_LFS_SKIP_SMUDGE=1`).
+    pub skip_lfs: bool,
 }
 
 #[async_trait]

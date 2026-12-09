@@ -910,6 +910,13 @@ export const lfsStatus = {
   ],
 };
 
+/** F-26.14 (#206): resultado de `git lfs fsck --dry-run` (correcto por defecto). */
+export const lfsFsck = {
+  ok: true,
+  issues: [] as Array<{ scope: string; kind: string; detail: string }>,
+  output: 'Git LFS fsck OK',
+};
+
 /** F-25.7: caducidad del reflog (valores por defecto de git). */
 export const reflogExpiry = {
   reachable: { value: '90.days.ago', days: 90, never: false, isDefault: true },
@@ -1550,6 +1557,7 @@ export const fixtures = {
   /** F-26.4: rutas que ya existen (la vista previa de «Añadir» las marca). */
   existingPaths: ['src'] as string[],
   lfsStatus: lfsStatus as Record<string, unknown>,
+  lfsFsck: lfsFsck as Record<string, unknown>,
   reflogExpiry: reflogExpiry as Record<string, unknown>,
   recoverPreview: recoverPreview as Record<string, unknown>,
   largeFiles: largeFiles as Record<string, unknown>,

@@ -11907,6 +11907,97 @@ pub const DICT: &[Entry] = &[
         "Only the root files"
     ),
     entry!("clone.mode_summary", "Modo de clonado", "Clone mode"),
+    // ─────────── F-26.12–F-26.15 · Objetos y acciones de Git LFS (#206) ───────────
+    entry!("lfs.cached", "en caché", "cached"),
+    entry!("lfs.install_link", "Instalar git-lfs", "Install git-lfs"),
+    entry!(
+        "lfs.hooks_title",
+        "Git LFS no está activado en este repositorio.",
+        "Git LFS is not enabled in this repository."
+    ),
+    entry!(
+        "lfs.hooks_hint",
+        "Faltan el filtro o los hooks (git lfs install --local): los archivos nuevos podrían subirse como binarios normales.",
+        "The filter or hooks are missing (git lfs install --local): new files could be pushed as regular binaries."
+    ),
+    entry!("lfs.hooks_install", "Activar Git LFS", "Enable Git LFS"),
+    entry!("lfs.fetch", "Traer objetos", "Fetch objects"),
+    entry!(
+        "lfs.fetch_hint",
+        "Ejecuta git lfs fetch: descarga a .git/lfs sin cambiar los archivos",
+        "Runs git lfs fetch: downloads into .git/lfs without changing the files"
+    ),
+    entry!("lfs.fetched", "Objetos LFS traídos", "LFS objects fetched"),
+    entry!(
+        "lfs.fetch_failed",
+        "No se pudieron traer los objetos LFS",
+        "Could not fetch the LFS objects"
+    ),
+    entry!("lfs.pull_one", "Descargar {path}", "Download {path}"),
+    entry!(
+        "lfs.fetch_one",
+        "Traer {path} sin aplicarlo",
+        "Fetch {path} without applying it"
+    ),
+    entry!("lfs.fsck", "Comprobar integridad", "Check integrity"),
+    entry!(
+        "lfs.fsck_hint",
+        "Ejecuta git lfs fsck --dry-run (no mueve nada)",
+        "Runs git lfs fsck --dry-run (moves nothing)"
+    ),
+    entry!(
+        "lfs.fsck_ok",
+        "Objetos y punteros LFS correctos",
+        "LFS objects and pointers are OK"
+    ),
+    entry!(
+        "lfs.fsck_issues_one",
+        "{n} problema de integridad",
+        "{n} integrity problem"
+    ),
+    entry!(
+        "lfs.fsck_issues_many",
+        "{n} problemas de integridad",
+        "{n} integrity problems"
+    ),
+    entry!(
+        "lfs.fsck_failed",
+        "No se pudo comprobar la integridad de LFS",
+        "Could not check LFS integrity"
+    ),
+    entry!("lfs.objects_title", "Objetos de Git LFS", "Git LFS objects"),
+    entry!("lfs.col_path", "Ruta", "Path"),
+    entry!("lfs.col_oid", "OID", "OID"),
+    entry!("lfs.col_size", "Tamaño", "Size"),
+    entry!("lfs.col_state", "Estado", "State"),
+    entry!(
+        "lfs.pointer_diff_title",
+        "Puntero de Git LFS",
+        "Git LFS pointer"
+    ),
+    entry!(
+        "lfs.pointer_diff_hint",
+        "El archivo está en Git LFS: el commit solo guarda este puntero al objeto.",
+        "The file is in Git LFS: the commit only stores this pointer to the object."
+    ),
+    entry!("lfs.pointer_diff_before", "Antes", "Before"),
+    entry!("lfs.pointer_diff_after", "Después", "After"),
+    entry!("lfs.badge", "LFS", "LFS"),
+    entry!(
+        "lfs.badge_hint",
+        "Archivo gestionado por Git LFS",
+        "File managed by Git LFS"
+    ),
+    entry!(
+        "clone.lfs_objects",
+        "Descargar objetos LFS",
+        "Download LFS objects"
+    ),
+    entry!(
+        "clone.lfs_objects_off",
+        "Solo se clonarán los punteros (GIT_LFS_SKIP_SMUDGE=1). Descárgalos luego desde Dependencias.",
+        "Only the pointers will be cloned (GIT_LFS_SKIP_SMUDGE=1). Download them later from Dependencies."
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

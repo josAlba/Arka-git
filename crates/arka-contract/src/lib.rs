@@ -701,6 +701,9 @@ pub struct CloneRepository {
     /// F-40.1: sparse checkout en cono con estas carpetas (`--sparse` + `sparse-checkout set`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sparse: Option<Vec<String>>,
+    /// F-26.15: «Descargar objetos LFS» desactivado ⇒ `GIT_LFS_SKIP_SMUDGE=1` (solo punteros).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_lfs: bool,
 }
 message!(CloneRepository, "workspace.clone", Command, PathDto);
 
@@ -3038,16 +3041,20 @@ message!(
 );
 
 /// F-26.2: archivo rastreado por LFS.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LfsFileDto {
     pub path: String,
+    /// F-26.12: OID completo (`sha256`).
     pub oid: String,
     /// `false` = en el árbol solo está el puntero (falta `git lfs pull`).
     pub downloaded: bool,
     /// F-26.9: tamaño del objeto (`git lfs ls-files -s`), en bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// F-26.12: el objeto ya está en `.git/lfs` (tras `git lfs fetch`); solo con `--json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached: Option<bool>,
 }
 
 /// F-26.9: tipo de archivo para el desglose de Git LFS.
@@ -3083,6 +3090,9 @@ pub struct LfsStatusDto {
     pub patterns: Vec<String>,
     #[serde(default)]
     pub files: Vec<LfsFileDto>,
+    /// F-26.14: el filtro y los hooks de LFS están activos en este repositorio (`git lfs install`).
+    #[serde(default)]
+    pub hooks_installed: bool,
     /// F-26.9: suma de los tamaños conocidos.
     #[serde(default)]
     pub total_bytes: u64,
@@ -3101,8 +3111,50 @@ message!(VcLfsStatus, "vc.lfs.status", Query, LfsStatusDto);
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LfsPull {
     pub repo: String,
+    /// F-26.13: solo esta ruta (`--include=<ruta>`); sin ella, todos los objetos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include: Option<String>,
 }
 message!(LfsPull, "vc.lfs.pull", Command, ());
+
+/// F-26.13: `git lfs fetch` (descarga a `.git/lfs` sin tocar el árbol; streaming de progreso).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LfsFetch {
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include: Option<String>,
+}
+message!(LfsFetch, "vc.lfs.fetch", Command, ());
+
+/// F-26.14: problema que informa `git lfs fsck`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsFsckIssueDto {
+    /// `objects` o `pointer`.
+    pub scope: String,
+    /// `corruptObject`, `openError`, `nonCanonicalPointer`, `unexpectedGitObject`…
+    pub kind: String,
+    pub detail: String,
+}
+
+/// F-26.14: resultado de la comprobación de integridad.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsFsckDto {
+    pub ok: bool,
+    #[serde(default)]
+    pub issues: Vec<LfsFsckIssueDto>,
+    /// Salida de `git lfs fsck` (recortada).
+    #[serde(default)]
+    pub output: String,
+}
+
+/// F-26.14: `git lfs fsck --dry-run` (no mueve los objetos dañados: no muta).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcLfsFsck {
+    pub repo: String,
+}
+message!(VcLfsFsck, "vc.lfs.fsck", Query, LfsFsckDto);
 
 /// F-26.10: archivo grande que convendría llevar a Git LFS.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -7550,6 +7602,8 @@ mod tests {
             UpdateSubmoduleRemote::TYPE,
             VcLfsStatus::TYPE,
             LfsPull::TYPE,
+            LfsFetch::TYPE,
+            VcLfsFsck::TYPE,
             VcLargeFiles::TYPE,
             VcLfsTrackPreview::TYPE,
             ConfigureLfs::TYPE,
@@ -7851,6 +7905,45 @@ mod tests {
         assert_eq!(json["suggestedBackup"], "respaldo/main");
         assert_eq!(RecoverState::TYPE, "vc.recoverState");
         assert_eq!(VcReflogExpiry::TYPE, "vc.reflog.expiry");
+    }
+
+    #[test]
+    fn f_26_12_a_f_26_15_objetos_acciones_y_clon_sin_lfs() {
+        let pull: LfsPull = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
+        assert_eq!(pull.include, None);
+        let fetch: LfsFetch = serde_json::from_str(r#"{"repo":"/r","include":"a.psd"}"#).unwrap();
+        assert_eq!(fetch.include.as_deref(), Some("a.psd"));
+        assert_eq!(LfsFetch::TYPE, "vc.lfs.fetch");
+        assert_eq!(VcLfsFsck::TYPE, "vc.lfs.fsck");
+        let fsck = LfsFsckDto {
+            ok: false,
+            issues: vec![LfsFsckIssueDto {
+                scope: "objects".into(),
+                kind: "corruptObject".into(),
+                detail: "a.bin".into(),
+            }],
+            output: String::new(),
+        };
+        assert_eq!(
+            serde_json::to_value(&fsck).unwrap()["issues"][0]["kind"],
+            "corruptObject"
+        );
+        let status = LfsStatusDto {
+            hooks_installed: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&status).unwrap()["hooksInstalled"],
+            true
+        );
+        let clone: CloneRepository = serde_json::from_str(
+            r#"{"url":"u","parentDir":"/p","directoryName":"d","skipLfs":true}"#,
+        )
+        .unwrap();
+        assert!(clone.skip_lfs);
+        let old: CloneRepository =
+            serde_json::from_str(r#"{"url":"u","parentDir":"/p","directoryName":"d"}"#).unwrap();
+        assert!(!old.skip_lfs);
     }
 
     #[test]

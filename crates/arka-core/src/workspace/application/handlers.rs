@@ -343,6 +343,7 @@ impl Handler<CloneRepository> for CloneRepositoryHandler {
             depth: p.depth,
             filter: p.filter,
             sparse,
+            skip_lfs: p.skip_lfs,
         };
         self.factory.clone_repo(req, ctx).await?;
         remember(self.store.as_ref(), self.clock.as_ref(), &path).await?;
@@ -617,6 +618,7 @@ mod tests {
             depth: None,
             filter: None,
             sparse: None,
+            skip_lfs: false,
         }
     }
 
@@ -804,6 +806,18 @@ mod tests {
     }
 
     #[test]
+    fn f_26_15_clonar_sin_descargar_objetos_lfs() {
+        let f = Arc::new(FakeFactory::default());
+        let h = CloneRepositoryHandler::new(f.clone(), store(), clock());
+        let msg = CloneRepository {
+            skip_lfs: true,
+            ..clone_msg("https://github.com/a/assets.git", "")
+        };
+        run(&h, msg).unwrap();
+        assert!(f.clones.lock().unwrap()[0].skip_lfs);
+    }
+
+    #[test]
     fn f_01_4_clone_rama_profundidad_carpeta_invalidas_y_error_de_git() {
         let f = Arc::new(FakeFactory::default());
         let h = CloneRepositoryHandler::new(f.clone(), store(), clock());
@@ -831,6 +845,7 @@ mod tests {
         run(&h, good).unwrap();
         let req = f.clones.lock().unwrap()[0].clone();
         assert_eq!((req.branch.as_deref(), req.depth), (Some("dev"), Some(1)));
+        assert!(!req.skip_lfs);
         let failing = FakeFactory {
             failure: Some(crate::shared::DomainError::new("git.auth-failed", "x")),
             ..Default::default()
