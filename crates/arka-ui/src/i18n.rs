@@ -10734,6 +10734,86 @@ pub const DICT: &[Entry] = &[
         "Clave subida a GitHub",
         "Key uploaded to GitHub"
     ),
+    // ─────────── F-37 (#211): visor de imágenes y binarios ───────────
+    entry!(
+        "blob_viewer.aria",
+        "Vista previa de {path}",
+        "Preview of {path}"
+    ),
+    entry!(
+        "blob_viewer.loading",
+        "Cargando vista previa…",
+        "Loading preview…"
+    ),
+    entry!(
+        "blob_viewer.load_failed",
+        "No se pudo cargar la vista previa",
+        "Could not load the preview"
+    ),
+    entry!("blob_viewer.mode", "Modo de comparación", "Comparison mode"),
+    entry!("blob_viewer.side_by_side", "Lado a lado", "Side by side"),
+    entry!("blob_viewer.curtain", "Cortinilla", "Curtain"),
+    entry!(
+        "blob_viewer.curtain_position",
+        "Posición de la cortinilla",
+        "Curtain position"
+    ),
+    entry!("blob_viewer.before", "Antes", "Before"),
+    entry!("blob_viewer.after", "Después", "After"),
+    entry!(
+        "blob_viewer.missing_before",
+        "No existía: archivo añadido",
+        "Did not exist: file added"
+    ),
+    entry!(
+        "blob_viewer.missing_after",
+        "Ya no existe: archivo borrado",
+        "No longer exists: file deleted"
+    ),
+    entry!(
+        "blob_viewer.unsupported",
+        "Este visor no puede mostrar el formato",
+        "This viewer cannot display the format"
+    ),
+    entry!(
+        "blob_viewer.not_loaded",
+        "Vista previa no disponible",
+        "Preview not available"
+    ),
+    entry!(
+        "blob_viewer.too_large",
+        "El archivo supera el límite de vista previa ({limit}): no se carga su contenido.",
+        "The file exceeds the preview limit ({limit}): its content is not loaded."
+    ),
+    entry!(
+        "blob_viewer.open",
+        "Abrir en el visor del sistema",
+        "Open in system viewer"
+    ),
+    entry!(
+        "blob_viewer.open_side_aria",
+        "Abrir la versión «{side}» en el visor del sistema",
+        "Open the “{side}” version in the system viewer"
+    ),
+    entry!(
+        "blob_viewer.open_failed",
+        "No se pudo abrir el archivo",
+        "Could not open the file"
+    ),
+    entry!("blob_viewer.size", "Tamaño", "Size"),
+    entry!("blob_viewer.hash", "Hash", "Hash"),
+    entry!("blob_viewer.mime", "Tipo MIME", "MIME type"),
+    entry!(
+        "blob_viewer.binary_note",
+        "Archivo binario: no se muestra su contenido.",
+        "Binary file: its content is not shown."
+    ),
+    entry!("blob_viewer.lfs_oid", "OID de LFS", "LFS OID"),
+    entry!(
+        "blob_viewer.lfs_note",
+        "Puntero de Git LFS: el contenido real está en el almacenamiento LFS y no en el repositorio.",
+        "Git LFS pointer: the real content lives in LFS storage, not in the repository."
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

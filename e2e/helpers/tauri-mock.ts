@@ -231,8 +231,14 @@ export async function installTauriMock(
           case 'vc.diff':
             if (data.commitFileDiff) return data.commitFileDiff;
             return 'diff --git a/crates/arka-ui/src/a11y.rs b/crates/arka-ui/src/a11y.rs\nindex 1111111..2222222 100644\n--- a/crates/arka-ui/src/a11y.rs\n+++ b/crates/arka-ui/src/a11y.rs\n@@ -1,2 +1,3 @@\n # Arka Git\n+Nueva línea E2E\n';
-          case 'vc.fileDiff':
-            return fileDiff(String(payload.path ?? 'README.md'));
+          case 'vc.fileDiff': {
+            const path = String(payload.path ?? 'README.md');
+            // F-37: los binarios llegan sin hunks.
+            if ((data.binaryPaths as string[]).includes(path)) {
+              return { ...fileDiff(path), binary: true, added: 0, hunks: [] };
+            }
+            return fileDiff(path);
+          }
           case 'vc.status':
             return data.status;
           case 'vc.branches':
@@ -772,6 +778,25 @@ export async function installTauriMock(
           case 'shell.showInFolder':
           case 'shell.openAssistantWindow':
           case 'shell.openTerminal':
+            return null;
+          // F-37: un lado del visor de binarios (`rev^` = padre, `rev` = revisión).
+          case 'vc.blob': {
+            const side = payload.side as { kind: string; rev?: string };
+            const rev = String(side.rev ?? '');
+            const key =
+              side.kind === 'rev' ? (/\^1?$/.test(rev) ? 'rev^' : 'rev') : side.kind;
+            const path = String(payload.path ?? '');
+            return (
+              (data.blobs as Record<string, unknown>)[`${key}|${path}`] ?? {
+                path,
+                exists: false,
+                size: 0,
+                mime: 'application/octet-stream',
+                kind: 'binary',
+              }
+            );
+          }
+          case 'shell.openBlob':
             return null;
           default:
             if (!unknown.includes(type)) unknown.push(type);

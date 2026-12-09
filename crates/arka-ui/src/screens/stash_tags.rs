@@ -8,6 +8,8 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::binary_diff::stash_sides;
+use crate::components::blob_viewer::{BinaryPreviews, BlobSides};
 use crate::components::signature::{SignatureBadge, SignatureDetails};
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::i18n::{t, tf, ts};
@@ -323,7 +325,17 @@ pub fn StashDiffDialog(
                 } else if diff.data.with(|d| d.as_ref().is_some_and(String::is_empty)) {
                     view! { <p class="muted">{move || t("stashes.no_changes")}</p> }.into_any()
                 } else {
-                    view! { <div class="diff raw-diff">{lines}</div> }.into_any()
+                    view! {
+                        <BinaryPreviews
+                            patch=Signal::derive(move || diff.data.get())
+                            sides=Signal::derive(move || {
+                                let (old, new) = stash_sides(index);
+                                Some(BlobSides { repo: path.get_value(), old, new })
+                            })
+                        />
+                        <div class="diff raw-diff">{lines}</div>
+                    }
+                        .into_any()
                 }
             }}
         </Dialog>

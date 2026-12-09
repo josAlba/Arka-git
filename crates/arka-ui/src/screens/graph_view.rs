@@ -8,7 +8,9 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::binary_diff::commit_sides;
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
+use crate::components::blob_viewer::BlobSides;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::diff_view::DiffView;
@@ -690,6 +692,10 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                         diff=diff
                                         loading=Signal::derive(move || diff.with(Option::is_none))
                                         repo=repo.get_value()
+                                        blobs=Signal::derive(move || {
+                                            let (old, new) = commit_sides(&hash.get(), parent.get().as_deref());
+                                            Some(BlobSides { repo: repo.get_value(), old, new })
+                                        })
                                     />
                                 </div>
                             </Dialog>
