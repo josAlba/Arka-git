@@ -96,6 +96,11 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - El grafo es un `listbox` virtualizado con `aria-activedescendant`, `Home`/`End` y texto alternativo para lectores.
 - Las pestañas con botón de cerrar (documentos y worktrees) son botones de navegación con `aria-current`/
   `aria-pressed` en lugar de `role="tab"`: así no se anidan controles interactivos y se mantiene el foco visible.
+- **Tags de la barra lateral (#270)**: cada fila es un `<button class="side-item tag">` que se alcanza con
+  `Tab`; su nombre accesible reúne nombre, «anotado», fecha y estado remoto. La firma y las acciones (publicar,
+  borrar) son hermanas del botón, no hijas, y las acciones aparecen al pasar el ratón o al llegar con el teclado.
+  El nombre nunca baja de 6ch; si no cabe todo, la fecha es lo primero que se oculta. La auditoría de
+  maquetación (`e2e/tests/layout-audit.spec.ts`) marca cualquier texto pintado con 0 px de ancho.
 - La auditoría automática vive en `e2e/tests/a11y.spec.ts` (axe, WCAG 2.1 AA, sin exclusiones).
 
 ## Paleta de comandos y atajos (F-53)

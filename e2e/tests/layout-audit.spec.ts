@@ -68,6 +68,24 @@ for (const theme of THEMES) {
         }
       });
 
+      test('Tags de la barra lateral: el nombre se ve y la fila es un botón (#270)', async ({ page }) => {
+        await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
+        await openMainRepo(page);
+        const row = page.locator('.sidebar .side-item.tag', { hasText: 'v0.5.0' });
+        await expect(row).toBeVisible();
+        await expect(row).toHaveJSProperty('tagName', 'BUTTON');
+        await expect(row).toHaveAccessibleName(/^v0\.5\.0 anotado 2026-12-01, /);
+        const name = (await row.locator('.tag-name').boundingBox())!;
+        expect(name.width).toBeGreaterThan(20);
+        const badge = row.locator('.tag-badge');
+        expect(await badge.evaluate((el) => getComputedStyle(el).fontSize)).toBe('11px');
+        await expectCleanLayout(page, 'Tags', '.tag-row');
+
+        // Es un control enfocable: se alcanza con el teclado.
+        await row.focus();
+        await expect(row).toBeFocused();
+      });
+
       test('Salud: el estado del mantenimiento no pisa la frecuencia (#250)', async ({ page }) => {
         await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
         await openMainRepo(page);

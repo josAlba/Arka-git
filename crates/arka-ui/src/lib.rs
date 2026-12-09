@@ -51,6 +51,7 @@ pub mod ssh_keys;
 pub mod stash_leftovers;
 pub mod stash_target;
 pub mod tab_strip;
+pub mod tag_row;
 pub mod terminal_rules;
 pub mod updates;
 pub mod worktree_cleanup;
