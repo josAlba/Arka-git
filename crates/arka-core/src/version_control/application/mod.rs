@@ -1,3 +1,6 @@
+pub mod archive;
+pub mod bisect;
+pub mod blobs;
 pub mod compare;
 pub mod conflicts;
 #[cfg(test)]
@@ -8,6 +11,8 @@ pub mod hooks;
 pub mod ignore;
 pub mod integration;
 pub mod maintenance;
+pub mod notes;
+pub mod patches;
 pub mod ports;
 pub mod recover;
 pub mod reflog;
@@ -16,6 +21,9 @@ pub mod submodules;
 pub mod undo;
 pub mod worktrees;
 
+pub use archive::*;
+pub use bisect::*;
+pub use blobs::*;
 pub use compare::*;
 pub use conflicts::*;
 pub use handlers::*;
@@ -23,6 +31,8 @@ pub use hooks::*;
 pub use ignore::*;
 pub use integration::*;
 pub use maintenance::*;
+pub use notes::*;
+pub use patches::*;
 pub use recover::*;
 pub use reflog::*;
 pub use signatures::*;

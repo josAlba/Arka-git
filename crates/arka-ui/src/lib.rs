@@ -4,8 +4,11 @@
 //! el resto necesita el navegador y solo se compila para `wasm32`.
 
 pub mod ai_setup;
+pub mod archive_notes;
 pub mod assistant_state;
 pub mod autofetch;
+pub mod binary_diff;
+pub mod bisect;
 pub mod branch_drop;
 pub mod chat;
 pub mod commands;
@@ -28,6 +31,7 @@ pub mod markdown;
 pub mod memory_graph;
 pub mod metro_map;
 pub mod panels;
+pub mod patches;
 pub mod reflog_view;
 pub mod remote_helpers;
 pub mod review;

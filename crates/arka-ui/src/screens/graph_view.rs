@@ -8,9 +8,13 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::binary_diff::commit_sides;
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
+use crate::components::archive_wizard::ArchiveWizard;
+use crate::components::blob_viewer::BlobSides;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
+use crate::components::commit_notes::CommitNotes;
 use crate::components::diff_view::DiffView;
 use crate::components::external_tool::ExternalToolButton;
 use crate::components::graph_focus_modal::GraphFocusModal;
@@ -25,6 +29,7 @@ use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
 use crate::screens::wizards::merge::MergeWizard;
+use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
 use crate::screens::wizards::rebase::RebaseWizard;
 use crate::screens::wizards::reset::ResetWizard;
@@ -579,6 +584,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         })}
                 </section>
                 <CommitSignature repo=repo.get_value() hash=hash />
+                <CommitNotes repo=repo.get_value() hash=hash />
                 {move || {
                     (explaining.get() || explanation.with(Option::is_some))
                         .then(|| {
@@ -699,6 +705,10 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                                         diff=diff
                                         loading=Signal::derive(move || diff.with(Option::is_none))
                                         repo=repo.get_value()
+                                        blobs=Signal::derive(move || {
+                                            let (old, new) = commit_sides(&hash.get(), parent.get().as_deref());
+                                            Some(BlobSides { repo: repo.get_value(), old, new })
+                                        })
                                     />
                                 </div>
                             </Dialog>
@@ -791,8 +801,14 @@ pub fn GraphView(
         }
     });
     let pick_commit = RwSignal::new(None::<String>);
+    // F-36.1: «Exportar como parche…» (commit y rama local que apunta a él, si la hay).
+    let export_commit = RwSignal::new(None::<(String, Option<String>)>);
     let revert_commit = RwSignal::new(None::<String>);
     let reset_commit = RwSignal::new(None::<String>);
+    // F-35: wizard de bisect con este commit como «bueno».
+    let bisect_good = RwSignal::new(None::<String>);
+    // F-38.1: «Archivar este commit…» desde el menú contextual.
+    let archive_commit = RwSignal::new(None::<String>);
     // F-02.6: menú al soltar una rama sobre otra y los wizards que abre.
     let drop_menu = RwSignal::new(None::<(DragRef, DropTarget, f64, f64)>);
     let merge_job = RwSignal::new(None::<(String, String, MergeStrategyDto)>);
@@ -1272,6 +1288,9 @@ pub fn GraphView(
                             let pick_hash = h.clone();
                             let revert_hash = h.clone();
                             let reset_hash = h.clone();
+                            let bisect_hash = h.clone();
+                            let archive_hash = h.clone();
+                            let export_hash = h.clone();
                             view! {
                                 <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
                                 <div
@@ -1344,6 +1363,22 @@ pub fn GraphView(
                                         {move || t("graph.revert")}
                                     </button>
                                     <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            let branch = rows.with_untracked(|rows| {
+                                                rows.iter()
+                                                    .find(|r| r.hash == export_hash)
+                                                    .and_then(|r| r.refs.iter().find(|rf| rf.kind == RefKind::Local))
+                                                    .map(|rf| rf.name.clone())
+                                            });
+                                            export_commit.set(Some((export_hash.clone(), branch)));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.export_patch")}
+                                    </button>
+                                    <button
                                         class="ctx-item danger"
                                         role="menuitem"
                                         on:click=move |_| {
@@ -1352,6 +1387,28 @@ pub fn GraphView(
                                         }
                                     >
                                         {move || t("graph.reset")}
+                                    </button>
+                                    <div class="ctx-sep" role="separator"></div>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            bisect_good.set(Some(bisect_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.bisect_from_here")}
+                                    </button>
+                                    <div class="ctx-sep" role="separator"></div>
+                                    <button
+                                        class="ctx-item graph-archive"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            archive_commit.set(Some(archive_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("archive.menu_commit")}
                                     </button>
                                 </div>
                             }
@@ -1512,6 +1569,34 @@ pub fn GraphView(
                         })
                 }}
                 {move || {
+                    bisect_good
+                        .get()
+                        .map(|hash| {
+                            view! {
+                                <crate::screens::bisect::BisectStartWizard
+                                    repo=path.get_value()
+                                    good=hash
+                                    on_close=move |()| bisect_good.set(None)
+                                    on_done=move |()| store.refresh(&path.get_value())
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    export_commit
+                        .get()
+                        .map(|(hash, branch)| {
+                            view! {
+                                <PatchExportWizard
+                                    repo=path.get_value()
+                                    commit=hash
+                                    branch=branch.unwrap_or_default()
+                                    on_close=move |()| export_commit.set(None)
+                                />
+                            }
+                        })
+                }}
+                {move || {
                     reset_commit
                         .get()
                         .map(|hash| {
@@ -1524,6 +1609,17 @@ pub fn GraphView(
                                 />
                             }
                         })
+                }}
+                {move || {
+                    archive_commit.get().map(|hash| {
+                        view! {
+                            <ArchiveWizard
+                                repo=path.get_value()
+                                reference=hash
+                                on_close=move |()| archive_commit.set(None)
+                            />
+                        }
+                    })
                 }}
             </div>
             <Show when=move || panel_open.get()>

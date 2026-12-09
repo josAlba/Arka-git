@@ -1004,6 +1004,8 @@ pub enum RepoOperation {
     Rebase,
     CherryPick,
     Revert,
+    /// F-36: `git am` detenido (marcador `rebase-apply/applying`).
+    Am,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -6480,6 +6482,482 @@ pub struct ReviewWithAi {
 }
 message!(ReviewWithAi, "review.ai", Query, Vec<ReviewSuggestionDto>);
 
+// ───────────────────────────── Bisect guiado (F-35) ─────────────────────────────
+
+/// F-35: veredicto de un commit en el bisect (`git bisect good|bad|skip`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BisectVerdictDto {
+    Good,
+    Bad,
+    Skip,
+}
+
+/// F-35: commit mostrado en el bisect (candidato, rango pendiente o culpable).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BisectCommitDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    /// ISO 8601.
+    pub date: String,
+}
+
+/// F-35: una decisión del registro (`git bisect log`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BisectLogEntryDto {
+    pub verdict: BisectVerdictDto,
+    pub hash: String,
+    pub summary: String,
+}
+
+/// F-35: estado del bisect del repositorio (lo guarda git en `.git/BISECT_*`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BisectStateDto {
+    /// Hay un bisect en curso (aunque ya haya encontrado el culpable).
+    pub active: bool,
+    /// Rama o commit al que vuelve «Terminar/Abortar» (`.git/BISECT_START`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_head: Option<String>,
+    /// Commit que toca probar ahora (HEAD), si el bisect no ha terminado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<BisectCommitDto>,
+    /// Commit malo más reciente conocido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bad: Option<String>,
+    /// Commits marcados como buenos.
+    #[serde(default)]
+    pub good: Vec<String>,
+    /// Rango pendiente: candidatos aún sin decidir (sin el malo ni los saltados), del más nuevo al más antiguo.
+    #[serde(default)]
+    pub pending: Vec<BisectCommitDto>,
+    /// Número de candidatos pendientes (aunque `pending` se recorte).
+    pub remaining: u32,
+    /// Estimación de pasos que quedan, incluido el actual.
+    pub steps: u32,
+    /// Primer commit malo, cuando el bisect termina.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_bad: Option<BisectCommitDto>,
+    /// Solo quedan commits saltados: el culpable es uno de estos.
+    #[serde(default)]
+    pub possible_first_bad: Vec<String>,
+    /// Decisiones tomadas, en orden.
+    #[serde(default)]
+    pub log: Vec<BisectLogEntryDto>,
+    /// `pending` se recortó al límite.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// F-35: validación del wizard antes de empezar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BisectCheckDto {
+    pub good_hash: String,
+    pub bad_hash: String,
+    /// El bueno es ancestro del malo (requisito para empezar).
+    pub good_is_ancestor: bool,
+    /// Commits a revisar entre el bueno (excluido) y el malo (excluido).
+    pub candidates: u32,
+    /// Estimación de pasos para encontrar el culpable.
+    pub steps: u32,
+}
+
+/// F-35: estado del bisect en curso (no muta).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcBisectState {
+    pub repo: String,
+}
+message!(VcBisectState, "vc.bisectState", Query, BisectStateDto);
+
+/// F-35: valida el par bueno/malo del wizard.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcBisectCheck {
+    pub repo: String,
+    pub good: String,
+    pub bad: String,
+}
+message!(VcBisectCheck, "vc.bisectCheck", Query, BisectCheckDto);
+
+/// F-35: `git bisect start <bad> <good>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StartBisect {
+    pub repo: String,
+    pub good: String,
+    pub bad: String,
+}
+message!(StartBisect, "vc.bisectStart", Command, ());
+
+/// F-35: marca el candidato actual (`git bisect good|bad|skip`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarkBisect {
+    pub repo: String,
+    pub verdict: BisectVerdictDto,
+}
+message!(MarkBisect, "vc.bisectMark", Command, ());
+
+/// F-35: termina o aborta el bisect y vuelve al HEAD previo (`git bisect reset`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResetBisect {
+    pub repo: String,
+}
+message!(ResetBisect, "vc.bisectReset", Command, ());
+
+// ───────────────────────────── Archivar y notas (F-38) ─────────────────────────────
+
+/// F-38.1: formato del comprimido de `git archive`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ArchiveFormatDto {
+    #[default]
+    Zip,
+    TarGz,
+}
+
+/// F-38.1: exporta el árbol de una rama, tag o commit con `git archive` (nunca incluye `.git`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveRef {
+    pub repo: String,
+    /// Rama, tag o commit.
+    pub reference: String,
+    pub format: ArchiveFormatDto,
+    /// Carpeta raíz dentro del comprimido (vacía = sin prefijo).
+    #[serde(default)]
+    pub prefix: String,
+    /// Carpeta de destino elegida con el diálogo nativo.
+    pub directory: String,
+    /// Nombre del archivo (sin carpetas).
+    pub file_name: String,
+    /// Patrones a excluir (pathspec `:(exclude)`).
+    #[serde(default)]
+    pub excludes: Vec<String>,
+    /// Sobrescribir si el archivo ya existe.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+/// F-38.1: resultado del archivado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveResultDto {
+    pub path: String,
+    pub size_bytes: u64,
+}
+message!(ArchiveRef, "vc.archive", Command, ArchiveResultDto);
+
+/// F-38.2: nota de un commit en `refs/notes/commits` (`None` si no tiene).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcCommitNote {
+    pub repo: String,
+    pub hash: String,
+}
+message!(VcCommitNote, "vc.notes.show", Query, Option<String>);
+
+/// F-38.3: añade o reemplaza la nota de un commit (no crea commits en la rama).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetCommitNote {
+    pub repo: String,
+    pub hash: String,
+    pub text: String,
+}
+message!(SetCommitNote, "vc.notes.set", Command, ());
+
+/// F-38.3: elimina la nota de un commit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveCommitNote {
+    pub repo: String,
+    pub hash: String,
+}
+message!(RemoveCommitNote, "vc.notes.remove", Command, ());
+
+/// F-38.4: commit con nota.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitNoteDto {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+    pub author_name: String,
+    /// ISO 8601 (fecha de autor del commit).
+    pub date: String,
+    pub note: String,
+}
+
+/// F-38.4: commits con nota en `refs/notes/commits`, del más reciente al más antiguo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcNotes {
+    pub repo: String,
+}
+message!(VcNotes, "vc.notes.list", Query, Vec<CommitNoteDto>);
+
+/// F-38.5: publica las notas (`git push <remoto> refs/notes/*:refs/notes/*`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushNotes {
+    pub repo: String,
+    pub remote: String,
+}
+message!(PushNotes, "vc.notes.push", Command, ());
+
+// ───────────────────────────── Parches (F-36) ─────────────────────────────
+
+/// F-36.1: qué commits se exportan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum PatchRangeDto {
+    /// Un solo commit (`git format-patch -1 <rev>`).
+    Commit { rev: String },
+    /// Los commits de `to` que no están en `from` (`from..to`); una rama es `base..rama`.
+    Range { from: String, to: String },
+}
+
+/// F-36: archivo tocado por un parche, con líneas añadidas y quitadas.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchFileDto {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
+    #[serde(default)]
+    pub binary: bool,
+}
+
+/// F-36: commit de un parche (al exportar lleva `hash`; al importar sale de las cabeceras del correo).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchCommitDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    pub subject: String,
+    pub author_name: String,
+    pub author_email: String,
+    /// ISO 8601 al exportar; la cabecera `Date:` tal cual al importar.
+    pub date: String,
+    pub files: Vec<PatchFileDto>,
+}
+
+/// F-36.1: commits que se exportarían.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcPatchExportPreview {
+    pub repo: String,
+    pub range: PatchRangeDto,
+}
+message!(
+    VcPatchExportPreview,
+    "vc.patchExportPreview",
+    Query,
+    Vec<PatchCommitDto>
+);
+
+/// F-36.1: archivos escritos por la exportación.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchExportDto {
+    pub files: Vec<String>,
+    pub commits: u32,
+}
+
+/// F-36.1: exporta con `git format-patch` a una carpeta (un `.patch` único o serie numerada).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcExportPatches {
+    pub repo: String,
+    pub range: PatchRangeDto,
+    pub out_dir: String,
+    pub single_file: bool,
+    /// Nombre del archivo único (sin carpeta); si falta se deduce del primer commit.
+    #[serde(default)]
+    pub file_name: Option<String>,
+}
+message!(VcExportPatches, "vc.exportPatches", Command, PatchExportDto);
+
+/// F-36.2: de dónde sale el parche que se importa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum PatchSourceDto {
+    /// Archivos `.patch`/`.mbox`/`.diff` elegidos con el diálogo nativo.
+    Files { paths: Vec<String> },
+    /// Texto pegado desde el portapapeles.
+    Text { content: String },
+}
+
+/// F-36.3: cómo se aplica.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PatchApplyModeDto {
+    /// `git am --3way`: crea los commits conservando el autor original.
+    Am,
+    /// `git apply`: solo cambia el árbol de trabajo.
+    Apply,
+}
+
+/// F-36.2: previsualización de un parche antes de aplicarlo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchPreviewDto {
+    /// Commits con cabeceras de correo (vacío si es un diff sin cabeceras).
+    pub commits: Vec<PatchCommitDto>,
+    /// Archivos de todo el parche (agregados).
+    pub files: Vec<PatchFileDto>,
+    /// Tiene cabeceras `From:`/`Subject:`: se puede aplicar con `git am`.
+    pub is_mailbox: bool,
+    /// `git apply --check` no encontró problemas.
+    pub applies: bool,
+    /// Archivos que `git apply --check` señala como conflictivos.
+    pub conflicting_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_message: Option<String>,
+}
+
+/// F-36.2: lee y comprueba un parche sin tocar el repositorio.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcPreviewPatch {
+    pub repo: String,
+    pub source: PatchSourceDto,
+}
+message!(VcPreviewPatch, "vc.previewPatch", Query, PatchPreviewDto);
+
+/// F-36.3: aplica un parche; con `am` puede quedar en curso por conflictos.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcApplyPatch {
+    pub repo: String,
+    pub source: PatchSourceDto,
+    pub mode: PatchApplyModeDto,
+}
+message!(VcApplyPatch, "vc.applyPatch", Command, OperationOutcomeDto);
+
+/// F-36.2: diálogo nativo para elegir parches (solo la app). Vacío si se cancela.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickPatchFiles {
+    #[serde(default)]
+    pub title: Option<String>,
+}
+message!(PickPatchFiles, "shell.pickPatchFiles", Query, Vec<String>);
+
+// ───────────────────────────── F-37: visor de imágenes y binarios ─────────────────────────────
+
+/// F-37.4: tamaño máximo (bytes) de un lado que se lee para previsualizarlo. Por encima, solo
+/// metadatos y la acción «Abrir en el visor del sistema».
+pub const BLOB_PREVIEW_LIMIT: u64 = 10 * 1024 * 1024;
+
+/// F-37: de dónde sale un lado del diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BlobSideDto {
+    /// Versión en una revisión (`git cat-file` de `<rev>:<ruta>`).
+    Rev { rev: String },
+    /// Versión preparada en el índice (`:<ruta>`).
+    Index,
+    /// Archivo del árbol de trabajo en disco.
+    WorkTree,
+}
+
+/// F-37: clase de contenido detectada (por cabecera y extensión).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlobKindDto {
+    Image,
+    Binary,
+    Text,
+    /// Puntero de Git LFS (el contenido real no está en el repositorio, #206).
+    LfsPointer,
+}
+
+/// F-37.5: metadatos de un puntero de Git LFS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsPointerDto {
+    pub oid: String,
+    pub size: u64,
+}
+
+/// F-37: un lado de un archivo binario o imagen en un diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlobDto {
+    pub path: String,
+    /// `false` si el lado no existe (archivo añadido o borrado).
+    pub exists: bool,
+    pub size: u64,
+    pub mime: String,
+    pub kind: BlobKindDto,
+    /// Formato de imagen legible (`PNG`, `JPEG`…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// Hash corto del blob (7 caracteres).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_hash: Option<String>,
+    /// Contenido en base64, solo para imágenes dentro del límite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    /// Supera [`BLOB_PREVIEW_LIMIT`]: no se lee el contenido.
+    #[serde(default)]
+    pub too_large: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lfs: Option<LfsPointerDto>,
+}
+
+/// F-37: un lado (revisión, índice o disco) de un archivo para el visor de binarios.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcBlob {
+    pub repo: String,
+    pub path: String,
+    pub side: BlobSideDto,
+}
+message!(VcBlob, "vc.blob", Query, BlobDto);
+
+/// F-37.4: abre un lado en el visor del sistema (las revisiones se copian a un temporal).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenBlob {
+    pub repo: String,
+    pub path: String,
+    pub side: BlobSideDto,
+}
+message!(OpenBlob, "shell.openBlob", Command, ());
+
+#[cfg(test)]
+mod f_37_tests {
+    use super::*;
+
+    #[test]
+    fn f_37_el_lado_del_blob_viaja_etiquetado() {
+        let rev = serde_json::to_string(&BlobSideDto::Rev { rev: "HEAD".into() }).unwrap();
+        assert_eq!(rev, r#"{"kind":"rev","rev":"HEAD"}"#);
+        assert_eq!(
+            serde_json::to_string(&BlobSideDto::WorkTree).unwrap(),
+            r#"{"kind":"workTree"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<BlobSideDto>(r#"{"kind":"index"}"#).unwrap(),
+            BlobSideDto::Index
+        );
+        assert_eq!(
+            serde_json::to_value(BlobKindDto::LfsPointer).unwrap(),
+            "lfsPointer"
+        );
+    }
+
+    #[test]
+    fn f_37_un_blob_ausente_no_serializa_campos_vacios() {
+        let dto: BlobDto = serde_json::from_str(
+            r#"{"path":"a.png","exists":false,"size":0,"mime":"image/png","kind":"image"}"#,
+        )
+        .unwrap();
+        assert!(!dto.too_large);
+        let json = serde_json::to_string(&dto).unwrap();
+        assert!(!json.contains("data"), "{json}");
+        assert!(!json.contains("lfs"), "{json}");
+    }
+}
+
 // ─────────────────── Configuración de git y herramientas externas (F-39) ───────────────────
 
 /// F-39.1: ámbito editable de la configuración de git.
@@ -6982,6 +7460,25 @@ mod tests {
             PublishReview::TYPE,
             ReviewPrComments::TYPE,
             ReviewWithAi::TYPE,
+            // F-35
+            VcBisectState::TYPE,
+            VcBisectCheck::TYPE,
+            StartBisect::TYPE,
+            MarkBisect::TYPE,
+            ResetBisect::TYPE,
+            // F-38
+            ArchiveRef::TYPE,
+            VcCommitNote::TYPE,
+            SetCommitNote::TYPE,
+            RemoveCommitNote::TYPE,
+            VcNotes::TYPE,
+            PushNotes::TYPE,
+            // F-36
+            VcPatchExportPreview::TYPE,
+            VcExportPatches::TYPE,
+            VcPreviewPatch::TYPE,
+            VcApplyPatch::TYPE,
+            PickPatchFiles::TYPE,
             // F-39
             GitConfig::TYPE,
             SetGitConfig::TYPE,
@@ -8218,6 +8715,137 @@ mod tests {
         assert!(msg.steps.is_empty());
         let json = serde_json::to_string(&msg).unwrap();
         assert!(!json.contains("steps"), "{json}");
+    }
+
+    #[test]
+    fn f_35_bisect_serializa_en_camel_case() {
+        assert_eq!(VcBisectState::TYPE, "vc.bisectState");
+        assert_eq!(StartBisect::TYPE, "vc.bisectStart");
+        let mark: MarkBisect = serde_json::from_str(r#"{"repo":"/r","verdict":"skip"}"#).unwrap();
+        assert_eq!(mark.verdict, BisectVerdictDto::Skip);
+        let state = BisectStateDto {
+            active: true,
+            original_head: Some("main".into()),
+            remaining: 3,
+            steps: 2,
+            possible_first_bad: vec!["h".into()],
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(json["originalHead"], "main");
+        assert_eq!(json["possibleFirstBad"][0], "h");
+        assert!(json.get("firstBad").is_none());
+        let check = BisectCheckDto {
+            good_hash: "g".into(),
+            bad_hash: "b".into(),
+            good_is_ancestor: true,
+            candidates: 5,
+            steps: 3,
+        };
+        assert_eq!(
+            serde_json::to_value(&check).unwrap()["goodIsAncestor"],
+            true
+        );
+    }
+
+    #[test]
+    fn f_38_archivar_y_notas_serializan_en_camel_case() {
+        let cmd: ArchiveRef = serde_json::from_str(
+            r#"{"repo":"/r","reference":"main","format":"tar-gz","directory":"/tmp","fileName":"a.tar.gz"}"#,
+        )
+        .unwrap();
+        assert_eq!(cmd.format, ArchiveFormatDto::TarGz);
+        assert!(cmd.prefix.is_empty() && cmd.excludes.is_empty() && !cmd.overwrite);
+        assert_eq!(serde_json::to_value(ArchiveFormatDto::Zip).unwrap(), "zip");
+        let out = ArchiveResultDto {
+            path: "/tmp/a.zip".into(),
+            size_bytes: 42,
+        };
+        assert_eq!(serde_json::to_value(&out).unwrap()["sizeBytes"], 42);
+        assert_eq!(ArchiveRef::KIND, MessageKind::Command);
+        assert_eq!(VcCommitNote::KIND, MessageKind::Query);
+        assert_eq!(VcNotes::TYPE, "vc.notes.list");
+        assert_eq!(PushNotes::KIND, MessageKind::Command);
+        let note = CommitNoteDto {
+            hash: "h".into(),
+            short_hash: "h".into(),
+            summary: "s".into(),
+            author_name: "Ana".into(),
+            date: "2026-01-01T00:00:00+00:00".into(),
+            note: "revisado".into(),
+        };
+        let json = serde_json::to_value(&note).unwrap();
+        assert_eq!(json["shortHash"], "h");
+        assert_eq!(json["authorName"], "Ana");
+    }
+
+    #[test]
+    fn f_36_parches_serializan_en_camel_case() {
+        let export: VcExportPatches = serde_json::from_str(
+            r#"{"repo":"/r","range":{"kind":"range","from":"main","to":"feature/x"},"outDir":"/tmp/p","singleFile":true,"fileName":"x.patch"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            export.range,
+            PatchRangeDto::Range {
+                from: "main".into(),
+                to: "feature/x".into()
+            }
+        );
+        assert!(export.single_file);
+        let commit: PatchRangeDto =
+            serde_json::from_str(r#"{"kind":"commit","rev":"abc1234"}"#).unwrap();
+        assert_eq!(
+            commit,
+            PatchRangeDto::Commit {
+                rev: "abc1234".into()
+            }
+        );
+        let source: PatchSourceDto =
+            serde_json::from_str(r#"{"kind":"text","content":"diff --git"}"#).unwrap();
+        assert_eq!(
+            source,
+            PatchSourceDto::Text {
+                content: "diff --git".into()
+            }
+        );
+        let apply: VcApplyPatch = serde_json::from_str(
+            r#"{"repo":"/r","source":{"kind":"files","paths":["/a.patch"]},"mode":"am"}"#,
+        )
+        .unwrap();
+        assert_eq!(apply.mode, PatchApplyModeDto::Am);
+        let preview = PatchPreviewDto {
+            commits: vec![PatchCommitDto {
+                hash: None,
+                subject: "feat: x".into(),
+                author_name: "Ana".into(),
+                author_email: "ana@x".into(),
+                date: "Mon, 1 Jan 2026 10:00:00 +0100".into(),
+                files: vec![PatchFileDto {
+                    path: "a.txt".into(),
+                    additions: 1,
+                    deletions: 0,
+                    binary: false,
+                }],
+            }],
+            files: vec![],
+            is_mailbox: true,
+            applies: false,
+            conflicting_files: vec!["a.txt".into()],
+            check_message: Some("error: patch failed".into()),
+        };
+        let json = serde_json::to_value(&preview).unwrap();
+        assert_eq!(json["isMailbox"], true);
+        assert_eq!(json["conflictingFiles"][0], "a.txt");
+        assert_eq!(json["commits"][0]["authorName"], "Ana");
+        assert!(json["commits"][0].get("hash").is_none());
+        assert_eq!(VcExportPatches::KIND, MessageKind::Command);
+        assert_eq!(VcPreviewPatch::KIND, MessageKind::Query);
+        assert_eq!(PickPatchFiles::TYPE, "shell.pickPatchFiles");
+        assert_eq!(
+            serde_json::to_value(RepoOperation::Am).unwrap(),
+            serde_json::json!("am")
+        );
     }
 
     #[test]

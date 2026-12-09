@@ -1,6 +1,8 @@
 use leptos::prelude::*;
 
+use super::blob_viewer::{BinaryPreviews, BlobSides};
 use super::ui::Empty;
+use crate::binary_diff::preview_files;
 use crate::diff::{DiffKind, parse_unified_diff};
 use crate::format::submodule_pointer_change;
 use crate::i18n::{t, tf};
@@ -15,6 +17,9 @@ pub fn DiffView(
     /// F-26.7: con el repositorio, un cambio de puntero de submódulo enlaza a su pestaña.
     #[prop(optional)]
     repo: Option<String>,
+    /// F-37: lados del diff; con ellos, las imágenes y binarios se previsualizan.
+    #[prop(optional, into)]
+    blobs: Signal<Option<BlobSides>>,
 ) -> impl IntoView {
     let lines = Memo::new(move |_| diff.with(|d| parse_unified_diff(d.as_deref().unwrap_or(""))));
     let repo = StoredValue::new(repo);
@@ -51,6 +56,15 @@ pub fn DiffView(
             }
         })
     };
+    // F-37: hay imágenes, binarios o punteros LFS que se muestran con el visor.
+    let has_previews = Memo::new(move |_| {
+        blobs.with(Option::is_some)
+            && diff.with(|d| d.as_deref().is_some_and(|d| !preview_files(d).is_empty()))
+    });
+    let previews = move || {
+        (!loading.get() && has_previews.get())
+            .then(|| view! { <BinaryPreviews patch=diff sides=blobs /> })
+    };
     let body = move || {
         if loading.get() {
             return view! { <Empty title=move || t("diff_view.loading") /> }.into_any();
@@ -59,6 +73,9 @@ pub fn DiffView(
             return view! { <Empty title=move || t("diff_view.select_file") /> }.into_any();
         }
         if !lines.with(|l| l.iter().any(|l| l.kind != DiffKind::Meta)) {
+            if has_previews.get() {
+                return ().into_any();
+            }
             return view! { <Empty title=move || t("diff_view.no_text") /> }.into_any();
         }
         let rows = lines
@@ -81,5 +98,5 @@ pub fn DiffView(
         }
         .into_any()
     };
-    view! { {banner} {body} }
+    view! { {banner} {previews} {body} }
 }

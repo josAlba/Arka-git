@@ -1640,3 +1640,232 @@ impl super::ports::RefCompareGateway for FakeCompare {
             .unwrap_or_else(|| self.diff.clone()))
     }
 }
+
+/// F-35: bisect en memoria (los comandos se registran; el log se escribe en la prueba).
+#[derive(Default)]
+pub struct FakeBisect {
+    /// Ref → hash; las que no están fallan con `bisect.unknown-ref`.
+    pub refs: HashMap<String, String>,
+    /// Pares `(ancestro, descendiente)` válidos.
+    pub ancestry: Vec<(String, String)>,
+    pub count: u32,
+    pub log: Mutex<Option<String>>,
+    pub original_head: Option<String>,
+    pub commits: HashMap<String, String>,
+    pub range: String,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeBisect {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: String) {
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl super::ports::BisectGateway for FakeBisect {
+    async fn resolve(&self, _repo: &str, reference: &str) -> AppResult<String> {
+        match self.refs.get(reference) {
+            Some(hash) => Ok(hash.clone()),
+            None => fail("bisect.unknown-ref", format!("No existe {reference}")),
+        }
+    }
+    async fn is_ancestor(&self, _repo: &str, ancestor: &str, descendant: &str) -> AppResult<bool> {
+        Ok(self
+            .ancestry
+            .iter()
+            .any(|(a, d)| a == ancestor && d == descendant))
+    }
+    async fn count_range(&self, _repo: &str, good: &str, bad: &str) -> AppResult<u32> {
+        self.record(format!("count:{good}..{bad}"));
+        Ok(self.count)
+    }
+    async fn log(&self, _repo: &str) -> AppResult<Option<String>> {
+        Ok(self.log.lock().unwrap().clone())
+    }
+    async fn original_head(&self, _repo: &str) -> AppResult<Option<String>> {
+        Ok(self.original_head.clone())
+    }
+    async fn describe(&self, _repo: &str, rev: &str) -> AppResult<String> {
+        Ok(self.commits.get(rev).cloned().unwrap_or_default())
+    }
+    async fn range(&self, _repo: &str, bad: &str, good: &[String]) -> AppResult<String> {
+        self.record(format!("range:{bad}^{}", good.join(",")));
+        Ok(self.range.clone())
+    }
+    async fn start(&self, _repo: &str, bad: &str, good: &str) -> AppResult<()> {
+        self.record(format!("start:{bad} {good}"));
+        *self.log.lock().unwrap() = Some(String::new());
+        Ok(())
+    }
+    async fn mark(&self, _repo: &str, verdict: arka_contract::BisectVerdictDto) -> AppResult<()> {
+        self.record(format!("mark:{verdict:?}"));
+        Ok(())
+    }
+    async fn reset(&self, _repo: &str) -> AppResult<()> {
+        self.record("reset".into());
+        *self.log.lock().unwrap() = None;
+        Ok(())
+    }
+}
+
+/// F-38.1: archivado en memoria (registra el plan y el commit pedidos).
+#[derive(Default)]
+pub struct FakeArchive {
+    /// Ref → hash; las que no están fallan con `archive.unknown-ref`.
+    pub refs: HashMap<String, String>,
+    /// Rutas que «ya existen».
+    pub existing: Vec<String>,
+    pub size: u64,
+    pub error: Option<DomainError>,
+    pub calls: Mutex<Vec<(crate::version_control::domain::ArchivePlan, String)>>,
+}
+
+#[async_trait]
+impl super::ports::ArchiveGateway for FakeArchive {
+    async fn resolve(&self, _repo: &str, reference: &str) -> AppResult<String> {
+        match self.refs.get(reference) {
+            Some(h) => Ok(h.clone()),
+            None => fail("archive.unknown-ref", format!("No existe {reference}")),
+        }
+    }
+    async fn exists(&self, path: &str) -> bool {
+        self.existing.iter().any(|p| p == path)
+    }
+    async fn archive(
+        &self,
+        _repo: &str,
+        plan: &crate::version_control::domain::ArchivePlan,
+        commit: &str,
+        _progress: Option<Progress>,
+    ) -> AppResult<u64> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push((plan.clone(), commit.to_string()));
+        Ok(self.size)
+    }
+}
+
+/// F-38.2–F-38.5: notas en memoria (hash → texto) y log simulado.
+#[derive(Default)]
+pub struct FakeNotes {
+    pub notes: Mutex<HashMap<String, String>>,
+    /// Salida del log que devuelve `log`.
+    pub log_out: String,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeNotes {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    pub fn note(&self, hash: &str) -> Option<String> {
+        self.notes.lock().unwrap().get(hash).cloned()
+    }
+}
+
+#[async_trait]
+impl super::ports::NotesGateway for FakeNotes {
+    async fn show(&self, _repo: &str, hash: &str) -> AppResult<String> {
+        Ok(self.note(hash).unwrap_or_default())
+    }
+    async fn set(&self, _repo: &str, hash: &str, text: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("set:{hash}"));
+        self.notes
+            .lock()
+            .unwrap()
+            .insert(hash.to_string(), text.to_string());
+        Ok(())
+    }
+    async fn remove(&self, _repo: &str, hash: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("remove:{hash}"));
+        self.notes.lock().unwrap().remove(hash);
+        Ok(())
+    }
+    async fn list(&self, _repo: &str) -> AppResult<String> {
+        let mut keys: Vec<String> = self.notes.lock().unwrap().keys().cloned().collect();
+        keys.sort();
+        Ok(keys
+            .iter()
+            .map(|h| format!("{} {h}\n", "0".repeat(40)))
+            .collect())
+    }
+    async fn log(&self, _repo: &str, hashes: &[String]) -> AppResult<String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("log:{}", hashes.len()));
+        Ok(self.log_out.clone())
+    }
+    async fn push(&self, _repo: &str, remote: &str, _progress: Option<Progress>) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("push:{remote}"));
+        Ok(())
+    }
+}
+
+/// F-36: parches en memoria.
+#[derive(Default)]
+pub struct FakePatches {
+    pub log: String,
+    pub files: HashMap<String, String>,
+    pub check: Option<String>,
+    pub am: super::ports::OperationOutcome,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakePatches {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn record(&self, c: String) {
+        self.calls.lock().unwrap().push(c);
+    }
+}
+
+#[async_trait]
+impl super::ports::PatchFileGateway for FakePatches {
+    async fn export_log(&self, _repo: &str, revs: &[String]) -> AppResult<String> {
+        self.record(format!("log:{}", revs.join(" ")));
+        Ok(self.log.clone())
+    }
+    async fn export_single(&self, _repo: &str, revs: &[String], path: &str) -> AppResult<()> {
+        self.record(format!("single:{}:{path}", revs.join(" ")));
+        Ok(())
+    }
+    async fn export_series(
+        &self,
+        _repo: &str,
+        revs: &[String],
+        dir: &str,
+    ) -> AppResult<Vec<String>> {
+        self.record(format!("series:{}:{dir}", revs.join(" ")));
+        Ok(vec![format!("{dir}/0001-x.patch")])
+    }
+    async fn read_file(&self, path: &str) -> AppResult<String> {
+        self.record(format!("read:{path}"));
+        match self.files.get(path) {
+            Some(c) => Ok(c.clone()),
+            None => fail("patch.read", "no existe"),
+        }
+    }
+    async fn check(&self, _repo: &str, patch: &str) -> AppResult<Option<String>> {
+        self.record(format!("check:{}", patch.len()));
+        Ok(self.check.clone())
+    }
+    async fn am(&self, _repo: &str, _patch: &str) -> AppResult<super::ports::OperationOutcome> {
+        self.record("am".into());
+        Ok(self.am.clone())
+    }
+    async fn apply(&self, _repo: &str, _patch: &str) -> AppResult<()> {
+        self.record("apply".into());
+        Ok(())
+    }
+}
