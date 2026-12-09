@@ -43,7 +43,7 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 `Button` (primary/secondary/danger/ghost) · `Wizard` + `WizardStep` · `Field` (label, ayuda, error inline) ·
 `TextInput` · `Select` · `Toggle` · `Chip` · `Badge` · `Tabs` · `Dialog` · `Toast` · `EmptyState` · `Spinner` ·
 `Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel` ·
-`ErrorState`.
+`ErrorState` · `CommitForm`.
 
 ### Errores que enseñan (#268)
 - **`ErrorState`**: cuando una vista o tarjeta no puede cargar, muestra qué no se pudo hacer, la explicación
@@ -53,6 +53,14 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - **Toasts**: todos tienen un botón «Cerrar aviso». Los de error van en una región `role="alert"`
   (`aria-live="assertive"`) y se quedan hasta cerrarlos; los demás, en `role="status"` y desaparecen solos
   (4 s; 8 s si llevan enlace).
+
+### Formulario de commit (#277)
+- **`CommitForm`**: el mismo formulario de commit en Cambios y en el panel WIP del Historial; sus
+  reglas (contador, validación y motivo de deshabilitado) son funciones puras en `crates/arka-ui/src/commit_form.rs`.
+  «Generar con IA» lleva icono y texto. Cuando el formulario mide menos de 340 px (consulta de contenedor),
+  el texto pasa a solo lectores de pantalla: queda el icono, el nombre accesible sigue siendo «Generar con IA»
+  y el `title` explica la acción o por qué está deshabilitado. El botón Commit deshabilitado enlaza con
+  `aria-describedby` la pista que explica el motivo.
 
 ## Patrón Wizard
 ```

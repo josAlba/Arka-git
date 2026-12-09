@@ -4,6 +4,7 @@ pub mod background;
 pub mod blob_viewer;
 pub mod changed_files;
 pub mod command_palette;
+pub mod commit_form;
 pub mod commit_graph;
 pub mod commit_notes;
 pub mod conflict_editor;

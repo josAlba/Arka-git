@@ -234,6 +234,10 @@ Escenario: Calcular niveles de intensidad
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
 - **F-04.5** Validación: no se puede commitear sin staged (salvo amend) ni con resumen vacío.
+  El botón Commit deshabilitado muestra debajo el motivo (conflictos, nada preparado o resumen vacío).
+- **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial:
+  identidad y *amend* en la cabecera, aviso de hooks (F-29.4), resumen con contador «n/72», descripción,
+  «Generar con IA» y botón Commit con la acción y la rama («Commit (3) · main»).
 ```gherkin
 Escenario: Commit con resumen vacío
   Dado que tengo archivos en staged

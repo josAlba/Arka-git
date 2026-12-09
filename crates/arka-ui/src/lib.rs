@@ -13,6 +13,7 @@ pub mod branch_drop;
 pub mod branch_reveal;
 pub mod chat;
 pub mod commands;
+pub mod commit_form;
 pub mod compare;
 pub mod dashboard;
 pub mod dependencies;

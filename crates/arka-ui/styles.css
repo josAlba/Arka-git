@@ -10525,28 +10525,72 @@ h4.assistant-md-h {
   background: var(--bg-1);
   box-shadow: 0 -6px 12px -10px rgba(0, 0, 0, 0.5);
 }
-.wip-commit-head,
-.wip-commit-summary {
+
+/* #277 · CommitForm: el mismo formulario en Cambios y en el panel WIP del Historial. */
+.commit-form {
+  container-type: inline-size;
+}
+.commit-form-head,
+.commit-form-summary,
+.commit-form-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.wip-commit-summary .input {
+/* Con el panel estrecho, «Corregir último» y el botón Commit bajan de línea en vez de cortarse. */
+.commit-form-head,
+.commit-form-actions {
+  flex-wrap: wrap;
+}
+.commit-form-summary .input {
   flex: 1;
   min-width: 0;
   font-weight: 600;
 }
-.wip-commit .textarea {
+.commit-form-summary .counter {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.commit-form .textarea {
   resize: vertical;
   min-height: 60px;
 }
-.wip-commit-button {
-  width: 100%;
-  justify-content: center;
+.commit-form-submit {
+  min-width: 0;
+  max-width: 100%;
 }
-.wip-commit-hint {
+.commit-form-submit-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.commit-form-hint {
   font-size: 12px;
+}
+.commit-form-hint:empty {
+  display: none;
+}
+/* Sin sitio para «Generar con IA» con texto: queda el icono; el texto sigue para lectores de
+   pantalla (mismas reglas que `.sr-only`) y el botón Commit ocupa el ancho. */
+@container (max-width: 340px) {
+  .commit-form-ai-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .commit-form-actions .grow {
+    display: none;
+  }
+  .commit-form-submit {
+    flex: 1;
+    justify-content: center;
+  }
 }
 
 /* ═════════════════════════════ Inicio (dashboard) ═════════════════════════════ */
@@ -16944,11 +16988,6 @@ button.sig-badge:focus-visible {
 }
 .submodule-table .submodule-actions .btn {
   margin: 2px 0;
-}
-/* Formulario de commit: con el panel estrecho, «Corregir último» baja de línea en vez
-   de quedar cortado por el borde. */
-.wip-commit-head {
-  flex-wrap: wrap;
 }
 
 /* F-16.3: progreso al eliminar un worktree (fase actual + tiempo transcurrido). */

@@ -1826,6 +1826,7 @@ pub fn GraphView(
                         return view! {
                             <WipPanel
                                 repo=path.get_value()
+                                request_repo=base.get_value()
                                 status=status
                                 on_changed=on_changed
                                 on_open_changes=open_changes
