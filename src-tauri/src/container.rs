@@ -39,9 +39,9 @@ use arka_infra::{
     GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig, GitIgnoreFiles, GitIntegration,
     GitLfs, GitRefCompare, GitRefs, GitRemotes, GitRepoTextSource, GitRepositoryFactory,
     GitRepositoryInspector, GitRepositoryMaintenance, GitRepositoryScanner, GitReview, GitRunner,
-    GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, HookRunLog,
-    JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SshKeysCli,
-    SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitSignatures, GitSparseCheckout, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
+    GitWorktrees, HookRunLog, JsonDocumentStore, KeyringSecretStore, OpenAiCompatibleProvider,
+    SshCli, SshKeysCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -127,6 +127,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let ignore = Arc::new(GitIgnoreFiles::new(git.clone()));
     // F-29: hooks de git.
     let hooks = Arc::new(GitHooks::new(git.clone(), hook_log));
+    // F-40: sparse checkout en cono y modo del worktree.
+    let sparse = Arc::new(GitSparseCheckout::new(git.clone()));
     // F-31: verificación de firmas en segundo plano, con caché por hash compartida.
     let signatures = Arc::new(GitSignatures::new(git.clone()));
     let signature_cache = Arc::new(vc::SignatureCache::default());
@@ -449,6 +451,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
         .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
         .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
+        // F-40: sparse checkout
+        .register::<VcSparseCheckout, _>(vc::SparseCheckoutQueryHandler::new(sparse.clone()))
+        .register::<VcSparsePreview, _>(vc::SparsePreviewQueryHandler::new(sparse.clone()))
+        .register::<SetSparsePaths, _>(vc::SetSparsePathsHandler::new(sparse.clone()))
+        .register::<AddSparsePaths, _>(vc::AddSparsePathsHandler::new(sparse.clone()))
+        .register::<SetSparseEnabled, _>(vc::SetSparseEnabledHandler::new(sparse))
         // F-31: verificación de firmas GPG/SSH
         .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
             signatures.clone(),

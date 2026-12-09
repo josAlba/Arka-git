@@ -217,6 +217,8 @@ pub fn CloneWizard(
             directory_name: dir.get_untracked(),
             branch: Some(branch.get_untracked()).filter(|b| !b.is_empty()),
             depth: shallow.get_untracked().then_some(1),
+            filter: None,
+            sparse: None,
         };
         let (fut, c) = stream(msg, move |line| {
             for part in line.split('\r').filter(|p| !p.trim().is_empty()) {

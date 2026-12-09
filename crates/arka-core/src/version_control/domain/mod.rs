@@ -22,6 +22,7 @@ pub mod repository_health;
 pub mod repository_size;
 pub mod repository_size_history;
 pub mod signature;
+pub mod sparse;
 pub mod stash;
 pub mod submodule;
 pub mod tag;
@@ -86,6 +87,11 @@ pub use repository_size_history::{RepositorySizeHistory, SIZE_HISTORY_RETENTION_
 pub use signature::{
     SIGNATURE_LOG_FORMAT, Signature, SignatureStatus, parse_allowed_signers, parse_gpg_keys,
     parse_signature_log, parse_verify_output,
+};
+pub use sparse::{
+    SPARSE_AT_RISK_LIMIT, SparseState, build_sparse_dto, check_sparse_confirmation, checkout_mode,
+    cone_covers, current_dirs, ensure_cone, parse_partial_filter, parse_sparse_list,
+    parse_status_z_paths, plan_sparse_change, validate_cone_dir, validate_cone_dirs,
 };
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{
