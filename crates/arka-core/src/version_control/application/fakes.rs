@@ -1005,6 +1005,8 @@ pub struct FakeRefs {
     pub diff: Mutex<String>,
     /// F-25.4: commits perdidos que devuelve `lost_commits`.
     pub lost: Mutex<Vec<crate::version_control::domain::UnreachableCommit>>,
+    /// F-25.7: `(gc.reflogExpire, gc.reflogExpireUnreachable)` configurados.
+    pub expiry: Mutex<(Option<String>, Option<String>)>,
 }
 
 impl FakeRefs {
@@ -1111,6 +1113,9 @@ impl super::ports::RefGateway for FakeRefs {
     async fn expire_reflog(&self, _repo: &str, expire: &str) -> AppResult<()> {
         self.calls.lock().unwrap().push(format!("expire:{expire}"));
         Ok(())
+    }
+    async fn expiry_config(&self, _repo: &str) -> AppResult<(Option<String>, Option<String>)> {
+        Ok(self.expiry.lock().unwrap().clone())
     }
 }
 
@@ -1222,6 +1227,8 @@ pub struct FakeLfs {
     pub version: Option<String>,
     pub files: Vec<arka_contract::LfsFileDto>,
     pub calls: Mutex<Vec<String>>,
+    /// F-26.10: tamaños que devuelve `file_sizes`.
+    pub sizes: Vec<crate::version_control::domain::RepoFileSize>,
 }
 
 impl FakeLfs {
@@ -1243,6 +1250,27 @@ impl super::ports::LfsGateway for FakeLfs {
     }
     async fn pull(&self, _repo: &str, _progress: Option<Progress>) -> AppResult<()> {
         self.calls.lock().unwrap().push("pull".into());
+        Ok(())
+    }
+    async fn file_sizes(
+        &self,
+        _repo: &str,
+    ) -> AppResult<Vec<crate::version_control::domain::RepoFileSize>> {
+        Ok(self.sizes.clone())
+    }
+    async fn install(&self, _repo: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push("install".into());
+        Ok(())
+    }
+    async fn track(&self, _repo: &str, pattern: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("track:{pattern}"));
+        Ok(())
+    }
+    async fn untrack(&self, _repo: &str, pattern: &str) -> AppResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("untrack:{pattern}"));
         Ok(())
     }
 }
@@ -1543,6 +1571,10 @@ pub struct FakeCompare {
     pub files: Vec<arka_contract::CommitFileDto>,
     pub base_paths: Vec<String>,
     pub diff: String,
+    /// F-33.7: diff por `"<from>..<to>:<ruta>"`; si no está, `diff`.
+    pub diffs: HashMap<String, String>,
+    /// F-33.7: commits que «no existen» en local (`file_diff` falla).
+    pub missing: Vec<String>,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -1596,7 +1628,15 @@ impl super::ports::RefCompareGateway for FakeCompare {
         Ok(self.base_paths.clone())
     }
     async fn file_diff(&self, _repo: &str, from: &str, to: &str, path: &str) -> AppResult<String> {
-        self.record(format!("diff:{from}..{to}:{path}"));
-        Ok(self.diff.clone())
+        let key = format!("{from}..{to}:{path}");
+        self.record(format!("diff:{key}"));
+        if self.missing.iter().any(|m| m == from || m == to) {
+            return fail("git.unknown-revision", format!("No existe {from}"));
+        }
+        Ok(self
+            .diffs
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| self.diff.clone()))
     }
 }

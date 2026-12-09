@@ -529,6 +529,9 @@ pub trait RefGateway: Send + Sync {
     ) -> AppResult<Vec<crate::version_control::domain::UnreachableCommit>>;
     /// F-25.5: `git reflog expire --expire=<e> --expire-unreachable=<e> --all`.
     async fn expire_reflog(&self, repo: &str, expire: &str) -> AppResult<()>;
+    /// F-25.7: valores configurados de `gc.reflogExpire` y `gc.reflogExpireUnreachable`
+    /// (`None` si no están configurados).
+    async fn expiry_config(&self, repo: &str) -> AppResult<(Option<String>, Option<String>)>;
 }
 
 /// F-26.1: submódulos (lectura y acciones `update`/`sync`).
@@ -602,6 +605,18 @@ pub trait LfsGateway: Send + Sync {
     /// `git lfs ls-files`: archivos rastreados y si están descargados.
     async fn files(&self, repo: &str) -> AppResult<Vec<arka_contract::LfsFileDto>>;
     async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()>;
+    /// F-26.10: tamaños de los archivos del último commit (`git ls-tree -r -l HEAD`) y de los
+    /// nuevos sin seguimiento (no ignorados).
+    async fn file_sizes(
+        &self,
+        repo: &str,
+    ) -> AppResult<Vec<crate::version_control::domain::RepoFileSize>>;
+    /// F-26.11: `git lfs install --local`.
+    async fn install(&self, repo: &str) -> AppResult<()>;
+    /// F-26.11: `git lfs track -- <patrón>`.
+    async fn track(&self, repo: &str, pattern: &str) -> AppResult<()>;
+    /// F-26.11: `git lfs untrack -- <patrón>`.
+    async fn untrack(&self, repo: &str, pattern: &str) -> AppResult<()>;
 }
 
 /// F-29: hooks de git (carpeta efectiva, archivos y ejecución manual).

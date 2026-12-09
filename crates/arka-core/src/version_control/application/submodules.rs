@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    AddSubmodule, LfsPull, LfsStatusDto, RemoveSubmodule, SubmoduleAddPreviewDto, SubmoduleDto,
-    SubmoduleRemotePreviewDto, SubmoduleRemovePreviewDto, SyncSubmodules, UpdateSubmoduleRemote,
-    UpdateSubmodules, VcLfsStatus, VcSubmoduleAddPreview, VcSubmoduleRemotePreview,
+    AddSubmodule, ConfigureLfs, LargeFilesDto, LfsPull, LfsStatusDto, LfsTrackPreviewDto,
+    RemoveSubmodule, SubmoduleAddPreviewDto, SubmoduleDto, SubmoduleRemotePreviewDto,
+    SubmoduleRemovePreviewDto, SyncSubmodules, UpdateSubmoduleRemote, UpdateSubmodules,
+    VcLargeFiles, VcLfsStatus, VcLfsTrackPreview, VcSubmoduleAddPreview, VcSubmoduleRemotePreview,
     VcSubmoduleRemovePreview, VcSubmodules,
 };
 use async_trait::async_trait;
@@ -13,8 +14,9 @@ use async_trait::async_trait;
 use super::ports::{LfsGateway, SubmoduleGateway, progress_of};
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
-    SUBMODULE_RANGE_LIMIT, SubmoduleRemovalStep, build_submodules, check_submodule_confirmation,
-    lfs_status, plan_submodule_removal, removal_command, submodule_add_command, submodule_upstream,
+    LARGE_FILE_DEFAULT_MB, SUBMODULE_RANGE_LIMIT, SubmoduleRemovalStep, build_submodules,
+    check_submodule_confirmation, large_file_report, lfs_patterns, lfs_status, plan_lfs_configure,
+    plan_submodule_removal, removal_command, submodule_add_command, submodule_upstream,
     validate_submodule_branch, validate_submodule_path, validate_submodule_url,
 };
 
@@ -363,6 +365,96 @@ impl Handler<LfsPull> for LfsPullHandler {
     }
 }
 
+/// F-26.10: archivos grandes que convendría llevar a LFS.
+pub struct LargeFilesQueryHandler {
+    lfs: Arc<dyn LfsGateway>,
+}
+
+impl LargeFilesQueryHandler {
+    pub fn new(lfs: Arc<dyn LfsGateway>) -> Self {
+        Self { lfs }
+    }
+}
+
+#[async_trait]
+impl Handler<VcLargeFiles> for LargeFilesQueryHandler {
+    async fn handle(&self, p: VcLargeFiles, _ctx: &Ctx) -> AppResult<LargeFilesDto> {
+        let mb = p
+            .threshold_mb
+            .unwrap_or(LARGE_FILE_DEFAULT_MB)
+            .clamp(1, 4096);
+        let patterns = lfs_patterns(&self.lfs.gitattributes(&p.repo).await?);
+        let sizes = self.lfs.file_sizes(&p.repo).await?;
+        Ok(large_file_report(
+            sizes,
+            u64::from(mb) * 1024 * 1024,
+            &patterns,
+        ))
+    }
+}
+
+/// F-26.11: valida los patrones de «Configurar LFS» y muestra los comandos.
+pub struct LfsTrackPreviewHandler {
+    lfs: Arc<dyn LfsGateway>,
+}
+
+impl LfsTrackPreviewHandler {
+    pub fn new(lfs: Arc<dyn LfsGateway>) -> Self {
+        Self { lfs }
+    }
+}
+
+#[async_trait]
+impl Handler<VcLfsTrackPreview> for LfsTrackPreviewHandler {
+    async fn handle(&self, p: VcLfsTrackPreview, _ctx: &Ctx) -> AppResult<LfsTrackPreviewDto> {
+        let existing = lfs_patterns(&self.lfs.gitattributes(&p.repo).await?);
+        let mut plan = plan_lfs_configure(p.install, &p.track, &p.untrack, &existing)?;
+        plan.lfs_installed = self.lfs.version(&p.repo).await.is_some();
+        Ok(plan)
+    }
+}
+
+/// F-26.11: `git lfs install --local` y `track`/`untrack`. No hace commit.
+pub struct ConfigureLfsHandler {
+    lfs: Arc<dyn LfsGateway>,
+}
+
+impl ConfigureLfsHandler {
+    pub fn new(lfs: Arc<dyn LfsGateway>) -> Self {
+        Self { lfs }
+    }
+}
+
+#[async_trait]
+impl Handler<ConfigureLfs> for ConfigureLfsHandler {
+    async fn handle(&self, p: ConfigureLfs, _ctx: &Ctx) -> AppResult<()> {
+        let existing = lfs_patterns(&self.lfs.gitattributes(&p.repo).await?);
+        let plan = plan_lfs_configure(p.install, &p.track, &p.untrack, &existing)?;
+        if plan.commands.is_empty() {
+            return fail(
+                "lfs.nothing-to-do",
+                "No hay ningún cambio que aplicar en LFS",
+            );
+        }
+        if self.lfs.version(&p.repo).await.is_none() {
+            return fail(
+                "lfs.not-installed",
+                "git-lfs no está instalado. Instálalo para configurar los archivos grandes.",
+            );
+        }
+        if plan.install {
+            self.lfs.install(&p.repo).await?;
+        }
+        for pattern in &plan.track {
+            self.lfs.track(&p.repo, pattern).await?;
+        }
+        for pattern in &plan.untrack {
+            self.lfs.untrack(&p.repo, pattern).await?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use arka_contract::*;
@@ -656,6 +748,7 @@ mod tests {
                 path: "a.bin".into(),
                 oid: "abc".into(),
                 downloaded: false,
+                size: None,
             }],
             ..Default::default()
         });
@@ -672,5 +765,129 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fake.calls(), vec!["pull"]);
+    }
+
+    #[test]
+    fn f_26_10_detector_de_archivos_grandes_respeta_umbral_y_patrones() {
+        use crate::version_control::domain::RepoFileSize;
+        let mb = 1024 * 1024;
+        let fake = Arc::new(FakeLfs {
+            attributes: "*.psd filter=lfs diff=lfs merge=lfs -text\n".into(),
+            sizes: vec![
+                RepoFileSize {
+                    path: "a.psd".into(),
+                    size: 50 * mb,
+                    tracked: true,
+                },
+                RepoFileSize {
+                    path: "b.zip".into(),
+                    size: 12 * mb,
+                    tracked: false,
+                },
+                RepoFileSize {
+                    path: "c.txt".into(),
+                    size: 2 * mb,
+                    tracked: true,
+                },
+            ],
+            ..Default::default()
+        });
+        let h = LargeFilesQueryHandler::new(fake);
+        let out = run(
+            &h,
+            VcLargeFiles {
+                repo: "/r".into(),
+                threshold_mb: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(out.threshold_bytes, 10 * mb);
+        assert_eq!(out.files.len(), 1);
+        assert_eq!(out.files[0].path, "b.zip");
+        let out = run(
+            &h,
+            VcLargeFiles {
+                repo: "/r".into(),
+                threshold_mb: Some(1),
+            },
+        )
+        .unwrap();
+        assert_eq!(out.files.len(), 2);
+    }
+
+    #[test]
+    fn f_26_11_configurar_lfs_valida_y_ejecuta_en_orden() {
+        let fake = Arc::new(FakeLfs {
+            attributes: "*.png filter=lfs -text\n".into(),
+            version: Some("git-lfs/3.6.1".into()),
+            ..Default::default()
+        });
+        let preview = run(
+            &LfsTrackPreviewHandler::new(fake.clone()),
+            VcLfsTrackPreview {
+                repo: "/r".into(),
+                install: true,
+                track: vec!["*.psd".into(), "*.png".into()],
+                untrack: vec![],
+            },
+        )
+        .unwrap();
+        assert!(preview.lfs_installed);
+        assert_eq!(preview.already, vec!["*.png"]);
+        assert_eq!(preview.commands.len(), 2);
+        let h = ConfigureLfsHandler::new(fake.clone());
+        run(
+            &h,
+            ConfigureLfs {
+                repo: "/r".into(),
+                install: true,
+                track: vec!["*.psd".into(), "*.png".into()],
+                untrack: vec!["*.zip".into()],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            fake.calls(),
+            vec!["install", "track:*.psd", "untrack:*.zip"]
+        );
+        let e = run(
+            &h,
+            ConfigureLfs {
+                repo: "/r".into(),
+                install: false,
+                track: vec!["*.png".into()],
+                untrack: vec![],
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "lfs.nothing-to-do");
+        let e = run(
+            &h,
+            ConfigureLfs {
+                repo: "/r".into(),
+                install: false,
+                track: vec!["--global".into()],
+                untrack: vec![],
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "lfs.invalid-pattern");
+    }
+
+    #[test]
+    fn f_26_11_sin_git_lfs_no_se_configura_nada() {
+        let fake = Arc::new(FakeLfs::default());
+        let e = run(
+            &ConfigureLfsHandler::new(fake.clone()),
+            ConfigureLfs {
+                repo: "/r".into(),
+                install: true,
+                track: vec!["*.psd".into()],
+                untrack: vec![],
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "lfs.not-installed");
+        assert!(fake.calls().is_empty());
     }
 }

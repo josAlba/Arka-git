@@ -11,6 +11,7 @@ pub mod chat;
 pub mod commands;
 pub mod compare;
 pub mod dashboard;
+pub mod dependencies;
 pub mod diff;
 pub mod file_tree;
 pub mod forges;
@@ -26,12 +27,15 @@ pub mod markdown;
 pub mod memory_graph;
 pub mod metro_map;
 pub mod panels;
+pub mod reflog_view;
 pub mod remote_helpers;
+pub mod review;
 pub mod shortcuts;
 pub mod ssh;
 pub mod ssh_keys;
 pub mod tab_strip;
 pub mod terminal_rules;
+pub mod updates;
 
 #[cfg(target_arch = "wasm32")]
 mod a11y;

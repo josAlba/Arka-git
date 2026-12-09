@@ -1079,6 +1079,47 @@ de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente 
 - **Fuera de alcance (#199)**: abrir el Reflog desde la paleta F-53 (sí está «Deshacer») y el reflog de otras
   referencias que no sean HEAD en la UI (el mensaje `vc.reflog` ya admite `ref`).
 
+### F-25.7 Línea de tiempo, filtros, detalle y caducidad (#228)
+- Cabecera con tres métricas: **Movimientos** (entradas), **Estado actual** (hash corto de HEAD, en verde) y **Puntos
+  anteriores** (commits distintos de HEAD a los que se puede volver). Cálculo puro en `arka-ui` (`reflog_view`).
+- **Filtros** en píldoras con contador: Todos, Commits (commit, amend, cherry-pick, revert), Merge / Pull, Reset,
+  Rebase y Checkout. **Búsqueda** por prefijo de hash, mensaje o referencia (`HEAD@{n}`).
+- **Línea de tiempo vertical**: un punto de color por tipo de operación (verde commit, ámbar merge/pull, rojo reset,
+  violeta rebase, azul checkout), hash, operación, mensaje, fecha relativa e insignia «HEAD actual». Cada entrada es
+  un botón (`aria-pressed`) y se recorre con ↑/↓.
+- **Panel de detalle** de la entrada elegida (por defecto `HEAD@{1}`): referencia, commit (con «Copiar hash»),
+  operación, fecha (relativa y absoluta) y caducidad estimada. Acciones: **Comparar con HEAD** (abre Comparar F-30
+  con la entrada como base y `HEAD` como comparada), **Crear rama aquí**, **Recuperar este estado** (F-25.8), «Ver
+  cambios respecto a HEAD» (F-25.3) y «Restaurar a esta entrada» (F-25.1, `reset --keep`).
+- **IA**: «¿Por qué se hizo este cambio?» adjunta el commit al asistente (F-12) para preguntar con contexto.
+- **Caducidad** (`vc.reflog.expiry`): lee `gc.reflogExpire` y `gc.reflogExpireUnreachable` (`git config --get`);
+  sin valor se usan los de git (90 y 30 días). Entiende `N.days.ago`, `N days`, `N.weeks`, `never`/`false`
+  (`parse_expiry_days`, puro). La sección enlaza a «Limpiar el reflog» (F-25.5).
+
+### F-25.8 «Recuperar estado» (#228)
+- Sustituye al «Deshacer» genérico de la vista Reflog (el «Deshacer» de la barra y la paleta siguen, F-25.2). Wizard
+  de 3 pasos:
+  1. **Qué cambia** (`vc.recoverPreview`): archivos que cambiarían respecto a HEAD (+/−, 200 como máximo), commits que
+     **dejarían de estar en la rama** y los que **vuelven** (50 como máximo cada lista, `git log`), y los **cambios
+     sin commit** (sin contar archivos sin seguimiento ni ignorados). Si la entrada ya es HEAD o hay una operación en
+     curso no se puede seguir.
+  2. **Tipo de reset**: soft, mixed (recomendado) o hard, con su explicación y diagrama, y **rama de seguridad**
+     activada por defecto con nombre `backup/<rama>-<AAAAMMDD-HHMM>` libre (sufijo `-N` si existe; validado con
+     `vc.validateBranchName`). Sin rama de seguridad y con commits que salen se avisa.
+  3. **Resumen** con los comandos (`git branch <copia> HEAD` y `git reset --<tipo> <hash>`). Con hard y cambios sin
+     commit hay que marcar «Entiendo que se descartarán…».
+- `vc.recoverState` valida el destino (`recover.invalid-target`), el nombre (`branch.*`) y que la rama no exista
+  (`recover.backup-exists`) y rechaza con operación en curso (`integration.busy`); crea la rama **antes** del reset.
+  Pasa por el diario (F-25.2), así que se puede deshacer; tras hard aparece el aviso de F-25.6.
+
+```gherkin
+Escenario: Recuperar un estado anterior con rama de seguridad
+  Dado que HEAD@{1} es el commit anterior a un commit que no quería
+  Cuando elijo HEAD@{1} y pulso «Recuperar este estado»
+  Entonces veo que 1 commit dejaría de estar en la rama y qué archivos cambian
+  Y con mixed y la rama de seguridad marcada se ejecutan git branch backup/<rama>-<fecha> HEAD y git reset --mixed
+```
+
 ```gherkin
 Escenario: Deshacer un commit
   Dado que hice un commit desde Arka
@@ -1102,13 +1143,13 @@ Escenario: Recuperar una rama borrada
   Entonces feature/x vuelve a existir en su último commit
 ```
 
-## F-26 · Submódulos y Git LFS — P2
+## F-26 · Dependencias: submódulos y Git LFS — P2
 
 **Objetivo**: que los repositorios con submódulos o con archivos en Git LFS se entiendan y se pongan al día sin ir a
 la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`.
 
 ### F-26.1 Submódulos
-- Nueva pestaña **Submódulos** del repositorio con cada submódulo: ruta, URL (de `.gitmodules`), commit esperado por
+- Nueva pestaña **Dependencias** (antes «Submódulos», #229) del repositorio con cada submódulo: ruta, URL (de `.gitmodules`), commit esperado por
   el repositorio, commit actual y estado: *sin inicializar*, *al día*, *con cambios*, *otro commit* o *en conflicto*.
   Se calcula en `arka-core` (`build_submodules`) a partir de `git submodule status [--cached] --recursive`,
   `git config -f .gitmodules` y `git status --porcelain=v2`.
@@ -1124,8 +1165,8 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
 - Lista `git lfs ls-files` marcando los archivos que son **solo puntero** y cuántos faltan por descargar.
 - **Descargar archivos** ejecuta `git lfs pull` con progreso; sin `git-lfs` falla con `lfs.not-installed` y el botón
   aparece deshabilitado.
-- **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs track`/`migrate`, bloqueos LFS y la instalación de
-  `git-lfs`.
+- **Fuera de alcance**: `.gitattributes` de subcarpetas, `git lfs migrate`, bloqueos LFS y la instalación de
+  `git-lfs`. `git lfs track`/`untrack` llegan con F-26.11.
 
 ### F-26.3 Rama configurada, ahead/behind y estado recursivo
 - Cada submódulo muestra la **rama** de `.gitmodules` (`submodule.<n>.branch`) y, si está inicializado, cuántos
@@ -1165,15 +1206,53 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
 
 ### F-26.7 Terminal y enlaces al submódulo
 - **Abrir en la terminal**: abre una pestaña de la terminal integrada (F-18) en la carpeta del submódulo.
-- En **Cambios**, la insignia «submódulo» es un botón que lleva a la pestaña Submódulos del repositorio.
+- En **Cambios**, la insignia «submódulo» es un botón que lleva a la pestaña Dependencias del repositorio.
 - En el diff de un commit, un parche con `Subproject commit` muestra un aviso «Cambio de puntero de submódulo:
-  <antes> → <después>» con un botón **Ver en Submódulos**.
+  <antes> → <después>» con un botón **Ver en Dependencias**.
 - Todas las acciones pasan por `GitRunner` y quedan en la auditoría (F-15).
+
+### F-26.8 Vista «Dependencias»: métricas, estructura y tabla (#229)
+- Métricas: número de **submódulos** (con anidados o con cambios locales), **sincronización** «al día / total» y
+  «N actualización(es) disponible(s)» (submódulos por detrás de su remoto), y **Git LFS** (tamaño total y archivos
+  gestionados, o «Sin configurar»). Cálculo puro en `arka-ui` (`dependencies`).
+- **Estructura del repositorio**: nodo del repositorio principal y una tarjeta por submódulo (ruta relativa al padre,
+  commit fijado y punto de estado: verde al día, ámbar con cambios/otro commit/por detrás, rojo en conflicto, hueco
+  sin inicializar); los anidados cuelgan de su padre.
+- **Tabla** Repositorio / Commit / Estado / Acciones: **Abrir en Arka**, **Actualizar** y **Más…** (menú con
+  Sincronizar URL, Actualizar al remoto, Abrir en la terminal y Quitar). Si va por detrás, el enlace «Ver N commits
+  nuevos» abre la comparación de versiones de F-26.6.
+- **Cambios locales dentro del submódulo**: `SubmoduleDto.dirty` (archivos modificados o sin seguimiento, de
+  `git status --porcelain=v2`) se marca con la insignia «cambios locales».
+- **Estado vacío** con ilustración y «Añadir submódulo», y bloque LFS con «Configurar LFS».
+
+### F-26.9 Tamaños y desglose de LFS (#229)
+- `git lfs ls-files -s` aporta el tamaño de cada archivo (`LfsFileDto.size`); `LfsStatusDto` incluye `totalBytes` y
+  `breakdown` por tipo (imágenes, vídeo y audio, binarios, otros; `lfs_category`, puro por extensión). La vista los
+  pinta como una barra segmentada con leyenda.
+
+### F-26.10 Detector de archivos grandes (#229)
+- «Buscar archivos grandes» (no se lanza solo) usa `vc.lfs.largeFiles`: archivos del commit actual
+  (`git ls-tree -r -l -z HEAD`) y nuevos sin seguimiento no ignorados (`git ls-files -z --others --exclude-standard`
+  + tamaño en disco) que superan 10 MB y **no** casan ningún patrón LFS (`lfs_pattern_matches`, semántica de
+  `.gitattributes`). 100 como máximo, más grandes primero, con el patrón sugerido (`*.ext` o la ruta) y sugerencias
+  agrupadas por patrón. Desde ahí se abre «Configurar LFS» con los patrones elegidos. Avisa de que los archivos ya
+  confirmados no se migran.
+
+### F-26.11 Configurar LFS y gestionar patrones (#229)
+- Wizard **Configurar LFS**: activar Git LFS en el repositorio (`git lfs install --local`), añadir patrones (escritos,
+  sugeridos por el detector o habituales) y quitar patrones existentes. La vista previa (`vc.lfs.trackPreview`) valida
+  cada patrón (`lfs.invalid-pattern`: vacío, con saltos de línea, comillas o que empiece por `-`), descarta los que ya
+  estaban y muestra los comandos (`git lfs track "<p>"`, `git lfs untrack "<p>"`).
+- `vc.lfs.configure` falla con `lfs.nothing-to-do` si no queda nada y con `lfs.not-installed` sin `git-lfs`; ejecuta
+  con `--` antes del patrón. **No hace commit** (`.gitattributes` queda en Cambios) ni migra historia.
+- Quitar un patrón desde la vista abre el mismo wizard con `untrack`.
+- **Fuera de alcance (#229)**: bloqueos LFS (`git lfs lock`), descargar un archivo concreto, `git lfs migrate` y
+  caducidad por patrón de referencia del reflog.
 
 ```gherkin
 Escenario: Submódulo sin inicializar
   Dado un repositorio con un submódulo que nunca se inicializó
-  Cuando abro la pestaña Submódulos
+  Cuando abro la pestaña Dependencias
   Entonces lo veo como «Sin inicializar» y no puedo abrirlo
   Y al pulsar «Actualizar» se ejecuta git submodule update --init --recursive
 
@@ -1195,8 +1274,14 @@ Escenario: Actualizar al remoto con vista previa
 
 Escenario: Falta git-lfs
   Dado un repositorio con filter=lfs en .gitattributes y sin git-lfs instalado
-  Cuando abro la pestaña Submódulos
+  Cuando abro la pestaña Dependencias
   Entonces veo el aviso «Falta git-lfs» y «Descargar archivos» está deshabilitado
+
+Escenario: Llevar archivos grandes a LFS
+  Dado un archivo dist/app.zip de 25 MB sin seguimiento y sin patrón LFS
+  Cuando pulso «Buscar archivos grandes» y «Llevar todos a LFS…»
+  Entonces el wizard muestra git lfs track "*.zip"
+  Y al aplicar .gitattributes queda modificado en Cambios sin commit
 ```
 
 ## F-27 · Ignorar desde Cambios — P2
@@ -1628,4 +1713,178 @@ Escenario: Subir la clave a GitHub
   Dado que gh está autenticado como "ana"
   Cuando elijo "Subir a GitHub", reviso el resumen y confirmo
   Entonces se ejecuta gh ssh-key add con la clave pública y el título indicado
+```
+
+---
+
+## F-33 · Revisión de código — P1
+
+**Historia**: Como revisor quiero ver todos los cambios de una PR o de una rama, marcar lo que ya he revisado,
+comentar líneas (con ayuda de la IA) y saber si mis comentarios se han corregido, sin salir de Arka. Relacionada con
+F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera entrega es un MVP.
+
+### F-33.1 Vista «Revisión» de una PR o una rama
+- Nueva pestaña **Revisión** del repositorio. Se abre con **«Revisar»** en una PR de la pestaña GitHub
+  (base `origin/<base>`, head `origin/<head>`) o con **«Revisar rama»** en el menú contextual de una rama de la barra
+  lateral (base = la rama por defecto, head = la rama). Sin petición revisa la rama actual frente a `main`
+  (o `master`/`develop`).
+- Reutiliza la comparación de F-30: diff agregado desde el merge base hasta el head (`base...head`), con estado
+  A/M/D/R y `+/−` por archivo, y el diff de cada archivo con `vc.compareFileDiff`.
+- Si una ref no existe en local (p. ej. la rama de una PR sin fetch) se explica que hay que hacer fetch.
+
+### F-33.2 Archivos «Revisado» y progreso
+- Cada archivo tiene una casilla **«Revisado»**. El estado se guarda en local (`review-state.json`, mismo patrón
+  `DocumentStore` que el resto de ajustes) por repositorio + revisión (PR `#n` o rama `base...head`) + archivo,
+  junto con el **hash del blob** revisado (`git diff --raw` en el head).
+- Si el blob del archivo cambia después de marcarlo (nuevos commits), vuelve a **«no revisado»** y se indica
+  «Cambió desde tu revisión».
+- Barra de progreso **«7 / 12 revisados»** y filtros **Todos / Pendientes / Revisados**.
+
+### F-33.3 Comentarios en borrador
+- Cada línea del diff tiene un botón **«Comentar»**. El comentario se guarda en local como **borrador** con ruta,
+  línea, lado (`right` = versión nueva, `left` = versión base), texto y el **commit head** sobre el que se escribió.
+- Los borradores se listan en el panel lateral y en línea en el diff; se pueden **editar** y **eliminar**.
+- Validación: texto no vacío (≤ 65 536 caracteres), línea ≥ 1 y ruta relativa sin `..`.
+
+### F-33.4 Publicar la revisión (GitHub)
+- En una PR de GitHub, **«Publicar revisión…»** abre un wizard: **Resumen** (PR, número de comentarios y cada uno con
+  ruta:línea) y comentario general opcional → **Confirmar**. Es una acción hacia fuera: nada se publica sin confirmar.
+- Envía **una única revisión** con `gh api -X POST repos/{owner}/{repo}/pulls/<n>/reviews --input -`
+  (`event: COMMENT`, `commit_id` = head revisado y `comments[]` con `path`, `line`, `side` `LEFT`/`RIGHT` y `body`),
+  con argumentos en array y el JSON por stdin. Al publicarse se borran los borradores enviados.
+- Errores: `review.not-a-pr` (revisión de rama), `review.no-drafts`, y los de `gh` (sin sesión, red, 422).
+
+### F-33.5 Comentarios publicados en la PR
+- Los comentarios de revisión existentes se leen con `gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate` y se
+  muestran en línea en el diff (autor, texto y enlace) y en el panel lateral.
+
+### F-33.6 Revisión asistida por IA
+- **«Revisar con IA»** sobre un archivo o sobre todo el cambio pide al proveedor configurado (F-12.1) hallazgos en
+  JSON: `path`, `line`, `side`, `severity` (`info`, `warning`, `error`), `message` y `suggestion` opcional.
+- El parser es robusto: acepta un array, un objeto `{"findings": […]}` o JSON envuelto en texto o en bloques
+  ```` ``` ````, ignora entradas inválidas o de archivos fuera del cambio y **nunca muestra JSON crudo**; si no hay
+  hallazgos válidos se dice «La IA no encontró nada que comentar».
+- Las sugerencias aparecen como **comentarios sugeridos**: **Aceptar** (pasa a borrador), **Editar** (abre el
+  borrador con el texto) o **Descartar**. Nada de la IA se publica sin pasar por el wizard de F-33.4.
+
+### F-33.7 Seguimiento de correcciones
+- Cada comentario (borrador o publicado) guarda el commit head sobre el que se hizo (en GitHub, `original_commit_id`
+  y `original_line`).
+- Cuando el head avanza, para cada comentario del lado `right` se calcula el diff de ese archivo entre el commit del
+  comentario y el head actual: si alguna línea comentada se borró o modificó, o el archivo se borró, el comentario
+  pasa a **«Posiblemente corregido»**; si no, **«Pendiente»**. Sobre el head actual no hay badge. Si el commit no
+  existe en local, el estado es **desconocido** (sin badge).
+- La lógica (hunks de `git diff <commit> <head> -- <ruta>`) es pura en `arka-core` y tiene tests unitarios.
+
+### F-33.8 Contrato y arquitectura
+- Contexto `review` en `arka-core` (sin E/S). Mensajes: `review.open` (Query → `ReviewDto`), `review.markFile`,
+  `review.saveDraft` (→ id), `review.deleteDraft`, `review.publish` (Commands), `review.prComments` y `review.ai`
+  (Queries).
+- Puertos: `ReviewStateStore` (`DocumentStore`), `ReviewGitReader` (`git diff --raw`), `PullRequestReviewGateway`
+  (`gh api`) y `DraftIdGenerator`; reutiliza `RefCompareGateway` (F-30) y `Completion` del asistente (F-12).
+- Infra: `GitReview` (git) y `GhCli` (`gh api`), con parsers probados con JSON de ejemplo.
+
+### Fuera de alcance (F-33, MVP)
+- Resolver o reabrir hilos en GitHub, responder hilos, «Aprobar» / «Pedir cambios» y reglas de aprobación de varios
+  revisores.
+- GitLab y Bitbucket (F-23), sincronizar el *Viewed* nativo de GitHub, diff en paralelo, revisión por commit y
+  exportar notas a Markdown.
+
+```gherkin
+Escenario: Marcar archivos como revisados
+  Dado una rama con 3 archivos cambiados frente a main
+  Cuando abro «Revisar rama» y marco 2 archivos como «Revisado»
+  Entonces veo «2 / 3 revisados» y el filtro «Pendientes» muestra solo el tercero
+
+Escenario: Un archivo revisado recibe un commit nuevo
+  Dado un archivo marcado como revisado
+  Cuando la rama recibe un commit que lo modifica
+  Entonces vuelve a «no revisado» con el aviso «Cambió desde tu revisión»
+
+Escenario: Comentario en borrador
+  Dado el diff de un archivo en la revisión
+  Cuando comento la línea 12 con «Falta validar el nombre»
+  Entonces el borrador aparece en la línea 12 y en el panel de borradores, y puedo editarlo
+
+Escenario: Sugerencias de la IA
+  Dado un proveedor de IA configurado
+  Cuando pulso «Revisar con IA»
+  Entonces veo comentarios sugeridos con severidad y, al aceptar uno, pasa a mis borradores
+  Y ninguno se publica sin el wizard de publicación
+
+Escenario: Publicar la revisión
+  Dado una PR de GitHub con 2 borradores
+  Cuando pulso «Publicar revisión…», reviso el resumen y confirmo
+  Entonces se envía una sola revisión con los 2 comentarios y los borradores desaparecen
+
+Escenario: Seguimiento de correcciones
+  Dado un comentario en la línea 12 hecho sobre el commit A
+  Cuando la rama recibe un commit B que modifica la línea 12
+  Entonces el comentario muestra «Posiblemente corregido»
+  Y un comentario sobre una línea que B no toca muestra «Pendiente»
+```
+
+## F-34 · Actualizaciones de la aplicación — P1
+
+**Historia**: Como usuario quiero que Arka Git compruebe, descargue e instale versiones nuevas firmadas desde GitHub
+Releases, con progreso y sin reinstalar a mano (#56, ADR-0011).
+
+### F-34.1 Buscar actualizaciones (Ajustes → General)
+- Botón «Buscar actualizaciones» (`updates.check`, Query): consulta
+  `https://github.com/josAlba/Arka-git/releases/latest/download/latest.json` y compara versiones SemVer (una
+  pre-release es anterior a su estable; nunca se ofrece una versión igual o anterior).
+- Resultados: `available` (versión, notas y fecha), `upToDate`, `notConfigured` y `unsupported`.
+
+### F-34.2 Wizard de instalación
+- Pasos: **Versión** (instalada → nueva y notas) → **Confirmar** (resumen, verificación de firma y aviso de reinicio)
+  → **Descargar** (barra de progreso; `updates.install` emite `{downloaded, total, percent}` por streaming, una vez
+  por punto porcentual) → **Reiniciar**. Nada se descarga sin confirmar ni se reinicia sin pulsar «Reiniciar».
+- La firma minisign se verifica con la clave pública compilada (`requireSignedVersion`). Errores con código estable:
+  `updates.signature`, `updates.network`, `updates.platform`, `updates.manifest`, `updates.stale`,
+  `updates.not-newer`, `updates.install`. Ante cualquier error la app sigue en la versión actual.
+
+### F-34.3 Reiniciar
+- `updates.restart` (Command) pide a Tauri un reinicio ordenado (se cierran las terminales).
+
+### F-34.4 Cuándo no hay actualizaciones automáticas
+- **Sin clave pública** (vacía o de ejemplo en `plugins.updater.pubkey`): `notConfigured` sin tocar la red; la UI
+  dice «Actualizaciones no configuradas».
+- **`.deb`/`.rpm`**: `unsupported` (`packageManager`); los actualiza el gestor de paquetes. Solo `.app`, NSIS y
+  AppImage se autoactualizan.
+- **Compilación de desarrollo** (sin bundle): `unsupported` (`development`).
+
+### F-34.5 Comprobar al iniciar
+- Ajuste `checkUpdatesOnStart` (activado por defecto). Al arrancar solo avisa (toast) si hay versión nueva; los
+  errores se callan. Sin clave pública no hace nada.
+
+### F-34.6 Contrato y arquitectura
+- Mensajes `updates.check`, `updates.install` y `updates.restart`; DTOs `UpdateCheckDto` y `UpdateProgressDto`.
+- Contexto `updates` en `arka-core` (dominio `AppVersion`, `UpdaterSetup`, `DownloadProgress`; puerto
+  `UpdaterGateway`) y adaptador `TauriUpdater` en `src-tauri` sobre `tauri-plugin-updater`, usado solo desde Rust: la
+  ventana no tiene permisos `updater:*` ni `process:*`.
+- Máquina de estados del wizard en `arka-ui/src/updates.rs` (pura, con tests nativos).
+
+```gherkin
+Escenario: Hay una versión nueva
+  Dado que existe una release con latest.json y firma válida
+  Cuando pulso "Buscar actualizaciones"
+  Entonces veo la versión nueva y sus notas
+  Y tras confirmar puedo descargar con progreso
+  Y al terminar puedo reiniciar para instalarla
+
+Escenario: Firma inválida
+  Dado un artefacto manipulado o sin firma válida
+  Cuando se descarga
+  Entonces la actualización se rechaza con un error claro
+  Y la app sigue funcionando en la versión actual
+
+Escenario: Actualizaciones no configuradas
+  Dado una compilación sin clave pública del updater
+  Cuando pulso "Buscar actualizaciones"
+  Entonces veo "Actualizaciones no configuradas" y no se hace ninguna petición de red
+
+Escenario: Instalada con .deb
+  Dado que Arka Git se instaló con el paquete .deb
+  Cuando pulso "Buscar actualizaciones"
+  Entonces se me indica que la actualice con el gestor de paquetes
 ```

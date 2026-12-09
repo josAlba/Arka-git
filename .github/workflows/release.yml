@@ -1,5 +1,8 @@
 name: Release
 
+# Firma de código (#55) y auto-update (#56) se activan solos cuando existen sus secretos; sin
+# ellos la release se construye como siempre (sin firmar y sin latest.json). Guía de secretos:
+# docs/release/firma-y-actualizaciones.md · Decisión: docs/adr/0011-firma-y-actualizaciones.md
 on:
   push:
     tags: ['v*.*.*']
@@ -15,25 +18,51 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS arm64, os: macos-latest, target: aarch64-apple-darwin, platform: mac, arch: arm64 }
-          - { name: macOS x64, os: macos-latest, target: x86_64-apple-darwin, platform: mac, arch: x64 }
-          - { name: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc, platform: win, arch: x64 }
-          - { name: Windows arm64, os: windows-latest, target: aarch64-pc-windows-msvc, platform: win, arch: arm64 }
-          - { name: Linux x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, platform: linux, arch: x64 }
-          - { name: Linux arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, platform: linux, arch: arm64 }
+          # Un único runner Apple Silicon compila arm64 y x64 (cross-compilación con el mismo SDK):
+          # la 0.12.0 perdió el job x64 cuatro veces esperando un segundo runner de macOS (ADR-0011).
+          - name: macOS arm64 + x64
+            os: macos-latest
+            platform: mac
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            toolchain: aarch64-apple-darwin,x86_64-apple-darwin
+            timeout: 120
+          - name: Windows x64
+            os: windows-latest
+            platform: win
+            targets: x86_64-pc-windows-msvc
+            toolchain: x86_64-pc-windows-msvc
+            timeout: 60
+          - name: Windows arm64
+            os: windows-latest
+            platform: win
+            targets: aarch64-pc-windows-msvc
+            toolchain: aarch64-pc-windows-msvc
+            timeout: 60
+          - name: Linux x64
+            os: ubuntu-22.04
+            platform: linux
+            targets: x86_64-unknown-linux-gnu
+            toolchain: x86_64-unknown-linux-gnu
+            timeout: 60
+          - name: Linux arm64
+            os: ubuntu-22.04-arm
+            platform: linux
+            targets: aarch64-unknown-linux-gnu
+            toolchain: aarch64-unknown-linux-gnu
+            timeout: 60
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }},wasm32-unknown-unknown
+          targets: ${{ matrix.toolchain }},wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.toolchain }}
       - name: Dependencias del sistema (Linux)
         if: runner.os == 'Linux'
         timeout-minutes: 10
@@ -45,31 +74,143 @@ jobs:
           tool: trunk,tauri-cli@2
       - name: wasm-bindgen desde el código fuente (Linux arm64)
         # El binario precompilado que descarga Trunk exige glibc 2.38 y ubuntu-22.04 trae 2.35.
-        if: matrix.platform == 'linux' && matrix.arch == 'arm64'
+        if: matrix.targets == 'aarch64-unknown-linux-gnu'
         shell: bash
         run: |
           V=$(awk '/^name = "wasm-bindgen"$/{getline; print}' Cargo.lock | cut -d'"' -f2)
           echo "wasm-bindgen $V"
           cargo install wasm-bindgen-cli --version "$V" --locked
+
+      # ───────── Firma de código (#55): cada paso solo actúa si existe su secreto ─────────
+      - name: Certificado de Apple (si existe)
+        if: matrix.platform == 'mac'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: bash scripts/release/macos-keychain.sh
+      - name: Certificado de Windows (si existe)
+        if: matrix.platform == 'win'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) {
+            Write-Host "Sin WINDOWS_CERTIFICATE: el instalador no se firma con .pfx."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'arka-certificate.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx
+          "WINDOWS_CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Certificado importado: $($cert.Subject)"
+      - name: Azure Trusted Signing (si existe y no hay .pfx)
+        if: matrix.platform == 'win' && env.WINDOWS_CERT_THUMBPRINT == ''
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          TS_ENDPOINT: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          TS_ACCOUNT: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+          TS_PROFILE: ${{ vars.AZURE_TRUSTED_SIGNING_PROFILE }}
+        run: |
+          if [[ -z "$AZURE_CLIENT_ID" || -z "$TS_ENDPOINT" || -z "$TS_ACCOUNT" || -z "$TS_PROFILE" ]]; then
+            echo "Sin Azure Trusted Signing configurado."
+            exit 0
+          fi
+          cargo install trusted-signing-cli --locked
+          echo "ARKA_AZURE_SIGNING=1" >> "$GITHUB_ENV"
+      - name: Configuración de firma y actualizaciones
+        shell: bash
+        env:
+          ARKA_HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          ARKA_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          AZURE_TRUSTED_SIGNING_ACCOUNT: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+          AZURE_TRUSTED_SIGNING_PROFILE: ${{ vars.AZURE_TRUSTED_SIGNING_PROFILE }}
+        run: bash scripts/release/signing-config.sh "${{ matrix.platform }}" "$RUNNER_TEMP/tauri.release.json"
+
       - name: Compilar instaladores
-        run: cargo tauri build --target ${{ matrix.target }}
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: |
+          set -euo pipefail
+          # Un secreto ausente llega como cadena vacía y Tauri lo trataría como definido.
+          for v in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD APPLE_ID APPLE_PASSWORD \
+                   APPLE_TEAM_ID APPLE_SIGNING_IDENTITY AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID; do
+            if [[ -z "${!v:-}" ]]; then unset "$v"; fi
+          done
+          if [[ "$ARKA_UPDATER" == 1 ]]; then
+            # `gh secret set < archivo` conserva el salto de línea final y Tauri no admite espacios en el base64.
+            TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '[:space:]')"
+            export TAURI_SIGNING_PRIVATE_KEY
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          # Sin certificado no se notariza (Apple rechaza apps firmadas ad-hoc).
+          [[ "$ARKA_MAC_SIGN" == 1 ]] || unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          [[ "$ARKA_WIN_SIGN" == azure ]] || unset AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID
+          for target in ${{ matrix.targets }}; do
+            echo "::group::cargo tauri build --target $target"
+            cargo tauri build --target "$target" --config "$RUNNER_TEMP/tauri.release.json"
+            echo "::endgroup::"
+          done
+
       - name: Verificar firma (macOS)
         # Sin firma, Apple Silicon muestra «está dañado» al abrir la app (ver 0.2.1).
         if: matrix.platform == 'mac'
         shell: bash
         run: |
-          APP="target/${{ matrix.target }}/release/bundle/macos/Arka Git.app"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign -dv "$APP" 2>&1 | grep -E "Signature="
-      - name: Limpiar metadatos de la DMG (macOS)
+          set -euo pipefail
+          for target in ${{ matrix.targets }}; do
+            APP="target/$target/release/bundle/macos/Arka Git.app"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            INFO="$(codesign -dv "$APP" 2>&1)"
+            grep -E "^(Signature=|Authority=|TeamIdentifier=)" <<<"$INFO"
+            if [[ "$ARKA_MAC_SIGN" == 1 ]]; then
+              grep -q "^Authority=Developer ID Application" <<<"$INFO"
+              # Notarizada y grapada por Tauri si había credenciales de Apple.
+              xcrun stapler validate "$APP" || echo "::warning title=Notarización::$target sin ticket grapado (¿faltan APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID?)"
+            fi
+          done
+      - name: Limpiar, firmar y notarizar la DMG (macOS)
         # Tauri deja .VolumeIcon.icns dentro del volumen; se elimina para que no aparezca en Finder.
+        # Reescribir la DMG invalida su firma, así que se vuelve a firmar (y notarizar) después.
         if: matrix.platform == 'mac'
         shell: bash
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          chmod +x scripts/dmg-clean-metadata.sh
-          for dmg in target/${{ matrix.target }}/release/bundle/dmg/*.dmg; do
-            scripts/dmg-clean-metadata.sh "$dmg"
+          set -euo pipefail
+          chmod +x scripts/dmg-clean-metadata.sh scripts/release/macos-sign-dmg.sh
+          for target in ${{ matrix.targets }}; do
+            for dmg in target/"$target"/release/bundle/dmg/*.dmg; do
+              scripts/dmg-clean-metadata.sh "$dmg"
+              scripts/release/macos-sign-dmg.sh "$dmg"
+            done
           done
+      - name: Verificar firma (Windows)
+        if: matrix.platform == 'win' && env.ARKA_WIN_SIGN != 'none'
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "target/${{ matrix.targets }}/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          Write-Host "$($exe.Name): $($sig.Status) · $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "El instalador no tiene una firma Authenticode válida" }
+
       - name: Renombrar y publicar en el draft release
         shell: bash
         env:
@@ -79,18 +220,54 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           [[ "$TAG" == v* ]] || TAG="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
           V="${TAG#v}"
-          B="target/${{ matrix.target }}/release/bundle"
-          OUT="dist-release"; mkdir -p "$OUT"
-          case "${{ matrix.platform }}" in
-            mac)   cp "$B"/dmg/*.dmg "$OUT/Arka-Git-$V-mac-${{ matrix.arch }}.dmg" ;;
-            win)   cp "$B"/nsis/*-setup.exe "$OUT/Arka-Git-$V-win-setup-${{ matrix.arch }}.exe" ;;
-            linux)
-              DEBARCH=$([ "${{ matrix.arch }}" = x64 ] && echo amd64 || echo arm64)
-              RPMARCH=$([ "${{ matrix.arch }}" = x64 ] && echo x86_64 || echo aarch64)
-              cp "$B"/appimage/*.AppImage "$OUT/Arka-Git-$V-linux-$RPMARCH.AppImage"
-              cp "$B"/deb/*.deb "$OUT/Arka-Git-$V-linux-$DEBARCH.deb"
-              cp "$B"/rpm/*.rpm "$OUT/Arka-Git-$V-linux-$RPMARCH.rpm" ;;
-          esac
-          ls -la "$OUT"
+          OUT="dist-release"
+          for target in ${{ matrix.targets }}; do
+            bash scripts/release/collect-artifacts.sh "${{ matrix.platform }}" "$target" "$V" "$OUT"
+          done
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Arka Git $V" --notes "Borrador generado por CI." || true
           gh release upload "$TAG" "$OUT"/* --clobber
+
+      - name: Borrar el llavero temporal (macOS)
+        if: always() && matrix.platform == 'mac' && env.ARKA_KEYCHAIN != ''
+        shell: bash
+        run: security delete-keychain "$ARKA_KEYCHAIN" || true
+
+  # F-34 (#56): reúne las firmas .sig de todos los jobs y publica latest.json en el draft release.
+  # Sin TAURI_SIGNING_PRIVATE_KEY no hay firmas y el job termina sin publicar nada.
+  updater-manifest:
+    name: latest.json (updater)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/release
+            CHANGELOG.md
+            Cargo.toml
+          sparse-checkout-cone-mode: false
+      - name: Generar y publicar latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          [[ "$TAG" == v* ]] || TAG="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          V="${TAG#v}"
+          SIGS="$RUNNER_TEMP/sigs"
+          mkdir -p "$SIGS"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir "$SIGS" --clobber || true
+          bash scripts/release/changelog-notes.sh "$V" CHANGELOG.md > "$RUNNER_TEMP/notes.md" || true
+          set +e
+          bash scripts/release/updater-manifest.sh "$V" "$TAG" "$GITHUB_REPOSITORY" "$SIGS" "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/latest.json"
+          status=$?
+          set -e
+          if [[ $status -eq 3 ]]; then
+            echo "Release sin artefactos del updater (faltan los secretos de #56): no se publica latest.json."
+            exit 0
+          fi
+          [[ $status -eq 0 ]] || exit "$status"
+          jq . "$RUNNER_TEMP/latest.json"
+          gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --repo "$GITHUB_REPOSITORY" --clobber

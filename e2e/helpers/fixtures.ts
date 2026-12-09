@@ -900,8 +900,62 @@ export const lfsStatus = {
   version: null as string | null,
   patterns: ['*.psd', 'video/**'],
   files: [
-    { path: 'assets/logo.psd', oid: '4d7a214614', downloaded: true },
-    { path: 'video/intro.mp4', oid: '9e2f001ab3', downloaded: false },
+    { path: 'assets/logo.psd', oid: '4d7a214614', downloaded: true, size: 12_582_912 },
+    { path: 'video/intro.mp4', oid: '9e2f001ab3', downloaded: false, size: 47_185_920 },
+  ],
+  totalBytes: 59_768_832,
+  breakdown: [
+    { category: 'media', files: 1, bytes: 47_185_920 },
+    { category: 'images', files: 1, bytes: 12_582_912 },
+  ],
+};
+
+/** F-25.7: caducidad del reflog (valores por defecto de git). */
+export const reflogExpiry = {
+  reachable: { value: '90.days.ago', days: 90, never: false, isDefault: true },
+  unreachable: { value: '30.days.ago', days: 30, never: false, isDefault: true },
+};
+
+/** F-25.8: qué cambiaría al recuperar `HEAD@{1}`. */
+export const recoverPreview = {
+  target: historyRows[1].hash,
+  shortTarget: historyRows[1].hash.slice(0, 7),
+  head: historyRows[0].hash,
+  branch: 'develop',
+  sameAsHead: false,
+  files: [
+    { path: 'README.md', status: 'M', additions: 1, deletions: 0 },
+    { path: 'src/panel.rs', status: 'A', additions: 42, deletions: 0 },
+  ],
+  filesMore: false,
+  leaving: [
+    {
+      hash: historyRows[0].hash,
+      shortHash: historyRows[0].hash.slice(0, 7),
+      summary: 'feat: commit que saldría de la rama',
+      authorName: 'Ana García',
+      date: '2026-12-08T09:20:00+01:00',
+    },
+  ],
+  leavingMore: false,
+  returning: [] as Array<Record<string, unknown>>,
+  returningMore: false,
+  dirty: ['src/main.rs'],
+  inProgress: false,
+  suggestedBackup: 'backup/develop-20261208-0930',
+};
+
+/** F-26.10: archivos grandes fuera de LFS. */
+export const largeFiles = {
+  thresholdBytes: 10_485_760,
+  files: [
+    { path: 'assets/hero.png', size: 15_728_640, tracked: true, pattern: '*.png' },
+    { path: 'dist/app.zip', size: 26_214_400, tracked: false, pattern: '*.zip' },
+  ],
+  more: false,
+  suggestions: [
+    { pattern: '*.zip', files: 1, bytes: 26_214_400 },
+    { pattern: '*.png', files: 1, bytes: 15_728_640 },
   ],
 };
 
@@ -1110,6 +1164,62 @@ export const sshKeys = {
   suggestedName: 'id_ed25519_2',
 };
 
+/** F-33: archivos de la revisión (blob en el head). `docs/guia.md` ya se revisó con otro blob. */
+export const reviewFiles = [
+  { path: 'src/review.rs', status: 'M', additions: 12, deletions: 3, blob: 'a'.repeat(40) },
+  { path: 'src/lib.rs', status: 'M', additions: 1, deletions: 0, blob: 'c'.repeat(40) },
+  { path: 'docs/guia.md', status: 'A', additions: 20, deletions: 0, blob: 'd'.repeat(40) },
+];
+
+/** F-33.5/F-33.7: comentarios publicados en la PR #42 con su seguimiento. */
+export const reviewComments = [
+  {
+    id: '101',
+    path: 'src/review.rs',
+    line: 1,
+    side: 'right',
+    body: 'Falta validar la entrada',
+    commit: '9'.repeat(40),
+    draft: false,
+    author: 'luis',
+    url: 'https://github.com/ana-e2e/arka-git/pull/42#discussion_r101',
+    createdAt: '2026-12-01T10:00:00Z',
+    fixStatus: 'possibly-fixed',
+  },
+  {
+    id: '102',
+    path: 'src/lib.rs',
+    line: 2,
+    side: 'right',
+    body: '¿Hace falta que sea público?',
+    commit: '9'.repeat(40),
+    draft: false,
+    author: 'marta',
+    url: 'https://github.com/ana-e2e/arka-git/pull/42#discussion_r102',
+    createdAt: '2026-12-01T11:00:00Z',
+    fixStatus: 'pending',
+  },
+];
+
+/** F-33.6: hallazgos de la IA ya interpretados por el backend. */
+export const reviewSuggestions = [
+  {
+    path: 'src/review.rs',
+    line: 2,
+    side: 'right',
+    severity: 'warning',
+    message: 'El resultado no se comprueba',
+    suggestion: 'Propaga el error con ?',
+  },
+  {
+    path: 'src/lib.rs',
+    line: 1,
+    side: 'right',
+    severity: 'info',
+    message: 'Nombre poco descriptivo',
+  },
+];
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1170,6 +1280,9 @@ export const fixtures = {
   /** F-26.4: rutas que ya existen (la vista previa de «Añadir» las marca). */
   existingPaths: ['src'] as string[],
   lfsStatus: lfsStatus as Record<string, unknown>,
+  reflogExpiry: reflogExpiry as Record<string, unknown>,
+  recoverPreview: recoverPreview as Record<string, unknown>,
+  largeFiles: largeFiles as Record<string, unknown>,
   ignorePreview: ignorePreview as Record<string, unknown>,
   hooks: hooks as Record<string, unknown>,
   hookRun: hookRun as Record<string, unknown>,
@@ -1182,4 +1295,9 @@ export const fixtures = {
   rulesMatches: rulesMatches as Record<string, string[]>,
   trackedIgnored: trackedIgnored as Record<string, unknown>,
   sshKeys: sshKeys as Record<string, unknown>,
+  reviewFiles: reviewFiles as Array<Record<string, unknown>>,
+  /** F-33.2: estado «Revisado» inicial (ruta → blob revisado). */
+  reviewReviewed: { 'docs/guia.md': 'e'.repeat(40) } as Record<string, string>,
+  reviewComments: reviewComments as Array<Record<string, unknown>>,
+  reviewSuggestions: reviewSuggestions as Array<Record<string, unknown>>,
 };

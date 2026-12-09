@@ -26,12 +26,18 @@ use crate::memory::application::fakes::{
     NullHistory,
 };
 use crate::memory::application::handlers::MemoryService;
+use crate::review::application as review;
+use crate::review::application::fakes::{FakeReviewGateway, FakeReviewGit, SeqDraftIds};
+use crate::review::domain::ReviewBook;
 use crate::settings::application as settings;
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
 use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
 use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
+use crate::updates::application as updates;
+use crate::updates::application::fakes::FakeUpdater;
+use crate::updates::domain::InstallKind;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
@@ -44,7 +50,12 @@ use crate::workspace::application::fakes::{FakeFactory, FakeInspector, FakeScann
 use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
+    let updater = Arc::new(FakeUpdater::new("", InstallKind::Development));
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    let review_compare = Arc::new(FakeCompare::default());
+    let review_git = Arc::new(FakeReviewGit::default());
+    let review_store = Arc::new(InMemoryDocumentStore::new(ReviewBook::default()));
+    let review_gateway = Arc::new(FakeReviewGateway::default());
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
@@ -291,6 +302,13 @@ fn bus() -> Bus {
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(
+            Arc::new(FakeLfs::default()),
+        ))
+        .register::<VcLfsTrackPreview, _>(vc::LfsTrackPreviewHandler::new(Arc::new(
+            FakeLfs::default(),
+        )))
+        .register::<ConfigureLfs, _>(vc::ConfigureLfsHandler::new(Arc::new(FakeLfs::default())))
         // F-29: hooks de git
         .register::<VcHooks, _>(vc::HooksQueryHandler::new(hooks.clone()))
         .register::<VcHookContent, _>(vc::HookContentQueryHandler::new(hooks.clone()))
@@ -329,6 +347,18 @@ fn bus() -> Bus {
         .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
         .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
         .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
+        .register::<VcReflogExpiry, _>(vc::ReflogExpiryQueryHandler::new(refs.clone()))
+        .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
+            Arc::new(FakeCompare::default()),
+            wt.clone(),
+            branches.clone(),
+            clock.clone(),
+        ))
+        .register::<RecoverState, _>(vc::RecoverStateHandler::new(
+            integration.clone(),
+            wt.clone(),
+            branches.clone(),
+        ))
         .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
             refs.clone(),
             wt.clone(),
@@ -509,6 +539,35 @@ fn bus() -> Bus {
             assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
             ai_conflicts,
         ))
+        // F-33: revisión de código
+        .register::<ReviewOpen, _>(review::OpenReviewHandler::new(
+            review_compare.clone(),
+            review_git.clone(),
+            review_store.clone(),
+        ))
+        .register::<MarkReviewFile, _>(review::MarkReviewFileHandler::new(review_store.clone()))
+        .register::<SaveReviewDraft, _>(review::SaveReviewDraftHandler::new(
+            review_store.clone(),
+            Arc::new(SeqDraftIds::default()),
+            clock.clone(),
+        ))
+        .register::<DeleteReviewDraft, _>(review::DeleteReviewDraftHandler::new(
+            review_store.clone(),
+        ))
+        .register::<PublishReview, _>(review::PublishReviewHandler::new(
+            review_compare.clone(),
+            review_store,
+            review_gateway.clone(),
+        ))
+        .register::<ReviewPrComments, _>(review::ReviewPrCommentsHandler::new(
+            review_compare.clone(),
+            review_gateway,
+        ))
+        .register::<ReviewWithAi, _>(review::ReviewWithAiHandler::new(
+            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+            review_compare,
+            review_git,
+        ))
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
@@ -618,6 +677,9 @@ fn bus() -> Bus {
         .register::<McpStart, _>(memory::McpStartHandler::new(memory_service.clone()))
         .register::<McpStop, _>(memory::McpStopHandler::new(memory_service.clone()))
         .register::<McpRevokeClient, _>(memory::McpRevokeHandler::new(memory_service.clone()))
+        .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
+        .register::<InstallUpdate, _>(updates::InstallUpdateHandler::new(updater.clone()))
+        .register::<RestartApp, _>(updates::RestartAppHandler::new(updater))
 }
 
 #[test]
@@ -633,7 +695,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 240 - app_only.len());
+    assert_eq!(registered.len(), 256 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

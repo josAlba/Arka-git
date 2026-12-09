@@ -18,6 +18,7 @@ use super::hooks::RepoHooksView;
 use super::memory::RepoMemoryView;
 use super::reflog::RepoReflogView;
 use super::remotes::RemoteManager;
+use super::review::ReviewView;
 use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
 };
@@ -29,6 +30,7 @@ use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
 use super::wizards::undo::UndoWizard;
 use crate::autofetch::{self, Blockers};
+use crate::compare::default_base;
 use crate::components::audit_panel::AuditPanel;
 use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
@@ -39,6 +41,7 @@ use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::panels;
+use crate::review::branch_target;
 use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -643,6 +646,7 @@ fn Sidebar(
                     .get()
                     .map(|(name, x, y)| {
                         let target = name.clone();
+                        let review_head = name.clone();
                         view! {
                             <div class="ctx-backdrop" on:click=move |_| branch_menu.set(None)></div>
                             <div
@@ -661,6 +665,22 @@ fn Sidebar(
                                 >
                                     <Icon name="swap" />
                                     {move || format!(" {}", t("repo.compare_with"))}
+                                </button>
+                                <button
+                                    class="ctx-item side-review"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        branch_menu.set(None);
+                                        let head = review_head.clone();
+                                        let base_ref = branches
+                                            .with_untracked(|b| b.as_ref().and_then(default_base))
+                                            .filter(|b| *b != head)
+                                            .unwrap_or_else(|| "main".into());
+                                        store.request_review(&base.get_value(), branch_target(&base_ref, &head));
+                                    }
+                                >
+                                    <Icon name="eye" />
+                                    {move || format!(" {}", t("repo.review_branch"))}
                                 </button>
                             </div>
                         }
@@ -1623,7 +1643,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                         RepoView::Activity => view! { <ActivityView repo=current() /> }.into_any(),
                         RepoView::GitHub => {
-                            view! { <GitHubView repo=current() on_changed=reload /> }.into_any()
+                            view! { <GitHubView repo=current() request_repo=base.get_value() on_changed=reload /> }
+                                .into_any()
                         }
                         RepoView::Memory => {
                             view! { <RepoMemoryView repo=current() /> }.into_any()
@@ -1632,7 +1653,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()
                         }
                         RepoView::Reflog => {
-                            view! { <RepoReflogView repo=current() on_changed=reload /> }.into_any()
+                            view! { <RepoReflogView repo=current() request_repo=base.get_value() on_changed=reload /> }.into_any()
                         }
                         RepoView::Submodules => {
                             view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
@@ -1647,6 +1668,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     on_changed=reload
                                 />
                             }
+                                .into_any()
+                        }
+                        RepoView::Review => {
+                            view! { <ReviewView repo=current() request_repo=base.get_value() /> }
                                 .into_any()
                         }
                     }}

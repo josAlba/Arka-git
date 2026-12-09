@@ -3,7 +3,7 @@
 use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
-pub use crate::assistant::domain::{AiSettingsState, PromptMessage};
+pub use crate::assistant::domain::{AiSettingsState, Prompt, PromptMessage};
 use crate::shared::{AppResult, Ctx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
