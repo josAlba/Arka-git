@@ -6126,6 +6126,41 @@ pub const DICT: &[Entry] = &[
         "Eliminar worktree {name}",
         "Delete worktree {name}"
     ),
+    entry!(
+        "worktrees.phase_terminals",
+        "Cerrando los terminales del worktree…",
+        "Closing the worktree's terminals…"
+    ),
+    entry!(
+        "worktrees.phase_check",
+        "Comprobando el worktree…",
+        "Checking the worktree…"
+    ),
+    entry!(
+        "worktrees.phase_status",
+        "Buscando cambios sin commit…",
+        "Looking for uncommitted changes…"
+    ),
+    entry!(
+        "worktrees.phase_merged",
+        "Comprobando si la rama está mergeada…",
+        "Checking whether the branch is merged…"
+    ),
+    entry!(
+        "worktrees.phase_remove",
+        "Borrando la carpeta del worktree…",
+        "Deleting the worktree folder…"
+    ),
+    entry!(
+        "worktrees.phase_branch",
+        "Borrando la rama…",
+        "Deleting the branch…"
+    ),
+    entry!(
+        "worktrees.phase_slow",
+        "Git sigue borrando archivos uno a uno. Si el worktree tiene vendor/, node_modules/ o builds, puede tardar varios minutos. No cierres la app.",
+        "Git is still deleting files one by one. If the worktree has vendor/, node_modules/ or builds, this can take several minutes. Don't close the app."
+    ),
     entry!("worktrees.group", "Worktrees", "Worktrees"),
     entry!("worktrees.create", "Crear un worktree", "Create a worktree"),
     entry!(

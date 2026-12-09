@@ -49,6 +49,7 @@ pub mod tab_strip;
 pub mod terminal_rules;
 pub mod updates;
 pub mod worktree_cleanup;
+pub mod worktree_removal;
 
 #[cfg(target_arch = "wasm32")]
 mod a11y;

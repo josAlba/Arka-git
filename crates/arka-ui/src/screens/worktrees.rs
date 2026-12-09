@@ -12,10 +12,13 @@ use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wiza
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
-use crate::ipc::call;
+use crate::ipc::{call, stream};
 use crate::store::{Store, TerminalRequest};
 use crate::terminal;
 use crate::util::{spawn, use_async};
+use crate::worktree_removal::{
+    DELETE_PHASE_TERMINALS, delete_phase_key, elapsed_label, show_slow_hint,
+};
 
 /// F-16.6: selector de color editable y accesible de un worktree.
 #[component]
@@ -1028,6 +1031,16 @@ fn DeleteWorktreeWizard(
     let delete_branch = RwSignal::new(false);
     let typed = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
+    // F-16.3: qué está haciendo el borrado y desde cuándo, para que no parezca colgado.
+    let phase = RwSignal::new(None::<&'static str>);
+    let elapsed = RwSignal::new(0u32);
+    let ticker = StoredValue::new(None::<IntervalHandle>);
+    let stop_ticker = move || {
+        if let Some(h) = ticker.try_get_value().flatten() {
+            h.clear();
+        }
+    };
+    on_cleanup(stop_ticker);
 
     let path = target.with_value(|w| w.path.clone());
     let path_sv = StoredValue::new(path.clone());
@@ -1070,6 +1083,18 @@ fn DeleteWorktreeWizard(
 
     let remove = move || {
         busy.set(true);
+        phase.set(Some(DELETE_PHASE_TERMINALS));
+        elapsed.set(0);
+        stop_ticker();
+        ticker.set_value(
+            set_interval_with_handle(
+                move || {
+                    elapsed.try_update(|s| *s += 1);
+                },
+                std::time::Duration::from_secs(1),
+            )
+            .ok(),
+        );
         let msg = RemoveWorktree {
             repo: base.get_value(),
             path: path_sv.get_value(),
@@ -1082,7 +1107,15 @@ fn DeleteWorktreeWizard(
             // F-18.6: espera a que el backend mate los PTY; si no, Windows puede negar el borrado
             // de la carpeta del worktree porque un shell sigue usándola.
             terminal::close_worktree(&repo, &removed).await;
-            match call(msg).await {
+            let (fut, _cancel) = stream(msg, move |chunk| {
+                if let Some(key) = delete_phase_key(&chunk) {
+                    phase.try_set(Some(key));
+                }
+            });
+            let result = fut.await;
+            stop_ticker();
+            phase.try_set(None);
+            match result {
                 Ok(()) => {
                     store.success(t("worktrees.deleted"), Some(removed.clone()));
                     on_done.run(removed);
@@ -1231,6 +1264,23 @@ fn DeleteWorktreeWizard(
                         </Field>
                     }
                 })}
+            {move || {
+                phase
+                    .get()
+                    .map(|key| {
+                        view! {
+                            <div class="worktree-delete-progress" role="status" aria-live="polite">
+                                <span class="spinner"></span>
+                                <span>{move || t(key)}</span>
+                                <span class="muted mono">{move || elapsed_label(elapsed.get())}</span>
+                            </div>
+                        }
+                    })
+            }}
+            {move || {
+                show_slow_hint(phase.get(), elapsed.get())
+                    .then(|| view! { <Callout kind="info">{move || t("worktrees.phase_slow")}</Callout> })
+            }}
             <CommandPreview>
                 {move || {
                     let path = path_sv.get_value();

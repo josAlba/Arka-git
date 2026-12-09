@@ -464,13 +464,19 @@ impl RemoveWorktreeHandler {
 
 #[async_trait]
 impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
-    async fn handle(&self, p: RemoveWorktree, _ctx: &Ctx) -> AppResult<()> {
+    async fn handle(&self, p: RemoveWorktree, ctx: &Ctx) -> AppResult<()> {
+        use arka_contract::remove_worktree_phase as phase;
+        ctx.emit(phase::CHECK);
         let path = validate_worktree_path(&p.path)?.to_string();
         let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
         let target = set.ensure_removable(&path)?.clone();
+        ctx.emit(phase::STATUS);
         ensure_safe_to_remove(&*self.worktrees, &*self.tree, &target, p.force).await?;
 
         let branch = target.branch.clone();
+        if p.delete_branch && branch.is_some() {
+            ctx.emit(phase::MERGED);
+        }
         if p.delete_branch
             && let Some(branch) = branch.as_deref()
             && !self.worktrees.is_branch_merged(&p.repo, branch).await?
@@ -481,10 +487,12 @@ impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
             );
         }
 
+        ctx.emit(phase::REMOVE);
         self.worktrees.remove(&p.repo, &path, p.force).await?;
         if p.delete_branch
             && let Some(branch) = branch
         {
+            ctx.emit(phase::BRANCH);
             self.branches.delete(&p.repo, &branch, false).await?;
         }
         Ok(())
@@ -1598,6 +1606,40 @@ mod tests {
         )
         .unwrap();
         assert!(ws.calls().is_empty());
+    }
+
+    #[test]
+    fn f_16_3_anuncia_cada_fase_del_borrado_para_que_la_ui_no_parezca_colgada() {
+        let ws = Arc::new(FakeWorktrees {
+            merged_branches: vec!["feature/x".into()],
+            ..FakeWorktrees::new(base_set())
+        });
+        let (ctx, chunks) = capturing_ctx();
+        run_with(
+            &RemoveWorktreeHandler::new(
+                ws,
+                Arc::new(FakeWorkingTree::new()),
+                Arc::new(FakeBranches::default()),
+            ),
+            RemoveWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                force: false,
+                delete_branch: true,
+            },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(
+            *chunks.lock().unwrap(),
+            [
+                "phase:check",
+                "phase:status",
+                "phase:merged",
+                "phase:remove",
+                "phase:branch",
+            ]
+        );
     }
 
     #[test]
