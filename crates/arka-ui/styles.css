@@ -15898,3 +15898,678 @@ button.sig-badge:focus-visible {
       "origin origin";
   }
 }
+
+/* ───────── F-40 (#207): sparse checkout y clonado parcial ───────── */
+.sparse-card {
+  grid-column: 1 / -1;
+}
+.sparse-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sparse-mode .icon {
+  width: 13px;
+  height: 13px;
+}
+.sparse-mode code {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--fg-1);
+}
+.sparse-mode.partial,
+.statusbar-sparse.partial {
+  border-color: color-mix(in srgb, var(--lane-5) 55%, var(--border));
+  background: color-mix(in srgb, var(--lane-5) 10%, var(--bg-2));
+}
+.sparse-mode.sparse,
+.statusbar-sparse.sparse {
+  border-color: color-mix(in srgb, var(--accent-2) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent-2) 10%, var(--bg-2));
+}
+.sparse-mode.partial-sparse,
+.statusbar-sparse.partial-sparse {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-2));
+}
+.sparse-sub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sparse-sub h4 {
+  margin: 0;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--fg-1);
+}
+.sparse-paths,
+.sparse-folders,
+.sparse-chips,
+.sparse-risk {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sparse-paths {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.sparse-path {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+  padding: 2px var(--space-2) 2px var(--space-3);
+  background: var(--bg-1);
+}
+.sparse-path + .sparse-path {
+  border-top: 1px solid var(--border);
+}
+.sparse-path.empty {
+  padding: var(--space-2) var(--space-3);
+}
+.sparse-path code {
+  font-family: var(--mono);
+  font-size: var(--font-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sparse-path > .icon {
+  color: var(--fg-2);
+}
+.sparse-add {
+  display: flex;
+  gap: var(--space-2);
+}
+.sparse-add .input {
+  flex: 1;
+  min-width: 0;
+}
+.sparse-folders,
+.sparse-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sparse-folder,
+.sparse-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  font-family: var(--mono);
+  font-size: var(--font-sm);
+}
+.sparse-folder .icon,
+.sparse-chip .icon {
+  width: 12px;
+  height: 12px;
+}
+.sparse-folder.absent {
+  border-style: dashed;
+  background: transparent;
+  color: var(--fg-2);
+}
+.sparse-chip.appear {
+  border-color: color-mix(in srgb, var(--ok) 55%, var(--border));
+  background: color-mix(in srgb, var(--ok) 10%, var(--bg-2));
+}
+.sparse-chip.disappear {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-2));
+  text-decoration: line-through;
+}
+.sparse-wizard,
+.sparse-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.sparse-risk {
+  margin-top: var(--space-2);
+  max-height: 160px;
+  overflow: auto;
+  font-size: var(--font-sm);
+}
+.sparse-risk code {
+  font-family: var(--mono);
+}
+.statusbar-sparse {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--fg-0);
+}
+.statusbar-sparse .icon {
+  width: 11px;
+  height: 11px;
+}
+.clone-partial {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.clone-partial legend {
+  padding: 0 var(--space-1);
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+}
+.clone-partial-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+}
+.clone-sparse-input {
+  resize: vertical;
+  min-height: 64px;
+}
+.clone-sparse-help {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.clone-mode-summary {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  font-size: var(--font-sm);
+}
+.clone-mode-summary dt {
+  color: var(--fg-1);
+}
+.clone-mode-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sparse-card {
+    animation: none;
+  }
+}
+
+/* ─────────── F-26.12–F-26.15 · Objetos y acciones de Git LFS (#206) ─────────── */
+.lfs-objects-wrap {
+  overflow-x: auto;
+}
+.lfs-objects .lfs-file {
+  display: table-row;
+  min-height: 0;
+  padding: 0;
+}
+.lfs-objects .lfs-file td {
+  border-bottom: 1px solid var(--border);
+}
+.lfs-objects .lfs-file:last-child td {
+  border-bottom: 0;
+}
+.lfs-objects .lfs-file:hover,
+.lfs-objects .lfs-file:focus-within {
+  background: var(--bg-hover);
+}
+.lfs-objects .num {
+  text-align: right;
+  white-space: nowrap;
+}
+.lfs-objects .lfs-path {
+  max-width: 320px;
+}
+.lfs-oid {
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  font-size: var(--font-xs);
+}
+/* El color va en el punto: el texto conserva el contraste AA en ambos temas. */
+.lfs-objects .lfs-file .lfs-state {
+  color: var(--fg-1);
+}
+.lfs-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-2);
+}
+.lfs-state.pointer::before {
+  background: var(--warn);
+}
+.lfs-state.cached::before {
+  background: var(--accent);
+}
+.lfs-state.downloaded::before {
+  background: var(--ok);
+}
+.lfs-row-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.lfs-hooks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.lfs-fsck-result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  font-size: var(--font-sm);
+}
+.lfs-fsck-result.bad {
+  border-left-color: var(--danger);
+}
+.lfs-fsck-issues {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--font-xs);
+}
+.lfs-fsck-output {
+  margin: var(--space-1) 0 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--font-xs);
+}
+.file-row .lfs-badge {
+  font-size: var(--font-xs);
+}
+.lfs-pointer-diff {
+  margin: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  font-size: var(--font-sm);
+}
+.lfs-pointer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lfs-pointer-diff p {
+  margin: var(--space-1) 0 var(--space-2);
+}
+.lfs-pointer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+.lfs-pointer-side {
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+}
+.lfs-pointer-side dt {
+  color: var(--fg-2);
+  font-size: var(--font-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.lfs-pointer-side dd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 2px 0 0;
+}
+.lfs-pointer-side.old {
+  border-left: 3px solid var(--danger);
+}
+.lfs-pointer-side.new {
+  border-left: 3px solid var(--ok);
+}
+.clone-lfs-hint {
+  margin: 0;
+  font-size: var(--font-xs);
+}
+
+/* ───────────── F-41 · Mejoras de código con IA (#192) ───────────── */
+:root {
+  --improve-important: #f7768e;
+  --improve-minor: #e0af68;
+  --improve-nit: #8b9bb3;
+  --improve-ai: #bb9af7;
+  --improve-evidence: #3fb950;
+  --improve-add: #3fb950;
+  --improve-del: #f7768e;
+}
+:root[data-theme='light'] {
+  --improve-important: #b0213a;
+  --improve-minor: #8a5a00;
+  --improve-nit: #4e5d72;
+  --improve-ai: #6d28d9;
+  --improve-evidence: #116329;
+  --improve-add: #116329;
+  --improve-del: #b0213a;
+}
+.improve-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 160px;
+}
+.improve-loading,
+.improve-running {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.improve-running {
+  padding: var(--space-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+}
+.improve-plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.improve-plan > p {
+  margin: 0;
+}
+.improve-estimate {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+.improve-estimate > div {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+}
+.improve-estimate dt {
+  font-size: var(--font-xs);
+  color: var(--fg-1);
+}
+.improve-estimate dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-size: var(--font-lg);
+  word-break: break-word;
+}
+.improve-estimate .improve-provider {
+  font-size: var(--font-base);
+}
+.improve-ai-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.improve-hint {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.improve-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.improve-summary {
+  margin: 0;
+  font-weight: 600;
+}
+.improve-disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--improve-ai) 45%, var(--border));
+  background: color-mix(in srgb, var(--improve-ai) 8%, var(--bg-1));
+  color: var(--fg-0);
+  font-size: var(--font-sm);
+}
+.improve-disclaimer svg {
+  color: var(--improve-ai);
+  flex: none;
+  margin-top: 2px;
+}
+.improve-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.improve-filter-sev.active,
+.improve-filter-careful.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-2));
+  color: var(--fg-0);
+}
+.improve-filter-cat {
+  width: auto;
+  min-width: 180px;
+}
+.improve-empty {
+  margin: 0;
+  padding: var(--space-4);
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+}
+.improve-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.improve-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-base);
+}
+.improve-list,
+.improve-ai-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.improve-finding {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--improve-nit);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.improve-finding.sev-important {
+  border-left-color: var(--improve-important);
+}
+.improve-finding.sev-minor {
+  border-left-color: var(--improve-minor);
+}
+.dialog .improve-finding-head {
+  padding: 0;
+  border: 0;
+}
+.improve-finding-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.improve-sev.important {
+  color: var(--improve-important);
+}
+.improve-sev.minor {
+  color: var(--improve-minor);
+}
+.improve-sev.nit {
+  color: var(--improve-nit);
+}
+.improve-cat {
+  color: var(--fg-0);
+}
+.improve-basis.evidence {
+  color: var(--improve-evidence);
+}
+.improve-basis.inference {
+  color: var(--fg-1);
+  font-style: italic;
+}
+.improve-ai-badge {
+  color: var(--improve-ai);
+  background: color-mix(in srgb, var(--improve-ai) 12%, var(--bg-3));
+}
+.improve-ai-badge.low {
+  color: var(--fg-1);
+  background: var(--bg-3);
+}
+.improve-loc {
+  margin-left: auto;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+  word-break: break-all;
+}
+.improve-message {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.improve-suggested summary {
+  cursor: pointer;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+}
+.improve-suggested summary:focus-visible,
+.improve-ai-section summary:focus-visible,
+.improve-diff:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.improve-diff {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-sm);
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre;
+}
+.improve-diff-line.add {
+  color: var(--improve-add);
+}
+.improve-diff-line.del {
+  color: var(--improve-del);
+}
+.improve-diff-line.hunk {
+  color: var(--accent-2);
+}
+:root[data-theme='light'] .improve-diff-line.hunk {
+  color: #6d28d9;
+}
+.improve-diff-line.meta {
+  color: var(--fg-1);
+  font-weight: 600;
+}
+.improve-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.improve-ai-section summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.improve-ai-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-sm);
+}
+.improve-apply-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.improve-apply-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.improve-apply-body > p {
+  margin: 0;
+}
+.improve-check-message {
+  margin: var(--space-2) 0 0;
+  white-space: pre-wrap;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+}
+
+/* ─────────── F-32.6–F-32.9 · Claves SSH: passphrase, importar, borrar y forja (#235) ─────────── */
+.ssh-key-delete.btn.ghost.danger {
+  color: var(--danger);
+}
+.ssh-key-delete.btn.ghost.danger:hover:not(:disabled) {
+  background: var(--bg-3);
+}
+.ssh-keys-forges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-sm);
+}
+.ssh-keys-forge-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ssh-keys-forge-page .icon,
+.ssh-keys-forge-page svg {
+  flex: none;
+}
+.ssh-unlock .field input,
+.ssh-import-path {
+  width: 100%;
+}
+.ssh-delete-summary li {
+  overflow-wrap: anywhere;
+}

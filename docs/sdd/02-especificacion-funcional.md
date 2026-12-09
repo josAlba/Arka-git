@@ -1247,7 +1247,51 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
   con `--` antes del patrón. **No hace commit** (`.gitattributes` queda en Cambios) ni migra historia.
 - Quitar un patrón desde la vista abre el mismo wizard con `untrack`.
 - **Fuera de alcance (#229)**: bloqueos LFS (`git lfs lock`), descargar un archivo concreto, `git lfs migrate` y
-  caducidad por patrón de referencia del reflog.
+  caducidad por patrón de referencia del reflog. (Descargar un archivo concreto llega con F-26.13.)
+
+### F-26.12 Objetos de Git LFS (#206)
+- La sección Git LFS de Dependencias muestra una **tabla de objetos** (`LfsFileDto`): ruta, **OID completo** (se ve
+  abreviado a 12 caracteres y entero en el `title`), tamaño y estado: **descargado** (el árbol tiene el contenido),
+  **en caché** (el objeto está en `.git/lfs` tras un `fetch`, pero el árbol aún tiene el puntero) o **puntero**.
+- Fuente: `git lfs ls-files --json` (git-lfs ≥ 3.3: `checkout` → descargado, `downloaded` → en caché); si la versión
+  no lo admite, `git lfs ls-files --long --size` (`*` descargado, `-` puntero; sin estado «en caché»). Ambos
+  parsers son puros (`parse_lfs_ls_files_json`, `parse_lfs_ls_files`) y tienen tests.
+- En **Cambios**, las rutas que son objetos LFS llevan la insignia «LFS» (consulta `vc.lfs.status` al abrir la
+  vista; solo archivos ya registrados por `ls-files`).
+- **Diff de un puntero**: si el diff de un archivo es solo un puntero LFS (`version https://git-lfs.github.com/spec/…`,
+  `oid sha256:…`, `size …`, `ext-*`), el visor muestra un bloque «Puntero de Git LFS» con OID y tamaño de antes y
+  después en lugar del texto (`lfs_pointer_change`, puro en `arka-ui`). Autocontenido: no depende del visor de
+  imágenes/binarios de F-37 (#211), que podrá reutilizarlo.
+
+### F-26.13 Descargar y traer objetos (#206)
+- **Descargar archivos** (`vc.lfs.pull`) y **Traer objetos** (`vc.lfs.fetch`) para todos los objetos o para **una
+  ruta** desde su fila (`--include=<ruta>`), con progreso en streaming. `fetch` solo llena `.git/lfs`; `pull`
+  además sustituye los punteros del árbol.
+- La ruta se valida (`validate_lfs_include`, `lfs.invalid-path`): sin `-` inicial, `/` inicial, comas (separan la
+  lista de `--include`), `\`, `..` ni caracteres de control. Va como un único argumento `--include=<ruta>`.
+
+### F-26.14 Integridad y hooks (#206)
+- **Comprobar integridad** (`vc.lfs.fsck`, query) ejecuta `git lfs fsck --dry-run` (no mueve objetos dañados a
+  `.git/lfs/bad`) y muestra «correcto» o la lista de problemas `<objects|pointer>: <tipo>: <detalle>`
+  (`corruptObject`, `openError`, `nonCanonicalPointer`, `unexpectedGitObject`…); si falla sin problemas
+  reconocibles, enseña la salida.
+- `LfsStatusDto.hooksInstalled`: el filtro `filter.lfs.process` apunta a git-lfs y el hook `pre-push` (de
+  `git rev-parse --git-path hooks/pre-push`) llama a git-lfs. Si el repositorio usa LFS, la herramienta está y faltan,
+  un aviso ofrece **Activar Git LFS**, que abre «Configurar LFS» con `git lfs install --local` (F-26.11).
+
+### F-26.15 Clonar sin objetos LFS (#206)
+- El asistente de clonar tiene en «Opciones avanzadas» la casilla **Descargar objetos LFS** (activada por defecto).
+  Desactivada, `CloneRepository.skipLfs` hace que el proceso `git clone` reciba `GIT_LFS_SKIP_SMUDGE=1` en su
+  entorno (nunca a través de una shell) y solo se clonan los punteros; la vista previa del comando lo refleja. Los
+  objetos se descargan después desde Dependencias.
+
+### F-26.16 Sin `git lfs` (#206)
+- Se mantiene el aviso «Falta git-lfs» y ahora incluye **Instalar git-lfs** (abre git-lfs.com en el navegador).
+  Descargar, Traer, Comprobar integridad y las acciones por fila quedan **deshabilitadas** y el núcleo las rechaza con
+  `lfs.not-installed` (también `fetch` y `fsck`); la insignia y el bloque de puntero siguen funcionando.
+- **Fuera de alcance (#206)**: bloqueos (`git lfs lock`), `git lfs migrate`, `git lfs prune`, progreso con porcentaje
+  propio de LFS, la insignia «LFS» en archivos nuevos que casan un patrón y la previsualización del contenido real de
+  un objeto (F-37).
 
 ```gherkin
 Escenario: Submódulo sin inicializar
@@ -1282,6 +1326,22 @@ Escenario: Llevar archivos grandes a LFS
   Cuando pulso «Buscar archivos grandes» y «Llevar todos a LFS…»
   Entonces el wizard muestra git lfs track "*.zip"
   Y al aplicar .gitattributes queda modificado en Cambios sin commit
+
+Escenario: Clonar solo con punteros y descargar un archivo
+  Dado un remoto con assets/logo.psd en Git LFS
+  Cuando clono con «Descargar objetos LFS» desactivado
+  Entonces assets/logo.psd aparece en Dependencias como «puntero» con su OID y tamaño
+  Y al pulsar «Descargar» en su fila se ejecuta git lfs pull --include=assets/logo.psd
+
+Escenario: Comprobar la integridad de LFS
+  Dado un repositorio con objetos LFS
+  Cuando pulso «Comprobar integridad»
+  Entonces se ejecuta git lfs fsck --dry-run y veo «Objetos y punteros LFS correctos» o la lista de problemas
+
+Escenario: Diff de un puntero LFS
+  Dado que cambié el contenido de assets/logo.psd (en LFS)
+  Cuando abro su diff
+  Entonces veo el bloque «Puntero de Git LFS» con el OID y el tamaño de antes y después
 ```
 
 ## F-27 · Ignorar desde Cambios — P2
@@ -1644,8 +1704,8 @@ Bitbucket por SSH sin abrir una terminal. Relacionada con F-23 (Integraciones), 
 - Pasos: **Tipo y nombre** (Ed25519 por defecto, RSA 4096 opcional; nombre de archivo sugerido que no exista) →
   **Comentario y passphrase** (comentario = email global de git por defecto; passphrase opcional con confirmación) →
   **Resumen** (ruta, tipo, comentario y si lleva passphrase) y «Generar».
-- Se ejecuta `ssh-keygen -t <tipo> -C <comentario> -N <passphrase> -f <ruta> -q` con argumentos en array, nunca a
-  través de un shell. Si `~/.ssh` no existe se crea con permisos 0700; `ssh-keygen` deja la privada en 0600 y la
+- Se ejecuta `ssh-keygen -t <tipo> -C <comentario> -f <ruta> -q` con argumentos en array, nunca a través de un
+  shell; sin passphrase se añade `-N ""` y con passphrase esta llega por `SSH_ASKPASS` (F-32.5), nunca con `-N`. Si `~/.ssh` no existe se crea con permisos 0700; `ssh-keygen` deja la privada en 0600 y la
   pública en 0644.
 - **Nunca sobrescribe**: si existe la privada o la `.pub` con ese nombre, error `ssh-key.exists` y no se lanza
   `ssh-keygen`.
@@ -1679,8 +1739,8 @@ Bitbucket por SSH sin abrir una terminal. Relacionada con F-23 (Integraciones), 
   `ssh-keygen` real en un `HOME` temporal (se saltan si falta `ssh-keygen`).
 
 ### Fuera de alcance (F-32, primera entrega)
-- Importar o borrar claves, gestionar claves en la forja por API (salvo `gh ssh-key add`), pedir la passphrase para
-  `ssh-add`, certificados SSH y sustituir al agente del sistema.
+- Gestionar claves en la forja por API (salvo `gh ssh-key add`), certificados SSH y sustituir al agente del sistema.
+  Importar, borrar y pedir la passphrase para `ssh-add` llegaron después (F-32.6–F-32.8, #235).
 
 ```gherkin
 Escenario: Generar una clave Ed25519
@@ -1713,6 +1773,80 @@ Escenario: Subir la clave a GitHub
   Dado que gh está autenticado como "ana"
   Cuando elijo "Subir a GitHub", reviso el resumen y confirmo
   Entonces se ejecuta gh ssh-key add con la clave pública y el título indicado
+```
+
+### F-32.5 Passphrase fuera de la línea de órdenes (#235)
+- La passphrase nunca es un argumento de `ssh-keygen` ni de `ssh-add`: `/proc/<pid>/cmdline` es legible por cualquier
+  usuario local, mientras que `/proc/<pid>/environ` solo lo lee el mismo usuario (y root).
+- Mecanismo: OpenSSH (≥ 8.4) pide la passphrase al programa de `SSH_ASKPASS` cuando `SSH_ASKPASS_REQUIRE=force`,
+  también `ssh-keygen` al crear una clave sin `-N` (verificado con OpenSSH 10.2). El ayudante es **el propio binario de
+  Arka**: con `ARKA_ASKPASS=1` responde con `ARKA_ASKPASS_SECRET` y termina antes de abrir ninguna ventana
+  (`arka_infra::askpass`, llamado al principio de `main`). El secreto solo existe en el entorno del hijo.
+- El ayudante se niega (código 1) si no hay passphrase, si la pregunta es «Bad passphrase…» (evita el bucle de
+  reintentos de `ssh-add`) o si es una confirmación (`SSH_ASKPASS_PROMPT=confirm|none`).
+- Si el ayudante falla, `ssh-keygen` guarda la clave **sin cifrar** sin avisar. Por eso, tras generar con passphrase,
+  Arka comprueba con `ssh-keygen -y -P "" -f <privada>` que la passphrase vacía no la abre; si la abre, borra ambos
+  archivos y devuelve `ssh-key.askpass-failed`.
+- Sin ayudante disponible (no se conoce el ejecutable) no se genera ni se carga ninguna clave con passphrase:
+  `ssh-key.askpass-unavailable`.
+- **Riesgo residual**: el proceso hijo y el ayudante tienen el secreto en su entorno mientras viven (segundos), legible
+  por el mismo usuario o root, que ya podrían leer la memoria de Arka. OpenSSH anterior a 8.4 ignora
+  `SSH_ASKPASS_REQUIRE` (la comprobación anterior evita la clave sin cifrar). En Windows (Win32-OpenSSH) el binario de
+  la app es de subsistema gráfico; el mecanismo no se ha verificado allí y, si falla, se informa sin crear la clave.
+
+### F-32.6 Cargar en el agente una clave protegida
+- «Añadir al agente» prueba primero sin passphrase (`ssh-add` con el ayudante, que se niega al instante). Si la clave
+  está protegida (`ssh-key.passphrase-required`) se abre un diálogo con un campo de contraseña; al confirmar se envía
+  `sshKeys.addToAgent { name, passphrase }`.
+- Passphrase errónea → `ssh-key.wrong-passphrase`, aviso en el diálogo y campo vacío para reintentar. La passphrase
+  se borra del estado tras cada intento y al cerrar; no aparece en `Debug`, logs ni mensajes de error.
+- Dominio: `Passphrase::existing` acepta passphrases cortas (claves antiguas) pero no caracteres de control.
+
+### F-32.7 Importar una clave por ruta
+- Ajustes → Claves SSH → «Importar»: wizard **Origen** (ruta absoluta de la privada o de su `.pub`; nombre sugerido
+  = nombre del archivo, editable) → **Confirmar** (origen y destino `~/.ssh/<nombre>` 0600 / `.pub` 0644) →
+  `sshKeys.import { path, name }`.
+- Requisitos: ruta absoluta, la privada empieza por `-----BEGIN … PRIVATE KEY-----` (solo se mira la cabecera; nunca
+  se muestra) y ≤ 64 KB, la `.pub` al lado es una clave pública válida. Nunca sobrescribe (`ssh-key.exists`); los
+  archivos se crean con `create_new` y los permisos desde el primer byte; el original no se toca.
+- Errores: `ssh-key.import-path`, `ssh-key.import-invalid`, `ssh-key.import-failed`.
+
+### F-32.8 Borrar una clave con confirmación escrita
+- Botón de papelera en cada clave → wizard **Revisar** (rutas de la privada y la `.pub`, huella, si está en el agente)
+  → **Confirmar** escribiendo el nombre exacto de la clave → `sshKeys.delete { name, confirmation }`.
+- El dominio rechaza la orden si `confirmation` no coincide (`ssh-key.confirmation-mismatch`). Antes de borrar se
+  intenta `ssh-add -d <pub>` (sin agente no pasa nada); después se borran la privada y la `.pub`.
+
+### F-32.9 Página de claves de la forja
+- Fila «Claves en tu forja» con GitHub (`https://github.com/settings/keys`), GitLab
+  (`https://gitlab.com/-/user_settings/ssh_keys`) y Bitbucket (`https://bitbucket.org/account/settings/ssh-keys/`),
+  abiertas con `shell.openExternal` (solo https).
+
+### Contrato (F-32.5–F-32.9)
+- `sshKeys.addToAgent` gana `passphrase` (opcional, omitida si está vacía, redactada en `Debug`).
+- Nuevos `sshKeys.import` (Command → `SshKeyDto`) y `sshKeys.delete` (Command → `()`); `SshKeyGateway` gana
+  `import` y `delete`.
+
+### Aplazado (#235)
+- Detectar que falta la clave al añadir o clonar un remoto SSH y ofrecer generarla o cargarla.
+- Selector de archivo nativo para importar (hoy la ruta se escribe o se pega).
+
+```gherkin
+Escenario: Cargar una clave protegida en el agente
+  Dado una clave con passphrase que no está en ssh-agent
+  Cuando pulso "Añadir al agente"
+  Entonces Arka me pide la passphrase en un campo de contraseña
+  Y al escribirla la clave queda "En el agente" sin que la passphrase aparezca en la línea de órdenes
+
+Escenario: Importar una clave
+  Dado una clave en /home/ana/Descargas/trabajo con su .pub
+  Cuando la importo y confirmo el resumen
+  Entonces existen ~/.ssh/trabajo (0600) y ~/.ssh/trabajo.pub (0644) y el original sigue igual
+
+Escenario: Borrar una clave
+  Dado la clave "vieja"
+  Cuando la borro
+  Entonces solo se borra tras escribir "vieja" y deja de estar en el agente
 ```
 
 ---
@@ -2357,4 +2491,182 @@ Escenario: Herramienta externa no disponible
   Dado que no hay diff.tool ni merge.tool configurados
   Cuando pulso "Abrir en herramienta externa" en un diff
   Entonces veo un aviso que me lleva a Ajustes → Configuración de git
+```
+
+## F-40 · Sparse checkout y clonado parcial para monorepos — P2
+
+Issue #207. Hacer usable Arka con monorepos grandes: clonar solo lo necesario, trabajar con un subconjunto de
+carpetas y cambiarlo sin reclonar. Solo se gestionan **patrones cono** (carpetas): cada carpeta incluye todo su
+contenido y los archivos sueltos de sus carpetas padre; los archivos de la raíz siempre están presentes.
+
+### F-40.1 Clonar con filtro parcial y sparse (wizard de F-01.4) — implementado
+- En «Opciones avanzadas» del paso **Destino**: clonado parcial **Completo** / `--filter=blob:none` /
+  `--filter=tree:0` y casilla **Sparse checkout** con la lista de carpetas (una por línea o separadas por comas).
+- El paso de destino resume el modo elegido (filtro y carpetas) y la vista previa del comando:
+  `git clone --filter=… --sparse -- <url> <ruta> && git sparse-checkout set --cone -- <carpetas>`.
+- `CloneRepository` añade `filter` (`blob-none` | `tree-zero`) y `sparse` (`null` = sin sparse; `[]` = solo la
+  raíz). Las carpetas se validan antes de clonar (`sparse.invalid-path`): relativas, sin `.`/`..`, sin comodines,
+  negaciones ni `#`, sin empezar por `-`; se normalizan (`apps/web/` → `apps/web`) y se deduplican.
+- Tras `git clone --sparse`, `git sparse-checkout set --cone -- <carpetas>` con el mismo progreso y cancelación.
+
+### F-40.2 Modo del worktree — implementado
+- `vc.sparse` (Query) devuelve el modo (`full`, `partial`, `sparse`, `partial-sparse`), `core.sparseCheckout`,
+  `core.sparseCheckoutCone`, el primer `remote.<r>.partialclonefilter`, las carpetas (`git sparse-checkout list`) y
+  las carpetas de primer nivel de `HEAD`.
+- Tarjeta **«Rutas del worktree»** al final del panel **Salud** (a todo el ancho) con el modo y el filtro, las
+  carpetas incluidas y qué carpetas de primer nivel están en disco o fuera.
+- La **barra de estado** muestra el modo del worktree activo cuando no es completo.
+
+### F-40.3 Añadir y quitar rutas — implementado
+- **Añadir** (`vc.sparse.add`, `git sparse-checkout add`): no quita nada ni toca los cambios locales; se aplica sin
+  wizard. Exige sparse activo (`sparse.not-enabled`).
+- **Quitar** (`vc.sparse.set` con el resto, `git sparse-checkout set --cone`): wizard con la vista previa
+  (`vc.sparse.preview`) de las carpetas de primer nivel que **aparecen** o **desaparecen** y de los archivos con
+  cambios sin commit (incluidos los sin seguimiento) que quedarían fuera.
+- Si hay cambios fuera, el wizard exige marcar «Entiendo…» y el handler rechaza la orden sin `confirmed`
+  (`sparse.dirty-paths`). git los deja en disco: nunca se pierden.
+- Un sparse con patrones no cono se muestra con un aviso y solo se puede desactivar (`sparse.non-cone`).
+
+### F-40.4 Activar y desactivar — implementado
+- **Activar** (`vc.sparse.setEnabled { enabled: true }`): equivale a `git sparse-checkout init --cone` pero con
+  `git sparse-checkout set --cone` vacío, para no recuperar patrones de una sesión anterior; deja solo la raíz. Wizard
+  con vista previa y la misma confirmación si hay cambios fuera de la raíz.
+- **Desactivar** (`git sparse-checkout disable`): wizard con las carpetas que vuelven; no necesita confirmación
+  porque no deja nada fuera. En un clonado parcial git descarga los contenidos que falten.
+
+### F-40.5 Indexador de Memoria (F-21) — comprobado
+- El indexador recorre el working tree del disco (`MemoryRepoSource::list_files`), así que las rutas fuera del
+  sparse set no existen y no se indexan. Lo cubre un test de integración con un clon sparse.
+
+### Diferido (fuera del MVP)
+- «Materializar» bajo demanda un archivo o carpeta fuera del conjunto.
+- Estimación de tamaño antes de clonar.
+- Patrones no cono y edición manual de `info/sparse-checkout`; sparse index.
+- Avisar al cambiar de worktree o hacer checkout si una operación requiere ampliar rutas.
+- Submódulos sparse (se apoya en F-26).
+
+```gherkin
+Escenario: Clonar un monorepo con sparse checkout
+  Dado un remoto que permite filtros
+  Cuando clono con "--filter=blob:none" y las carpetas "apps/web" y "libs"
+  Entonces solo esas carpetas y los archivos de la raíz están en disco
+  Y el modo del worktree es "Parcial + sparse"
+
+Escenario: Añadir una ruta
+  Dado un worktree sparse con cambios locales en "apps/web"
+  Cuando añado "docs"
+  Entonces "docs" aparece en disco y los cambios locales siguen intactos
+
+Escenario: Quitar una ruta con cambios sin commit
+  Dado un worktree sparse con cambios sin commit en "libs"
+  Cuando quito "libs"
+  Entonces veo que "libs" desaparece y la lista de archivos con cambios
+  Y no se aplica hasta que confirme explícitamente
+
+Escenario: Desactivar sparse checkout
+  Dado un worktree sparse
+  Cuando lo desactivo
+  Entonces todas las carpetas vuelven al disco
+```
+
+## F-41 · Mejoras de código con IA y estimación de código generado por IA — P2
+
+Issue #192. Pide a la IA mejoras concretas y accionables de un commit, una PR, una rama o una comparación, y estima
+qué bloques parecen generados por una IA para revisarlos con más cuidado. Reutiliza la revisión de F-33 (borradores,
+rangos con merge base), el proveedor activo de F-12 (`Completion`, clave en el llavero) y la memoria de F-21/F-22 como
+contexto. Nunca se aplica ni se publica nada sin confirmación.
+
+### F-41.1 Puntos de entrada y objetivo
+- **Historial**: «Analizar mejoras con IA…» en el menú contextual de un commit (`ImprovementTargetDto::Commit`; el diff
+  es `git show --format= -M <hash>`, también para el commit raíz).
+- **Revisión** (F-33): botón «Mejoras con IA» junto a «Revisar con IA», sobre la PR o rama abierta
+  (`ImprovementTargetDto::Range`, diff desde el merge base como en F-33.1).
+- **Comparar** (F-30): botón «Mejoras con IA» en la barra de acciones (base…comparada; deshabilitado si son idénticas).
+- Una ref que no existe en local devuelve `review.unknown-ref` con la indicación de hacer fetch.
+
+### F-41.2 Estimación y presupuesto antes de enviar
+- Query `review.improvements.plan` → `ImprovementsPlanDto`: archivos y líneas cambiadas que se envían, caracteres y
+  **tokens aproximados** (~4 caracteres por token), **proveedor y modelo** activos, archivos omitidos, archivos
+  recortados y si se adjunta memoria. No llama al modelo; sin proveedor responde `ai.not-configured` sin leer el repo.
+- **Política de secretos**: nunca se envían archivos que bloquea `SecretsPolicy::is_denied_path` (la misma de
+  `read_file` del agente y del índice F-21.30: `.env*`, claves, credenciales…), ni lockfiles ni binarios; el resto del
+  diff pasa por `SecretsPolicy::scrub`. Se listan como «No se envían».
+- **Presupuesto**: 48 000 caracteres de diff numerado (`R<n>`/`L<n>`) repartidos por archivo (mínimo 1 500); un
+  archivo que no cabe se corta por líneas completas con el marcador `[… N more lines of this file were NOT analyzed
+  (budget)]` y los que no caben se listan como «Recortados por presupuesto», también en el prompt.
+- **Contexto** (máx. 10 000 caracteres, redactado): el primero de `CLAUDE.md`, `AGENTS.md` o `CONTRIBUTING.md` y, si hay
+  memoria indexada, el repo map y extractos de convenciones, consumidores y tests de los archivos cambiados.
+- El usuario confirma con «Analizar (≈ N tokens)»; hasta entonces no se envía nada.
+
+### F-41.3 Hallazgos
+- Query `review.improvements.analyze` (`AnalyzeImprovements { repo, target, detectAi }`) → `ImprovementsReportDto`.
+  Se emite en streaming y se cancela con el flag de cancelación existente (`ai.cancelled`).
+- El prompt pide **JSON estricto**: `{"findings":[{category, severity, path, startLine, endLine, message, basis,
+  suggestedDiff?}]}` con categorías *simplification, readability, performance, errors, security, tests,
+  architecture*, severidad *important/minor/nit* y `basis` *evidence* (visible en el diff o el contexto) o
+  *inference*. Si no hay nada relevante, `{"findings":[]}`.
+- **Parser tolerante** (puro): acepta texto alrededor, bloques ```` ``` ````, arrays sueltos, saltos de línea literales
+  en cadenas, sinónimos de categoría y severidad y ubicaciones `ruta:12-15`; descarta categorías desconocidas, rutas
+  fuera del cambio, líneas 0, mensajes vacíos y duplicados; ordena por severidad (máx. 40). Basura o JSON cortado → sin
+  hallazgos (nunca se inventan).
+- UI: resumen «N mejoras en M archivos», grupos por severidad, filtros por severidad (con recuento) y categoría, e
+  insignias de categoría y evidencia/inferencia. Sin hallazgos se dice explícitamente.
+- Acciones por hallazgo: **Copiar** (Markdown), **Descartar**, **A borrador** (solo PR/rama: `review.saveDraft` de
+  F-33 en `startLine`, lado derecho, sobre el head analizado) y **Aplicar diff…** (F-41.4).
+
+### F-41.4 Aplicar un diff sugerido
+- El diff sugerido se normaliza (sin vallas, cabeceras `--- a/` `+++ b/` si faltan, líneas de contexto vacías) y solo se
+  acepta si toca archivos del cambio y contiene cambios.
+- **Wizard** *Vista previa → Resumen*: muestra el diff, ejecuta `review.patch.check` (`git apply --check --recount -`
+  con el diff por stdin) y solo deja continuar si encaja; el resumen indica los archivos, que no se hace commit ni se
+  toca el índice y cómo deshacerlo. «Aplicar al working tree» ejecuta `review.patch.apply`, que vuelve a comprobar
+  (`review.patch-conflict` si ya no encaja) y aplica con `git apply --recount -`.
+- Validación: diff unificado no vacío, máx. 200 KB, rutas relativas seguras (`review.invalid-patch`).
+
+### F-41.5 Código probablemente generado por IA (heurística)
+- Opción «Estimar código probablemente generado por IA» (activada por defecto) en la estimación. Desactivada, no se
+  pide al modelo ni se calcula ni se muestra.
+- **Metadatos**: trailers y marcas de herramientas de IA en los mensajes de los commits analizados
+  (`Co-Authored-By: Claude…`, «Generated with…», Copilot, Cursor…) marcan cada archivo como «IA probable (metadatos)»
+  con confianza **alta**.
+- **Juicio del modelo**: `aiLikelihood` por archivo o bloque con sus señales; nunca pasa de **media** sin metadatos y
+  se descarta si no da señales.
+- Se muestra como insignia discreta («IA posible», «IA probable») con las señales en el título, una sección
+  plegable con todas las estimaciones, el filtro «Revisar con más cuidado» y el aviso visible de que es una estimación
+  heurística, no una prueba ni un juicio sobre quién escribió el código.
+
+### F-41.6 Coste, seguridad y contrato
+- Las claves siguen solo en el llavero; sin proveedor no se lee el repositorio. Si tras la política de secretos no
+  queda nada, no se llama al modelo.
+- Mensajes: queries `review.improvements.plan`, `review.improvements.analyze`, `review.patch.check`
+  (→ `SuggestedPatchCheckDto { ok, files, message? }`) y command `review.patch.apply`.
+- Puertos: `ReviewGitReader` gana `commit_diff` y `commit_messages`; nuevo `SuggestedPatchGateway` (`check`, `apply`),
+  implementados por `GitReview` con args en array y tests contra repos temporales
+  (`crates/arka-infra/tests/improvements.rs`).
+- **MVP implementado**: F-41.1–F-41.6. **Diferido**: análisis de una selección o un archivo dentro del diff, historial y
+  caché de análisis en `DocumentStore`, configuración de reglas por repositorio, activar/desactivar la detección de IA
+  en Ajustes (hoy es por análisis), exportar a Markdown todo el informe y porcentaje de líneas probablemente IA.
+
+```gherkin
+Escenario: Analizar un commit
+  Dado un commit del Historial y un proveedor de IA configurado
+  Cuando elijo «Analizar mejoras con IA…», reviso la estimación y pulso «Analizar»
+  Entonces veo hallazgos agrupados por severidad con ubicación, explicación y diff sugerido
+  Y si no hay nada relevante se indica explícitamente
+
+Escenario: Aplicar un diff sugerido
+  Dado un hallazgo con diff sugerido
+  Cuando pulso «Aplicar diff…», la comprobación pasa y confirmo
+  Entonces solo cambia el working tree: no hay commit ni cambios en el índice
+
+Escenario: Trailer de IA
+  Dado un commit con el trailer «Co-Authored-By: Claude»
+  Cuando lo analizo con la estimación activada
+  Entonces sus archivos aparecen como «IA probable (metadatos)» con confianza alta
+  Y un commit sin señales no muestra marcas de confianza alta
+
+Escenario: Secretos
+  Dado un cambio que incluye .env
+  Cuando veo la estimación
+  Entonces .env aparece en «No se envían» y su contenido no llega al proveedor
 ```

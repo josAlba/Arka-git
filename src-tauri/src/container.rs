@@ -39,9 +39,10 @@ use arka_infra::{
     GitBranches, GitConfigCli, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig,
     GitIgnoreFiles, GitIntegration, GitLfs, GitPatches, GitRefCompare, GitRefs, GitRemotes,
     GitRepoTextSource, GitRepositoryFactory, GitRepositoryInspector, GitRepositoryMaintenance,
-    GitRepositoryScanner, GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags,
-    GitWorkingTree, GitWorktrees, HookRunLog, JsonDocumentStore, KeyringSecretStore,
-    OpenAiCompatibleProvider, SshCli, SshKeysCli, SystemClock, SystemVolumesProbe, UuidIdGenerator,
+    GitRepositoryScanner, GitReview, GitRunner, GitSignatures, GitSparseCheckout, GitStashes,
+    GitSubmodules, GitTags, GitWorkingTree, GitWorktrees, HookRunLog, JsonDocumentStore,
+    KeyringSecretStore, OpenAiCompatibleProvider, SshCli, SshKeysCli, SystemClock,
+    SystemVolumesProbe, UuidIdGenerator,
 };
 use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
@@ -81,8 +82,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         Vec::<SshRepository>::new(),
     ));
     let ssh_gateway = Arc::new(SshCli::new());
-    // F-32: claves de ~/.ssh con ssh-keygen, ssh-add y ssh (la passphrase solo va al proceso).
-    let ssh_keys = Arc::new(SshKeysCli::new());
+    // F-32: claves de ~/.ssh con ssh-keygen, ssh-add y ssh. F-32.5: la passphrase llega a OpenSSH
+    // por `SSH_ASKPASS` = este mismo binario (modo askpass en `main.rs`), nunca en la línea de órdenes.
+    let ssh_keys = Arc::new(match std::env::current_exe() {
+        Ok(exe) => SshKeysCli::new().with_askpass(exe),
+        Err(_) => SshKeysCli::new(),
+    });
     // F-29: última salida conocida de los hooks (operaciones fallidas y «Ejecutar ahora»).
     let hook_log = HookRunLog::default();
     let git = GitRunner::new()
@@ -128,6 +133,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let ignore = Arc::new(GitIgnoreFiles::new(git.clone()));
     // F-29: hooks de git.
     let hooks = Arc::new(GitHooks::new(git.clone(), hook_log));
+    // F-40: sparse checkout en cono y modo del worktree.
+    let sparse = Arc::new(GitSparseCheckout::new(git.clone()));
     // F-31: verificación de firmas en segundo plano, con caché por hash compartida.
     let signatures = Arc::new(GitSignatures::new(git.clone()));
     let signature_cache = Arc::new(vc::SignatureCache::default());
@@ -250,6 +257,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         home.clone(),
     ));
     lazy_mcp.attach(memory_service.clone());
+    // F-41: mejoras de código con IA (reutiliza F-33, F-12 y la memoria de F-21/F-22).
+    let f41_improvements = review::ImprovementsService::new(
+        assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+        compare.clone(),
+        review_git.clone(),
+    )
+    .with_source(text_source.clone())
+    .with_memory(memory_service.clone());
+    let f41_patches = review_git.clone();
 
     Bus::new()
         // Sistema y entrega
@@ -482,6 +498,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs.clone()))
+        .register::<LfsFetch, _>(vc::LfsFetchHandler::new(lfs.clone()))
+        .register::<VcLfsFsck, _>(vc::LfsFsckQueryHandler::new(lfs.clone()))
         .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(lfs.clone()))
         .register::<VcLfsTrackPreview, _>(vc::LfsTrackPreviewHandler::new(lfs.clone()))
         .register::<ConfigureLfs, _>(vc::ConfigureLfsHandler::new(lfs))
@@ -491,6 +509,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
         .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
         .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
+        // F-40: sparse checkout
+        .register::<VcSparseCheckout, _>(vc::SparseCheckoutQueryHandler::new(sparse.clone()))
+        .register::<VcSparsePreview, _>(vc::SparsePreviewQueryHandler::new(sparse.clone()))
+        .register::<SetSparsePaths, _>(vc::SetSparsePathsHandler::new(sparse.clone()))
+        .register::<AddSparsePaths, _>(vc::AddSparsePathsHandler::new(sparse.clone()))
+        .register::<SetSparseEnabled, _>(vc::SetSparseEnabledHandler::new(sparse))
         // F-31: verificación de firmas GPG/SSH
         .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
             signatures.clone(),
@@ -747,6 +771,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
         .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
         .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<ImportSshKey, _>(ssh::ImportSshKeyHandler::new(ssh_keys.clone()))
+        .register::<DeleteSshKey, _>(ssh::DeleteSshKeyHandler::new(ssh_keys.clone()))
         .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
         .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
             ssh_keys,
@@ -842,6 +868,17 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
         .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
         .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
+        // F-41: mejoras de código con IA y diffs sugeridos
+        .register::<PlanImprovements, _>(review::PlanImprovementsHandler::new(
+            f41_improvements.clone(),
+        ))
+        .register::<AnalyzeImprovements, _>(review::AnalyzeImprovementsHandler::new(
+            f41_improvements,
+        ))
+        .register::<CheckSuggestedPatch, _>(review::CheckSuggestedPatchHandler::new(
+            f41_patches.clone(),
+        ))
+        .register::<ApplySuggestedPatch, _>(review::ApplySuggestedPatchHandler::new(f41_patches))
         // F-21: memoria del repositorio y MCP
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))

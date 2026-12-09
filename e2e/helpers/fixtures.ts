@@ -910,6 +910,13 @@ export const lfsStatus = {
   ],
 };
 
+/** F-26.14 (#206): resultado de `git lfs fsck --dry-run` (correcto por defecto). */
+export const lfsFsck = {
+  ok: true,
+  issues: [] as Array<{ scope: string; kind: string; detail: string }>,
+  output: 'Git LFS fsck OK',
+};
+
 /** F-25.7: caducidad del reflog (valores por defecto de git). */
 export const reflogExpiry = {
   reachable: { value: '90.days.ago', days: 90, never: false, isDefault: true },
@@ -1220,6 +1227,72 @@ export const reviewSuggestions = [
   },
 ];
 
+/** F-41.2: lo que se enviaría al proveedor (sin llamar al modelo). */
+export const improvementsPlan = {
+  files: ['src/review.rs', 'src/lib.rs'],
+  lines: 15,
+  chars: 9_800,
+  tokens: 2_450,
+  provider: 'OpenRouter',
+  model: 'openrouter/free',
+  omitted: ['.env'],
+  truncated: [],
+  memory: true,
+};
+
+/** F-41.3/F-41.5: hallazgos y estimaciones ya interpretados por el backend. */
+export const improvementsReport = {
+  findings: [
+    {
+      id: 'f1',
+      category: 'errors',
+      severity: 'important',
+      path: 'src/review.rs',
+      startLine: 2,
+      endLine: 4,
+      message: 'El resultado de guardar no se comprueba',
+      suggestedDiff:
+        '--- a/src/review.rs\n+++ b/src/review.rs\n@@ -2,1 +2,1 @@\n-    save(x);\n+    save(x)?;\n',
+      basis: 'evidence',
+    },
+    {
+      id: 'f2',
+      category: 'readability',
+      severity: 'minor',
+      path: 'src/lib.rs',
+      startLine: 1,
+      endLine: 1,
+      message: 'Nombre poco descriptivo',
+      basis: 'inference',
+    },
+    {
+      id: 'f3',
+      category: 'tests',
+      severity: 'nit',
+      path: 'src/review.rs',
+      startLine: 30,
+      endLine: 30,
+      message: 'Falta un test del caso vacío',
+      basis: 'inference',
+    },
+  ],
+  aiEstimates: [
+    {
+      path: 'src/review.rs',
+      startLine: 1,
+      endLine: 10,
+      likelihood: 'medium',
+      source: 'model',
+      signals: ['Comentarios que repiten el código'],
+    },
+  ],
+  analyzed: ['src/review.rs', 'src/lib.rs'],
+  omitted: ['.env'],
+  truncated: [],
+  headHash: 'c'.repeat(40),
+  aiDetection: true,
+};
+
 // F-35: bisect guiado (malo = historyRows[0], bueno = historyRows[6]).
 const bisectCommit = (row: (typeof historyRows)[number]) => ({
   hash: row.hash,
@@ -1470,6 +1543,26 @@ export const externalTools = {
   diffTool: 'meld',
 };
 
+/** F-40: worktree completo por defecto (la barra de estado no muestra modo). */
+export const sparseCheckout = {
+  mode: 'full',
+  sparse: false,
+  cone: false,
+  paths: [] as string[],
+  topLevel: ['apps', 'docs', 'libs'],
+} as Record<string, unknown>;
+
+/** F-40: monorepo parcial (blob:none) con sparse en cono. */
+export const sparseMonorepo = {
+  mode: 'partial-sparse',
+  sparse: true,
+  cone: true,
+  partialFilter: 'blob:none',
+  partialRemote: 'origin',
+  paths: ['apps/web', 'libs'],
+  topLevel: ['apps', 'docs', 'libs'],
+} as Record<string, unknown>;
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1530,6 +1623,7 @@ export const fixtures = {
   /** F-26.4: rutas que ya existen (la vista previa de «Añadir» las marca). */
   existingPaths: ['src'] as string[],
   lfsStatus: lfsStatus as Record<string, unknown>,
+  lfsFsck: lfsFsck as Record<string, unknown>,
   reflogExpiry: reflogExpiry as Record<string, unknown>,
   recoverPreview: recoverPreview as Record<string, unknown>,
   largeFiles: largeFiles as Record<string, unknown>,
@@ -1566,4 +1660,11 @@ export const fixtures = {
   blobs,
   /** F-37: rutas que `vc.fileDiff` devuelve como binarias. */
   binaryPaths: [] as string[],
+  /** F-40: estado inicial de sparse checkout y archivos con cambios sin commit. */
+  sparseCheckout,
+  sparseDirty: [] as string[],
+  /** F-41: estimación, informe y resultado de `git apply --check` de las mejoras con IA. */
+  improvementsPlan: improvementsPlan as Record<string, unknown>,
+  improvementsReport: improvementsReport as Record<string, unknown>,
+  patchCheck: { ok: true, files: ['src/review.rs'] } as Record<string, unknown>,
 };

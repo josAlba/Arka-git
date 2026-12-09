@@ -2,9 +2,10 @@
 //!
 //! - Todos los procesos llevan los argumentos en array ([`process::run`]).
 //! - Nunca se lee una clave privada: solo se comprueba que el archivo existe.
-//! - La passphrase solo viaja como argumento de `ssh-keygen`; este adaptador no registra
-//!   argumentos ni salidas (no pasa por la auditoría de git/gh) y redacta la passphrase de los
-//!   mensajes de error.
+//! - La passphrase nunca va en la línea de órdenes (F-32.5, #235): `ssh-keygen` y `ssh-add` la
+//!   piden al ayudante `SSH_ASKPASS` (el propio binario de Arka, ver [`crate::askpass`]), que la
+//!   recibe por el entorno del proceso hijo. Este adaptador no registra argumentos ni salidas (no
+//!   pasa por la auditoría de git/gh) y redacta la passphrase de los mensajes de error.
 //!
 //! Las funciones que construyen argumentos y las que interpretan la salida son puras y tienen
 //! tests con salidas reales de OpenSSH.
@@ -14,9 +15,12 @@ use std::time::Duration;
 
 use arka_core::shared::{AppResult, DomainError};
 use arka_core::ssh::application::{AgentKeys, KeyFingerprint, SshKeyFile, SshKeyGateway};
-use arka_core::ssh::domain::keys::{KeyName, NewSshKey, SshTestOutput, describe_public_key};
+use arka_core::ssh::domain::keys::{
+    ImportPlan, KeyName, NewSshKey, Passphrase, SshTestOutput, describe_public_key,
+};
 use async_trait::async_trait;
 
+use crate::askpass::askpass_env;
 use crate::binary::resolve_program;
 use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
 
@@ -28,6 +32,58 @@ const AGENT_ADD: Duration = Duration::from_secs(60);
 const CONNECT_TEST: Duration = Duration::from_secs(25);
 /// Tamaño máximo que se lee de una `.pub` (una clave RSA de 16384 bits ocupa unos 3 KB).
 const MAX_PUBLIC_KEY: u64 = 16 * 1024;
+/// F-32.7: tamaño máximo de una clave privada a importar.
+const MAX_PRIVATE_KEY: u64 = 64 * 1024;
+
+/// Programa y argumentos de una invocación de OpenSSH, más el entorno extra del proceso.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invocation {
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+fn askpass_unavailable() -> DomainError {
+    DomainError::new(
+        "ssh-key.askpass-unavailable",
+        "Arka no puede pasar la passphrase a OpenSSH de forma segura en este equipo",
+    )
+}
+
+/// F-32.5: `ssh-keygen` para crear la clave. Con passphrase, sin `-N`: la pide a `askpass`.
+pub fn keygen_invocation(
+    key: &NewSshKey,
+    private_path: &str,
+    askpass: Option<&Path>,
+) -> AppResult<Invocation> {
+    let env = if key.needs_askpass() {
+        let program = askpass.ok_or_else(askpass_unavailable)?;
+        askpass_env(&path_string(program), key.passphrase.expose())
+    } else {
+        Vec::new()
+    };
+    Ok(Invocation {
+        args: key.keygen_args(private_path),
+        env,
+    })
+}
+
+/// F-32.6: `ssh-add <privada>`. Con el ayudante disponible siempre se fuerza `SSH_ASKPASS`: sin
+/// passphrase se niega al instante y el error es `passphrase-required` (no un diálogo del sistema).
+pub fn agent_add_invocation(
+    private_path: &str,
+    passphrase: &Passphrase,
+    askpass: Option<&Path>,
+) -> AppResult<Invocation> {
+    let env = match askpass {
+        Some(program) => askpass_env(&path_string(program), passphrase.expose()),
+        None if passphrase.is_empty() => Vec::new(),
+        None => return Err(askpass_unavailable()),
+    };
+    Ok(Invocation {
+        args: vec![private_path.to_string()],
+        env,
+    })
+}
 
 /// F-32.1: interpreta `ssh-keygen -lf <pub>` (`256 SHA256:… comentario (ED25519)`).
 pub fn parse_fingerprint(stdout: &str) -> Option<KeyFingerprint> {
@@ -118,8 +174,8 @@ pub fn map_keygen_error(out: &ProcessOutput) -> DomainError {
     )
 }
 
-/// F-32.3: errores de `ssh-add <clave>`.
-pub fn map_agent_add_error(out: &ProcessOutput) -> DomainError {
+/// F-32.3/F-32.6: errores de `ssh-add <clave>`; `with_passphrase` = se envió una passphrase.
+pub fn map_agent_add_error(out: &ProcessOutput, with_passphrase: bool) -> DomainError {
     let lower = format!("{}\n{}", out.stdout, out.stderr).to_lowercase();
     let has = |n: &str| lower.contains(n);
     if out.code == -1 && has("enoent") {
@@ -140,11 +196,20 @@ pub fn map_agent_add_error(out: &ProcessOutput) -> DomainError {
             "Los permisos de la clave privada son demasiado abiertos (deben ser 0600)",
         );
     }
-    if has("passphrase") || out.interrupted == Some(Interrupted::TimedOut) {
-        return DomainError::new(
-            "ssh-key.passphrase-required",
-            "La clave tiene passphrase y Arka no la pide: añádela desde una terminal con ssh-add",
-        );
+    // Si el ayudante se niega, `ssh-add` sale con 1 sin explicar nada.
+    let refused = out.code == 1 && lower.trim().is_empty();
+    if has("passphrase") || refused || out.interrupted == Some(Interrupted::TimedOut) {
+        return if with_passphrase {
+            DomainError::new(
+                "ssh-key.wrong-passphrase",
+                "La passphrase no es correcta para esta clave",
+            )
+        } else {
+            DomainError::new(
+                "ssh-key.passphrase-required",
+                "La clave tiene passphrase: escríbela para cargarla en el agente",
+            )
+        };
     }
     DomainError::new(
         "ssh-key.agent-failed",
@@ -192,6 +257,8 @@ fn home_dir() -> Option<PathBuf> {
 pub struct SshKeysCli {
     directory: PathBuf,
     env: Vec<(String, String)>,
+    /// F-32.5: programa `SSH_ASKPASS` (el binario de Arka); sin él no se usan passphrases.
+    askpass: Option<PathBuf>,
 }
 
 impl Default for SshKeysCli {
@@ -206,7 +273,14 @@ impl SshKeysCli {
         Self {
             directory: home_dir().unwrap_or_default().join(".ssh"),
             env: Vec::new(),
+            askpass: None,
         }
+    }
+
+    /// F-32.5: programa que responde a `SSH_ASKPASS` (ver [`crate::askpass`]).
+    pub fn with_askpass(mut self, program: impl Into<PathBuf>) -> Self {
+        self.askpass = Some(program.into());
+        self
     }
 
     /// Claves de `<home>/.ssh` con `HOME=<home>` en los procesos (tests).
@@ -214,6 +288,7 @@ impl SshKeysCli {
         Self {
             directory: home.join(".ssh"),
             env: vec![("HOME".into(), home.to_string_lossy().into_owned())],
+            askpass: None,
         }
     }
 
@@ -235,12 +310,48 @@ impl SshKeysCli {
     }
 
     async fn run(&self, program: &str, args: &[String], timeout: Duration) -> ProcessOutput {
+        self.run_with(program, args, &[], timeout).await
+    }
+
+    async fn run_with(
+        &self,
+        program: &str,
+        args: &[String],
+        extra_env: &[(String, String)],
+        timeout: Duration,
+    ) -> ProcessOutput {
+        let mut env = self.env.clone();
+        env.extend_from_slice(extra_env);
         let opts = RunOptions {
-            env: self.env.clone(),
+            env,
             timeout: Some(timeout),
             ..RunOptions::default()
         };
         process::run(&resolve_program(program), args, opts).await
+    }
+
+    /// F-32.5: si el ayudante falla, `ssh-keygen` guarda la clave **sin cifrar** sin avisar. Se
+    /// comprueba que la passphrase vacía no la abre; si la abre, se borra y se informa.
+    async fn ensure_encrypted(&self, name: &KeyName) -> AppResult<()> {
+        let private = self.private_path(name);
+        let args = vec![
+            "-y".to_string(),
+            "-P".to_string(),
+            String::new(),
+            "-f".to_string(),
+            path_string(&private),
+        ];
+        let never = [("SSH_ASKPASS_REQUIRE".to_string(), "never".to_string())];
+        let out = self.run_with("ssh-keygen", &args, &never, LOCAL).await;
+        if out.code != 0 {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(&private);
+        let _ = std::fs::remove_file(self.public_path(name));
+        Err(DomainError::new(
+            "ssh-key.askpass-failed",
+            "OpenSSH no aceptó la passphrase por SSH_ASKPASS (¿OpenSSH anterior a 8.4?); no se ha creado ninguna clave",
+        ))
     }
 
     /// Crea `~/.ssh` con permisos 0700 si no existe.
@@ -266,6 +377,29 @@ impl SshKeysCli {
 
 fn path_string(p: &Path) -> String {
     p.to_string_lossy().into_owned()
+}
+
+/// Crea `path` (nunca sobrescribe) con `bytes` y, en Unix, permisos `mode` desde el principio.
+fn write_new(path: &Path, bytes: &[u8], mode: u32) -> AppResult<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(mode);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    let fail = |e: std::io::Error| {
+        DomainError::new(
+            "ssh-key.import-failed",
+            format!("No se pudo escribir {}: {e}", path.display()),
+        )
+    };
+    let mut file = options.open(path).map_err(fail)?;
+    file.write_all(bytes).map_err(fail)?;
+    file.sync_all().map_err(fail)
 }
 
 /// Primera línea de la `.pub` si es pequeña y parece una clave pública.
@@ -342,15 +476,17 @@ impl SshKeyGateway for SshKeysCli {
             ));
         }
         let private = path_string(&self.private_path(&key.name));
-        let args = key.keygen_args(&private);
+        let invocation = keygen_invocation(key, &private, self.askpass.as_deref())?;
+        let mut env = self.env.clone();
+        env.extend(invocation.env);
         let opts = RunOptions {
-            env: self.env.clone(),
+            env,
             timeout: Some(GENERATE),
             // Si a pesar de todo el archivo apareciera, `ssh-keygen` pregunta: la respuesta es «no».
             input: Some("n\n".into()),
             ..RunOptions::default()
         };
-        let out = process::run(&resolve_program("ssh-keygen"), &args, opts).await;
+        let out = process::run(&resolve_program("ssh-keygen"), &invocation.args, opts).await;
         if out.code != 0 || out.interrupted.is_some() {
             let e = map_keygen_error(&out);
             return Err(DomainError {
@@ -364,10 +500,13 @@ impl SshKeyGateway for SshKeysCli {
                 "ssh-keygen no creó la clave pública",
             ));
         }
+        if key.needs_askpass() {
+            self.ensure_encrypted(&key.name).await?;
+        }
         Ok(())
     }
 
-    async fn add_to_agent(&self, name: &KeyName) -> AppResult<()> {
+    async fn add_to_agent(&self, name: &KeyName, passphrase: &Passphrase) -> AppResult<()> {
         let private = self.private_path(name);
         if !private.is_file() {
             return Err(DomainError::new(
@@ -375,13 +514,90 @@ impl SshKeyGateway for SshKeysCli {
                 "Solo está la clave pública; no se puede añadir al agente",
             ));
         }
+        let invocation =
+            agent_add_invocation(&path_string(&private), passphrase, self.askpass.as_deref())?;
         let out = self
-            .run("ssh-add", &[path_string(&private)], AGENT_ADD)
+            .run_with("ssh-add", &invocation.args, &invocation.env, AGENT_ADD)
             .await;
         if out.code == 0 && out.interrupted.is_none() {
             return Ok(());
         }
-        Err(map_agent_add_error(&out))
+        let e = map_agent_add_error(&out, !passphrase.is_empty());
+        Err(DomainError {
+            message: passphrase.redact(&e.message),
+            ..e
+        })
+    }
+
+    async fn import(&self, plan: &ImportPlan) -> AppResult<()> {
+        let source = PathBuf::from(&plan.source);
+        let source_public = PathBuf::from(format!("{}.pub", plan.source));
+        let invalid = |message: String| DomainError::new("ssh-key.import-invalid", message);
+        let meta = std::fs::metadata(&source)
+            .map_err(|_| invalid(format!("No se encuentra la clave privada {}", plan.source)))?;
+        if !meta.is_file() || meta.len() > MAX_PRIVATE_KEY {
+            return Err(invalid(format!(
+                "{} no parece una clave privada SSH",
+                plan.source
+            )));
+        }
+        let public = read_public_key(&source_public).ok_or_else(|| {
+            invalid(format!(
+                "Falta su clave pública {} (o no es válida)",
+                source_public.display()
+            ))
+        })?;
+        let private = std::fs::read(&source)
+            .map_err(|e| invalid(format!("No se pudo leer {}: {e}", plan.source)))?;
+        // Solo se comprueba la cabecera; el contenido nunca sale del adaptador.
+        let head = String::from_utf8_lossy(&private[..private.len().min(80)]).into_owned();
+        if !head.starts_with("-----BEGIN ") || !head.contains("PRIVATE KEY-----") {
+            return Err(invalid(format!(
+                "{} no parece una clave privada SSH",
+                plan.source
+            )));
+        }
+        self.ensure_directory()?;
+        if self.exists(&plan.name).await? {
+            return Err(DomainError::new(
+                "ssh-key.exists",
+                "Ya existe una clave con ese nombre; elige otro",
+            ));
+        }
+        let target = self.private_path(&plan.name);
+        write_new(&target, &private, 0o600)?;
+        if let Err(e) = write_new(
+            &self.public_path(&plan.name),
+            format!("{public}\n").as_bytes(),
+            0o644,
+        ) {
+            let _ = std::fs::remove_file(&target);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    async fn delete(&self, name: &KeyName) -> AppResult<()> {
+        let public = self.public_path(name);
+        if public.is_file() {
+            // Si estaba en el agente, se saca; sin agente no pasa nada.
+            let _ = self
+                .run("ssh-add", &["-d".to_string(), path_string(&public)], LOCAL)
+                .await;
+        }
+        for path in [self.private_path(name), public] {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(DomainError::new(
+                        "ssh-key.delete-failed",
+                        format!("No se pudo borrar {}: {e}", path.display()),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn test_connection(&self, host: &str, key: Option<&KeyName>) -> AppResult<SshTestOutput> {
@@ -497,8 +713,67 @@ mod tests {
     }
 
     #[test]
+    fn f_32_5_la_passphrase_va_por_el_entorno_y_nunca_en_argv() {
+        let msg = arka_contract::GenerateSshKey {
+            key_type: arka_contract::SshKeyTypeDto::Ed25519,
+            name: "id".into(),
+            comment: "ana@x".into(),
+            passphrase: "frase-muy-secreta".into(),
+        };
+        let key = NewSshKey::from_message(&msg).unwrap();
+        let askpass = Path::new("/opt/arka/arka-git");
+        let inv = keygen_invocation(&key, "/home/ana/.ssh/id", Some(askpass)).unwrap();
+        assert!(!inv.args.iter().any(|a| a.contains("frase-muy-secreta")));
+        assert!(inv.env.contains(&(
+            crate::askpass::SECRET_ENV.into(),
+            "frase-muy-secreta".into()
+        )));
+        assert!(
+            inv.env
+                .contains(&("SSH_ASKPASS_REQUIRE".into(), "force".into()))
+        );
+        // Sin ayudante no se genera con passphrase (antes iba en `-N`).
+        assert_eq!(
+            keygen_invocation(&key, "/k", None).unwrap_err().code,
+            "ssh-key.askpass-unavailable"
+        );
+
+        let pass = Passphrase::existing("otra-frase").unwrap();
+        let add = agent_add_invocation("/home/ana/.ssh/id", &pass, Some(askpass)).unwrap();
+        assert_eq!(add.args, ["/home/ana/.ssh/id"]);
+        assert!(
+            add.env
+                .contains(&(crate::askpass::SECRET_ENV.into(), "otra-frase".into()))
+        );
+        assert_eq!(
+            agent_add_invocation("/k", &pass, None).unwrap_err().code,
+            "ssh-key.askpass-unavailable"
+        );
+        let none = Passphrase::existing("").unwrap();
+        assert!(
+            agent_add_invocation("/k", &none, None)
+                .unwrap()
+                .env
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn f_32_6_ssh_add_rechazado_por_el_ayudante() {
+        assert_eq!(
+            map_agent_add_error(&output(1, "", ""), true).code,
+            "ssh-key.wrong-passphrase"
+        );
+        assert_eq!(
+            map_agent_add_error(&output(1, "", ""), false).code,
+            "ssh-key.passphrase-required"
+        );
+    }
+
+    #[test]
     fn f_32_3_errores_de_ssh_add() {
-        let code = |code: i32, stderr: &str| map_agent_add_error(&output(code, "", stderr)).code;
+        let code =
+            |code: i32, stderr: &str| map_agent_add_error(&output(code, "", stderr), false).code;
         assert_eq!(
             code(
                 2,

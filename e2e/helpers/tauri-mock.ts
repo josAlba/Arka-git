@@ -34,6 +34,8 @@ export async function installTauriMock(
       // F-32: `~/.ssh` simulado (estado de la sesión: generar o cargar en el agente lo cambia).
       const sshKeyState = JSON.parse(JSON.stringify(data.sshKeys)) as {
         keys: Array<Record<string, unknown>>;
+        /** F-32.6: claves protegidas (nombre → passphrase); no forma parte del DTO real. */
+        protectedKeys?: Record<string, string>;
       } & Record<string, unknown>;
       // F-39: configuración de git simulada (escribir o borrar la cambia durante la sesión).
       type GitConfigEntry = Record<string, unknown> & { key: string; value: string; scope: string };
@@ -44,6 +46,8 @@ export async function installTauriMock(
         conflicts: Array<Record<string, unknown> & { key: string }>;
       } & Record<string, unknown>;
       const toolsState = JSON.parse(JSON.stringify(data.externalTools)) as Record<string, unknown>;
+      const sshProtected = sshKeyState.protectedKeys ?? {};
+      delete sshKeyState.protectedKeys;
       const sshPublicKey = (k: Record<string, unknown>) =>
         `${k.keyType === 'RSA' ? 'ssh-rsa' : 'ssh-ed25519'} AAAAC3NzaC1lZDI1NTE5AAAAIE2eFake${k.name}${k.comment ? ` ${k.comment}` : ''}`;
       const sshLabel = (c: Record<string, unknown>) =>
@@ -67,6 +71,34 @@ export async function installTauriMock(
         reviewed: { ...(data.reviewReviewed as Record<string, string>) },
         drafts: [] as Array<Record<string, unknown>>,
         seq: 0,
+      };
+      // F-40: sparse checkout simulado (cobertura cono: raíz, carpetas y archivos de los padres).
+      const sparseState = JSON.parse(JSON.stringify(data.sparseCheckout)) as Record<string, unknown>;
+      const coneCovers = (dirs: string[] | null, file: string) => {
+        if (!dirs || !file.includes('/')) return true;
+        const parent = file.slice(0, file.lastIndexOf('/'));
+        return dirs.some((d) => file.startsWith(`${d}/`) || d.startsWith(`${parent}/`) || d === parent);
+      };
+      const sparsePreview = (next: string[] | null) => {
+        const current = sparseState.sparse ? (sparseState.paths as string[]) : null;
+        const top = sparseState.topLevel as string[];
+        const visible = (dirs: string[] | null) =>
+          top.filter((t) => !dirs || dirs.some((d) => d.split('/')[0] === t));
+        const before = visible(current);
+        const after = visible(next);
+        return {
+          appear: after.filter((t) => !before.includes(t)),
+          disappear: before.filter((t) => !after.includes(t)),
+          atRisk: (data.sparseDirty as string[]).filter(
+            (f) => coneCovers(current, f) && !coneCovers(next, f),
+          ),
+        };
+      };
+      const sparseMode = () => {
+        const partial = Boolean(sparseState.partialFilter);
+        const sparse = Boolean(sparseState.sparse);
+        sparseState.mode =
+          partial && sparse ? 'partial-sparse' : partial ? 'partial' : sparse ? 'sparse' : 'full';
       };
       const w = window as unknown as Record<string, unknown>;
 
@@ -470,6 +502,11 @@ export async function installTauriMock(
             return data.trustedKeys;
           case 'vc.lfs.status':
             return data.lfsStatus;
+          // F-26.13/F-26.14 (#206)
+          case 'vc.lfs.fetch':
+            return null;
+          case 'vc.lfs.fsck':
+            return data.lfsFsck;
           case 'vc.ignore.preview': {
             // F-27.2: con el .gitignore de la carpeta, el archivo destino es el de su carpeta.
             if (payload.target === 'folder-gitignore') {
@@ -709,6 +746,37 @@ export async function installTauriMock(
           case 'vc.notes.remove':
           case 'vc.notes.push':
             return null;
+          case 'vc.sparse':
+            return { ...sparseState, paths: [...(sparseState.paths as string[])] };
+          case 'vc.sparse.preview':
+            return sparsePreview((payload.paths as string[] | null) ?? null);
+          case 'vc.sparse.add':
+            sparseState.paths = [
+              ...new Set([...(sparseState.paths as string[]), ...(payload.paths as string[])]),
+            ].sort();
+            return null;
+          case 'vc.sparse.set':
+          case 'vc.sparse.setEnabled': {
+            const enabled = type === 'vc.sparse.set' || Boolean(payload.enabled);
+            const next = enabled ? ((payload.paths as string[]) ?? []) : null;
+            if (!payload.confirmed && sparsePreview(next).atRisk.length > 0) {
+              throw { code: 'sparse.dirty-paths', message: 'Hay cambios sin commit fuera del nuevo conjunto' };
+            }
+            sparseState.sparse = enabled;
+            sparseState.cone = enabled;
+            sparseState.paths = next ?? [];
+            sparseMode();
+            return null;
+          }
+          // F-41: mejoras de código con IA.
+          case 'review.improvements.plan':
+            return data.improvementsPlan;
+          case 'review.improvements.analyze':
+            return { ...data.improvementsReport, aiDetection: Boolean(payload.detectAi) };
+          case 'review.patch.check':
+            return data.patchCheck;
+          case 'review.patch.apply':
+            return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':
@@ -851,11 +919,48 @@ export async function installTauriMock(
             if (!key) throw { code: 'ssh-key.not-found', message: 'No existe la clave' };
             return sshPublicKey(key);
           }
-          case 'sshKeys.addToAgent':
+          case 'sshKeys.addToAgent': {
+            const expected = sshProtected[String(payload.name)];
+            if (expected !== undefined && !payload.passphrase) {
+              throw { code: 'ssh-key.passphrase-required', message: 'La clave tiene passphrase: escríbela para cargarla en el agente' };
+            }
+            if (expected !== undefined && payload.passphrase !== expected) {
+              throw { code: 'ssh-key.wrong-passphrase', message: 'La passphrase no es correcta para esta clave' };
+            }
             sshKeyState.keys = sshKeyState.keys.map((k) =>
               k.name === payload.name ? { ...k, loaded: true } : k,
             );
             return null;
+          }
+          case 'sshKeys.import': {
+            const path = String(payload.path ?? '').trim().replace(/\.pub$/, '');
+            const name = String(payload.name ?? '').trim() || path.split(/[\\/]/).pop() || '';
+            if (!path.startsWith('/')) {
+              throw { code: 'ssh-key.import-path', message: 'Indica la ruta absoluta de la clave privada que quieres importar' };
+            }
+            if (sshKeyState.keys.some((k) => k.name === name)) {
+              throw { code: 'ssh-key.exists', message: `Ya existe una clave con el nombre ${name}; elige otro` };
+            }
+            const key = {
+              name,
+              publicPath: `/home/ana/.ssh/${name}.pub`,
+              privatePath: `/home/ana/.ssh/${name}`,
+              keyType: 'ED25519',
+              bits: 256,
+              comment: 'importada@e2e.test',
+              fingerprint: `SHA256:e2eImported${name}`,
+              loaded: false,
+            };
+            sshKeyState.keys = [...sshKeyState.keys, key];
+            return key;
+          }
+          case 'sshKeys.delete': {
+            if (String(payload.confirmation ?? '').trim() !== payload.name) {
+              throw { code: 'ssh-key.confirmation-mismatch', message: `Escribe «${payload.name}» para confirmar el borrado` };
+            }
+            sshKeyState.keys = sshKeyState.keys.filter((k) => k.name !== payload.name);
+            return null;
+          }
           case 'sshKeys.test': {
             const host = ({ github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' } as Record<string, string>)[
               String(payload.forge)

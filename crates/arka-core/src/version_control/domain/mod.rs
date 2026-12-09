@@ -27,6 +27,7 @@ pub mod repository_health;
 pub mod repository_size;
 pub mod repository_size_history;
 pub mod signature;
+pub mod sparse;
 pub mod stash;
 pub mod submodule;
 pub mod tag;
@@ -110,6 +111,11 @@ pub use signature::{
     SIGNATURE_LOG_FORMAT, Signature, SignatureStatus, parse_allowed_signers, parse_gpg_keys,
     parse_signature_log, parse_verify_output,
 };
+pub use sparse::{
+    SPARSE_AT_RISK_LIMIT, SparseState, build_sparse_dto, check_sparse_confirmation, checkout_mode,
+    cone_covers, current_dirs, ensure_cone, parse_partial_filter, parse_sparse_list,
+    parse_status_z_paths, plan_sparse_change, validate_cone_dir, validate_cone_dirs,
+};
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{
     LARGE_FILE_DEFAULT_MB, LARGE_FILES_LIMIT, RepoFileSize, SUBMODULE_RANGE_LIMIT, SubmoduleConfig,
@@ -117,8 +123,8 @@ pub use submodule::{
     check_submodule_confirmation, classify_submodule, large_file_report, lfs_breakdown,
     lfs_category, lfs_pattern_matches, lfs_patterns, lfs_status, nesting_depth, plan_lfs_configure,
     plan_submodule_removal, removal_command, submodule_add_command, submodule_upstream,
-    suggest_lfs_pattern, validate_lfs_pattern, validate_submodule_branch, validate_submodule_path,
-    validate_submodule_url,
+    suggest_lfs_pattern, validate_lfs_include, validate_lfs_pattern, validate_submodule_branch,
+    validate_submodule_path, validate_submodule_url,
 };
 pub use tag::{TagEntry, TagName, parse_tag_list};
 pub use undo::{

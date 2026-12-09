@@ -36,13 +36,19 @@ pub struct InitRequest {
     pub author_name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CloneRequest {
     pub url: String,
     /// Ruta final del clon.
     pub path: String,
     pub branch: Option<String>,
     pub depth: Option<u32>,
+    /// F-40.1: clonado parcial.
+    pub filter: Option<arka_contract::PartialCloneFilterDto>,
+    /// F-40.1: carpetas cono ya validadas (`Some(vec![])` = solo la raíz).
+    pub sparse: Option<Vec<String>>,
+    /// F-26.15: clonar sin descargar los objetos de LFS (`GIT_LFS_SKIP_SMUDGE=1`).
+    pub skip_lfs: bool,
 }
 
 #[async_trait]

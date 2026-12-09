@@ -20,6 +20,7 @@ pub mod remotes;
 pub mod repo;
 pub mod review;
 pub mod settings;
+pub mod sparse;
 pub mod ssh;
 pub mod ssh_keys;
 pub mod stash_tags;

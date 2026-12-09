@@ -14,6 +14,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use super::home::CountUp;
+use super::sparse::RepoSparseSection;
 use super::wizards::optimize::OptimizeWizard;
 use crate::components::ui::{Callout, CommandPreview, Dialog};
 use crate::format::format_size;
@@ -1147,6 +1148,8 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                     </h3>
                     {maintenance_card}
                 </section>
+                // F-40: «Rutas del worktree» (sparse checkout y clonado parcial).
+                <RepoSparseSection repo=path.get_value() on_changed=move |()| on_changed.run(()) />
             </div>
 
             {move || {

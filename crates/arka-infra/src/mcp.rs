@@ -710,9 +710,13 @@ impl Inner {
                 Err(_) => thread::sleep(Duration::from_millis(50)),
             }
         }
+        close_listener(listener);
     }
 
     fn handle_connection(&self, mut stream: TcpStream) {
+        // En macOS/BSD el socket aceptado hereda el modo no bloqueante del listener; sin esto una
+        // petición que aún no ha llegado se leía como WouldBlock y se respondía 400.
+        let _ = stream.set_nonblocking(false);
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
         let request = match read_request(&mut stream) {
@@ -1186,6 +1190,17 @@ fn read_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, String)> {
         headers,
         body,
     })
+}
+
+/// Deja de escuchar aunque existan copias del descriptor. Un hijo creado con `fork` por otro hilo
+/// (git, gh, PTY…) conserva una copia del listener hasta su `exec`, y cerrar solo nuestro
+/// descriptor lo dejaría aceptando conexiones durante ese intervalo. En Linux, `shutdown` sobre un
+/// socket en escucha lo pasa a CLOSE para todas las copias. En macOS falla (ENOTCONN) y se ignora:
+/// allí `std::process` suele usar `posix_spawn`, sin esa ventana; con `fork` (PTY) la conexión que
+/// entre en ese intervalo se resetea sin respuesta cuando el hijo hace `exec`.
+fn close_listener(listener: TcpListener) {
+    let _ = socket2::SockRef::from(&listener).shutdown(std::net::Shutdown::Both);
+    drop(listener);
 }
 
 fn find_header_end(buffer: &[u8]) -> Option<usize> {
@@ -1976,6 +1991,10 @@ mod tests {
 
     fn raw(port: u16, request: &str) -> (u16, String) {
         let mut stream = TcpStream::connect((HOST, port)).expect("conectar");
+        exchange(&mut stream, request)
+    }
+
+    fn exchange(stream: &mut TcpStream, request: &str) -> (u16, String) {
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .expect("timeout");
@@ -2251,7 +2270,55 @@ mod tests {
 
         let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         let result = TcpStream::connect_timeout(&address, Duration::from_millis(300));
+        #[cfg(target_os = "linux")]
         assert!(result.is_err(), "el listener debe estar cerrado");
+        // Fuera de Linux `shutdown` no cierra las copias heredadas por un hijo en pleno fork/exec:
+        // el núcleo puede completar el handshake, pero nadie llega a responder.
+        #[cfg(not(target_os = "linux"))]
+        if let Ok(mut stream) = result {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("timeout");
+            let _ = stream.write_all(b"GET /health HTTP/1.1\r\nConnection: close\r\n\r\n");
+            let mut response = Vec::new();
+            let _ = stream.read_to_end(&mut response);
+            assert!(response.is_empty(), "el servidor parado no debe responder");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn f_21_6_cerrar_el_listener_rechaza_conexiones_aunque_haya_copias_del_descriptor() {
+        // Un proceso hijo creado con fork por otro hilo (git, gh, PTY…) hereda una copia del
+        // descriptor hasta su exec; la copia de `try_clone` reproduce esa situación sin carreras.
+        let listener = TcpListener::bind((HOST, 0)).expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let inherited = listener.try_clone().expect("dup");
+
+        close_listener(listener);
+
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let result = TcpStream::connect_timeout(&address, Duration::from_millis(300));
+        assert!(result.is_err(), "el socket debe dejar de escuchar");
+        drop(inherited);
+    }
+
+    #[test]
+    fn f_21_5_peticion_que_llega_tarde_no_devuelve_400() {
+        // En macOS el socket aceptado hereda el modo no bloqueante del listener: si la petición
+        // aún no ha llegado, la lectura falla con WouldBlock y el servidor respondía 400.
+        let fixture = fixture();
+        let port = start(&fixture);
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+
+        let mut stream = TcpStream::connect((HOST, port)).expect("conectar");
+        thread::sleep(Duration::from_millis(200));
+        let (status, _) = exchange(&mut stream, &request);
+        assert_eq!(status, 401);
     }
 
     #[cfg(unix)]

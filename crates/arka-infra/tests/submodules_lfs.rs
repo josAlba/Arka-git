@@ -330,7 +330,13 @@ async fn f_26_detecta_lfs_por_gitattributes_y_si_falta_la_herramienta_lo_dice() 
     // Según la máquina, git-lfs puede estar instalado o no: ambos caminos son válidos.
     if !lfs.installed {
         let e = LfsPullHandler::new(gw)
-            .handle(LfsPull { repo: app }, &Ctx::default())
+            .handle(
+                LfsPull {
+                    repo: app,
+                    include: None,
+                },
+                &Ctx::default(),
+            )
             .await
             .unwrap_err();
         assert_eq!(e.code, "lfs.not-installed");
