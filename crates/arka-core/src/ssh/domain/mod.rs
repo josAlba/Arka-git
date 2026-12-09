@@ -3,6 +3,7 @@
 //! Todo lo que acaba en la línea de órdenes de `ssh` o en el comando remoto pasa antes por estos value
 //! objects: rechazan `-` inicial (inyección de opciones), espacios, saltos de línea y NUL.
 
+pub mod keys;
 pub mod remote_shell;
 
 use arka_contract::{SshAuthDto, SshConnectionDto, SshConnectionInputDto, SshRepositoryDto};

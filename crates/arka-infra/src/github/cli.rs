@@ -387,6 +387,16 @@ pub fn map_gh_error(stderr: &str, code: i32) -> DomainError {
             "gh.notifications-forbidden",
             "Tu sesión de gh no puede leer las notificaciones. Ejecuta `gh auth refresh -s notifications` y vuelve a intentarlo.",
         ))
+    } else if has(&["admin:public_key"]) {
+        Some((
+            "gh.ssh-key-scope",
+            "Tu sesión de gh no puede añadir claves SSH. Ejecuta `gh auth refresh -h github.com -s admin:public_key` y vuelve a intentarlo.",
+        ))
+    } else if has(&["key is already in use"]) {
+        Some((
+            "gh.ssh-key-exists",
+            "Esa clave SSH ya está registrada en GitHub (en tu cuenta o en otra).",
+        ))
     } else if has(&["not a git repository"]) {
         Some((
             "gh.not-a-repository",
@@ -774,6 +784,17 @@ impl GitHubGateway for GhCli {
         .await
         .map(drop)
     }
+
+    async fn add_ssh_key(&self, public_key_path: &str, title: &str) -> AppResult<()> {
+        self.exec(
+            None,
+            args(&["ssh-key", "add", public_key_path, "--title", title]),
+            None,
+            None,
+        )
+        .await
+        .map(drop)
+    }
 }
 
 #[cfg(test)]
@@ -813,6 +834,14 @@ mod tests {
                 "gh.notifications-forbidden",
             ),
             ("Could not resolve host: api.github.com", "gh.network"),
+            (
+                "HTTP 404: Not Found (https://api.github.com/user/keys)\nThis API operation needs the \"admin:public_key\" scope. To request it, run:  gh auth refresh -h github.com -s admin:public_key",
+                "gh.ssh-key-scope",
+            ),
+            (
+                "HTTP 422: Validation Failed (https://api.github.com/user/keys)\nkey is already in use",
+                "gh.ssh-key-exists",
+            ),
             ("unknown flag: --json", "gh.unsupported"),
             ("algo raro", "gh.failed"),
         ];
@@ -885,6 +914,43 @@ esac"#,
             assert!(status.installed);
             assert!(!status.authenticated);
             assert!(status.detail.unwrap().contains("gh auth login"));
+        }
+
+        #[tokio::test]
+        async fn f_32_3_sube_la_clave_publica_con_gh_ssh_key_add() {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("args.log");
+            let (path, _) = script(
+                dir.path(),
+                &format!(
+                    r#"for a in "$@"; do printf '%s\n' "$a" >> '{}'; done
+case "$1 $2" in
+  "ssh-key add") [ "$5" = "Clave rota" ] && {{ echo 'HTTP 422: Validation Failed\nkey is already in use' >&2; exit 1; }}; exit 0;;
+esac"#,
+                    log.display()
+                ),
+            );
+            let client = GhCli::with_shared_path(path);
+            client
+                .add_ssh_key("/home/ana/.ssh/id ed.pub", "Portátil de Ana")
+                .await
+                .unwrap();
+            let args = std::fs::read_to_string(&log).unwrap();
+            assert_eq!(
+                args.lines().collect::<Vec<_>>(),
+                [
+                    "ssh-key",
+                    "add",
+                    "/home/ana/.ssh/id ed.pub",
+                    "--title",
+                    "Portátil de Ana"
+                ]
+            );
+            let e = client
+                .add_ssh_key("/k.pub", "Clave rota")
+                .await
+                .unwrap_err();
+            assert_eq!(e.code, "gh.ssh-key-exists");
         }
 
         #[tokio::test]

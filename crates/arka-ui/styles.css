@@ -12468,3 +12468,138 @@ button.sig-badge:focus-visible {
 .rules-untrack-summary p {
   margin: 0;
 }
+
+/* ─────────── F-32: claves SSH (Ajustes → Claves SSH) ─────────── */
+.ssh-keys-agent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+}
+.ssh-keys-agent > .icon,
+.ssh-key-head > .icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+  flex: none;
+}
+.ssh-keys-toolbar {
+  gap: var(--space-2);
+}
+.ssh-key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ssh-key-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  min-width: 0;
+}
+.ssh-key-head {
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ssh-key-type {
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+}
+.ssh-key-public-only {
+  color: var(--warn);
+}
+.ssh-key-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  padding-left: 38px;
+  font-size: var(--font-sm);
+}
+.ssh-key-fingerprint {
+  font-size: var(--font-xs);
+}
+.ssh-key-actions {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-left: 38px;
+}
+.ssh-keys-empty {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  text-align: center;
+}
+.ssh-public-key {
+  margin: 0;
+  padding: var(--space-3);
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: var(--font-xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  user-select: all;
+}
+.ssh-forge-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.ssh-forge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  color: var(--fg-0);
+  cursor: pointer;
+  transition:
+    border-color var(--transition),
+    background var(--transition);
+}
+.ssh-forge:hover {
+  background: var(--bg-hover);
+}
+.ssh-forge.current {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.ssh-forge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ssh-test-output {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-xs);
+  word-break: break-word;
+}
+.ssh-test-result.ok strong {
+  color: var(--ok);
+}
+@media (max-width: 720px) {
+  .ssh-key-meta {
+    grid-template-columns: 1fr;
+  }
+  .ssh-forge-picker {
+    grid-template-columns: 1fr;
+  }
+}

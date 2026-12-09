@@ -1542,3 +1542,90 @@ Escenario: Cambia la configuración de confianza
   Cuando vuelvo a ver el historial
   Entonces las firmas se verifican de nuevo con la nueva configuración
 ```
+
+## F-32 · Gestión de claves SSH — P1
+
+**Historia**: Como usuario nuevo quiero crear, cargar y probar mis claves SSH desde Ajustes para usar GitHub, GitLab o
+Bitbucket por SSH sin abrir una terminal. Relacionada con F-23 (Integraciones), F-24 (remotos por SSH) y F-01.4
+(clonar). Issue #204.
+
+### F-32.1 Listado de claves (Ajustes → Claves SSH)
+- Lista las claves públicas de `~/.ssh` (`*.pub`): nombre de archivo, tipo (`ED25519`, `RSA`…), bits, comentario,
+  huella `SHA256:…` (`ssh-keygen -lf`), si existe la clave privada y si está **cargada en ssh-agent** (huellas de
+  `ssh-add -l`). Si el agente no está disponible se indica sin romper la lista.
+- Nunca se lee ni se muestra el contenido de una clave privada: solo se comprueba que el archivo existe.
+
+### F-32.2 Generar una clave (wizard)
+- Pasos: **Tipo y nombre** (Ed25519 por defecto, RSA 4096 opcional; nombre de archivo sugerido que no exista) →
+  **Comentario y passphrase** (comentario = email global de git por defecto; passphrase opcional con confirmación) →
+  **Resumen** (ruta, tipo, comentario y si lleva passphrase) y «Generar».
+- Se ejecuta `ssh-keygen -t <tipo> -C <comentario> -N <passphrase> -f <ruta> -q` con argumentos en array, nunca a
+  través de un shell. Si `~/.ssh` no existe se crea con permisos 0700; `ssh-keygen` deja la privada en 0600 y la
+  pública en 0644.
+- **Nunca sobrescribe**: si existe la privada o la `.pub` con ese nombre, error `ssh-key.exists` y no se lanza
+  `ssh-keygen`.
+- Validación en dominio: nombre sin separadores de ruta, sin `..`, sin `-` ni `.` inicial, sin acabar en `.pub` y de
+  como mucho 64 caracteres `[A-Za-z0-9._@-]`; comentario sin saltos de línea (≤ 256); passphrase vacía o de al menos
+  5 caracteres, sin saltos de línea.
+- La passphrase solo viaja al proceso: no se guarda en JSON, no aparece en el `Debug` del mensaje, en la auditoría, en
+  los logs ni en el estado de la UI (el wizard la borra en cuanto termina, con éxito o error).
+- Al terminar se muestra la huella y la clave pública de la nueva clave.
+
+### F-32.3 Acciones sobre una clave
+- **Copiar clave pública** al portapapeles (`sshKeys.publicKey`, solo archivos `.pub`).
+- **Añadir a ssh-agent** (`ssh-add <privada>`): si la clave tiene passphrase y no hay forma de pedirla
+  (`ssh-key.passphrase-required`) o no hay agente (`ssh-key.agent-unavailable`), se explica cómo hacerlo en una
+  terminal.
+- **Probar conexión** con GitHub, GitLab o Bitbucket (diálogo con resumen y confirmación):
+  `ssh -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 [-i <privada> -o
+  IdentitiesOnly=yes] git@<host>` con límite de tiempo. El dominio interpreta la salida: éxito («successfully
+  authenticated», «Welcome to GitLab», «authenticated via», «logged in as», con el usuario si aparece), clave
+  rechazada (`Permission denied`), clave de host cambiada, host inalcanzable o tiempo agotado.
+- **Subir a GitHub** (`gh ssh-key add <pub> --title <título>`) solo si `gh` está autenticado; diálogo con resumen
+  (clave, huella, cuenta y título) y confirmación. Sin el permiso `admin:public_key` se indica
+  `gh auth refresh -s admin:public_key`.
+
+### F-32.4 Contrato y arquitectura
+- Mensajes `sshKeys.list` (Query), `sshKeys.generate` (Command), `sshKeys.publicKey` (Query), `sshKeys.addToAgent`
+  (Command), `sshKeys.test` (Query) y `sshKeys.uploadToGitHub` (Command).
+- Puerto `SshKeyGateway` en `arka-core` (contexto `ssh`, sin E/S) y adaptador `SshKeysCli` en `arka-infra`
+  (`ssh-keygen`, `ssh-add`, `ssh`); `gh ssh-key add` amplía `GitHubGateway`.
+- Tests sin red: dominio y handlers con dobles; parsers del adaptador con salidas reales; integración con un
+  `ssh-keygen` real en un `HOME` temporal (se saltan si falta `ssh-keygen`).
+
+### Fuera de alcance (F-32, primera entrega)
+- Importar o borrar claves, gestionar claves en la forja por API (salvo `gh ssh-key add`), pedir la passphrase para
+  `ssh-add`, certificados SSH y sustituir al agente del sistema.
+
+```gherkin
+Escenario: Generar una clave Ed25519
+  Dado que no existe ~/.ssh/id_ed25519
+  Cuando genero una clave Ed25519 con el comentario "ana@ejemplo.com" y una passphrase
+  Entonces se crean ~/.ssh/id_ed25519 (0600) e ~/.ssh/id_ed25519.pub (0644)
+  Y veo su huella y su clave pública, pero nunca la privada ni la passphrase
+
+Escenario: No sobrescribir una clave existente
+  Dado que ya existe ~/.ssh/id_ed25519
+  Cuando intento generar otra clave con ese nombre
+  Entonces veo "Ya existe una clave con ese nombre" y no se ejecuta ssh-keygen
+
+Escenario: Ver si la clave está cargada en el agente
+  Dado una clave cuya huella aparece en ssh-add -l
+  Cuando abro Ajustes → Claves SSH
+  Entonces la clave aparece marcada como "En el agente"
+
+Escenario: Probar la conexión con GitHub
+  Dado una clave subida a GitHub y cargada en el agente
+  Cuando pruebo la conexión con github.com
+  Entonces veo "Autenticado como ana"
+
+Escenario: Clave rechazada
+  Dado una clave que la forja no conoce
+  Cuando pruebo la conexión
+  Entonces veo "La forja rechazó la clave" con una pista para subirla
+
+Escenario: Subir la clave a GitHub
+  Dado que gh está autenticado como "ana"
+  Cuando elijo "Subir a GitHub", reviso el resumen y confirmo
+  Entonces se ejecuta gh ssh-key add con la clave pública y el título indicado
+```

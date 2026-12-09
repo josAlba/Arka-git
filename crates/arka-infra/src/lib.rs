@@ -17,6 +17,7 @@ pub mod mcp;
 pub mod memory;
 pub mod process;
 pub mod ssh;
+pub mod ssh_keys;
 pub mod store;
 pub mod system;
 pub mod terminal;
@@ -36,6 +37,7 @@ pub use git::{
 pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};
 pub use ssh::SshCli;
+pub use ssh_keys::SshKeysCli;
 pub use store::{
     JsonDocumentStore, KEYRING_SERVICE, KeyringSecretStore, SystemClock, UuidIdGenerator,
 };

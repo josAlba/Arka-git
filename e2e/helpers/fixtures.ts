@@ -1025,6 +1025,36 @@ export const compareRefs = {
   truncated: false,
 };
 
+/** F-32: claves de `~/.ssh` (nunca hay claves privadas en las fixtures). */
+export const sshKeys = {
+  directory: '/home/ana/.ssh',
+  keys: [
+    {
+      name: 'id_ed25519',
+      publicPath: '/home/ana/.ssh/id_ed25519.pub',
+      privatePath: '/home/ana/.ssh/id_ed25519',
+      keyType: 'ED25519',
+      bits: 256,
+      comment: 'ana.pruebas@e2e.test',
+      fingerprint: 'SHA256:e2eFakeFingerprintEd25519AAAAAAAAAAAAAAAAAAA',
+      loaded: true,
+    },
+    {
+      name: 'servidor_rsa',
+      publicPath: '/home/ana/.ssh/servidor_rsa.pub',
+      privatePath: '/home/ana/.ssh/servidor_rsa',
+      keyType: 'RSA',
+      bits: 4096,
+      comment: '',
+      fingerprint: 'SHA256:e2eFakeFingerprintRsaBBBBBBBBBBBBBBBBBBBBBBBBB',
+      loaded: false,
+    },
+  ],
+  agent: { available: true },
+  suggestedComment: 'ana.pruebas@e2e.test',
+  suggestedName: 'id_ed25519_2',
+};
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1089,4 +1119,5 @@ export const fixtures = {
   rulesFiles: rulesFiles as Record<string, string>,
   rulesMatches: rulesMatches as Record<string, string[]>,
   trackedIgnored: trackedIgnored as Record<string, unknown>,
+  sshKeys: sshKeys as Record<string, unknown>,
 };

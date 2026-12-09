@@ -8,6 +8,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use super::integrations::IntegrationsSection;
+use super::ssh_keys::SshKeysSection;
 use crate::ai_setup::card_actions;
 use crate::autofetch::AUTO_FETCH_OPTIONS;
 use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
@@ -25,6 +26,7 @@ enum Section {
     Ai,
     Profiles,
     Integrations,
+    SshKeys,
     Signatures,
     /// F-25.5: operaciones avanzadas (limpieza del reflog).
     Advanced,
@@ -1687,6 +1689,7 @@ pub fn Settings() -> impl IntoView {
                 "ai" => Section::Ai,
                 "profiles" => Section::Profiles,
                 "integrations" => Section::Integrations,
+                "ssh-keys" => Section::SshKeys,
                 "signatures" => Section::Signatures,
                 "advanced" => Section::Advanced,
                 _ => Section::General,
@@ -1700,6 +1703,7 @@ pub fn Settings() -> impl IntoView {
         (Section::Ai, "sparkle"),
         (Section::Profiles, "user"),
         (Section::Integrations, "plug"),
+        (Section::SshKeys, "key"),
         (Section::Signatures, "shield-check"),
         (Section::Advanced, "warn"),
     ];
@@ -1723,6 +1727,7 @@ pub fn Settings() -> impl IntoView {
                                     Section::Ai => t("settings.ai"),
                                     Section::Profiles => t("settings.profiles"),
                                     Section::Integrations => t("settings.integrations"),
+                                    Section::SshKeys => t("settings.ssh_keys_section"),
                                     Section::Signatures => t("settings.signatures"),
                                     Section::Advanced => t("settings.advanced"),
                                 }}
@@ -1738,6 +1743,7 @@ pub fn Settings() -> impl IntoView {
                     Section::Ai => view! { <AiSection /> }.into_any(),
                     Section::Profiles => view! { <Profiles /> }.into_any(),
                     Section::Integrations => view! { <IntegrationsSection /> }.into_any(),
+                    Section::SshKeys => view! { <SshKeysSection /> }.into_any(),
                     Section::Signatures => view! { <SignaturesSection /> }.into_any(),
                     Section::Advanced => view! { <AdvancedSection /> }.into_any(),
                 }}

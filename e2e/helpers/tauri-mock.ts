@@ -31,6 +31,12 @@ export async function installTauriMock(
       let forgeAccounts = [...(data.forgeAccounts as Array<Record<string, unknown>>)];
       let sshConnections = [...(data.sshConnections as Array<Record<string, unknown>>)];
       let sshRepos = [...(data.sshRepositories as Array<Record<string, unknown>>)];
+      // F-32: `~/.ssh` simulado (estado de la sesión: generar o cargar en el agente lo cambia).
+      const sshKeyState = JSON.parse(JSON.stringify(data.sshKeys)) as {
+        keys: Array<Record<string, unknown>>;
+      } & Record<string, unknown>;
+      const sshPublicKey = (k: Record<string, unknown>) =>
+        `${k.keyType === 'RSA' ? 'ssh-rsa' : 'ssh-ed25519'} AAAAC3NzaC1lZDI1NTE5AAAAIE2eFake${k.name}${k.comment ? ` ${k.comment}` : ''}`;
       const sshLabel = (c: Record<string, unknown>) =>
         `${c.user ? `${c.user}@` : ''}${c.host}${c.port && c.port !== 22 ? `:${c.port}` : ''}`;
       const sshRepoDto = (r: Record<string, unknown>) => {
@@ -600,6 +606,58 @@ export async function installTauriMock(
           }
           case 'ssh.repositoryStatus':
             return { branch: 'main', dirtyCount: 2, ahead: 1, behind: 0 };
+          case 'sshKeys.list':
+            return sshKeyState;
+          case 'sshKeys.generate': {
+            const name = String(payload.name ?? '').trim();
+            if (sshKeyState.keys.some((k) => k.name === name)) {
+              throw { code: 'ssh-key.exists', message: `Ya existe una clave con el nombre ${name}; elige otro` };
+            }
+            const rsa = payload.keyType === 'rsa';
+            const key = {
+              name,
+              publicPath: `/home/ana/.ssh/${name}.pub`,
+              privatePath: `/home/ana/.ssh/${name}`,
+              keyType: rsa ? 'RSA' : 'ED25519',
+              bits: rsa ? 4096 : 256,
+              comment: String(payload.comment ?? ''),
+              fingerprint: `SHA256:e2eGenerated${name}`,
+              loaded: false,
+            };
+            sshKeyState.keys = [...sshKeyState.keys, key];
+            sshKeyState.suggestedName = `${name}_2`;
+            return key;
+          }
+          case 'sshKeys.publicKey': {
+            const key = sshKeyState.keys.find((k) => k.name === payload.name);
+            if (!key) throw { code: 'ssh-key.not-found', message: 'No existe la clave' };
+            return sshPublicKey(key);
+          }
+          case 'sshKeys.addToAgent':
+            sshKeyState.keys = sshKeyState.keys.map((k) =>
+              k.name === payload.name ? { ...k, loaded: true } : k,
+            );
+            return null;
+          case 'sshKeys.test': {
+            const host = ({ github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' } as Record<string, string>)[
+              String(payload.forge)
+            ];
+            if (payload.forge === 'gitlab') {
+              return {
+                host,
+                status: 'denied',
+                message: 'git@gitlab.com: Permission denied (publickey).',
+              };
+            }
+            return {
+              host,
+              status: 'authenticated',
+              user: 'ana-e2e',
+              message: "Hi ana-e2e! You've successfully authenticated, but GitHub does not provide shell access.",
+            };
+          }
+          case 'sshKeys.uploadToGitHub':
+            return null;
           case 'workspace.clone':
             return { path: `${payload.parentDir}/${payload.directoryName}` };
           case 'shell.notify':

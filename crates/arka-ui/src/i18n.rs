@@ -9481,6 +9481,251 @@ pub const DICT: &[Entry] = &[
         "No se pudo dejar de seguir los archivos",
         "Could not stop tracking the files"
     ),
+    // ─────────── Claves SSH (F-32) ───────────
+    entry!("settings.ssh_keys_section", "Claves SSH", "SSH keys"),
+    entry!(
+        "ssh_keys.intro",
+        "Crea, carga y prueba tus claves SSH para usar GitHub, GitLab o Bitbucket sin abrir una terminal.",
+        "Create, load and test your SSH keys to use GitHub, GitLab or Bitbucket without opening a terminal."
+    ),
+    entry!(
+        "ssh_keys.security",
+        "Arka nunca lee ni muestra tus claves privadas y no guarda la passphrase: solo la pasa a ssh-keygen.",
+        "Arka never reads or shows your private keys and does not store the passphrase: it only passes it to ssh-keygen."
+    ),
+    entry!("ssh_keys.loading", "Leyendo ~/.ssh…", "Reading ~/.ssh…"),
+    entry!(
+        "ssh_keys.none",
+        "No hay claves SSH todavía. Genera una para empezar.",
+        "No SSH keys yet. Generate one to get started."
+    ),
+    entry!(
+        "ssh_keys.agent_hint",
+        "Las claves cargadas en el agente se usan sin pedir la passphrase.",
+        "Keys loaded in the agent are used without asking for the passphrase."
+    ),
+    entry!(
+        "ssh_keys.agent_ready",
+        "Activo · {n} cargadas",
+        "Running · {n} loaded"
+    ),
+    entry!("ssh_keys.agent_unavailable", "No disponible", "Unavailable"),
+    entry!("ssh_keys.loaded", "En el agente", "In the agent"),
+    entry!("ssh_keys.public_only", "Solo pública", "Public only"),
+    entry!("ssh_keys.no_comment", "Sin comentario", "No comment"),
+    entry!(
+        "ssh_keys.no_fingerprint",
+        "Huella no disponible",
+        "Fingerprint unavailable"
+    ),
+    entry!("ssh_keys.copy", "Copiar pública", "Copy public key"),
+    entry!(
+        "ssh_keys.copy_aria",
+        "Copiar pública ({key})",
+        "Copy public key ({key})"
+    ),
+    entry!(
+        "ssh_keys.copied",
+        "Clave pública copiada",
+        "Public key copied"
+    ),
+    entry!(
+        "ssh_keys.copy_failed",
+        "No se pudo copiar la clave pública",
+        "Could not copy the public key"
+    ),
+    entry!("ssh_keys.add_to_agent", "Añadir al agente", "Add to agent"),
+    entry!(
+        "ssh_keys.agent_added",
+        "Clave añadida al agente",
+        "Key added to the agent"
+    ),
+    entry!(
+        "ssh_keys.agent_add_failed",
+        "No se pudo añadir la clave al agente",
+        "Could not add the key to the agent"
+    ),
+    entry!("ssh_keys.test", "Probar conexión", "Test connection"),
+    entry!(
+        "ssh_keys.test_agent",
+        "Probar con el agente",
+        "Test with the agent"
+    ),
+    entry!(
+        "ssh_keys.upload_github",
+        "Subir a GitHub",
+        "Upload to GitHub"
+    ),
+    entry!("ssh_keys.generate", "Generar clave", "Generate key"),
+    entry!(
+        "ssh_keys.generate_title",
+        "Generar clave SSH",
+        "Generate SSH key"
+    ),
+    entry!("ssh_keys.step_type", "Tipo y nombre", "Type and name"),
+    entry!(
+        "ssh_keys.step_details",
+        "Comentario y passphrase",
+        "Comment and passphrase"
+    ),
+    entry!("ssh_keys.step_summary", "Resumen", "Summary"),
+    entry!("ssh_keys.generate_confirm", "Generar", "Generate"),
+    entry!("ssh_keys.type", "Tipo de clave", "Key type"),
+    entry!(
+        "ssh_keys.type_ed25519",
+        "Ed25519 (recomendada)",
+        "Ed25519 (recommended)"
+    ),
+    entry!(
+        "ssh_keys.type_ed25519_hint",
+        "Corta, rápida y segura. La aceptan GitHub, GitLab y Bitbucket.",
+        "Short, fast and secure. Accepted by GitHub, GitLab and Bitbucket."
+    ),
+    entry!("ssh_keys.type_rsa", "RSA 4096", "RSA 4096"),
+    entry!(
+        "ssh_keys.type_rsa_hint",
+        "Solo para servidores antiguos que no admiten Ed25519.",
+        "Only for old servers that do not support Ed25519."
+    ),
+    entry!("ssh_keys.file_name", "Nombre de archivo", "File name"),
+    entry!(
+        "ssh_keys.file_name_help",
+        "Se crea en ~/.ssh junto a su .pub. Nunca se sobrescribe una clave existente.",
+        "Created in ~/.ssh next to its .pub. An existing key is never overwritten."
+    ),
+    entry!(
+        "ssh_keys.name_invalid",
+        "Usa letras, números, «.», «_», «-» o «@», sin carpetas ni «.pub»",
+        "Use letters, digits, “.”, “_”, “-” or “@”, without folders or “.pub”"
+    ),
+    entry!("ssh_keys.comment", "Comentario", "Comment"),
+    entry!(
+        "ssh_keys.comment_help",
+        "Normalmente tu email de git; ayuda a reconocer la clave en la forja.",
+        "Usually your git email; it helps to recognise the key on the forge."
+    ),
+    entry!(
+        "ssh_keys.passphrase",
+        "Passphrase (opcional)",
+        "Passphrase (optional)"
+    ),
+    entry!(
+        "ssh_keys.passphrase_help",
+        "Protege la clave si alguien copia el archivo. Arka no la guarda.",
+        "Protects the key if someone copies the file. Arka does not store it."
+    ),
+    entry!(
+        "ssh_keys.passphrase_confirm",
+        "Repite la passphrase",
+        "Repeat the passphrase"
+    ),
+    entry!(
+        "ssh_keys.passphrase_short",
+        "Al menos 5 caracteres",
+        "At least 5 characters"
+    ),
+    entry!(
+        "ssh_keys.passphrase_mismatch",
+        "Las passphrases no coinciden",
+        "The passphrases do not match"
+    ),
+    entry!(
+        "ssh_keys.passphrase_retype",
+        "Por seguridad, vuelve a escribir la passphrase para reintentarlo.",
+        "For your safety, type the passphrase again to retry."
+    ),
+    entry!("ssh_keys.passphrase_yes", "Sí", "Yes"),
+    entry!("ssh_keys.passphrase_no", "Sin passphrase", "No passphrase"),
+    entry!(
+        "ssh_keys.never_overwrite",
+        "Si ya existe un archivo con ese nombre no se toca y verás un aviso.",
+        "If a file with that name already exists it is left untouched and you will see a warning."
+    ),
+    entry!("ssh_keys.generated", "Clave generada", "Key generated"),
+    entry!("ssh_keys.fingerprint", "Huella", "Fingerprint"),
+    entry!("ssh_keys.public_path", "Clave pública", "Public key file"),
+    entry!(
+        "ssh_keys.public_key",
+        "Contenido de la clave pública",
+        "Public key contents"
+    ),
+    entry!(
+        "ssh_keys.test_title",
+        "Probar conexión SSH",
+        "Test SSH connection"
+    ),
+    entry!("ssh_keys.test_run", "Probar", "Test"),
+    entry!("ssh_keys.key", "Clave", "Key"),
+    entry!("ssh_keys.agent_keys", "Claves del agente", "Agent keys"),
+    entry!("ssh_keys.forge", "Forja", "Forge"),
+    entry!(
+        "ssh_keys.test_note",
+        "Se conecta con la forja sin abrir una sesión. La primera vez se guarda su clave de host en known_hosts.",
+        "Connects to the forge without opening a session. The first time its host key is saved to known_hosts."
+    ),
+    entry!("ssh_keys.test_ok", "Autenticado", "Authenticated"),
+    entry!(
+        "ssh_keys.test_ok_user",
+        "Autenticado como {user}",
+        "Authenticated as {user}"
+    ),
+    entry!(
+        "ssh_keys.test_denied",
+        "La forja rechazó la clave",
+        "The forge rejected the key"
+    ),
+    entry!(
+        "ssh_keys.test_host_key",
+        "La clave del servidor ha cambiado",
+        "The server key has changed"
+    ),
+    entry!(
+        "ssh_keys.test_unreachable",
+        "No se pudo conectar con la forja",
+        "Could not connect to the forge"
+    ),
+    entry!(
+        "ssh_keys.test_timeout",
+        "La forja tardó demasiado",
+        "The forge took too long"
+    ),
+    entry!("ssh_keys.test_failed", "La prueba falló", "The test failed"),
+    entry!(
+        "ssh_keys.hint_denied",
+        "Sube la clave pública a tu cuenta de la forja y añádela al agente.",
+        "Upload the public key to your forge account and add it to the agent."
+    ),
+    entry!(
+        "ssh_keys.hint_host_key",
+        "No conectes hasta comprobar la huella publicada por la forja y corregir known_hosts.",
+        "Do not connect until you check the fingerprint published by the forge and fix known_hosts."
+    ),
+    entry!(
+        "ssh_keys.hint_network",
+        "Revisa tu conexión, el proxy o si el puerto 22 está bloqueado.",
+        "Check your connection, proxy or whether port 22 is blocked."
+    ),
+    entry!(
+        "ssh_keys.upload_title",
+        "Subir clave a GitHub",
+        "Upload key to GitHub"
+    ),
+    entry!("ssh_keys.account", "Cuenta", "Account"),
+    entry!(
+        "ssh_keys.upload_name",
+        "Título en GitHub",
+        "Title on GitHub"
+    ),
+    entry!(
+        "ssh_keys.upload_warning",
+        "La clave pública quedará registrada en tu cuenta de GitHub y dará acceso por SSH a tus repositorios.",
+        "The public key will be registered in your GitHub account and grant SSH access to your repositories."
+    ),
+    entry!(
+        "ssh_keys.uploaded",
+        "Clave subida a GitHub",
+        "Key uploaded to GitHub"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

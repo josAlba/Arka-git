@@ -51,6 +51,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   `.gitignore`/`.gitattributes` que guarda exactamente lo escrito, resalta cada línea, muestra qué archivos casa
   cada patrón y crea el archivo si falta; detecta archivos con seguimiento que ya se ignoran y ofrece
   `git rm --cached` tras confirmar; enlace a la documentación de patrones.
+- **Gestión de claves SSH** (F-32, #204): nueva sección Ajustes → Claves SSH con las claves públicas de `~/.ssh`
+  (tipo, bits, comentario, huella de `ssh-keygen -lf`) y si están cargadas en `ssh-agent`.
+  - Wizard «Generar clave» (Ed25519 por defecto o RSA 4096, comentario = email global de git, passphrase opcional
+    con confirmación y resumen): usa `ssh-keygen` con argumentos en array, crea `~/.ssh` con 0700 si falta y nunca
+    sobrescribe una clave existente. La passphrase solo llega al proceso: no se guarda, no aparece en `Debug`, en
+    errores ni en la auditoría y el wizard la borra al terminar.
+  - Por clave: copiar la pública, añadirla al agente (`ssh-add`, con explicación si pide passphrase o no hay agente),
+    probar la conexión con GitHub, GitLab o Bitbucket (`ssh -T` con `BatchMode` y `accept-new`, distinguiendo
+    autenticado, clave rechazada, clave de host cambiada e inalcanzable) y, con `gh` autenticado, subirla a GitHub
+    (`gh ssh-key add`) tras un resumen y confirmación.
 
 ### Corregido
 

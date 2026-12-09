@@ -28,6 +28,7 @@ pub mod panels;
 pub mod remote_helpers;
 pub mod shortcuts;
 pub mod ssh;
+pub mod ssh_keys;
 pub mod terminal_rules;
 
 #[cfg(target_arch = "wasm32")]
