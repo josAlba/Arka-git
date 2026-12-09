@@ -2,7 +2,9 @@
 
 pub mod archive;
 pub mod bisect;
+pub mod blobs;
 pub mod compare;
+pub mod config_editor;
 pub mod conflict;
 pub mod hooks;
 pub mod identity;
@@ -11,11 +13,13 @@ pub mod integration;
 pub mod maintenance;
 pub mod notes;
 pub mod parsers;
+pub mod patches;
 pub mod refs;
 pub mod review;
 pub mod runner;
 pub mod scanner;
 pub mod signatures;
+pub mod sparse;
 pub mod submodules;
 pub mod templates;
 pub mod version_control;
@@ -24,7 +28,9 @@ pub mod worktrees;
 
 pub use archive::GitArchive;
 pub use bisect::GitBisect;
+pub use blobs::GitBlobs;
 pub use compare::GitRefCompare;
+pub use config_editor::GitConfigCli;
 pub use conflict::GitConflict;
 pub use hooks::{GitHooks, HookRunLog};
 pub use identity::GitIdentityConfig;
@@ -32,11 +38,13 @@ pub use ignore::GitIgnoreFiles;
 pub use integration::GitIntegration;
 pub use maintenance::GitRepositoryMaintenance;
 pub use notes::GitNotes;
+pub use patches::GitPatches;
 pub use refs::GitRefs;
 pub use review::GitReview;
 pub use runner::{CommandAudit, CommandRecord, GitOptions, GitRunner, map_git_error};
 pub use scanner::GitRepositoryScanner;
 pub use signatures::GitSignatures;
+pub use sparse::GitSparseCheckout;
 pub use submodules::{GitLfs, GitSubmodules};
 pub use version_control::{
     GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitStashes, GitTags,

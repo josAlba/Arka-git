@@ -910,6 +910,13 @@ export const lfsStatus = {
   ],
 };
 
+/** F-26.14 (#206): resultado de `git lfs fsck --dry-run` (correcto por defecto). */
+export const lfsFsck = {
+  ok: true,
+  issues: [] as Array<{ scope: string; kind: string; detail: string }>,
+  output: 'Git LFS fsck OK',
+};
+
 /** F-25.7: caducidad del reflog (valores por defecto de git). */
 export const reflogExpiry = {
   reachable: { value: '90.days.ago', days: 90, never: false, isDefault: true },
@@ -1356,6 +1363,206 @@ export const commitNotes = [
   },
 ];
 
+/** F-36: commits que se exportarían desde el Historial. */
+export const patchExportCommits = historyRows.slice(0, 2).map((row) => ({
+  hash: row.hash,
+  subject: row.summary,
+  authorName: row.authorName,
+  authorEmail: row.authorEmail,
+  date: row.date,
+  files: [{ path: 'e2e/tests/a11y.spec.ts', additions: 40, deletions: 2, binary: false }],
+}));
+
+/** F-36: vista previa de dos parches de `format-patch` con un conflicto posible. */
+export const patchPreview = {
+  commits: [
+    {
+      subject: 'feat: saludo en el README',
+      authorName: 'José López',
+      authorEmail: 'jose@ejemplo.com',
+      date: 'Tue, 1 Dec 2026 10:00:00 +0100',
+      files: [{ path: 'README.md', additions: 2, deletions: 1, binary: false }],
+    },
+    {
+      subject: 'fix: logo',
+      authorName: 'José López',
+      authorEmail: 'jose@ejemplo.com',
+      date: 'Tue, 1 Dec 2026 11:00:00 +0100',
+      files: [{ path: 'logo.png', additions: 0, deletions: 0, binary: true }],
+    },
+  ],
+  files: [
+    { path: 'README.md', additions: 2, deletions: 1, binary: false },
+    { path: 'logo.png', additions: 0, deletions: 0, binary: true },
+  ],
+  isMailbox: true,
+  applies: false,
+  conflictingFiles: ['README.md'],
+  checkMessage: 'error: patch failed: README.md:1\nerror: README.md: patch does not apply',
+};
+
+/** F-36: un diff sin cabeceras pegado desde el portapapeles. */
+export const patchPlainPreview = {
+  commits: [],
+  files: [{ path: 'src/main.rs', additions: 1, deletions: 1, binary: false }],
+  isMailbox: false,
+  applies: true,
+  conflictingFiles: [],
+};
+
+/** F-37 (#211): PNG reales de 48×32 (rojo) y 64×32 (azul) y un SVG de 32×32 para el visor. */
+export const PNG_BEFORE =
+  'iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAN0lEQVR4nO3OMREAMAgEMASz4rdS6oJnyF0EpF7PKRUfCAkJCaUHQkJCQumBkJCQUHogJCS07AOLGoaX5c1NGAAAAABJRU5ErkJggg==';
+export const PNG_AFTER =
+  'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAATUlEQVR4nO3PwQkAIBDAsJvbcVzSr0P4CEKhA6Sz9vm64YIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACx67av+Y8VObEk4AAAAASUVORK5CYII=';
+export const SVG_ICON =
+  'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTIiIGZpbGw9IiM5ZWNlNmEiLz48L3N2Zz4=';
+
+const pngBlob = (path: string, data: string, width: number, size: number, hash: string) => ({
+  path,
+  exists: true,
+  size,
+  mime: 'image/png',
+  kind: 'image',
+  format: 'PNG',
+  width,
+  height: 32,
+  shortHash: hash,
+  data,
+  tooLarge: false,
+});
+
+/**
+ * F-37: lados de `vc.blob` por `<lado>|<ruta>`. `rev^` es el padre (antes) y `rev` la revisión
+ * (después) en el detalle de commit; `index` y `workTree`, el antes/después de Cambios.
+ */
+export const blobs: Record<string, Record<string, unknown>> = {
+  'rev^|assets/logo.png': pngBlob('assets/logo.png', PNG_BEFORE, 48, 112, '1a2b3c4'),
+  'rev|assets/logo.png': pngBlob('assets/logo.png', PNG_AFTER, 64, 134, '5d6e7f8'),
+  'rev|assets/new.svg': {
+    path: 'assets/new.svg',
+    exists: true,
+    size: 116,
+    mime: 'image/svg+xml',
+    kind: 'image',
+    format: 'SVG',
+    width: 32,
+    height: 32,
+    shortHash: '9a8b7c6',
+    data: SVG_ICON,
+    tooLarge: false,
+  },
+  'rev|assets/huge.png': {
+    path: 'assets/huge.png',
+    exists: true,
+    size: 52428800,
+    mime: 'image/png',
+    kind: 'image',
+    format: 'PNG',
+    shortHash: 'fe12dc3',
+    tooLarge: true,
+  },
+  'rev^|media/video.psd': {
+    path: 'media/video.psd',
+    exists: true,
+    size: 131,
+    mime: 'image/vnd.adobe.photoshop',
+    kind: 'lfsPointer',
+    shortHash: 'aa11bb2',
+    lfs: { oid: 'sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393', size: 1048576 },
+  },
+  'rev|media/video.psd': {
+    path: 'media/video.psd',
+    exists: true,
+    size: 131,
+    mime: 'image/vnd.adobe.photoshop',
+    kind: 'lfsPointer',
+    shortHash: 'cc33dd4',
+    lfs: { oid: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08', size: 2097152 },
+  },
+  'index|assets/model.bin': {
+    path: 'assets/model.bin',
+    exists: true,
+    size: 2048,
+    mime: 'application/octet-stream',
+    kind: 'binary',
+    shortHash: '0f1e2d3',
+    tooLarge: false,
+  },
+  'workTree|assets/model.bin': {
+    path: 'assets/model.bin',
+    exists: true,
+    size: 3584,
+    mime: 'application/octet-stream',
+    kind: 'binary',
+    shortHash: '4c5b6a7',
+    tooLarge: false,
+  },
+  'index|assets/logo.png': pngBlob('assets/logo.png', PNG_BEFORE, 48, 112, '1a2b3c4'),
+  'workTree|assets/logo.png': pngBlob('assets/logo.png', PNG_AFTER, 64, 134, '5d6e7f8'),
+};
+
+/** F-39: configuración de git ya redactada por el backend (ningún secreto en claro). */
+const GLOBAL_FILE = '/home/ana/.gitconfig';
+const LOCAL_FILE = `${REPO}/.git/config`;
+export const gitConfig = {
+  global: [
+    { key: 'user.name', value: 'Ana Pruebas', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+    { key: 'pull.rebase', value: 'false', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: false },
+    { key: 'core.editor', value: 'code --wait', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+    { key: 'github.token', value: '••••••', origin: GLOBAL_FILE, scope: 'global', sensitive: true, readOnly: false, effective: true },
+    { key: 'credential.helper', value: '••••••', origin: GLOBAL_FILE, scope: 'global', sensitive: true, readOnly: true, effective: true },
+    { key: 'diff.tool', value: 'meld', origin: GLOBAL_FILE, scope: 'global', sensitive: false, readOnly: false, effective: true },
+  ],
+  local: [
+    { key: 'pull.rebase', value: 'true', origin: LOCAL_FILE, scope: 'local', sensitive: false, readOnly: false, effective: true },
+    { key: 'core.autocrlf', value: 'input', origin: LOCAL_FILE, scope: 'local', sensitive: false, readOnly: false, effective: true },
+  ],
+  hasLocal: true,
+  effective: [
+    { key: 'core.autocrlf', value: 'input', scope: 'local', sensitive: false },
+    { key: 'core.editor', value: 'code --wait', scope: 'global', sensitive: false },
+    { key: 'core.pager', value: 'less', scope: 'system', sensitive: false },
+    { key: 'diff.tool', value: 'meld', scope: 'global', sensitive: false },
+    { key: 'pull.rebase', value: 'true', scope: 'local', sensitive: false },
+  ],
+  conflicts: [{ key: 'pull.rebase', globalValue: 'false', localValue: 'true' }],
+};
+
+/** F-39.5: herramientas de `git difftool|mergetool --tool-help`. */
+export const externalTools = {
+  diffTools: [
+    { name: 'meld', description: 'Use Meld (requires a graphical session)', available: true, userDefined: false },
+    { name: 'vimdiff', description: 'Use Vim', available: true, userDefined: false },
+    { name: 'bc', description: 'Use Beyond Compare (requires a graphical session)', available: false, userDefined: false },
+  ],
+  mergeTools: [
+    { name: 'meld', description: 'Use Meld (requires a graphical session)', available: true, userDefined: false },
+    { name: 'kdiff3', description: 'Use KDiff3 (requires a graphical session)', available: false, userDefined: false },
+  ],
+  diffTool: 'meld',
+};
+
+/** F-40: worktree completo por defecto (la barra de estado no muestra modo). */
+export const sparseCheckout = {
+  mode: 'full',
+  sparse: false,
+  cone: false,
+  paths: [] as string[],
+  topLevel: ['apps', 'docs', 'libs'],
+} as Record<string, unknown>;
+
+/** F-40: monorepo parcial (blob:none) con sparse en cono. */
+export const sparseMonorepo = {
+  mode: 'partial-sparse',
+  sparse: true,
+  cone: true,
+  partialFilter: 'blob:none',
+  partialRemote: 'origin',
+  paths: ['apps/web', 'libs'],
+  topLevel: ['apps', 'docs', 'libs'],
+} as Record<string, unknown>;
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1416,6 +1623,7 @@ export const fixtures = {
   /** F-26.4: rutas que ya existen (la vista previa de «Añadir» las marca). */
   existingPaths: ['src'] as string[],
   lfsStatus: lfsStatus as Record<string, unknown>,
+  lfsFsck: lfsFsck as Record<string, unknown>,
   reflogExpiry: reflogExpiry as Record<string, unknown>,
   recoverPreview: recoverPreview as Record<string, unknown>,
   largeFiles: largeFiles as Record<string, unknown>,
@@ -1431,6 +1639,8 @@ export const fixtures = {
   rulesMatches: rulesMatches as Record<string, string[]>,
   trackedIgnored: trackedIgnored as Record<string, unknown>,
   sshKeys: sshKeys as Record<string, unknown>,
+  gitConfig: gitConfig as Record<string, unknown>,
+  externalTools: externalTools as Record<string, unknown>,
   reviewFiles: reviewFiles as Array<Record<string, unknown>>,
   /** F-33.2: estado «Revisado» inicial (ruta → blob revisado). */
   reviewReviewed: { 'docs/guia.md': 'e'.repeat(40) } as Record<string, string>,
@@ -1443,6 +1653,16 @@ export const fixtures = {
   bisectCheck: bisectCheck as Record<string, unknown>,
   /** F-38.4: commits con nota (`vc.notes.list`; `vc.notes.show` busca aquí). */
   commitNotes: commitNotes as Array<Record<string, unknown>>,
+  patchExportCommits: patchExportCommits as Array<Record<string, unknown>>,
+  patchPreview: patchPreview as Record<string, unknown>,
+  patchPlainPreview: patchPlainPreview as Record<string, unknown>,
+  /** F-37: lados de `vc.blob` (ver `blobs`). */
+  blobs,
+  /** F-37: rutas que `vc.fileDiff` devuelve como binarias. */
+  binaryPaths: [] as string[],
+  /** F-40: estado inicial de sparse checkout y archivos con cambios sin commit. */
+  sparseCheckout,
+  sparseDirty: [] as string[],
   /** F-41: estimación, informe y resultado de `git apply --check` de las mejoras con IA. */
   improvementsPlan: improvementsPlan as Record<string, unknown>,
   improvementsReport: improvementsReport as Record<string, unknown>,

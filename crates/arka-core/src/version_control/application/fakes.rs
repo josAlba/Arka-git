@@ -1229,6 +1229,9 @@ pub struct FakeLfs {
     pub calls: Mutex<Vec<String>>,
     /// F-26.10: tamaños que devuelve `file_sizes`.
     pub sizes: Vec<crate::version_control::domain::RepoFileSize>,
+    /// F-26.14: resultado de `fsck` y de `hooks_installed`.
+    pub fsck: arka_contract::LfsFsckDto,
+    pub hooks: bool,
 }
 
 impl FakeLfs {
@@ -1248,9 +1251,32 @@ impl super::ports::LfsGateway for FakeLfs {
     async fn files(&self, _repo: &str) -> AppResult<Vec<arka_contract::LfsFileDto>> {
         Ok(self.files.clone())
     }
-    async fn pull(&self, _repo: &str, _progress: Option<Progress>) -> AppResult<()> {
-        self.calls.lock().unwrap().push("pull".into());
+    async fn pull(
+        &self,
+        _repo: &str,
+        include: Option<&str>,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let call = include.map_or("pull".to_string(), |i| format!("pull:{i}"));
+        self.calls.lock().unwrap().push(call);
         Ok(())
+    }
+    async fn fetch(
+        &self,
+        _repo: &str,
+        include: Option<&str>,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let call = include.map_or("fetch".to_string(), |i| format!("fetch:{i}"));
+        self.calls.lock().unwrap().push(call);
+        Ok(())
+    }
+    async fn fsck(&self, _repo: &str) -> AppResult<arka_contract::LfsFsckDto> {
+        self.calls.lock().unwrap().push("fsck".into());
+        Ok(self.fsck.clone())
+    }
+    async fn hooks_installed(&self, _repo: &str) -> bool {
+        self.hooks
     }
     async fn file_sizes(
         &self,
@@ -1807,6 +1833,120 @@ impl super::ports::NotesGateway for FakeNotes {
     }
     async fn push(&self, _repo: &str, remote: &str, _progress: Option<Progress>) -> AppResult<()> {
         self.calls.lock().unwrap().push(format!("push:{remote}"));
+        Ok(())
+    }
+}
+
+/// F-36: parches en memoria.
+#[derive(Default)]
+pub struct FakePatches {
+    pub log: String,
+    pub files: HashMap<String, String>,
+    pub check: Option<String>,
+    pub am: super::ports::OperationOutcome,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakePatches {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn record(&self, c: String) {
+        self.calls.lock().unwrap().push(c);
+    }
+}
+
+#[async_trait]
+impl super::ports::PatchFileGateway for FakePatches {
+    async fn export_log(&self, _repo: &str, revs: &[String]) -> AppResult<String> {
+        self.record(format!("log:{}", revs.join(" ")));
+        Ok(self.log.clone())
+    }
+    async fn export_single(&self, _repo: &str, revs: &[String], path: &str) -> AppResult<()> {
+        self.record(format!("single:{}:{path}", revs.join(" ")));
+        Ok(())
+    }
+    async fn export_series(
+        &self,
+        _repo: &str,
+        revs: &[String],
+        dir: &str,
+    ) -> AppResult<Vec<String>> {
+        self.record(format!("series:{}:{dir}", revs.join(" ")));
+        Ok(vec![format!("{dir}/0001-x.patch")])
+    }
+    async fn read_file(&self, path: &str) -> AppResult<String> {
+        self.record(format!("read:{path}"));
+        match self.files.get(path) {
+            Some(c) => Ok(c.clone()),
+            None => fail("patch.read", "no existe"),
+        }
+    }
+    async fn check(&self, _repo: &str, patch: &str) -> AppResult<Option<String>> {
+        self.record(format!("check:{}", patch.len()));
+        Ok(self.check.clone())
+    }
+    async fn am(&self, _repo: &str, _patch: &str) -> AppResult<super::ports::OperationOutcome> {
+        self.record("am".into());
+        Ok(self.am.clone())
+    }
+    async fn apply(&self, _repo: &str, _patch: &str) -> AppResult<()> {
+        self.record("apply".into());
+        Ok(())
+    }
+}
+
+/// F-40: worktree sparse en memoria. Las acciones se registran en `calls` y actualizan el estado.
+#[derive(Default)]
+pub struct FakeSparse {
+    pub state: Mutex<crate::version_control::domain::SparseState>,
+    pub top_level: Vec<String>,
+    pub dirty: Vec<String>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeSparse {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn log(&self, call: String) {
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl super::ports::SparseGateway for FakeSparse {
+    async fn state(&self, _repo: &str) -> AppResult<crate::version_control::domain::SparseState> {
+        Ok(self.state.lock().unwrap().clone())
+    }
+    async fn top_level_dirs(&self, _repo: &str) -> AppResult<Vec<String>> {
+        Ok(self.top_level.clone())
+    }
+    async fn dirty_paths(&self, _repo: &str) -> AppResult<Vec<String>> {
+        Ok(self.dirty.clone())
+    }
+    async fn set(&self, _repo: &str, dirs: &[String]) -> AppResult<()> {
+        self.log(format!("set:{}", dirs.join(",")));
+        let mut s = self.state.lock().unwrap();
+        s.sparse = true;
+        s.cone = true;
+        s.paths = dirs.to_vec();
+        Ok(())
+    }
+    async fn add(&self, _repo: &str, dirs: &[String]) -> AppResult<()> {
+        self.log(format!("add:{}", dirs.join(",")));
+        self.state
+            .lock()
+            .unwrap()
+            .paths
+            .extend(dirs.iter().cloned());
+        Ok(())
+    }
+    async fn disable(&self, _repo: &str) -> AppResult<()> {
+        self.log("disable".into());
+        let mut s = self.state.lock().unwrap();
+        s.sparse = false;
+        s.paths.clear();
         Ok(())
     }
 }

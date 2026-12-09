@@ -18,6 +18,7 @@ use crate::ipc::call;
 use crate::screens::home::Home;
 use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
+use crate::screens::sparse::SparseModeChip;
 use crate::screens::wizards::ai_setup::AiSetupWizard;
 use crate::screens::wizards::profile_setup::ProfileSetupWizard;
 use crate::shortcuts::{self, Platform, ShortcutAction};
@@ -602,6 +603,8 @@ pub fn App() -> impl IntoView {
                             }
                         })
                 }}
+                // F-40: modo del worktree (parcial / sparse).
+                <SparseModeChip />
                 <span class="grow"></span>
                 <span class="statusbar-brand">
                     <img class="statusbar-logo" src="/logo.png" alt="" />

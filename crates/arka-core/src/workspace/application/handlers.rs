@@ -17,7 +17,7 @@ use super::ports::{
     RepositoryScanner,
 };
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
-use crate::version_control::domain::BranchName;
+use crate::version_control::domain::{BranchName, validate_cone_dirs};
 use crate::workspace::domain::{
     CloneUrl, ProjectAssignment, ProjectGroup, ProjectGroups, RecentRepositories, RecentRepository,
 };
@@ -327,6 +327,8 @@ impl Handler<CloneRepository> for CloneRepositoryHandler {
                 "La profundidad debe ser un entero positivo",
             );
         }
+        // F-40.1: carpetas del sparse checkout en cono.
+        let sparse = p.sparse.as_deref().map(validate_cone_dirs).transpose()?;
         let path = self.factory.join_path(&p.parent_dir, &dir);
         if self.factory.path_exists(&path).await {
             return fail(
@@ -339,6 +341,9 @@ impl Handler<CloneRepository> for CloneRepositoryHandler {
             path: path.clone(),
             branch,
             depth: p.depth,
+            filter: p.filter,
+            sparse,
+            skip_lfs: p.skip_lfs,
         };
         self.factory.clone_repo(req, ctx).await?;
         remember(self.store.as_ref(), self.clock.as_ref(), &path).await?;
@@ -611,7 +616,45 @@ mod tests {
             directory_name: dir.into(),
             branch: None,
             depth: None,
+            filter: None,
+            sparse: None,
+            skip_lfs: false,
         }
+    }
+
+    #[test]
+    fn f_40_1_clonado_parcial_y_sparse_validan_las_carpetas() {
+        let f = Arc::new(FakeFactory::default());
+        let h = CloneRepositoryHandler::new(f.clone(), store(), clock());
+        let url = "https://github.com/a/mono.git";
+        let bad = CloneRepository {
+            sparse: Some(vec!["apps/*".into()]),
+            ..clone_msg(url, "mono")
+        };
+        assert_eq!(run(&h, bad).unwrap_err().code, "sparse.invalid-path");
+        assert!(f.calls().is_empty());
+        let good = CloneRepository {
+            filter: Some(arka_contract::PartialCloneFilterDto::BlobNone),
+            sparse: Some(vec!["libs/".into(), "apps/web".into(), "libs".into()]),
+            ..clone_msg(url, "mono")
+        };
+        run(&h, good).unwrap();
+        let req = f.clones.lock().unwrap()[0].clone();
+        assert_eq!(
+            req.filter,
+            Some(arka_contract::PartialCloneFilterDto::BlobNone)
+        );
+        assert_eq!(
+            req.sparse,
+            Some(vec!["apps/web".to_string(), "libs".to_string()])
+        );
+        // Sparse sin carpetas: solo los archivos de la raíz.
+        let root_only = CloneRepository {
+            sparse: Some(Vec::new()),
+            ..clone_msg(url, "mono2")
+        };
+        run(&h, root_only).unwrap();
+        assert_eq!(f.clones.lock().unwrap()[1].sparse, Some(Vec::new()));
     }
 
     fn snapshot() -> ProjectSnapshotDto {
@@ -763,6 +806,18 @@ mod tests {
     }
 
     #[test]
+    fn f_26_15_clonar_sin_descargar_objetos_lfs() {
+        let f = Arc::new(FakeFactory::default());
+        let h = CloneRepositoryHandler::new(f.clone(), store(), clock());
+        let msg = CloneRepository {
+            skip_lfs: true,
+            ..clone_msg("https://github.com/a/assets.git", "")
+        };
+        run(&h, msg).unwrap();
+        assert!(f.clones.lock().unwrap()[0].skip_lfs);
+    }
+
+    #[test]
     fn f_01_4_clone_rama_profundidad_carpeta_invalidas_y_error_de_git() {
         let f = Arc::new(FakeFactory::default());
         let h = CloneRepositoryHandler::new(f.clone(), store(), clock());
@@ -790,6 +845,7 @@ mod tests {
         run(&h, good).unwrap();
         let req = f.clones.lock().unwrap()[0].clone();
         assert_eq!((req.branch.as_deref(), req.depth), (Some("dev"), Some(1)));
+        assert!(!req.skip_lfs);
         let failing = FakeFactory {
             failure: Some(crate::shared::DomainError::new("git.auth-failed", "x")),
             ..Default::default()

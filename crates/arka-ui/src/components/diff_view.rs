@@ -1,8 +1,10 @@
 use leptos::prelude::*;
 
+use super::blob_viewer::{BinaryPreviews, BlobSides};
 use super::ui::Empty;
+use crate::binary_diff::preview_files;
 use crate::diff::{DiffKind, parse_unified_diff};
-use crate::format::submodule_pointer_change;
+use crate::format::{LfsPointer, format_size, lfs_pointer_fallback, submodule_pointer_change};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::store::{RepoView, Store};
@@ -15,6 +17,9 @@ pub fn DiffView(
     /// F-26.7: con el repositorio, un cambio de puntero de submódulo enlaza a su pestaña.
     #[prop(optional)]
     repo: Option<String>,
+    /// F-37: lados del diff; con ellos, las imágenes y binarios se previsualizan.
+    #[prop(optional, into)]
+    blobs: Signal<Option<BlobSides>>,
 ) -> impl IntoView {
     let lines = Memo::new(move |_| diff.with(|d| parse_unified_diff(d.as_deref().unwrap_or(""))));
     let repo = StoredValue::new(repo);
@@ -51,6 +56,15 @@ pub fn DiffView(
             }
         })
     };
+    // F-37: hay imágenes, binarios o punteros LFS que se muestran con el visor.
+    let has_previews = Memo::new(move |_| {
+        blobs.with(Option::is_some)
+            && diff.with(|d| d.as_deref().is_some_and(|d| !preview_files(d).is_empty()))
+    });
+    let previews = move || {
+        (!loading.get() && has_previews.get())
+            .then(|| view! { <BinaryPreviews patch=diff sides=blobs /> })
+    };
     let body = move || {
         if loading.get() {
             return view! { <Empty title=move || t("diff_view.loading") /> }.into_any();
@@ -58,7 +72,18 @@ pub fn DiffView(
         if diff.with(|d| d.as_deref().is_none_or(str::is_empty)) {
             return view! { <Empty title=move || t("diff_view.select_file") /> }.into_any();
         }
+        // F-26.12: un puntero de Git LFS se muestra como metadatos, no como texto, salvo que el
+        // visor de F-37 ya lo previsualice (OID y tamaño) con los lados del blob.
+        let viewer = has_previews.get();
+        if let Some((old, new)) =
+            diff.with(|d| d.as_deref().and_then(|d| lfs_pointer_fallback(d, viewer)))
+        {
+            return view! { <LfsPointerDiff old=old new=new /> }.into_any();
+        }
         if !lines.with(|l| l.iter().any(|l| l.kind != DiffKind::Meta)) {
+            if has_previews.get() {
+                return ().into_any();
+            }
             return view! { <Empty title=move || t("diff_view.no_text") /> }.into_any();
         }
         let rows = lines
@@ -81,5 +106,42 @@ pub fn DiffView(
         }
         .into_any()
     };
-    view! { {banner} {body} }
+    view! { {banner} {previews} {body} }
+}
+
+/// F-26.12: bloque legible para un cambio de puntero de Git LFS (OID y tamaño, antes y después).
+#[component]
+fn LfsPointerDiff(old: Option<LfsPointer>, new: Option<LfsPointer>) -> impl IntoView {
+    let side = |label: String, p: Option<LfsPointer>, class: &'static str| {
+        let (oid, short, size) = match p {
+            Some(p) => (
+                p.oid.clone(),
+                p.oid.chars().take(12).collect::<String>(),
+                p.size.map(format_size).unwrap_or_else(|| "—".into()),
+            ),
+            None => (String::new(), "—".into(), "—".into()),
+        };
+        view! {
+            <div class=format!("lfs-pointer-side {class}")>
+                <dt>{label}</dt>
+                <dd>
+                    <code class="mono lfs-pointer-oid" title=oid>{short}</code>
+                    <span class="lfs-pointer-size">{size}</span>
+                </dd>
+            </div>
+        }
+    };
+    view! {
+        <section class="lfs-pointer-diff" aria-labelledby="lfs-pointer-diff-title">
+            <div class="lfs-pointer-head">
+                <Icon name="layers" />
+                <strong id="lfs-pointer-diff-title">{move || t("lfs.pointer_diff_title")}</strong>
+            </div>
+            <p class="muted">{move || t("lfs.pointer_diff_hint")}</p>
+            <dl class="lfs-pointer-grid">
+                {side(t("lfs.pointer_diff_before"), old, "old")}
+                {side(t("lfs.pointer_diff_after"), new, "new")}
+            </dl>
+        </section>
+    }
 }
