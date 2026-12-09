@@ -61,7 +61,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
     probar la conexión con GitHub, GitLab o Bitbucket (`ssh -T` con `BatchMode` y `accept-new`, distinguiendo
     autenticado, clave rechazada, clave de host cambiada e inalcanzable) y, con `gh` autenticado, subirla a GitHub
     (`gh ssh-key add`) tras un resumen y confirmación.
-- **Actualizaciones automáticas firmadas** (F-33, #56): Ajustes → General → «Buscar actualizaciones» consulta el
+- **Actualizaciones automáticas firmadas** (F-34, #56): Ajustes → General → «Buscar actualizaciones» consulta el
   `latest.json` de GitHub Releases y abre un wizard con la versión nueva y sus notas, confirmación, descarga con
   progreso y «Reiniciar». La firma se verifica antes de instalar (también la versión firmada); si falla, la app sigue
   en la versión actual. «Comprobar al iniciar» (activado) solo avisa si hay versión nueva. Se autoactualizan `.app`,

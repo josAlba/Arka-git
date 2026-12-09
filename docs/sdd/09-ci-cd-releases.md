@@ -26,7 +26,7 @@ Flujo: `feature/*` → PR a `develop` → `release/x.y.z` → PR a `main` → ta
   - macOS: Developer ID + notarización (app y DMG) con `APPLE_*`; sin ellos, firma ad-hoc.
   - Windows: `.pfx` (`WINDOWS_CERTIFICATE*`) o Azure Trusted Signing (`AZURE_*`); sin ellos, sin firmar.
   - Updater: con `TAURI_SIGNING_PRIVATE_KEY` y la clave pública se suben `.app.tar.gz`/`.sig` y el job
-    `updater-manifest` publica `latest.json`; sin ellos no hay manifiesto y la app dice «no configurado» (F-33).
+    `updater-manifest` publica `latest.json`; sin ellos no hay manifiesto y la app dice «no configurado» (F-34).
 
 ### `installer-smoke.yml` (al publicar una release o manual)
 - Descarga los instaladores publicados, los instala como un usuario (NSIS silencioso, DMG, `.deb`), arranca la app en

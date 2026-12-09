@@ -1632,18 +1632,18 @@ Escenario: Subir la clave a GitHub
 
 ---
 
-## F-33 · Actualizaciones de la aplicación — P1
+## F-34 · Actualizaciones de la aplicación — P1
 
 **Historia**: Como usuario quiero que Arka Git compruebe, descargue e instale versiones nuevas firmadas desde GitHub
 Releases, con progreso y sin reinstalar a mano (#56, ADR-0011).
 
-### F-33.1 Buscar actualizaciones (Ajustes → General)
+### F-34.1 Buscar actualizaciones (Ajustes → General)
 - Botón «Buscar actualizaciones» (`updates.check`, Query): consulta
   `https://github.com/josAlba/Arka-git/releases/latest/download/latest.json` y compara versiones SemVer (una
   pre-release es anterior a su estable; nunca se ofrece una versión igual o anterior).
 - Resultados: `available` (versión, notas y fecha), `upToDate`, `notConfigured` y `unsupported`.
 
-### F-33.2 Wizard de instalación
+### F-34.2 Wizard de instalación
 - Pasos: **Versión** (instalada → nueva y notas) → **Confirmar** (resumen, verificación de firma y aviso de reinicio)
   → **Descargar** (barra de progreso; `updates.install` emite `{downloaded, total, percent}` por streaming, una vez
   por punto porcentual) → **Reiniciar**. Nada se descarga sin confirmar ni se reinicia sin pulsar «Reiniciar».
@@ -1651,21 +1651,21 @@ Releases, con progreso y sin reinstalar a mano (#56, ADR-0011).
   `updates.signature`, `updates.network`, `updates.platform`, `updates.manifest`, `updates.stale`,
   `updates.not-newer`, `updates.install`. Ante cualquier error la app sigue en la versión actual.
 
-### F-33.3 Reiniciar
+### F-34.3 Reiniciar
 - `updates.restart` (Command) pide a Tauri un reinicio ordenado (se cierran las terminales).
 
-### F-33.4 Cuándo no hay actualizaciones automáticas
+### F-34.4 Cuándo no hay actualizaciones automáticas
 - **Sin clave pública** (vacía o de ejemplo en `plugins.updater.pubkey`): `notConfigured` sin tocar la red; la UI
   dice «Actualizaciones no configuradas».
 - **`.deb`/`.rpm`**: `unsupported` (`packageManager`); los actualiza el gestor de paquetes. Solo `.app`, NSIS y
   AppImage se autoactualizan.
 - **Compilación de desarrollo** (sin bundle): `unsupported` (`development`).
 
-### F-33.5 Comprobar al iniciar
+### F-34.5 Comprobar al iniciar
 - Ajuste `checkUpdatesOnStart` (activado por defecto). Al arrancar solo avisa (toast) si hay versión nueva; los
   errores se callan. Sin clave pública no hace nada.
 
-### F-33.6 Contrato y arquitectura
+### F-34.6 Contrato y arquitectura
 - Mensajes `updates.check`, `updates.install` y `updates.restart`; DTOs `UpdateCheckDto` y `UpdateProgressDto`.
 - Contexto `updates` en `arka-core` (dominio `AppVersion`, `UpdaterSetup`, `DownloadProgress`; puerto
   `UpdaterGateway`) y adaptador `TauriUpdater` en `src-tauri` sobre `tauri-plugin-updater`, usado solo desde Rust: la

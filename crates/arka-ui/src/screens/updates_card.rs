@@ -1,4 +1,4 @@
-//! F-33 (#56): «Buscar actualizaciones» en Ajustes → General y wizard de instalación.
+//! F-34 (#56): «Buscar actualizaciones» en Ajustes → General y wizard de instalación.
 //!
 //! La lógica de estados vive en `crate::updates` (pura); aquí solo se pinta y se llama al bus.
 
@@ -16,7 +16,7 @@ use crate::util::{spawn, use_async};
 
 #[component]
 pub fn UpdatesCard(
-    /// F-33.5: valor guardado de «Comprobar al iniciar».
+    /// F-34.5: valor guardado de «Comprobar al iniciar».
     check_on_start: bool,
     #[prop(into)] on_toggle: Callback<bool>,
 ) -> impl IntoView {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Genera el `latest.json` de tauri-plugin-updater (F-33, #56) a partir de las firmas `.sig` que
+# Genera el `latest.json` de tauri-plugin-updater (F-34, #56) a partir de las firmas `.sig` que
 # subió cada job de release.yml. Escribe el JSON en la salida estándar.
 #
 #   updater-manifest.sh <versión> <tag> <owner/repo> <carpeta-con-.sig> [notas.md]

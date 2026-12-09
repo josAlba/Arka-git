@@ -1,4 +1,4 @@
-//! Casos de uso de actualizaciones (F-33).
+//! Casos de uso de actualizaciones (F-34).
 //!
 //! - `updates.check` (Query): sin clave pública o en una instalación que no se autoactualiza no
 //!   toca la red; si no, consulta el manifiesto y compara versiones.
@@ -29,7 +29,7 @@ fn not_ready(availability: UpdateAvailability) -> AppResult<()> {
     }
 }
 
-/// F-33.1: buscar actualizaciones.
+/// F-34.1: buscar actualizaciones.
 pub struct CheckForUpdatesHandler {
     updater: Arc<dyn UpdaterGateway>,
 }
@@ -76,7 +76,7 @@ impl Handler<CheckForUpdates> for CheckForUpdatesHandler {
     }
 }
 
-/// F-33.2: descargar e instalar la versión confirmada.
+/// F-34.2: descargar e instalar la versión confirmada.
 pub struct InstallUpdateHandler {
     updater: Arc<dyn UpdaterGateway>,
 }
@@ -127,7 +127,7 @@ impl Handler<InstallUpdate> for InstallUpdateHandler {
     }
 }
 
-/// F-33.3: reiniciar para aplicar la actualización instalada.
+/// F-34.3: reiniciar para aplicar la actualización instalada.
 pub struct RestartAppHandler {
     updater: Arc<dyn UpdaterGateway>,
 }
@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_4_sin_clave_publica_no_consulta_la_red() {
+    fn f_34_4_sin_clave_publica_no_consulta_la_red() {
         let (out, checks) = check(FakeUpdater::new("", InstallKind::MacApp).with_latest("9.0.0"));
         assert_eq!(
             out,
@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_4_un_paquete_del_sistema_no_se_autoactualiza() {
+    fn f_34_4_un_paquete_del_sistema_no_se_autoactualiza() {
         let (out, checks) =
             check(FakeUpdater::new(SAMPLE_PUBKEY, InstallKind::LinuxPackage).with_latest("9.0.0"));
         assert_eq!(
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_1_anuncia_la_version_nueva_con_sus_notas() {
+    fn f_34_1_anuncia_la_version_nueva_con_sus_notas() {
         let (out, checks) = check(ready().with_latest("v0.13.0"));
         assert_eq!(
             out,
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_1_sin_release_o_con_una_igual_o_anterior_esta_al_dia() {
+    fn f_34_1_sin_release_o_con_una_igual_o_anterior_esta_al_dia() {
         let up_to_date = UpdateCheckDto::UpToDate {
             current: "0.12.0".into(),
         };
@@ -221,14 +221,14 @@ mod tests {
     }
 
     #[test]
-    fn f_33_1_un_manifiesto_con_version_invalida_es_un_error() {
+    fn f_34_1_un_manifiesto_con_version_invalida_es_un_error() {
         let fake = Arc::new(ready().with_latest("latest"));
         let e = run(&CheckForUpdatesHandler::new(fake), CheckForUpdates).unwrap_err();
         assert_eq!(e.code, "updates.invalid-version");
     }
 
     #[test]
-    fn f_33_2_instala_con_progreso_y_cierra_al_cien() {
+    fn f_34_2_instala_con_progreso_y_cierra_al_cien() {
         let mut fake = ready();
         fake.chunks = vec![(400, Some(1000)), (1, Some(1000)), (599, Some(1000))];
         let fake = Arc::new(fake);
@@ -254,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_no_instala_sin_configurar_ni_versiones_no_posteriores() {
+    fn f_34_2_no_instala_sin_configurar_ni_versiones_no_posteriores() {
         let not_configured = Arc::new(FakeUpdater::new("", InstallKind::AppImage));
         let e = run(
             &InstallUpdateHandler::new(not_configured.clone()),
@@ -291,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_una_firma_invalida_se_propaga_sin_instalar() {
+    fn f_34_2_una_firma_invalida_se_propaga_sin_instalar() {
         let mut fake = ready();
         fake.chunks = vec![(10, Some(10))];
         fake.install_error = Some(DomainError::new(
@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_3_reinicia_a_traves_del_puerto() {
+    fn f_34_3_reinicia_a_traves_del_puerto() {
         let fake = Arc::new(ready());
         run(&RestartAppHandler::new(fake.clone()), RestartApp).unwrap();
         assert_eq!(*fake.restarts.lock().unwrap(), 1);

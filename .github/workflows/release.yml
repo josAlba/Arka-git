@@ -232,7 +232,7 @@ jobs:
         shell: bash
         run: security delete-keychain "$ARKA_KEYCHAIN" || true
 
-  # F-33 (#56): reúne las firmas .sig de todos los jobs y publica latest.json en el draft release.
+  # F-34 (#56): reúne las firmas .sig de todos los jobs y publica latest.json en el draft release.
   # Sin TAURI_SIGNING_PRIVATE_KEY no hay firmas y el job termina sin publicar nada.
   updater-manifest:
     name: latest.json (updater)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copia los instaladores de un target a <salida> con el nombre público de la release y, si existen,
-# los artefactos del updater (F-33, #56) con su firma `.sig`.
+# los artefactos del updater (F-34, #56) con su firma `.sig`.
 #
 #   collect-artifacts.sh <mac|win|linux> <target> <versión> <salida>
 #

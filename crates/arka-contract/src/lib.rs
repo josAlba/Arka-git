@@ -156,7 +156,7 @@ pub struct AppSettingsDto {
     /// F-31: `GNUPGHOME` con el que se verifican las firmas GPG; `None` = el del entorno.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gnupg_home: Option<String>,
-    /// F-33.5: buscar actualizaciones al arrancar (solo si el updater está configurado).
+    /// F-34.5: buscar actualizaciones al arrancar (solo si el updater está configurado).
     #[serde(default = "default_check_updates_on_start")]
     pub check_updates_on_start: bool,
 }
@@ -348,7 +348,7 @@ fn default_signature_badges() -> bool {
     DEFAULT_SIGNATURE_BADGES
 }
 
-/// F-33.5: la comprobación al arrancar viene activada (no hace nada sin clave pública).
+/// F-34.5: la comprobación al arrancar viene activada (no hace nada sin clave pública).
 pub const DEFAULT_CHECK_UPDATES_ON_START: bool = true;
 
 fn default_check_updates_on_start() -> bool {
@@ -465,7 +465,7 @@ pub struct SettingsPatch {
         deserialize_with = "double_option"
     )]
     pub gnupg_home: Option<Option<String>>,
-    /// F-33.5: activa o desactiva la búsqueda al arrancar; si falta, se conserva el valor guardado.
+    /// F-34.5: activa o desactiva la búsqueda al arrancar; si falta, se conserva el valor guardado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_updates_on_start: Option<bool>,
 }
@@ -5921,9 +5921,9 @@ pub struct UploadSshKeyToGitHub {
 }
 message!(UploadSshKeyToGitHub, "sshKeys.uploadToGitHub", Command, ());
 
-// ───────────────────────────── F-33 · Actualizaciones (#56) ─────────────────────────────
+// ───────────────────────────── F-34 · Actualizaciones (#56) ─────────────────────────────
 
-/// F-33.4: por qué esta instalación no puede actualizarse sola.
+/// F-34.4: por qué esta instalación no puede actualizarse sola.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateUnsupportedReason {
@@ -5933,7 +5933,7 @@ pub enum UpdateUnsupportedReason {
     Development,
 }
 
-/// F-33.1: resultado de buscar actualizaciones.
+/// F-34.1: resultado de buscar actualizaciones.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum UpdateCheckDto {
@@ -5960,12 +5960,12 @@ pub enum UpdateCheckDto {
     },
 }
 
-/// F-33.1: consulta el manifiesto `latest.json` de GitHub Releases. No descarga nada.
+/// F-34.1: consulta el manifiesto `latest.json` de GitHub Releases. No descarga nada.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CheckForUpdates;
 message!(CheckForUpdates, "updates.check", Query, UpdateCheckDto);
 
-/// F-33.2: descarga, verifica la firma e instala la versión confirmada en el wizard.
+/// F-34.2: descarga, verifica la firma e instala la versión confirmada en el wizard.
 ///
 /// En streaming emite [`UpdateProgressDto`] serializado como JSON.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -5974,7 +5974,7 @@ pub struct InstallUpdate {
 }
 message!(InstallUpdate, "updates.install", Command, ());
 
-/// F-33.2: progreso de la descarga (fragmento del streaming de `updates.install`).
+/// F-34.2: progreso de la descarga (fragmento del streaming de `updates.install`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProgressDto {
@@ -5986,7 +5986,7 @@ pub struct UpdateProgressDto {
     pub percent: Option<u8>,
 }
 
-/// F-33.3: reinicia la aplicación para terminar de aplicar la actualización.
+/// F-34.3: reinicia la aplicación para terminar de aplicar la actualización.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RestartApp;
 message!(RestartApp, "updates.restart", Command, ());
@@ -5996,7 +5996,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn f_33_el_resultado_de_buscar_actualizaciones_se_etiqueta_por_estado() {
+    fn f_34_el_resultado_de_buscar_actualizaciones_se_etiqueta_por_estado() {
         let available = UpdateCheckDto::Available {
             current: "0.12.0".into(),
             version: "0.13.0".into(),
@@ -6037,7 +6037,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_buscar_al_arrancar_viene_activado_y_es_compatible() {
+    fn f_34_buscar_al_arrancar_viene_activado_y_es_compatible() {
         assert!(AppSettingsDto::default().check_updates_on_start);
         let legacy: AppSettingsDto = serde_json::from_str(
             r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,

@@ -1,4 +1,4 @@
-//! Versión SemVer de la aplicación (F-33.1).
+//! Versión SemVer de la aplicación (F-34.1).
 //!
 //! Solo lo necesario para decidir si una release es más nueva: `MAYOR.MENOR.PARCHE`, prefijo `v`
 //! opcional, pre-release (`-beta.1`) y metadatos de compilación (`+abc`, que no cuentan).
@@ -131,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_1_lee_versiones_con_prefijo_pre_release_y_metadatos() {
+    fn f_34_1_lee_versiones_con_prefijo_pre_release_y_metadatos() {
         assert_eq!(v("0.12.0").to_string(), "0.12.0");
         assert_eq!(v("v1.2.3").to_string(), "1.2.3");
         assert_eq!(v(" 1.0.0-beta.2 ").to_string(), "1.0.0-beta.2");
@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_1_rechaza_versiones_mal_formadas() {
+    fn f_34_1_rechaza_versiones_mal_formadas() {
         for bad in [
             "",
             "1",
@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_1_compara_numericamente_y_no_como_texto() {
+    fn f_34_1_compara_numericamente_y_no_como_texto() {
         assert!(v("0.10.0").is_newer_than(&v("0.9.9")));
         assert!(v("1.0.0").is_newer_than(&v("0.99.99")));
         assert!(v("0.12.1").is_newer_than(&v("0.12.0")));
@@ -168,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_1_una_pre_release_es_anterior_a_su_estable() {
+    fn f_34_1_una_pre_release_es_anterior_a_su_estable() {
         assert!(v("1.0.0").is_newer_than(&v("1.0.0-rc.1")));
         assert!(v("1.0.0-rc.1").is_newer_than(&v("1.0.0-beta.11")));
         assert!(v("1.0.0-beta.11").is_newer_than(&v("1.0.0-beta.2")));

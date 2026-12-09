@@ -1,4 +1,4 @@
-//! Progreso de la descarga de una actualización (F-33.2).
+//! Progreso de la descarga de una actualización (F-34.2).
 //!
 //! El plugin entrega trozos de bytes; la UI solo necesita lo descargado y el porcentaje, y no
 //! conviene inundar el IPC con un mensaje por trozo: se informa cuando sube el porcentaje o, sin
@@ -69,7 +69,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn f_33_2_acumula_bytes_y_calcula_el_porcentaje() {
+    fn f_34_2_acumula_bytes_y_calcula_el_porcentaje() {
         let mut p = DownloadProgress::new();
         let first = p.advance(250, Some(1000)).unwrap();
         assert_eq!(
@@ -85,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_solo_informa_cuando_sube_el_porcentaje() {
+    fn f_34_2_solo_informa_cuando_sube_el_porcentaje() {
         let mut p = DownloadProgress::new();
         assert!(
             p.advance(1, Some(10_000)).is_some(),
@@ -100,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_sin_tamano_total_informa_por_bloques() {
+    fn f_34_2_sin_tamano_total_informa_por_bloques() {
         let mut p = DownloadProgress::new();
         assert_eq!(p.advance(10, None).unwrap().percent, None);
         assert!(p.advance(UNKNOWN_TOTAL_STEP - 20, None).is_none());
@@ -109,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_nunca_pasa_del_cien_y_cierra_al_terminar() {
+    fn f_34_2_nunca_pasa_del_cien_y_cierra_al_terminar() {
         let mut p = DownloadProgress::new();
         p.advance(1500, Some(1000));
         assert_eq!(p.snapshot().percent, Some(100));

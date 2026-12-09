@@ -1,4 +1,4 @@
-//! F-33 (#56): adaptador del puerto `UpdaterGateway` sobre `tauri-plugin-updater`.
+//! F-34 (#56): adaptador del puerto `UpdaterGateway` sobre `tauri-plugin-updater`.
 //!
 //! El plugin se usa solo desde Rust, a través del bus CQRS: la ventana no recibe permisos
 //! `updater:*` ni `process:*` (la capability no cambia). La clave pública y el endpoint vienen de
@@ -169,7 +169,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn f_33_4_lee_la_clave_publica_de_la_configuracion_del_plugin() {
+    fn f_34_4_lee_la_clave_publica_de_la_configuracion_del_plugin() {
         let updater = serde_json::json!({
             "pubkey": "dW50cnVzdGVk",
             "endpoints": ["https://example.invalid/latest.json"]
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_4_el_tipo_de_bundle_decide_si_se_autoactualiza() {
+    fn f_34_4_el_tipo_de_bundle_decide_si_se_autoactualiza() {
         assert_eq!(install_kind(Some(BundleType::App)), InstallKind::MacApp);
         assert_eq!(install_kind(Some(BundleType::Dmg)), InstallKind::MacApp);
         assert_eq!(
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_los_errores_del_plugin_tienen_codigos_estables() {
+    fn f_34_2_los_errores_del_plugin_tienen_codigos_estables() {
         assert_eq!(
             error(UpdaterError::MissingSignedVersion).code,
             "updates.signature"
@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_compara_versiones_con_o_sin_prefijo() {
+    fn f_34_2_compara_versiones_con_o_sin_prefijo() {
         assert!(same_version("0.13.0", "v0.13.0"));
         assert!(!same_version("0.13.0", "0.13.1"));
     }

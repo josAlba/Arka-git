@@ -49,7 +49,7 @@ pub fn App() -> impl IntoView {
                 .notifications_enabled
                 .set(settings.notifications_enabled);
             store.signature_badges.set(settings.signature_badges);
-            // F-33.5: sin clave pública el backend responde «no configurado» sin tocar la red, y
+            // F-34.5: sin clave pública el backend responde «no configurado» sin tocar la red, y
             // solo se avisa si hay una versión nueva; los errores de red se callan al arrancar.
             if settings.check_updates_on_start
                 && let Ok(found) = call(CheckForUpdates).await

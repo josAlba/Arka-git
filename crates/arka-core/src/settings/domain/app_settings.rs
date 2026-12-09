@@ -99,7 +99,7 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(home) = patch.gnupg_home {
         next.gnupg_home = normalize_optional(home);
     }
-    // F-33.5: sin el campo se conserva la preferencia guardada.
+    // F-34.5: sin el campo se conserva la preferencia guardada.
     if let Some(enabled) = patch.check_updates_on_start {
         next.check_updates_on_start = enabled;
     }
@@ -489,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_5_buscar_actualizaciones_al_arrancar_se_activa_y_desactiva() {
+    fn f_34_5_buscar_actualizaciones_al_arrancar_se_activa_y_desactiva() {
         let off = apply_patch(
             &AppSettingsDto::default(),
             SettingsPatch {

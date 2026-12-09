@@ -8274,7 +8274,7 @@ pub const DICT: &[Entry] = &[
         "No se pudo añadir la regla",
         "Could not add the rule"
     ),
-    // ─────────── F-33 · Actualizaciones (#56) ───────────
+    // ─────────── F-34 · Actualizaciones (#56) ───────────
     entry!("updates.title", "Actualizaciones", "Updates"),
     entry!(
         "updates.installed_version",

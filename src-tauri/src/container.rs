@@ -240,7 +240,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
         .register::<OpenAssistantWindow, _>(OpenAssistantWindowHandler(app.clone()))
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
-        // F-33 (#56): actualizaciones firmadas desde GitHub Releases.
+        // F-34 (#56): actualizaciones firmadas desde GitHub Releases.
         .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
         .register::<InstallUpdate, _>(updates::InstallUpdateHandler::new(updater.clone()))
         .register::<RestartApp, _>(updates::RestartAppHandler::new(updater))

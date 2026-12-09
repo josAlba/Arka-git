@@ -1,4 +1,4 @@
-//! ¿Puede esta instalación actualizarse sola? (F-33.4)
+//! ¿Puede esta instalación actualizarse sola? (F-34.4)
 //!
 //! Sin clave pública del updater en `tauri.conf.json` (o con un marcador) no hay nada con qué
 //! verificar la firma: la búsqueda no toca la red y la UI muestra «actualizaciones no configuradas».
@@ -92,7 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_4_sin_clave_publica_no_esta_configurado() {
+    fn f_34_4_sin_clave_publica_no_esta_configurado() {
         for key in [
             "",
             "   ",
@@ -117,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_4_solo_app_nsis_y_appimage_se_actualizan_solas() {
+    fn f_34_4_solo_app_nsis_y_appimage_se_actualizan_solas() {
         for install in [
             InstallKind::MacApp,
             InstallKind::WindowsNsis,
@@ -139,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_4_sin_clave_gana_no_configurado_aunque_sea_un_paquete() {
+    fn f_34_4_sin_clave_gana_no_configurado_aunque_sea_un_paquete() {
         assert_eq!(
             setup("", InstallKind::LinuxPackage).availability(),
             UpdateAvailability::NotConfigured

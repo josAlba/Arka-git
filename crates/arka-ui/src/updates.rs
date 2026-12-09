@@ -1,4 +1,4 @@
-//! F-33: máquina de estados de «Buscar actualizaciones» (lógica pura, se prueba en nativo).
+//! F-34: máquina de estados de «Buscar actualizaciones» (lógica pura, se prueba en nativo).
 //!
 //! Flujo del wizard: buscar → versión y notas → confirmar → descargar con progreso → reiniciar.
 //! Nada se descarga sin pasar por la confirmación y nada se reinicia sin pulsar «Reiniciar».
@@ -173,7 +173,7 @@ pub fn progress_width(p: Option<&UpdateProgressDto>) -> u8 {
     p.and_then(|p| p.percent).unwrap_or(0).min(100)
 }
 
-/// F-33.5: al arrancar solo se avisa si hay una versión nueva; el resto se calla.
+/// F-34.5: al arrancar solo se avisa si hay una versión nueva; el resto se calla.
 pub fn startup_notice(dto: &UpdateCheckDto) -> Option<String> {
     match dto {
         UpdateCheckDto::Available { version, .. } => Some(version.clone()),
@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_1_buscar_lleva_al_resultado_correspondiente() {
+    fn f_34_1_buscar_lleva_al_resultado_correspondiente() {
         assert_eq!(
             UpdatePhase::Idle.next(UpdateEvent::CheckStarted),
             UpdatePhase::Checking
@@ -278,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_no_se_descarga_sin_pasar_por_la_confirmacion() {
+    fn f_34_2_no_se_descarga_sin_pasar_por_la_confirmacion() {
         let found = checked(available());
         assert_eq!(found.wizard_step(), Some(0));
         assert_eq!(
@@ -305,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_progreso_instalacion_y_reinicio() {
+    fn f_34_2_progreso_instalacion_y_reinicio() {
         let p = UpdateProgressDto {
             downloaded: 5,
             total: Some(10),
@@ -343,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_un_fallo_de_firma_permite_reintentar_o_cerrar() {
+    fn f_34_2_un_fallo_de_firma_permite_reintentar_o_cerrar() {
         let failed = UpdatePhase::Confirming(release())
             .next(UpdateEvent::Confirm)
             .next(UpdateEvent::InstallFailed("La firma no es válida".into()));
@@ -368,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_textos_y_ancho_del_progreso() {
+    fn f_34_2_textos_y_ancho_del_progreso() {
         let p = UpdateProgressDto {
             downloaded: 3 * 1024 * 1024 / 2,
             total: Some(40 * 1024 * 1024),
@@ -388,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_2_lee_el_progreso_del_streaming() {
+    fn f_34_2_lee_el_progreso_del_streaming() {
         assert_eq!(
             parse_progress(r#"{"downloaded":10,"total":100,"percent":10}"#),
             Some(UpdateProgressDto {
@@ -409,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn f_33_5_al_arrancar_solo_avisa_si_hay_version_nueva() {
+    fn f_34_5_al_arrancar_solo_avisa_si_hay_version_nueva() {
         assert_eq!(startup_notice(&available()), Some("0.13.0".into()));
         assert_eq!(
             startup_notice(&UpdateCheckDto::NotConfigured {
