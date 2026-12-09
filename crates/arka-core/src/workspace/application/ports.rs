@@ -43,6 +43,8 @@ pub struct CloneRequest {
     pub path: String,
     pub branch: Option<String>,
     pub depth: Option<u32>,
+    /// F-26.15: clonar sin descargar los objetos de LFS (`GIT_LFS_SKIP_SMUDGE=1`).
+    pub skip_lfs: bool,
 }
 
 #[async_trait]

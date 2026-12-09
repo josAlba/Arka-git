@@ -302,6 +302,8 @@ fn bus() -> Bus {
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        .register::<LfsFetch, _>(vc::LfsFetchHandler::new(Arc::new(FakeLfs::default())))
+        .register::<VcLfsFsck, _>(vc::LfsFsckQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(
             Arc::new(FakeLfs::default()),
         ))
@@ -695,7 +697,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 256 - app_only.len());
+    assert_eq!(registered.len(), 258 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

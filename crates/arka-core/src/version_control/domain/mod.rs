@@ -94,7 +94,7 @@ pub use submodule::{
     check_submodule_confirmation, classify_submodule, large_file_report, lfs_breakdown,
     lfs_category, lfs_pattern_matches, lfs_patterns, lfs_status, nesting_depth, plan_lfs_configure,
     plan_submodule_removal, removal_command, submodule_add_command, submodule_upstream,
-    suggest_lfs_pattern, validate_lfs_pattern, validate_submodule_branch, validate_submodule_path,
+    suggest_lfs_pattern, validate_lfs_include, validate_lfs_pattern, validate_submodule_branch, validate_submodule_path,
     validate_submodule_url,
 };
 pub use tag::{TagEntry, TagName, parse_tag_list};

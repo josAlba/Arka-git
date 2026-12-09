@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    AddSubmodule, ConfigureLfs, LargeFilesDto, LfsPull, LfsStatusDto, LfsTrackPreviewDto,
+    AddSubmodule, ConfigureLfs, LargeFilesDto, LfsFetch, LfsFsckDto, LfsPull, LfsStatusDto,
+    LfsTrackPreviewDto, VcLfsFsck,
     RemoveSubmodule, SubmoduleAddPreviewDto, SubmoduleDto, SubmoduleRemotePreviewDto,
     SubmoduleRemovePreviewDto, SyncSubmodules, UpdateSubmoduleRemote, UpdateSubmodules,
     VcLargeFiles, VcLfsStatus, VcLfsTrackPreview, VcSubmoduleAddPreview, VcSubmoduleRemotePreview,
@@ -17,7 +18,8 @@ use crate::version_control::domain::{
     LARGE_FILE_DEFAULT_MB, SUBMODULE_RANGE_LIMIT, SubmoduleRemovalStep, build_submodules,
     check_submodule_confirmation, large_file_report, lfs_patterns, lfs_status, plan_lfs_configure,
     plan_submodule_removal, removal_command, submodule_add_command, submodule_upstream,
-    validate_submodule_branch, validate_submodule_path, validate_submodule_url,
+    validate_lfs_include, validate_submodule_branch, validate_submodule_path,
+    validate_submodule_url,
 };
 
 /// Ruta relativa segura: no vacía, sin `..`, absoluta ni con aspecto de opción.
@@ -332,13 +334,29 @@ impl Handler<VcLfsStatus> for LfsStatusQueryHandler {
         let attributes = self.lfs.gitattributes(&p.repo).await?;
         let version = self.lfs.version(&p.repo).await;
         // Sin `git-lfs` no se puede listar: se avisa en la UI en vez de fallar.
-        let files = if version.is_some() {
-            self.lfs.files(&p.repo).await.unwrap_or_default()
+        let (files, hooks) = if version.is_some() {
+            (
+                self.lfs.files(&p.repo).await.unwrap_or_default(),
+                self.lfs.hooks_installed(&p.repo).await,
+            )
         } else {
-            Vec::new()
+            (Vec::new(), false)
         };
-        Ok(lfs_status(&attributes, version, files))
+        let mut status = lfs_status(&attributes, version, files);
+        status.hooks_installed = hooks;
+        Ok(status)
     }
+}
+
+/// F-26.12: sin `git-lfs` ninguna acción de LFS se ejecuta.
+async fn require_lfs(lfs: &dyn LfsGateway, repo: &str) -> AppResult<()> {
+    if lfs.version(repo).await.is_none() {
+        return fail(
+            "lfs.not-installed",
+            "git-lfs no está instalado. Instálalo para descargar los archivos grandes.",
+        );
+    }
+    Ok(())
 }
 
 /// F-26.2: descarga el contenido real de los punteros (`git lfs pull`).
@@ -355,13 +373,52 @@ impl LfsPullHandler {
 #[async_trait]
 impl Handler<LfsPull> for LfsPullHandler {
     async fn handle(&self, p: LfsPull, ctx: &Ctx) -> AppResult<()> {
-        if self.lfs.version(&p.repo).await.is_none() {
-            return fail(
-                "lfs.not-installed",
-                "git-lfs no está instalado. Instálalo para descargar los archivos grandes.",
-            );
-        }
-        self.lfs.pull(&p.repo, progress_of(ctx)).await
+        let include = validate_lfs_include(p.include.as_deref())?;
+        require_lfs(self.lfs.as_ref(), &p.repo).await?;
+        self.lfs
+            .pull(&p.repo, include.as_deref(), progress_of(ctx))
+            .await
+    }
+}
+
+/// F-26.13: trae los objetos a `.git/lfs` sin tocar el árbol (`git lfs fetch`).
+pub struct LfsFetchHandler {
+    lfs: Arc<dyn LfsGateway>,
+}
+
+impl LfsFetchHandler {
+    pub fn new(lfs: Arc<dyn LfsGateway>) -> Self {
+        Self { lfs }
+    }
+}
+
+#[async_trait]
+impl Handler<LfsFetch> for LfsFetchHandler {
+    async fn handle(&self, p: LfsFetch, ctx: &Ctx) -> AppResult<()> {
+        let include = validate_lfs_include(p.include.as_deref())?;
+        require_lfs(self.lfs.as_ref(), &p.repo).await?;
+        self.lfs
+            .fetch(&p.repo, include.as_deref(), progress_of(ctx))
+            .await
+    }
+}
+
+/// F-26.14: comprobación de integridad de los objetos y punteros (`git lfs fsck --dry-run`).
+pub struct LfsFsckQueryHandler {
+    lfs: Arc<dyn LfsGateway>,
+}
+
+impl LfsFsckQueryHandler {
+    pub fn new(lfs: Arc<dyn LfsGateway>) -> Self {
+        Self { lfs }
+    }
+}
+
+#[async_trait]
+impl Handler<VcLfsFsck> for LfsFsckQueryHandler {
+    async fn handle(&self, p: VcLfsFsck, _ctx: &Ctx) -> AppResult<LfsFsckDto> {
+        require_lfs(self.lfs.as_ref(), &p.repo).await?;
+        self.lfs.fsck(&p.repo).await
     }
 }
 
@@ -732,11 +789,126 @@ mod tests {
         assert_eq!(s.patterns, vec!["*.psd"]);
         let e = run(
             &LfsPullHandler::new(fake.clone()),
-            LfsPull { repo: "/r".into() },
+            LfsPull {
+                repo: "/r".into(),
+                include: None,
+            },
         )
         .unwrap_err();
         assert_eq!(e.code, "lfs.not-installed");
         assert!(fake.calls().is_empty());
+    }
+
+    #[test]
+    fn f_26_12_sin_git_lfs_ninguna_accion_nueva_se_ejecuta() {
+        let fake = Arc::new(FakeLfs {
+            attributes: "*.psd filter=lfs -text\n".into(),
+            hooks: true,
+            ..Default::default()
+        });
+        let s = run(
+            &LfsStatusQueryHandler::new(fake.clone()),
+            VcLfsStatus { repo: "/r".into() },
+        )
+        .unwrap();
+        // Sin la herramienta no se consulta (ni se afirma) que los hooks estén.
+        assert!(!s.hooks_installed);
+        let fetch = run(
+            &LfsFetchHandler::new(fake.clone()),
+            LfsFetch {
+                repo: "/r".into(),
+                include: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(fetch.code, "lfs.not-installed");
+        let fsck = run(
+            &LfsFsckQueryHandler::new(fake.clone()),
+            VcLfsFsck { repo: "/r".into() },
+        )
+        .unwrap_err();
+        assert_eq!(fsck.code, "lfs.not-installed");
+        assert!(fake.calls().is_empty());
+    }
+
+    #[test]
+    fn f_26_13_descarga_o_trae_todo_o_una_ruta() {
+        let fake = Arc::new(FakeLfs {
+            version: Some("git-lfs/3.5.1".into()),
+            ..Default::default()
+        });
+        let pull = LfsPullHandler::new(fake.clone());
+        let fetch = LfsFetchHandler::new(fake.clone());
+        run(
+            &pull,
+            LfsPull {
+                repo: "/r".into(),
+                include: Some(" assets/a.psd ".into()),
+            },
+        )
+        .unwrap();
+        run(
+            &fetch,
+            LfsFetch {
+                repo: "/r".into(),
+                include: None,
+            },
+        )
+        .unwrap();
+        run(
+            &fetch,
+            LfsFetch {
+                repo: "/r".into(),
+                include: Some("video/b.mp4".into()),
+            },
+        )
+        .unwrap();
+        let bad = run(
+            &pull,
+            LfsPull {
+                repo: "/r".into(),
+                include: Some("a,b".into()),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(bad.code, "lfs.invalid-path");
+        assert_eq!(
+            fake.calls(),
+            vec!["pull:assets/a.psd", "fetch", "fetch:video/b.mp4"]
+        );
+    }
+
+    #[test]
+    fn f_26_14_fsck_y_hooks_instalados() {
+        let fake = Arc::new(FakeLfs {
+            attributes: "*.bin filter=lfs -text\n".into(),
+            version: Some("git-lfs/3.5.1".into()),
+            hooks: false,
+            fsck: LfsFsckDto {
+                ok: false,
+                issues: vec![LfsFsckIssueDto {
+                    scope: "objects".into(),
+                    kind: "corruptObject".into(),
+                    detail: "a.bin".into(),
+                }],
+                output: "objects: corruptObject: a.bin".into(),
+            },
+            ..Default::default()
+        });
+        let s = run(
+            &LfsStatusQueryHandler::new(fake.clone()),
+            VcLfsStatus { repo: "/r".into() },
+        )
+        .unwrap();
+        assert!(s.installed && !s.hooks_installed);
+        let r = run(
+            &LfsFsckQueryHandler::new(fake.clone()),
+            VcLfsFsck { repo: "/r".into() },
+        )
+        .unwrap();
+        assert!(!r.ok);
+        assert_eq!(r.issues[0].kind, "corruptObject");
+        assert_eq!(fake.calls(), vec!["fsck"]);
     }
 
     #[test]
@@ -749,6 +921,7 @@ mod tests {
                 oid: "abc".into(),
                 downloaded: false,
                 size: None,
+                cached: None,
             }],
             ..Default::default()
         });
@@ -761,7 +934,10 @@ mod tests {
         assert!(!s.files[0].downloaded);
         run(
             &LfsPullHandler::new(fake.clone()),
-            LfsPull { repo: "/r".into() },
+            LfsPull {
+                repo: "/r".into(),
+                include: None,
+            },
         )
         .unwrap();
         assert_eq!(fake.calls(), vec!["pull"]);

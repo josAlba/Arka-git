@@ -440,6 +440,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs.clone()))
+        .register::<LfsFetch, _>(vc::LfsFetchHandler::new(lfs.clone()))
+        .register::<VcLfsFsck, _>(vc::LfsFsckQueryHandler::new(lfs.clone()))
         .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(lfs.clone()))
         .register::<VcLfsTrackPreview, _>(vc::LfsTrackPreviewHandler::new(lfs.clone()))
         .register::<ConfigureLfs, _>(vc::ConfigureLfsHandler::new(lfs))

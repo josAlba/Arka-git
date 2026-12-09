@@ -1229,6 +1229,9 @@ pub struct FakeLfs {
     pub calls: Mutex<Vec<String>>,
     /// F-26.10: tamaños que devuelve `file_sizes`.
     pub sizes: Vec<crate::version_control::domain::RepoFileSize>,
+    /// F-26.14: resultado de `fsck` y de `hooks_installed`.
+    pub fsck: arka_contract::LfsFsckDto,
+    pub hooks: bool,
 }
 
 impl FakeLfs {
@@ -1248,9 +1251,32 @@ impl super::ports::LfsGateway for FakeLfs {
     async fn files(&self, _repo: &str) -> AppResult<Vec<arka_contract::LfsFileDto>> {
         Ok(self.files.clone())
     }
-    async fn pull(&self, _repo: &str, _progress: Option<Progress>) -> AppResult<()> {
-        self.calls.lock().unwrap().push("pull".into());
+    async fn pull(
+        &self,
+        _repo: &str,
+        include: Option<&str>,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let call = include.map_or("pull".to_string(), |i| format!("pull:{i}"));
+        self.calls.lock().unwrap().push(call);
         Ok(())
+    }
+    async fn fetch(
+        &self,
+        _repo: &str,
+        include: Option<&str>,
+        _progress: Option<Progress>,
+    ) -> AppResult<()> {
+        let call = include.map_or("fetch".to_string(), |i| format!("fetch:{i}"));
+        self.calls.lock().unwrap().push(call);
+        Ok(())
+    }
+    async fn fsck(&self, _repo: &str) -> AppResult<arka_contract::LfsFsckDto> {
+        self.calls.lock().unwrap().push("fsck".into());
+        Ok(self.fsck.clone())
+    }
+    async fn hooks_installed(&self, _repo: &str) -> bool {
+        self.hooks
     }
     async fn file_sizes(
         &self,

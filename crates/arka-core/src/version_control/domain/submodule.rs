@@ -275,6 +275,8 @@ pub fn lfs_status(
         files,
         total_bytes,
         breakdown,
+        // F-26.14: lo rellena el handler (requiere consultar el repositorio).
+        hooks_installed: false,
     }
 }
 
@@ -506,6 +508,26 @@ pub fn validate_lfs_pattern(raw: &str) -> AppResult<String> {
         );
     }
     Ok(p.to_string())
+}
+
+/// F-26.13: ruta opcional para `git lfs pull|fetch --include=<ruta>` (vacía ⇒ todos los objetos).
+///
+/// `--include` es una lista separada por comas: una coma, un salto de línea, `..` o el aspecto de
+/// opción se rechazan (`lfs.invalid-path`).
+pub fn validate_lfs_include(raw: Option<&str>) -> AppResult<Option<String>> {
+    let Some(p) = raw.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(None);
+    };
+    if p.starts_with('-')
+        || p.starts_with('/')
+        || p.contains(',')
+        || p.contains('\\')
+        || p.split('/').any(|part| part == "..")
+        || p.chars().any(char::is_control)
+    {
+        return fail("lfs.invalid-path", format!("Ruta de LFS no válida: {p}"));
+    }
+    Ok(Some(p.to_string()))
 }
 
 /// F-26.11: valida los patrones pedidos y calcula qué se hará y con qué comandos.
@@ -771,6 +793,7 @@ mod tests {
                 oid: "abc".into(),
                 downloaded: false,
                 size: Some(42),
+                cached: None,
             }],
         );
         assert!(ok.uses_lfs && ok.installed);
@@ -865,6 +888,23 @@ mod tests {
         assert_eq!(report.suggestions[1].pattern, "bin/tool");
         assert_eq!(report.threshold_bytes, 10);
         assert!(!report.more);
+    }
+
+    #[test]
+    fn f_26_13_valida_la_ruta_de_include() {
+        assert_eq!(validate_lfs_include(None).unwrap(), None);
+        assert_eq!(validate_lfs_include(Some("  ")).unwrap(), None);
+        assert_eq!(
+            validate_lfs_include(Some(" assets/logo con espacio.psd ")).unwrap(),
+            Some("assets/logo con espacio.psd".into())
+        );
+        for bad in ["-x", "/etc/passwd", "a,b", "a\\b", "../x", "a/../../b", "a\nb"] {
+            assert_eq!(
+                validate_lfs_include(Some(bad)).unwrap_err().code,
+                "lfs.invalid-path",
+                "{bad}"
+            );
+        }
     }
 
     #[test]
