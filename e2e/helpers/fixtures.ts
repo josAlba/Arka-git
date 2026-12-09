@@ -1668,5 +1668,5 @@ export const fixtures = {
   improvementsReport: improvementsReport as Record<string, unknown>,
   patchCheck: { ok: true, files: ['src/review.rs'] } as Record<string, unknown>,
   /** F-42: bandeja del sistema disponible y aviso «sin bandeja» pendiente. */
-  backgroundInfo: { trayAvailable: true, warnNoTray: false },
+  backgroundInfo: { trayAvailable: true, warnNoTray: false, hidden: false },
 };

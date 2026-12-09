@@ -86,6 +86,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   posición y el tamaño de la ventana, la pestaña activa, la vista y el worktree de cada repositorio, el commit
   seleccionado y los filtros del Historial, el panel del asistente con su conversación y las terminales (en la misma
   carpeta, con un shell nuevo). En Linux sin bandeja (sin StatusNotifier) se cae a «Salir» con un aviso.
+  Completado en #260: nueva opción «Arrancar con el sistema» (desactivada por defecto) que abre Arka oculto en la
+  bandeja al iniciar sesión (visible si no hay bandeja); también se restauran el desplazamiento del Historial y el
+  borrador del asistente; Cmd/Ctrl+Q aparece en la ayuda de atajos y los textos de la bandeja cambian de idioma al
+  momento.
 
 ### Seguridad
 

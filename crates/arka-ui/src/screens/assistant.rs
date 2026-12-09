@@ -1072,7 +1072,8 @@ pub fn AssistantPanel(
     let messages = RwSignal::new(Vec::<ChatMessageDto>::new());
     let streaming = RwSignal::new(None::<String>);
     let error = RwSignal::new(None::<String>);
-    let draft = RwSignal::new(String::new());
+    // F-42.7: el borrador vive en el store (por repositorio) y se restaura al relanzar.
+    let draft = store.assistant_draft(&repo);
     let attachments = RwSignal::new(Vec::<ChatAttachmentDto>::new());
     let preview = RwSignal::new(None::<ChatPreviewDto>);
     let preview_seq = StoredValue::new(0u64);

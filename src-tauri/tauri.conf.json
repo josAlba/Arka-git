@@ -28,7 +28,8 @@
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "backgroundColor": "#0b0e14",
-        "backgroundThrottling": "disabled"
+        "backgroundThrottling": "disabled",
+        "visible": false
       }
     ],
     "security": {

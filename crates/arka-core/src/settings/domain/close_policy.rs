@@ -54,6 +54,12 @@ pub fn decide_close(ctx: CloseContext) -> CloseDecision {
     }
 }
 
+/// F-42.8: arrancado por el sistema con el ajuste activo y bandeja: la ventana empieza oculta.
+/// Sin bandeja nunca se oculta (no habría forma de volver a ella).
+pub fn starts_hidden(launched_at_login: bool, launch_at_login: bool, tray_available: bool) -> bool {
+    launched_at_login && launch_at_login && tray_available
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +148,13 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn f_42_8_solo_arranca_oculta_si_la_lanzo_el_sistema_con_el_ajuste_y_hay_bandeja() {
+        assert!(starts_hidden(true, true, true));
+        assert!(!starts_hidden(true, true, false), "sin bandeja, visible");
+        assert!(!starts_hidden(false, true, true), "abierta a mano, visible");
+        assert!(!starts_hidden(true, false, true), "ajuste desactivado");
     }
 }

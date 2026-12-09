@@ -122,3 +122,21 @@ impl GitConfigGateway for FakeGitConfig {
         Ok(())
     }
 }
+
+/// F-42.8: autostart en memoria; registra cada cambio y puede fallar.
+#[derive(Default)]
+pub struct FakeAutostart {
+    pub calls: Mutex<Vec<bool>>,
+    pub error: Mutex<Option<DomainError>>,
+}
+
+#[async_trait]
+impl super::ports::AutostartPort for FakeAutostart {
+    async fn set_enabled(&self, enabled: bool) -> AppResult<()> {
+        if let Some(e) = self.error.lock().unwrap().clone() {
+            return Err(e);
+        }
+        self.calls.lock().unwrap().push(enabled);
+        Ok(())
+    }
+}

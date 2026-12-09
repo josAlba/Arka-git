@@ -283,7 +283,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             app: app.clone(),
             blobs: blobs.clone(),
         })
-        .register::<ShowInFolder, _>(ShowInFolderHandler(app))
+        .register::<ShowInFolder, _>(ShowInFolderHandler(app.clone()))
         // F-34 (#56): actualizaciones firmadas desde GitHub Releases.
         .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
         .register::<InstallUpdate, _>(updates::InstallUpdateHandler::new(updater.clone()))
@@ -311,7 +311,19 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             store: settings_store.clone(),
             git,
             gh: gh.clone(),
+            on_saved: {
+                // F-42.9: la bandeja cambia de idioma sin reiniciar.
+                let app = app.clone();
+                Box::new(move |settings: &AppSettingsDto| {
+                    crate::background::apply_language(&app, settings.language);
+                })
+            },
         })
+        // F-42.8: «Arrancar con el sistema» (registro del SO + ajuste).
+        .register::<SetLaunchAtLogin, _>(settings::SetLaunchAtLoginHandler::new(
+            settings_store.clone(),
+            Arc::new(crate::background::TauriAutostart(app.clone())),
+        ))
         // Workspace
         .register::<WorkspaceRecents, _>(ws::RecentsQueryHandler::new(recents.clone()))
         .register::<WorkspaceSnapshot, _>(ws::SnapshotQueryHandler::new(inspector.clone()))
@@ -1072,6 +1084,8 @@ struct UpdateSettingsAndPaths<S: DocumentStore<AppSettingsDto>> {
     store: Arc<S>,
     git: GitRunner,
     gh: GhCli,
+    /// Efectos del shell tras guardar (idioma de la bandeja).
+    on_saved: Box<dyn Fn(&AppSettingsDto) + Send + Sync>,
 }
 
 #[async_trait]
@@ -1081,6 +1095,7 @@ impl<S: DocumentStore<AppSettingsDto> + 'static> Handler<UpdateSettings>
     async fn handle(&self, msg: UpdateSettings, ctx: &Ctx) -> AppResult<()> {
         self.inner.handle(msg, ctx).await?;
         let settings = self.store.load().await?;
+        (self.on_saved)(&settings);
         self.git.set_git_path(settings.git_path);
         self.gh.set_gh_path(settings.gh_path);
         Ok(())

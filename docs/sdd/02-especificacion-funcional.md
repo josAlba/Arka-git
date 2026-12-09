@@ -2718,11 +2718,35 @@ Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`
   corruptos o de una versión futura vuelven al estado por defecto; una pestaña ilegible no afecta a las demás.
 - Tras salir del todo y relanzar, las terminales se reabren en la misma carpeta con un shell nuevo y se avisa.
 
-### Alcance implementado (MVP) y diferido
-- Implementado: F-42.1–F-42.5. La bandeja, los eventos reales de ventana y la instancia única son capa fina en
-  `src-tauri/src/background.rs`; no se pueden probar en Playwright y se prueban sus funciones puras.
-- Diferido: arrancar con el sistema (autostart); textos de la bandeja que cambien de idioma sin reiniciar; deep links;
-  restaurar el scroll del Historial y el borrador del asistente; atajo Cmd/Ctrl+Q en la ayuda de atajos (F-53).
+### F-42.6 Scroll del Historial y atajo de salir (#260)
+- El desplazamiento vertical del Historial se guarda por repositorio (`historyScroll`, px redondeados; negativo o no
+  finito vuelve a 0) y se restaura una vez al montar el Historial con filas tras relanzar.
+- `Cmd/Ctrl+Q` («Salir de Arka») está en el registro de atajos F-53, aparece en la ayuda (grupo General) y funciona
+  también con el foco en un campo de texto.
+
+### F-42.7 Borrador del asistente (#260)
+- El texto sin enviar del asistente vive en el store por repositorio, se guarda (`assistantDraft`, máx. 8000
+  caracteres) y vuelve al relanzar. Enviar o empezar una conversación nueva lo vacía.
+- Las escrituras del estado de la sesión se agrupan (300 ms) para no escribir en cada tecla o paso de scroll.
+
+### F-42.8 Arrancar con el sistema (#260)
+- Ajustes → General: «Arrancar con el sistema», desactivado por defecto (`AppSettingsDto.launchAtLogin`). El command
+  `settings.setLaunchAtLogin { enabled }` registra o quita Arka del inicio de sesión del SO
+  (`tauri-plugin-autostart`: LaunchAgent en macOS, registro en Windows, `.desktop` en Linux) y solo si funciona guarda
+  el ajuste; si falla, el ajuste no cambia y se muestra el error.
+- El SO lanza Arka con `--autostart`. La ventana principal nace oculta y se muestra al arrancar salvo
+  `starts_hidden(lanzada por el sistema, ajuste activo, bandeja disponible)`: arrancada por el sistema, con el ajuste y
+  con bandeja, se queda en la bandeja. Sin bandeja, siempre visible (el ajuste lo explica).
+
+### F-42.9 Idioma de la bandeja (#260)
+- Al guardar los ajustes, «Abrir Arka», «Salir» y la línea de tareas de la bandeja cambian de idioma al momento, sin
+  reiniciar.
+
+### Alcance implementado y diferido
+- Implementado: F-42.1–F-42.9. La bandeja, los eventos reales de ventana, la instancia única y el registro de
+  autostart son capa fina en `src-tauri/src/background.rs`; no se pueden probar en Playwright y se prueban sus
+  funciones puras y el handler con un puerto falso.
+- Diferido: deep links.
 
 ```gherkin
 Escenario: Cerrar con «seguir en segundo plano»
@@ -2749,4 +2773,14 @@ Escenario: Linux sin bandeja
   Dado un escritorio sin StatusNotifier
   Cuando arranco Arka con "Seguir en segundo plano"
   Entonces se avisa una vez y cerrar la ventana sale de la app
+
+Escenario: Arrancar con el sistema
+  Dado "Arrancar con el sistema" activado y bandeja disponible
+  Cuando inicio sesión en el sistema
+  Entonces Arka arranca oculto en la bandeja y el fetch automático funciona
+
+Escenario: Relanzar con un borrador y el Historial desplazado
+  Dado un borrador sin enviar en el asistente y el Historial desplazado
+  Cuando salgo y vuelvo a abrir Arka
+  Entonces vuelven el borrador y la misma posición del Historial
 ```

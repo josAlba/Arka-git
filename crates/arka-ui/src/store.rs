@@ -15,7 +15,7 @@ use crate::ipc::call;
 use crate::panels::{self, PanelSpec};
 use crate::session_state::{
     ActiveTab, MAX_TERMINALS_PER_REPO, RepoSession, SESSION_KEY, SESSION_VERSION, SessionState,
-    TerminalSession,
+    TerminalSession, clamp_draft, sanitize_scroll,
 };
 use crate::util::spawn;
 
@@ -198,6 +198,10 @@ struct RepoArc {
     assistant_conversation: ArcRwSignal<Option<String>>,
     /// F-42.5: terminales de la sesión anterior pendientes de reabrir (cwd + shell nuevo).
     restore_terminals: ArcRwSignal<Vec<TerminalRequest>>,
+    /// F-42.6: desplazamiento del Historial.
+    history_scroll: ArcRwSignal<f64>,
+    /// F-42.7: texto sin enviar del asistente.
+    assistant_draft: ArcRwSignal<String>,
 }
 
 impl RepoArc {
@@ -234,6 +238,8 @@ impl RepoArc {
             network_busy: ArcRwSignal::new(false),
             assistant_conversation: ArcRwSignal::new(None),
             restore_terminals: ArcRwSignal::new(Vec::new()),
+            history_scroll: ArcRwSignal::new(0.0),
+            assistant_draft: ArcRwSignal::new(String::new()),
         }
     }
 
@@ -245,6 +251,8 @@ impl RepoArc {
         self.filter.set(saved.filter.clone());
         self.assistant_open.set(saved.assistant_open);
         self.assistant_conversation.set(saved.conversation.clone());
+        self.history_scroll.set(saved.history_scroll);
+        self.assistant_draft.set(saved.assistant_draft.clone());
         self.terminal_panel_open
             .set(saved.terminal_panel_open && !saved.terminals.is_empty());
         self.restore_terminals.set(
@@ -269,6 +277,8 @@ impl RepoArc {
             filter: self.filter.get(),
             assistant_open: self.assistant_open.get(),
             conversation: self.assistant_conversation.get(),
+            history_scroll: sanitize_scroll(self.history_scroll.get()),
+            assistant_draft: self.assistant_draft.with(|d| clamp_draft(d)),
             terminal_panel_open: self.terminal_panel_open.get(),
             terminals: self.terminals.with(|list| {
                 list.iter()
@@ -604,6 +614,16 @@ impl Store {
     /// F-42.5: conversación del asistente abierta en el repositorio.
     pub fn assistant_conversation(&self, repo: &str) -> RwSignal<Option<String>> {
         RwSignal::from(self.arc(repo).assistant_conversation)
+    }
+
+    /// F-42.6: desplazamiento del Historial del repositorio.
+    pub fn history_scroll(&self, repo: &str) -> RwSignal<f64> {
+        RwSignal::from(self.arc(repo).history_scroll)
+    }
+
+    /// F-42.7: borrador del asistente del repositorio.
+    pub fn assistant_draft(&self, repo: &str) -> RwSignal<String> {
+        RwSignal::from(self.arc(repo).assistant_draft)
     }
 
     /// F-42.5: terminales de la sesión anterior pendientes de reabrir (se vacía al leerla).

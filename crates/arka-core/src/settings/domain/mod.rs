@@ -7,4 +7,4 @@ pub mod close_policy;
 pub mod git_config;
 
 pub use app_settings::apply_patch;
-pub use close_policy::{CloseContext, CloseDecision, CloseTrigger, decide_close};
+pub use close_policy::{CloseContext, CloseDecision, CloseTrigger, decide_close, starts_hidden};

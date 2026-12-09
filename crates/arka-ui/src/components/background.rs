@@ -8,8 +8,9 @@
 //! Los eventos de ventana y la bandeja viven en `src-tauri/src/background.rs`; aquí solo se
 //! reacciona a ellos. Sin `__TAURI__.event` (navegador, mock E2E) no se escucha nada.
 
+use std::time::Duration;
+
 use js_sys::{Function, Object, Reflect};
-use leptos::ev;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -17,12 +18,13 @@ use wasm_bindgen::prelude::*;
 use crate::components::ui::{Callout, Dialog};
 use crate::i18n::{t, tf};
 use crate::ipc::invoke;
-use crate::shortcuts::{KeyEventInfo, parse_chord};
 use crate::store::{Store, ToastKind};
 use crate::util::spawn;
 
 const QUIT_REQUESTED_EVENT: &str = "arka://quit-requested";
 const BACKGROUND_EVENT: &str = "arka://background";
+/// Espera antes de guardar el estado de la sesión tras el último cambio.
+const PERSIST_DEBOUNCE_MS: u64 = 300;
 
 /// Qué sabe el shell de la bandeja (`app_background_info`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
@@ -30,6 +32,8 @@ const BACKGROUND_EVENT: &str = "arka://background";
 pub struct BackgroundInfo {
     pub tray_available: bool,
     pub warn_no_tray: bool,
+    /// La ventana arrancó oculta en la bandeja (F-42.8).
+    pub hidden: bool,
 }
 
 /// Sin backend (o con uno antiguo) se asume que hay bandeja y no se avisa.
@@ -38,18 +42,19 @@ pub async fn background_info() -> BackgroundInfo {
         Ok(value) if !value.is_null() && !value.is_undefined() => {
             serde_wasm_bindgen::from_value(value).unwrap_or(BackgroundInfo {
                 tray_available: true,
-                warn_no_tray: false,
+                ..BackgroundInfo::default()
             })
         }
         _ => BackgroundInfo {
             tray_available: true,
-            warn_no_tray: false,
+            ..BackgroundInfo::default()
         },
     }
 }
 
-/// `force = true`: el usuario ya confirmó en el diálogo.
-fn quit(force: bool) {
+/// `force = true`: el usuario ya confirmó en el diálogo. Sin `force` lo resuelve el atajo
+/// `Mod+Q` del registro F-53.
+pub fn quit(force: bool) {
     spawn(async move {
         let args = Object::new();
         let _ = Reflect::set(&args, &"force".into(), &JsValue::from_bool(force));
@@ -88,10 +93,20 @@ fn listen(name: &str, mut handler: impl FnMut(JsValue) + 'static) {
 pub fn BackgroundMode() -> impl IntoView {
     let store = Store::get();
 
-    // F-42.5: el estado se guarda al cambiar (pestañas, vista, worktree, asistente, terminales).
+    // F-42.5: el estado se guarda al cambiar (pestañas, vista, worktree, asistente, terminales,
+    // scroll y borrador). Se agrupan las escrituras: el scroll y el teclado cambian a menudo.
+    let pending = StoredValue::new(None::<TimeoutHandle>);
     Effect::new(move |_| {
         let state = store.session_state();
-        Store::persist_session(&state);
+        if let Some(handle) = pending.get_value() {
+            handle.clear();
+        }
+        let handle = set_timeout_with_handle(
+            move || Store::persist_session(&state),
+            Duration::from_millis(PERSIST_DEBOUNCE_MS),
+        )
+        .ok();
+        pending.set_value(handle);
     });
 
     listen(BACKGROUND_EVENT, move |payload| {
@@ -102,27 +117,15 @@ pub fn BackgroundMode() -> impl IntoView {
         store.quit_confirm.set(Some(running));
     });
 
-    // F-42.3: Cmd/Ctrl+Q sale de verdad (con confirmación si hay trabajo en curso).
-    let quit_chord = parse_chord("Mod+Q").ok();
-    let keys = window_event_listener(ev::keydown, move |event: web_sys::KeyboardEvent| {
-        let info = KeyEventInfo {
-            key: event.key(),
-            ctrl: event.ctrl_key(),
-            meta: event.meta_key(),
-            alt: event.alt_key(),
-            shift: event.shift_key(),
-        };
-        if quit_chord.as_ref().is_some_and(|c| c.matches(&info)) {
-            event.prevent_default();
-            quit(false);
-        }
-    });
-    on_cleanup(move || keys.remove());
-
     // F-42.2: sin bandeja (Linux sin StatusNotifier) «segundo plano» cae a «salir»; se avisa
     // una sola vez.
     spawn(async move {
-        if background_info().await.warn_no_tray {
+        let info = background_info().await;
+        // F-42.8: arrancada con el sistema, la ventana empieza en la bandeja.
+        if info.hidden {
+            store.hidden_to_tray.set(true);
+        }
+        if info.warn_no_tray {
             store.toast(
                 ToastKind::Info,
                 t("background.no_tray_title"),

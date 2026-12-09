@@ -21,6 +21,9 @@ pub const SESSION_VERSION: u32 = 1;
 /// Terminales por repositorio que se reabren como mucho (el estado debe ser pequeño).
 pub const MAX_TERMINALS_PER_REPO: usize = 8;
 
+/// F-42.7: caracteres del borrador del asistente que se guardan como mucho.
+pub const MAX_DRAFT_CHARS: usize = 8_000;
+
 /// Pestaña activa de la ventana.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind", content = "path")]
@@ -43,7 +46,7 @@ pub struct TerminalSession {
 }
 
 /// Estado de una pestaña de repositorio.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RepoSession {
     /// Id estable de la vista (`graph`, `changes`…); uno desconocido vuelve al Historial.
@@ -61,13 +64,37 @@ pub struct RepoSession {
     pub terminal_panel_open: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub terminals: Vec<TerminalSession>,
+    /// F-42.6: desplazamiento vertical del Historial (px).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub history_scroll: f64,
+    /// F-42.7: texto sin enviar del asistente.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub assistant_draft: String,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// F-42.6: un desplazamiento guardado inválido (negativo, NaN…) vuelve arriba del todo.
+pub fn sanitize_scroll(value: f64) -> f64 {
+    if value.is_finite() && value > 0.0 {
+        value.round()
+    } else {
+        0.0
+    }
+}
+
+/// F-42.7: recorta el borrador a `MAX_DRAFT_CHARS` sin partir caracteres.
+pub fn clamp_draft(draft: &str) -> String {
+    draft.chars().take(MAX_DRAFT_CHARS).collect()
 }
 
 fn is_default_filter(filter: &HistoryFilterDto) -> bool {
     *filter == HistoryFilterDto::default()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionState {
     pub version: u32,
@@ -110,6 +137,8 @@ impl SessionState {
                 .filter_map(|(path, value)| {
                     let mut repo: RepoSession = serde_json::from_value(value.clone()).ok()?;
                     repo.terminals.truncate(MAX_TERMINALS_PER_REPO);
+                    repo.history_scroll = sanitize_scroll(repo.history_scroll);
+                    repo.assistant_draft = clamp_draft(&repo.assistant_draft);
                     Some((path.clone(), repo))
                 })
                 .collect(),
@@ -159,6 +188,8 @@ mod tests {
                     branch: "main".into(),
                     color: 2,
                 }],
+                history_scroll: 1_240.0,
+                assistant_draft: "¿Por qué falla el build?".into(),
             },
         );
         SessionState {
@@ -188,6 +219,8 @@ mod tests {
         .to_json();
         assert!(!json.contains("filter"), "{json}");
         assert!(!json.contains("terminals"), "{json}");
+        assert!(!json.contains("historyScroll"), "{json}");
+        assert!(!json.contains("assistantDraft"), "{json}");
         assert!(json.contains(r#""version":1"#), "{json}");
     }
 
@@ -247,6 +280,47 @@ mod tests {
         assert_eq!(
             parsed.repos["/home/ana/arka"].terminals.len(),
             MAX_TERMINALS_PER_REPO
+        );
+    }
+
+    #[test]
+    fn f_42_6_el_scroll_del_historial_se_sanea() {
+        assert_eq!(sanitize_scroll(812.4), 812.0);
+        for bad in [-5.0, f64::NAN, f64::INFINITY, 0.0] {
+            assert_eq!(sanitize_scroll(bad), 0.0, "{bad}");
+        }
+        let raw = r#"{"version":1,"repos":{"/r":{"view":"graph","historyScroll":-30}}}"#;
+        assert_eq!(
+            SessionState::parse(Some(raw)).repos["/r"].history_scroll,
+            0.0
+        );
+        let raw = r#"{"version":1,"repos":{"/r":{"historyScroll":"mucho"}}}"#;
+        assert!(
+            SessionState::parse(Some(raw)).repos.is_empty(),
+            "entrada ilegible"
+        );
+    }
+
+    #[test]
+    fn f_42_7_el_borrador_del_asistente_se_guarda_recortado() {
+        let long = "ñ".repeat(MAX_DRAFT_CHARS + 50);
+        assert_eq!(clamp_draft(&long).chars().count(), MAX_DRAFT_CHARS);
+        assert_eq!(clamp_draft("hola"), "hola");
+        let state = SessionState {
+            repos: [(
+                "/r".to_string(),
+                RepoSession {
+                    assistant_draft: long,
+                    ..RepoSession::default()
+                },
+            )]
+            .into(),
+            ..SessionState::default()
+        };
+        let parsed = SessionState::parse(Some(&state.to_json()));
+        assert_eq!(
+            parsed.repos["/r"].assistant_draft.chars().count(),
+            MAX_DRAFT_CHARS
         );
     }
 

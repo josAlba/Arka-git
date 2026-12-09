@@ -12369,6 +12369,28 @@ pub const DICT: &[Entry] = &[
         "Mismas carpetas que al salir, con un shell nuevo: los procesos anteriores terminaron al cerrar Arka.",
         "Same folders as before, with a new shell: the previous processes ended when Arka quit."
     ),
+    // F-42 (#260): arrancar con el sistema y atajo de salir.
+    entry!(
+        "background.launch_at_login",
+        "Arrancar con el sistema",
+        "Start with the system"
+    ),
+    entry!(
+        "background.launch_at_login_help",
+        "Arka se abre al iniciar sesión y espera en la bandeja, con el fetch automático y la memoria al día.",
+        "Arka opens when you log in and waits in the tray, keeping auto-fetch and memory up to date."
+    ),
+    entry!(
+        "background.launch_at_login_no_tray",
+        "Sin bandeja del sistema, Arka arrancará con la ventana visible.",
+        "Without a system tray, Arka will start with its window visible."
+    ),
+    entry!(
+        "background.launch_at_login_failed",
+        "No se pudo cambiar el arranque con el sistema",
+        "Could not change start with the system"
+    ),
+    entry!("shortcuts.quit", "Salir de Arka", "Quit Arka"),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

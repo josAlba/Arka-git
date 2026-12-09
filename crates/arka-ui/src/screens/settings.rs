@@ -2,8 +2,8 @@ use arka_contract::{
     AiProviderKind, AiSettings, ApplyProfile, CloseBehavior, ConfigureProvider,
     DEFAULT_AUTO_FETCH_MINUTES, DeleteProfile, DeleteRule, GetSettings, GlobalIdentityDto,
     IdentityProfileDto, Language, ListProfiles, PickDirectory, ProfileRuleDto, PullMode,
-    RemoveProviderKey, RuleKind, SaveProfile, SaveRule, SetGlobalProfile, SettingsPatch,
-    SigningFormat, SyncGlobalIdentity, SystemEnvironment, Theme, TrustedKeyDto,
+    RemoveProviderKey, RuleKind, SaveProfile, SaveRule, SetGlobalProfile, SetLaunchAtLogin,
+    SettingsPatch, SigningFormat, SyncGlobalIdentity, SystemEnvironment, Theme, TrustedKeyDto,
     UpdateAiPreferences, UpdateSettings, VcTrustedKeys,
 };
 use leptos::prelude::*;
@@ -250,6 +250,33 @@ fn General() -> impl IntoView {
                             }
                         })
                 }}
+                // F-42.8: arrancar con el sistema (oculto en la bandeja si la hay).
+                <div class="launch-at-login">
+                    <Toggle
+                        checked=d.launch_at_login
+                        on_change=move |enabled| {
+                            spawn(async move {
+                                match call(SetLaunchAtLogin { enabled }).await {
+                                    Ok(()) => data.reload(),
+                                    Err(e) => {
+                                        store.report(&e, &t("background.launch_at_login_failed"));
+                                        data.reload();
+                                    }
+                                }
+                            });
+                        }
+                        label=move || t("background.launch_at_login")
+                    />
+                </div>
+                <p class="muted" style="margin: -10px 0 0">
+                    {move || {
+                        if tray.get() == Some(false) {
+                            t("background.launch_at_login_no_tray")
+                        } else {
+                            t("background.launch_at_login_help")
+                        }
+                    }}
+                </p>
                 <Field
                     label=move || t("settings.auto_refresh")
                     help=move || t("settings.auto_refresh_help")

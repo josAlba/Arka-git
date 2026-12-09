@@ -35,3 +35,10 @@ pub trait GitConfigGateway: Send + Sync {
     /// Lanza `git <args>` en `repo` como proceso aparte, sin esperar a que termine.
     async fn launch(&self, repo: &str, args: &[String]) -> AppResult<()>;
 }
+
+/// F-42.8: registro de «arrancar con el sistema» en el SO (LaunchAgent, registro de Windows,
+/// `.desktop` de autostart en Linux).
+#[async_trait]
+pub trait AutostartPort: Send + Sync {
+    async fn set_enabled(&self, enabled: bool) -> AppResult<()>;
+}

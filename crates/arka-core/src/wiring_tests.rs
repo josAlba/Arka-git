@@ -30,7 +30,7 @@ use crate::review::application as review;
 use crate::review::application::fakes::{FakeReviewGateway, FakeReviewGit, SeqDraftIds};
 use crate::review::domain::ReviewBook;
 use crate::settings::application as settings;
-use crate::settings::application::fakes::FakeGitConfig;
+use crate::settings::application::fakes::{FakeAutostart, FakeGitConfig};
 use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
 use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
@@ -188,6 +188,10 @@ fn bus() -> Bus {
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_trail))
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
         .register::<UpdateSettings, _>(settings::UpdateSettingsHandler::new(app_settings.clone()))
+        .register::<SetLaunchAtLogin, _>(settings::SetLaunchAtLoginHandler::new(
+            app_settings.clone(),
+            Arc::new(FakeAutostart::default()),
+        ))
         // F-39: configuración de git y herramientas externas.
         .register::<GitConfig, _>(settings::GitConfigHandler::new(git_config.clone()))
         .register::<SetGitConfig, _>(settings::SetGitConfigHandler::new(git_config.clone()))
@@ -770,7 +774,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 293 - app_only.len());
+    assert_eq!(registered.len(), 294 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

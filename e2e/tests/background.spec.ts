@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 
 import { gotoProjects, openMainRepo, repoPath } from '../helpers/app';
-import { settings as defaultSettings } from '../helpers/fixtures';
+import { fixtures, historyRows, settings as defaultSettings } from '../helpers/fixtures';
 import { installTauriMock, type TauriMockOptions } from '../helpers/tauri-mock';
 
 /**
@@ -76,7 +76,7 @@ test.describe('F-42 E2E · Al cerrar la ventana', () => {
     await gotoGeneral(page, {
       fixtures: {
         settings: { ...defaultSettings },
-        backgroundInfo: { trayAvailable: false, warnNoTray: true },
+        backgroundInfo: { trayAvailable: false, warnNoTray: true, hidden: false },
       },
     });
     await expect(page.locator('.toast', { hasText: 'Sin bandeja del sistema' })).toBeVisible();
@@ -92,7 +92,7 @@ test.describe('F-42 E2E · Al cerrar la ventana', () => {
     await gotoGeneral(page, {
       fixtures: {
         settings: { ...defaultSettings },
-        backgroundInfo: { trayAvailable: false, warnNoTray: false },
+        backgroundInfo: { trayAvailable: false, warnNoTray: false, hidden: false },
       },
     });
     const field = page.locator('.field', { has: page.locator('.close-behavior-select') });
@@ -121,8 +121,12 @@ test.describe('F-42 E2E · Restaurar el estado al relanzar', () => {
     await page.locator('.tool', { hasText: 'Terminal' }).first().click();
     await expect(page.locator('.terminal-tab')).toHaveCount(1);
 
-    const saved = await page.evaluate(() => localStorage.getItem('arka.session'));
-    expect(JSON.parse(saved ?? '{}')).toMatchObject({
+    // Las escrituras se agrupan (300 ms): se espera a que el estado quede guardado.
+    await expect
+      .poll(async () =>
+        JSON.parse((await page.evaluate(() => localStorage.getItem('arka.session'))) ?? '{}'),
+      )
+      .toMatchObject({
       version: 1,
       active: { kind: 'repo', path: repoPath() },
       repos: {
@@ -157,5 +161,96 @@ test.describe('F-42 E2E · Restaurar el estado al relanzar', () => {
     });
     await page.goto('/');
     await expect(page.locator('.home')).toBeVisible();
+  });
+});
+
+/** F-42.6: un Historial largo (120 commits lineales) para poder desplazarse. */
+function longHistory() {
+  const base = historyRows[historyRows.length - 1];
+  const hash = (i: number) => `${i.toString(16).padStart(8, '0')}${'f'.repeat(32)}`;
+  const rows = Array.from({ length: 120 }, (_, i) => ({
+    ...base,
+    hash: hash(i),
+    shortHash: hash(i).slice(0, 7),
+    parents: i === 119 ? [] : [hash(i + 1)],
+    summary: `feat: commit número ${i}`,
+    refs: i === 0 ? historyRows[0].refs : [],
+    edges: i === 119 ? [] : [{ from: 0, to: 0, kind: 'straight' }],
+    worktrees: i === 0 ? historyRows[0].worktrees : [],
+  }));
+  return { ...fixtures.history, rows };
+}
+
+test.describe('F-42 E2E · Arrancar con el sistema (#260)', () => {
+  test('f_42_8 la opción viene desactivada y se activa con su command', async ({ page }) => {
+    await gotoGeneral(page, { fixtures: { settings: { ...defaultSettings } } });
+    const toggle = page.getByLabel('Arrancar con el sistema');
+    await expect(toggle).not.toBeChecked();
+    await expect(page.locator('.launch-at-login + p')).toContainText('espera en la bandeja');
+    await toggle.check();
+    await expect
+      .poll(async () =>
+        (await calls(page))
+          .filter((c) => c.type === 'settings.setLaunchAtLogin')
+          .map((c) => c.payload.enabled),
+      )
+      .toEqual([true]);
+    await expect(page.getByLabel('Arrancar con el sistema')).toBeChecked();
+  });
+
+  test('f_42_8 sin bandeja avisa de que arrancará visible y pasa axe', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await gotoGeneral(page, {
+      fixtures: {
+        settings: { ...defaultSettings },
+        backgroundInfo: { trayAvailable: false, warnNoTray: false, hidden: false },
+      },
+    });
+    await expect(page.locator('.launch-at-login + p')).toContainText(
+      'arrancará con la ventana visible',
+    );
+    await page.locator('.launch-at-login').scrollIntoViewIfNeeded();
+    await shot(page, 'arranque-oscuro');
+    await expectNoSeriousViolations(page, '.launch-at-login');
+    await shot(page, 'arranque-claro');
+  });
+});
+
+test.describe('F-42 E2E · Scroll, borrador y Cmd/Ctrl+Q (#260)', () => {
+  test('f_42_6 f_42_7 tras recargar vuelven el scroll del Historial y el borrador', async ({
+    page,
+  }) => {
+    await gotoProjects(page, { fixtures: { history: longHistory() } });
+    await openMainRepo(page);
+    await page.locator('.graph-scroll').evaluate((el) => {
+      el.scrollTop = 900;
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await page.keyboard.press('Control+I');
+    await page.locator('.assistant-input').fill('¿Qué rompió el build de anoche?');
+    await expect
+      .poll(async () => {
+        const raw = await page.evaluate(() => localStorage.getItem('arka.session'));
+        return JSON.parse(raw ?? '{}').repos?.[repoPath()];
+      })
+      .toMatchObject({ historyScroll: 900, assistantDraft: '¿Qué rompió el build de anoche?' });
+
+    await page.reload();
+    await expect(page.locator('.assistant-input')).toHaveValue('¿Qué rompió el build de anoche?');
+    await expect
+      .poll(() => page.locator('.graph-scroll').evaluate((el) => el.scrollTop))
+      .toBe(900);
+    await shot(page, 'scroll-y-borrador');
+  });
+
+  test('f_42_6 Cmd/Ctrl+Q está en la ayuda de atajos y pide salir', async ({ page }) => {
+    await gotoProjects(page);
+    await page.keyboard.press('Control+/');
+    await expect(page.getByText('Salir de Arka')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+q');
+    await expect
+      .poll(async () => (await calls(page)).filter((c) => c.command === 'app_quit').length)
+      .toBe(1);
   });
 });

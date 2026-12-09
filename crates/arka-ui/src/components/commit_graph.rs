@@ -241,6 +241,10 @@ pub fn CommitGraph(
     /// F-31: hashes visibles, para que la vista pida sus firmas en segundo plano.
     #[prop(optional, into)]
     on_visible: Option<Callback<Vec<String>>>,
+    /// F-42.6: desplazamiento guardado del Historial; se restaura al montar y se actualiza al
+    /// desplazarse.
+    #[prop(optional)]
+    saved_scroll: Option<RwSignal<f64>>,
 ) -> impl IntoView {
     let signatures = signatures.unwrap_or_else(|| Signal::derive(HashMap::new));
     let ref_drag = RwSignal::new(None::<RefDrag>);
@@ -367,12 +371,34 @@ pub fn CommitGraph(
         });
     }
 
+    // F-42.6: al montar con filas, vuelve al desplazamiento guardado (una sola vez).
+    let scroll_restored = StoredValue::new(false);
+    Effect::new(move |_| {
+        let Some(saved) = saved_scroll else { return };
+        if scroll_restored.get_value() || rows.with(Vec::is_empty) {
+            return;
+        }
+        let Some(el) = scroller.get() else { return };
+        scroll_restored.set_value(true);
+        let top = saved.get_untracked();
+        if top > 0.0 {
+            el.set_scroll_top(top as i32);
+            scroll_top.set(f64::from(el.scroll_top()));
+        }
+    });
+
     let on_scroll = move |_| {
         let Some(el) = scroller.get_untracked() else {
             return;
         };
         let st = f64::from(el.scroll_top());
         scroll_top.set(st);
+        if let Some(saved) = saved_scroll
+            && scroll_restored.get_value()
+            && saved.get_untracked() != st
+        {
+            saved.set(st);
+        }
         if st + f64::from(el.client_height()) > f64::from(el.scroll_height()) - ROW * PREFETCH_ROWS
         {
             on_end_reached.run(());

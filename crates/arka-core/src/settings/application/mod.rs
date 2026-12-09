@@ -6,4 +6,4 @@ pub mod ports;
 
 pub use git_config::*;
 pub use handlers::*;
-pub use ports::GitConfigGateway;
+pub use ports::{AutostartPort, GitConfigGateway};

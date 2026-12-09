@@ -32,6 +32,7 @@ fn main() {
             .collect::<Vec<_>>();
         std::process::exit(doctor::run(&filtered));
     }
+    let startup_args: Vec<String> = std::env::args().skip(1).collect();
     let app = tauri::Builder::default()
         // F-42: una sola instancia; abrir Arka otra vez muestra la ventana existente. Debe ser
         // el primer plugin.
@@ -46,13 +47,19 @@ fn main() {
                 .with_filter(|label| label == background::MAIN_WINDOW)
                 .build(),
         )
+        // F-42.8: «Arrancar con el sistema»; el SO lanza Arka con `--autostart`.
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(background::AUTOSTART_ARG)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         // F-34: sin permisos para la ventana; lo invoca el adaptador `updater::TauriUpdater`.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(smoke::SmokeReport::default())
-        .setup(|app| {
+        .setup(move |app| {
             // ARKA_USER_DATA permite aislar los datos (tests, modo smoke).
             let data_dir = match std::env::var_os("ARKA_USER_DATA") {
                 Some(dir) => PathBuf::from(dir),
@@ -64,6 +71,8 @@ fn main() {
             app.manage(background::BackgroundState::new(&data_dir));
             let tray = background::setup_tray(app.handle());
             background::set_tray_available(app.handle(), tray);
+            // F-42.8: la ventana nace oculta y se muestra salvo arranque con el sistema.
+            background::show_on_startup(app.handle(), &startup_args);
             if let Some(dir) = std::env::var_os("ARKA_SMOKE_DIR") {
                 smoke::spawn(app.handle().clone(), PathBuf::from(dir));
             }

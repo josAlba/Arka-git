@@ -162,6 +162,10 @@ pub struct AppSettingsDto {
     /// F-42: qué hace el botón de cerrar la ventana (por defecto, seguir en segundo plano).
     #[serde(default)]
     pub close_behavior: CloseBehavior,
+    /// F-42.8: arrancar con el sistema (oculto en la bandeja). Desactivado por defecto; solo
+    /// lo cambia `SetLaunchAtLogin`, que además lo registra en el sistema operativo.
+    #[serde(default)]
+    pub launch_at_login: bool,
 }
 
 /// F-42: comportamiento al cerrar la ventana principal.
@@ -399,6 +403,7 @@ impl Default for AppSettingsDto {
             gnupg_home: None,
             check_updates_on_start: DEFAULT_CHECK_UPDATES_ON_START,
             close_behavior: CloseBehavior::Background,
+            launch_at_login: false,
         }
     }
 }
@@ -577,6 +582,13 @@ pub struct UpdateSettings {
     pub patch: SettingsPatch,
 }
 message!(UpdateSettings, "settings.update", Command, ());
+
+/// F-42.8: activa o desactiva «Arrancar con el sistema» (registro del SO + ajuste guardado).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SetLaunchAtLogin {
+    pub enabled: bool,
+}
+message!(SetLaunchAtLogin, "settings.setLaunchAtLogin", Command, ());
 
 // ───────────────────────────── Workspace (F-01, F-19) ─────────────────────────────
 
@@ -7623,6 +7635,20 @@ mod tests {
     }
 
     #[test]
+    fn f_42_8_arrancar_con_el_sistema_viene_desactivado_y_tiene_su_command() {
+        assert!(!AppSettingsDto::default().launch_at_login);
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert!(!legacy.launch_at_login);
+        let on: SetLaunchAtLogin = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(on.enabled);
+        assert_eq!(SetLaunchAtLogin::TYPE, "settings.setLaunchAtLogin");
+        assert_eq!(SetLaunchAtLogin::KIND, MessageKind::Command);
+    }
+
+    #[test]
     fn f_42_al_cerrar_la_ventana_sigue_en_segundo_plano_por_defecto_y_es_compatible() {
         assert_eq!(
             AppSettingsDto::default().close_behavior,
@@ -8656,7 +8682,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true,"signatureBadges":true,"checkUpdatesOnStart":true,"closeBehavior":"background"}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true,"signatureBadges":true,"checkUpdatesOnStart":true,"closeBehavior":"background","launchAtLogin":false}"#
         );
 
         let patch: SettingsPatch =

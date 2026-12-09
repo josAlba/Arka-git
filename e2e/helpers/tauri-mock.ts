@@ -192,6 +192,10 @@ export async function installTauriMock(
             return [];
           case 'settings.get':
             return data.settings;
+          // F-42.8: el registro del SO no existe en el navegador; basta con el ajuste.
+          case 'settings.setLaunchAtLogin':
+            (data.settings as Record<string, unknown>).launchAtLogin = payload.enabled;
+            return null;
           case 'settings.update': {
             const patch = (payload.patch ?? {}) as Record<string, unknown>;
             Object.assign(data.settings, patch);

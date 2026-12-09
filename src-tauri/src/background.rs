@@ -11,12 +11,16 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use arka_contract::{AppSettingsDto, CloseBehavior, GetSettings, Language};
-use arka_core::settings::domain::{CloseContext, CloseDecision, CloseTrigger, decide_close};
+use arka_core::settings::application::AutostartPort;
+use arka_core::settings::domain::{
+    CloseContext, CloseDecision, CloseTrigger, decide_close, starts_hidden,
+};
 use arka_core::shared::Ctx;
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, WindowEvent, Wry};
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_notification::NotificationExt;
 
 use crate::ipc::AppState;
@@ -37,7 +41,8 @@ pub struct BackgroundState {
     tray_available: AtomicBool,
     /// La salida ya está decidida (o confirmada): `ExitRequested` no vuelve a preguntar.
     exit_allowed: AtomicBool,
-    status_item: Mutex<Option<MenuItem<Wry>>>,
+    /// «Abrir Arka», estado y «Salir»: se reetiquetan al cambiar el idioma (F-42.9).
+    tray_items: Mutex<Option<TrayItems>>,
     language: Mutex<Language>,
 }
 
@@ -47,7 +52,7 @@ impl BackgroundState {
             data_dir: data_dir.to_path_buf(),
             tray_available: AtomicBool::new(false),
             exit_allowed: AtomicBool::new(false),
-            status_item: Mutex::new(None),
+            tray_items: Mutex::new(None),
             language: Mutex::new(Language::Es),
         }
     }
@@ -80,6 +85,16 @@ impl BackgroundState {
     }
 }
 
+/// Entradas del menú de la bandeja que cambian de texto.
+struct TrayItems {
+    open: MenuItem<Wry>,
+    status: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+/// F-42.8: argumento con el que el sistema lanza Arka al iniciar sesión.
+pub const AUTOSTART_ARG: &str = "--autostart";
+
 /// Lo que la UI necesita saber (Ajustes → General y aviso de «sin bandeja»).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,6 +102,8 @@ pub struct BackgroundInfo {
     pub tray_available: bool,
     /// Primera vez que se arranca sin bandeja con «segundo plano»: la UI avisa una vez.
     pub warn_no_tray: bool,
+    /// La ventana está oculta en la bandeja (p. ej. al arrancar con el sistema).
+    pub hidden: bool,
 }
 
 /// Textos de la bandeja por idioma (la bandeja no pasa por el i18n del WASM).
@@ -272,7 +289,7 @@ pub fn setup_tray(app: &AppHandle<Wry>) -> bool {
         return false;
     }
     let texts = tray_texts(language);
-    let built = (|| -> tauri::Result<MenuItem<Wry>> {
+    let built = (|| -> tauri::Result<TrayItems> {
         let open = MenuItem::with_id(app, "arka-open", texts.open, true, None::<&str>)?;
         let status = MenuItem::with_id(
             app,
@@ -307,14 +324,14 @@ pub fn setup_tray(app: &AppHandle<Wry>) -> bool {
             builder = builder.icon(icon.clone());
         }
         builder.build(app)?;
-        Ok(status)
+        Ok(TrayItems { open, status, quit })
     })();
     match built {
-        Ok(status) => {
+        Ok(items) => {
             if let Some(bg) = background(app)
-                && let Ok(mut item) = bg.status_item.lock()
+                && let Ok(mut current) = bg.tray_items.lock()
             {
-                *item = Some(status);
+                *current = Some(items);
             }
             true
         }
@@ -329,10 +346,58 @@ pub fn setup_tray(app: &AppHandle<Wry>) -> bool {
 pub fn refresh_status<R: Runtime>(app: &AppHandle<R>) {
     let Some(bg) = background(app) else { return };
     let text = status_text(bg.language(), operations_running(app));
-    if let Ok(item) = bg.status_item.lock()
-        && let Some(item) = item.as_ref()
+    if let Ok(items) = bg.tray_items.lock()
+        && let Some(items) = items.as_ref()
     {
-        let _ = item.set_text(text);
+        let _ = items.status.set_text(text);
+    }
+}
+
+/// F-42.9: tras guardar los ajustes, la bandeja cambia de idioma al momento.
+pub fn apply_language<R: Runtime>(app: &AppHandle<R>, language: Language) {
+    let Some(bg) = background(app) else { return };
+    if let Ok(mut current) = bg.language.lock() {
+        *current = language;
+    }
+    let texts = tray_texts(language);
+    if let Ok(items) = bg.tray_items.lock()
+        && let Some(items) = items.as_ref()
+    {
+        let _ = items.open.set_text(texts.open);
+        let _ = items.quit.set_text(texts.quit);
+        let _ = items
+            .status
+            .set_text(status_text(language, operations_running(app)));
+    }
+}
+
+/// F-42.8: al arrancar, la ventana (creada oculta) se muestra salvo que la haya lanzado el
+/// sistema con «Arrancar con el sistema» activo y haya bandeja.
+pub fn show_on_startup(app: &AppHandle<Wry>, args: &[String]) {
+    let launched_at_login = args.iter().any(|a| a == AUTOSTART_ARG);
+    let settings = settings(app);
+    let tray = background(app).is_some_and(|bg| bg.tray_available());
+    if !starts_hidden(launched_at_login, settings.launch_at_login, tray)
+        && let Some(window) = app.get_webview_window(MAIN_WINDOW)
+    {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// F-42.8: adaptador de `AutostartPort` sobre `tauri-plugin-autostart`.
+pub struct TauriAutostart<R: Runtime>(pub AppHandle<R>);
+
+#[async_trait::async_trait]
+impl<R: Runtime> AutostartPort for TauriAutostart<R> {
+    async fn set_enabled(&self, enabled: bool) -> arka_core::shared::AppResult<()> {
+        let manager = self.0.autolaunch();
+        let result = if enabled {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
+        result.map_err(|e| arka_core::shared::DomainError::new("settings.autostart", e.to_string()))
     }
 }
 
@@ -349,9 +414,13 @@ pub fn app_background_info(app: AppHandle) -> BackgroundInfo {
     let warn_no_tray = !tray_available
         && settings(&app).close_behavior == CloseBehavior::Background
         && background(&app).is_some_and(|bg| bg.first_time(NO_TRAY_MARKER));
+    let hidden = app
+        .get_webview_window(MAIN_WINDOW)
+        .is_some_and(|w| !w.is_visible().unwrap_or(true));
     BackgroundInfo {
         tray_available,
         warn_no_tray,
+        hidden,
     }
 }
 

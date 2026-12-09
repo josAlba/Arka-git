@@ -94,6 +94,8 @@ pub fn App() -> impl IntoView {
                 _ => None,
             };
             match action {
+                // F-42.3: salir de verdad (con confirmación si hay operaciones en curso).
+                ShortcutAction::Quit => crate::components::background::quit(false),
                 ShortcutAction::Palette => {
                     let opening = !store.palette_open.get_untracked();
                     if opening {
