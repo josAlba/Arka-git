@@ -788,6 +788,11 @@ pub const DICT: &[Entry] = &[
     entry!("repo.health", "Salud", "Health"),
     entry!("repo.worktrees", "Worktrees", "Worktrees"),
     entry!("repo.fetch", "Fetch", "Fetch"),
+    entry!(
+        "repo.fetch_up_to_date",
+        "Fetch completado: no hay cambios en el remoto",
+        "Fetch completed: nothing new on the remote"
+    ),
     entry!("repo.pull", "Pull", "Pull"),
     entry!("repo.push", "Push", "Push"),
     entry!("repo.publish", "Publicar", "Publish"),

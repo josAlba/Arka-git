@@ -39,6 +39,7 @@ use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
 use crate::components::view_tabs::ViewTabs;
+use crate::fetch_changes::fetch_brought_changes;
 use crate::format::{basename, worktree_color};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
@@ -726,6 +727,28 @@ fn Sidebar(
     }
 }
 
+/// Lanza el fetch y devuelve si cambió alguna referencia remota o tag (F-08).
+/// Si no se pueden leer las referencias se asume que sí, para no dejar la vista desfasada.
+async fn fetch_and_detect_changes(
+    repo: String,
+    unattended: bool,
+) -> Result<bool, arka_contract::ErrorDto> {
+    let before = call(VcBranches { repo: repo.clone() }).await.ok();
+    let fetch = Fetch {
+        repo: repo.clone(),
+        unattended,
+    };
+    if unattended {
+        call(fetch).await?;
+    } else {
+        stream(fetch, |_| {}).0.await?;
+    }
+    Ok(match call(VcBranches { repo }).await {
+        Ok(after) => fetch_brought_changes(before.as_ref(), &after),
+        Err(_) => true,
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RemoteOp {
     Fetch,
@@ -976,53 +999,27 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             fetch_state.update(|s| s.started(js_sys::Date::now()));
         }
         let repo = current();
+        // El future devuelve si la vista debe recargarse: un fetch sin novedades no lo hace.
         let fut: std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<(), arka_contract::ErrorDto>>>,
+            Box<dyn std::future::Future<Output = Result<bool, arka_contract::ErrorDto>>>,
         > = match op {
-            RemoteOp::Fetch => Box::pin(
-                stream(
-                    Fetch {
-                        repo,
-                        unattended: false,
-                    },
-                    |_| {},
-                )
-                .0,
-            ),
+            RemoteOp::Fetch => Box::pin(fetch_and_detect_changes(repo, false)),
             RemoteOp::Pull => {
                 let (rebase, ff_only) = pull_kind.get_untracked().args();
-                Box::pin(
-                    stream(
-                        Pull {
-                            repo,
-                            rebase,
-                            ff_only,
-                        },
-                        |_| {},
-                    )
-                    .0,
-                )
+                let pull = Pull {
+                    repo,
+                    rebase,
+                    ff_only,
+                };
+                Box::pin(async move { stream(pull, |_| {}).0.await.map(|()| true) })
             }
-            RemoteOp::Push => Box::pin(
-                stream(
-                    Push {
-                        repo,
-                        set_upstream: false,
-                    },
-                    |_| {},
-                )
-                .0,
-            ),
-            RemoteOp::Publish => Box::pin(
-                stream(
-                    Push {
-                        repo,
-                        set_upstream: true,
-                    },
-                    |_| {},
-                )
-                .0,
-            ),
+            RemoteOp::Push | RemoteOp::Publish => {
+                let push = Push {
+                    repo,
+                    set_upstream: op == RemoteOp::Publish,
+                };
+                Box::pin(async move { stream(push, |_| {}).0.await.map(|()| true) })
+            }
         };
         spawn(async move {
             let result = fut.await;
@@ -1030,12 +1027,14 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             if op == RemoteOp::Fetch {
                 let now = js_sys::Date::now();
                 fetch_state.try_update(|s| match &result {
-                    Ok(()) => s.succeeded(now),
+                    Ok(_) => s.succeeded(now),
                     Err(e) => s.failed(now, e.message.clone()),
                 });
             }
+            let changed = !matches!(result, Ok(false));
             match result {
-                Ok(()) => store.success(format!("{} completado", op.label()), None),
+                Ok(true) => store.success(format!("{} completado", op.label()), None),
+                Ok(false) => store.success(t("repo.fetch_up_to_date"), None),
                 Err(e) => {
                     let retry = retry_remote
                         .get_value()
@@ -1059,7 +1058,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 }
             }
             busy.try_set(None);
-            reload.run(());
+            // Un fetch sin novedades no recarga estado, ramas ni grafo.
+            if changed {
+                reload.run(());
+            }
         });
     };
     retry_remote.set_value(Some(Callback::new(remote_op)));
@@ -1075,18 +1077,14 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         fetch_state.update(|s| s.started(js_sys::Date::now()));
         let repo = current();
         spawn(async move {
-            let result = call(Fetch {
-                repo,
-                unattended: true,
-            })
-            .await;
+            let result = fetch_and_detect_changes(repo, true).await;
             store.end_network(&tab);
             let at = js_sys::Date::now();
             now.try_set(at);
             let notify_failure = result.is_err()
                 && fetch_state.with_untracked(autofetch::FetchState::should_notify_failure);
             fetch_state.try_update(|s| match &result {
-                Ok(()) => s.succeeded(at),
+                Ok(_) => s.succeeded(at),
                 // Sin toasts: el error queda en el tooltip del indicador.
                 Err(e) => s.failed(at, e.message.clone()),
             });
@@ -1098,8 +1096,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     e.message.clone(),
                 );
             }
-            // Ahead/behind, ramas remotas e Historial se recargan con el mismo tick de siempre.
-            if result.is_ok() {
+            // Ahead/behind, ramas remotas e Historial se recargan con el mismo tick de siempre,
+            // pero solo si el fetch trajo (o podó) referencias.
+            if matches!(result, Ok(true)) {
                 reload.run(());
             }
         });
