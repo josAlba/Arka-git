@@ -1262,6 +1262,12 @@ pub const DICT: &[Entry] = &[
         "Ver y preparar los cambios pendientes sin salir del historial",
         "View and stage pending changes without leaving history"
     ),
+    entry!(
+        "graph.wip_in_changes",
+        "Abrir en la vista Cambios",
+        "Open in the Changes view"
+    ),
+    entry!("graph.wip_stash", "Guardar en stash…", "Save to stash…"),
     entry!("graph.parent", "Ir al commit padre", "Go to parent commit"),
     entry!(
         "graph.compare_parent",

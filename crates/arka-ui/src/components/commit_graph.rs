@@ -232,6 +232,9 @@ pub fn CommitGraph(
     wip: Option<Signal<Option<WipInfo>>>,
     #[prop(optional, into)] wip_selected: Option<Signal<bool>>,
     #[prop(optional, into)] on_wip: Option<Callback<()>>,
+    /// Clic derecho en la fila WIP: posición del puntero para su menú contextual.
+    #[prop(optional, into)]
+    on_wip_context: Option<Callback<(f64, f64)>>,
     /// F-02.6: una rama se ha soltado sobre otra fila (origen, destino y posición del puntero).
     #[prop(optional, into)]
     on_ref_drop: Option<Callback<(DragRef, DropTarget, f64, f64)>>,
@@ -809,6 +812,12 @@ pub fn CommitGraph(
                         cb.run(());
                     }
                 }
+                on:contextmenu=move |e: web_sys::MouseEvent| {
+                    e.prevent_default();
+                    if let Some(cb) = on_wip_context {
+                        cb.run((f64::from(e.client_x()), f64::from(e.client_y())));
+                    }
+                }
             >
                 <span class="graph-wip-refs" style=move || format!("width: {}px", refs_width.get())></span>
                 <span class="graph-wip-lane" style=move || format!("width: {}px", graph_width.get())>
@@ -869,7 +878,12 @@ pub fn CommitGraph(
     };
 
     view! {
-        <div class="commit-graph" class:ref-dragging=move || drop_hash.with(Option::is_some) || ref_drag.with(|d| d.as_ref().is_some_and(|d| d.active))>
+        // El grafo es una superficie de la app: el menú nativo del texto (Buscar, Traducir…)
+        // nunca aparece; las filas y la fila WIP abren el suyo propio.
+        <div
+            class="commit-graph"
+            on:contextmenu=|e: web_sys::MouseEvent| e.prevent_default()
+            class:ref-dragging=move || drop_hash.with(Option::is_some) || ref_drag.with(|d| d.as_ref().is_some_and(|d| d.active))>
             {ghost}
             {header}
             {wip_row}
