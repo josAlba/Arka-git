@@ -58,7 +58,7 @@ const STEPS: &[Step] = &[
     },
     Step {
         name: "02b-pull-menu",
-        action: "arkaClick('.tool-caret'); setTimeout(() => arkaClick('.tool-caret'), 3500)",
+        action: "arkaClick('.tool-caret'); setTimeout(() => arkaClick('.tool-menu-backdrop'), 3500)",
         expect: (".tool-menu", 1),
     },
     Step {
