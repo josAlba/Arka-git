@@ -17,7 +17,7 @@ use super::home::CountUp;
 use super::sparse::RepoSparseSection;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::remove_all_worktrees::RemoveAllWorktreesWizard;
-use crate::components::ui::{Callout, CommandPreview, Dialog};
+use crate::components::ui::{Callout, CommandPreview, Dialog, ErrorState};
 use crate::format::format_size;
 use crate::health_dashboard::{
     self as hd, ChartBox, CheckKind, CheckState, HealthInput, HealthLevel, MaintenanceFrequency,
@@ -666,10 +666,21 @@ pub fn RepoHealthView(
         }
     };
 
+    // #268: mientras carga, skeleton; si el análisis ha fallado, un aviso (el error se
+    // explica una sola vez arriba) en lugar de un skeleton eterno.
+    let placeholder = move || {
+        if health.error.with(Option::is_some) {
+            view! { <p class="health-card-unavailable">{move || t("health.card_unavailable")}</p> }
+                .into_any()
+        } else {
+            view! { <div class="health-skeleton"></div> }.into_any()
+        }
+    };
+
     // ───────── Fila 1: puntuación y recomendaciones ─────────
     let score_card = move || {
         let Some((score, level, checks, _)) = summary.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         view! {
             <div class="health-score">
@@ -715,7 +726,7 @@ pub fn RepoHealthView(
 
     let reco_card = move || {
         let Some((_, _, _, recs)) = summary.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         let top = recs.first().copied().unwrap_or(Recommendation::AllGood);
         let rest: Vec<Recommendation> = recs.iter().skip(1).copied().collect();
@@ -785,7 +796,7 @@ pub fn RepoHealthView(
     // ───────── Fila 2: almacén y evolución ─────────
     let store_card = move || {
         let Some(h) = health.data.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         let RepoHealthDto { size, .. } = h;
         let (loose_pct, pack_pct) = hd::stacked_bar(size.loose_size_bytes, size.pack_size_bytes);
@@ -828,7 +839,15 @@ pub fn RepoHealthView(
 
     let trend_card = move || {
         if let Some(e) = history.error.get() {
-            return view! { <Callout kind="danger">{e.message}</Callout> }.into_any();
+            return view! {
+                <ErrorState
+                    title=move || t("health.trend_failed")
+                    error=e
+                    on_retry=move |()| history.reload()
+                    compact=true
+                />
+            }
+            .into_any();
         }
         match history.data.get() {
             Some(samples) => trend_chart(samples),
@@ -839,7 +858,7 @@ pub fn RepoHealthView(
     // ───────── Fila 3: ramas remotas, worktrees e integridad ─────────
     let remotes_card = move || {
         let Some(h) = health.data.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         let stale = h.stale_remote_branches.len();
         let remotes = h.remotes.clone();
@@ -912,7 +931,7 @@ pub fn RepoHealthView(
 
     let worktrees_card = move || {
         let Some(h) = health.data.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         let items = h.orphan_worktrees.clone();
         let count = items.len();
@@ -1035,9 +1054,12 @@ pub fn RepoHealthView(
     let maintenance_card = move || {
         if let Some(e) = maintenance.error.get() {
             return view! {
-                <Callout kind="danger">
-                    {move || t("health.maintenance_query_failed")} {e.message}
-                </Callout>
+                <ErrorState
+                    title=move || t("health.maintenance_query_failed")
+                    error=e
+                    on_retry=move |()| maintenance.reload()
+                    compact=true
+                />
             }
             .into_any();
         }
@@ -1093,12 +1115,12 @@ pub fn RepoHealthView(
                     .get()
                     .map(|e| {
                         view! {
-                            <Callout kind="danger">
-                                {move || t("health.load_failed")} {e.message}
-                                <button class="btn sm" on:click=move |_| reload()>
-                                    {move || t("health.retry")}
-                                </button>
-                            </Callout>
+                            <ErrorState
+                                title=move || t("health.load_failed")
+                                error=e
+                                on_retry=move |()| reload()
+                                compact=true
+                            />
                         }
                     })
             }}

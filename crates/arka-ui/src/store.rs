@@ -975,12 +975,9 @@ impl Store {
     ) {
         let id = self.toast_seq.with_value(|n| n + 1);
         self.toast_seq.set_value(id);
-        // Un aviso con enlace dura más: hay que tener tiempo de pulsarlo.
-        let ms = if kind == ToastKind::Error || action.is_some() {
-            8000
-        } else {
-            4000
-        };
+        // #268: un error se queda hasta cerrarlo; un aviso con enlace dura más.
+        let lifetime =
+            crate::git_errors::toast_lifetime_ms(kind == ToastKind::Error, action.is_some());
         self.toasts.update(|t| {
             t.push(Toast {
                 id,
@@ -990,8 +987,10 @@ impl Store {
                 action,
             })
         });
-        let store = *self;
-        set_timeout(move || store.dismiss(id), Duration::from_millis(ms));
+        if let Some(ms) = lifetime {
+            let store = *self;
+            set_timeout(move || store.dismiss(id), Duration::from_millis(ms));
+        }
     }
 
     /// F-25.6: aviso no bloqueante tras una operación que reescribe historia

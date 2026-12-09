@@ -5202,8 +5202,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "health.load_failed",
-        "No se pudo leer la salud del repositorio: ",
-        "Could not read the repository health: "
+        "No se pudo leer la salud del repositorio",
+        "Could not read the repository health"
     ),
     entry!("health.object_store", "Almacén de objetos", "Object store"),
     entry!("health.loose_objects", "Objetos sueltos", "Loose objects"),
@@ -5285,13 +5285,12 @@ pub const DICT: &[Entry] = &[
         "Recomendaciones",
         "Recommendations"
     ),
-    entry!("health.retry", "Reintentar", "Retry"),
     entry!("health.no_remotes", "sin remotos", "no remotes"),
     entry!("health.stale_branches", "{n} obsoleta(s)", "{n} stale"),
     entry!(
         "health.maintenance_query_failed",
-        "No se pudo consultar el mantenimiento: ",
-        "Could not query maintenance: "
+        "No se pudo consultar el mantenimiento",
+        "Could not query maintenance"
     ),
     entry!(
         "health.integrity_hint",
@@ -12557,6 +12556,259 @@ pub const DICT: &[Entry] = &[
         "Could not change start with the system"
     ),
     entry!("shortcuts.quit", "Salir de Arka", "Quit Arka"),
+    // ─────────── Errores que enseñan (#268) ───────────
+    entry!(
+        "errors.not_repo_title",
+        "No es un repositorio git",
+        "Not a git repository"
+    ),
+    entry!(
+        "errors.not_repo_cause",
+        "La carpeta no contiene un repositorio git, o se ha movido o borrado.",
+        "The folder does not contain a git repository, or it was moved or deleted."
+    ),
+    entry!(
+        "errors.not_repo_action",
+        "Comprueba la ruta del proyecto o vuelve a añadirlo desde Proyectos.",
+        "Check the project path or add it again from Projects."
+    ),
+    entry!(
+        "errors.bad_object_title",
+        "Faltan objetos o están dañados",
+        "Objects are missing or damaged"
+    ),
+    entry!(
+        "errors.bad_object_cause",
+        "Git no encuentra un objeto al que apunta el repositorio (por ejemplo, HEAD). Suele pasar tras una copia incompleta o un fallo del disco.",
+        "Git cannot find an object the repository points to (for example, HEAD). This usually follows an incomplete copy or a disk failure."
+    ),
+    entry!(
+        "errors.bad_object_action",
+        "Abre Salud y verifica la integridad (git fsck) para localizar el daño.",
+        "Open Health and verify integrity (git fsck) to find the damage."
+    ),
+    entry!(
+        "errors.no_commits_title",
+        "La rama aún no tiene commits",
+        "The branch has no commits yet"
+    ),
+    entry!(
+        "errors.no_commits_cause",
+        "El repositorio está recién creado y no hay nada que mostrar.",
+        "The repository is brand new and there is nothing to show."
+    ),
+    entry!(
+        "errors.no_commits_action",
+        "Haz el primer commit desde Cambios.",
+        "Make the first commit from Changes."
+    ),
+    entry!(
+        "errors.locked_title",
+        "El repositorio está bloqueado",
+        "The repository is locked"
+    ),
+    entry!(
+        "errors.locked_cause",
+        "Otro proceso de git está trabajando, o uno anterior se cortó y dejó el archivo index.lock.",
+        "Another git process is running, or a previous one was interrupted and left index.lock behind."
+    ),
+    entry!(
+        "errors.locked_action",
+        "Espera a que termine. Si no hay ningún git en marcha, borra .git/index.lock y reintenta.",
+        "Wait for it to finish. If no git is running, delete .git/index.lock and retry."
+    ),
+    entry!(
+        "errors.ownership_title",
+        "Git no confía en esta carpeta",
+        "Git does not trust this folder"
+    ),
+    entry!(
+        "errors.ownership_cause",
+        "La carpeta pertenece a otro usuario y git la bloquea por seguridad.",
+        "The folder belongs to another user and git blocks it for safety."
+    ),
+    entry!(
+        "errors.ownership_action",
+        "Si confías en ella, ejecuta git config --global --add safe.directory con su ruta.",
+        "If you trust it, run git config --global --add safe.directory with its path."
+    ),
+    entry!(
+        "errors.permission_title",
+        "Faltan permisos",
+        "Missing permissions"
+    ),
+    entry!(
+        "errors.permission_cause",
+        "Tu usuario no puede leer o escribir algunos archivos del repositorio.",
+        "Your user cannot read or write some files in the repository."
+    ),
+    entry!(
+        "errors.permission_action",
+        "Revisa los permisos de la carpeta del repositorio y reintenta.",
+        "Check the permissions of the repository folder and retry."
+    ),
+    entry!(
+        "errors.auth_title",
+        "El remoto no te reconoce",
+        "The remote does not recognise you"
+    ),
+    entry!(
+        "errors.auth_cause",
+        "Ha rechazado tus credenciales o tu clave SSH.",
+        "It rejected your credentials or your SSH key."
+    ),
+    entry!(
+        "errors.auth_action",
+        "Revisa tus credenciales o tus claves SSH en Ajustes y reintenta.",
+        "Check your credentials or SSH keys in Settings and retry."
+    ),
+    entry!(
+        "errors.network_title",
+        "Sin conexión con el remoto",
+        "Cannot reach the remote"
+    ),
+    entry!(
+        "errors.network_cause",
+        "No se ha podido contactar con el servidor del remoto.",
+        "The remote server could not be contacted."
+    ),
+    entry!(
+        "errors.network_action",
+        "Comprueba tu conexión o la URL del remoto y reintenta.",
+        "Check your connection or the remote URL and retry."
+    ),
+    entry!(
+        "errors.not_installed_title",
+        "No se encuentra git",
+        "git was not found"
+    ),
+    entry!(
+        "errors.not_installed_cause",
+        "Arka necesita git y no lo encuentra en el sistema.",
+        "Arka needs git and cannot find it on this system."
+    ),
+    entry!(
+        "errors.not_installed_action",
+        "Instala git o indica su ruta en Ajustes.",
+        "Install git or set its path in Settings."
+    ),
+    entry!(
+        "errors.timeout_title",
+        "Git ha tardado demasiado",
+        "Git took too long"
+    ),
+    entry!(
+        "errors.timeout_cause",
+        "La operación superó el tiempo máximo y se ha detenido.",
+        "The operation exceeded the time limit and was stopped."
+    ),
+    entry!(
+        "errors.timeout_action",
+        "Reintenta. Si el repositorio es muy grande, optimízalo desde Salud.",
+        "Retry. If the repository is very large, optimise it from Health."
+    ),
+    entry!(
+        "errors.cancelled_title",
+        "Operación cancelada",
+        "Operation cancelled"
+    ),
+    entry!(
+        "errors.cancelled_cause",
+        "Se ha detenido antes de terminar.",
+        "It stopped before finishing."
+    ),
+    entry!(
+        "errors.cancelled_action",
+        "Vuelve a lanzarla cuando quieras.",
+        "Run it again whenever you want."
+    ),
+    entry!(
+        "errors.local_changes_title",
+        "Hay cambios sin guardar",
+        "There are unsaved changes"
+    ),
+    entry!(
+        "errors.local_changes_cause",
+        "La operación sobrescribiría cambios que no están en ningún commit.",
+        "The operation would overwrite changes that are not in any commit."
+    ),
+    entry!(
+        "errors.local_changes_action",
+        "Haz commit o guárdalos en un stash y reintenta.",
+        "Commit them or stash them and retry."
+    ),
+    entry!(
+        "errors.conflict_title",
+        "Hay conflictos",
+        "There are conflicts"
+    ),
+    entry!(
+        "errors.conflict_cause",
+        "Git no ha podido combinar los cambios por sí solo.",
+        "Git could not combine the changes on its own."
+    ),
+    entry!(
+        "errors.conflict_action",
+        "Resuelve los conflictos desde Cambios y continúa.",
+        "Resolve the conflicts from Changes and continue."
+    ),
+    entry!(
+        "errors.push_rejected_title",
+        "El remoto tiene cambios nuevos",
+        "The remote has new changes"
+    ),
+    entry!(
+        "errors.push_rejected_cause",
+        "El remoto tiene commits que tu rama aún no tiene.",
+        "The remote has commits your branch does not have yet."
+    ),
+    entry!(
+        "errors.push_rejected_action",
+        "Trae los cambios (pull) y vuelve a subir.",
+        "Pull the changes and push again."
+    ),
+    entry!(
+        "errors.no_upstream_title",
+        "La rama no tiene remoto",
+        "The branch has no remote"
+    ),
+    entry!(
+        "errors.no_upstream_cause",
+        "La rama no sigue a ninguna rama remota.",
+        "The branch does not track any remote branch."
+    ),
+    entry!(
+        "errors.no_upstream_action",
+        "Publícala con «Publicar rama».",
+        "Publish it with “Publish branch”."
+    ),
+    entry!(
+        "errors.unknown_title",
+        "Algo ha fallado",
+        "Something went wrong"
+    ),
+    entry!(
+        "errors.unknown_cause",
+        "Git ha devuelto un error que Arka no sabe explicar.",
+        "Git returned an error Arka cannot explain."
+    ),
+    entry!(
+        "errors.unknown_action",
+        "Reintenta. Si se repite, revisa el detalle técnico.",
+        "Retry. If it happens again, check the technical details."
+    ),
+    entry!("errors.details", "Detalle técnico", "Technical details"),
+    entry!("toast.dismiss", "Cerrar aviso", "Dismiss notification"),
+    entry!(
+        "health.card_unavailable",
+        "Sin datos: no se pudo analizar el repositorio.",
+        "No data: the repository could not be analysed."
+    ),
+    entry!(
+        "health.trend_failed",
+        "No se pudo cargar la evolución",
+        "Could not load the trend"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {
