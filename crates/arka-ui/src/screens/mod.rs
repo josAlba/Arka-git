@@ -15,6 +15,7 @@ pub mod projects;
 pub mod reflog;
 pub mod remotes;
 pub mod repo;
+pub mod review;
 pub mod settings;
 pub mod ssh;
 pub mod ssh_keys;

@@ -6,7 +6,7 @@ use std::time::Duration;
 use arka_contract::{
     AiProviderKind, ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
     DEFAULT_NOTIFICATIONS_ENABLED, DEFAULT_SIGNATURE_BADGES, ErrorDto, HistoryFilterDto,
-    HookFailureDto, ProjectSnapshotDto, WorkspaceSnapshot,
+    HookFailureDto, ProjectSnapshotDto, ReviewTargetDto, WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -58,6 +58,8 @@ pub enum RepoView {
     Hooks,
     /// F-30: comparar dos ramas, tags o commits.
     Compare,
+    /// F-33: revisión de código de una PR o una rama.
+    Review,
 }
 
 /// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
@@ -180,6 +182,8 @@ struct RepoArc {
     compare_request: ArcRwSignal<Option<CompareRequest>>,
     /// F-30: adjunto que otra vista pide añadir al asistente.
     assistant_attachment: ArcRwSignal<Option<ChatAttachmentDto>>,
+    /// F-33: revisión pedida desde la pestaña GitHub o la barra lateral.
+    review_request: ArcRwSignal<Option<ReviewTargetDto>>,
     /// F-08.1: último fetch (manual o automático) para el indicador y el temporizador.
     fetch_state: ArcRwSignal<FetchState>,
     /// F-08.1: hay un fetch/pull/push en curso; el fetch automático espera.
@@ -215,6 +219,7 @@ impl RepoArc {
             changes_focus: ArcRwSignal::new(None),
             compare_request: ArcRwSignal::new(None),
             assistant_attachment: ArcRwSignal::new(None),
+            review_request: ArcRwSignal::new(None),
             fetch_state: ArcRwSignal::new(FetchState::default()),
             network_busy: ArcRwSignal::new(false),
         }
@@ -976,6 +981,18 @@ impl Store {
         arc.compare_request
             .set(Some(CompareRequest { base, compared }));
         arc.view.set(RepoView::Compare);
+    }
+
+    /// F-33: revisión pendiente de abrir en la vista «Revisión».
+    pub fn review_request(&self, repo: &str) -> RwSignal<Option<ReviewTargetDto>> {
+        RwSignal::from(self.arc(repo).review_request)
+    }
+
+    /// F-33: abre «Revisión» con una PR o una rama.
+    pub fn request_review(&self, repo: &str, target: ReviewTargetDto) {
+        let arc = self.arc(repo);
+        arc.review_request.set(Some(target));
+        arc.view.set(RepoView::Review);
     }
 
     /// F-30: adjunto pendiente para el asistente del repositorio.

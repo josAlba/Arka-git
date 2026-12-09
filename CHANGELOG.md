@@ -6,6 +6,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Revisión de código** (F-33, #191, MVP): nueva pestaña «Revisión» que se abre con «Revisar» en una PR de la
+  pestaña GitHub o con «Revisar rama» en el menú contextual de una rama. Reutiliza la comparación de F-30
+  (`base...head`) y añade:
+  - casilla «Revisado» por archivo guardada en local por repositorio, PR o rama y blob: si el archivo cambia vuelve a
+    pendiente («Cambió desde tu revisión»); barra de progreso «7 / 12 revisados» y filtros Todos / Pendientes /
+    Revisados;
+  - comentarios en borrador en cualquier línea del diff (ruta, línea, lado y commit head), editables y eliminables,
+    y «Publicar revisión…» en PRs de GitHub con un wizard de resumen y confirmación que envía una única revisión con
+    `gh api` (cuerpo por stdin);
+  - comentarios de revisión ya publicados en la PR, en línea en el diff;
+  - «Revisar con IA» de todo el cambio o de un archivo con el proveedor configurado: los hallazgos (severidad, línea,
+    mensaje y sugerencia) llegan como comentarios sugeridos que se aceptan, editan o descartan; nunca se muestra el
+    JSON crudo ni se publica nada sin confirmar;
+  - seguimiento de correcciones: cada comentario indica «Posiblemente corregido» si sus líneas cambiaron desde el
+    commit en que se escribió o «Pendiente» si no.
+  Fuera de esta entrega: resolver hilos, aprobar o pedir cambios, GitLab/Bitbucket y aprobaciones de varios revisores.
 - **Hooks de git visibles y gestionables** (F-29, #201): nueva pestaña «Hooks» del repositorio con cada hook de
   `.git/hooks` o de `core.hooksPath` (nombre, ruta, activo, ejecutable, gestor husky / lefthook / pre-commit y última
   salida conocida).

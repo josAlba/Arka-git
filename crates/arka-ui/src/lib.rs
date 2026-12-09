@@ -26,6 +26,7 @@ pub mod memory_graph;
 pub mod metro_map;
 pub mod panels;
 pub mod remote_helpers;
+pub mod review;
 pub mod shortcuts;
 pub mod ssh;
 pub mod ssh_keys;

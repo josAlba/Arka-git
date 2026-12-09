@@ -8926,6 +8926,213 @@ pub const DICT: &[Entry] = &[
         "Comparar ramas, tags o commits",
         "Compare branches, tags or commits"
     ),
+    // ─────────── F-33 · Revisión de código ───────────
+    entry!("repo.review", "Revisión", "Review"),
+    entry!("repo.review_branch", "Revisar rama", "Review branch"),
+    entry!("github.review_pr", "Revisar", "Review"),
+    entry!("review.title", "Revisión", "Review"),
+    entry!(
+        "review.subtitle",
+        "Revisa los cambios de una PR o una rama, marca lo revisado y comenta líneas.",
+        "Review the changes of a PR or a branch, mark what you reviewed and comment on lines."
+    ),
+    entry!(
+        "review.loading",
+        "Cargando la revisión…",
+        "Loading the review…"
+    ),
+    entry!(
+        "review.empty",
+        "Elige una PR en GitHub o «Revisar rama» en la barra lateral",
+        "Pick a PR in GitHub or «Review branch» in the sidebar"
+    ),
+    entry!("review.base", "Base", "Base"),
+    entry!("review.head", "Rama revisada", "Reviewed branch"),
+    entry!("review.open", "Revisar", "Review"),
+    entry!(
+        "review.refs_required",
+        "Indica la base y la rama que quieres revisar",
+        "Enter the base and the branch you want to review"
+    ),
+    entry!(
+        "review.progress",
+        "{n} / {total} revisados",
+        "{n} / {total} reviewed"
+    ),
+    entry!(
+        "review.progress_label",
+        "Progreso de la revisión",
+        "Review progress"
+    ),
+    entry!("review.filter", "Filtrar archivos", "Filter files"),
+    entry!("review.filter_all", "Todos", "All"),
+    entry!("review.filter_pending", "Pendientes", "Pending"),
+    entry!("review.filter_reviewed", "Revisados", "Reviewed"),
+    entry!("review.files", "Archivos", "Files"),
+    entry!(
+        "review.no_files",
+        "No hay archivos cambiados",
+        "No changed files"
+    ),
+    entry!(
+        "review.no_files_filter",
+        "Ningún archivo con este filtro",
+        "No files match this filter"
+    ),
+    entry!("review.reviewed", "Revisado", "Reviewed"),
+    entry!(
+        "review.reviewed_aria",
+        "Revisado: {path}",
+        "Reviewed: {path}"
+    ),
+    entry!(
+        "review.changed_since",
+        "Cambió desde tu revisión",
+        "Changed since your review"
+    ),
+    entry!(
+        "review.changed_hint",
+        "Lo marcaste como revisado, pero tiene commits nuevos",
+        "You marked it as reviewed, but it has new commits"
+    ),
+    entry!(
+        "review.mark_failed",
+        "No se pudo guardar el estado del archivo",
+        "Couldn't save the file state"
+    ),
+    entry!("review.diff", "Diferencias", "Differences"),
+    entry!(
+        "review.select_file",
+        "Elige un archivo para ver sus cambios",
+        "Pick a file to see its changes"
+    ),
+    entry!(
+        "review.comment_line",
+        "Comentar la línea {line}",
+        "Comment on line {line}"
+    ),
+    entry!(
+        "review.comment_on",
+        "Comentario en la línea {line}",
+        "Comment on line {line}"
+    ),
+    entry!(
+        "review.comment_placeholder",
+        "Escribe tu comentario…",
+        "Write your comment…"
+    ),
+    entry!("review.add_draft", "Añadir borrador", "Add draft"),
+    entry!("review.save_draft", "Guardar borrador", "Save draft"),
+    entry!("review.delete_draft", "Eliminar", "Delete"),
+    entry!(
+        "review.draft_failed",
+        "No se pudo guardar el borrador",
+        "Couldn't save the draft"
+    ),
+    entry!("review.draft_badge", "Borrador", "Draft"),
+    entry!("review.open_on_github", "Ver en GitHub", "View on GitHub"),
+    entry!("review.side_left", "(versión base)", "(base version)"),
+    entry!("review.side_right", "(versión nueva)", "(new version)"),
+    entry!("review.comments", "Comentarios", "Comments"),
+    entry!("review.drafts", "Mis borradores", "My drafts"),
+    entry!(
+        "review.no_drafts",
+        "Pulsa «+» en una línea del diff para comentar",
+        "Press «+» on a diff line to comment"
+    ),
+    entry!(
+        "review.published_comments",
+        "Comentarios en la PR",
+        "Comments on the PR"
+    ),
+    entry!(
+        "review.no_published",
+        "La PR no tiene comentarios de revisión",
+        "The PR has no review comments"
+    ),
+    entry!("review.fix_pending", "Pendiente", "Pending"),
+    entry!(
+        "review.fix_pending_hint",
+        "Hay commits nuevos, pero no tocan las líneas comentadas",
+        "There are new commits, but they don't touch the commented lines"
+    ),
+    entry!(
+        "review.fix_fixed",
+        "Posiblemente corregido",
+        "Possibly fixed"
+    ),
+    entry!(
+        "review.fix_fixed_hint",
+        "Las líneas comentadas cambiaron desde el comentario",
+        "The commented lines changed since the comment"
+    ),
+    entry!("review.ai_all", "Revisar con IA", "Review with AI"),
+    entry!(
+        "review.ai_file",
+        "Revisar archivo con IA",
+        "Review file with AI"
+    ),
+    entry!(
+        "review.ai_suggestions",
+        "Sugerencias de la IA",
+        "AI suggestions"
+    ),
+    entry!(
+        "review.ai_hint",
+        "Las sugerencias no se publican: acéptalas como borrador, edítalas o descártalas.",
+        "Suggestions are never published: accept them as drafts, edit or discard them."
+    ),
+    entry!(
+        "review.ai_nothing",
+        "La IA no encontró nada que comentar",
+        "The AI found nothing to comment on"
+    ),
+    entry!(
+        "review.ai_failed",
+        "No se pudo revisar con IA",
+        "Couldn't review with AI"
+    ),
+    entry!("review.severity_error", "Error", "Error"),
+    entry!("review.severity_warning", "Aviso", "Warning"),
+    entry!("review.severity_info", "Info", "Info"),
+    entry!("review.suggestion_label", "Sugerencia", "Suggestion"),
+    entry!("review.accept", "Aceptar", "Accept"),
+    entry!("review.discard", "Descartar", "Discard"),
+    entry!(
+        "review.publish",
+        "Publicar revisión ({n})…",
+        "Publish review ({n})…"
+    ),
+    entry!(
+        "review.publish_title",
+        "Publicar revisión en la PR #{number}",
+        "Publish review on PR #{number}"
+    ),
+    entry!(
+        "review.publish_summary",
+        "Se enviarán {n} comentarios como una única revisión de la PR #{number}.",
+        "{n} comments will be sent as a single review of PR #{number}."
+    ),
+    entry!(
+        "review.publish_body",
+        "Comentario general (opcional)",
+        "Overall comment (optional)"
+    ),
+    entry!(
+        "review.publish_warning",
+        "Vas a publicar {n} comentarios en GitHub (PR #{number}). Todo el que tenga acceso a la PR los verá.",
+        "You're about to publish {n} comments on GitHub (PR #{number}). Everyone with access to the PR will see them."
+    ),
+    entry!(
+        "review.publish_confirm",
+        "Publicar revisión",
+        "Publish review"
+    ),
+    entry!(
+        "review.published",
+        "Revisión publicada: {n} comentarios en la PR #{number}",
+        "Review published: {n} comments on PR #{number}"
+    ),
     entry!("compare.title", "Comparar", "Compare"),
     entry!(
         "compare.subtitle",

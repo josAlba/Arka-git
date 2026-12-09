@@ -49,6 +49,12 @@ export async function installTauriMock(
           name: String(r.path).split('/').pop(),
         };
       };
+      // F-33: estado local de la revisión (archivos revisados y borradores de la sesión).
+      const reviewState = {
+        reviewed: { ...(data.reviewReviewed as Record<string, string>) },
+        drafts: [] as Array<Record<string, unknown>>,
+        seq: 0,
+      };
       const w = window as unknown as Record<string, unknown>;
 
       const detailFor = (hash: string) => {
@@ -416,6 +422,61 @@ export async function installTauriMock(
             };
           case 'vc.compareFileDiff':
             return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
+          case 'review.open': {
+            const files = (data.reviewFiles as Array<Record<string, unknown>>).map((f) => {
+              const seen = reviewState.reviewed[String(f.path)];
+              const state = seen === undefined ? 'pending' : seen === f.blob ? 'reviewed' : 'changed';
+              return { ...f, state };
+            });
+            return {
+              target: payload.target,
+              baseHash: 'b'.repeat(40),
+              headHash: 'f'.repeat(40),
+              mergeBase: '1'.repeat(40),
+              files,
+              reviewed: files.filter((f) => f.state === 'reviewed').length,
+              total: files.length,
+              drafts: reviewState.drafts,
+            };
+          }
+          case 'review.markFile':
+            if (payload.reviewed) {
+              reviewState.reviewed[String(payload.path)] = String(payload.blob);
+            } else {
+              delete reviewState.reviewed[String(payload.path)];
+            }
+            return null;
+          case 'review.saveDraft': {
+            const existing = reviewState.drafts.find((d) => d.id === payload.id);
+            if (existing) {
+              Object.assign(existing, { body: payload.body, line: payload.line, side: payload.side });
+              return existing.id;
+            }
+            reviewState.seq += 1;
+            const id = `d${reviewState.seq}`;
+            reviewState.drafts.push({
+              id,
+              path: payload.path,
+              line: payload.line,
+              side: payload.side ?? 'right',
+              body: payload.body,
+              commit: payload.commit,
+              draft: true,
+              createdAt: '2026-12-09T10:00:00Z',
+              fixStatus: 'current',
+            });
+            return id;
+          }
+          case 'review.deleteDraft':
+            reviewState.drafts = reviewState.drafts.filter((d) => d.id !== payload.id);
+            return null;
+          case 'review.publish':
+            reviewState.drafts = [];
+            return null;
+          case 'review.prComments':
+            return data.reviewComments;
+          case 'review.ai':
+            return data.reviewSuggestions;
           case 'vc.rules.file': {
             const file = String(payload.file);
             const files = data.rulesFiles as Record<string, string>;
