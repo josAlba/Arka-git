@@ -6,6 +6,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Reflog rediseñado y «Recuperar estado»** (F-25.7, F-25.8, #228): métricas (movimientos, HEAD actual, puntos
+  anteriores), filtros por operación, búsqueda, línea de tiempo con un color por tipo y panel de detalle con
+  «Comparar con HEAD», «Crear rama aquí», «Recuperar este estado» y «¿Por qué se hizo este cambio?» (adjunta el commit
+  al asistente). Muestra la caducidad configurada (`gc.reflogExpire*`). «Recuperar estado» es un wizard que enseña
+  qué archivos cambian, qué commits salen de la rama y los cambios sin commit, deja elegir soft/mixed/hard y crea
+  antes una rama de seguridad (activada por defecto).
+- **Pestaña «Dependencias»** (F-26.8–F-26.11, #229): sustituye a «Submódulos» con métricas (sincronización,
+  actualizaciones disponibles, tamaño LFS), la estructura del repositorio con submódulos anidados, tabla con «Abrir en
+  Arka», «Actualizar» y «Más…», insignia de cambios locales, enlace «Ver N commits nuevos», barra de LFS por tipo de
+  archivo, detector de archivos grandes y el wizard «Configurar LFS» (`git lfs install --local`, `track` y
+  `untrack`, sin commit).
 - **Revisión de código** (F-33, #191, MVP): nueva pestaña «Revisión» que se abre con «Revisar» en una PR de la
   pestaña GitHub o con «Revisar rama» en el menú contextual de una rama. Reutiliza la comparación de F-30
   (`base...head`) y añade:
@@ -77,6 +88,21 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
     probar la conexión con GitHub, GitLab o Bitbucket (`ssh -T` con `BatchMode` y `accept-new`, distinguiendo
     autenticado, clave rechazada, clave de host cambiada e inalcanzable) y, con `gh` autenticado, subirla a GitHub
     (`gh ssh-key add`) tras un resumen y confirmación.
+- **Actualizaciones automáticas firmadas** (F-34, #56): Ajustes → General → «Buscar actualizaciones» consulta el
+  `latest.json` de GitHub Releases y abre un wizard con la versión nueva y sus notas, confirmación, descarga con
+  progreso y «Reiniciar». La firma se verifica antes de instalar (también la versión firmada); si falla, la app sigue
+  en la versión actual. «Comprobar al iniciar» (activado) solo avisa si hay versión nueva. Se autoactualizan `.app`,
+  NSIS y AppImage; con `.deb`/`.rpm` se remite al gestor de paquetes. Mientras no haya clave pública del updater la
+  app indica «Actualizaciones no configuradas» sin hacer peticiones de red.
+- **Firma de código y updater en las releases** (#55, #56, ADR-0011): `release.yml` firma y notariza en macOS
+  (app y DMG) y firma en Windows (`.pfx` o Azure Trusted Signing), y publica los artefactos del updater y
+  `latest.json`, cada cosa solo si existe su secreto; sin secretos la release sale como hasta ahora. Guía paso a paso
+  en `docs/release/firma-y-actualizaciones.md`.
+
+### Cambiado
+
+- **macOS x64 se compila en el mismo runner Apple Silicon que arm64** (ADR-0011): la 0.12.0 perdió cuatro veces el
+  job x64 esperando un segundo runner de macOS; ahora un único job genera las dos DMG.
 
 ### Corregido
 

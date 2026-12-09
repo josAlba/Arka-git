@@ -14,6 +14,7 @@ pub mod hooks;
 pub mod ignore;
 pub mod integration;
 pub mod maintenance_status;
+pub mod recover;
 pub mod reflog;
 pub mod refs;
 pub mod remote;
@@ -69,6 +70,10 @@ pub use maintenance_status::{
     MaintenanceStatus, MaintenanceTask, parse_maintenance_tasks, repo_is_registered,
     supports_maintenance,
 };
+pub use recover::{
+    RECOVER_COMMITS_LIMIT, RECOVER_FILES_LIMIT, RecoverParts, build_recover_preview,
+    parse_expiry_days, reflog_expiry, suggest_backup_branch, uncommitted_paths,
+};
 pub use reflog::{
     REF_DIFF_MAX_BYTES, ReflogEntry, UnreachableCommit, check_expire_confirmation, lost_commits,
     reflog_expire_arg, repo_folder_name, truncate_patch,
@@ -84,10 +89,12 @@ pub use signature::{
 };
 pub use stash::{StashEntry, parse_stash_list, parse_stash_subject};
 pub use submodule::{
-    SUBMODULE_RANGE_LIMIT, SubmoduleConfig, SubmoduleLine, SubmoduleRemovalStep, SubmoduleSnapshot,
-    SubmoduleTracking, build_submodules, check_submodule_confirmation, classify_submodule,
-    lfs_patterns, lfs_status, nesting_depth, plan_submodule_removal, removal_command,
-    submodule_add_command, submodule_upstream, validate_submodule_branch, validate_submodule_path,
+    LARGE_FILE_DEFAULT_MB, LARGE_FILES_LIMIT, RepoFileSize, SUBMODULE_RANGE_LIMIT, SubmoduleConfig,
+    SubmoduleLine, SubmoduleRemovalStep, SubmoduleSnapshot, SubmoduleTracking, build_submodules,
+    check_submodule_confirmation, classify_submodule, large_file_report, lfs_breakdown,
+    lfs_category, lfs_pattern_matches, lfs_patterns, lfs_status, nesting_depth, plan_lfs_configure,
+    plan_submodule_removal, removal_command, submodule_add_command, submodule_upstream,
+    suggest_lfs_pattern, validate_lfs_pattern, validate_submodule_branch, validate_submodule_path,
     validate_submodule_url,
 };
 pub use tag::{TagEntry, TagName, parse_tag_list};

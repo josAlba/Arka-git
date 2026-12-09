@@ -8,8 +8,8 @@ use arka_core::version_control::application::ports::{
     LfsGateway, SubmoduleGateway, SubmoduleRange,
 };
 use arka_core::version_control::domain::{
-    SubmoduleConfig, SubmoduleLine, SubmoduleRemovalStep, SubmoduleSnapshot, SubmoduleTracking,
-    submodule_upstream,
+    RepoFileSize, SubmoduleConfig, SubmoduleLine, SubmoduleRemovalStep, SubmoduleSnapshot,
+    SubmoduleTracking, submodule_upstream,
 };
 use async_trait::async_trait;
 
@@ -75,7 +75,32 @@ pub fn parse_gitmodules(stdout: &str) -> Vec<SubmoduleConfig> {
     out
 }
 
-/// Interpreta `git lfs ls-files`: `<oid> <*|-> <ruta>` (`*` = descargado, `-` = solo puntero).
+/// F-26.9: tamaño legible de git-lfs (`12 B`, `1.5 KB`, `3.4 MiB`) en bytes.
+pub fn parse_human_size(raw: &str) -> Option<u64> {
+    let mut parts = raw.split_whitespace();
+    let number: f64 = parts.next()?.parse().ok()?;
+    let unit = parts.next().unwrap_or("B");
+    if parts.next().is_some() || number < 0.0 {
+        return None;
+    }
+    let factor: f64 = match unit {
+        "B" => 1.0,
+        "KB" => 1e3,
+        "MB" => 1e6,
+        "GB" => 1e9,
+        "TB" => 1e12,
+        "PB" => 1e15,
+        "KiB" => 1024.0,
+        "MiB" => 1024.0 * 1024.0,
+        "GiB" => 1024.0 * 1024.0 * 1024.0,
+        "TiB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => return None,
+    };
+    Some((number * factor).round() as u64)
+}
+
+/// Interpreta `git lfs ls-files [-s]`: `<oid> <*|-> <ruta>[ (<tamaño>)]`
+/// (`*` = descargado, `-` = solo puntero).
 pub fn parse_lfs_ls_files(stdout: &str) -> Vec<LfsFileDto> {
     stdout
         .lines()
@@ -83,7 +108,17 @@ pub fn parse_lfs_ls_files(stdout: &str) -> Vec<LfsFileDto> {
             let mut parts = line.splitn(3, ' ');
             let oid = parts.next()?.trim();
             let marker = parts.next()?;
-            let path = parts.next()?.trim();
+            let rest = parts.next()?.trim();
+            // Con `-s` el tamaño va al final entre paréntesis.
+            let (path, size) = match rest.rfind(" (") {
+                Some(i) if rest.ends_with(')') => {
+                    match parse_human_size(&rest[i + 2..rest.len() - 1]) {
+                        Some(size) => (&rest[..i], Some(size)),
+                        None => (rest, None),
+                    }
+                }
+                _ => (rest, None),
+            };
             if oid.is_empty() || path.is_empty() {
                 return None;
             }
@@ -91,9 +126,41 @@ pub fn parse_lfs_ls_files(stdout: &str) -> Vec<LfsFileDto> {
                 path: path.to_string(),
                 oid: oid.to_string(),
                 downloaded: marker == "*",
+                size,
             })
         })
         .collect()
+}
+
+/// F-26.10: interpreta `git ls-tree -r -l -z HEAD` (`<modo> <tipo> <oid> <tamaño>\t<ruta>`):
+/// solo blobs (los gitlinks de submódulos no tienen tamaño).
+pub fn parse_ls_tree_sizes(stdout: &str) -> Vec<RepoFileSize> {
+    stdout
+        .split('\0')
+        .filter_map(|record| {
+            let (meta, path) = record.split_once('\t')?;
+            let fields: Vec<&str> = meta.split_whitespace().collect();
+            let [_, kind, _, size] = fields.as_slice() else {
+                return None;
+            };
+            if *kind != "blob" || path.is_empty() {
+                return None;
+            }
+            Some(RepoFileSize {
+                path: path.to_string(),
+                size: size.parse().ok()?,
+                tracked: true,
+            })
+        })
+        .collect()
+}
+
+/// F-26.10: como mucho se miden estos archivos nuevos sin seguimiento.
+const MAX_UNTRACKED_SIZES: usize = 20_000;
+
+/// F-26.11: argumentos de `git lfs track|untrack -- <patrón>`.
+pub fn lfs_pattern_args(action: &str, pattern: &str) -> Vec<String> {
+    git_args!["lfs", action, "--", pattern]
 }
 
 /// F-26.3: `git rev-list --left-right --count HEAD...<upstream>` → `(ahead, behind)`.
@@ -412,8 +479,65 @@ impl LfsGateway for GitLfs {
     }
 
     async fn files(&self, repo: &str) -> AppResult<Vec<LfsFileDto>> {
-        let out = self.git.exec(repo, &git_args!["lfs", "ls-files"]).await?;
+        let out = self
+            .git
+            .exec(repo, &git_args!["lfs", "ls-files", "-s"])
+            .await?;
         Ok(parse_lfs_ls_files(&out))
+    }
+
+    async fn file_sizes(&self, repo: &str) -> AppResult<Vec<RepoFileSize>> {
+        // Sin commits no hay árbol que medir: solo cuentan los archivos nuevos.
+        let tree = self
+            .git
+            .try_exec(repo, &git_args!["ls-tree", "-r", "-l", "-z", "HEAD"])
+            .await
+            .unwrap_or_default();
+        let mut out = parse_ls_tree_sizes(&tree);
+        let untracked = self
+            .git
+            .exec(
+                repo,
+                &git_args!["ls-files", "-z", "--others", "--exclude-standard"],
+            )
+            .await?;
+        for path in untracked
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .take(MAX_UNTRACKED_SIZES)
+        {
+            if let Ok(meta) = tokio::fs::metadata(Path::new(repo).join(path)).await
+                && meta.is_file()
+            {
+                out.push(RepoFileSize {
+                    path: path.to_string(),
+                    size: meta.len(),
+                    tracked: false,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    async fn install(&self, repo: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &git_args!["lfs", "install", "--local"])
+            .await
+            .map(drop)
+    }
+
+    async fn track(&self, repo: &str, pattern: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &lfs_pattern_args("track", pattern))
+            .await
+            .map(drop)
+    }
+
+    async fn untrack(&self, repo: &str, pattern: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &lfs_pattern_args("untrack", pattern))
+            .await
+            .map(drop)
     }
 
     async fn pull(&self, repo: &str, progress: Option<Progress>) -> AppResult<()> {
@@ -473,6 +597,44 @@ mod tests {
         assert!(files[0].downloaded);
         assert_eq!(files[1].path, "video/intro con espacio.mp4");
         assert!(!files[1].downloaded);
+        assert_eq!(files[0].size, None);
+    }
+
+    #[test]
+    fn f_26_9_parsea_el_tamano_de_git_lfs_ls_files_s() {
+        let out = "4d7a214614 * assets/logo.psd (1.5 MB)\n\
+                   9e2f001ab3 - video/intro (final).mp4 (12 B)\n\
+                   aa11 * raro (sin tamaño)\n";
+        let files = parse_lfs_ls_files(out);
+        assert_eq!(files[0].path, "assets/logo.psd");
+        assert_eq!(files[0].size, Some(1_500_000));
+        assert_eq!(files[1].path, "video/intro (final).mp4");
+        assert_eq!(files[1].size, Some(12));
+        // Un paréntesis que no es un tamaño forma parte de la ruta.
+        assert_eq!(files[2].path, "raro (sin tamaño)");
+        assert_eq!(files[2].size, None);
+        assert_eq!(parse_human_size("2 KiB"), Some(2048));
+        assert_eq!(parse_human_size("3.4 GB"), Some(3_400_000_000));
+        assert_eq!(parse_human_size("x MB"), None);
+        assert_eq!(parse_human_size("1 parsec"), None);
+    }
+
+    #[test]
+    fn f_26_10_parsea_los_tamanos_de_ls_tree() {
+        let out = "100644 blob aaaa    1234\tassets/logo.psd\0\
+                   160000 commit bbbb       -\tvendor/lib\0\
+                   100755 blob cccc 9\truta con espacio.bin\0";
+        let sizes = parse_ls_tree_sizes(out);
+        assert_eq!(sizes.len(), 2);
+        assert_eq!(sizes[0].path, "assets/logo.psd");
+        assert_eq!(sizes[0].size, 1234);
+        assert!(sizes[0].tracked);
+        assert_eq!(sizes[1].path, "ruta con espacio.bin");
+        assert!(parse_ls_tree_sizes("").is_empty());
+        assert_eq!(
+            lfs_pattern_args("track", "*.psd"),
+            git_args!["lfs", "track", "--", "*.psd"]
+        );
     }
 
     #[test]

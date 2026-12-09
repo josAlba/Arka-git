@@ -99,6 +99,10 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(home) = patch.gnupg_home {
         next.gnupg_home = normalize_optional(home);
     }
+    // F-34.5: sin el campo se conserva la preferencia guardada.
+    if let Some(enabled) = patch.check_updates_on_start {
+        next.check_updates_on_start = enabled;
+    }
     Ok(next)
 }
 
@@ -482,5 +486,29 @@ mod tests {
             kept.auto_fetch_minutes, 0,
             "sin el campo se conserva lo guardado"
         );
+    }
+
+    #[test]
+    fn f_34_5_buscar_actualizaciones_al_arrancar_se_activa_y_desactiva() {
+        let off = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                check_updates_on_start: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!off.check_updates_on_start);
+        let kept = apply_patch(&off, SettingsPatch::default()).unwrap();
+        assert!(!kept.check_updates_on_start, "sin el campo se conserva");
+        let on = apply_patch(
+            &off,
+            SettingsPatch {
+                check_updates_on_start: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(on.check_updates_on_start);
     }
 }

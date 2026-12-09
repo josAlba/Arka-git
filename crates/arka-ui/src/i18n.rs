@@ -8083,17 +8083,12 @@ pub const DICT: &[Entry] = &[
         "Could not restore"
     ),
     // ─────────── F-26 · Submódulos y Git LFS ───────────
-    entry!("repo.submodules", "Submódulos", "Submodules"),
+    entry!("repo.submodules", "Dependencias", "Dependencies"),
     entry!("submodules.title", "Submódulos", "Submodules"),
     entry!(
         "submodules.loading",
         "Cargando submódulos…",
         "Loading submodules…"
-    ),
-    entry!(
-        "submodules.empty",
-        "Este repositorio no tiene submódulos.",
-        "This repository has no submodules."
     ),
     entry!(
         "submodules.state_uninitialized",
@@ -8273,6 +8268,141 @@ pub const DICT: &[Entry] = &[
         "ignore.failed",
         "No se pudo añadir la regla",
         "Could not add the rule"
+    ),
+    // ─────────── F-34 · Actualizaciones (#56) ───────────
+    entry!("updates.title", "Actualizaciones", "Updates"),
+    entry!(
+        "updates.installed_version",
+        "Versión instalada: {version}",
+        "Installed version: {version}"
+    ),
+    entry!(
+        "updates.check",
+        "Buscar actualizaciones",
+        "Check for updates"
+    ),
+    entry!("updates.open", "Ver actualización", "View update"),
+    entry!(
+        "updates.checking",
+        "Buscando actualizaciones…",
+        "Checking for updates…"
+    ),
+    entry!(
+        "updates.not_configured",
+        "Actualizaciones no configuradas: esta compilación no incluye la clave pública del updater. Descarga las nuevas versiones desde GitHub Releases.",
+        "Updates not configured: this build does not include the updater public key. Download new versions from GitHub Releases."
+    ),
+    entry!(
+        "updates.unsupported_package",
+        "Instalada con un paquete del sistema (.deb/.rpm): actualízala con tu gestor de paquetes o con el paquete de GitHub Releases.",
+        "Installed from a system package (.deb/.rpm): update it with your package manager or the package from GitHub Releases."
+    ),
+    entry!(
+        "updates.unsupported_dev",
+        "Compilación de desarrollo: no se actualiza sola.",
+        "Development build: it does not update itself."
+    ),
+    entry!(
+        "updates.up_to_date",
+        "Tienes la última versión.",
+        "You are on the latest version."
+    ),
+    entry!(
+        "updates.available",
+        "Arka Git {version} está disponible.",
+        "Arka Git {version} is available."
+    ),
+    entry!(
+        "updates.downloading",
+        "Descargando Arka Git {version}…",
+        "Downloading Arka Git {version}…"
+    ),
+    entry!(
+        "updates.installed_restart",
+        "Arka Git {version} está instalada. Reinicia para usarla.",
+        "Arka Git {version} is installed. Restart to use it."
+    ),
+    entry!("updates.restarting", "Reiniciando…", "Restarting…"),
+    entry!(
+        "updates.failed",
+        "No se pudo actualizar: {error}",
+        "Could not update: {error}"
+    ),
+    entry!(
+        "updates.failed_kept",
+        "Sigues en la versión actual; no se ha instalado nada.",
+        "You are still on the current version; nothing was installed."
+    ),
+    entry!(
+        "updates.check_on_start",
+        "Comprobar al iniciar",
+        "Check on startup"
+    ),
+    entry!(
+        "updates.check_on_start_help",
+        "Al abrir Arka Git busca una versión nueva y solo avisa si la hay. No hace nada mientras las actualizaciones no estén configuradas.",
+        "When Arka Git opens it looks for a new version and only tells you if there is one. It does nothing while updates are not configured."
+    ),
+    entry!(
+        "updates.wizard_title",
+        "Actualizar Arka Git",
+        "Update Arka Git"
+    ),
+    entry!("updates.step_version", "Versión", "Version"),
+    entry!("updates.step_confirm", "Confirmar", "Confirm"),
+    entry!("updates.step_download", "Descargar", "Download"),
+    entry!("updates.step_restart", "Reiniciar", "Restart"),
+    entry!(
+        "updates.current_new",
+        "Versión instalada {current} → nueva {version}",
+        "Installed {current} → new {version}"
+    ),
+    entry!("updates.notes", "Notas de la versión", "Release notes"),
+    entry!(
+        "updates.no_notes",
+        "Esta versión no incluye notas.",
+        "This release has no notes."
+    ),
+    entry!(
+        "updates.confirm_body",
+        "Se descargará e instalará Arka Git {version} desde GitHub Releases.",
+        "Arka Git {version} will be downloaded and installed from GitHub Releases."
+    ),
+    entry!(
+        "updates.confirm_signature",
+        "Antes de instalar se verifica la firma del paquete; si no es válida, se descarta y sigues en la versión actual.",
+        "The package signature is verified before installing; if it is not valid, it is discarded and you stay on the current version."
+    ),
+    entry!(
+        "updates.confirm_restart",
+        "Al terminar tendrás que reiniciar Arka Git. Las terminales abiertas se cerrarán.",
+        "When it finishes you will need to restart Arka Git. Open terminals will be closed."
+    ),
+    entry!(
+        "updates.install",
+        "Descargar e instalar",
+        "Download and install"
+    ),
+    entry!(
+        "updates.starting_download",
+        "Preparando la descarga…",
+        "Preparing the download…"
+    ),
+    entry!(
+        "updates.ready_body",
+        "Arka Git {version} se ha instalado. Reinicia para empezar a usarla.",
+        "Arka Git {version} has been installed. Restart to start using it."
+    ),
+    entry!("updates.restart", "Reiniciar", "Restart"),
+    entry!(
+        "updates.startup_title",
+        "Arka Git {version} está disponible",
+        "Arka Git {version} is available"
+    ),
+    entry!(
+        "updates.startup_body",
+        "Ve a Ajustes → General → Buscar actualizaciones para instalarla.",
+        "Go to Settings → General → Check for updates to install it."
     ),
     // ─────────── F-28 · Notificaciones del sistema ───────────
     entry!(
@@ -9590,13 +9720,514 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "submodules.view_link",
-        "Ver en Submódulos",
-        "View in Submodules"
+        "Ver en Dependencias",
+        "View in Dependencies"
     ),
     entry!(
         "submodules.pointer_change",
         "Cambio de puntero de submódulo: {from} → {to}",
         "Submodule pointer change: {from} → {to}"
+    ),
+    // ─────────── F-25.7–F-25.8 · Reflog: línea de tiempo, detalle y «Recuperar estado» (#228) ───────────
+    entry!("reflog.metrics", "Resumen del reflog", "Reflog summary"),
+    entry!("reflog.metric_movements", "Movimientos", "Movements"),
+    entry!(
+        "reflog.metric_movements_hint",
+        "Cambios de HEAD registrados",
+        "Recorded HEAD changes"
+    ),
+    entry!("reflog.metric_current", "Estado actual", "Current state"),
+    entry!(
+        "reflog.metric_current_hint",
+        "Commit al que apunta HEAD",
+        "Commit HEAD points to"
+    ),
+    entry!(
+        "reflog.metric_previous",
+        "Puntos anteriores",
+        "Previous points"
+    ),
+    entry!(
+        "reflog.metric_previous_hint",
+        "Estados distintos a los que puedes volver",
+        "Distinct states you can go back to"
+    ),
+    entry!(
+        "reflog.filters",
+        "Filtrar por operación",
+        "Filter by operation"
+    ),
+    entry!("reflog.filter_all", "Todos", "All"),
+    entry!("reflog.filter_commits", "Commits", "Commits"),
+    entry!("reflog.filter_merge_pull", "Merge / Pull", "Merge / Pull"),
+    entry!("reflog.filter_reset", "Reset", "Reset"),
+    entry!("reflog.filter_rebase", "Rebase", "Rebase"),
+    entry!("reflog.filter_checkout", "Checkout", "Checkout"),
+    entry!("reflog.search", "Buscar en el reflog", "Search the reflog"),
+    entry!(
+        "reflog.search_placeholder",
+        "Hash, mensaje o referencia…",
+        "Hash, message or ref…"
+    ),
+    entry!(
+        "reflog.no_matches",
+        "Ningún movimiento coincide con el filtro",
+        "No movement matches the filter"
+    ),
+    entry!("reflog.head_badge", "HEAD actual", "Current HEAD"),
+    entry!(
+        "reflog.detail_empty",
+        "Elige un movimiento para ver su detalle",
+        "Pick a movement to see its details"
+    ),
+    entry!("reflog.detail_ref", "Referencia", "Reference"),
+    entry!("reflog.detail_commit", "Commit", "Commit"),
+    entry!("reflog.detail_operation", "Operación", "Operation"),
+    entry!("reflog.detail_date", "Fecha", "Date"),
+    entry!("reflog.detail_expiry", "Caducidad", "Expiry"),
+    entry!(
+        "reflog.compare_head",
+        "Comparar con HEAD",
+        "Compare with HEAD"
+    ),
+    entry!("reflog.recover", "Recuperar estado", "Recover state"),
+    entry!(
+        "reflog.recover_hint",
+        "Vuelve al movimiento seleccionado con un resumen de lo que cambia",
+        "Go back to the selected movement with a summary of what changes"
+    ),
+    entry!(
+        "reflog.recover_here",
+        "Recuperar este estado",
+        "Recover this state"
+    ),
+    entry!(
+        "reflog.recover_is_head",
+        "Este movimiento ya es el estado actual",
+        "This movement is already the current state"
+    ),
+    entry!(
+        "reflog.ai_title",
+        "¿Por qué se hizo este cambio?",
+        "Why was this change made?"
+    ),
+    entry!(
+        "reflog.ai_hint",
+        "Pregunta al asistente con el commit adjunto; usa la memoria del repositorio si está indexada.",
+        "Ask the assistant with the commit attached; it uses the repository memory if it is indexed."
+    ),
+    entry!("reflog.ai_ask", "Preguntar", "Ask"),
+    entry!(
+        "reflog.expiry_title",
+        "Caducidad del reflog",
+        "Reflog expiry"
+    ),
+    entry!(
+        "reflog.expiry_text",
+        "Las entradas se conservan {reachable} y las de commits que ya no alcanza ninguna rama, {unreachable}.",
+        "Entries are kept for {reachable}, and those of commits no branch reaches anymore for {unreachable}."
+    ),
+    entry!(
+        "reflog.expiry_default",
+        "Son los valores por defecto de git (gc.reflogExpire y gc.reflogExpireUnreachable).",
+        "These are git's defaults (gc.reflogExpire and gc.reflogExpireUnreachable)."
+    ),
+    entry!(
+        "reflog.expiry_configured",
+        "Valores de gc.reflogExpire y gc.reflogExpireUnreachable de la configuración.",
+        "Values of gc.reflogExpire and gc.reflogExpireUnreachable from the configuration."
+    ),
+    entry!("reflog.expiry_days_one", "{n} día", "{n} day"),
+    entry!("reflog.expiry_days_many", "{n} días", "{n} days"),
+    entry!("reflog.expiry_never", "sin caducar", "forever"),
+    entry!("reflog.expiry_never_entry", "No caduca", "Does not expire"),
+    entry!(
+        "reflog.expiry_in_one",
+        "Caduca en {n} día",
+        "Expires in {n} day"
+    ),
+    entry!(
+        "reflog.expiry_in_many",
+        "Caduca en {n} días",
+        "Expires in {n} days"
+    ),
+    entry!(
+        "reflog.expiry_soon",
+        "Caduca en el próximo gc",
+        "Expires on the next gc"
+    ),
+    entry!(
+        "reflog.expiry_unknown",
+        "Según la configuración de git",
+        "Per git configuration"
+    ),
+    entry!(
+        "reflog.expiry_settings",
+        "Limpiar el reflog…",
+        "Clean the reflog…"
+    ),
+    entry!("recover.title", "Recuperar estado", "Recover state"),
+    entry!("recover.step_changes", "Qué cambia", "What changes"),
+    entry!("recover.step_kind", "Tipo de reset", "Reset type"),
+    entry!(
+        "recover.loading",
+        "Calculando qué cambiaría…",
+        "Working out what would change…"
+    ),
+    entry!(
+        "recover.same_as_head",
+        "Este estado ya es el actual: no hay nada que recuperar.",
+        "This state is already the current one: there is nothing to recover."
+    ),
+    entry!(
+        "recover.in_progress",
+        "Hay un rebase, merge o cherry-pick a medias. Termínalo o abórtalo antes de recuperar un estado.",
+        "A rebase, merge or cherry-pick is in progress. Finish or abort it before recovering a state."
+    ),
+    entry!(
+        "recover.clean",
+        "No hay cambios sin commit: el árbol de trabajo está limpio.",
+        "There are no uncommitted changes: the working tree is clean."
+    ),
+    entry!(
+        "recover.dirty_one",
+        "{n} archivo con cambios sin commit.",
+        "{n} file with uncommitted changes."
+    ),
+    entry!(
+        "recover.dirty_many",
+        "{n} archivos con cambios sin commit.",
+        "{n} files with uncommitted changes."
+    ),
+    entry!(
+        "recover.dirty_hint",
+        "Soft y mixed los conservan; hard los descarta.",
+        "Soft and mixed keep them; hard discards them."
+    ),
+    entry!(
+        "recover.leaving_one",
+        "{n} commit dejaría de estar en la rama",
+        "{n} commit would leave the branch"
+    ),
+    entry!(
+        "recover.leaving_many",
+        "{n} commits dejarían de estar en la rama",
+        "{n} commits would leave the branch"
+    ),
+    entry!(
+        "recover.leaving_none",
+        "Ningún commit sale de la rama.",
+        "No commit leaves the branch."
+    ),
+    entry!(
+        "recover.leaving_hint",
+        "Seguirán en el reflog y en la rama de seguridad si la creas.",
+        "They stay in the reflog, and in the safety branch if you create it."
+    ),
+    entry!(
+        "recover.returning_one",
+        "{n} commit vuelve a la rama",
+        "{n} commit comes back to the branch"
+    ),
+    entry!(
+        "recover.returning_many",
+        "{n} commits vuelven a la rama",
+        "{n} commits come back to the branch"
+    ),
+    entry!(
+        "recover.files_one",
+        "{n} archivo cambia respecto a HEAD",
+        "{n} file changes against HEAD"
+    ),
+    entry!(
+        "recover.files_many",
+        "{n} archivos cambian respecto a HEAD",
+        "{n} files change against HEAD"
+    ),
+    entry!("recover.more", "… y más", "… and more"),
+    entry!("recover.recommended", "recomendado", "recommended"),
+    entry!(
+        "recover.backup",
+        "Crear antes una rama de seguridad",
+        "Create a safety branch first"
+    ),
+    entry!(
+        "recover.backup_hint",
+        "Apunta al HEAD actual: si te arrepientes, vuelves a ella sin buscar en el reflog.",
+        "It points to the current HEAD: if you change your mind, go back to it without searching the reflog."
+    ),
+    entry!(
+        "recover.backup_name",
+        "Nombre de la rama de seguridad",
+        "Safety branch name"
+    ),
+    entry!(
+        "recover.no_backup_warning",
+        "Sin rama de seguridad, los commits que salen solo quedarán en el reflog hasta que caduquen.",
+        "Without a safety branch, the commits that leave will only stay in the reflog until they expire."
+    ),
+    entry!("recover.summary_kind", "Tipo", "Type"),
+    entry!(
+        "recover.summary_leaving",
+        "Commits que salen",
+        "Commits leaving"
+    ),
+    entry!(
+        "recover.summary_files",
+        "Archivos que cambian",
+        "Files that change"
+    ),
+    entry!(
+        "recover.summary_backup",
+        "Rama de seguridad",
+        "Safety branch"
+    ),
+    entry!("recover.summary_no_backup", "Ninguna", "None"),
+    entry!(
+        "recover.keeps_changes",
+        "Tus cambios sin commit se conservan en el árbol de trabajo.",
+        "Your uncommitted changes are kept in the working tree."
+    ),
+    entry!(
+        "recover.ack_one",
+        "Entiendo que se descartará {n} archivo con cambios sin commit",
+        "I understand {n} file with uncommitted changes will be discarded"
+    ),
+    entry!(
+        "recover.ack_many",
+        "Entiendo que se descartarán {n} archivos con cambios sin commit",
+        "I understand {n} files with uncommitted changes will be discarded"
+    ),
+    entry!(
+        "recover.undo_hint",
+        "Podrás deshacerlo desde «Deshacer» o desde el propio Reflog.",
+        "You can undo it from «Undo» or from the Reflog itself."
+    ),
+    entry!("recover.confirm", "Recuperar estado", "Recover state"),
+    entry!(
+        "recover.done",
+        "Estado {hash} recuperado",
+        "State {hash} recovered"
+    ),
+    entry!(
+        "recover.done_backup",
+        "El estado anterior queda en la rama {branch}.",
+        "The previous state is kept in branch {branch}."
+    ),
+    entry!(
+        "recover.failed",
+        "No se pudo recuperar el estado",
+        "Could not recover the state"
+    ),
+    // ─────────── F-26.8–F-26.11 · Dependencias: métricas, grafo, LFS y archivos grandes (#229) ───────────
+    entry!("deps.title", "Dependencias", "Dependencies"),
+    entry!(
+        "deps.subtitle",
+        "Submódulos y archivos grandes (Git LFS) del repositorio",
+        "Submodules and large files (Git LFS) of the repository"
+    ),
+    entry!(
+        "deps.metrics",
+        "Resumen de dependencias",
+        "Dependencies summary"
+    ),
+    entry!("deps.metric_submodules", "Submódulos", "Submodules"),
+    entry!(
+        "deps.metric_submodules_hint",
+        "Repositorios incluidos",
+        "Included repositories"
+    ),
+    entry!("deps.metric_nested_one", "{n} anidado", "{n} nested"),
+    entry!("deps.metric_nested_many", "{n} anidados", "{n} nested"),
+    entry!(
+        "deps.metric_dirty_one",
+        "{n} con cambios locales",
+        "{n} with local changes"
+    ),
+    entry!(
+        "deps.metric_dirty_many",
+        "{n} con cambios locales",
+        "{n} with local changes"
+    ),
+    entry!("deps.metric_sync", "Sincronización", "Sync"),
+    entry!(
+        "deps.metric_updates_one",
+        "{n} actualización disponible",
+        "{n} update available"
+    ),
+    entry!(
+        "deps.metric_updates_many",
+        "{n} actualizaciones disponibles",
+        "{n} updates available"
+    ),
+    entry!(
+        "deps.metric_no_updates",
+        "Sin actualizaciones pendientes",
+        "No pending updates"
+    ),
+    entry!("deps.metric_lfs", "Git LFS", "Git LFS"),
+    entry!(
+        "deps.metric_lfs_files_one",
+        "{n} archivo gestionado",
+        "{n} managed file"
+    ),
+    entry!(
+        "deps.metric_lfs_files_many",
+        "{n} archivos gestionados",
+        "{n} managed files"
+    ),
+    entry!("deps.metric_lfs_off", "Sin configurar", "Not set up"),
+    entry!(
+        "deps.structure",
+        "Estructura del repositorio",
+        "Repository structure"
+    ),
+    entry!("deps.main_repo", "repositorio principal", "main repository"),
+    entry!("deps.col_repository", "Repositorio", "Repository"),
+    entry!("deps.col_commit", "Commit", "Commit"),
+    entry!("deps.col_status", "Estado", "Status"),
+    entry!("deps.col_actions", "Acciones", "Actions"),
+    entry!(
+        "deps.empty_title",
+        "Este repositorio no tiene submódulos",
+        "This repository has no submodules"
+    ),
+    entry!(
+        "deps.empty_hint",
+        "Incluye otro repositorio fijado a un commit concreto: librerías compartidas, temas o documentación.",
+        "Include another repository pinned to a specific commit: shared libraries, themes or docs."
+    ),
+    entry!("submodules.add_short", "Añadir submódulo", "Add submodule"),
+    entry!("submodules.open_short", "Abrir en Arka", "Open in Arka"),
+    entry!("submodules.more", "Más acciones", "More actions"),
+    entry!("submodules.dirty", "cambios locales", "local changes"),
+    entry!(
+        "submodules.dirty_hint",
+        "Hay archivos modificados o sin seguimiento dentro del submódulo",
+        "There are modified or untracked files inside the submodule"
+    ),
+    entry!(
+        "submodules.new_commits_one",
+        "Ver {n} commit nuevo",
+        "See {n} new commit"
+    ),
+    entry!(
+        "submodules.new_commits_many",
+        "Ver {n} commits nuevos",
+        "See {n} new commits"
+    ),
+    entry!(
+        "lfs.empty_title",
+        "Git LFS sin configurar",
+        "Git LFS not set up"
+    ),
+    entry!("lfs.configure", "Configurar LFS", "Set up LFS"),
+    entry!("lfs.manage", "Gestionar patrones", "Manage patterns"),
+    entry!(
+        "lfs.breakdown",
+        "Uso de Git LFS por tipo de archivo",
+        "Git LFS usage by file type"
+    ),
+    entry!("lfs.category_images", "Imágenes", "Images"),
+    entry!("lfs.category_media", "Vídeo y audio", "Video and audio"),
+    entry!("lfs.category_binaries", "Binarios", "Binaries"),
+    entry!("lfs.category_other", "Otros", "Others"),
+    entry!("lfs.add_pattern", "Añadir patrón", "Add pattern"),
+    entry!("lfs.remove_pattern", "Dejar de gestionar", "Stop tracking"),
+    entry!(
+        "lfs.configure_title",
+        "Configurar Git LFS",
+        "Set up Git LFS"
+    ),
+    entry!("lfs.step_patterns", "Patrones", "Patterns"),
+    entry!(
+        "lfs.install_local",
+        "Activar Git LFS en este repositorio",
+        "Enable Git LFS in this repository"
+    ),
+    entry!(
+        "lfs.install_local_hint",
+        "Ejecuta «git lfs install --local»: instala los hooks y los filtros solo en este repositorio.",
+        "Runs «git lfs install --local»: installs the hooks and filters for this repository only."
+    ),
+    entry!("lfs.pattern", "Patrón", "Pattern"),
+    entry!("lfs.presets", "Sugerencias:", "Suggestions:"),
+    entry!("lfs.to_track", "Se añadirán:", "Will be added:"),
+    entry!(
+        "lfs.to_untrack",
+        "Se dejarán de gestionar:",
+        "Will stop being tracked:"
+    ),
+    entry!(
+        "lfs.already",
+        "Ya estaban gestionados por LFS:",
+        "Already tracked by LFS:"
+    ),
+    entry!(
+        "lfs.configure_missing",
+        "Instala git-lfs (git-lfs.com) para poder configurarlo.",
+        "Install git-lfs (git-lfs.com) to set it up."
+    ),
+    entry!(
+        "lfs.no_migrate",
+        "Solo afecta a los archivos que añadas a partir de ahora. Los que ya están en el historial no se migran (eso reescribe la historia: git lfs migrate).",
+        "Only files you add from now on are affected. Files already in history are not migrated (that rewrites history: git lfs migrate)."
+    ),
+    entry!(
+        "lfs.no_commit",
+        "No se hace commit: .gitattributes queda modificado en Cambios.",
+        "No commit is made: .gitattributes stays modified in Changes."
+    ),
+    entry!("lfs.configure_confirm", "Aplicar", "Apply"),
+    entry!("lfs.configured", "Git LFS configurado", "Git LFS set up"),
+    entry!(
+        "lfs.configured_hint",
+        "Revisa .gitattributes en Cambios y haz commit.",
+        "Review .gitattributes in Changes and commit it."
+    ),
+    entry!(
+        "lfs.configure_failed",
+        "No se pudo configurar Git LFS",
+        "Could not set up Git LFS"
+    ),
+    entry!("lfs.large_title", "Archivos grandes", "Large files"),
+    entry!(
+        "lfs.large_hint",
+        "Busca archivos del último commit y nuevos sin seguimiento que superan 10 MB y no gestiona LFS.",
+        "Looks for files in the last commit and new untracked files over 10 MB that LFS does not track."
+    ),
+    entry!(
+        "lfs.large_scan",
+        "Buscar archivos grandes",
+        "Find large files"
+    ),
+    entry!(
+        "lfs.large_none",
+        "No hay archivos de más de {size} fuera de LFS.",
+        "There are no files over {size} outside LFS."
+    ),
+    entry!(
+        "lfs.large_suggested",
+        "Patrones recomendados:",
+        "Recommended patterns:"
+    ),
+    entry!(
+        "lfs.large_track_all",
+        "Llevar todos a LFS…",
+        "Move all to LFS…"
+    ),
+    entry!("lfs.large_track", "Usar {pattern}…", "Use {pattern}…"),
+    entry!("lfs.large_tracked", "en el commit", "committed"),
+    entry!("lfs.large_new", "nuevo", "new"),
+    entry!(
+        "lfs.large_migrate",
+        "Los archivos que ya están en el historial seguirán ocupando espacio: LFS solo se aplica a los cambios nuevos.",
+        "Files already in history keep taking space: LFS only applies to new changes."
+    ),
+    entry!(
+        "lfs.large_failed",
+        "No se pudieron buscar los archivos grandes",
+        "Could not look for large files"
     ),
     // ─────────── F-27.2–F-27.5 · Ignorar: carpeta, editor de reglas y seguimiento (#202) ───────────
     entry!("ignore.scope", "Archivo .gitignore", ".gitignore file"),

@@ -383,6 +383,32 @@ export async function installTauriMock(
             return { ...data.refDiff, target: payload.target };
           case 'vc.lostCommits':
             return data.lostCommits;
+          case 'vc.reflog.expiry':
+            return data.reflogExpiry;
+          case 'vc.recoverPreview':
+            return { ...data.recoverPreview, target: payload.target };
+          case 'vc.recoverState':
+            return { inProgress: false, conflictedFiles: [], message: 'HEAD movido' };
+          case 'vc.lfs.largeFiles':
+            return data.largeFiles;
+          case 'vc.lfs.trackPreview': {
+            const track = (payload.track ?? []) as string[];
+            const untrack = (payload.untrack ?? []) as string[];
+            const commands: string[] = [];
+            if (payload.install) commands.push('git lfs install --local');
+            for (const p of track) commands.push(`git lfs track "${p}"`);
+            for (const p of untrack) commands.push(`git lfs untrack "${p}"`);
+            return {
+              install: Boolean(payload.install),
+              track,
+              untrack,
+              already: [],
+              commands,
+              lfsInstalled: true,
+            };
+          }
+          case 'vc.lfs.configure':
+            return null;
           case 'vc.reset':
             return { inProgress: false, conflictedFiles: [], message: 'HEAD movido' };
           case 'vc.submodules':

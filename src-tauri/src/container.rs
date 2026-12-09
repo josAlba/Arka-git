@@ -25,6 +25,7 @@ use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
 use arka_core::ssh::application as ssh;
 use arka_core::ssh::domain::{SshConnection, SshRepository};
 use arka_core::system::application as system;
+use arka_core::updates::application as updates;
 use arka_core::version_control::application as vc;
 use arka_core::workspace::application as ws;
 use arka_core::workspace::domain::{ProjectGroups, RecentRepository};
@@ -53,6 +54,7 @@ use crate::shell::{
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let data = |f: &str| data_dir.join(f);
     let app_version = app.package_info().version.to_string();
+    let updater = Arc::new(crate::updater::TauriUpdater::new(app.clone()));
 
     // Ajustes primero: la ruta de git configurada se comparte con el GitRunner.
     let settings_store = Arc::new(JsonDocumentStore::new(
@@ -249,6 +251,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
         .register::<OpenAssistantWindow, _>(OpenAssistantWindowHandler(app.clone()))
         .register::<ShowInFolder, _>(ShowInFolderHandler(app))
+        // F-34 (#56): actualizaciones firmadas desde GitHub Releases.
+        .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
+        .register::<InstallUpdate, _>(updates::InstallUpdateHandler::new(updater.clone()))
+        .register::<RestartApp, _>(updates::RestartAppHandler::new(updater))
         // F-18.4: abrir en la terminal del sistema (preferencia en Ajustes).
         .register::<OpenSystemTerminal, _>(OpenSystemTerminalHandler::new(settings_store.clone()))
         // Sistema: unidades con espacio libre (F-16.7)
@@ -380,6 +386,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             integration.clone(),
             working_tree.clone(),
         )))
+        // F-25.8: «Recuperar estado» (rama de seguridad + reset), también en el diario.
+        .register::<RecoverState, _>(journaled.wrap(vc::RecoverStateHandler::new(
+            integration.clone(),
+            working_tree.clone(),
+            branches.clone(),
+        )))
         .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
         .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
         .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
@@ -404,6 +416,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         // F-30: comparar refs
         .register::<VcCompareRefs, _>(vc::CompareRefsQueryHandler::new(compare.clone()))
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(compare.clone()))
+        .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
+            compare.clone(),
+            working_tree.clone(),
+            branches.clone(),
+            clock.clone(),
+        ))
         // F-26: submódulos y Git LFS
         .register::<VcSubmodules, _>(vc::SubmodulesQueryHandler::new(submodules.clone()))
         .register::<UpdateSubmodules, _>(vc::UpdateSubmodulesHandler::new(submodules.clone()))
@@ -421,7 +439,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<UpdateSubmoduleRemote, _>(vc::UpdateSubmoduleRemoteHandler::new(submodules))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(lfs.clone()))
-        .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs))
+        .register::<LfsPull, _>(vc::LfsPullHandler::new(lfs.clone()))
+        .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(lfs.clone()))
+        .register::<VcLfsTrackPreview, _>(vc::LfsTrackPreviewHandler::new(lfs.clone()))
+        .register::<ConfigureLfs, _>(vc::ConfigureLfsHandler::new(lfs))
         // F-29: hooks de git
         .register::<VcHooks, _>(vc::HooksQueryHandler::new(hooks.clone()))
         .register::<VcHookContent, _>(vc::HookContentQueryHandler::new(hooks.clone()))
@@ -453,6 +474,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
         .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
         .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
+        .register::<VcReflogExpiry, _>(vc::ReflogExpiryQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(journaled.wrap(vc::RestoreRefHandler::new(
             refs.clone(),
             working_tree.clone(),

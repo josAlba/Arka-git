@@ -35,6 +35,9 @@ use crate::ssh::application as ssh;
 use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
 use crate::system::application as system;
 use crate::system::application::fakes::FakeVolumes;
+use crate::updates::application as updates;
+use crate::updates::application::fakes::FakeUpdater;
+use crate::updates::domain::InstallKind;
 use crate::version_control::application as vc;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
@@ -47,6 +50,7 @@ use crate::workspace::application::fakes::{FakeFactory, FakeInspector, FakeScann
 use crate::workspace::domain::ProjectGroups;
 
 fn bus() -> Bus {
+    let updater = Arc::new(FakeUpdater::new("", InstallKind::Development));
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
     let review_compare = Arc::new(FakeCompare::default());
     let review_git = Arc::new(FakeReviewGit::default());
@@ -298,6 +302,13 @@ fn bus() -> Bus {
         )))
         .register::<VcLfsStatus, _>(vc::LfsStatusQueryHandler::new(Arc::new(FakeLfs::default())))
         .register::<LfsPull, _>(vc::LfsPullHandler::new(Arc::new(FakeLfs::default())))
+        .register::<VcLargeFiles, _>(vc::LargeFilesQueryHandler::new(
+            Arc::new(FakeLfs::default()),
+        ))
+        .register::<VcLfsTrackPreview, _>(vc::LfsTrackPreviewHandler::new(Arc::new(
+            FakeLfs::default(),
+        )))
+        .register::<ConfigureLfs, _>(vc::ConfigureLfsHandler::new(Arc::new(FakeLfs::default())))
         // F-29: hooks de git
         .register::<VcHooks, _>(vc::HooksQueryHandler::new(hooks.clone()))
         .register::<VcHookContent, _>(vc::HookContentQueryHandler::new(hooks.clone()))
@@ -336,6 +347,18 @@ fn bus() -> Bus {
         .register::<VcRefDiff, _>(vc::RefDiffQueryHandler::new(refs.clone()))
         .register::<VcLostCommits, _>(vc::LostCommitsQueryHandler::new(refs.clone()))
         .register::<ExpireReflog, _>(vc::ExpireReflogHandler::new(refs.clone()))
+        .register::<VcReflogExpiry, _>(vc::ReflogExpiryQueryHandler::new(refs.clone()))
+        .register::<VcRecoverPreview, _>(vc::RecoverPreviewQueryHandler::new(
+            Arc::new(FakeCompare::default()),
+            wt.clone(),
+            branches.clone(),
+            clock.clone(),
+        ))
+        .register::<RecoverState, _>(vc::RecoverStateHandler::new(
+            integration.clone(),
+            wt.clone(),
+            branches.clone(),
+        ))
         .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
             refs.clone(),
             wt.clone(),
@@ -654,6 +677,9 @@ fn bus() -> Bus {
         .register::<McpStart, _>(memory::McpStartHandler::new(memory_service.clone()))
         .register::<McpStop, _>(memory::McpStopHandler::new(memory_service.clone()))
         .register::<McpRevokeClient, _>(memory::McpRevokeHandler::new(memory_service.clone()))
+        .register::<CheckForUpdates, _>(updates::CheckForUpdatesHandler::new(updater.clone()))
+        .register::<InstallUpdate, _>(updates::InstallUpdateHandler::new(updater.clone()))
+        .register::<RestartApp, _>(updates::RestartAppHandler::new(updater))
 }
 
 #[test]
@@ -669,7 +695,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 247 - app_only.len());
+    assert_eq!(registered.len(), 256 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

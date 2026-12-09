@@ -1653,7 +1653,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             view! { <RepoHealthView repo=current() on_changed=reload /> }.into_any()
                         }
                         RepoView::Reflog => {
-                            view! { <RepoReflogView repo=current() on_changed=reload /> }.into_any()
+                            view! { <RepoReflogView repo=current() request_repo=base.get_value() on_changed=reload /> }.into_any()
                         }
                         RepoView::Submodules => {
                             view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
