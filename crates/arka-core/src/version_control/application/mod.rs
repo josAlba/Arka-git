@@ -1,3 +1,4 @@
+pub mod blobs;
 pub mod compare;
 pub mod conflicts;
 #[cfg(test)]
@@ -16,6 +17,7 @@ pub mod submodules;
 pub mod undo;
 pub mod worktrees;
 
+pub use blobs::*;
 pub use compare::*;
 pub use conflicts::*;
 pub use handlers::*;

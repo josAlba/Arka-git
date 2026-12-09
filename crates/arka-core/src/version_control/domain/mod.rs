@@ -1,5 +1,6 @@
 //! Dominio de `version_control`: value objects, agregados y servicios puros (docs/sdd/04).
 
+pub mod blob;
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;

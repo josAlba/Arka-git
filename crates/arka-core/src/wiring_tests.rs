@@ -341,6 +341,10 @@ fn bus() -> Bus {
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(Arc::new(
             FakeCompare::default(),
         )))
+        // F-37: visor de imágenes y binarios
+        .register::<VcBlob, _>(vc::BlobQueryHandler::new(
+            Arc::new(vc::FakeBlobs::default()),
+        ))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
@@ -693,9 +697,10 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         SaveMarkdown::TYPE,
         OpenAssistantWindow::TYPE,
         NotifySystem::TYPE,
+        OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 256 - app_only.len());
+    assert_eq!(registered.len(), 258 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
