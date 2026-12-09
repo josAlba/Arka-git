@@ -4707,6 +4707,10 @@ kbd {
 }
 .project-actions .btn {
   height: 32px;
+  /* #282: el botón no se encoge por debajo de su texto; si no cabe, la fila salta de línea
+     («Escanear carpeta…» salía cortado a 1280 px). */
+  flex-shrink: 0;
+  min-width: max-content;
 }
 .project-actions .btn .icon,
 .project-actions .btn .icon .icon {
@@ -4868,6 +4872,24 @@ kbd {
   opacity: 0.45;
   cursor: not-allowed;
 }
+/* #282: chip no disponible, enfocable y con el motivo a la vista. */
+.filter-chip.chip-unavailable {
+  color: var(--fg-2);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+.filter-chip.chip-unavailable:hover {
+  border-color: var(--border);
+  color: var(--fg-2);
+}
+.chip-reason {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-3);
+  color: var(--fg-1);
+  font-size: 10px;
+  font-weight: 600;
+}
 .filter-chip .dot {
   width: 7px;
   height: 7px;
@@ -4939,8 +4961,9 @@ kbd {
 .card-title {
   min-width: 0;
 }
-.card-title h3 {
+.card-title h2 {
   margin: 0;
+  font-size: 15px;
   line-height: 1.25;
 }
 .card-title .path {
@@ -4995,7 +5018,8 @@ kbd {
   transition: opacity var(--transition);
 }
 .project-card:hover .card-actions,
-.project-card:focus-within .card-actions {
+.project-card:focus-within .card-actions,
+.card-actions:has(.card-menu) {
   opacity: 1;
 }
 .project-action {
@@ -5022,6 +5046,95 @@ kbd {
   font-size: 10px;
   line-height: 1.3;
   margin-bottom: 2px;
+}
+/* #282: dos acciones a la vista (Abrir, Terminal) y el resto en el menú «⋯». */
+.card-actions .card-action {
+  gap: 5px;
+  color: var(--fg-1);
+}
+.card-actions .card-action .icon {
+  width: 13px;
+  height: 13px;
+}
+.card-more {
+  position: relative;
+  margin-left: auto;
+}
+/* La tarjeta con el menú abierto queda por encima de las siguientes de la rejilla. */
+.project-card:has(.card-menu) {
+  position: relative;
+  z-index: 46;
+}
+.card-more-btn[aria-expanded='true'] {
+  background: var(--bg-3);
+  color: var(--fg-0);
+}
+.card-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  cursor: default;
+}
+.card-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 45;
+  min-width: 210px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-md);
+  cursor: default;
+}
+.card-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.card-menu-item .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--fg-2);
+}
+.card-menu-item:hover:not(:disabled),
+.card-menu-item:focus-visible {
+  background: var(--bg-3);
+}
+.card-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.card-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.card-menu-item.danger,
+.card-menu-item.danger .icon {
+  color: var(--danger);
+}
+.card-menu-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--border);
+}
+.empty-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
 }
 .move-list {
   gap: 6px;

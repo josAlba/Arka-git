@@ -10,7 +10,7 @@ async function openMainRepo(page: Page, options: TauriMockOptions = {}) {
   await showRepositories(page);
   await expect(page.locator('.project-card')).toHaveCount(fixtures.recents.length);
   await projectCard(page, 'arka-git')
-    .getByRole('button', { name: 'Abrir proyecto' })
+    .getByRole('button', { name: 'Abrir repositorio' })
     .click();
   await expect(page.locator('.graph-row')).not.toHaveCount(0);
 }

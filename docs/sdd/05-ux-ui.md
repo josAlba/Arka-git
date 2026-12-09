@@ -9,7 +9,7 @@
 
 ## Mapa de pantallas
 ```
-Proyectos (inicio) ─┬─ Tarjetas / lista, grupos, filtros, escanear
+Repositorios ───────┬─ Tarjetas / lista, grupos, filtros, escanear
                     └─ Wizards: Abrir · Inicializar · Clonar
 Repositorio (pestaña)
  ├─ Barra de worktrees (sub-pestañas de color)              [F-16]

@@ -32,7 +32,7 @@ export function projectCard(page: Page, name: string) {
 /** Abre el repositorio principal con el botón accesible de la tarjeta. */
 export async function openMainRepo(page: Page): Promise<void> {
   await projectCard(page, 'arka-git')
-    .getByRole('button', { name: 'Abrir proyecto' })
+    .getByRole('button', { name: 'Abrir repositorio' })
     .click();
   await expect(
     page.locator('.titlebar-tabs .tab-main', { hasText: 'arka-git' }),

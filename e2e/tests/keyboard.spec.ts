@@ -60,7 +60,7 @@ test.describe('F-54 E2E · Teclado y foco', () => {
     page,
   }) => {
     await gotoProjects(page);
-    const search = page.getByLabel('Buscar proyecto por nombre o ruta');
+    const search = page.getByLabel('Buscar repositorio por nombre o ruta');
     await search.focus();
     await search.type('main');
 

@@ -359,8 +359,12 @@ pub const DICT: &[Entry] = &[
     entry!("home.draft", "Borrador", "Draft"),
     entry!("home.open_github", "Abrir en GitHub", "Open on GitHub"),
     // ─────────── Proyectos ───────────
-    entry!("projects.title", "Proyectos", "Projects"),
-    entry!("projects.view_aria", "Vista de proyectos", "Projects view"),
+    entry!("projects.title", "Repositorios", "Repositories"),
+    entry!(
+        "projects.view_aria",
+        "Vista de repositorios",
+        "Repositories view"
+    ),
     entry!("projects.local", "Locales", "Local"),
     entry!("projects.cloud", "Mis repos", "My repos"),
     entry!(
@@ -404,8 +408,8 @@ pub const DICT: &[Entry] = &[
     entry!("projects.fetch_all", "Fetch de todos", "Fetch all"),
     entry!(
         "projects.fetch_all_title",
-        "Ejecutar git fetch en todos los proyectos (máximo 4 a la vez)",
-        "Run git fetch on all projects (max 4 at a time)"
+        "Ejecutar git fetch en todos los repositorios (máximo 4 a la vez)",
+        "Run git fetch on all repositories (max 4 at a time)"
     ),
     entry!("projects.updating", "Actualizando…", "Updating…"),
     entry!(
@@ -426,8 +430,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.groups_aria",
-        "Grupos de proyectos",
-        "Project groups"
+        "Grupos de repositorios",
+        "Repository groups"
     ),
     entry!("projects.group_rename", "Renombrar grupo", "Rename group"),
     entry!("projects.group_delete", "Borrar grupo", "Delete group"),
@@ -453,15 +457,20 @@ pub const DICT: &[Entry] = &[
     entry!("projects.with_prs", "Con PRs abiertas", "With open PRs"),
     entry!(
         "projects.with_prs_hint",
-        "Disponible con la integración de GitHub",
-        "Available with the GitHub integration"
+        "Aún no disponible: llegará con la integración de GitHub",
+        "Not available yet: it will come with the GitHub integration"
     ),
-    entry!("projects.count_one", "{n} proyecto", "{n} project"),
-    entry!("projects.count_many", "{n} proyectos", "{n} projects"),
+    entry!("projects.with_prs_reason", "pronto", "soon"),
+    entry!("projects.count_one", "{n} repositorio", "{n} repository"),
+    entry!(
+        "projects.count_many",
+        "{n} repositorios",
+        "{n} repositories"
+    ),
     entry!(
         "projects.empty_filtered",
-        "Ningún proyecto coincide",
-        "No project matches"
+        "Ningún repositorio coincide",
+        "No repository matches"
     ),
     entry!("projects.clear_filters", "Quitar filtros", "Clear filters"),
     entry!(
@@ -523,13 +532,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.fetch_errors_hint",
-        "Revisa la lista de errores en Proyectos.",
-        "Check the error list in Projects."
+        "Revisa la lista de errores en Repositorios.",
+        "Check the error list in Repositories."
     ),
     entry!(
         "projects.no_projects",
-        "No hay proyectos para actualizar",
-        "There are no projects to update"
+        "No hay repositorios para actualizar",
+        "There are no repositories to update"
     ),
     entry!(
         "projects.open_pick_title",
@@ -549,8 +558,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.move_failed",
-        "No se pudo mover el proyecto",
-        "Could not move the project"
+        "No se pudo mover el repositorio",
+        "Could not move the repository"
     ),
     entry!("projects.scan_title", "Escanear carpeta", "Scan folder"),
     entry!("projects.scan_step_folder", "Carpeta", "Folder"),
@@ -569,23 +578,23 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.search_label",
-        "Buscar proyecto por nombre o ruta",
-        "Search projects by name or path"
+        "Buscar repositorio por nombre o ruta",
+        "Search repositories by name or path"
     ),
     entry!("projects.group_new", "Nuevo grupo", "New group"),
     entry!("projects.favorites", "Favoritos", "Favorites"),
     entry!("projects.ungrouped", "Sin grupo", "Ungrouped"),
     entry!(
         "projects.empty_title",
-        "Aún no hay proyectos",
-        "No projects yet"
+        "Aún no hay repositorios",
+        "No repositories yet"
     ),
     entry!(
         "projects.empty_body",
-        "Añade una carpeta de repositorios o abre un repositorio concreto.",
-        "Add a folder of repositories or open a specific repository."
+        "Abre un repositorio que ya tengas, clona uno o busca todos los de una carpeta.",
+        "Open a repository you already have, clone one or find every repository in a folder."
     ),
-    entry!("projects.card_open", "Abrir proyecto", "Open project"),
+    entry!("projects.card_open", "Abrir repositorio", "Open repository"),
     entry!(
         "projects.card_favorite_add",
         "Marcar como favorito",
@@ -600,6 +609,15 @@ pub const DICT: &[Entry] = &[
         "projects.card_terminal",
         "Abrir terminal en el repositorio",
         "Open terminal in repository"
+    ),
+    entry!("projects.card_terminal_short", "Terminal", "Terminal"),
+    entry!("projects.card_fetch", "Fetch", "Fetch"),
+    entry!("projects.card_pull", "Pull", "Pull"),
+    entry!("projects.card_more", "Más acciones", "More actions"),
+    entry!(
+        "projects.card_more_menu",
+        "Más acciones de {name}",
+        "More actions for {name}"
     ),
     entry!(
         "projects.card_explorer",
@@ -659,7 +677,11 @@ pub const DICT: &[Entry] = &[
         "Commits to pull"
     ),
     entry!("projects.card_local_only", "solo local", "local only"),
-    entry!("projects.card_group", "Grupo del proyecto", "Project group"),
+    entry!(
+        "projects.card_group",
+        "Grupo del repositorio",
+        "Repository group"
+    ),
     entry!(
         "projects.card_changes_badge_one",
         "{n} cambio",
@@ -670,7 +692,11 @@ pub const DICT: &[Entry] = &[
         "{n} cambios",
         "{n} changes"
     ),
-    entry!("projects.card_aria", "Proyecto {name}", "Project {name}"),
+    entry!(
+        "projects.card_aria",
+        "Repositorio {name}",
+        "Repository {name}"
+    ),
     entry!("projects.fetch_done", "Fetch completado", "Fetch completed"),
     entry!("projects.pull_done", "Pull completado", "Pull completed"),
     entry!(
@@ -717,8 +743,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.group_delete_hint",
-        "Los repositorios seguirán en la lista de proyectos y no se borrará nada del disco.",
-        "Repositories stay in the project list and nothing is deleted from disk."
+        "Los repositorios seguirán en la lista y no se borrará nada del disco.",
+        "Repositories stay in the list and nothing is deleted from disk."
     ),
     entry!("projects.group_deleted", "Grupo eliminado", "Group deleted"),
     entry!(
@@ -792,8 +818,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.scan_added_body",
-        "{n} en la lista de proyectos",
-        "{n} in the project list"
+        "{n} en la lista de repositorios",
+        "{n} in the repository list"
     ),
     // ─────────── Repositorio ───────────
     entry!("repo.history", "Historial", "History"),
@@ -13300,7 +13326,7 @@ mod tests {
         assert_eq!(locale(Language::Es), "es");
         assert_eq!(translate(Language::Es, "app.projects"), "Proyectos");
         assert_eq!(translate(Language::En, "app.projects"), "Projects");
-        assert_eq!(translate(Language::Es, "projects.title"), "Proyectos");
+        assert_eq!(translate(Language::Es, "projects.title"), "Repositorios");
         assert_eq!(translate(Language::Es, "app.settings"), "Ajustes");
     }
 
@@ -13316,19 +13342,19 @@ mod tests {
         );
         assert_eq!(
             tp_lang(Language::Es, "projects.count_one", "projects.count_many", 1),
-            "1 proyecto"
+            "1 repositorio"
         );
         assert_eq!(
             tp_lang(Language::Es, "projects.count_one", "projects.count_many", 4),
-            "4 proyectos"
+            "4 repositorios"
         );
         assert_eq!(
             tp_lang(Language::En, "projects.count_one", "projects.count_many", 1),
-            "1 project"
+            "1 repository"
         );
         assert_eq!(
             tp_lang(Language::En, "projects.count_one", "projects.count_many", 4),
-            "4 projects"
+            "4 repositories"
         );
     }
 
@@ -13609,15 +13635,15 @@ mod tests {
     #[test]
     fn e2e_sensitive_spanish_texts_are_unchanged() {
         // Los E2E/smoke dependen de estos textos y aria-labels en español.
-        assert_eq!(es("projects.title"), "Proyectos");
+        assert_eq!(es("projects.title"), "Repositorios");
         assert_eq!(
             es("projects.search_label"),
-            "Buscar proyecto por nombre o ruta"
+            "Buscar repositorio por nombre o ruta"
         );
         assert_eq!(es("app.settings"), "Ajustes");
         assert_eq!(es("palette.search"), "Buscar comandos");
         assert_eq!(es("graph.wip"), "Cambios sin commit");
         assert_eq!(es("repo.changes"), "Cambios");
-        assert_eq!(en("projects.title"), "Projects");
+        assert_eq!(en("projects.title"), "Repositories");
     }
 }

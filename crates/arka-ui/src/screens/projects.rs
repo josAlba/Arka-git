@@ -17,13 +17,19 @@ use wasm_bindgen::closure::Closure;
 
 use super::github_repos::GitHubRepos;
 use super::wizards::{clone::CloneWizard, init::InitWizard, optimize::OptimizeWizard};
+use crate::a11y::unique_id;
 use crate::components::heatmap::MiniHeat;
 use crate::components::ui::{Avatar, Callout, Dialog, Empty, Wizard};
 use crate::format::{basename, parent_dir};
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
+use crate::project_cards::{
+    CardMenuAction, EmptyState, HeaderAction, card_menu_actions, empty_actions, empty_state,
+    header_actions, header_primary,
+};
 use crate::store::{Store, ToastKind};
+use crate::tab_strip::menu_key_target;
 use crate::util::{relative_time, spawn, use_async};
 
 // ───────────────────────────── Filtros y ámbitos ─────────────────────────────
@@ -228,15 +234,130 @@ fn ProjectCard(
         });
     };
 
-    let path_terminal = path.get_value();
-    let path_explorer = path.get_value();
-    let path_remove = path.get_value();
-    let path_optimize = path.get_value();
-    let move_path = repo.path.clone();
-    let move_name = repo.name.clone();
-    let move_group = group.as_ref().map(|g| g.id.clone());
+    let move_name = StoredValue::new(repo.name.clone());
+    let move_group = StoredValue::new(group.as_ref().map(|g| g.id.clone()));
     let dragging_path = repo.path.clone();
     let group_badge = group.clone();
+
+    // #282: Abrir y Terminal a la vista; el resto de F-19.4 en el menú «⋯» (patrón ARIA
+    // *menu button*: flechas, Inicio/Fin, Escape devuelve el foco y un clic fuera lo cierra).
+    let menu_open = RwSignal::new(false);
+    let menu_id = StoredValue::new(unique_id("project-menu"));
+    let more_btn = NodeRef::<leptos::html::Button>::new();
+    let menu_ref = NodeRef::<leptos::html::Div>::new();
+    let focus_menu_item = move |last: bool| {
+        request_animation_frame(move || {
+            let Some(menu) = menu_ref.get_untracked() else {
+                return;
+            };
+            let items = menu_items(&menu);
+            let item = if last { items.last() } else { items.first() };
+            if let Some(item) = item {
+                let _ = item.focus();
+            }
+        });
+    };
+    let open_menu = move |last: bool| {
+        menu_open.set(true);
+        focus_menu_item(last);
+    };
+    let close_menu = move |refocus: bool| {
+        menu_open.set(false);
+        if refocus && let Some(btn) = more_btn.get_untracked() {
+            let _ = btn.focus();
+        }
+    };
+    let on_more_keydown = move |e: leptos::ev::KeyboardEvent| match e.key().as_str() {
+        "ArrowDown" => {
+            e.prevent_default();
+            open_menu(false);
+        }
+        "ArrowUp" => {
+            e.prevent_default();
+            open_menu(true);
+        }
+        _ => {}
+    };
+    let on_menu_keydown = move |e: leptos::ev::KeyboardEvent| {
+        let key = e.key();
+        match key.as_str() {
+            "Escape" => {
+                e.prevent_default();
+                e.stop_propagation();
+                close_menu(true);
+            }
+            "Tab" => close_menu(false),
+            _ => {
+                let Some(menu) = menu_ref.get_untracked() else {
+                    return;
+                };
+                let items = menu_items(&menu);
+                let focused = crate::a11y::active_element();
+                let current = items.iter().position(|item| focused.as_ref() == Some(item));
+                if let Some(next) = menu_key_target(&key, current, items.len()) {
+                    e.prevent_default();
+                    let _ = items[next].focus();
+                }
+            }
+        }
+    };
+    let open_terminal = move || {
+        let cwd = path.get_value();
+        spawn(async move {
+            if let Err(e) = call(OpenSystemTerminal { cwd }).await {
+                store.report(&e, &t("projects.terminal_failed"));
+            }
+        });
+    };
+    let run_menu_action = move |action: CardMenuAction| {
+        close_menu(true);
+        match action {
+            CardMenuAction::Fetch => run_network("fetch"),
+            CardMenuAction::Pull => run_network("pull"),
+            CardMenuAction::Explorer => {
+                let path = path.get_value();
+                spawn(async move {
+                    if let Err(e) = call(ShowInFolder { path }).await {
+                        store.report(&e, &t("projects.folder_failed"));
+                    }
+                });
+            }
+            CardMenuAction::Optimize => on_optimize.run(path.get_value()),
+            CardMenuAction::MoveToGroup => on_move.run((
+                path.get_value(),
+                move_name.get_value(),
+                move_group.get_value(),
+            )),
+            CardMenuAction::Remove => {
+                let path = path.get_value();
+                spawn(async move {
+                    let _ = call(RemoveRecent { path }).await;
+                    on_changed.run(());
+                });
+            }
+        }
+    };
+    let menu_entry = move |action: CardMenuAction| {
+        let (icon, label, hint) = card_menu_text(action);
+        view! {
+            {action
+                .is_danger()
+                .then(|| view! { <div class="card-menu-sep" role="separator"></div> })}
+            <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class=if action.is_danger() { "card-menu-item danger" } else { "card-menu-item" }
+                title=hint
+                disabled=move || action.is_network() && busy.get().is_some()
+                on:click=move |_| run_menu_action(action)
+            >
+                <Icon name=icon />
+                <span>{label}</span>
+            </button>
+        }
+    };
+    let card_name = repo.name.clone();
 
     view! {
         <div
@@ -267,7 +388,7 @@ fn ProjectCard(
             <div class="card-head">
                 <Avatar name=repo.name.clone() size=30 />
                 <div class="grow card-title">
-                    <h3 class="ellipsis">{repo.name.clone()}</h3>
+                    <h2 class="ellipsis">{repo.name.clone()}</h2>
                     <div class="path ellipsis mono" title=repo.path.clone()>
                         {repo.path.clone()}
                     </div>
@@ -376,123 +497,121 @@ fn ProjectCard(
                     <div class="card-progress ellipsis">{move || progress.get().unwrap_or_default()}</div>
                 </Show>
                 <button
-                    class="icon-btn project-action"
-                    title=move || t("projects.card_open")
+                    type="button"
+                    class="btn sm ghost card-action"
+                    title=move || if missing() { t("projects.card_missing") } else { t("projects.card_open") }
                     aria-label=move || t("projects.card_open")
+                    disabled=missing
                     on:click=move |e| {
                         e.stop_propagation();
                         store.open_repo(&path.get_value());
                     }
                 >
                     <Icon name="branch" />
+                    <span>{move || t("projects.open")}</span>
                 </button>
                 <button
-                    class="icon-btn project-action"
-                    title="Fetch"
-                    aria-label="Fetch"
-                    disabled=move || busy.get().is_some()
-                    on:click=move |e| {
-                        e.stop_propagation();
-                        run_network("fetch");
-                    }
-                >
-                    {move || {
-                        if busy.get() == Some("fetch") {
-                            view! { <span class="spinner"></span> }.into_any()
-                        } else {
-                            view! { <Icon name="refresh" /> }.into_any()
-                        }
-                    }}
-                </button>
-                <button
-                    class="icon-btn project-action"
-                    title="Pull"
-                    aria-label="Pull"
-                    disabled=move || busy.get().is_some()
-                    on:click=move |e| {
-                        e.stop_propagation();
-                        run_network("pull");
-                    }
-                >
-                    {move || {
-                        if busy.get() == Some("pull") {
-                            view! { <span class="spinner"></span> }.into_any()
-                        } else {
-                            view! { <Icon name="arrow-down" /> }.into_any()
-                        }
-                    }}
-                </button>
-                <button
-                    class="icon-btn project-action"
-                    title=move || t("projects.card_terminal")
+                    type="button"
+                    class="btn sm ghost card-action"
+                    title=move || if missing() { t("projects.card_missing") } else { t("projects.card_terminal") }
                     aria-label=move || t("projects.card_terminal")
+                    disabled=missing
                     on:click=move |e| {
                         e.stop_propagation();
-                        let cwd = path_terminal.clone();
-                        spawn(async move {
-                            if let Err(e) = call(OpenSystemTerminal { cwd }).await {
-                                store.report(&e, &t("projects.terminal_failed"));
-                            }
-                        });
+                        open_terminal();
                     }
                 >
                     <Icon name="computer" />
+                    <span>{move || t("projects.card_terminal_short")}</span>
                 </button>
-                <button
-                    class="icon-btn project-action"
-                    title=move || t("projects.card_explorer")
-                    aria-label=move || t("projects.card_explorer")
-                    on:click=move |e| {
-                        e.stop_propagation();
-                        let path = path_explorer.clone();
-                        spawn(async move {
-                            if let Err(e) = call(ShowInFolder { path }).await {
-                                store.report(&e, &t("projects.folder_failed"));
+                <div class="card-more" on:click=move |e| e.stop_propagation()>
+                    <button
+                        type="button"
+                        class="icon-btn project-action card-more-btn"
+                        node_ref=more_btn
+                        aria-haspopup="menu"
+                        aria-expanded=move || menu_open.get().to_string()
+                        aria-controls=menu_id.get_value()
+                        aria-label=move || t("projects.card_more")
+                        title=move || t("projects.card_more")
+                        on:click=move |_| {
+                            if menu_open.get_untracked() { close_menu(false) } else { open_menu(false) }
+                        }
+                        on:keydown=on_more_keydown
+                    >
+                        {move || {
+                            if busy.get().is_some() {
+                                view! { <span class="spinner"></span> }.into_any()
+                            } else {
+                                view! { <Icon name="more" /> }.into_any()
                             }
-                        });
-                    }
-                >
-                    <Icon name="folder" />
-                </button>
-                <button
-                    class="icon-btn project-action"
-                    title=move || t("projects.card_optimize")
-                    aria-label=move || t("projects.card_optimize")
-                    on:click=move |e| {
-                        e.stop_propagation();
-                        on_optimize.run(path_optimize.clone());
-                    }
-                >
-                    <Icon name="sparkle" />
-                </button>
-                <button
-                    class="icon-btn project-action"
-                    title=move || t("projects.card_move_ellipsis")
-                    aria-label=move || t("projects.card_move")
-                    on:click=move |e| {
-                        e.stop_propagation();
-                        on_move.run((move_path.clone(), move_name.clone(), move_group.clone()));
-                    }
-                >
-                    <Icon name="swap" />
-                </button>
-                <button
-                    class="icon-btn project-action danger"
-                    title=move || t("projects.card_remove_hint")
-                    aria-label=move || t("projects.card_remove")
-                    on:click=move |e| {
-                        e.stop_propagation();
-                        let path = path_remove.clone();
-                        spawn(async move {
-                            let _ = call(RemoveRecent { path }).await;
-                            on_changed.run(());
-                        });
-                    }
-                >
-                    <Icon name="close" />
-                </button>
+                        }}
+                    </button>
+                    <Show when=move || menu_open.get()>
+                        <div class="card-menu-backdrop" on:click=move |_| close_menu(false)></div>
+                        <div
+                            class="card-menu"
+                            role="menu"
+                            id=menu_id.get_value()
+                            node_ref=menu_ref
+                            aria-label=tf("projects.card_more_menu", &[("name", card_name.clone())])
+                            on:keydown=on_menu_keydown
+                        >
+                            {move || {
+                                card_menu_actions(missing()).into_iter().map(menu_entry).collect_view()
+                            }}
+                        </div>
+                    </Show>
+                </div>
             </div>
         </div>
+    }
+}
+
+/// Elementos activos del menú «⋯» de una tarjeta, en orden.
+fn menu_items(menu: &web_sys::Element) -> Vec<web_sys::HtmlElement> {
+    let Ok(nodes) = menu.query_selector_all("[role='menuitem']:not([disabled])") else {
+        return Vec::new();
+    };
+    (0..nodes.length())
+        .filter_map(|i| nodes.item(i))
+        .filter_map(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+        .collect()
+}
+
+/// Icono, texto y ayuda de cada acción del menú «⋯».
+fn card_menu_text(action: CardMenuAction) -> (&'static str, String, String) {
+    match action {
+        CardMenuAction::Fetch => (
+            "refresh",
+            t("projects.card_fetch"),
+            t("projects.card_fetch"),
+        ),
+        CardMenuAction::Pull => (
+            "arrow-down",
+            t("projects.card_pull"),
+            t("projects.card_pull"),
+        ),
+        CardMenuAction::Explorer => (
+            "folder",
+            t("projects.card_explorer"),
+            t("projects.card_explorer"),
+        ),
+        CardMenuAction::Optimize => (
+            "sparkle",
+            t("projects.card_optimize"),
+            t("projects.card_optimize"),
+        ),
+        CardMenuAction::MoveToGroup => (
+            "swap",
+            t("projects.card_move_ellipsis"),
+            t("projects.card_move"),
+        ),
+        CardMenuAction::Remove => (
+            "close",
+            t("projects.card_remove"),
+            t("projects.card_remove_hint"),
+        ),
     }
 }
 
@@ -713,6 +832,48 @@ fn MoveToGroup(
                 {groups_view}
             </div>
         </Dialog>
+    }
+}
+
+/// Texto traducido y reactivo al idioma.
+type Text = fn() -> String;
+
+/// #282: botón del estado vacío sin repositorios (Abrir, Clonar o Escanear carpeta…).
+fn empty_action_button(
+    action: HeaderAction,
+    primary: bool,
+    open: Callback<()>,
+    wizard: RwSignal<Option<WizardKind>>,
+    scan_open: RwSignal<bool>,
+) -> impl IntoView {
+    let class = if primary { "btn primary" } else { "btn" };
+    let (icon, label, title): (&'static str, Text, Text) = match action {
+        HeaderAction::Clone => (
+            "download",
+            || t("projects.clone"),
+            || t("projects.clone_title"),
+        ),
+        HeaderAction::Scan => (
+            "search",
+            || t("projects.scan_folder_ellipsis"),
+            || t("projects.scan_folder_title"),
+        ),
+        _ => ("folder", || t("projects.open"), || t("projects.open_title")),
+    };
+    view! {
+        <button
+            type="button"
+            class=class
+            title=title
+            on:click=move |_| match action {
+                HeaderAction::Clone => wizard.set(Some(WizardKind::Clone)),
+                HeaderAction::Scan => scan_open.set(true),
+                _ => open.run(()),
+            }
+        >
+            <span class="icon"><Icon name=icon /></span>
+            {label}
+        </button>
     }
 }
 
@@ -1022,7 +1183,7 @@ enum WizardKind {
     Clone,
 }
 
-/// F-19.1–F-19.7: vista general de proyectos.
+/// F-19.1–F-19.7: vista general de repositorios.
 #[component]
 pub fn Projects() -> impl IntoView {
     let store = Store::get();
@@ -1322,6 +1483,8 @@ pub fn Projects() -> impl IntoView {
         }
     };
 
+    let with_prs_hint_id = unique_id("with-prs-hint");
+
     let fetch_pct = move || {
         let total = fetch_total.get();
         fetch_done
@@ -1400,7 +1563,13 @@ pub fn Projects() -> impl IntoView {
                 </div>
                 <div class="project-actions">
                     <Show when=move || !github.get()>
-                    <button class="btn" on:click=move |_| open.run(()) title=move || t("projects.open_title")>
+                    <button
+                        class=move || {
+                            if header_primary(count_all()) == HeaderAction::Open { "btn primary" } else { "btn" }
+                        }
+                        on:click=move |_| open.run(())
+                        title=move || t("projects.open_title")
+                    >
                         <span class="icon"><Icon name="folder" /></span>
                         {move || t("projects.open")}
                     </button>
@@ -1431,15 +1600,20 @@ pub fn Projects() -> impl IntoView {
                         <span class="icon"><Icon name="search" /></span>
                         {move || t("projects.scan_folder_ellipsis")}
                     </button>
-                    <button
-                        class="btn primary"
-                        disabled=move || fetching.get()
-                        on:click=move |_| start_fetch_all.run(())
-                        title=move || t("projects.fetch_all_title")
-                    >
-                        <span class="icon"><Icon name="refresh" /></span>
-                        {move || if fetching.get() { t("projects.updating") } else { t("projects.fetch_all") }}
-                    </button>
+                    // #282: sin repositorios no hay nada que traer.
+                    <Show when=move || header_actions(count_all()).contains(&HeaderAction::FetchAll)>
+                        <button
+                            class=move || {
+                                if header_primary(count_all()) == HeaderAction::FetchAll { "btn primary" } else { "btn" }
+                            }
+                            disabled=move || fetching.get()
+                            on:click=move |_| start_fetch_all.run(())
+                            title=move || t("projects.fetch_all_title")
+                        >
+                            <span class="icon"><Icon name="refresh" /></span>
+                            {move || if fetching.get() { t("projects.updating") } else { t("projects.fetch_all") }}
+                        </button>
+                    </Show>
                     </Show>
                     <Show when=move || github.get()>
                         <button
@@ -1557,14 +1731,23 @@ pub fn Projects() -> impl IntoView {
                                 <Icon name="arrow-down" />
                                 {move || t("projects.behind")}
                             </button>
+                            // #282: deshabilitado pero enfocable, con el motivo a la vista y para
+                            // lectores de pantalla (un `disabled` nativo no enseña su tooltip).
                             <button
-                                class="filter-chip"
-                                disabled
+                                class="filter-chip chip-unavailable"
                                 aria-disabled="true"
+                                aria-describedby=with_prs_hint_id.clone()
                                 title=move || t("projects.with_prs_hint")
+                                on:click=move |e| e.prevent_default()
                             >
                                 {move || t("projects.with_prs")}
+                                <span class="chip-reason" aria-hidden="true">
+                                    {move || t("projects.with_prs_reason")}
+                                </span>
                             </button>
+                            <span id=with_prs_hint_id.clone() class="sr-only">
+                                {move || t("projects.with_prs_hint")}
+                            </span>
                         </div>
                         <div
                             class="filter-chips group-chips"
@@ -1805,37 +1988,57 @@ pub fn Projects() -> impl IntoView {
                     </Show>
 
                     {move || {
-                        let empty = list().is_empty();
-                        let any = any_recents();
-                        empty
+                        list()
+                            .is_empty()
                             .then(|| {
-                                let filtered = filters_active()
-                                    || scope.get() != Scope::All;
+                                let state = empty_state(filters_active(), any_recents());
+                                let title = move || match state {
+                                    EmptyState::NoRepositories => t("projects.empty_title"),
+                                    _ => t("projects.empty_filtered"),
+                                };
                                 view! {
-                                    <Empty
-                                        icon="folder"
-                                        title=move || if filtered { t("projects.empty_filtered") } else { t("projects.empty_title") }
-                                    >
-                                        {if filtered {
-                                            view! {
-                                                <button
-                                                    class="btn"
-                                                    on:click=move |_| {
-                                                        search.set(String::new());
-                                                        quick.set(None);
-                                                        scope.set(Scope::All);
-                                                    }
-                                                >
-                                                    {move || t("projects.clear_filters")}
-                                                </button>
+                                    <Empty icon="folder" title=title>
+                                        {match state {
+                                            EmptyState::Filtered => {
+                                                view! {
+                                                    <button
+                                                        class="btn"
+                                                        on:click=move |_| {
+                                                            search.set(String::new());
+                                                            quick.set(None);
+                                                            scope.set(Scope::All);
+                                                        }
+                                                    >
+                                                        {move || t("projects.clear_filters")}
+                                                    </button>
+                                                }
+                                                    .into_any()
                                             }
-                                                .into_any()
-                                        } else if any {
-                                            view! { <span>{move || t("projects.try_other_group")}</span> }
-                                                .into_any()
-                                        } else {
-                                            view! { <span>{move || t("projects.empty_body")}</span> }
-                                                .into_any()
+                                            EmptyState::OtherGroup => {
+                                                view! { <span>{move || t("projects.try_other_group")}</span> }
+                                                    .into_any()
+                                            }
+                                            EmptyState::NoRepositories => {
+                                                view! {
+                                                    <span>{move || t("projects.empty_body")}</span>
+                                                    <div class="row empty-actions">
+                                                        {empty_actions()
+                                                            .into_iter()
+                                                            .enumerate()
+                                                            .map(|(i, action)| {
+                                                                empty_action_button(
+                                                                    action,
+                                                                    i == 0,
+                                                                    open,
+                                                                    wizard,
+                                                                    scan_open,
+                                                                )
+                                                            })
+                                                            .collect_view()}
+                                                    </div>
+                                                }
+                                                    .into_any()
+                                            }
                                         }}
                                     </Empty>
                                 }
