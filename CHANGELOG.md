@@ -95,6 +95,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Corregido
 
+- **Servidor MCP: 400 intermitente en Linux** (#265): si una señal (el SIGCHLD de un proceso hijo lanzado por otro
+  hilo) interrumpía la lectura de la petición, el servidor respondía «400 Bad Request». Con un tiempo de espera de
+  lectura, Linux no reinicia la llamada ni con `SA_RESTART`. Ahora la lectura se reintenta.
+
 - **Tests de `gh` intermitentes bajo carga** (#257): los stubs de `gh` y `git` de `github::cli` fallaban a veces con
   «Text file busy» (`ETXTBSY`) porque otro hilo de la suite heredaba al hacer `fork` el descriptor con el que se
   acababa de escribir el script. Ahora el ejecutable lo crea `install` en su propio proceso, sin esperas ni

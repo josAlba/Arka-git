@@ -1118,12 +1118,23 @@ fn empty_response(status: u16) -> HttpResponse {
     }
 }
 
-fn read_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, String)> {
+/// `read` que reintenta si una señal lo interrumpe. Con `SO_RCVTIMEO` activo, Linux nunca
+/// reinicia la llamada (ni con `SA_RESTART`), y el SIGCHLD de cualquier proceso hijo lanzado por
+/// otro hilo (git, gh, PTY…) la cortaba con EINTR: la petición acababa en 400.
+fn read_retrying<R: Read>(stream: &mut R, buf: &mut [u8]) -> std::io::Result<usize> {
+    loop {
+        match stream.read(buf) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            other => return other,
+        }
+    }
+}
+
+fn read_request<R: Read>(stream: &mut R) -> Result<HttpRequest, (u16, String)> {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
     let header_end = loop {
-        let read = stream
-            .read(&mut chunk)
+        let read = read_retrying(stream, &mut chunk)
             .map_err(|e| (400, format!("No se pudo leer la petición: {e}")))?;
         if read == 0 {
             return Err((400, "Petición HTTP vacía".to_string()));
@@ -1174,8 +1185,7 @@ fn read_request(stream: &mut TcpStream) -> Result<HttpRequest, (u16, String)> {
 
     let mut body = buffer[header_end..].to_vec();
     while body.len() < content_length {
-        let read = stream
-            .read(&mut chunk)
+        let read = read_retrying(stream, &mut chunk)
             .map_err(|e| (400, format!("No se pudo leer el cuerpo: {e}")))?;
         if read == 0 {
             break;
@@ -2301,6 +2311,40 @@ mod tests {
         let result = TcpStream::connect_timeout(&address, Duration::from_millis(300));
         assert!(result.is_err(), "el socket debe dejar de escuchar");
         drop(inherited);
+    }
+
+    /// Lector que falla con `Interrupted` antes de cada trozo, como un `read` bloqueante con
+    /// `SO_RCVTIMEO` cuando llega una señal (SIGCHLD de otro hilo): Linux nunca lo reinicia.
+    struct Interrumpido {
+        datos: std::io::Cursor<Vec<u8>>,
+        interrumpir: bool,
+    }
+
+    impl Read for Interrumpido {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.interrumpir = !self.interrumpir;
+            if self.interrumpir {
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            let n = buf.len().min(8);
+            self.datos.read(&mut buf[..n])
+        }
+    }
+
+    #[test]
+    fn f_21_5_una_senal_durante_la_lectura_no_convierte_la_peticion_en_400() {
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let raw = format!(
+            "POST /mcp HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let mut reader = Interrumpido {
+            datos: std::io::Cursor::new(raw.into_bytes()),
+            interrumpir: false,
+        };
+        let request = read_request(&mut reader).expect("la petición debe leerse entera");
+        assert_eq!(request.method, "POST");
+        assert_eq!(request.body, body.as_bytes());
     }
 
     #[test]
