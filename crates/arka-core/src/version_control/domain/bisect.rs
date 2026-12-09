@@ -51,6 +51,13 @@ fn bracketed(rest: &str) -> Option<(String, String)> {
     (!hash.is_empty()).then(|| (hash.to_string(), summary.trim().to_string()))
 }
 
+/// Resto tras `<prefijo><término> commit:`; git >= 2.54 entrecomilla el término (`'bad'`).
+fn first_bad_comment<'a>(comment: &'a str, prefix: &str) -> Option<&'a str> {
+    let (term, rest) = comment.strip_prefix(prefix)?.split_once(" commit:")?;
+    let term = term.trim_matches('\'');
+    (!term.is_empty() && !term.contains(char::is_whitespace)).then_some(rest)
+}
+
 fn verdict_of(term: &str) -> Option<BisectVerdictDto> {
     match term {
         "good" | "old" => Some(BisectVerdictDto::Good),
@@ -68,11 +75,11 @@ pub fn parse_bisect_log(stdout: &str) -> BisectLog {
             continue;
         };
         let comment = comment.trim();
-        if let Some(rest) = comment.strip_prefix("first bad commit:") {
+        if let Some(rest) = first_bad_comment(comment, "first ") {
             log.first_bad = bracketed(rest).map(|(h, _)| h);
             continue;
         }
-        if let Some(rest) = comment.strip_prefix("possible first bad commit:") {
+        if let Some(rest) = first_bad_comment(comment, "possible first ") {
             if let Some((h, _)) = bracketed(rest) {
                 log.possible_first_bad.push(h);
             }
@@ -224,6 +231,24 @@ git bisect bad 6666666666666666666666666666666666666666
             "4".repeat(40)
         );
         assert_eq!(parse_bisect_log(&skipped).possible_first_bad.len(), 2);
+    }
+
+    #[test]
+    fn f_35_git_reciente_entrecomilla_el_termino_del_primer_malo() {
+        // git >= 2.54 escribe `# first 'bad' commit:` y `# possible first 'bad' commit:`.
+        let done = format!("{LOG}# first 'bad' commit: [{}] c5\n", "5".repeat(40));
+        assert_eq!(
+            parse_bisect_log(&done).first_bad.as_deref(),
+            Some("5".repeat(40).as_str())
+        );
+        let skipped = format!(
+            "{LOG}# only skipped commits left to test\n# possible first 'bad' commit: [{}] c5\n# possible first 'bad' commit: [{}] c4\n",
+            "5".repeat(40),
+            "4".repeat(40)
+        );
+        let log = parse_bisect_log(&skipped);
+        assert_eq!(log.possible_first_bad.len(), 2);
+        assert_eq!(log.first_bad, None);
     }
 
     #[test]
