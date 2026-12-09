@@ -77,6 +77,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   (y la saca del agente); y una fila abre la página de claves SSH de GitHub, GitLab o Bitbucket. Detectar la clave que
   falta al añadir o clonar un remoto SSH queda para más adelante.
 
+### Corregido
+
+- **Tests de `gh` intermitentes bajo carga** (#257): los stubs de `gh` y `git` de `github::cli` fallaban a veces con
+  «Text file busy» (`ETXTBSY`) porque otro hilo de la suite heredaba al hacer `fork` el descriptor con el que se
+  acababa de escribir el script. Ahora el ejecutable lo crea `install` en su propio proceso, sin esperas ni
+  reintentos.
+
 ### Seguridad
 
 - **La passphrase de las claves SSH ya no va en la línea de órdenes** (F-32.5, #235): `ssh-keygen` y `ssh-add` la
