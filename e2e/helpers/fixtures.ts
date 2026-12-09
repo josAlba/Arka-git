@@ -1220,6 +1220,72 @@ export const reviewSuggestions = [
   },
 ];
 
+/** F-41.2: lo que se enviaría al proveedor (sin llamar al modelo). */
+export const improvementsPlan = {
+  files: ['src/review.rs', 'src/lib.rs'],
+  lines: 15,
+  chars: 9_800,
+  tokens: 2_450,
+  provider: 'OpenRouter',
+  model: 'openrouter/free',
+  omitted: ['.env'],
+  truncated: [],
+  memory: true,
+};
+
+/** F-41.3/F-41.5: hallazgos y estimaciones ya interpretados por el backend. */
+export const improvementsReport = {
+  findings: [
+    {
+      id: 'f1',
+      category: 'errors',
+      severity: 'important',
+      path: 'src/review.rs',
+      startLine: 2,
+      endLine: 4,
+      message: 'El resultado de guardar no se comprueba',
+      suggestedDiff:
+        '--- a/src/review.rs\n+++ b/src/review.rs\n@@ -2,1 +2,1 @@\n-    save(x);\n+    save(x)?;\n',
+      basis: 'evidence',
+    },
+    {
+      id: 'f2',
+      category: 'readability',
+      severity: 'minor',
+      path: 'src/lib.rs',
+      startLine: 1,
+      endLine: 1,
+      message: 'Nombre poco descriptivo',
+      basis: 'inference',
+    },
+    {
+      id: 'f3',
+      category: 'tests',
+      severity: 'nit',
+      path: 'src/review.rs',
+      startLine: 30,
+      endLine: 30,
+      message: 'Falta un test del caso vacío',
+      basis: 'inference',
+    },
+  ],
+  aiEstimates: [
+    {
+      path: 'src/review.rs',
+      startLine: 1,
+      endLine: 10,
+      likelihood: 'medium',
+      source: 'model',
+      signals: ['Comentarios que repiten el código'],
+    },
+  ],
+  analyzed: ['src/review.rs', 'src/lib.rs'],
+  omitted: ['.env'],
+  truncated: [],
+  headHash: 'c'.repeat(40),
+  aiDetection: true,
+};
+
 // F-35: bisect guiado (malo = historyRows[0], bueno = historyRows[6]).
 const bisectCommit = (row: (typeof historyRows)[number]) => ({
   hash: row.hash,
@@ -1377,4 +1443,8 @@ export const fixtures = {
   bisectCheck: bisectCheck as Record<string, unknown>,
   /** F-38.4: commits con nota (`vc.notes.list`; `vc.notes.show` busca aquí). */
   commitNotes: commitNotes as Array<Record<string, unknown>>,
+  /** F-41: estimación, informe y resultado de `git apply --check` de las mejoras con IA. */
+  improvementsPlan: improvementsPlan as Record<string, unknown>,
+  improvementsReport: improvementsReport as Record<string, unknown>,
+  patchCheck: { ok: true, files: ['src/review.rs'] } as Record<string, unknown>,
 };

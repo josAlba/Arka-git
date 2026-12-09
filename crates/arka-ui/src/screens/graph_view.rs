@@ -15,6 +15,7 @@ use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::commit_notes::CommitNotes;
 use crate::components::diff_view::DiffView;
 use crate::components::graph_focus_modal::GraphFocusModal;
+use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::signature::CommitSignature;
 use crate::components::ui::{Avatar, Dialog, Empty, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
@@ -791,6 +792,8 @@ pub fn GraphView(
     let bisect_good = RwSignal::new(None::<String>);
     // F-38.1: «Archivar este commit…» desde el menú contextual.
     let archive_commit = RwSignal::new(None::<String>);
+    // F-41: «Analizar mejoras con IA…» de un commit desde el menú contextual.
+    let improve_commit = RwSignal::new(None::<String>);
     // F-02.6: menú al soltar una rama sobre otra y los wizards que abre.
     let drop_menu = RwSignal::new(None::<(DragRef, DropTarget, f64, f64)>);
     let merge_job = RwSignal::new(None::<(String, String, MergeStrategyDto)>);
@@ -1272,6 +1275,7 @@ pub fn GraphView(
                             let reset_hash = h.clone();
                             let bisect_hash = h.clone();
                             let archive_hash = h.clone();
+                            let improve_hash = h.clone();
                             view! {
                                 <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
                                 <div
@@ -1374,6 +1378,16 @@ pub fn GraphView(
                                         }
                                     >
                                         {move || t("archive.menu_commit")}
+                                    </button>
+                                    <button
+                                        class="ctx-item graph-improve"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            improve_commit.set(Some(improve_hash.clone()));
+                                            ctx_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("improve.menu_commit")}
                                     </button>
                                 </div>
                             }
@@ -1568,6 +1582,19 @@ pub fn GraphView(
                                 repo=path.get_value()
                                 reference=hash
                                 on_close=move |()| archive_commit.set(None)
+                            />
+                        }
+                    })
+                }}
+                {move || {
+                    improve_commit.get().map(|hash| {
+                        let short = hash.chars().take(7).collect::<String>();
+                        view! {
+                            <ImprovementsDialog
+                                repo=path.get_value()
+                                target=arka_contract::ImprovementTargetDto::Commit { hash }
+                                label=short
+                                on_close=move |()| improve_commit.set(None)
                             />
                         }
                     })

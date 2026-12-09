@@ -652,6 +652,15 @@ export async function installTauriMock(
           case 'vc.notes.remove':
           case 'vc.notes.push':
             return null;
+          // F-41: mejoras de código con IA.
+          case 'review.improvements.plan':
+            return data.improvementsPlan;
+          case 'review.improvements.analyze':
+            return { ...data.improvementsReport, aiDetection: Boolean(payload.detectAi) };
+          case 'review.patch.check':
+            return data.patchCheck;
+          case 'review.patch.apply':
+            return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':

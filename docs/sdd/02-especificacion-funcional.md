@@ -2065,3 +2065,105 @@ Escenario: Publicar notas
   Cuando pulso «Publicar notas» y confirmo
   Entonces se ejecuta git push origin 'refs/notes/*:refs/notes/*', separado del push de ramas
 ```
+
+## F-41 · Mejoras de código con IA y estimación de código generado por IA — P2
+
+Issue #192. Pide a la IA mejoras concretas y accionables de un commit, una PR, una rama o una comparación, y estima
+qué bloques parecen generados por una IA para revisarlos con más cuidado. Reutiliza la revisión de F-33 (borradores,
+rangos con merge base), el proveedor activo de F-12 (`Completion`, clave en el llavero) y la memoria de F-21/F-22 como
+contexto. Nunca se aplica ni se publica nada sin confirmación.
+
+### F-41.1 Puntos de entrada y objetivo
+- **Historial**: «Analizar mejoras con IA…» en el menú contextual de un commit (`ImprovementTargetDto::Commit`; el diff
+  es `git show --format= -M <hash>`, también para el commit raíz).
+- **Revisión** (F-33): botón «Mejoras con IA» junto a «Revisar con IA», sobre la PR o rama abierta
+  (`ImprovementTargetDto::Range`, diff desde el merge base como en F-33.1).
+- **Comparar** (F-30): botón «Mejoras con IA» en la barra de acciones (base…comparada; deshabilitado si son idénticas).
+- Una ref que no existe en local devuelve `review.unknown-ref` con la indicación de hacer fetch.
+
+### F-41.2 Estimación y presupuesto antes de enviar
+- Query `review.improvements.plan` → `ImprovementsPlanDto`: archivos y líneas cambiadas que se envían, caracteres y
+  **tokens aproximados** (~4 caracteres por token), **proveedor y modelo** activos, archivos omitidos, archivos
+  recortados y si se adjunta memoria. No llama al modelo; sin proveedor responde `ai.not-configured` sin leer el repo.
+- **Política de secretos**: nunca se envían archivos que bloquea `SecretsPolicy::is_denied_path` (la misma de
+  `read_file` del agente y del índice F-21.30: `.env*`, claves, credenciales…), ni lockfiles ni binarios; el resto del
+  diff pasa por `SecretsPolicy::scrub`. Se listan como «No se envían».
+- **Presupuesto**: 48 000 caracteres de diff numerado (`R<n>`/`L<n>`) repartidos por archivo (mínimo 1 500); un
+  archivo que no cabe se corta por líneas completas con el marcador `[… N more lines of this file were NOT analyzed
+  (budget)]` y los que no caben se listan como «Recortados por presupuesto», también en el prompt.
+- **Contexto** (máx. 10 000 caracteres, redactado): el primero de `CLAUDE.md`, `AGENTS.md` o `CONTRIBUTING.md` y, si hay
+  memoria indexada, el repo map y extractos de convenciones, consumidores y tests de los archivos cambiados.
+- El usuario confirma con «Analizar (≈ N tokens)»; hasta entonces no se envía nada.
+
+### F-41.3 Hallazgos
+- Query `review.improvements.analyze` (`AnalyzeImprovements { repo, target, detectAi }`) → `ImprovementsReportDto`.
+  Se emite en streaming y se cancela con el flag de cancelación existente (`ai.cancelled`).
+- El prompt pide **JSON estricto**: `{"findings":[{category, severity, path, startLine, endLine, message, basis,
+  suggestedDiff?}]}` con categorías *simplification, readability, performance, errors, security, tests,
+  architecture*, severidad *important/minor/nit* y `basis` *evidence* (visible en el diff o el contexto) o
+  *inference*. Si no hay nada relevante, `{"findings":[]}`.
+- **Parser tolerante** (puro): acepta texto alrededor, bloques ```` ``` ````, arrays sueltos, saltos de línea literales
+  en cadenas, sinónimos de categoría y severidad y ubicaciones `ruta:12-15`; descarta categorías desconocidas, rutas
+  fuera del cambio, líneas 0, mensajes vacíos y duplicados; ordena por severidad (máx. 40). Basura o JSON cortado → sin
+  hallazgos (nunca se inventan).
+- UI: resumen «N mejoras en M archivos», grupos por severidad, filtros por severidad (con recuento) y categoría, e
+  insignias de categoría y evidencia/inferencia. Sin hallazgos se dice explícitamente.
+- Acciones por hallazgo: **Copiar** (Markdown), **Descartar**, **A borrador** (solo PR/rama: `review.saveDraft` de
+  F-33 en `startLine`, lado derecho, sobre el head analizado) y **Aplicar diff…** (F-41.4).
+
+### F-41.4 Aplicar un diff sugerido
+- El diff sugerido se normaliza (sin vallas, cabeceras `--- a/` `+++ b/` si faltan, líneas de contexto vacías) y solo se
+  acepta si toca archivos del cambio y contiene cambios.
+- **Wizard** *Vista previa → Resumen*: muestra el diff, ejecuta `review.patch.check` (`git apply --check --recount -`
+  con el diff por stdin) y solo deja continuar si encaja; el resumen indica los archivos, que no se hace commit ni se
+  toca el índice y cómo deshacerlo. «Aplicar al working tree» ejecuta `review.patch.apply`, que vuelve a comprobar
+  (`review.patch-conflict` si ya no encaja) y aplica con `git apply --recount -`.
+- Validación: diff unificado no vacío, máx. 200 KB, rutas relativas seguras (`review.invalid-patch`).
+
+### F-41.5 Código probablemente generado por IA (heurística)
+- Opción «Estimar código probablemente generado por IA» (activada por defecto) en la estimación. Desactivada, no se
+  pide al modelo ni se calcula ni se muestra.
+- **Metadatos**: trailers y marcas de herramientas de IA en los mensajes de los commits analizados
+  (`Co-Authored-By: Claude…`, «Generated with…», Copilot, Cursor…) marcan cada archivo como «IA probable (metadatos)»
+  con confianza **alta**.
+- **Juicio del modelo**: `aiLikelihood` por archivo o bloque con sus señales; nunca pasa de **media** sin metadatos y
+  se descarta si no da señales.
+- Se muestra como insignia discreta («IA posible», «IA probable») con las señales en el título, una sección
+  plegable con todas las estimaciones, el filtro «Revisar con más cuidado» y el aviso visible de que es una estimación
+  heurística, no una prueba ni un juicio sobre quién escribió el código.
+
+### F-41.6 Coste, seguridad y contrato
+- Las claves siguen solo en el llavero; sin proveedor no se lee el repositorio. Si tras la política de secretos no
+  queda nada, no se llama al modelo.
+- Mensajes: queries `review.improvements.plan`, `review.improvements.analyze`, `review.patch.check`
+  (→ `SuggestedPatchCheckDto { ok, files, message? }`) y command `review.patch.apply`.
+- Puertos: `ReviewGitReader` gana `commit_diff` y `commit_messages`; nuevo `SuggestedPatchGateway` (`check`, `apply`),
+  implementados por `GitReview` con args en array y tests contra repos temporales
+  (`crates/arka-infra/tests/improvements.rs`).
+- **MVP implementado**: F-41.1–F-41.6. **Diferido**: análisis de una selección o un archivo dentro del diff, historial y
+  caché de análisis en `DocumentStore`, configuración de reglas por repositorio, activar/desactivar la detección de IA
+  en Ajustes (hoy es por análisis), exportar a Markdown todo el informe y porcentaje de líneas probablemente IA.
+
+```gherkin
+Escenario: Analizar un commit
+  Dado un commit del Historial y un proveedor de IA configurado
+  Cuando elijo «Analizar mejoras con IA…», reviso la estimación y pulso «Analizar»
+  Entonces veo hallazgos agrupados por severidad con ubicación, explicación y diff sugerido
+  Y si no hay nada relevante se indica explícitamente
+
+Escenario: Aplicar un diff sugerido
+  Dado un hallazgo con diff sugerido
+  Cuando pulso «Aplicar diff…», la comprobación pasa y confirmo
+  Entonces solo cambia el working tree: no hay commit ni cambios en el índice
+
+Escenario: Trailer de IA
+  Dado un commit con el trailer «Co-Authored-By: Claude»
+  Cuando lo analizo con la estimación activada
+  Entonces sus archivos aparecen como «IA probable (metadatos)» con confianza alta
+  Y un commit sin señales no muestra marcas de confianza alta
+
+Escenario: Secretos
+  Dado un cambio que incluye .env
+  Cuando veo la estimación
+  Entonces .env aparece en «No se envían» y su contenido no llega al proveedor
+```
