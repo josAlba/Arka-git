@@ -1712,3 +1712,101 @@ impl super::ports::BisectGateway for FakeBisect {
         Ok(())
     }
 }
+
+/// F-38.1: archivado en memoria (registra el plan y el commit pedidos).
+#[derive(Default)]
+pub struct FakeArchive {
+    /// Ref → hash; las que no están fallan con `archive.unknown-ref`.
+    pub refs: HashMap<String, String>,
+    /// Rutas que «ya existen».
+    pub existing: Vec<String>,
+    pub size: u64,
+    pub error: Option<DomainError>,
+    pub calls: Mutex<Vec<(crate::version_control::domain::ArchivePlan, String)>>,
+}
+
+#[async_trait]
+impl super::ports::ArchiveGateway for FakeArchive {
+    async fn resolve(&self, _repo: &str, reference: &str) -> AppResult<String> {
+        match self.refs.get(reference) {
+            Some(h) => Ok(h.clone()),
+            None => fail("archive.unknown-ref", format!("No existe {reference}")),
+        }
+    }
+    async fn exists(&self, path: &str) -> bool {
+        self.existing.iter().any(|p| p == path)
+    }
+    async fn archive(
+        &self,
+        _repo: &str,
+        plan: &crate::version_control::domain::ArchivePlan,
+        commit: &str,
+        _progress: Option<Progress>,
+    ) -> AppResult<u64> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls
+            .lock()
+            .unwrap()
+            .push((plan.clone(), commit.to_string()));
+        Ok(self.size)
+    }
+}
+
+/// F-38.2–F-38.5: notas en memoria (hash → texto) y log simulado.
+#[derive(Default)]
+pub struct FakeNotes {
+    pub notes: Mutex<HashMap<String, String>>,
+    /// Salida del log que devuelve `log`.
+    pub log_out: String,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeNotes {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    pub fn note(&self, hash: &str) -> Option<String> {
+        self.notes.lock().unwrap().get(hash).cloned()
+    }
+}
+
+#[async_trait]
+impl super::ports::NotesGateway for FakeNotes {
+    async fn show(&self, _repo: &str, hash: &str) -> AppResult<String> {
+        Ok(self.note(hash).unwrap_or_default())
+    }
+    async fn set(&self, _repo: &str, hash: &str, text: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("set:{hash}"));
+        self.notes
+            .lock()
+            .unwrap()
+            .insert(hash.to_string(), text.to_string());
+        Ok(())
+    }
+    async fn remove(&self, _repo: &str, hash: &str) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("remove:{hash}"));
+        self.notes.lock().unwrap().remove(hash);
+        Ok(())
+    }
+    async fn list(&self, _repo: &str) -> AppResult<String> {
+        let mut keys: Vec<String> = self.notes.lock().unwrap().keys().cloned().collect();
+        keys.sort();
+        Ok(keys
+            .iter()
+            .map(|h| format!("{} {h}\n", "0".repeat(40)))
+            .collect())
+    }
+    async fn log(&self, _repo: &str, hashes: &[String]) -> AppResult<String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("log:{}", hashes.len()));
+        Ok(self.log_out.clone())
+    }
+    async fn push(&self, _repo: &str, remote: &str, _progress: Option<Progress>) -> AppResult<()> {
+        self.calls.lock().unwrap().push(format!("push:{remote}"));
+        Ok(())
+    }
+}

@@ -12,6 +12,7 @@ pub mod hooks;
 pub mod integrations;
 pub mod memory;
 pub mod memory_stage;
+pub mod notes;
 pub mod projects;
 pub mod reflog;
 pub mod remotes;

@@ -35,6 +35,8 @@ pub use git::{
     GitReview, GitRunner, GitSignatures, GitStashes, GitSubmodules, GitTags, GitWorkingTree,
     GitWorktrees, HookRunLog, map_git_error,
 };
+// F-38: archivar y notas de commit.
+pub use git::{GitArchive, GitNotes};
 pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};
 pub use ssh::SshCli;

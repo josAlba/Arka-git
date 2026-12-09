@@ -1270,6 +1270,26 @@ export const bisectCheck = {
   steps: 3,
 };
 
+/** F-38: notas de commit (`refs/notes/commits`). */
+export const commitNotes = [
+  {
+    hash: historyRows[0].hash,
+    shortHash: historyRows[0].shortHash,
+    summary: historyRows[0].summary,
+    authorName: historyRows[0].authorName,
+    date: historyRows[0].date,
+    note: 'Revisado por QA\nListo para desplegar',
+  },
+  {
+    hash: historyRows[2].hash,
+    shortHash: historyRows[2].shortHash,
+    summary: historyRows[2].summary,
+    authorName: historyRows[2].authorName,
+    date: historyRows[2].date,
+    note: 'Desplegado en producción el viernes',
+  },
+];
+
 export const fixtures = {
   recents,
   snapshots,
@@ -1355,4 +1375,6 @@ export const fixtures = {
   bisectActive: bisectActive as Record<string, unknown>,
   bisectDone: bisectDone as Record<string, unknown>,
   bisectCheck: bisectCheck as Record<string, unknown>,
+  /** F-38.4: commits con nota (`vc.notes.list`; `vc.notes.show` busca aquí). */
+  commitNotes: commitNotes as Array<Record<string, unknown>>,
 };

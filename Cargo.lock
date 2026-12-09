@@ -134,6 +134,7 @@ dependencies = [
  "arka-core",
  "async-trait",
  "chrono",
+ "flate2",
  "futures",
  "hex",
  "keyring",

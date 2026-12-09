@@ -634,6 +634,24 @@ export async function installTauriMock(
           case 'vc.hooks.setEnabled':
           case 'vc.hooks.installSample':
             return null;
+          // F-38: archivar y notas de commit.
+          case 'vc.archive':
+            return {
+              path: `${String(payload.directory)}/${String(payload.fileName)}`,
+              sizeBytes: 1_572_864,
+            };
+          case 'vc.notes.list':
+            return data.commitNotes;
+          case 'vc.notes.show':
+            return (
+              (data.commitNotes as Array<Record<string, unknown>>).find(
+                (n) => n.hash === payload.hash,
+              )?.note ?? null
+            );
+          case 'vc.notes.set':
+          case 'vc.notes.remove':
+          case 'vc.notes.push':
+            return null;
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':
