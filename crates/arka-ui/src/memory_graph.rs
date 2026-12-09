@@ -228,6 +228,16 @@ fn columns(n: usize) -> Vec<f64> {
 }
 
 /// Módulo cuya ruta es el prefijo más largo de `file`.
+/// Módulo de un símbolo: por su nombre de módulo si el índice lo trae; si no, por carpeta.
+fn symbol_owner(modules: &[(String, String)], symbol: &RepoMapSymbolDto) -> Option<usize> {
+    if !symbol.module.is_empty() {
+        if let Some(i) = modules.iter().position(|(name, _)| *name == symbol.module) {
+            return Some(i);
+        }
+    }
+    owner(modules, &symbol.path)
+}
+
 fn owner(modules: &[(String, String)], file: &str) -> Option<usize> {
     modules
         .iter()
@@ -324,7 +334,7 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
         if !seen.insert(symbol.id.clone()) {
             continue;
         }
-        if let Some(m) = owner(&module_keys, &symbol.path) {
+        if let Some(m) = symbol_owner(&module_keys, symbol) {
             by_module[m].push(symbol.clone());
         }
     }
@@ -336,6 +346,7 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
     let total_symbols: usize = by_module.iter().map(Vec::len).sum();
     let mut order = 0usize;
     let mut symbol_nodes: Vec<usize> = Vec::new();
+    let mut symbol_module: Vec<usize> = Vec::new();
     for (m, list) in by_module.iter().enumerate() {
         let parent = module_nodes[m];
         let cx = nodes[parent].x;
@@ -370,6 +381,7 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
                 appear,
             });
             symbol_nodes.push(idx);
+            symbol_module.push(m);
         }
     }
 
@@ -419,14 +431,15 @@ pub fn build(status: &MemoryStatusDto, map: Option<&RepoMapDto>, repo_name: &str
     let tests: Vec<(usize, &RepoMapSymbolDto)> = map
         .tests
         .iter()
-        .filter_map(|t| owner(&module_keys, &t.path).map(|m| (m, t)))
+        .filter_map(|t| symbol_owner(&module_keys, t).map(|m| (m, t)))
         .take(MAX_TESTS)
         .collect();
     for (i, (m, test)) in tests.iter().enumerate() {
         let in_module: Vec<usize> = symbol_nodes
             .iter()
-            .copied()
-            .filter(|&n| owner(&module_keys, nodes[n].path.as_deref().unwrap_or("")) == Some(*m))
+            .zip(&symbol_module)
+            .filter(|(_, owner)| *owner == m)
+            .map(|(&n, _)| n)
             .collect();
         let target = in_module
             .iter()
@@ -648,6 +661,15 @@ pub fn clock(t: f64) -> String {
     format!("{:02}:{:02}", secs / 60, secs % 60)
 }
 
+/// Ancho mínimo (px) de la vista Memoria para escenario y panel lateral en dos columnas.
+pub const COMPACT_WIDTH: f64 = 900.0;
+
+/// La vista se apila en una columna cuando su propio ancho (no el de la ventana) no da
+/// para las dos: p. ej. con el asistente o el terminal abiertos. `0` = aún sin medir.
+pub fn is_compact(view_width: f64) -> bool {
+    view_width > 0.0 && view_width < COMPACT_WIDTH
+}
+
 /// Encuadre del lienzo: zoom (1 = todo el grafo) y esquina superior izquierda visible.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Viewport {
@@ -760,6 +782,7 @@ mod tests {
             line: 1,
             score: 1,
             tests: 0,
+            ..Default::default()
         }
     }
 
@@ -1098,5 +1121,42 @@ mod tests {
         assert!((far.x - (WIDTH - w)).abs() < 1e-9 && (far.y - (height() - h)).abs() < 1e-9);
         // Sin zoom no hay a dónde moverse.
         assert_eq!(Viewport::default().pan_by(0.3, 0.3), Viewport::default());
+    }
+
+    #[test]
+    fn la_vista_se_apila_cuando_el_panel_es_estrecho_aunque_la_ventana_sea_ancha() {
+        // Con el asistente u otro panel lateral abierto la vista mide menos que la ventana:
+        // el criterio es el ancho de la propia vista, no el del viewport.
+        assert!(is_compact(COMPACT_WIDTH - 1.0));
+        assert!(is_compact(320.0));
+        assert!(!is_compact(COMPACT_WIDTH));
+        assert!(!is_compact(1400.0));
+        // Sin medida todavía (0) no se fuerza el modo compacto.
+        assert!(!is_compact(0.0));
+    }
+
+    #[test]
+    fn los_simbolos_cuelgan_de_su_modulo_aunque_la_ruta_del_modulo_sea_un_archivo() {
+        // Índices anteriores guardan como ruta del módulo la de su primer archivo.
+        let mut sym = symbol("s1", "Api", "modules/mrwcarrier/classes/Api.php");
+        sym.module = "mrwcarrier".into();
+        let map = RepoMapDto {
+            modules: vec![
+                module("mrwcarrier", "modules/mrwcarrier/mrwcarrier.php", 30, 5),
+                module("tema", "themes/tema/index.php", 10, 1),
+            ],
+            central_symbols: vec![sym],
+            ..Default::default()
+        };
+        let g = build(&status(), Some(&map), "shop");
+        let symbols = of_kind(&g, NodeKind::Symbol);
+        assert_eq!(symbols.len(), 1);
+        let parent = g
+            .links
+            .iter()
+            .find(|l| g.nodes[l.to].symbol_id.as_deref() == Some("s1"))
+            .map(|l| &g.nodes[l.from])
+            .expect("enlace al módulo");
+        assert_eq!(parent.label.as_deref(), Some("mrwcarrier"));
     }
 }

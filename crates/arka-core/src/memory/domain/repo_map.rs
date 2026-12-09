@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use arka_contract::{MemoryRepoMap, RepoMapDto, RepoMapModuleDto, RepoMapSymbolDto};
+use arka_contract::{
+    MemoryRepoMap, RepoMapDto, RepoMapModuleDto, RepoMapModuleLinkDto, RepoMapSymbolDto,
+};
 
 use super::types::{EdgeKind, Node, NodeKind, Snapshot};
 
@@ -81,7 +83,68 @@ fn dto_symbol(score: u64, node: &Node, snapshot: &Snapshot) -> RepoMapSymbolDto 
         line: node.start_line,
         score: score.min(u32::MAX as u64) as u32,
         tests: snapshot.tests_of(&node.id).len() as u64,
+        module: node.module.clone(),
     }
+}
+
+/// Carpeta común de los archivos de un módulo (`""` si no comparten ninguna).
+fn common_dir<'a>(paths: impl Iterator<Item = &'a str>) -> String {
+    let mut common: Option<Vec<&str>> = None;
+    for path in paths {
+        let dir: Vec<&str> = path.split('/').collect();
+        let dir = &dir[..dir.len().saturating_sub(1)];
+        common = Some(match common {
+            None => dir.to_vec(),
+            Some(prev) => prev
+                .iter()
+                .zip(dir)
+                .take_while(|(a, b)| a == b)
+                .map(|(a, _)| *a)
+                .collect(),
+        });
+    }
+    common.unwrap_or_default().join("/")
+}
+
+/// Máximo de dependencias entre módulos en el repo map.
+const MAX_MODULE_LINKS: usize = 120;
+
+/// F-21.4: llamadas y usos entre módulos distintos, agregados y de más a menos peso.
+fn module_links(snapshot: &Snapshot) -> Vec<RepoMapModuleLinkDto> {
+    let module_of: BTreeMap<&str, &str> = snapshot
+        .nodes
+        .iter()
+        .map(|n| (n.id.as_str(), n.module.as_str()))
+        .collect();
+    let mut weights: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+    for edge in &snapshot.edges {
+        if !matches!(edge.kind, EdgeKind::Calls | EdgeKind::Uses) {
+            continue;
+        }
+        let (Some(&from), Some(&to)) = (
+            module_of.get(edge.src.as_str()),
+            module_of.get(edge.dst.as_str()),
+        ) else {
+            continue;
+        };
+        if from != to && !from.is_empty() && !to.is_empty() {
+            *weights.entry((from, to)).or_default() += u64::from(edge.weight.max(1));
+        }
+    }
+    let mut out: Vec<RepoMapModuleLinkDto> = weights
+        .into_iter()
+        .map(|((from, to), weight)| RepoMapModuleLinkDto {
+            from: from.into(),
+            to: to.into(),
+            weight,
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.weight
+            .cmp(&a.weight)
+            .then_with(|| (&a.from, &a.to).cmp(&(&b.from, &b.to)))
+    });
+    out
 }
 
 /// Construye el repo map con presupuesto en bytes y truncado explícito.
@@ -103,7 +166,7 @@ pub fn build_repo_map(input: RepoMapInput<'_>) -> RepoMapDto {
                 .sum::<u64>();
             RepoMapModuleDto {
                 name: name.clone(),
-                path: nodes.first().map(|n| n.path.clone()).unwrap_or_default(),
+                path: common_dir(nodes.iter().map(|n| n.path.as_str())),
                 symbols,
                 entry_points,
                 tests,
@@ -132,6 +195,7 @@ pub fn build_repo_map(input: RepoMapInput<'_>) -> RepoMapDto {
         truncated: false,
         next_cursor: None,
         modules: Vec::new(),
+        module_links: Vec::new(),
         central_symbols: Vec::new(),
         entry_points: Vec::new(),
         tests: Vec::new(),
@@ -177,6 +241,26 @@ pub fn build_repo_map(input: RepoMapInput<'_>) -> RepoMapDto {
         used += size;
         out.modules.push(module);
     }
+
+    // Solo dependencias entre módulos que el mapa lista, dentro del presupuesto.
+    let listed: std::collections::BTreeSet<&str> =
+        out.modules.iter().map(|m| m.name.as_str()).collect();
+    let mut links = Vec::new();
+    for link in module_links(snapshot)
+        .into_iter()
+        .filter(|l| listed.contains(l.from.as_str()) && listed.contains(l.to.as_str()))
+    {
+        let size = serde_json::to_string(&link)
+            .map(|s| s.len() as u64)
+            .unwrap_or(64);
+        if links.len() >= MAX_MODULE_LINKS || used + size > out.budget_bytes {
+            omitted = true;
+            break;
+        }
+        used += size;
+        links.push(link);
+    }
+    out.module_links = links;
 
     if out.central_symbols.iter().any(|s| s.tests == 0) {
         out.negative_facts
@@ -315,5 +399,55 @@ mod tests {
     fn f_21_31_perfiles_por_cliente() {
         assert!(budget_for_client(Some("claude")) > budget_for_client(Some("codex")));
         assert_eq!(budget_for_client(None), DEFAULT_BUDGET_BYTES);
+    }
+
+    #[test]
+    fn f_21_24_cada_simbolo_lleva_su_modulo_y_el_modulo_su_carpeta() {
+        let mut snap = snapshot();
+        for n in &mut snap.nodes {
+            n.module = "mrwcarrier".into();
+        }
+        snap.nodes[0].path = "modules/mrwcarrier/mrwcarrier.php".into();
+        snap.nodes[1].path = "modules/mrwcarrier/classes/Api.php".into();
+        snap.nodes[2].path = "modules/mrwcarrier/tests/ApiTest.php".into();
+        let map = build_repo_map(RepoMapInput {
+            repo: "/r".into(),
+            snapshot: &snap,
+            head_rev: None,
+            dirty: false,
+            budget_bytes: 8_000,
+            cursor: None,
+        });
+        assert!(map.central_symbols.iter().all(|s| s.module == "mrwcarrier"));
+        // La ruta del módulo es la carpeta común, no el primer archivo.
+        assert_eq!(map.modules[0].path, "modules/mrwcarrier");
+    }
+
+    #[test]
+    fn f_21_4_aristas_entre_modulos_agregadas_y_sin_bucles() {
+        let mut snap = snapshot();
+        // main (app) llama dos veces a helper (core); el test (core) prueba helper (core).
+        snap.nodes[0].module = "app".into();
+        snap.edges.push(Edge {
+            src: "f:main".into(),
+            dst: "f:helper".into(),
+            kind: EdgeKind::Uses,
+            confidence: Confidence::Inferred,
+            weight: 1,
+        });
+        let map = build_repo_map(RepoMapInput {
+            repo: "/r".into(),
+            snapshot: &snap,
+            head_rev: None,
+            dirty: false,
+            budget_bytes: 8_000,
+            cursor: None,
+        });
+        assert_eq!(map.module_links.len(), 1, "{:?}", map.module_links);
+        let link = &map.module_links[0];
+        assert_eq!(
+            (link.from.as_str(), link.to.as_str(), link.weight),
+            ("app", "core", 2)
+        );
     }
 }

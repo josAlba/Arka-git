@@ -379,6 +379,7 @@ impl MemoryService {
                 line: n.start_line,
                 score: score.min(u32::MAX as u64) as u32,
                 tests: snapshot.tests_of(&n.id).len() as u64,
+                module: n.module.clone(),
             })
             .collect())
     }

@@ -318,6 +318,7 @@ fn repo_map_from_bundle(bundle: ContextBundleDto, request: &MemoryRepoMap) -> Re
             line: f.start_line,
             score: f.token_estimate,
             tests: 0,
+            ..Default::default()
         })
         .collect();
     RepoMapDto {
@@ -335,6 +336,7 @@ fn repo_map_from_bundle(bundle: ContextBundleDto, request: &MemoryRepoMap) -> Re
         truncated: bundle.truncated,
         next_cursor: bundle.next_cursor,
         modules: Vec::new(),
+        module_links: Vec::new(),
         central_symbols,
         entry_points: Vec::new(),
         tests: Vec::new(),

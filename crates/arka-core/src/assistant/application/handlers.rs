@@ -2134,6 +2134,7 @@ mod tests {
             line: 3,
             score: 9,
             tests: 1,
+            ..Default::default()
         };
         let facade = Arc::new(FakeFacade {
             context: Some(ContextBundleDto {

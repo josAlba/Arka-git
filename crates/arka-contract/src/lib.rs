@@ -5509,6 +5509,15 @@ pub struct MemorySearchDto {
     pub next_cursor: Option<String>,
 }
 
+/// F-21.4: dependencia entre dos módulos (llamadas y usos de `from` hacia `to`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoMapModuleLinkDto {
+    pub from: String,
+    pub to: String,
+    pub weight: u64,
+}
+
 /// F-21.24: módulo del repo map.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5532,6 +5541,9 @@ pub struct RepoMapSymbolDto {
     pub line: u32,
     pub score: u32,
     pub tests: u64,
+    /// Módulo lógico al que pertenece (vacío en índices anteriores).
+    #[serde(default)]
+    pub module: String,
 }
 
 /// F-21.24: mapa del repositorio listo para orientar a un asistente sin leer archivos.
@@ -5548,6 +5560,9 @@ pub struct RepoMapDto {
     pub truncated: bool,
     pub next_cursor: Option<String>,
     pub modules: Vec<RepoMapModuleDto>,
+    /// Dependencias entre los módulos listados, de más a menos llamadas.
+    #[serde(default)]
+    pub module_links: Vec<RepoMapModuleLinkDto>,
     pub central_symbols: Vec<RepoMapSymbolDto>,
     pub entry_points: Vec<RepoMapSymbolDto>,
     pub tests: Vec<RepoMapSymbolDto>,
