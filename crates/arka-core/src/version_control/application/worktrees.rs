@@ -4,16 +4,16 @@ use std::sync::Arc;
 
 use arka_contract::{
     CreateWorktree, EnsureWorktreeColors, FileChangeDto, LockWorktree, PrunableWorktreeDto,
-    PruneWorktrees, RemoveWorktree, SetWorktreeColor, SetWorktreeRepoBase, UnlockWorktree,
-    VcValidateWorktreeCreate, VcWorktreeDeletePreview, VcWorktreeLocation, VcWorktreePrunePreview,
-    VcWorktreeSuggestedPath, VcWorktrees, WorktreeCreateValidationDto, WorktreeDeletePreviewDto,
-    WorktreeDto, WorktreeLocationDto,
+    PruneWorktrees, RemoveAllWorktrees, RemoveWorktree, SetWorktreeColor, SetWorktreeRepoBase,
+    UnlockWorktree, VcValidateWorktreeCreate, VcWorktreeDeletePreview, VcWorktreeLocation,
+    VcWorktreePrunePreview, VcWorktreeSuggestedPath, VcWorktrees, WorktreeCreateValidationDto,
+    WorktreeDeletePreviewDto, WorktreeDto, WorktreeLocationDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{BranchGateway, WorkingTreeGateway, WorktreeGateway};
 use crate::settings::application::SettingsStore;
-use crate::shared::{AppResult, Ctx, DocumentStore, Handler, fail};
+use crate::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler, fail};
 use crate::version_control::domain::{
     BranchName, Worktree, WorktreeColors, WorktreeLocations, WorktreePathState, WorktreeSet,
     effective_base, ensure_destination, normalize_base, suggest_path_with_base, validate_base_dir,
@@ -468,38 +468,7 @@ impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
         let path = validate_worktree_path(&p.path)?.to_string();
         let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
         let target = set.ensure_removable(&path)?.clone();
-        if target.is_locked {
-            return fail(
-                "worktree.locked",
-                "El worktree está bloqueado. Desbloquéalo antes de eliminarlo.",
-            );
-        }
-        if matches!(
-            self.worktrees.path_state(&path).await,
-            Ok(WorktreePathState::Missing)
-        ) {
-            return fail(
-                "worktree.offline",
-                format!(
-                    "La carpeta {path} no está disponible (¿unidad desconectada?). No se puede eliminar el worktree mientras tanto; reconecta la unidad o usa «Limpiar huérfanos»."
-                ),
-            );
-        }
-
-        let dirty = self
-            .tree
-            .status(&path)
-            .await
-            .map(|s| s.files.len())
-            .unwrap_or(0);
-        if dirty > 0 && !p.force {
-            return fail(
-                "worktree.dirty",
-                format!(
-                    "Este worktree tiene {dirty} cambios sin commit. Marca forzar para perderlos."
-                ),
-            );
-        }
+        ensure_safe_to_remove(&*self.worktrees, &*self.tree, &target, p.force).await?;
 
         let branch = target.branch.clone();
         if p.delete_branch
@@ -519,6 +488,137 @@ impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
             self.branches.delete(&p.repo, &branch, false).await?;
         }
         Ok(())
+    }
+}
+
+/// F-16.3/F-16.8: reglas comunes para eliminar un worktree con seguridad. Falla si está
+/// bloqueado, si su carpeta no está disponible o, sin `force`, si tiene cambios sin commit o no
+/// se puede leer su estado (nunca se da por limpio un worktree que no se ha podido comprobar).
+async fn ensure_safe_to_remove(
+    worktrees: &dyn WorktreeGateway,
+    tree: &dyn WorkingTreeGateway,
+    target: &Worktree,
+    force: bool,
+) -> AppResult<()> {
+    let path = target.path.as_str();
+    if target.is_locked {
+        return fail(
+            "worktree.locked",
+            "El worktree está bloqueado. Desbloquéalo antes de eliminarlo.",
+        );
+    }
+    if matches!(
+        worktrees.path_state(path).await,
+        Ok(WorktreePathState::Missing)
+    ) {
+        return fail(
+            "worktree.offline",
+            format!(
+                "La carpeta {path} no está disponible (¿unidad desconectada?). No se puede eliminar el worktree mientras tanto; reconecta la unidad o usa «Limpiar huérfanos»."
+            ),
+        );
+    }
+    if force {
+        return Ok(());
+    }
+    let dirty = match tree.status(path).await {
+        Ok(status) => status.files.len(),
+        Err(e) => {
+            return fail(
+                "worktree.status-unknown",
+                format!(
+                    "No se pudo comprobar si el worktree tiene cambios sin commit ({}). Marca forzar para eliminarlo igualmente.",
+                    e.message
+                ),
+            );
+        }
+    };
+    if dirty > 0 {
+        return fail(
+            "worktree.dirty",
+            format!("Este worktree tiene {dirty} cambios sin commit. Marca forzar para perderlos."),
+        );
+    }
+    Ok(())
+}
+
+/// Compara rutas ignorando separadores finales (`/repo` y `/repo/` son la misma carpeta).
+fn same_path(a: &str, b: &str) -> bool {
+    a.trim_end_matches(['/', '\\']) == b.trim_end_matches(['/', '\\'])
+}
+
+/// F-16.8: elimina en una sola acción los worktrees secundarios confirmados (panel Salud).
+/// Es «best effort»: solo toca las rutas de `paths` que siguen existiendo, omite las que no se
+/// pueden borrar con seguridad y sigue con el resto; si alguna se omite o falla, termina con un
+/// error que las enumera. Nunca toca ramas, el principal ni el worktree desde el que se invoca.
+pub struct RemoveAllWorktreesHandler {
+    worktrees: Arc<dyn WorktreeGateway>,
+    tree: Arc<dyn WorkingTreeGateway>,
+}
+
+impl RemoveAllWorktreesHandler {
+    pub fn new(worktrees: Arc<dyn WorktreeGateway>, tree: Arc<dyn WorkingTreeGateway>) -> Self {
+        Self { worktrees, tree }
+    }
+
+    /// El worktree confirmado que se puede borrar, o el motivo por el que se omite.
+    async fn removable(
+        &self,
+        set: &WorktreeSet,
+        repo: &str,
+        raw: &str,
+        force: bool,
+    ) -> AppResult<Worktree> {
+        let path = validate_worktree_path(raw)?;
+        if same_path(path, repo) {
+            return fail("worktree.in-use", "es el worktree desde el que se invoca");
+        }
+        let target = set
+            .items()
+            .iter()
+            .find(|w| same_path(&w.path, path))
+            .ok_or_else(|| DomainError::new("worktree.not-found", "ya no existe"))?;
+        let target = set.ensure_removable(&target.path)?.clone();
+        ensure_safe_to_remove(&*self.worktrees, &*self.tree, &target, force).await?;
+        Ok(target)
+    }
+}
+
+#[async_trait]
+impl Handler<RemoveAllWorktrees> for RemoveAllWorktreesHandler {
+    async fn handle(&self, p: RemoveAllWorktrees, ctx: &Ctx) -> AppResult<()> {
+        let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
+        let mut removed = 0usize;
+        let mut skipped: Vec<String> = Vec::new();
+        for raw in &p.paths {
+            let target = match self.removable(&set, &p.repo, raw, p.force).await {
+                Ok(target) => target,
+                Err(e) => {
+                    ctx.emit(format!("Omitido {raw} ({})", e.message));
+                    skipped.push(format!("{raw} ({})", e.message));
+                    continue;
+                }
+            };
+            ctx.emit(format!("Eliminando {}…", target.path));
+            match self.worktrees.remove(&p.repo, &target.path, p.force).await {
+                Ok(()) => removed += 1,
+                Err(e) => {
+                    ctx.emit(format!("Error en {}: {}", target.path, e.message));
+                    skipped.push(format!("{} ({})", target.path, e.message));
+                }
+            }
+        }
+        if skipped.is_empty() {
+            return Ok(());
+        }
+        fail(
+            "worktree.some-skipped",
+            format!(
+                "Se eliminaron {removed} worktrees; no se pudieron eliminar {}: {}",
+                skipped.len(),
+                skipped.join(", ")
+            ),
+        )
     }
 }
 
@@ -621,7 +721,7 @@ mod tests {
     use futures::executor::block_on;
 
     use super::*;
-    use crate::shared::testing::run;
+    use crate::shared::testing::{capturing_ctx, run, run_with};
     use crate::shared::{DocumentStore, InMemoryDocumentStore};
     use crate::version_control::application::fakes::{
         FakeBranches, FakeWorkingTree, FakeWorktrees,
@@ -1282,6 +1382,222 @@ mod tests {
         .unwrap();
         assert_eq!(ws.calls(), ["remove:/repo-wt:true"]);
         assert_eq!(branches.calls(), ["delete:feature/x:false"]);
+    }
+
+    // ── F-16.8 ──
+
+    fn remove_all_of(repo: &str, paths: &[&str], force: bool) -> RemoveAllWorktrees {
+        RemoveAllWorktrees {
+            repo: repo.into(),
+            paths: paths.iter().map(|p| p.to_string()).collect(),
+            force,
+        }
+    }
+
+    fn all_set() -> Vec<Worktree> {
+        let mut locked = wt("/repo-locked", Some("feature/l"), false);
+        locked.is_locked = true;
+        vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-a", Some("feature/a"), false),
+            locked,
+            wt("/repo-off", Some("feature/off"), false),
+            wt("/repo-b", None, false),
+        ]
+    }
+
+    #[test]
+    fn f_16_8_borra_todos_los_secundarios_menos_el_principal() {
+        let ws = Arc::new(FakeWorktrees::new(vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-a", Some("feature/a"), false),
+            wt("/repo-b", None, false),
+        ]));
+        let (ctx, chunks) = capturing_ctx();
+        run_with(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all_of("/repo", &["/repo-a", "/repo-b"], false),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["remove:/repo-a:false", "remove:/repo-b:false"]);
+        let log = chunks.lock().unwrap().join("\n");
+        assert!(log.contains("/repo-a") && log.contains("/repo-b"), "{log}");
+    }
+
+    #[test]
+    fn f_16_8_omite_bloqueados_y_desconectados_y_avisa_al_final() {
+        let ws = Arc::new(FakeWorktrees {
+            offline_paths: vec!["/repo-off".into()],
+            ..FakeWorktrees::new(all_set())
+        });
+        let err = run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all_of(
+                "/repo",
+                &["/repo-a", "/repo-locked", "/repo-off", "/repo-b"],
+                false,
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(ws.calls(), ["remove:/repo-a:false", "remove:/repo-b:false"]);
+        assert_eq!(err.code, "worktree.some-skipped");
+        assert!(err.message.contains("/repo-locked"), "{}", err.message);
+        assert!(err.message.contains("/repo-off"), "{}", err.message);
+    }
+
+    #[test]
+    fn f_16_8_sin_forzar_no_pierde_cambios_sin_commit() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a")];
+        let err = run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), tree),
+            remove_all_of("/repo", &["/repo-wt"], false),
+        )
+        .unwrap_err();
+        assert!(ws.calls().is_empty());
+        assert_eq!(err.code, "worktree.some-skipped");
+        assert!(err.message.contains("/repo-wt"), "{}", err.message);
+    }
+
+    #[test]
+    fn f_16_8_forzando_borra_tambien_los_que_tienen_cambios() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.current.lock().unwrap().files = vec![file("a")];
+        run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), tree),
+            remove_all_of("/repo", &["/repo-wt"], true),
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["remove:/repo-wt:true"]);
+    }
+
+    #[test]
+    fn f_16_8_no_borra_el_worktree_desde_el_que_se_invoca() {
+        let ws = Arc::new(FakeWorktrees::new(vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-a", Some("feature/a"), false),
+            wt("/repo-b", None, false),
+        ]));
+        let err = run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all_of("/repo-a/", &["/repo-a", "/repo-b"], false),
+        )
+        .unwrap_err();
+        assert_eq!(ws.calls(), ["remove:/repo-b:false"]);
+        assert!(err.message.contains("/repo-a"), "{}", err.message);
+    }
+
+    #[test]
+    fn f_16_8_solo_borra_las_rutas_confirmadas() {
+        let ws = Arc::new(FakeWorktrees::new(vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-a", Some("feature/a"), false),
+            wt("/repo-new", Some("feature/new"), false),
+        ]));
+        run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all_of("/repo", &["/repo-a"], false),
+        )
+        .unwrap();
+        assert_eq!(ws.calls(), ["remove:/repo-a:false"]);
+    }
+
+    #[test]
+    fn f_16_8_omite_rutas_que_ya_no_existen_o_no_son_validas() {
+        let ws = Arc::new(FakeWorktrees::new(vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-a", Some("feature/a"), false),
+        ]));
+        let err = run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all_of(
+                "/repo",
+                &["/repo-gone", "--force", "/repo", "/repo-a"],
+                true,
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(ws.calls(), ["remove:/repo-a:true"]);
+        assert_eq!(err.code, "worktree.some-skipped");
+        assert!(err.message.contains("/repo-gone"), "{}", err.message);
+        assert!(err.message.contains("--force"), "{}", err.message);
+    }
+
+    #[test]
+    fn f_16_8_si_no_se_puede_leer_el_estado_lo_omite() {
+        let ws = Arc::new(FakeWorktrees::new(vec![
+            wt("/repo", Some("main"), true),
+            wt("/repo-a", Some("feature/a"), false),
+            wt("/repo-b", None, false),
+        ]));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.status_failures.lock().unwrap().push("/repo-a".into());
+        let err = run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), tree),
+            remove_all_of("/repo", &["/repo-a", "/repo-b"], false),
+        )
+        .unwrap_err();
+        assert_eq!(ws.calls(), ["remove:/repo-b:false"]);
+        assert!(err.message.contains("/repo-a"), "{}", err.message);
+    }
+
+    #[test]
+    fn f_16_8_si_falla_un_borrado_sigue_con_los_demas_y_lo_informa() {
+        let ws = Arc::new(FakeWorktrees {
+            remove_failures: vec!["/repo-a".into()],
+            ..FakeWorktrees::new(vec![
+                wt("/repo", Some("main"), true),
+                wt("/repo-a", Some("feature/a"), false),
+                wt("/repo-b", None, false),
+            ])
+        });
+        let (ctx, chunks) = capturing_ctx();
+        let err = run_with(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all_of("/repo", &["/repo-a", "/repo-b"], false),
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(ws.calls(), ["remove:/repo-a:false", "remove:/repo-b:false"]);
+        assert_eq!(err.code, "worktree.some-skipped");
+        assert!(err.message.contains("Se eliminaron 1"), "{}", err.message);
+        assert!(err.message.contains("/repo-a"), "{}", err.message);
+        assert!(!err.message.contains("/repo-b"), "{}", err.message);
+        let log = chunks.lock().unwrap().join("\n");
+        assert!(log.contains("Error en /repo-a"), "{log}");
+    }
+
+    #[test]
+    fn f_16_3_no_elimina_si_no_se_puede_leer_el_estado() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.status_failures.lock().unwrap().push("/repo-wt".into());
+        let err = run(
+            &RemoveWorktreeHandler::new(ws.clone(), tree, Arc::new(FakeBranches::default())),
+            RemoveWorktree {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+                force: false,
+                delete_branch: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "worktree.status-unknown");
+        assert!(ws.calls().is_empty());
+    }
+
+    #[test]
+    fn f_16_8_sin_worktrees_secundarios_no_hace_nada() {
+        let ws = Arc::new(FakeWorktrees::new(vec![wt("/repo", Some("main"), true)]));
+        run(
+            &RemoveAllWorktreesHandler::new(ws.clone(), Arc::new(FakeWorkingTree::new())),
+            remove_all_of("/repo", &[], true),
+        )
+        .unwrap();
+        assert!(ws.calls().is_empty());
     }
 
     #[test]

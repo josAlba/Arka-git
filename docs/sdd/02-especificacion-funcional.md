@@ -417,6 +417,12 @@ como si fueran pestañas, sin recordar comandos.
   externa con más espacio para compilar. El wizard muestra las unidades disponibles con **espacio libre** y avisa si
   queda poco (< 5 GB). Si la unidad no está montada, el worktree aparece como "🔌 unidad desconectada" (no se borra)
   y se ofrece "Reintentar" o "Limpiar" (prune) explícitamente.
+- **F-16.8** **Borrar todos los worktrees** desde el panel Salud (wizard): resumen de los worktrees secundarios con
+  su estado → confirmación escrita del nombre del repo. Nunca toca el principal ni las ramas; omite los bloqueados,
+  los desconectados, los que no dejan leer su estado y, salvo que se marque "forzar", los que tienen cambios sin
+  commit, y avisa de los omitidos y de los que fallen. Solo borra las rutas que se mostraron en el resumen (si siguen
+  existiendo) y siempre opera sobre el repositorio base, aunque haya otro worktree activo; si el activo se borra,
+  vuelve al principal. Cierra antes sus terminales (F-18.6).
 - **F-16.5** Validaciones: no se puede crear un worktree de una rama ya extraída en otro worktree; la carpeta destino no debe existir o debe estar vacía.
 ```gherkin
 Escenario: Crear worktree para una rama nueva

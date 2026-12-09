@@ -9,13 +9,14 @@ use arka_contract::{
     Fetch, FsckFindingDto, FsckReportDto, MaintenanceStatusDto, Message, PruneRemote,
     PruneWorktrees, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto, RunMaintenance,
     StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck, VcMaintenanceStatus,
-    VcRepoHealth, VcRepoSizeHistory,
+    VcRepoHealth, VcRepoSizeHistory, VcWorktrees,
 };
 use leptos::prelude::*;
 
 use super::home::CountUp;
 use super::sparse::RepoSparseSection;
 use super::wizards::optimize::OptimizeWizard;
+use super::wizards::remove_all_worktrees::RemoveAllWorktreesWizard;
 use crate::components::ui::{Callout, CommandPreview, Dialog};
 use crate::format::format_size;
 use crate::health_dashboard::{
@@ -421,9 +422,15 @@ fn trend_chart(samples: Vec<RepoSizeSampleDto>) -> AnyView {
 }
 
 #[component]
-pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl IntoView {
+pub fn RepoHealthView(
+    repo: String,
+    /// Repositorio base (worktree principal): F-16.8 lista y borra los worktrees desde él.
+    request_repo: String,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
+    let base = StoredValue::new(request_repo);
     let health = use_async(move || {
         call(VcRepoHealth {
             repo: path.get_value(),
@@ -447,6 +454,19 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
     let fsck = RwSignal::new(None::<FsckReportDto>);
     let pending = RwSignal::new(None::<Action>);
     let optimize_open = RwSignal::new(false);
+    let remove_all_open = RwSignal::new(false);
+    // F-16.8: cuántos worktrees secundarios hay, para ofrecer «Borrar todos».
+    let worktrees = use_async(move || {
+        call(VcWorktrees {
+            repo: base.get_value(),
+        })
+    });
+    let secondary_count = Signal::derive(move || {
+        worktrees.data.with(|w| {
+            w.as_ref()
+                .map_or(0, |w| w.iter().filter(|w| !w.is_main).count())
+        })
+    });
     let cancel = StoredValue::new(None::<Cancel>);
     let running = Signal::derive(move || busy.get().is_some());
     let reco_open = RwSignal::new(false);
@@ -470,6 +490,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
         health.reload();
         maintenance.reload();
         sample();
+        worktrees.reload();
     };
     let after_change = move || {
         reload();
@@ -901,6 +922,20 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 <span class="muted">{move || t("health.orphans_label")}</span>
             </div>
             {chip(count == 0)}
+            <div class="health-mini-figure">
+                <strong>{move || secondary_count.get()}</strong>
+                <span class="muted">{move || t("health.worktrees_secondary")}</span>
+            </div>
+            <div class="health-actions">
+                <button
+                    class="btn sm danger health-remove-all-worktrees"
+                    disabled=move || running.get() || secondary_count.get() == 0
+                    on:click=move |_| remove_all_open.set(true)
+                    aria-label=move || t("health.remove_all_aria")
+                >
+                    <Icon name="close" /> {move || t("health.remove_all")}
+                </button>
+            </div>
             <Show when=move || worktrees_open.get()>
                 <div class="health-mini-detail">
                     {if items.is_empty() {
@@ -1237,6 +1272,19 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                             <OptimizeWizard
                                 repo=path.get_value()
                                 on_close=move |()| optimize_open.set(false)
+                                on_done=move |()| after_change()
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                remove_all_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <RemoveAllWorktreesWizard
+                                repo=base.get_value()
+                                on_close=move |()| remove_all_open.set(false)
                                 on_done=move |()| after_change()
                             />
                         }

@@ -5284,6 +5284,84 @@ pub const DICT: &[Entry] = &[
         "Checks that every object and reference in the repository can be read. It changes nothing: read-only."
     ),
     entry!("health.clean_orphans", "Limpiar huérfanos", "Clean orphans"),
+    entry!(
+        "health.worktrees_secondary",
+        "Worktrees secundarios",
+        "Secondary worktrees"
+    ),
+    entry!("health.remove_all", "Borrar todos", "Delete all"),
+    entry!(
+        "health.remove_all_aria",
+        "Borrar todos los worktrees secundarios",
+        "Delete all secondary worktrees"
+    ),
+    entry!(
+        "health.remove_all_title",
+        "Borrar todos los worktrees",
+        "Delete all worktrees"
+    ),
+    entry!("health.remove_all_step_summary", "Resumen", "Summary"),
+    entry!("health.remove_all_step_confirm", "Confirmar", "Confirm"),
+    entry!(
+        "health.remove_all_hint",
+        "Se eliminarán las carpetas de estos worktrees. El worktree principal no se toca.",
+        "These worktrees' folders will be deleted. The main worktree is left untouched."
+    ),
+    entry!(
+        "health.remove_all_skip_locked",
+        "bloqueado: se omite",
+        "locked: skipped"
+    ),
+    entry!(
+        "health.remove_all_skip_offline",
+        "desconectado: se omite",
+        "offline: skipped"
+    ),
+    entry!(
+        "health.remove_all_skip_dirty",
+        "cambios sin commit: se omite",
+        "uncommitted changes: skipped"
+    ),
+    entry!(
+        "health.remove_all_nothing",
+        "No hay ningún worktree que se pueda borrar con estas opciones.",
+        "No worktree can be deleted with these options."
+    ),
+    entry!(
+        "health.remove_all_force",
+        "Forzar: borrar también los que tienen cambios sin commit (se perderán)",
+        "Force: also delete those with uncommitted changes (they will be lost)"
+    ),
+    entry!(
+        "health.remove_all_branches_kept",
+        "Las ramas se conservan; solo se borran las carpetas de trabajo. Sus terminales se cerrarán.",
+        "Branches are kept; only the working folders are deleted. Their terminals will be closed."
+    ),
+    entry!(
+        "health.remove_all_warning",
+        "Vas a borrar {n} worktrees. Esta acción no se puede deshacer.",
+        "You are about to delete {n} worktrees. This cannot be undone."
+    ),
+    entry!(
+        "health.remove_all_force_warning",
+        "Los cambios sin commit de esos worktrees se perderán.",
+        "Uncommitted changes in those worktrees will be lost."
+    ),
+    entry!(
+        "health.remove_all_button",
+        "Borrar {n} worktrees",
+        "Delete {n} worktrees"
+    ),
+    entry!(
+        "health.remove_all_done",
+        "Worktrees eliminados",
+        "Worktrees deleted"
+    ),
+    entry!(
+        "health.remove_all_failed",
+        "No se pudieron eliminar todos los worktrees",
+        "Not every worktree could be deleted"
+    ),
     entry!("health.score", "Salud", "Health"),
     entry!(
         "health.score_aria",
