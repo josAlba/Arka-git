@@ -767,6 +767,31 @@ pub trait RefCompareGateway: Send + Sync {
     async fn file_diff(&self, repo: &str, from: &str, to: &str, path: &str) -> AppResult<String>;
 }
 
+/// F-35: bisect guiado sobre git (salidas crudas; el estado se construye en el dominio).
+#[async_trait]
+pub trait BisectGateway: Send + Sync {
+    /// Hash del commit al que apunta la ref; `bisect.unknown-ref` si no existe.
+    async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String>;
+    /// `git merge-base --is-ancestor <ancestor> <descendant>`.
+    async fn is_ancestor(&self, repo: &str, ancestor: &str, descendant: &str) -> AppResult<bool>;
+    /// Número de commits de `<good>..<bad>` (incluye el malo).
+    async fn count_range(&self, repo: &str, good: &str, bad: &str) -> AppResult<u32>;
+    /// Salida de `git bisect log`; `None` si no hay un bisect en curso.
+    async fn log(&self, repo: &str) -> AppResult<Option<String>>;
+    /// Rama o commit previo al bisect (`.git/BISECT_START`).
+    async fn original_head(&self, repo: &str) -> AppResult<Option<String>>;
+    /// Commit en [`crate::version_control::domain::BISECT_LOG_FORMAT`] (vacío si no existe).
+    async fn describe(&self, repo: &str, rev: &str) -> AppResult<String>;
+    /// `git log <bad> --not <good>…` en [`crate::version_control::domain::BISECT_LOG_FORMAT`].
+    async fn range(&self, repo: &str, bad: &str, good: &[String]) -> AppResult<String>;
+    /// `git bisect start <bad> <good>`.
+    async fn start(&self, repo: &str, bad: &str, good: &str) -> AppResult<()>;
+    /// `git bisect good|bad|skip` sobre HEAD.
+    async fn mark(&self, repo: &str, verdict: arka_contract::BisectVerdictDto) -> AppResult<()>;
+    /// `git bisect reset`: vuelve al HEAD previo y borra el estado.
+    async fn reset(&self, repo: &str) -> AppResult<()>;
+}
+
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()

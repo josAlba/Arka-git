@@ -1,5 +1,6 @@
 //! Adaptadores sobre la CLI de git (ADR-0002): ejecutor, parsers y puertos de cada contexto.
 
+pub mod bisect;
 pub mod compare;
 pub mod conflict;
 pub mod hooks;
@@ -19,6 +20,7 @@ pub mod version_control;
 pub mod workspace;
 pub mod worktrees;
 
+pub use bisect::GitBisect;
 pub use compare::GitRefCompare;
 pub use conflict::GitConflict;
 pub use hooks::{GitHooks, HookRunLog};
