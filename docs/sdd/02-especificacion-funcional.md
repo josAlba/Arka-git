@@ -1629,3 +1629,70 @@ Escenario: Subir la clave a GitHub
   Cuando elijo "Subir a GitHub", reviso el resumen y confirmo
   Entonces se ejecuta gh ssh-key add con la clave pública y el título indicado
 ```
+
+---
+
+## F-34 · Actualizaciones de la aplicación — P1
+
+**Historia**: Como usuario quiero que Arka Git compruebe, descargue e instale versiones nuevas firmadas desde GitHub
+Releases, con progreso y sin reinstalar a mano (#56, ADR-0011).
+
+### F-34.1 Buscar actualizaciones (Ajustes → General)
+- Botón «Buscar actualizaciones» (`updates.check`, Query): consulta
+  `https://github.com/josAlba/Arka-git/releases/latest/download/latest.json` y compara versiones SemVer (una
+  pre-release es anterior a su estable; nunca se ofrece una versión igual o anterior).
+- Resultados: `available` (versión, notas y fecha), `upToDate`, `notConfigured` y `unsupported`.
+
+### F-34.2 Wizard de instalación
+- Pasos: **Versión** (instalada → nueva y notas) → **Confirmar** (resumen, verificación de firma y aviso de reinicio)
+  → **Descargar** (barra de progreso; `updates.install` emite `{downloaded, total, percent}` por streaming, una vez
+  por punto porcentual) → **Reiniciar**. Nada se descarga sin confirmar ni se reinicia sin pulsar «Reiniciar».
+- La firma minisign se verifica con la clave pública compilada (`requireSignedVersion`). Errores con código estable:
+  `updates.signature`, `updates.network`, `updates.platform`, `updates.manifest`, `updates.stale`,
+  `updates.not-newer`, `updates.install`. Ante cualquier error la app sigue en la versión actual.
+
+### F-34.3 Reiniciar
+- `updates.restart` (Command) pide a Tauri un reinicio ordenado (se cierran las terminales).
+
+### F-34.4 Cuándo no hay actualizaciones automáticas
+- **Sin clave pública** (vacía o de ejemplo en `plugins.updater.pubkey`): `notConfigured` sin tocar la red; la UI
+  dice «Actualizaciones no configuradas».
+- **`.deb`/`.rpm`**: `unsupported` (`packageManager`); los actualiza el gestor de paquetes. Solo `.app`, NSIS y
+  AppImage se autoactualizan.
+- **Compilación de desarrollo** (sin bundle): `unsupported` (`development`).
+
+### F-34.5 Comprobar al iniciar
+- Ajuste `checkUpdatesOnStart` (activado por defecto). Al arrancar solo avisa (toast) si hay versión nueva; los
+  errores se callan. Sin clave pública no hace nada.
+
+### F-34.6 Contrato y arquitectura
+- Mensajes `updates.check`, `updates.install` y `updates.restart`; DTOs `UpdateCheckDto` y `UpdateProgressDto`.
+- Contexto `updates` en `arka-core` (dominio `AppVersion`, `UpdaterSetup`, `DownloadProgress`; puerto
+  `UpdaterGateway`) y adaptador `TauriUpdater` en `src-tauri` sobre `tauri-plugin-updater`, usado solo desde Rust: la
+  ventana no tiene permisos `updater:*` ni `process:*`.
+- Máquina de estados del wizard en `arka-ui/src/updates.rs` (pura, con tests nativos).
+
+```gherkin
+Escenario: Hay una versión nueva
+  Dado que existe una release con latest.json y firma válida
+  Cuando pulso "Buscar actualizaciones"
+  Entonces veo la versión nueva y sus notas
+  Y tras confirmar puedo descargar con progreso
+  Y al terminar puedo reiniciar para instalarla
+
+Escenario: Firma inválida
+  Dado un artefacto manipulado o sin firma válida
+  Cuando se descarga
+  Entonces la actualización se rechaza con un error claro
+  Y la app sigue funcionando en la versión actual
+
+Escenario: Actualizaciones no configuradas
+  Dado una compilación sin clave pública del updater
+  Cuando pulso "Buscar actualizaciones"
+  Entonces veo "Actualizaciones no configuradas" y no se hace ninguna petición de red
+
+Escenario: Instalada con .deb
+  Dado que Arka Git se instaló con el paquete .deb
+  Cuando pulso "Buscar actualizaciones"
+  Entonces se me indica que la actualice con el gestor de paquetes
+```

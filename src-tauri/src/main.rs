@@ -8,6 +8,7 @@ mod ipc;
 mod shell;
 mod smoke;
 mod terminal;
+mod updater;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,6 +29,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        // F-34: sin permisos para la ventana; lo invoca el adaptador `updater::TauriUpdater`.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(smoke::SmokeReport::default())
         .setup(|app| {
             // ARKA_USER_DATA permite aislar los datos (tests, modo smoke).

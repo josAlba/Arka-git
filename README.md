@@ -166,7 +166,9 @@ Descarga el instalador desde **[Releases](https://github.com/josAlba/Arka-git/re
 > **Firma pendiente.** Mientras no haya certificados de firma/notarización, macOS y Windows pueden avisar
 > de desarrollador no identificado. En macOS: **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**
 > (o `xattr -cr "/Applications/Arka Git.app"`). En Windows: **Más información → Ejecutar de todas formas**.
-> El auto-update firmado también está pendiente (ver roadmap).
+> El auto-update firmado (Ajustes → General → «Buscar actualizaciones») ya está en la app, pero solo funcionará
+> cuando las releases se publiquen con sus claves; hasta entonces indica «Actualizaciones no configuradas». Ver
+> [docs/release/firma-y-actualizaciones.md](docs/release/firma-y-actualizaciones.md).
 
 ## Primeros pasos
 
@@ -266,4 +268,5 @@ It follows DDD, CQRS, SOLID and TDD, ships Windows/macOS/Linux installers, is bi
 meets WCAG 2.1 AA, and is tested with real git repositories, contract tests and Playwright E2E + axe.
 
 Download from [Releases](https://github.com/josAlba/Arka-git/releases). Licensed under GPL-3.0-or-later.
-Signing/notarization and signed auto-update are still pending.
+Signing/notarization and signed auto-update are wired into the release pipeline and switch on once the maintainer
+adds the signing secrets ([guide, in Spanish](docs/release/firma-y-actualizaciones.md)).

@@ -20,5 +20,6 @@ pub mod ssh;
 pub mod ssh_keys;
 pub mod stash_tags;
 pub mod submodules;
+pub mod updates_card;
 pub mod wizards;
 pub mod worktrees;

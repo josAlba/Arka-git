@@ -31,6 +31,7 @@ pub mod ssh;
 pub mod ssh_keys;
 pub mod tab_strip;
 pub mod terminal_rules;
+pub mod updates;
 
 #[cfg(target_arch = "wasm32")]
 mod a11y;
