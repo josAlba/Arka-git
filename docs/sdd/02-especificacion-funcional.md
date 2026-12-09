@@ -378,8 +378,8 @@ Ver [07](07-integracion-github.md).
 - **F-13.6** Crear repositorio en GitHub (F-01.3), clonar de la lista (F-01.4) y elegir un repo para añadirlo como
   remoto del repositorio abierto (#159). El picker de **Mis repos** se comparte entre clonar y añadir remoto.
 - **F-13.7** Sin remotos, la pestaña **GitHub** del repositorio se muestra deshabilitada (también en el menú «Más»)
-  con un tooltip que lo explica; las flechas del `tablist` la saltan y, si era la vista activa, se vuelve al
-  Historial (#288).
+  (`aria-disabled`, con la explicación en el tooltip y en `aria-description`); las flechas del `tablist` la saltan,
+  en el menú «Más» se puede enfocar pero no elegir y, si era la vista activa, se vuelve al Historial (#288).
 
 ## F-14 · Ajustes — P0
 - Identidad git (user.name/email global y por repo), tema (oscuro/claro/sistema), idioma (es/en),

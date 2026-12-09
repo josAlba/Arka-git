@@ -43,42 +43,7 @@ pub enum HomeSection {
     Ssh,
 }
 
-/// Vista central de un repositorio.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepoView {
-    Graph,
-    Changes,
-    Activity,
-    GitHub,
-    /// F-21: índice de contexto (memoria) y servidor MCP.
-    Memory,
-    /// F-17: salud, fsck y mantenimiento del repositorio.
-    Health,
-    /// F-25: reflog con restauración y «Deshacer».
-    Reflog,
-    /// F-26: submódulos y Git LFS.
-    Submodules,
-    /// F-29: hooks de git.
-    Hooks,
-    /// F-30: comparar dos ramas, tags o commits.
-    Compare,
-    /// F-33: revisión de código de una PR o una rama.
-    Review,
-    /// F-38: notas de commit.
-    Notes,
-}
-
-impl RepoView {
-    /// #288: la vista solo tiene sentido si el repositorio tiene algún remoto.
-    pub fn requires_remote(self) -> bool {
-        matches!(self, RepoView::GitHub)
-    }
-
-    /// Si la pestaña se puede abrir sabiendo si hay remoto.
-    pub fn is_available(self, has_remote: bool) -> bool {
-        has_remote || !self.requires_remote()
-    }
-}
+pub use crate::repo_view::RepoView;
 
 /// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1203,37 +1168,5 @@ impl Store {
     /// #94: pide a Cambios que seleccione un archivo concreto (y su estado staged).
     pub fn request_changes_focus(&self, repo: &str, path: String, staged: bool) {
         self.arc(repo).changes_focus.set(Some((path, staged)));
-    }
-}
-
-#[cfg(test)]
-mod repo_view_tests {
-    use super::RepoView;
-
-    #[test]
-    fn la_pestana_github_necesita_un_remoto() {
-        assert!(RepoView::GitHub.requires_remote());
-        assert!(!RepoView::GitHub.is_available(false));
-        assert!(RepoView::GitHub.is_available(true));
-    }
-
-    #[test]
-    fn las_vistas_locales_no_dependen_del_remoto() {
-        for v in [
-            RepoView::Graph,
-            RepoView::Changes,
-            RepoView::Activity,
-            RepoView::Memory,
-            RepoView::Health,
-            RepoView::Reflog,
-            RepoView::Submodules,
-            RepoView::Hooks,
-            RepoView::Compare,
-            RepoView::Review,
-            RepoView::Notes,
-        ] {
-            assert!(!v.requires_remote(), "{v:?}");
-            assert!(v.is_available(false), "{v:?}");
-        }
     }
 }

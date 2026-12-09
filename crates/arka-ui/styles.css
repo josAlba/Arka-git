@@ -2846,12 +2846,12 @@ select {
   gap: 6px;
   align-items: center;
 }
-.viewtab:hover:not(.active):not(:disabled) {
+.viewtab:hover:not(.active):not([aria-disabled='true']) {
   color: var(--fg-0);
 }
 /* #288: vista que necesita un remoto (GitHub) en un repositorio sin remotos. */
-.viewtab:disabled,
-.viewtabs-menu-item:disabled {
+.viewtab[aria-disabled='true'],
+.viewtabs-menu-item[aria-disabled='true'] {
   opacity: 0.45;
   cursor: not-allowed;
 }

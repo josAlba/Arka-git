@@ -154,7 +154,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn arrows_skip_disabled_tabs() {
+    fn f13_7_arrows_skip_disabled_tabs() {
         let enabled = [true, false, true, true];
         assert_eq!(enabled_key_target("ArrowRight", 0, &enabled), Some(2));
         assert_eq!(enabled_key_target("ArrowLeft", 2, &enabled), Some(0));
@@ -162,14 +162,14 @@ mod tests {
     }
 
     #[test]
-    fn home_and_end_land_on_enabled_tabs() {
+    fn f13_7_home_and_end_land_on_enabled_tabs() {
         let enabled = [false, true, true, false];
         assert_eq!(enabled_key_target("Home", 2, &enabled), Some(1));
         assert_eq!(enabled_key_target("End", 1, &enabled), Some(2));
     }
 
     #[test]
-    fn no_target_when_nothing_else_is_enabled() {
+    fn f13_7_no_target_when_nothing_else_is_enabled() {
         assert_eq!(enabled_key_target("ArrowRight", 0, &[true, false]), None);
         assert_eq!(enabled_key_target("ArrowRight", 0, &[]), None);
         assert_eq!(enabled_key_target("Enter", 0, &[true, true]), None);

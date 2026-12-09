@@ -235,6 +235,11 @@ pub fn ViewTabs(
         }
     };
     let select = move |i: usize| {
+        // #288: un elemento con `aria-disabled` recibe el foco pero no se puede elegir
+        // (ni con clic ni con Enter/Espacio, que en un botón disparan `click`).
+        if !TABS[i].0.is_available(has_remote.get_untracked()) {
+            return;
+        }
         close_menu(false);
         view.set(TABS[i].0);
         focus_tab(i);
@@ -282,6 +287,9 @@ pub fn ViewTabs(
 
     let unavailable = move |v: RepoView| !v.is_available(has_remote.get());
     let tab_title = move |v: RepoView| unavailable(v).then(|| t("repo.github_no_remote"));
+    // `aria-disabled` (no `disabled`) para que siga siendo enfocable, como pide el patrón
+    // ARIA: así las flechas del menú «Más» no se atascan en ella y el lector la anuncia.
+    let aria_disabled = move |v: RepoView| unavailable(v).then_some("true");
 
     let badge_for = move |v: RepoView| {
         (v == RepoView::Changes).then_some(move || {
@@ -311,9 +319,14 @@ pub fn ViewTabs(
                     tabindex=move || if active() { "0" } else { "-1" }
                     class=move || if active() { "viewtab active" } else { "viewtab" }
                     hidden=move || fit.with(|f| f.is_overflowed(i))
-                    disabled=move || unavailable(v)
+                    aria-disabled=move || aria_disabled(v)
                     title=move || tab_title(v)
-                    on:click=move |_| view.set(v)
+                    aria-description=move || tab_title(v)
+                    on:click=move |_| {
+                        if v.is_available(has_remote.get_untracked()) {
+                            view.set(v);
+                        }
+                    }
                 >
                     <Icon name=icon />
                     <span class="viewtab-label">{move || label()}</span>
@@ -335,8 +348,9 @@ pub fn ViewTabs(
                         class="viewtabs-menu-item"
                         tabindex="-1"
                         aria-checked=move || (view.get() == v).to_string()
-                        disabled=move || unavailable(v)
+                        aria-disabled=move || aria_disabled(v)
                         title=move || tab_title(v)
+                        aria-description=move || tab_title(v)
                         on:click=move |_| select(i)
                     >
                         <Icon name=icon />
