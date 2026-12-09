@@ -3948,9 +3948,14 @@ pub const DICT: &[Entry] = &[
         "Force deletion (those changes will be lost)"
     ),
     entry!(
+        "worktrees.delete_status_unknown",
+        "No se pudo leer el estado de este worktree (git status falló): puede tener cambios sin commit. Solo se puede eliminar forzando el borrado.",
+        "Could not read this worktree's status (git status failed): it may have uncommitted changes. It can only be deleted by forcing it."
+    ),
+    entry!(
         "worktrees.delete_force_hint",
-        "Marca «forzar» para poder eliminar un worktree con cambios.",
-        "Check “force” to delete a worktree with changes."
+        "Marca «forzar» para poder eliminar un worktree con cambios o cuyo estado no se pudo leer.",
+        "Check “force” to delete a worktree with changes or whose status could not be read."
     ),
     entry!(
         "worktrees.delete_branch",
@@ -5323,14 +5328,19 @@ pub const DICT: &[Entry] = &[
         "uncommitted changes: skipped"
     ),
     entry!(
+        "health.remove_all_skip_status_unknown",
+        "no se pudo leer su estado: se omite salvo que fuerces",
+        "status could not be read: skipped unless you force"
+    ),
+    entry!(
         "health.remove_all_nothing",
         "No hay ningún worktree que se pueda borrar con estas opciones.",
         "No worktree can be deleted with these options."
     ),
     entry!(
         "health.remove_all_force",
-        "Forzar: borrar también los que tienen cambios sin commit (se perderán)",
-        "Force: also delete those with uncommitted changes (they will be lost)"
+        "Forzar: borrar también los que tienen cambios sin commit o un estado ilegible (se perderán sus cambios)",
+        "Force: also delete those with uncommitted changes or an unreadable status (their changes will be lost)"
     ),
     entry!(
         "health.remove_all_branches_kept",

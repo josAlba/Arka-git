@@ -8,6 +8,8 @@ pub enum SkipReason {
     Locked,
     Offline,
     Dirty,
+    /// No se pudo leer `git status`: el backend exige forzar.
+    StatusUnknown,
 }
 
 /// Por qué un worktree no se borrará, o `None` si se borrará.
@@ -17,11 +19,21 @@ pub fn skip_reason(w: &WorktreeDto, force: bool) -> Option<SkipReason> {
         Some(SkipReason::Locked)
     } else if w.is_offline {
         Some(SkipReason::Offline)
-    } else if w.dirty_count > 0 && !force {
+    } else if force {
+        None
+    } else if w.dirty_count > 0 {
         Some(SkipReason::Dirty)
+    } else if w.status_unknown {
+        Some(SkipReason::StatusUnknown)
     } else {
         None
     }
+}
+
+/// Si forzar cambiaría el resultado de este worktree (cambios sin commit o estado ilegible):
+/// decide si el wizard muestra el toggle de forzar.
+pub fn needs_force(w: &WorktreeDto) -> bool {
+    !w.is_locked && !w.is_offline && (w.dirty_count > 0 || w.status_unknown)
 }
 
 /// Worktrees secundarios (el principal nunca se borra).
@@ -60,6 +72,7 @@ mod tests {
             prunable_reason: None,
             is_detached: false,
             dirty_count: 0,
+            status_unknown: false,
             is_offline: false,
             color: 0,
             color_persisted: true,
@@ -86,6 +99,36 @@ mod tests {
         assert_eq!(skip_reason(&offline, true), Some(SkipReason::Offline));
         assert_eq!(skip_reason(&dirty, false), Some(SkipReason::Dirty));
         assert_eq!(skip_reason(&dirty, true), None);
+    }
+
+    #[test]
+    fn f_16_8_sin_estado_legible_se_omite_salvo_que_se_fuerce() {
+        let mut unknown = wt("/u", false);
+        unknown.status_unknown = true;
+        assert_eq!(
+            skip_reason(&unknown, false),
+            Some(SkipReason::StatusUnknown)
+        );
+        assert_eq!(skip_reason(&unknown, true), None);
+        unknown.is_locked = true;
+        assert_eq!(skip_reason(&unknown, true), Some(SkipReason::Locked));
+    }
+
+    #[test]
+    fn f_16_8_ofrece_forzar_si_hay_cambios_o_estado_desconocido() {
+        let mut dirty = wt("/d", false);
+        dirty.dirty_count = 1;
+        let mut unknown = wt("/u", false);
+        unknown.status_unknown = true;
+        let mut locked_unknown = unknown.clone();
+        locked_unknown.is_locked = true;
+        let mut offline_dirty = dirty.clone();
+        offline_dirty.is_offline = true;
+        assert!(needs_force(&dirty));
+        assert!(needs_force(&unknown));
+        assert!(!needs_force(&wt("/ok", false)));
+        assert!(!needs_force(&locked_unknown));
+        assert!(!needs_force(&offline_dirty));
     }
 
     #[test]

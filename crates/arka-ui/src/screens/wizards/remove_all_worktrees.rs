@@ -10,7 +10,7 @@ use crate::store::Store;
 use crate::terminal;
 use crate::util::{spawn, use_async};
 use crate::worktree_cleanup::{
-    SkipReason, active_was_removed, confirm_name, secondary, skip_reason,
+    SkipReason, active_was_removed, confirm_name, needs_force, secondary, skip_reason,
 };
 
 /// `repo` es siempre el repositorio base (worktree principal), aunque haya otro worktree activo:
@@ -44,12 +44,7 @@ pub fn RemoveAllWorktreesWizard(
         let f = force.get();
         items.with(|ws| ws.iter().filter(|w| skip_reason(w, f).is_none()).count())
     };
-    let any_dirty = move || {
-        items.with(|ws| {
-            ws.iter()
-                .any(|w| w.dirty_count > 0 && !w.is_locked && !w.is_offline)
-        })
-    };
+    let any_needs_force = move || items.with(|ws| ws.iter().any(needs_force));
     let name = move || confirm_name(&path.get_value());
 
     let run = move || {
@@ -66,6 +61,7 @@ pub fn RemoveAllWorktreesWizard(
             .collect();
         spawn(async move {
             // F-18.6: cerrar antes sus terminales; un shell abierto bloquea el borrado en Windows.
+            // Solo las de `targets` (filtrados con `skip_reason`): los omitidos conservan las suyas.
             for wt in &targets {
                 terminal::close_worktree(&repo, wt).await;
             }
@@ -173,7 +169,7 @@ pub fn RemoveAllWorktreesWizard(
             {(to_remove() == 0).then(|| view! {
                 <Callout kind="warn">{move || t("health.remove_all_nothing")}</Callout>
             })}
-            {any_dirty().then(|| view! {
+            {any_needs_force().then(|| view! {
                 <Toggle
                     checked=force
                     on_change=move |v| force.set(v)
@@ -249,5 +245,6 @@ fn skip_label(reason: SkipReason) -> String {
         SkipReason::Locked => t("health.remove_all_skip_locked"),
         SkipReason::Offline => t("health.remove_all_skip_offline"),
         SkipReason::Dirty => t("health.remove_all_skip_dirty"),
+        SkipReason::StatusUnknown => t("health.remove_all_skip_status_unknown"),
     }
 }

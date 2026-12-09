@@ -1877,6 +1877,10 @@ pub struct WorktreeDto {
     pub is_detached: bool,
     /// Archivos con cambios sin commit en ese worktree (indicador ● de F-16.1).
     pub dirty_count: u32,
+    /// No se pudo leer `git status` (F-16.3/F-16.8): `dirty_count` no es fiable y el
+    /// borrado exige forzar.
+    #[serde(default)]
+    pub status_unknown: bool,
     /// La carpeta no existe (p. ej. unidad desmontada, F-16.7): no se borra, se ofrece «Limpiar».
     #[serde(default)]
     pub is_offline: bool,
@@ -1931,6 +1935,9 @@ pub struct WorktreeDeletePreviewDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     pub dirty_files: Vec<FileChangeDto>,
+    /// No se pudo leer `git status`: `dirty_files` puede estar incompleto y hay que forzar.
+    #[serde(default)]
+    pub status_unknown: bool,
     /// La rama está mergeada en el HEAD del worktree principal.
     pub branch_merged: bool,
     pub is_locked: bool,
@@ -8442,6 +8449,7 @@ mod tests {
             prunable_reason: None,
             is_detached: false,
             dirty_count: 2,
+            status_unknown: false,
             is_offline: true,
             color: 3,
             color_persisted: true,

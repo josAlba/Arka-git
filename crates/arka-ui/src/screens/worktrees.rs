@@ -1079,7 +1079,13 @@ fn DeleteWorktreeWizard(
             .data
             .with(|p| p.as_ref().is_some_and(|p| p.branch_merged))
     };
-    let force_required = move || dirty() > 0;
+    // F-16.3: si `git status` no se pudo leer, el backend exige forzar aunque no haya cambios.
+    let status_unknown = move || {
+        preview
+            .data
+            .with(|p| p.as_ref().is_some_and(|p| p.status_unknown))
+    };
+    let force_required = move || dirty() > 0 || status_unknown();
 
     let remove = move || {
         busy.set(true);
@@ -1181,6 +1187,17 @@ fn DeleteWorktreeWizard(
                                 {(hidden > 0).then(|| view! { <li>{tf("worktrees.delete_more", &[("n", hidden.to_string())])}</li> })}
                             </ul>
                         </Callout>
+                    }
+                })}
+            {status_unknown()
+                .then(|| {
+                    view! {
+                        <Callout kind="warn">{move || t("worktrees.delete_status_unknown")}</Callout>
+                    }
+                })}
+            {force_required()
+                .then(|| {
+                    view! {
                         <Toggle
                             checked=force
                             on_change=move |v| force.set(v)
@@ -1189,7 +1206,7 @@ fn DeleteWorktreeWizard(
                     }
                 })}
             {move || {
-                (dirty() > 0 && !force.get())
+                (force_required() && !force.get())
                     .then(|| {
                         view! {
                             <Callout kind="warn">
@@ -1243,7 +1260,7 @@ fn DeleteWorktreeWizard(
                         </Callout>
                     }
                 })}
-            {(dirty() > 0)
+            {force_required()
                 .then(|| {
                     view! {
                         <Callout kind="danger">

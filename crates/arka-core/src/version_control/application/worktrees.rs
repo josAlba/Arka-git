@@ -26,9 +26,15 @@ pub type WorktreeColorStore = dyn DocumentStore<WorktreeColors>;
 /// F-16.7: overrides de carpeta base por ruta de repositorio.
 pub type WorktreeLocationStore = dyn DocumentStore<WorktreeLocations>;
 
+/// Cambios sin commit de un worktree; `unknown` si `git status` no se pudo leer.
+struct DirtyState {
+    count: u32,
+    unknown: bool,
+}
+
 fn dto(
     worktree: &Worktree,
-    dirty_count: u32,
+    dirty: DirtyState,
     is_offline: bool,
     color: u8,
     color_persisted: bool,
@@ -43,7 +49,8 @@ fn dto(
         is_prunable: worktree.is_prunable,
         prunable_reason: worktree.prunable_reason.clone(),
         is_detached: worktree.is_detached,
-        dirty_count,
+        dirty_count: dirty.count,
+        status_unknown: dirty.unknown,
         is_offline,
         color,
         color_persisted,
@@ -104,13 +111,22 @@ impl Handler<VcWorktrees> for WorktreesQueryHandler {
                 Ok(WorktreePathState::Missing)
             );
             let dirty = if is_offline {
-                0
+                DirtyState {
+                    count: 0,
+                    unknown: false,
+                }
             } else {
-                self.tree
-                    .status(&w.path)
-                    .await
-                    .map(|s| s.files.len() as u32)
-                    .unwrap_or(0)
+                match self.tree.status(&w.path).await {
+                    Ok(s) => DirtyState {
+                        count: s.files.len() as u32,
+                        unknown: false,
+                    },
+                    // F-16.3/F-16.8: sin estado no se puede afirmar que esté limpio.
+                    Err(_) => DirtyState {
+                        count: 0,
+                        unknown: true,
+                    },
+                }
             };
             out.push(dto(
                 w,
@@ -421,12 +437,12 @@ impl Handler<VcWorktreeDeletePreview> for WorktreeDeletePreviewHandler {
     ) -> AppResult<WorktreeDeletePreviewDto> {
         let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
         let target = set.ensure_removable(&p.path)?.clone();
-        let dirty_files: Vec<FileChangeDto> = self
-            .tree
-            .status(&target.path)
-            .await
-            .map(|s| s.files)
-            .unwrap_or_default();
+        // F-16.3: si el estado no se puede leer, el borrado exigirá forzar; se avisa en el wizard.
+        let (dirty_files, status_unknown): (Vec<FileChangeDto>, bool) =
+            match self.tree.status(&target.path).await {
+                Ok(s) => (s.files, false),
+                Err(_) => (Vec::new(), true),
+            };
         let branch_merged = match target.branch.as_deref() {
             Some(branch) => self.worktrees.is_branch_merged(&p.repo, branch).await?,
             None => false,
@@ -435,6 +451,7 @@ impl Handler<VcWorktreeDeletePreview> for WorktreeDeletePreviewHandler {
             path: target.path,
             branch: target.branch,
             dirty_files,
+            status_unknown,
             branch_merged,
             is_locked: target.is_locked,
         })
@@ -828,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn f_16_1_un_worktree_desconectado_no_rompe_el_listado() {
+    fn f_16_1_si_no_se_puede_leer_el_estado_lo_marca_como_desconocido() {
         struct FailingTree;
         #[async_trait]
         impl WorkingTreeGateway for FailingTree {
@@ -877,6 +894,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(list[0].dirty_count, 0);
+        assert!(list[0].status_unknown);
+        assert!(!list[0].is_offline);
+    }
+
+    #[test]
+    fn f_16_1_un_worktree_desconectado_no_tiene_estado_desconocido() {
+        let list = run(
+            &WorktreesQueryHandler::new(
+                Arc::new(FakeWorktrees {
+                    offline_paths: vec!["/repo-wt".into()],
+                    ..FakeWorktrees::new(base_set())
+                }),
+                Arc::new(FakeWorkingTree::new()),
+                colors_store(),
+            ),
+            VcWorktrees {
+                repo: "/repo".into(),
+            },
+        )
+        .unwrap();
+        assert!(list.iter().all(|w| !w.status_unknown));
     }
 
     // ── F-16.6 Color estable por worktree ──
@@ -1349,6 +1387,24 @@ mod tests {
         assert_eq!(p.branch.as_deref(), Some("feature/x"));
         assert_eq!(p.dirty_files.len(), 1);
         assert!(p.branch_merged && !p.is_locked);
+        assert!(!p.status_unknown);
+    }
+
+    #[test]
+    fn f_16_3_el_preview_avisa_si_no_se_puede_leer_el_estado() {
+        let ws = Arc::new(FakeWorktrees::new(base_set()));
+        let tree = Arc::new(FakeWorkingTree::new());
+        tree.status_failures.lock().unwrap().push("/repo-wt".into());
+        let p = run(
+            &WorktreeDeletePreviewHandler::new(ws, tree),
+            VcWorktreeDeletePreview {
+                repo: "/repo".into(),
+                path: "/repo-wt".into(),
+            },
+        )
+        .unwrap();
+        assert!(p.status_unknown);
+        assert!(p.dirty_files.is_empty());
     }
 
     #[test]
