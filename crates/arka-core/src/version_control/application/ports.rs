@@ -767,6 +767,42 @@ pub trait RefCompareGateway: Send + Sync {
     async fn file_diff(&self, repo: &str, from: &str, to: &str, path: &str) -> AppResult<String>;
 }
 
+/// F-38.1: archivar una rama, tag o commit con `git archive`.
+#[async_trait]
+pub trait ArchiveGateway: Send + Sync {
+    /// Hash del commit al que apunta la ref; `archive.unknown-ref` si no existe.
+    async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String>;
+    /// ¿Existe ya un archivo en esa ruta?
+    async fn exists(&self, path: &str) -> bool;
+    /// Ejecuta `git archive` con [`crate::version_control::domain::archive_args`] y devuelve el
+    /// tamaño en bytes del archivo creado. Si falla, no deja un archivo a medias.
+    async fn archive(
+        &self,
+        repo: &str,
+        plan: &crate::version_control::domain::ArchivePlan,
+        commit: &str,
+        progress: Option<Progress>,
+    ) -> AppResult<u64>;
+}
+
+/// F-38.2–F-38.5: notas de commit en `refs/notes/commits` (salidas crudas).
+#[async_trait]
+pub trait NotesGateway: Send + Sync {
+    /// Salida de `git notes show <hash>` (vacía si el commit no tiene nota).
+    async fn show(&self, repo: &str, hash: &str) -> AppResult<String>;
+    /// `git notes add -f -F - <hash>` con el texto por stdin.
+    async fn set(&self, repo: &str, hash: &str, text: &str) -> AppResult<()>;
+    /// `git notes remove --ignore-missing <hash>`.
+    async fn remove(&self, repo: &str, hash: &str) -> AppResult<()>;
+    /// Salida de `git notes list` (vacía si no hay notas).
+    async fn list(&self, repo: &str) -> AppResult<String>;
+    /// `git log --no-walk` de esos commits con
+    /// [`crate::version_control::domain::NOTES_LOG_FORMAT`].
+    async fn log(&self, repo: &str, hashes: &[String]) -> AppResult<String>;
+    /// `git push <remoto> refs/notes/*:refs/notes/*`.
+    async fn push(&self, repo: &str, remote: &str, progress: Option<Progress>) -> AppResult<()>;
+}
+
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()

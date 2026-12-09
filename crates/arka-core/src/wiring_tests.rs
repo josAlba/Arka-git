@@ -56,6 +56,8 @@ fn bus() -> Bus {
     let review_git = Arc::new(FakeReviewGit::default());
     let review_store = Arc::new(InMemoryDocumentStore::new(ReviewBook::default()));
     let review_gateway = Arc::new(FakeReviewGateway::default());
+    // F-38: notas de commit.
+    let f38_notes = Arc::new(crate::version_control::application::fakes::FakeNotes::default());
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
@@ -568,6 +570,15 @@ fn bus() -> Bus {
             review_compare,
             review_git,
         ))
+        // F-38: archivar y notas de commit
+        .register::<ArchiveRef, _>(vc::ArchiveRefHandler::new(Arc::new(
+            crate::version_control::application::fakes::FakeArchive::default(),
+        )))
+        .register::<VcCommitNote, _>(vc::CommitNoteQueryHandler::new(f38_notes.clone()))
+        .register::<SetCommitNote, _>(vc::SetCommitNoteHandler::new(f38_notes.clone()))
+        .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
+        .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
+        .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
         .register::<ChatContextPreview, _>(assistant::ChatContextPreviewHandler::new(
             source.clone(),
         ))
@@ -695,7 +706,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 256 - app_only.len());
+    assert_eq!(registered.len(), 262 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

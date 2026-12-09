@@ -130,6 +130,9 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     // F-31: verificación de firmas en segundo plano, con caché por hash compartida.
     let signatures = Arc::new(GitSignatures::new(git.clone()));
     let signature_cache = Arc::new(vc::SignatureCache::default());
+    // F-38: notas de commit (refs/notes/commits).
+    let f38_notes = Arc::new(arka_infra::GitNotes::new(git.clone()));
+    let f38_archive = Arc::new(arka_infra::GitArchive::new(git.clone()));
     // F-30: comparar ramas, tags o commits.
     let compare = Arc::new(GitRefCompare::new(git.clone()));
     // F-33: revisión de código (estado local por repo y revisión; reutiliza F-30 y gh).
@@ -793,6 +796,13 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             compare,
             review_git,
         ))
+        // F-38: archivar y notas de commit
+        .register::<ArchiveRef, _>(vc::ArchiveRefHandler::new(f38_archive))
+        .register::<VcCommitNote, _>(vc::CommitNoteQueryHandler::new(f38_notes.clone()))
+        .register::<SetCommitNote, _>(vc::SetCommitNoteHandler::new(f38_notes.clone()))
+        .register::<RemoveCommitNote, _>(vc::RemoveCommitNoteHandler::new(f38_notes.clone()))
+        .register::<VcNotes, _>(vc::NotesQueryHandler::new(f38_notes.clone()))
+        .register::<PushNotes, _>(vc::PushNotesHandler::new(f38_notes))
         // F-21: memoria del repositorio y MCP
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))
