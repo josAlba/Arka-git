@@ -6086,6 +6086,16 @@ pub const DICT: &[Entry] = &[
         "Changes saved to the stash"
     ),
     entry!(
+        "stashes.leftovers_title",
+        "Git no pudo guardar todo en el stash",
+        "Git could not stash everything"
+    ),
+    entry!(
+        "stashes.leftovers_body",
+        "Siguen con cambios: {paths}. Los repositorios o worktrees anidados no se pueden guardar en un stash; añádelos a .gitignore.",
+        "Still changed: {paths}. Nested repositories or worktrees cannot be stashed; add them to .gitignore."
+    ),
+    entry!(
         "stashes.save_failed",
         "No se pudo guardar el stash",
         "Could not save the stash"

@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use arka_contract::{
     CreateTag, DeleteTag, OperationOutcomeDto, PushTags, SignatureDto, Stash, StashApply,
-    StashDrop, StashDto, StashPop, TagInfoDto, TagPushResultDto, VcStashDiff, VcTagSignatures,
+    StashDrop, StashDto, StashPop, TagInfoDto, TagPushResultDto, VcStashDiff, VcStatus,
+    VcTagSignatures,
 };
 use leptos::prelude::*;
 
@@ -16,7 +17,8 @@ use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wiza
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
-use crate::store::Store;
+use crate::stash_leftovers::stash_leftovers;
+use crate::store::{Store, ToastKind};
 use crate::util::{Async, spawn, use_async};
 
 /// Fecha `AAAA-MM-DD` a partir de una marca ISO o de `git` (`2026-12-01 10:00:00 +0100`).
@@ -26,6 +28,27 @@ fn short_date(raw: &str) -> String {
 
 fn short_hash(raw: &str) -> String {
     raw.chars().take(7).collect()
+}
+
+/// F-09: `git stash -u` no guarda repositorios/worktrees anidados; si quedan cambios, lo explica.
+async fn warn_leftovers(store: Store, repo: String) {
+    let Ok(status) = call(VcStatus { repo }).await else {
+        return;
+    };
+    let leftovers = stash_leftovers(&status);
+    if leftovers.is_empty() {
+        return;
+    }
+    let shown: Vec<String> = leftovers.iter().take(3).cloned().collect();
+    let mut list = shown.join(", ");
+    if leftovers.len() > shown.len() {
+        list.push_str(&format!(" (+{})", leftovers.len() - shown.len()));
+    }
+    store.toast(
+        ToastKind::Info,
+        t("stashes.leftovers_title"),
+        Some(tf("stashes.leftovers_body", &[("paths", list)])),
+    );
 }
 
 /// Diálogo para crear un stash con mensaje y opción de incluir untracked.
@@ -55,8 +78,10 @@ pub fn StashCreateDialog(
             {
                 Ok(()) => {
                     store.success(t("stashes.saved"), Some(msg));
-                    on_done.run(());
-                    on_close.run(());
+                    // Cerrar antes de recargar: la recarga puede desmontar al dueño del diálogo.
+                    on_close.try_run(());
+                    on_done.try_run(());
+                    warn_leftovers(store, path.get_value()).await;
                 }
                 Err(e) => store.report(&e, &t("stashes.save_failed")),
             }
@@ -198,8 +223,9 @@ pub fn StashConfirmWizard(
                 Err(e) => store.report(&e, &t("stashes.operation_failed")),
             }
             busy.try_set(false);
-            on_done.run(());
-            on_close.run(());
+            // Cerrar antes de recargar y sin pánico si el dueño ya se desmontó.
+            on_close.try_run(());
+            on_done.try_run(());
         });
     };
 
@@ -344,16 +370,19 @@ pub fn StashDiffDialog(
 }
 
 /// Fila compacta de un stash con acciones contextuales.
+///
+/// Los diálogos (diff y confirmación) viven en la sección, no en la fila: así una recarga de la
+/// lista no deja un wizard colgado de una fila ya desechada.
 #[component]
 fn StashRow(
     repo: String,
     stash: StashDto,
     #[prop(into)] on_changed: Callback<()>,
+    #[prop(into)] on_diff: Callback<StashDto>,
+    #[prop(into)] on_confirm: Callback<(StashDto, StashConfirmKind)>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
-    let diff_stash = RwSignal::new(None::<StashDto>);
-    let confirm = RwSignal::new(None::<StashConfirmKind>);
     let stash = StoredValue::new(stash);
     let idx = stash.get_value().index;
     let label = stash.get_value().message.clone();
@@ -390,7 +419,7 @@ fn StashRow(
                 Ok(out) => store.success(t("stashes.applied"), Some(out.message)),
                 Err(e) => store.report(&e, &t("stashes.operation_failed")),
             }
-            on_changed.run(());
+            on_changed.try_run(());
         });
     };
 
@@ -409,7 +438,7 @@ fn StashRow(
                     class="btn ghost sm"
                     aria-label=move || tf("stashes.diff_aria", &[("label", label_diff.clone())])
                     title=move || t("stashes.diff")
-                    on:click=move |_| diff_stash.set(Some(stash.get_value()))
+                    on:click=move |_| on_diff.run(stash.get_value())
                 >
                     <Icon name="eye" />
                 </button>
@@ -425,7 +454,7 @@ fn StashRow(
                     class="btn ghost sm"
                     aria-label=move || tf("stashes.pop_aria", &[("label", label_pop.clone())])
                     title=move || t("stashes.pop")
-                    on:click=move |_| confirm.set(Some(StashConfirmKind::Pop))
+                    on:click=move |_| on_confirm.run((stash.get_value(), StashConfirmKind::Pop))
                 >
                     <Icon name="pop" />
                 </button>
@@ -433,41 +462,12 @@ fn StashRow(
                     class="btn ghost sm"
                     aria-label=move || tf("stashes.drop_aria", &[("label", label_drop.clone())])
                     title=move || t("stashes.drop")
-                    on:click=move |_| confirm.set(Some(StashConfirmKind::Drop))
+                    on:click=move |_| on_confirm.run((stash.get_value(), StashConfirmKind::Drop))
                 >
                     <Icon name="close" />
                 </button>
             </span>
         </div>
-        {move || {
-            diff_stash
-                .get()
-                .map(|s| {
-                    view! {
-                        <StashDiffDialog
-                            repo=path.get_value()
-                            stash=s
-                            on_close=move |()| diff_stash.set(None)
-                        />
-                    }
-                })
-        }}
-        {move || {
-            confirm
-                .get()
-                .map(|kind| {
-                    view! {
-                        <StashConfirmWizard
-                            repo=path.get_value()
-                            index=idx
-                            label=label.clone()
-                            kind=kind
-                            on_close=move |()| confirm.set(None)
-                            on_done=on_changed
-                        />
-                    }
-                })
-        }}
     }
 }
 
@@ -482,6 +482,8 @@ pub fn StashesSection(
     let path = StoredValue::new(repo);
     let open = RwSignal::new(true);
     let create_open = RwSignal::new(false);
+    let diff_stash = RwSignal::new(None::<StashDto>);
+    let confirm = RwSignal::new(None::<(StashDto, StashConfirmKind)>);
     let count = move || stashes.data.with(|s| s.as_ref().map_or(0, Vec::len));
 
     view! {
@@ -519,51 +521,74 @@ pub fn StashesSection(
         <Show when=move || open.get() fallback=|| ()>
             {move || {
                 if stashes.loading.get() && stashes.data.with(Option::is_none) {
-                    view! {
+                    Some(view! {
                         <div class="side-empty" role="status">
                             <span class="spinner"></span> " " {move || t("stashes.loading")}
                         </div>
                     }
-                        .into_any()
+                        .into_any())
                 } else if let Some(e) = stashes.error.get() {
-                    view! {
+                    Some(view! {
                         <div class="side-error" role="alert">
                             <Icon name="warn" /> " " {e.message}
                         </div>
                     }
-                        .into_any()
-                } else if count() == 0 {
-                    view! {
+                        .into_any())
+                } else if stashes.data.with(Option::is_some) && count() == 0 {
+                    Some(view! {
                         <div class="side-empty">
                             {move || t("stashes.empty")}
                         </div>
                     }
-                        .into_any()
+                        .into_any())
                 } else {
-                    stashes
-                        .data
-                        .with(|s| {
-                            s.as_ref()
-                                .map(|list| {
-                                    list.iter()
-                                        .map(|stash| {
-                                            view! {
-                                                <StashRow
-                                                    repo=path.get_value()
-                                                    stash=stash.clone()
-                                                    on_changed=on_changed
-                                                />
-                                            }
-                                        })
-                                        .collect_view()
-                                        .into_any()
-                                })
-                                .unwrap_or_else(|| ().into_any())
-                        })
-                        .into_any()
+                    None
                 }
             }}
+            // Filas con clave: una recarga solo cambia las que cambian, sin reconstruir la lista.
+            <For
+                each=move || stashes.data.get().unwrap_or_default()
+                key=|s| (s.index, s.commit.clone())
+                let:stash
+            >
+                <StashRow
+                    repo=path.get_value()
+                    stash=stash
+                    on_changed=on_changed
+                    on_diff=move |s| diff_stash.set(Some(s))
+                    on_confirm=move |(s, kind)| confirm.set(Some((s, kind)))
+                />
+            </For>
         </Show>
+        {move || {
+            diff_stash
+                .get()
+                .map(|s| {
+                    view! {
+                        <StashDiffDialog
+                            repo=path.get_value()
+                            stash=s
+                            on_close=move |()| diff_stash.set(None)
+                        />
+                    }
+                })
+        }}
+        {move || {
+            confirm
+                .get()
+                .map(|(s, kind)| {
+                    view! {
+                        <StashConfirmWizard
+                            repo=path.get_value()
+                            index=s.index
+                            label=s.message
+                            kind=kind
+                            on_close=move |()| confirm.set(None)
+                            on_done=on_changed
+                        />
+                    }
+                })
+        }}
         {move || {
             create_open
                 .get()
