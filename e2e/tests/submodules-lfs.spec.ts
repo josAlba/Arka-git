@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { REPO, historyRows, lfsStatus, status, submoduleRemote, submodules } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
@@ -27,7 +27,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     const rows = page.locator('.submodule-row');
     await expect(rows).toHaveCount(submodules.length);
     await expect(rows.first()).toContainText('vendor/lib');
@@ -57,7 +57,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     await expect(page.locator('.submodules-view .callout.warn')).toContainText('Falta git-lfs');
     await expect(page.locator('.lfs-pattern')).toHaveText(lfsStatus.patterns);
     await expect(page.locator('.lfs-file')).toHaveCount(lfsStatus.files.length);
@@ -72,7 +72,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     });
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     await expect(page.locator('.submodules-view .callout.warn')).toHaveCount(0);
     await page.locator('.lfs-pull').click();
     await expect
@@ -97,7 +97,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     });
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: /^Cambios/ }).click();
+    await openRepoTab(page, /^Cambios/);
     const row = page.locator('.file-row.submodule');
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('vendor/lib');
@@ -113,7 +113,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     const lib = page.locator('.submodule-row[aria-label="vendor/lib"]');
     await expect(lib.locator('.submodule-branch')).toContainText('main');
     await expect(lib.locator('.submodule-tracking')).toHaveText('↑0 ↓2');
@@ -126,7 +126,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     await page.locator('.submodules-add').click();
     const dialog = page.getByRole('dialog', { name: 'Añadir un submódulo' });
     await dialog.getByLabel('URL del repositorio').fill('https://github.com/arka/src.git');
@@ -155,7 +155,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     await (await rowMenuItem(page, 'vendor/lib', 'Quitar el submódulo…')).click();
     const dialog = page.getByRole('dialog', { name: 'Quitar un submódulo' });
     await expect(dialog).toContainText('git submodule deinit -f -- vendor/lib');
@@ -181,7 +181,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     await (await rowMenuItem(page, 'vendor/lib', 'Actualizar al remoto…')).click();
     const dialog = page.getByRole('dialog', { name: 'Actualizar vendor/lib al remoto' });
     await expect(dialog).toContainText(
@@ -200,7 +200,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     });
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     await (await rowMenuItem(page, 'vendor/lib', 'Actualizar al remoto…')).click();
     const dialog = page.getByRole('dialog', { name: 'Actualizar vendor/lib al remoto' });
     await expect(dialog).toContainText('ya está en el último commit');
@@ -211,7 +211,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: 'Dependencias' }).click();
+    await openRepoTab(page, 'Dependencias');
     await (await rowMenuItem(page, 'vendor/lib', 'Abrir en la terminal')).click();
     await expect(page.locator('#terminal-panel')).toHaveClass(/open/);
     await expect(page.locator('.terminal-tab').filter({ hasText: 'vendor/lib' })).toHaveCount(1);
@@ -234,7 +234,7 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     });
     await openMainRepo(page);
 
-    await page.getByRole('tab', { name: /^Cambios/ }).click();
+    await openRepoTab(page, /^Cambios/);
     await page.locator('.file-row.submodule .submodule-link').click();
     await expect(page.getByRole('tab', { name: 'Dependencias' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.submodule-row')).toHaveCount(submodules.length);

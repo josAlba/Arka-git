@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 
 const WCAG_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -27,7 +27,7 @@ async function expectNoSeriousViolations(page: Page, scope: string) {
 async function openPrReview(page: Page): Promise<void> {
   await gotoProjects(page);
   await openMainRepo(page);
-  await page.getByRole('tab', { name: 'GitHub', exact: true }).click();
+  await openRepoTab(page, 'GitHub');
   await page
     .locator('.gh-pr', { hasText: '#42' })
     .getByRole('button', { name: 'Revisar', exact: true })

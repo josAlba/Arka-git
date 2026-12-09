@@ -782,16 +782,6 @@ pub const DICT: &[Entry] = &[
         "Vistas del repositorio",
         "Repository views"
     ),
-    entry!(
-        "repo.tabs_scroll_left",
-        "Ver pestañas anteriores",
-        "Show previous tabs"
-    ),
-    entry!(
-        "repo.tabs_scroll_right",
-        "Ver más pestañas",
-        "Show more tabs"
-    ),
     entry!("repo.activity", "Actividad", "Activity"),
     entry!("repo.github", "GitHub", "GitHub"),
     entry!("repo.memory", "Memoria", "Memory"),
@@ -12318,6 +12308,13 @@ pub const DICT: &[Entry] = &[
         "ssh_keys.forge_page_failed",
         "No se pudo abrir la página",
         "Could not open the page"
+    ),
+    // #256: menú «Más» de la barra de pestañas del repositorio.
+    entry!("repo.tabs_more", "Más", "More"),
+    entry!(
+        "repo.tabs_more_title",
+        "Más vistas del repositorio",
+        "More repository views"
     ),
 ];
 

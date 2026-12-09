@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { historyRows, recoverPreview, reflog } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
@@ -18,7 +18,7 @@ async function calls(page: Page, type: string): Promise<E2ECall[]> {
 async function openReflog(page: Page, fixtures?: Record<string, unknown>) {
   await gotoProjects(page, fixtures ? { fixtures } : undefined);
   await openMainRepo(page);
-  await page.getByRole('tab', { name: 'Reflog' }).click();
+  await openRepoTab(page, 'Reflog');
   await expect(page.locator('.reflog-view')).toBeVisible();
 }
 

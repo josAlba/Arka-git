@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 
-import { gotoProjects, openMainRepo, repoPath } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab, repoPath } from '../helpers/app';
 import mergeHistory from '../helpers/merge-history.json' with { type: 'json' };
 
 /**
@@ -49,7 +49,7 @@ test.describe('Capturas para el README', () => {
     }
     await shot('cambios');
 
-    await page.getByRole('tab', { name: /GitHub/ }).click();
+    await openRepoTab(page, /GitHub/);
     await expect(page.locator('.gh-view')).toBeVisible();
     await shot('github');
 
@@ -59,7 +59,7 @@ test.describe('Capturas para el README', () => {
     await page.keyboard.press('Control+I');
     await expect(page.locator('.assistant-panel')).toBeHidden();
 
-    await page.getByRole('tab', { name: /Salud/ }).click();
+    await openRepoTab(page, /Salud/);
     await expect(page.locator('.health-view, .health')).toBeVisible();
     await shot('salud');
 

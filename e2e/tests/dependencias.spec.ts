@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { REPO, largeFiles, lfsStatus, submodules } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
@@ -18,7 +18,7 @@ async function calls(page: Page, type: string): Promise<E2ECall[]> {
 async function openDeps(page: Page, fixtures?: Record<string, unknown>) {
   await gotoProjects(page, fixtures ? { fixtures } : undefined);
   await openMainRepo(page);
-  await page.getByRole('tab', { name: 'Dependencias' }).click();
+  await openRepoTab(page, 'Dependencias');
   await expect(page.locator('.deps-view')).toBeVisible();
 }
 

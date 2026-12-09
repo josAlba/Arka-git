@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { repoHealth, repoSize, repoSizeHistory, settings } from '../helpers/fixtures';
 import type { TauriMockOptions } from '../helpers/tauri-mock';
 
@@ -9,7 +9,7 @@ import type { TauriMockOptions } from '../helpers/tauri-mock';
 async function openHealth(page: Page, options: TauriMockOptions = {}) {
   await gotoProjects(page, options);
   await openMainRepo(page);
-  await page.getByRole('tab', { name: /Salud/ }).click();
+  await openRepoTab(page, /Salud/);
   await expect(page.locator('.health-view')).toBeVisible();
   await expect(page.locator('.health-ring')).toBeVisible();
 }
