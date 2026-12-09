@@ -250,10 +250,12 @@ fn HomeNav(data: HomeData, #[prop(into)] on_add: Callback<()>) -> impl IntoView 
                      icon: &'static str,
                      label: String,
                      count: Option<Signal<usize>>| {
+        let label_title = label.clone();
         view! {
             <button
                 class=move || if section.get() == target { "home-nav-item current" } else { "home-nav-item" }
                 aria-current=move || if section.get() == target { "page" } else { "false" }
+                title=label_title
                 on:click=move |_| section.set(target)
             >
                 <span class="home-nav-icon"><Icon name=icon /></span>
@@ -500,7 +502,7 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
                     let dirty = snap.with(|s| s.as_ref().map_or(0, |s| s.dirty_count));
                     branch.map(|b| view! {
                         <span class="dash-branch">
-                            <Icon name="branch" /> <span class="ellipsis">{b}</span>
+                            <Icon name="branch" /> <span class="ellipsis" title=b.clone()>{b.clone()}</span>
                             {(dirty > 0).then(|| view! { <span class="dash-dirty" title=move || t("projects.card_dirty")>{dirty}</span> })}
                         </span>
                     })

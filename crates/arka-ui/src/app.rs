@@ -7,6 +7,7 @@ use leptos::ev;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::components::background::BackgroundMode;
 use crate::components::command_palette::{CommandPalette, detect_platform};
 use crate::components::hook_output::HookFailurePanel;
 use crate::components::shortcut_help::ShortcutHelp;
@@ -18,6 +19,7 @@ use crate::ipc::call;
 use crate::screens::home::Home;
 use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
+use crate::screens::sparse::SparseModeChip;
 use crate::screens::wizards::ai_setup::AiSetupWizard;
 use crate::screens::wizards::profile_setup::ProfileSetupWizard;
 use crate::shortcuts::{self, Platform, ShortcutAction};
@@ -92,6 +94,8 @@ pub fn App() -> impl IntoView {
                 _ => None,
             };
             match action {
+                // F-42.3: salir de verdad (con confirmación si hay operaciones en curso).
+                ShortcutAction::Quit => crate::components::background::quit(false),
                 ShortcutAction::Palette => {
                     let opening = !store.palette_open.get_untracked();
                     if opening {
@@ -602,6 +606,8 @@ pub fn App() -> impl IntoView {
                             }
                         })
                 }}
+                // F-40: modo del worktree (parcial / sparse).
+                <SparseModeChip />
                 <span class="grow"></span>
                 <span class="statusbar-brand">
                     <img class="statusbar-logo" src="/logo.png" alt="" />
@@ -672,6 +678,8 @@ pub fn App() -> impl IntoView {
             <CommandPalette />
             <ShortcutHelp />
             <HookFailurePanel />
+            // F-42: estado de la sesión, bandeja y «Salir» con confirmación.
+            <BackgroundMode />
             <Toasts />
         </div>
     }

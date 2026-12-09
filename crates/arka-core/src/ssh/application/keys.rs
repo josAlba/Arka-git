@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    AddSshKeyToAgent, GenerateSshKey, SshAgentDto, SshKeyDto, SshKeyTestDto, SshKeyTypeDto,
-    SshKeys, SshKeysDto, SshPublicKey, TestSshKey, UploadSshKeyToGitHub,
+    AddSshKeyToAgent, DeleteSshKey, GenerateSshKey, ImportSshKey, SshAgentDto, SshKeyDto,
+    SshKeyTestDto, SshKeyTypeDto, SshKeys, SshKeysDto, SshPublicKey, TestSshKey,
+    UploadSshKeyToGitHub,
 };
 use async_trait::async_trait;
 
@@ -13,8 +14,8 @@ use crate::github::application::ports::GitHubGateway;
 use crate::identity::application::ports::IdentityConfigGateway;
 use crate::shared::{AppResult, Ctx, DomainError, Handler, fail};
 use crate::ssh::domain::keys::{
-    KeyName, NewSshKey, describe_public_key, forge_ssh_host, interpret_ssh_test, mark_loaded,
-    suggest_key_name, validate_title,
+    ImportPlan, KeyName, NewSshKey, Passphrase, confirm_deletion, describe_public_key,
+    forge_ssh_host, interpret_ssh_test, mark_loaded, suggest_key_name, validate_title,
 };
 
 /// Clave pública listada con ese nombre o `ssh-key.not-found`.
@@ -179,13 +180,76 @@ impl AddSshKeyToAgentHandler {
 impl Handler<AddSshKeyToAgent> for AddSshKeyToAgentHandler {
     async fn handle(&self, msg: AddSshKeyToAgent, _ctx: &Ctx) -> AppResult<()> {
         let name = KeyName::parse(&msg.name)?;
+        let passphrase = Passphrase::existing(&msg.passphrase)?;
         if !self.keys.exists(&name).await? {
             return fail(
                 "ssh-key.not-found",
                 format!("No existe la clave {} en ~/.ssh", name.as_str()),
             );
         }
-        self.keys.add_to_agent(&name).await
+        self.keys
+            .add_to_agent(&name, &passphrase)
+            .await
+            .map_err(|e| DomainError {
+                message: passphrase.redact(&e.message),
+                ..e
+            })
+    }
+}
+
+/// F-32.7: importa una clave a `~/.ssh` sin sobrescribir nada.
+pub struct ImportSshKeyHandler {
+    keys: Arc<dyn SshKeyGateway>,
+}
+
+impl ImportSshKeyHandler {
+    pub fn new(keys: Arc<dyn SshKeyGateway>) -> Self {
+        Self { keys }
+    }
+}
+
+#[async_trait]
+impl Handler<ImportSshKey> for ImportSshKeyHandler {
+    async fn handle(&self, msg: ImportSshKey, _ctx: &Ctx) -> AppResult<SshKeyDto> {
+        let plan = ImportPlan::parse(&msg.path, &msg.name)?;
+        if self.keys.exists(&plan.name).await? {
+            return fail(
+                "ssh-key.exists",
+                format!(
+                    "Ya existe una clave con el nombre {}; elige otro",
+                    plan.name.as_str()
+                ),
+            );
+        }
+        self.keys.import(&plan).await?;
+        let file = find_key(self.keys.as_ref(), &plan.name).await?;
+        Ok(describe(self.keys.as_ref(), file).await)
+    }
+}
+
+/// F-32.8: borra una clave tras escribir su nombre.
+pub struct DeleteSshKeyHandler {
+    keys: Arc<dyn SshKeyGateway>,
+}
+
+impl DeleteSshKeyHandler {
+    pub fn new(keys: Arc<dyn SshKeyGateway>) -> Self {
+        Self { keys }
+    }
+}
+
+#[async_trait]
+impl Handler<DeleteSshKey> for DeleteSshKeyHandler {
+    async fn handle(&self, msg: DeleteSshKey, _ctx: &Ctx) -> AppResult<()> {
+        let name = KeyName::parse(&msg.name)?;
+        confirm_deletion(&name, &msg.confirmation)?;
+        if !self.keys.exists(&name).await? {
+            return fail(
+                "ssh-key.not-found",
+                format!("No existe la clave {} en ~/.ssh", name.as_str()),
+            );
+        }
+        self.keys.delete(&name).await
     }
 }
 
@@ -419,18 +483,106 @@ mod tests {
     fn f_32_3_anade_la_clave_al_agente() {
         let keys = Arc::new(FakeSshKeys::with_keys(vec![FakeSshKeys::key("id", "a")]));
         let h = AddSshKeyToAgentHandler::new(keys.clone());
-        run(&h, AddSshKeyToAgent { name: "id".into() }).unwrap();
+        run(&h, agent("id", "")).unwrap();
         assert_eq!(keys.calls(), ["add id"]);
-        let e = run(&h, AddSshKeyToAgent { name: "-t".into() }).unwrap_err();
+        let e = run(&h, agent("-t", "")).unwrap_err();
         assert_eq!(e.code, "ssh-key.invalid-name");
-        let missing = run(
-            &h,
-            AddSshKeyToAgent {
-                name: "otra".into(),
-            },
-        )
-        .unwrap_err();
+        let missing = run(&h, agent("otra", "")).unwrap_err();
         assert_eq!(missing.code, "ssh-key.not-found");
+    }
+
+    fn agent(name: &str, passphrase: &str) -> AddSshKeyToAgent {
+        AddSshKeyToAgent {
+            name: name.into(),
+            passphrase: passphrase.into(),
+        }
+    }
+
+    #[test]
+    fn f_32_6_carga_una_clave_protegida_con_su_passphrase() {
+        let mut fake = FakeSshKeys::with_keys(vec![FakeSshKeys::key("trabajo", "a")]);
+        fake.protected = vec![("trabajo".into(), "frase-buena".into())];
+        let keys = Arc::new(fake);
+        let h = AddSshKeyToAgentHandler::new(keys.clone());
+        assert_eq!(
+            run(&h, agent("trabajo", "")).unwrap_err().code,
+            "ssh-key.passphrase-required"
+        );
+        let wrong = run(&h, agent("trabajo", "frase-mala")).unwrap_err();
+        assert_eq!(wrong.code, "ssh-key.wrong-passphrase");
+        assert!(!wrong.message.contains("frase-mala"), "{}", wrong.message);
+        run(&h, agent("trabajo", "frase-buena")).unwrap();
+        assert_eq!(
+            *keys.agent_passphrases.lock().unwrap(),
+            ["", "frase-mala", "frase-buena"]
+        );
+        assert_eq!(
+            run(&h, agent("trabajo", "con\nsalto")).unwrap_err().code,
+            "ssh-key.invalid-passphrase"
+        );
+    }
+
+    fn import(path: &str, name: &str) -> ImportSshKey {
+        ImportSshKey {
+            path: path.into(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn f_32_7_importa_una_clave_y_devuelve_su_huella() {
+        let keys = Arc::new(FakeSshKeys::default());
+        let h = ImportSshKeyHandler::new(keys.clone());
+        let dto = run(&h, import("/home/ana/Descargas/trabajo.pub", "")).unwrap();
+        assert_eq!(dto.name, "trabajo");
+        assert_eq!(dto.fingerprint.as_deref(), Some("SHA256:trabajo"));
+        assert_eq!(keys.calls(), ["import /home/ana/Descargas/trabajo trabajo"]);
+    }
+
+    #[test]
+    fn f_32_7_importar_nunca_sobrescribe_ni_acepta_rutas_relativas() {
+        let keys = Arc::new(FakeSshKeys::with_keys(vec![FakeSshKeys::key("id", "a")]));
+        let h = ImportSshKeyHandler::new(keys.clone());
+        assert_eq!(
+            run(&h, import("/tmp/otra/id", "")).unwrap_err().code,
+            "ssh-key.exists"
+        );
+        assert_eq!(
+            run(&h, import("descargas/id", "nueva")).unwrap_err().code,
+            "ssh-key.import-path"
+        );
+        assert!(keys.calls().is_empty());
+    }
+
+    fn delete(name: &str, confirmation: &str) -> DeleteSshKey {
+        DeleteSshKey {
+            name: name.into(),
+            confirmation: confirmation.into(),
+        }
+    }
+
+    #[test]
+    fn f_32_8_borra_la_clave_solo_tras_escribir_su_nombre() {
+        let keys = Arc::new(FakeSshKeys::with_keys(vec![FakeSshKeys::key(
+            "trabajo", "a",
+        )]));
+        let h = DeleteSshKeyHandler::new(keys.clone());
+        assert_eq!(
+            run(&h, delete("trabajo", "trabaj")).unwrap_err().code,
+            "ssh-key.confirmation-mismatch"
+        );
+        assert_eq!(
+            run(&h, delete("otra", "otra")).unwrap_err().code,
+            "ssh-key.not-found"
+        );
+        assert_eq!(
+            run(&h, delete("../x", "../x")).unwrap_err().code,
+            "ssh-key.invalid-name"
+        );
+        assert!(keys.calls().is_empty());
+        run(&h, delete("trabajo", "trabajo")).unwrap();
+        assert_eq!(keys.calls(), ["delete trabajo"]);
+        assert!(keys.files.lock().unwrap().is_empty());
     }
 
     #[test]

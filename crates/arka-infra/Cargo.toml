@@ -26,10 +26,13 @@ sha2.workspace = true
 hex.workspace = true
 walkdir.workspace = true
 notify.workspace = true
+socket2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "net"] }
+# F-38: leer los tar.gz que genera `git archive` en los tests de integración.
+flate2 = "1"
 
 [lints]
 workspace = true

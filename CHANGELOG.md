@@ -4,6 +4,129 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
+### Añadido
+
+- **Bisect guiado** (F-35, #208): «Buscar regresión desde aquí (bisect)…» en el menú contextual del Historial abre un
+  wizard que valida que el commit bueno sea ancestro del malo (HEAD por defecto) y estima los pasos. Un panel sobre
+  las pestañas muestra el commit a probar con sus cambios, «Bueno / Malo / Saltar», el rango pendiente, el registro
+  de decisiones (`git bisect log`) y, al terminar, el primer commit malo con «Ver detalle», «Crear rama», «Terminar y
+  revertir…» y «Abrir en el asistente». «Abortar bisect» pide confirmación y deja el repo como estaba. Un bisect a
+  medias se detecta al abrir el repositorio y sobrevive a reiniciar la app. `git bisect run` queda para más adelante.
+
+- **Archivar y notas de commit** (F-38, #212): «Archivar…» en el menú contextual de ramas y tags de la barra lateral y
+  «Archivar este commit…» en el Historial exportan el árbol con `git archive` a ZIP o tar.gz, con carpeta de destino
+  elegida en el diálogo nativo, carpeta raíz opcional, patrones a excluir (`:(exclude)`) y el tamaño resultante; nunca
+  incluye `.git` ni pisa un archivo existente sin permiso. El detalle del commit muestra su nota
+  (`refs/notes/commits`) y permite añadirla, editarla o eliminarla con confirmación; la nueva pestaña «Notas» lista y
+  busca los commits con nota y ofrece «Publicar notas» (`git push <remoto> refs/notes/*`) tras confirmar, porque el
+  push normal no las sube.
+
+- **Exportar e importar parches** (F-36, #210): «Exportar como parche…» en el menú contextual del Historial genera
+  con `git format-patch` un commit, un rango o una rama como un solo `.patch` o como serie numerada en la carpeta
+  elegida (sin sobrescribir archivos). «Aplicar parche…» en el menú Integrar acepta archivos `.patch`/`.mbox`/`.diff`
+  o texto pegado, muestra commits, autor, asunto, archivos y los conflictos posibles (`git apply --check`) y, tras
+  un resumen con confirmación, aplica con `git am --3way` (conserva el autor) o `git apply` (solo árbol de trabajo).
+  Un conflicto en `git am` deja la operación en curso con Continuar, Saltar y Abortar y el editor de conflictos.
+
+- **Visor de imágenes y binarios en el diff** (F-37, #211): en el detalle de commit, Cambios, el stash y Comparar,
+  las imágenes (PNG, JPEG, GIF, WebP, SVG y AVIF) se ven antes/después lado a lado o con cortinilla, con formato,
+  dimensiones, tamaño y hash, y un placeholder si el archivo se añadió o se borró. El SVG se muestra siempre dentro
+  de `<img>` (sus scripts no se ejecutan). Los demás binarios muestran tamaño antes/después, hash corto y tipo MIME
+  sin intentar pintar su contenido, y los punteros de Git LFS su OID y tamaño. Por encima de 10 MiB no se carga el
+  contenido y se ofrece «Abrir en el visor del sistema». La carga es perezosa y respeta `prefers-reduced-motion`.
+
+- **Configuración de git y herramientas externas** (F-39, #209): nueva sección «Configuración de git» en Ajustes con
+  pestañas Global y Local (con un repositorio abierto), clave, valor y archivo de origen de cada entrada, búsqueda,
+  edición en línea, alta con validación de la clave y borrado con wizard de confirmación (`git config --unset-all`).
+  Atajos para `core.autocrlf`, `core.editor`, `core.pager`, `pull.rebase`, `fetch.prune`, `diff.tool` y
+  `merge.tool` con el valor efectivo y aviso cuando global y local definen la misma clave con valores distintos. Los
+  valores sensibles (tokens, contraseñas, `credential.*`, `http.*.extraheader`, URLs con credenciales) se redactan
+  antes de llegar a la interfaz y tampoco quedan en la auditoría; `credential.helper` es de solo lectura. Detecta las
+  herramientas de diff y merge instaladas y añade «Abrir en herramienta externa» en el diff de Cambios y del detalle
+  de commit y «Resolver en herramienta externa» en los conflictos (`git difftool` / `git mergetool` como proceso
+  aparte), con aviso si no hay ninguna configurada o instalada.
+
+- **Sparse checkout y clonado parcial para monorepos** (F-40, #207, MVP): el wizard de clonar ofrece clonado parcial
+  (`--filter=blob:none` o `tree:0`) y sparse checkout por carpetas, y resume el modo antes de clonar. Nueva tarjeta
+  «Rutas del worktree» en Salud con el modo (completo, parcial, sparse), las carpetas incluidas y las de primer nivel
+  que están fuera; añadir una carpeta es directo y quitarla, activar o desactivar pasan por un wizard con las carpetas
+  que aparecen o desaparecen y confirmación explícita si quedan cambios sin commit fuera. La barra de estado muestra el
+  modo del worktree. Diferido: materializar archivos bajo demanda, estimar el tamaño y patrones no cono.
+
+- **Git LFS completo en Dependencias** (F-26.12–F-26.16, #206): tabla de objetos con ruta, OID, tamaño y estado
+  (descargado, en caché o solo puntero) a partir de `git lfs ls-files --json` (o `--long --size` en versiones
+  antiguas); «Descargar archivos» y «Traer objetos» para todo o para una ruta (`--include`), con progreso;
+  «Comprobar integridad» (`git lfs fsck --dry-run`) con la lista de problemas; aviso «Activar Git LFS» si faltan los
+  hooks (`git lfs install --local`); casilla «Descargar objetos LFS» al clonar (`GIT_LFS_SKIP_SMUDGE=1`); insignia
+  «LFS» en Cambios y bloque legible con OID y tamaño para el diff de un puntero. Sin `git-lfs`, todas las acciones
+  quedan deshabilitadas con enlace para instalarlo.
+
+- **Mejoras de código con IA** (F-41, #192): «Analizar mejoras con IA…» en el menú contextual de un commit del
+  Historial y «Mejoras con IA» en la Revisión de una PR o rama y en Comparar. Antes de enviar nada muestra archivos,
+  líneas, tokens aproximados, proveedor y modelo; nunca envía archivos bloqueados por la política de secretos y recorta
+  el diff por archivo con un marcador visible. Los hallazgos (simplificación, legibilidad, rendimiento, errores,
+  seguridad, tests y arquitectura; importante/menor/detalle; evidencia o inferencia) se filtran por severidad y
+  categoría y se pueden copiar, descartar, convertir en comentario borrador de la revisión (F-33) o aplicar al working
+  tree con un wizard que comprueba el diff con `git apply --check` y pide confirmación. Opcionalmente estima qué
+  bloques parecen generados por IA (trailers como `Co-Authored-By: Claude` o juicio del modelo, que nunca pasa de
+  «posible»), con un aviso de que es una heurística y el filtro «Revisar con más cuidado».
+
+- **Claves SSH: cargar protegidas, importar, borrar y forja** (F-32.6–F-32.9, #235): «Añadir al agente» pide la
+  passphrase en un campo de contraseña si la clave está protegida; «Importar» copia una clave y su `.pub` a `~/.ssh`
+  con permisos 0600/0644 tras un resumen, sin sobrescribir; la papelera borra una clave solo tras escribir su nombre
+  (y la saca del agente); y una fila abre la página de claves SSH de GitHub, GitLab o Bitbucket. Detectar la clave que
+  falta al añadir o clonar un remoto SSH queda para más adelante.
+
+- **Seguir en segundo plano y restaurar el estado** (F-42, #258): Arka tiene icono en la bandeja del sistema con
+  «Abrir Arka», el número de tareas en curso y «Salir». Con el nuevo ajuste «Al cerrar la ventana» (General) en
+  «Seguir en segundo plano», el valor por defecto, cerrar la ventana la oculta y el fetch automático, la indexación de
+  Memoria, el mantenimiento, las notificaciones y las terminales siguen funcionando; la primera vez lo explica una
+  notificación. «Salir» desde la bandeja o con Cmd/Ctrl+Q pide confirmación si hay operaciones en curso. Abrir Arka de
+  nuevo (o pulsar el Dock en macOS) muestra la ventana existente: nunca hay dos instancias. Al relanzar se restauran la
+  posición y el tamaño de la ventana, la pestaña activa, la vista y el worktree de cada repositorio, el commit
+  seleccionado y los filtros del Historial, el panel del asistente con su conversación y las terminales (en la misma
+  carpeta, con un shell nuevo). En Linux sin bandeja (sin StatusNotifier) se cae a «Salir» con un aviso.
+  Completado en #260: nueva opción «Arrancar con el sistema» (desactivada por defecto) que abre Arka oculto en la
+  bandeja al iniciar sesión (visible si no hay bandeja); también se restauran el desplazamiento del Historial y el
+  borrador del asistente; Cmd/Ctrl+Q aparece en la ayuda de atajos y los textos de la bandeja cambian de idioma al
+  momento.
+
+### Corregido
+
+- **Servidor MCP: 400 intermitente en Linux** (#265): si una señal (el SIGCHLD de un proceso hijo lanzado por otro
+  hilo) interrumpía la lectura de la petición, el servidor respondía «400 Bad Request». Con un tiempo de espera de
+  lectura, Linux no reinicia la llamada ni con `SA_RESTART`. Ahora la lectura se reintenta.
+
+- **Tests de `gh` intermitentes bajo carga** (#257): los stubs de `gh` y `git` de `github::cli` fallaban a veces con
+  «Text file busy» (`ETXTBSY`) porque otro hilo de la suite heredaba al hacer `fork` el descriptor con el que se
+  acababa de escribir el script. Ahora el ejecutable lo crea `install` en su propio proceso, sin esperas ni
+  reintentos.
+
+- **Pestañas del repositorio con 12 vistas** (#256): ya no se desplazan con flechas ni dejan «Historial» cortado. La
+  barra muestra las pestañas que caben enteras y agrupa el resto en un menú «Más ▾» al final; la pestaña activa
+  siempre se ve (si estaba en el menú, ocupa el sitio de la última visible). Se recalcula al cambiar el ancho de la
+  ventana o abrir el asistente. El menú se recorre con flechas, Inicio y Fin, y Escape lo cierra y devuelve el foco;
+  las flechas siguen recorriendo las doce pestañas.
+
+- **Auditoría visual de todas las pantallas** (#250): en Salud → Mantenimiento programado el chip de estado
+  («Programado en este sistema») ya no se monta sobre la frecuencia; parte el texto dentro de su columna. Además: la
+  tabla de repositorios de Inicio cabe en su panel entre 1100 y 1400 px, la barra del repositorio recorta nombre,
+  rama y upstream largos con elipsis y tooltip, la fila «Cambios sin commit», los títulos de sección del panel WIP y
+  las pestañas de GitHub no parten su etiqueta, la fecha relativa del Historial no invade el hash, la tabla de
+  submódulos no se sale a 1024 px, «Corregir último» baja de línea y la barra lateral de Inicio en iconos conserva el
+  nombre accesible. En tema claro los colores semánticos, los carriles del grafo y los avatares llegan a contraste AA
+  (`.integration-state.ok`, `.badge.up`, refs, hashes, contadores y estados). Nueva spec `layout-audit` que comprueba
+  solapes y desbordes en las pantallas principales a 1024 y 1440 px en ambos temas.
+
+### Seguridad
+
+- **La passphrase de las claves SSH ya no va en la línea de órdenes** (F-32.5, #235): `ssh-keygen` y `ssh-add` la
+  piden por `SSH_ASKPASS` (con `SSH_ASKPASS_REQUIRE=force`) al propio binario de Arka, que la recibe por el entorno
+  del proceso hijo; antes iba en `ssh-keygen -N` y era visible en `/proc/<pid>/cmdline` para cualquier usuario local.
+  Si OpenSSH no usara el ayudante, Arka detecta la clave sin cifrar, la borra y avisa.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido

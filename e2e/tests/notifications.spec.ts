@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { gotoProjects, openMainRepo } from '../helpers/app';
+import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { ghNotifications } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: unknown };
@@ -14,7 +14,7 @@ test.describe('F-13.1 E2E · Centro de notificaciones GitHub', () => {
   test('muestra el badge, filtra y marca notificaciones como leídas', async ({
     page,
   }) => {
-    await page.getByRole('tab', { name: 'GitHub', exact: true }).click();
+    await openRepoTab(page, 'GitHub');
     await expect(page.locator('.gh-view')).toBeVisible();
 
     const bell = page.getByRole('tab', { name: /Notificaciones/ });

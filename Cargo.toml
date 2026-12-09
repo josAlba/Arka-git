@@ -5,7 +5,7 @@ default-members = ["crates/arka-contract", "crates/arka-core", "crates/arka-infr
 
 
 [workspace.package]
-version = "0.13.0"
+version = "0.14.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -36,6 +36,8 @@ sha2 = "0.10"
 hex = "0.4"
 walkdir = "2"
 notify = "8"
+# F-21: cerrar el listener MCP para todas las copias del descriptor (#244).
+socket2 = "0.6"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

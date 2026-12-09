@@ -900,7 +900,6 @@ mod tests {
 
     #[cfg(unix)]
     mod stub {
-        use std::os::unix::fs::PermissionsExt;
         use std::path::Path;
 
         use super::*;
@@ -909,21 +908,71 @@ mod tests {
             script_named(dir, "gh", body)
         }
 
+        /// Crea un stub ejecutable `dir/name` sin que este proceso lo abra nunca para escribir.
+        ///
+        /// #257: si escribiéramos el stub aquí, cualquier `fork` de otro hilo de la suite
+        /// heredaría el descriptor de escritura hasta su `exec`; mientras tanto, ejecutar el
+        /// stub falla con `ETXTBSY` («Text file busy»). Renombrar no ayuda (el inodo es el
+        /// mismo) y esperar solo estrecha la ventana. Por eso el texto se escribe en un
+        /// fichero fuente que nunca se ejecuta y el ejecutable lo crea `install` en su propio
+        /// proceso: ningún hijo nuestro puede heredar un descriptor de escritura sobre él.
         fn script_named(dir: &Path, name: &str, body: &str) -> (Arc<RwLock<String>>, PathBuf) {
             let path = dir.join(name);
-            let tmp = dir.join(format!("{name}.tmp"));
-            std::fs::write(&tmp, format!("#!/bin/sh\n{body}\n")).unwrap();
-            let mut perms = std::fs::metadata(&tmp).unwrap().permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&tmp, perms).unwrap();
-            // Publicar con rename evita el `ETXTBSY` intermitente de ejecutar un script
-            // recién escrito en algunos sistemas de archivos.
+            let source = dir.join(format!(".{name}.src"));
+            let tmp = dir.join(format!(".{name}.tmp"));
+            std::fs::write(&source, format!("#!/bin/sh\n{body}\n")).unwrap();
+            let status = std::process::Command::new("install")
+                .args(["-m", "755"])
+                .arg(&source)
+                .arg(&tmp)
+                .status()
+                .expect("install");
+            assert!(status.success(), "install {}", tmp.display());
+            // `rename` sustituye de forma atómica un stub anterior con el mismo nombre.
             std::fs::rename(&tmp, &path).unwrap();
-            std::thread::sleep(Duration::from_millis(10));
             (
                 Arc::new(RwLock::new(path.to_string_lossy().into_owned())),
                 path,
             )
+        }
+
+        /// #257: un stub recién creado se puede ejecutar aunque otros hilos lancen procesos
+        /// a la vez (como hace el resto de la suite en paralelo). Antes fallaba con
+        /// `ETXTBSY` («Text file busy») varias veces por cada centenar de stubs.
+        #[test]
+        fn f_13_un_stub_recien_creado_se_ejecuta_aunque_otros_hilos_lancen_procesos() {
+            use std::sync::atomic::{AtomicBool, Ordering};
+
+            let stop = Arc::new(AtomicBool::new(false));
+            let forkers: Vec<_> = (0..16)
+                .map(|_| {
+                    let stop = Arc::clone(&stop);
+                    std::thread::spawn(move || {
+                        while !stop.load(Ordering::Relaxed) {
+                            let _ = std::process::Command::new("true").status();
+                        }
+                    })
+                })
+                .collect();
+
+            let dir = tempfile::tempdir().unwrap();
+            let mut failures = Vec::new();
+            for i in 0..200 {
+                let (_, path) = script_named(dir.path(), &format!("stub-{i}"), "exit 0");
+                if let Err(e) = std::process::Command::new(&path).status() {
+                    failures.push(e.to_string());
+                }
+            }
+
+            stop.store(true, Ordering::Relaxed);
+            for forker in forkers {
+                forker.join().unwrap();
+            }
+            assert!(
+                failures.is_empty(),
+                "{} fallos: {failures:?}",
+                failures.len()
+            );
         }
 
         #[tokio::test]

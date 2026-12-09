@@ -14,13 +14,16 @@ use leptos::prelude::*;
 use super::github::CreatePullRequestWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::rebase::RebaseWizard;
+use crate::binary_diff::compare_sides;
 use crate::compare::{
     assistant_reference, authors, decode_recent, default_base, default_compared, encode_recent,
     filter_commits, filter_files, merge_preset, pr_branches, push_recent, ref_suggestions,
     state_class, state_label,
 };
+use crate::components::blob_viewer::BlobSides;
 use crate::components::changed_files::{FilesPanel, FilesToolbar};
 use crate::components::diff_view::DiffView;
+use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::ui::{Callout, Empty};
 use crate::file_tree::commit_tree_files;
 use crate::i18n::{t, tf};
@@ -130,6 +133,8 @@ pub fn CompareView(
     let collapsed = RwSignal::new(HashSet::<String>::new());
     let selected = RwSignal::new(None::<String>);
     let dialog = RwSignal::new(None::<CompareDialog>);
+    // F-41: mejoras con IA de la comparación (base…comparada).
+    let improving = RwSignal::new(false);
 
     let branches = use_async(move || {
         call(VcBranches {
@@ -472,6 +477,15 @@ pub fn CompareView(
                                 <Icon name="sparkle" />
                                 {move || format!(" {}", t("compare.ask_assistant"))}
                             </button>
+                            <button
+                                class="btn sm compare-improve"
+                                type="button"
+                                disabled=identical
+                                on:click=move |_| improving.set(true)
+                            >
+                                <Icon name="lightbulb" />
+                                {move || format!(" {}", t("improve.open"))}
+                            </button>
                             {preset
                                 .is_some()
                                 .then(|| {
@@ -580,6 +594,16 @@ pub fn CompareView(
                         <DiffView
                             diff=Signal::derive(move || diff.data.get().flatten())
                             loading=Signal::derive(move || diff.loading.get() && selected.with(Option::is_some))
+                            blobs=Signal::derive(move || {
+                                result
+                                    .with(|r| {
+                                        r.as_ref()
+                                            .map(|d| {
+                                                compare_sides(&d.base_hash, &d.compared_hash, d.merge_base.as_deref())
+                                            })
+                                    })
+                                    .map(|(old, new)| BlobSides { repo: path.get_value(), old, new })
+                            })
                         />
                     </section>
                 </div>
@@ -635,6 +659,25 @@ pub fn CompareView(
                                 .into_any(),
                         ),
                     })
+            }}
+            {move || {
+                if !improving.get() {
+                    return None;
+                }
+                let dto = result.get_untracked()?;
+                let label = format!("{}…{}", dto.base, dto.compared);
+                Some(view! {
+                    <ImprovementsDialog
+                        repo=path.get_value()
+                        target=arka_contract::ImprovementTargetDto::Range(arka_contract::ReviewTargetDto {
+                            base: dto.base,
+                            head: dto.compared,
+                            pr: None,
+                        })
+                        label=label
+                        on_close=move |()| improving.set(false)
+                    />
+                })
             }}
         </div>
     }

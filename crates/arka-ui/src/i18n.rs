@@ -782,16 +782,6 @@ pub const DICT: &[Entry] = &[
         "Vistas del repositorio",
         "Repository views"
     ),
-    entry!(
-        "repo.tabs_scroll_left",
-        "Ver pestañas anteriores",
-        "Show previous tabs"
-    ),
-    entry!(
-        "repo.tabs_scroll_right",
-        "Ver más pestañas",
-        "Show more tabs"
-    ),
     entry!("repo.activity", "Actividad", "Activity"),
     entry!("repo.github", "GitHub", "GitHub"),
     entry!("repo.memory", "Memoria", "Memory"),
@@ -10498,8 +10488,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "ssh_keys.security",
-        "Arka nunca lee ni muestra tus claves privadas y no guarda la passphrase: solo la pasa a ssh-keygen.",
-        "Arka never reads or shows your private keys and does not store the passphrase: it only passes it to ssh-keygen."
+        "Arka nunca muestra tus claves privadas ni guarda la passphrase: se la da a OpenSSH por SSH_ASKPASS, nunca en la línea de órdenes.",
+        "Arka never shows your private keys or stores the passphrase: it hands it to OpenSSH through SSH_ASKPASS, never on the command line."
     ),
     entry!("ssh_keys.loading", "Leyendo ~/.ssh…", "Reading ~/.ssh…"),
     entry!(
@@ -10734,6 +10724,1670 @@ pub const DICT: &[Entry] = &[
         "Clave subida a GitHub",
         "Key uploaded to GitHub"
     ),
+    // ─────────── F-35 · Bisect guiado (#208) ───────────
+    entry!(
+        "graph.bisect_from_here",
+        "Buscar regresión desde aquí (bisect)…",
+        "Find regression from here (bisect)…"
+    ),
+    entry!("bisect.title", "Bisect guiado", "Guided bisect"),
+    entry!("bisect.badge", "Bisect", "Bisect"),
+    entry!("bisect.step_commits", "Commits", "Commits"),
+    entry!(
+        "bisect.intro",
+        "Indica un commit donde todo funcionaba y otro donde ya falla. Arka irá sacando commits intermedios para que digas si están bien o mal hasta encontrar el que introdujo el fallo.",
+        "Pick a commit where everything worked and one where it already fails. Arka will check out commits in between for you to mark as good or bad until it finds the one that introduced the bug."
+    ),
+    entry!(
+        "bisect.good_label",
+        "Commit bueno (sin el fallo)",
+        "Good commit (without the bug)"
+    ),
+    entry!(
+        "bisect.good_help",
+        "Rama, tag o hash donde el fallo aún no existía.",
+        "Branch, tag or hash where the bug did not exist yet."
+    ),
+    entry!(
+        "bisect.good_placeholder",
+        "p. ej. v1.2.0 o a1b2c3d",
+        "e.g. v1.2.0 or a1b2c3d"
+    ),
+    entry!(
+        "bisect.bad_label",
+        "Commit malo (con el fallo)",
+        "Bad commit (with the bug)"
+    ),
+    entry!(
+        "bisect.bad_help",
+        "Normalmente HEAD: el estado actual en el que ves el fallo.",
+        "Usually HEAD: the current state where you see the bug."
+    ),
+    entry!(
+        "bisect.not_ancestor",
+        "El commit bueno debe ser un ancestro del malo.",
+        "The good commit must be an ancestor of the bad one."
+    ),
+    entry!(
+        "bisect.no_candidates",
+        "No hay commits entre el bueno y el malo: el culpable es el propio commit malo.",
+        "There are no commits between good and bad: the culprit is the bad commit itself."
+    ),
+    entry!(
+        "bisect.estimate",
+        "{n} commits por revisar · ≈ {steps} pasos",
+        "{n} commits to check · ≈ {steps} steps"
+    ),
+    entry!(
+        "bisect.detached_warning",
+        "Arka hará checkout de cada candidato (HEAD separado). Al terminar o abortar volverás a tu rama.",
+        "Arka will check out each candidate (detached HEAD). When you finish or abort you go back to your branch."
+    ),
+    entry!("bisect.start", "Empezar bisect", "Start bisect"),
+    entry!("bisect.started", "Bisect iniciado", "Bisect started"),
+    entry!(
+        "bisect.started_hint",
+        "Prueba el candidato y márcalo como bueno, malo o saltado.",
+        "Test the candidate and mark it as good, bad or skipped."
+    ),
+    entry!(
+        "bisect.start_failed",
+        "No se pudo empezar el bisect",
+        "Could not start the bisect"
+    ),
+    entry!("bisect.abort", "Abortar bisect", "Abort bisect"),
+    entry!(
+        "bisect.abort_title",
+        "¿Abortar el bisect?",
+        "Abort the bisect?"
+    ),
+    entry!(
+        "bisect.abort_summary",
+        "Volverás a «{ref}» y el repositorio quedará como antes de empezar.",
+        "You will go back to “{ref}” and the repository will be as it was before starting."
+    ),
+    entry!(
+        "bisect.abort_decisions",
+        "Se descartarán las {n} decisiones registradas.",
+        "The {n} recorded decisions will be discarded."
+    ),
+    entry!("bisect.aborted", "Bisect abortado", "Bisect aborted"),
+    entry!(
+        "bisect.reset_failed",
+        "No se pudo terminar el bisect",
+        "Could not finish the bisect"
+    ),
+    entry!(
+        "bisect.mark_failed",
+        "No se pudo marcar el commit",
+        "Could not mark the commit"
+    ),
+    entry!(
+        "bisect.progress",
+        "Buscando la regresión · paso {done} de ≈ {total}",
+        "Hunting the regression · step {done} of ≈ {total}"
+    ),
+    entry!(
+        "bisect.progress_label",
+        "Progreso del bisect",
+        "Bisect progress"
+    ),
+    entry!(
+        "bisect.found",
+        "Culpable encontrado: {hash}",
+        "Culprit found: {hash}"
+    ),
+    entry!(
+        "bisect.only_skipped",
+        "Solo quedan commits saltados",
+        "Only skipped commits are left"
+    ),
+    entry!(
+        "bisect.only_skipped_hint",
+        "git no puede decidir: el primer commit malo es uno de estos.",
+        "git cannot decide: the first bad commit is one of these."
+    ),
+    entry!("bisect.show_details", "Detalles", "Details"),
+    entry!("bisect.hide_details", "Ocultar detalles", "Hide details"),
+    entry!("bisect.candidate", "Commit a probar", "Commit to test"),
+    entry!(
+        "bisect.remaining",
+        "{n} pendientes · ≈ {steps} pasos",
+        "{n} pending · ≈ {steps} steps"
+    ),
+    entry!(
+        "bisect.verdict_group",
+        "Resultado de la prueba",
+        "Test result"
+    ),
+    entry!("bisect.verdict_good", "Bueno", "Good"),
+    entry!("bisect.verdict_bad", "Malo", "Bad"),
+    entry!("bisect.verdict_skip", "Saltar", "Skip"),
+    entry!(
+        "bisect.good_hint",
+        "El fallo no aparece en este commit (git bisect good)",
+        "The bug does not show up in this commit (git bisect good)"
+    ),
+    entry!(
+        "bisect.bad_hint",
+        "El fallo aparece en este commit (git bisect bad)",
+        "The bug shows up in this commit (git bisect bad)"
+    ),
+    entry!(
+        "bisect.skip_hint",
+        "No se puede probar este commit; no cuenta como bueno ni malo (git bisect skip)",
+        "This commit cannot be tested; it counts as neither good nor bad (git bisect skip)"
+    ),
+    entry!(
+        "bisect.changes",
+        "Cambios del candidato",
+        "Candidate changes"
+    ),
+    entry!("bisect.loading", "Cargando…", "Loading…"),
+    entry!(
+        "bisect.no_files",
+        "Sin cambios de archivos",
+        "No file changes"
+    ),
+    entry!(
+        "bisect.pending",
+        "Rango pendiente ({n})",
+        "Pending range ({n})"
+    ),
+    entry!(
+        "bisect.pending_aria",
+        "Commits aún sin decidir",
+        "Commits not decided yet"
+    ),
+    entry!(
+        "bisect.truncated",
+        "Se muestran los primeros 500.",
+        "Showing the first 500."
+    ),
+    entry!("bisect.log", "Decisiones", "Decisions"),
+    entry!("bisect.first_bad", "Primer commit malo", "First bad commit"),
+    entry!(
+        "bisect.culprit_actions",
+        "Acciones sobre el culpable",
+        "Culprit actions"
+    ),
+    entry!("bisect.view_detail", "Ver detalle", "View detail"),
+    entry!("bisect.create_branch", "Crear rama", "Create branch"),
+    entry!(
+        "bisect.revert",
+        "Terminar y revertir…",
+        "Finish and revert…"
+    ),
+    entry!(
+        "bisect.revert_hint",
+        "Vuelve a tu rama y abre el wizard para revertir el culpable",
+        "Go back to your branch and open the wizard to revert the culprit"
+    ),
+    entry!(
+        "bisect.ask_assistant",
+        "Abrir en el asistente",
+        "Open in the assistant"
+    ),
+    entry!("bisect.finish", "Terminar bisect", "Finish bisect"),
+    entry!(
+        "bisect.finish_hint",
+        "Al terminar volverás a «{ref}».",
+        "When you finish you will go back to “{ref}”."
+    ),
+    entry!(
+        "bisect.finished_done",
+        "Bisect terminado",
+        "Bisect finished"
+    ),
+    // ─────────── F-38 · Archivar y notas de commit ───────────
+    entry!("repo.notes", "Notas", "Notes"),
+    entry!("archive.menu", "Archivar…", "Archive…"),
+    entry!(
+        "archive.menu_commit",
+        "Archivar este commit…",
+        "Archive this commit…"
+    ),
+    entry!(
+        "archive.tag_menu_aria",
+        "Acciones del tag {name}",
+        "Actions for tag {name}"
+    ),
+    entry!("archive.title", "Archivar {ref}", "Archive {ref}"),
+    entry!("archive.step_options", "Opciones", "Options"),
+    entry!(
+        "archive.intro",
+        "Exporta el árbol de archivos de {ref} como un comprimido. Solo incluye los archivos versionados: nunca el historial ni la carpeta .git.",
+        "Exports the file tree of {ref} as a compressed archive. It only includes tracked files: never the history or the .git folder."
+    ),
+    entry!("archive.format", "Formato", "Format"),
+    entry!(
+        "archive.zip_hint",
+        "Se abre en cualquier sistema operativo.",
+        "Opens on any operating system."
+    ),
+    entry!(
+        "archive.targz_hint",
+        "Habitual en Linux y macOS; conserva los permisos de ejecución.",
+        "Common on Linux and macOS; keeps executable permissions."
+    ),
+    entry!(
+        "archive.destination",
+        "Carpeta de destino",
+        "Destination folder"
+    ),
+    entry!(
+        "archive.destination_placeholder",
+        "Ninguna carpeta elegida",
+        "No folder chosen"
+    ),
+    entry!("archive.pick", "Elegir carpeta…", "Choose folder…"),
+    entry!(
+        "archive.pick_title",
+        "Carpeta donde guardar el comprimido",
+        "Folder to save the archive in"
+    ),
+    entry!("archive.file_name", "Nombre del archivo", "File name"),
+    entry!(
+        "archive.file_name_invalid",
+        "Escribe un nombre sin barras que no empiece por «-».",
+        "Type a name without slashes that does not start with “-”."
+    ),
+    entry!(
+        "archive.prefix",
+        "Carpeta raíz dentro del comprimido (opcional)",
+        "Root folder inside the archive (optional)"
+    ),
+    entry!(
+        "archive.prefix_hint",
+        "Al descomprimir, todo quedará dentro de esta carpeta.",
+        "When extracted, everything will be inside this folder."
+    ),
+    entry!(
+        "archive.excludes",
+        "Excluir (opcional)",
+        "Exclude (optional)"
+    ),
+    entry!(
+        "archive.excludes_hint",
+        "Un patrón por línea, relativo a la raíz del repositorio (p. ej. target/ o *.log).",
+        "One pattern per line, relative to the repository root (e.g. target/ or *.log)."
+    ),
+    entry!("archive.summary_ref", "Origen: {ref}", "Source: {ref}"),
+    entry!(
+        "archive.summary_format",
+        "Formato: {format}",
+        "Format: {format}"
+    ),
+    entry!(
+        "archive.summary_prefix",
+        "Carpeta raíz: {prefix}",
+        "Root folder: {prefix}"
+    ),
+    entry!(
+        "archive.summary_no_prefix",
+        "Sin carpeta raíz",
+        "No root folder"
+    ),
+    entry!(
+        "archive.summary_excludes",
+        "Se excluye: {list}",
+        "Excluded: {list}"
+    ),
+    entry!(
+        "archive.summary_no_excludes",
+        "No se excluye nada",
+        "Nothing excluded"
+    ),
+    entry!(
+        "archive.no_git",
+        "El comprimido no incluye la carpeta .git ni el historial; no modifica el repositorio.",
+        "The archive does not include the .git folder or the history; the repository is not modified."
+    ),
+    entry!(
+        "archive.exists",
+        "Ya existe un archivo con ese nombre en la carpeta elegida.",
+        "A file with that name already exists in the chosen folder."
+    ),
+    entry!(
+        "archive.overwrite",
+        "Sobrescribir el archivo existente",
+        "Overwrite the existing file"
+    ),
+    entry!("archive.confirm", "Archivar", "Archive"),
+    entry!("archive.done", "Comprimido creado", "Archive created"),
+    entry!("archive.done_detail", "Tamaño: {size}", "Size: {size}"),
+    entry!("archive.size", "Tamaño: {size}", "Size: {size}"),
+    entry!(
+        "archive.failed",
+        "No se pudo crear el comprimido",
+        "Could not create the archive"
+    ),
+    entry!("archive.reveal", "Mostrar en la carpeta", "Show in folder"),
+    entry!(
+        "archive.reveal_failed",
+        "No se pudo abrir la carpeta",
+        "Could not open the folder"
+    ),
+    entry!("notes.section", "Nota", "Note"),
+    entry!("notes.has_note", "Con nota", "Has note"),
+    entry!(
+        "notes.none",
+        "Este commit no tiene nota.",
+        "This commit has no note."
+    ),
+    entry!("notes.loading", "Cargando notas…", "Loading notes…"),
+    entry!("notes.add", "Añadir nota", "Add note"),
+    entry!("notes.edit", "Editar nota", "Edit note"),
+    entry!("notes.remove", "Eliminar nota", "Remove note"),
+    entry!(
+        "notes.add_title",
+        "Añadir nota a {hash}",
+        "Add note to {hash}"
+    ),
+    entry!(
+        "notes.edit_title",
+        "Editar la nota de {hash}",
+        "Edit the note of {hash}"
+    ),
+    entry!("notes.step_write", "Escribir", "Write"),
+    entry!("notes.text", "Texto de la nota", "Note text"),
+    entry!(
+        "notes.placeholder",
+        "Por ejemplo: revisado por QA, desplegado en producción…",
+        "For example: reviewed by QA, deployed to production…"
+    ),
+    entry!(
+        "notes.empty",
+        "La nota no puede estar vacía.",
+        "The note cannot be empty."
+    ),
+    entry!(
+        "notes.confirm_intro",
+        "Se guardará esta nota en {hash} (refs/notes/commits):",
+        "This note will be saved on {hash} (refs/notes/commits):"
+    ),
+    entry!(
+        "notes.no_commit",
+        "La nota no crea un commit nuevo ni cambia el hash del commit.",
+        "The note does not create a new commit or change the commit hash."
+    ),
+    entry!(
+        "notes.not_pushed",
+        "Las notas no se suben con el push normal: usa «Publicar notas» en la pestaña Notas.",
+        "Notes are not uploaded by a normal push: use “Publish notes” in the Notes tab."
+    ),
+    entry!("notes.save", "Guardar nota", "Save note"),
+    entry!("notes.saved", "Nota guardada", "Note saved"),
+    entry!(
+        "notes.save_failed",
+        "No se pudo guardar la nota",
+        "Could not save the note"
+    ),
+    entry!(
+        "notes.remove_title",
+        "Eliminar la nota de {hash}",
+        "Remove the note of {hash}"
+    ),
+    entry!(
+        "notes.remove_intro",
+        "Se eliminará la nota de {hash}:",
+        "The note of {hash} will be removed:"
+    ),
+    entry!(
+        "notes.remove_warning",
+        "Queda en el historial de refs/notes/commits, pero desaparece del commit. Si ya la publicaste, el remoto la conserva hasta que vuelvas a publicar.",
+        "It stays in the refs/notes/commits history but disappears from the commit. If you already published it, the remote keeps it until you publish again."
+    ),
+    entry!("notes.remove_confirm", "Eliminar nota", "Remove note"),
+    entry!("notes.removed", "Nota eliminada", "Note removed"),
+    entry!(
+        "notes.remove_failed",
+        "No se pudo eliminar la nota",
+        "Could not remove the note"
+    ),
+    entry!("notes.title", "Notas de commit", "Commit notes"),
+    entry!(
+        "notes.subtitle",
+        "Anotaciones de refs/notes/commits: no cambian los commits.",
+        "Annotations from refs/notes/commits: they do not change the commits."
+    ),
+    entry!(
+        "notes.push_warning_title",
+        "Las notas no se publican automáticamente",
+        "Notes are not published automatically"
+    ),
+    entry!(
+        "notes.push_warning",
+        "El push normal no sube refs/notes/*. Publícalas de forma explícita cuando quieras compartirlas.",
+        "A normal push does not upload refs/notes/*. Publish them explicitly when you want to share them."
+    ),
+    entry!("notes.publish", "Publicar notas", "Publish notes"),
+    entry!(
+        "notes.publish_hint",
+        "Sube refs/notes/* a un remoto",
+        "Upload refs/notes/* to a remote"
+    ),
+    entry!(
+        "notes.publish_no_remote",
+        "Añade un remoto para publicar las notas",
+        "Add a remote to publish the notes"
+    ),
+    entry!("notes.publish_title", "Publicar notas", "Publish notes"),
+    entry!(
+        "notes.publish_intro",
+        "Notas locales: {n}. Elige el remoto donde publicarlas.",
+        "Local notes: {n}. Choose the remote to publish them to."
+    ),
+    entry!("notes.remote", "Remoto", "Remote"),
+    entry!(
+        "notes.publish_confirm_intro",
+        "Se subirán todas las notas locales a {remote}.",
+        "All local notes will be uploaded to {remote}."
+    ),
+    entry!(
+        "notes.publish_warning",
+        "Si alguien publicó otras notas en el remoto, git rechazará el envío: trae primero sus notas.",
+        "If someone else published other notes to the remote, git will reject the push: fetch their notes first."
+    ),
+    entry!("notes.publish_confirm", "Publicar", "Publish"),
+    entry!(
+        "notes.published",
+        "Notas publicadas en {remote}",
+        "Notes published to {remote}"
+    ),
+    entry!(
+        "notes.publish_failed",
+        "No se pudieron publicar las notas",
+        "Could not publish the notes"
+    ),
+    entry!("notes.search", "Buscar notas", "Search notes"),
+    entry!(
+        "notes.search_placeholder",
+        "Buscar por texto, asunto, autor o hash",
+        "Search by text, subject, author or hash"
+    ),
+    entry!("notes.count", "{shown} de {total}", "{shown} of {total}"),
+    entry!("notes.list_aria", "Commits con nota", "Commits with notes"),
+    entry!(
+        "notes.open_history",
+        "Ver en el historial",
+        "View in history"
+    ),
+    entry!(
+        "notes.empty_title",
+        "Ningún commit tiene notas",
+        "No commit has notes"
+    ),
+    entry!(
+        "notes.empty_hint",
+        "Añade una desde el detalle de un commit en el Historial.",
+        "Add one from a commit's detail in History."
+    ),
+    entry!(
+        "notes.no_match",
+        "Ninguna nota coincide con la búsqueda.",
+        "No note matches the search."
+    ),
+    // ─────────── F-36 · Parches (#210) ───────────
+    entry!(
+        "graph.export_patch",
+        "Exportar como parche…",
+        "Export as patch…"
+    ),
+    entry!("repo.import_patch", "Aplicar parche…", "Apply patch…"),
+    entry!(
+        "patch.export_title",
+        "Exportar como parche",
+        "Export as patch"
+    ),
+    entry!("patch.step_what", "Qué exportar", "What to export"),
+    entry!("patch.step_destination", "Destino", "Destination"),
+    entry!("patch.export_scope", "Qué exportar", "What to export"),
+    entry!("patch.scope_commit", "Este commit", "This commit"),
+    entry!(
+        "patch.scope_commit_help",
+        "Un parche con el commit elegido en el Historial.",
+        "A patch with the commit selected in History."
+    ),
+    entry!(
+        "patch.scope_range",
+        "Un rango de commits",
+        "A range of commits"
+    ),
+    entry!(
+        "patch.scope_range_help",
+        "Los commits posteriores a «Desde» hasta el elegido (from..to).",
+        "The commits after «From» up to the selected one (from..to)."
+    ),
+    entry!("patch.scope_branch", "Una rama", "A branch"),
+    entry!(
+        "patch.scope_branch_help",
+        "Los commits de la rama que no están en su base.",
+        "The branch commits that are not in its base."
+    ),
+    entry!("patch.range_from", "Desde (excluido)", "From (excluded)"),
+    entry!(
+        "patch.range_from_help",
+        "Rama, tag o commit anterior al primero que quieres exportar.",
+        "Branch, tag or commit before the first one you want to export."
+    ),
+    entry!("patch.range_to", "Hasta (incluido)", "To (included)"),
+    entry!("patch.branch_name", "Rama", "Branch"),
+    entry!("patch.branch_base", "Base", "Base"),
+    entry!(
+        "patch.branch_base_help",
+        "Rama de la que salió (p. ej. main).",
+        "Branch it started from (e.g. main)."
+    ),
+    entry!(
+        "patch.export_commits",
+        "Commits a exportar",
+        "Commits to export"
+    ),
+    entry!(
+        "patch.export_empty",
+        "No hay commits en ese rango.",
+        "There are no commits in that range."
+    ),
+    entry!("patch.loading", "Leyendo el parche…", "Reading the patch…"),
+    entry!("patch.more_commits", "y {n} más", "and {n} more"),
+    entry!("patch.export_format", "Formato", "Format"),
+    entry!(
+        "patch.format_single",
+        "Un solo archivo .patch",
+        "A single .patch file"
+    ),
+    entry!(
+        "patch.format_single_help",
+        "Todos los commits en un archivo, fácil de adjuntar.",
+        "All commits in one file, easy to attach."
+    ),
+    entry!("patch.format_series", "Serie numerada", "Numbered series"),
+    entry!(
+        "patch.format_series_help",
+        "Un archivo por commit: 0001-…patch, 0002-…patch.",
+        "One file per commit: 0001-…patch, 0002-…patch."
+    ),
+    entry!("patch.export_dir", "Carpeta", "Folder"),
+    entry!(
+        "patch.export_dir_empty",
+        "Elige una carpeta",
+        "Choose a folder"
+    ),
+    entry!("patch.export_pick_dir", "Elegir carpeta…", "Choose folder…"),
+    entry!("patch.export_name", "Nombre del archivo", "File name"),
+    entry!(
+        "patch.export_name_help",
+        "Si ya existe no se sobrescribe.",
+        "An existing file is never overwritten."
+    ),
+    entry!(
+        "patch.export_name_auto",
+        "Automático (asunto del commit)",
+        "Automatic (commit subject)"
+    ),
+    entry!(
+        "patch.export_safe",
+        "Exportar no cambia el repositorio: solo escribe archivos en la carpeta elegida.",
+        "Exporting does not change the repository: it only writes files to the chosen folder."
+    ),
+    entry!("patch.export_button", "Exportar", "Export"),
+    entry!(
+        "patch.export_done",
+        "{n} commit(s) exportados",
+        "{n} commit(s) exported"
+    ),
+    entry!(
+        "patch.export_files",
+        "{n} archivos creados",
+        "{n} files created"
+    ),
+    entry!(
+        "patch.export_failed",
+        "No se pudo exportar el parche",
+        "Could not export the patch"
+    ),
+    entry!("patch.import_title", "Aplicar parche", "Apply patch"),
+    entry!("patch.step_source", "Origen", "Source"),
+    entry!("patch.import_source", "Origen del parche", "Patch source"),
+    entry!("patch.source_files", "Archivos", "Files"),
+    entry!(
+        "patch.source_files_help",
+        "Uno o varios .patch, .mbox o .diff.",
+        "One or more .patch, .mbox or .diff files."
+    ),
+    entry!("patch.source_paste", "Pegar", "Paste"),
+    entry!(
+        "patch.source_paste_help",
+        "Un parche copiado de un correo, una PR o el portapapeles.",
+        "A patch copied from an email, a PR or the clipboard."
+    ),
+    entry!("patch.import_pick", "Elegir archivos…", "Choose files…"),
+    entry!(
+        "patch.import_pick_failed",
+        "No se pudo abrir el selector de archivos",
+        "Could not open the file picker"
+    ),
+    entry!(
+        "patch.import_no_files",
+        "Aún no has elegido ningún archivo.",
+        "No files chosen yet."
+    ),
+    entry!("patch.import_selected", "Archivos elegidos", "Chosen files"),
+    entry!("patch.import_remove", "Quitar {name}", "Remove {name}"),
+    entry!("patch.paste_label", "Texto del parche", "Patch text"),
+    entry!(
+        "patch.paste_button",
+        "Pegar del portapapeles",
+        "Paste from clipboard"
+    ),
+    entry!(
+        "patch.clipboard_empty",
+        "El portapapeles está vacío o no se puede leer: pega con Ctrl+V",
+        "The clipboard is empty or cannot be read: paste with Ctrl+V"
+    ),
+    entry!(
+        "patch.check_ok",
+        "git apply --check: se aplica sin conflictos.",
+        "git apply --check: applies without conflicts."
+    ),
+    entry!(
+        "patch.check_conflicts",
+        "Puede haber conflictos en:",
+        "There may be conflicts in:"
+    ),
+    entry!("patch.check_detail", "Salida de git", "git output"),
+    entry!("patch.import_commits", "Commits", "Commits"),
+    entry!("patch.import_files", "Archivos", "Files"),
+    entry!("patch.files_count", "{n} archivo(s)", "{n} file(s)"),
+    entry!("patch.binary", "binario", "binary"),
+    entry!("patch.import_mode", "Cómo aplicarlo", "How to apply it"),
+    entry!(
+        "patch.mode_am",
+        "Crear commits (git am)",
+        "Create commits (git am)"
+    ),
+    entry!(
+        "patch.mode_am_help",
+        "Conserva autor, fecha y mensaje. Si hay conflictos podrás resolverlos y continuar, saltar o abortar.",
+        "Keeps author, date and message. If there are conflicts you can resolve them and continue, skip or abort."
+    ),
+    entry!(
+        "patch.mode_am_disabled",
+        "Este parche no trae autor ni asunto: no se puede crear el commit.",
+        "This patch has no author or subject: no commit can be created."
+    ),
+    entry!(
+        "patch.mode_apply",
+        "Solo árbol de trabajo (git apply)",
+        "Working tree only (git apply)"
+    ),
+    entry!(
+        "patch.mode_apply_help",
+        "Deja los cambios sin commit para revisarlos antes.",
+        "Leaves the changes uncommitted so you can review them first."
+    ),
+    entry!(
+        "patch.mode_apply_disabled",
+        "No se aplica limpio y git apply es todo o nada: usa git am o resuelve antes.",
+        "It does not apply cleanly and git apply is all or nothing: use git am or resolve first."
+    ),
+    entry!(
+        "patch.confirm_am",
+        "Se crearán los commits en la rama actual. Si hay conflictos, la operación quedará en curso.",
+        "The commits will be created on the current branch. If there are conflicts, the operation will stay in progress."
+    ),
+    entry!(
+        "patch.confirm_apply",
+        "Se modificarán los archivos del árbol de trabajo sin crear commits.",
+        "Working tree files will be modified without creating commits."
+    ),
+    entry!("patch.import_button", "Aplicar", "Apply"),
+    entry!("patch.import_done", "Parche aplicado", "Patch applied"),
+    entry!(
+        "patch.import_conflicts",
+        "git am se ha detenido por conflictos",
+        "git am stopped because of conflicts"
+    ),
+    entry!(
+        "patch.import_failed",
+        "No se pudo aplicar el parche",
+        "Could not apply the patch"
+    ),
+    // ─────────── F-37 (#211): visor de imágenes y binarios ───────────
+    entry!(
+        "blob_viewer.aria",
+        "Vista previa de {path}",
+        "Preview of {path}"
+    ),
+    entry!(
+        "blob_viewer.loading",
+        "Cargando vista previa…",
+        "Loading preview…"
+    ),
+    entry!(
+        "blob_viewer.load_failed",
+        "No se pudo cargar la vista previa",
+        "Could not load the preview"
+    ),
+    entry!("blob_viewer.mode", "Modo de comparación", "Comparison mode"),
+    entry!("blob_viewer.side_by_side", "Lado a lado", "Side by side"),
+    entry!("blob_viewer.curtain", "Cortinilla", "Curtain"),
+    entry!(
+        "blob_viewer.curtain_position",
+        "Posición de la cortinilla",
+        "Curtain position"
+    ),
+    entry!("blob_viewer.before", "Antes", "Before"),
+    entry!("blob_viewer.after", "Después", "After"),
+    entry!(
+        "blob_viewer.missing_before",
+        "No existía: archivo añadido",
+        "Did not exist: file added"
+    ),
+    entry!(
+        "blob_viewer.missing_after",
+        "Ya no existe: archivo borrado",
+        "No longer exists: file deleted"
+    ),
+    entry!(
+        "blob_viewer.unsupported",
+        "Este visor no puede mostrar el formato",
+        "This viewer cannot display the format"
+    ),
+    entry!(
+        "blob_viewer.not_loaded",
+        "Vista previa no disponible",
+        "Preview not available"
+    ),
+    entry!(
+        "blob_viewer.too_large",
+        "El archivo supera el límite de vista previa ({limit}): no se carga su contenido.",
+        "The file exceeds the preview limit ({limit}): its content is not loaded."
+    ),
+    entry!(
+        "blob_viewer.open",
+        "Abrir en el visor del sistema",
+        "Open in system viewer"
+    ),
+    entry!(
+        "blob_viewer.open_side_aria",
+        "Abrir la versión «{side}» en el visor del sistema",
+        "Open the “{side}” version in the system viewer"
+    ),
+    entry!(
+        "blob_viewer.open_failed",
+        "No se pudo abrir el archivo",
+        "Could not open the file"
+    ),
+    entry!("blob_viewer.size", "Tamaño", "Size"),
+    entry!("blob_viewer.hash", "Hash", "Hash"),
+    entry!("blob_viewer.mime", "Tipo MIME", "MIME type"),
+    entry!(
+        "blob_viewer.binary_note",
+        "Archivo binario: no se muestra su contenido.",
+        "Binary file: its content is not shown."
+    ),
+    entry!("blob_viewer.lfs_oid", "OID de LFS", "LFS OID"),
+    entry!(
+        "blob_viewer.lfs_note",
+        "Puntero de Git LFS: el contenido real está en el almacenamiento LFS y no en el repositorio.",
+        "Git LFS pointer: the real content lives in LFS storage, not in the repository."
+    ),
+    // ───────── F-39: configuración de git y herramientas externas ─────────
+    entry!(
+        "settings.git_config_section",
+        "Configuración de git",
+        "Git configuration"
+    ),
+    entry!(
+        "git_config.intro",
+        "Consulta y cambia la configuración de git sin abrir la terminal. Arka escribe siempre con git config y nunca muestra secretos en claro.",
+        "View and change your git configuration without opening a terminal. Arka always writes through git config and never shows secrets in clear text."
+    ),
+    entry!("git_config.global", "Global", "Global"),
+    entry!("git_config.local", "Local", "Local"),
+    entry!("git_config.system", "Sistema", "System"),
+    entry!(
+        "git_config.scope_aria",
+        "Ámbito de la configuración",
+        "Configuration scope"
+    ),
+    entry!(
+        "git_config.no_repo",
+        "Abre un repositorio para ver su configuración local.",
+        "Open a repository to see its local configuration."
+    ),
+    entry!(
+        "git_config.conflicts_title",
+        "Claves definidas en global y en local con valores distintos (gana local):",
+        "Keys defined globally and locally with different values (local wins):"
+    ),
+    entry!(
+        "git_config.conflict_line",
+        "global {global} · local {local}",
+        "global {global} · local {local}"
+    ),
+    entry!("git_config.shortcuts", "Atajos", "Shortcuts"),
+    entry!(
+        "git_config.shortcuts_hint",
+        "Los cambios se guardan en el ámbito {scope}. Se indica el valor efectivo que usa git.",
+        "Changes are saved in the {scope} scope. The effective value git uses is shown."
+    ),
+    entry!(
+        "git_config.effective_value",
+        "Efectivo: {value} ({scope})",
+        "Effective: {value} ({scope})"
+    ),
+    entry!("git_config.not_set", "Sin definir", "Not set"),
+    entry!(
+        "git_config.not_set_here",
+        "Sin definir en este ámbito",
+        "Not set in this scope"
+    ),
+    entry!("git_config.save_key_aria", "Guardar {key}", "Save {key}"),
+    entry!(
+        "git_config.tool_not_installed",
+        "{tool} (no instalada)",
+        "{tool} (not installed)"
+    ),
+    entry!(
+        "git_config.no_tools",
+        "No se ha detectado ninguna herramienta de diff o merge instalada. Instala una (Meld, KDiff3, Beyond Compare, VS Code…) o define difftool.<nombre>.cmd.",
+        "No installed diff or merge tool was detected. Install one (Meld, KDiff3, Beyond Compare, VS Code…) or define difftool.<name>.cmd."
+    ),
+    entry!("git_config.entries", "Entradas", "Entries"),
+    entry!(
+        "git_config.search",
+        "Buscar clave, valor u origen",
+        "Search key, value or origin"
+    ),
+    entry!("git_config.add", "Añadir clave", "Add key"),
+    entry!(
+        "git_config.empty",
+        "No hay entradas en este ámbito",
+        "There are no entries in this scope"
+    ),
+    entry!(
+        "git_config.no_matches",
+        "Ninguna entrada coincide con la búsqueda",
+        "No entry matches the search"
+    ),
+    entry!("git_config.redacted", "Redactado", "Redacted"),
+    entry!("git_config.read_only", "Solo lectura", "Read-only"),
+    entry!("git_config.overridden", "Anulada", "Overridden"),
+    entry!(
+        "git_config.overridden_hint",
+        "git usa otro valor: una aparición posterior o la configuración local",
+        "git uses another value: a later occurrence or the local configuration"
+    ),
+    entry!("git_config.empty_value", "(vacío)", "(empty)"),
+    entry!(
+        "git_config.new_value_for",
+        "Valor nuevo de {key}",
+        "New value for {key}"
+    ),
+    entry!(
+        "git_config.new_secret_placeholder",
+        "Escribe un valor nuevo",
+        "Type a new value"
+    ),
+    entry!(
+        "git_config.secret_hint",
+        "El valor actual no se muestra: escribe uno nuevo para reemplazarlo.",
+        "The current value is not shown: type a new one to replace it."
+    ),
+    entry!("git_config.edit", "Editar", "Edit"),
+    entry!("git_config.edit_aria", "Editar {key}", "Edit {key}"),
+    entry!("git_config.delete", "Eliminar", "Delete"),
+    entry!("git_config.delete_aria", "Eliminar {key}", "Delete {key}"),
+    entry!(
+        "git_config.saved",
+        "Configuración guardada",
+        "Configuration saved"
+    ),
+    entry!(
+        "git_config.save_failed",
+        "No se pudo guardar la configuración",
+        "Could not save the configuration"
+    ),
+    entry!(
+        "git_config.add_title",
+        "Añadir clave de configuración",
+        "Add configuration key"
+    ),
+    entry!(
+        "git_config.add_scope",
+        "Se escribirá en la configuración {scope}.",
+        "It will be written to the {scope} configuration."
+    ),
+    entry!("git_config.key", "Clave", "Key"),
+    entry!("git_config.value", "Valor", "Value"),
+    entry!(
+        "git_config.key_help",
+        "Formato sección.nombre o sección.subsección.nombre",
+        "Format section.name or section.subsection.name"
+    ),
+    entry!(
+        "git_config.invalid_key",
+        "Clave no válida: usa sección.nombre (letras, números y guiones)",
+        "Invalid key: use section.name (letters, numbers and hyphens)"
+    ),
+    entry!("git_config.added", "Clave añadida", "Key added"),
+    entry!("git_config.delete_title", "Eliminar {key}", "Delete {key}"),
+    entry!(
+        "git_config.delete_summary",
+        "Se eliminarán todas las apariciones de esta clave en el ámbito elegido:",
+        "Every occurrence of this key in the chosen scope will be removed:"
+    ),
+    entry!("git_config.scope", "Ámbito", "Scope"),
+    entry!("git_config.origin", "Archivo", "File"),
+    entry!(
+        "git_config.delete_warning",
+        "git dejará de usar este valor; si otro ámbito la define, pasará a usar ese.",
+        "git will stop using this value; if another scope defines it, that value will be used."
+    ),
+    entry!("git_config.deleted", "Clave eliminada", "Key deleted"),
+    entry!(
+        "git_config.delete_failed",
+        "No se pudo eliminar la clave",
+        "Could not delete the key"
+    ),
+    entry!(
+        "git_config.open_diff_tool",
+        "Abrir en herramienta externa",
+        "Open in external tool"
+    ),
+    entry!(
+        "git_config.open_merge_tool",
+        "Resolver en herramienta externa",
+        "Resolve in external tool"
+    ),
+    entry!(
+        "git_config.tool_opened",
+        "Abierto en la herramienta externa",
+        "Opened in the external tool"
+    ),
+    entry!(
+        "git_config.tool_unavailable",
+        "Herramienta externa no disponible",
+        "External tool not available"
+    ),
+    entry!(
+        "git_config.tool_not_configured",
+        "No hay ninguna herramienta de diff o merge configurada.",
+        "No diff or merge tool is configured."
+    ),
+    entry!(
+        "git_config.tool_not_found",
+        "La herramienta configurada no está instalada o no está en el PATH.",
+        "The configured tool is not installed or not on the PATH."
+    ),
+    entry!(
+        "git_config.tool_fallback_hint",
+        "Elige una en Ajustes → Configuración de git o usa el diff de Arka.",
+        "Choose one in Settings → Git configuration or use Arka's diff."
+    ),
+    entry!(
+        "git_config.tool_failed",
+        "No se pudo abrir la herramienta externa",
+        "Could not open the external tool"
+    ),
+    // ── F-40 · Sparse checkout y clonado parcial (#207) ──
+    entry!("sparse.title", "Rutas del worktree", "Worktree paths"),
+    entry!("sparse.mode_full", "Completo", "Full"),
+    entry!("sparse.mode_partial", "Parcial", "Partial"),
+    entry!("sparse.mode_sparse", "Sparse", "Sparse"),
+    entry!(
+        "sparse.mode_partial_sparse",
+        "Parcial + sparse",
+        "Partial + sparse"
+    ),
+    entry!(
+        "sparse.statusbar_title",
+        "Modo del worktree: clonado parcial o sparse checkout",
+        "Worktree mode: partial clone or sparse checkout"
+    ),
+    entry!(
+        "sparse.full_hint",
+        "Todo el árbol del repositorio está en disco. Activa sparse checkout para trabajar solo con algunas carpetas.",
+        "The whole repository tree is on disk. Enable sparse checkout to work with only some folders."
+    ),
+    entry!(
+        "sparse.non_cone",
+        "Este worktree usa patrones sparse no cono. Arka solo gestiona carpetas (modo cono): desactívalo para volver al árbol completo.",
+        "This worktree uses non-cone sparse patterns. Arka only manages folders (cone mode): disable it to get the full tree back."
+    ),
+    entry!("sparse.included", "Carpetas incluidas", "Included folders"),
+    entry!(
+        "sparse.root_only",
+        "Solo los archivos de la raíz",
+        "Only the root files"
+    ),
+    entry!(
+        "sparse.top_level",
+        "Carpetas de primer nivel",
+        "Top-level folders"
+    ),
+    entry!("sparse.folder_present", "{dir}: en disco", "{dir}: on disk"),
+    entry!(
+        "sparse.folder_absent",
+        "{dir}: fuera del sparse checkout",
+        "{dir}: outside the sparse checkout"
+    ),
+    entry!("sparse.add", "Añadir", "Add"),
+    entry!("sparse.add_label", "Carpetas a añadir", "Folders to add"),
+    entry!(
+        "sparse.add_placeholder",
+        "apps/web, libs/core",
+        "apps/web, libs/core"
+    ),
+    entry!("sparse.added", "Rutas añadidas", "Paths added"),
+    entry!(
+        "sparse.add_failed",
+        "No se pudieron añadir las rutas",
+        "Could not add the paths"
+    ),
+    entry!("sparse.remove", "Quitar", "Remove"),
+    entry!("sparse.remove_aria", "Quitar {path}", "Remove {path}"),
+    entry!(
+        "sparse.remove_title",
+        "Quitar «{path}» del sparse checkout",
+        "Remove “{path}” from the sparse checkout"
+    ),
+    entry!(
+        "sparse.remove_summary",
+        "Los archivos de esa carpeta desaparecerán del disco (siguen en el historial y puedes volver a añadirla).",
+        "The files in that folder will disappear from disk (they stay in history and you can add it again)."
+    ),
+    entry!(
+        "sparse.enable",
+        "Activar sparse checkout",
+        "Enable sparse checkout"
+    ),
+    entry!(
+        "sparse.enable_title",
+        "Activar sparse checkout",
+        "Enable sparse checkout"
+    ),
+    entry!(
+        "sparse.enable_summary",
+        "Solo quedarán en disco los archivos de la raíz; después añade las carpetas con las que trabajas.",
+        "Only the root files will stay on disk; then add the folders you work with."
+    ),
+    entry!(
+        "sparse.disable",
+        "Desactivar sparse checkout",
+        "Disable sparse checkout"
+    ),
+    entry!(
+        "sparse.disable_title",
+        "Desactivar sparse checkout",
+        "Disable sparse checkout"
+    ),
+    entry!(
+        "sparse.disable_summary",
+        "Todas las carpetas vuelven al disco. En un clonado parcial, git descargará los contenidos que falten.",
+        "All folders come back to disk. In a partial clone, git will download the missing contents."
+    ),
+    entry!("sparse.appear", "Aparecen", "Appear"),
+    entry!("sparse.disappear", "Desaparecen", "Disappear"),
+    entry!(
+        "sparse.no_folder_change",
+        "No cambia ninguna carpeta de primer nivel.",
+        "No top-level folder changes."
+    ),
+    entry!(
+        "sparse.at_risk",
+        "{n} archivo(s) con cambios sin commit quedarán fuera del conjunto",
+        "{n} file(s) with uncommitted changes will fall outside the set"
+    ),
+    entry!(
+        "sparse.at_risk_aria",
+        "Archivos con cambios sin commit",
+        "Files with uncommitted changes"
+    ),
+    entry!(
+        "sparse.ack",
+        "Entiendo que git dejará esos archivos en disco aunque estén fuera del conjunto",
+        "I understand git will leave those files on disk even though they are outside the set"
+    ),
+    entry!(
+        "sparse.applied",
+        "Rutas del worktree actualizadas",
+        "Worktree paths updated"
+    ),
+    entry!(
+        "sparse.apply_failed",
+        "No se pudieron actualizar las rutas",
+        "Could not update the paths"
+    ),
+    entry!("clone.partial_title", "Clonado parcial", "Partial clone"),
+    entry!(
+        "clone.partial_none",
+        "Completo (todo el historial y contenidos)",
+        "Full (all history and contents)"
+    ),
+    entry!(
+        "clone.partial_blob_none",
+        "Sin contenidos (--filter=blob:none)",
+        "No contents (--filter=blob:none)"
+    ),
+    entry!(
+        "clone.partial_tree_zero",
+        "Sin árboles (--filter=tree:0)",
+        "No trees (--filter=tree:0)"
+    ),
+    entry!("clone.sparse_title", "Sparse checkout", "Sparse checkout"),
+    entry!(
+        "clone.sparse_toggle",
+        "Sparse checkout: solo algunas carpetas",
+        "Sparse checkout: only some folders"
+    ),
+    entry!("clone.sparse_folders", "Carpetas", "Folders"),
+    entry!(
+        "clone.sparse_help",
+        "Una por línea (o separadas por comas). Los archivos de la raíz siempre se incluyen.",
+        "One per line (or comma-separated). Root files are always included."
+    ),
+    entry!("clone.sparse_off", "No (árbol completo)", "No (full tree)"),
+    entry!(
+        "clone.sparse_root_only",
+        "Solo los archivos de la raíz",
+        "Only the root files"
+    ),
+    entry!("clone.mode_summary", "Modo de clonado", "Clone mode"),
+    // ─────────── F-26.12–F-26.15 · Objetos y acciones de Git LFS (#206) ───────────
+    entry!("lfs.cached", "en caché", "cached"),
+    entry!("lfs.install_link", "Instalar git-lfs", "Install git-lfs"),
+    entry!(
+        "lfs.hooks_title",
+        "Git LFS no está activado en este repositorio.",
+        "Git LFS is not enabled in this repository."
+    ),
+    entry!(
+        "lfs.hooks_hint",
+        "Faltan el filtro o los hooks (git lfs install --local): los archivos nuevos podrían subirse como binarios normales.",
+        "The filter or hooks are missing (git lfs install --local): new files could be pushed as regular binaries."
+    ),
+    entry!("lfs.hooks_install", "Activar Git LFS", "Enable Git LFS"),
+    entry!("lfs.fetch", "Traer objetos", "Fetch objects"),
+    entry!(
+        "lfs.fetch_hint",
+        "Ejecuta git lfs fetch: descarga a .git/lfs sin cambiar los archivos",
+        "Runs git lfs fetch: downloads into .git/lfs without changing the files"
+    ),
+    entry!("lfs.fetched", "Objetos LFS traídos", "LFS objects fetched"),
+    entry!(
+        "lfs.fetch_failed",
+        "No se pudieron traer los objetos LFS",
+        "Could not fetch the LFS objects"
+    ),
+    entry!("lfs.pull_one", "Descargar {path}", "Download {path}"),
+    entry!(
+        "lfs.fetch_one",
+        "Traer {path} sin aplicarlo",
+        "Fetch {path} without applying it"
+    ),
+    entry!("lfs.fsck", "Comprobar integridad", "Check integrity"),
+    entry!(
+        "lfs.fsck_hint",
+        "Ejecuta git lfs fsck --dry-run (no mueve nada)",
+        "Runs git lfs fsck --dry-run (moves nothing)"
+    ),
+    entry!(
+        "lfs.fsck_ok",
+        "Objetos y punteros LFS correctos",
+        "LFS objects and pointers are OK"
+    ),
+    entry!(
+        "lfs.fsck_issues_one",
+        "{n} problema de integridad",
+        "{n} integrity problem"
+    ),
+    entry!(
+        "lfs.fsck_issues_many",
+        "{n} problemas de integridad",
+        "{n} integrity problems"
+    ),
+    entry!(
+        "lfs.fsck_failed",
+        "No se pudo comprobar la integridad de LFS",
+        "Could not check LFS integrity"
+    ),
+    entry!("lfs.objects_title", "Objetos de Git LFS", "Git LFS objects"),
+    entry!("lfs.col_path", "Ruta", "Path"),
+    entry!("lfs.col_oid", "OID", "OID"),
+    entry!("lfs.col_size", "Tamaño", "Size"),
+    entry!("lfs.col_state", "Estado", "State"),
+    entry!(
+        "lfs.pointer_diff_title",
+        "Puntero de Git LFS",
+        "Git LFS pointer"
+    ),
+    entry!(
+        "lfs.pointer_diff_hint",
+        "El archivo está en Git LFS: el commit solo guarda este puntero al objeto.",
+        "The file is in Git LFS: the commit only stores this pointer to the object."
+    ),
+    entry!("lfs.pointer_diff_before", "Antes", "Before"),
+    entry!("lfs.pointer_diff_after", "Después", "After"),
+    entry!("lfs.badge", "LFS", "LFS"),
+    entry!(
+        "lfs.badge_hint",
+        "Archivo gestionado por Git LFS",
+        "File managed by Git LFS"
+    ),
+    entry!(
+        "clone.lfs_objects",
+        "Descargar objetos LFS",
+        "Download LFS objects"
+    ),
+    entry!(
+        "clone.lfs_objects_off",
+        "Solo se clonarán los punteros (GIT_LFS_SKIP_SMUDGE=1). Descárgalos luego desde Dependencias.",
+        "Only the pointers will be cloned (GIT_LFS_SKIP_SMUDGE=1). Download them later from Dependencies."
+    ),
+    // F-41 · Mejoras de código con IA (#192)
+    entry!("improve.open", "Mejoras con IA", "AI improvements"),
+    entry!(
+        "improve.menu_commit",
+        "Analizar mejoras con IA…",
+        "Analyze improvements with AI…"
+    ),
+    entry!(
+        "improve.title",
+        "Mejoras con IA · {target}",
+        "AI improvements · {target}"
+    ),
+    entry!(
+        "improve.estimating",
+        "Calculando qué se enviaría…",
+        "Working out what would be sent…"
+    ),
+    entry!(
+        "improve.plan_intro",
+        "Antes de llamar al proveedor, revisa lo que se va a enviar. No se envía nada hasta que confirmes.",
+        "Before calling the provider, check what will be sent. Nothing is sent until you confirm."
+    ),
+    entry!(
+        "improve.estimate",
+        "Estimación del envío",
+        "Request estimate"
+    ),
+    entry!("improve.files", "Archivos", "Files"),
+    entry!("improve.lines", "Líneas cambiadas", "Changed lines"),
+    entry!("improve.tokens", "Tokens aprox.", "Approx. tokens"),
+    entry!(
+        "improve.provider",
+        "Proveedor y modelo",
+        "Provider and model"
+    ),
+    entry!(
+        "improve.memory_on",
+        "Se adjunta contexto de la memoria del repositorio y sus convenciones.",
+        "Repository memory context and conventions are attached."
+    ),
+    entry!(
+        "improve.memory_off",
+        "Sin memoria indexada: solo se envían el diff y las convenciones que haya.",
+        "No indexed memory: only the diff and any conventions are sent."
+    ),
+    entry!(
+        "improve.omitted",
+        "No se envían (política de secretos, lockfiles o binarios): {files}",
+        "Not sent (secrets policy, lockfiles or binaries): {files}"
+    ),
+    entry!(
+        "improve.truncated",
+        "Recortados por presupuesto (solo se analiza una parte): {files}",
+        "Cut by the budget (only part is analyzed): {files}"
+    ),
+    entry!(
+        "improve.nothing_to_send",
+        "No queda nada que analizar después de aplicar la política de secretos.",
+        "Nothing is left to analyze after applying the secrets policy."
+    ),
+    entry!(
+        "improve.detect_ai",
+        "Estimar código probablemente generado por IA",
+        "Estimate code probably generated by AI"
+    ),
+    entry!(
+        "improve.detect_ai_hint",
+        "Es una heurística, no una prueba de autoría. Sirve para decidir qué revisar con más cuidado.",
+        "It is a heuristic, not proof of authorship. It helps you decide what to review more carefully."
+    ),
+    entry!(
+        "improve.run",
+        "Analizar (≈ {tokens} tokens)",
+        "Analyze (≈ {tokens} tokens)"
+    ),
+    entry!(
+        "improve.running",
+        "Analizando el cambio…",
+        "Analyzing the change…"
+    ),
+    entry!(
+        "improve.received",
+        "{n} caracteres recibidos",
+        "{n} characters received"
+    ),
+    entry!("improve.cancel", "Cancelar análisis", "Cancel analysis"),
+    entry!(
+        "improve.failed",
+        "No se pudo analizar el cambio",
+        "Could not analyze the change"
+    ),
+    entry!(
+        "improve.summary",
+        "{n} mejoras en {files} archivos analizados",
+        "{n} improvements in {files} analyzed files"
+    ),
+    entry!(
+        "improve.ai_disclaimer",
+        "Las marcas de IA son una estimación heurística, no una prueba ni un juicio sobre quién escribió el código.",
+        "AI marks are a heuristic estimate, not proof or a judgement about who wrote the code."
+    ),
+    entry!(
+        "improve.filters",
+        "Filtros de mejoras",
+        "Improvement filters"
+    ),
+    entry!("improve.category", "Categoría", "Category"),
+    entry!(
+        "improve.all_categories",
+        "Todas las categorías",
+        "All categories"
+    ),
+    entry!(
+        "improve.careful",
+        "Revisar con más cuidado",
+        "Review more carefully"
+    ),
+    entry!(
+        "improve.nothing_found",
+        "La IA no ha encontrado mejoras relevantes en este cambio.",
+        "The AI found no relevant improvements in this change."
+    ),
+    entry!(
+        "improve.no_match",
+        "Ninguna mejora coincide con los filtros.",
+        "No improvement matches the filters."
+    ),
+    entry!("improve.sev_important", "Importante", "Important"),
+    entry!("improve.sev_minor", "Menor", "Minor"),
+    entry!("improve.sev_nit", "Detalle", "Nit"),
+    entry!(
+        "improve.cat_simplification",
+        "Simplificación",
+        "Simplification"
+    ),
+    entry!("improve.cat_readability", "Legibilidad", "Readability"),
+    entry!("improve.cat_performance", "Rendimiento", "Performance"),
+    entry!("improve.cat_errors", "Errores", "Errors"),
+    entry!("improve.cat_security", "Seguridad", "Security"),
+    entry!("improve.cat_tests", "Tests", "Tests"),
+    entry!("improve.cat_architecture", "Arquitectura", "Architecture"),
+    entry!("improve.evidence", "Evidencia", "Evidence"),
+    entry!("improve.inference", "Inferencia", "Inference"),
+    entry!(
+        "improve.ai_high_metadata",
+        "IA probable (metadatos)",
+        "Likely AI (metadata)"
+    ),
+    entry!("improve.ai_high", "IA probable", "Likely AI"),
+    entry!("improve.ai_medium", "IA posible", "Possible AI"),
+    entry!("improve.ai_low", "IA poco probable", "AI unlikely"),
+    entry!(
+        "improve.ai_section",
+        "Estimación de código generado por IA",
+        "AI-generated code estimate"
+    ),
+    entry!("improve.suggested_diff", "Diff sugerido", "Suggested diff"),
+    entry!("improve.copy", "Copiar", "Copy"),
+    entry!("improve.copied", "Mejora copiada", "Improvement copied"),
+    entry!("improve.to_draft", "A borrador", "To draft"),
+    entry!(
+        "improve.drafted",
+        "Guardada como comentario borrador",
+        "Saved as a draft comment"
+    ),
+    entry!("improve.apply", "Aplicar diff…", "Apply diff…"),
+    entry!("improve.step_preview", "Vista previa", "Preview"),
+    entry!(
+        "improve.apply_intro",
+        "Diff sugerido para {loc}. Se comprueba con git apply --check antes de tocar nada.",
+        "Suggested diff for {loc}. It is checked with git apply --check before touching anything."
+    ),
+    entry!(
+        "improve.checking",
+        "Comprobando si se puede aplicar…",
+        "Checking whether it applies…"
+    ),
+    entry!(
+        "improve.check_ok",
+        "Se puede aplicar limpiamente a: {files}",
+        "It applies cleanly to: {files}"
+    ),
+    entry!(
+        "improve.check_failed",
+        "El diff no encaja con tu working tree actual; no se puede aplicar.",
+        "The diff does not match your current working tree; it cannot be applied."
+    ),
+    entry!(
+        "improve.summary_files",
+        "Se modificarán en el working tree: {files}",
+        "These will change in the working tree: {files}"
+    ),
+    entry!(
+        "improve.summary_no_commit",
+        "No se hace commit ni se toca el índice.",
+        "No commit is made and the index is not touched."
+    ),
+    entry!(
+        "improve.summary_undo",
+        "Puedes deshacerlo descartando los cambios del archivo en «Cambios».",
+        "You can undo it by discarding the file's changes in «Changes»."
+    ),
+    entry!(
+        "improve.confirm_apply",
+        "Aplicar al working tree",
+        "Apply to working tree"
+    ),
+    entry!(
+        "improve.applied",
+        "Diff aplicado al working tree",
+        "Diff applied to the working tree"
+    ),
+    entry!(
+        "improve.apply_failed",
+        "No se pudo aplicar el diff",
+        "Could not apply the diff"
+    ),
+    // ─────────── F-32.5–F-32.9 · Passphrase segura, importar, borrar y páginas de la forja (#235) ───────────
+    entry!(
+        "ssh_keys.unlock_title",
+        "Cargar clave protegida",
+        "Load protected key"
+    ),
+    entry!(
+        "ssh_keys.unlock_intro",
+        "La clave {key} tiene passphrase. Escríbela para cargarla en ssh-agent.",
+        "The key {key} has a passphrase. Type it to load the key into ssh-agent."
+    ),
+    entry!(
+        "ssh_keys.unlock_note",
+        "La passphrase va a ssh-add por SSH_ASKPASS, no en la línea de órdenes, y Arka no la guarda.",
+        "The passphrase goes to ssh-add through SSH_ASKPASS, not on the command line, and Arka does not store it."
+    ),
+    entry!(
+        "ssh_keys.unlock_confirm",
+        "Cargar en el agente",
+        "Load into agent"
+    ),
+    entry!(
+        "ssh_keys.unlock_passphrase",
+        "Passphrase de la clave",
+        "Key passphrase"
+    ),
+    entry!(
+        "ssh_keys.unlock_wrong",
+        "La passphrase no es correcta. Vuelve a intentarlo.",
+        "The passphrase is not correct. Try again."
+    ),
+    entry!("ssh_keys.import", "Importar", "Import"),
+    entry!(
+        "ssh_keys.import_title",
+        "Importar clave SSH",
+        "Import SSH key"
+    ),
+    entry!("ssh_keys.import_step_source", "Origen", "Source"),
+    entry!(
+        "ssh_keys.import_path",
+        "Ruta de la clave privada",
+        "Private key path"
+    ),
+    entry!(
+        "ssh_keys.import_path_help",
+        "Ruta absoluta. Su .pub debe estar en la misma carpeta.",
+        "Absolute path. Its .pub must be in the same folder."
+    ),
+    entry!("ssh_keys.import_from", "Desde", "From"),
+    entry!("ssh_keys.import_to", "A", "To"),
+    entry!(
+        "ssh_keys.import_note",
+        "Se copia sin sobrescribir nada; el original no se toca.",
+        "It is copied without overwriting anything; the original is left untouched."
+    ),
+    entry!("ssh_keys.import_confirm", "Importar", "Import"),
+    entry!("ssh_keys.imported", "Clave importada", "Key imported"),
+    entry!("ssh_keys.delete", "Borrar clave", "Delete key"),
+    entry!(
+        "ssh_keys.delete_aria",
+        "Borrar la clave {key}",
+        "Delete the key {key}"
+    ),
+    entry!(
+        "ssh_keys.delete_title",
+        "Borrar la clave {name}",
+        "Delete the key {name}"
+    ),
+    entry!(
+        "ssh_keys.delete_agent",
+        "También se quitará de ssh-agent.",
+        "It will also be removed from ssh-agent."
+    ),
+    entry!(
+        "ssh_keys.delete_warning",
+        "Si la usas en una forja o un servidor, quítala también allí.",
+        "If you use it on a forge or a server, remove it there too."
+    ),
+    entry!(
+        "ssh_keys.delete_irreversible",
+        "Se borrarán la clave privada y la pública. No se puede deshacer.",
+        "The private and public keys will be deleted. This cannot be undone."
+    ),
+    entry!(
+        "ssh_keys.delete_type",
+        "Escribe {name} para confirmar",
+        "Type {name} to confirm"
+    ),
+    entry!("ssh_keys.deleted", "Clave borrada", "Key deleted"),
+    entry!(
+        "ssh_keys.forge_pages",
+        "Claves en tu forja:",
+        "Keys on your forge:"
+    ),
+    entry!(
+        "ssh_keys.forge_page_aria",
+        "Abrir la página de claves SSH de {forge}",
+        "Open the {forge} SSH keys page"
+    ),
+    entry!(
+        "ssh_keys.forge_page_failed",
+        "No se pudo abrir la página",
+        "Could not open the page"
+    ),
+    // #256: menú «Más» de la barra de pestañas del repositorio.
+    entry!("repo.tabs_more", "Más", "More"),
+    entry!(
+        "repo.tabs_more_title",
+        "Más vistas del repositorio",
+        "More repository views"
+    ),
+    // F-42 (#258): segundo plano y restauración del estado.
+    entry!(
+        "background.close_label",
+        "Al cerrar la ventana",
+        "When closing the window"
+    ),
+    entry!(
+        "background.close_help",
+        "En segundo plano, el fetch automático, la memoria, el mantenimiento, las notificaciones y las terminales siguen activos. Vuelve desde el icono de la bandeja.",
+        "In the background, auto-fetch, memory, maintenance, notifications and terminals keep running. Come back from the tray icon."
+    ),
+    entry!(
+        "background.close_background",
+        "Seguir en segundo plano",
+        "Keep running in the background"
+    ),
+    entry!("background.close_quit", "Salir", "Quit"),
+    entry!(
+        "background.no_tray_setting",
+        "Este sistema no tiene bandeja: al cerrar la ventana, Arka se cerrará del todo.",
+        "This system has no tray: closing the window will quit Arka."
+    ),
+    entry!(
+        "background.no_tray_title",
+        "Sin bandeja del sistema",
+        "No system tray"
+    ),
+    entry!(
+        "background.no_tray_body",
+        "No se puede seguir en segundo plano: al cerrar la ventana, Arka se cerrará del todo.",
+        "Arka can't keep running in the background: closing the window will quit it."
+    ),
+    entry!("background.quit_title", "¿Salir de Arka?", "Quit Arka?"),
+    entry!(
+        "background.quit_body",
+        "Operaciones en curso: {n} (push, clonado, indexación…). Si sales ahora, se cancelarán.",
+        "Operations in progress: {n} (push, clone, indexing…). Quitting now will cancel them."
+    ),
+    entry!("background.quit_cancel", "Seguir en Arka", "Stay in Arka"),
+    entry!("background.quit_confirm", "Salir igualmente", "Quit anyway"),
+    entry!(
+        "background.terminals_restored",
+        "Terminales reabiertas: {n}",
+        "Terminals reopened: {n}"
+    ),
+    entry!(
+        "background.terminals_restored_body",
+        "Mismas carpetas que al salir, con un shell nuevo: los procesos anteriores terminaron al cerrar Arka.",
+        "Same folders as before, with a new shell: the previous processes ended when Arka quit."
+    ),
+    // F-42 (#260): arrancar con el sistema y atajo de salir.
+    entry!(
+        "background.launch_at_login",
+        "Arrancar con el sistema",
+        "Start with the system"
+    ),
+    entry!(
+        "background.launch_at_login_help",
+        "Arka se abre al iniciar sesión y espera en la bandeja, con el fetch automático y la memoria al día.",
+        "Arka opens when you log in and waits in the tray, keeping auto-fetch and memory up to date."
+    ),
+    entry!(
+        "background.launch_at_login_no_tray",
+        "Sin bandeja del sistema, Arka arrancará con la ventana visible.",
+        "Without a system tray, Arka will start with its window visible."
+    ),
+    entry!(
+        "background.launch_at_login_failed",
+        "No se pudo cambiar el arranque con el sistema",
+        "Could not change start with the system"
+    ),
+    entry!("shortcuts.quit", "Salir de Arka", "Quit Arka"),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

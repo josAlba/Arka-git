@@ -66,6 +66,7 @@ impl AuditLog {
     }
 
     fn push(&self, event: CommandAuditEvent) {
+        let event = sanitize_git_config(event);
         let (output, output_truncated) = render_output(&event);
         let summary = redact(&summarize(&output));
         let output = redact(&output);
@@ -196,6 +197,28 @@ fn truncate(text: &str, max: usize, suffix: &str) -> (String, bool) {
     let mut out: String = text.chars().take(max).collect();
     out.push_str(suffix);
     (out, true)
+}
+
+/// F-39.7: `git config` puede llevar secretos en el valor que escribe o en lo que lista. Se
+/// redacta el valor de una clave sensible y nunca se guarda la salida de una lectura.
+fn sanitize_git_config(mut event: CommandAuditEvent) -> CommandAuditEvent {
+    use arka_core::settings::domain::git_config::is_sensitive;
+    const READS: &[&str] = &["--list", "-l", "--get", "--get-all", "--get-regexp"];
+    if event.command != "git" || event.args.first().map(String::as_str) != Some("config") {
+        return event;
+    }
+    if event.args.iter().any(|a| READS.contains(&a.as_str())) {
+        event.stdout.clear();
+    }
+    let positional: Vec<usize> = (1..event.args.len())
+        .filter(|&i| !event.args[i].starts_with('-'))
+        .collect();
+    if let [key, value, ..] = positional[..]
+        && is_sensitive(&event.args[key], &event.args[value])
+    {
+        event.args[value] = "[REDACTED]".into();
+    }
+    event
 }
 
 /// Quita secretos de un texto que va a guardarse en el registro.
@@ -542,6 +565,36 @@ mod tests {
         assert_eq!(list[2].args, ["2"]);
         assert_eq!(list[0].id, 5);
         assert_eq!(list[0].at.to_rfc3339(), "2026-12-05T10:00:00+00:00");
+    }
+
+    #[test]
+    fn f_39_git_config_no_deja_secretos_en_la_auditoria() {
+        let log = AuditLog::new(10);
+        log.record(event(
+            AuditOrigin::Git,
+            &["config", "--global", "gitlab.token", "mi-valor-secreto"],
+            0,
+            "",
+            "",
+        ));
+        log.record(event(
+            AuditOrigin::Git,
+            &["config", "--global", "--list", "--show-origin", "-z"],
+            0,
+            "file:/h/.gitconfig\0smtp.password\nclave-en-claro\0",
+            "",
+        ));
+        log.record(event(
+            AuditOrigin::Git,
+            &["config", "--local", "pull.rebase", "true"],
+            0,
+            "",
+            "",
+        ));
+        let list = log.list(&AuditFilter::default());
+        assert_eq!(list[0].args, ["config", "--local", "pull.rebase", "true"]);
+        assert!(!list[1].output.contains("clave-en-claro"));
+        assert_eq!(list[2].args[3], "[REDACTED]");
     }
 
     #[test]

@@ -11,11 +11,11 @@ use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::format::{basename, worktree_color};
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::ssh::RemoteTarget;
-use crate::store::{Store, TerminalRequest, TerminalTab};
+use crate::store::{Store, TerminalRequest, TerminalTab, ToastKind};
 use crate::terminal::{self, SessionTarget};
 use crate::util::{spawn, use_async};
 
@@ -207,6 +207,28 @@ pub fn TerminalPanel(
         }
     });
 
+    // F-42.5: tras relanzar Arka, las terminales de la sesión anterior se reabren con el mismo
+    // `cwd` y un shell nuevo (los procesos no sobreviven a salir del todo). Se espera al ajuste
+    // del shell para usar el configurado.
+    let restore = store.restore_terminals(&repo);
+    Effect::new(move |_| {
+        let ready = !is_remote && (settings.data.with(Option::is_some) || !settings.loading.get());
+        if !ready || restore.with_untracked(Vec::is_empty) {
+            return;
+        }
+        let pending = restore.get_untracked();
+        restore.set(Vec::new());
+        let count = pending.len();
+        for req in pending {
+            open_terminal.run(req);
+        }
+        store.toast(
+            ToastKind::Info,
+            tf("background.terminals_restored", &[("n", count.to_string())]),
+            Some(t("background.terminals_restored_body")),
+        );
+    });
+
     let close_tab = Callback::new(move |id: String| {
         let repo = base.get_value();
         terminal::dispose(&id);
@@ -244,7 +266,8 @@ pub fn TerminalPanel(
             was_open.unwrap_or(false),
             is_open,
             visible.with_untracked(Vec::len),
-            request.with_untracked(Option::is_some),
+            request.with_untracked(Option::is_some)
+                || restore.with_untracked(|pending| !pending.is_empty()),
         );
         if autostart {
             open_active.run(());

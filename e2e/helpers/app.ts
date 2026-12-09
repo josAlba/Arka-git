@@ -43,3 +43,18 @@ export async function openMainRepo(page: Page): Promise<void> {
 export function repoPath(): string {
   return REPO;
 }
+
+/**
+ * #256: activa una pestaña del repositorio. Si no cabe en la barra está en el menú «Más»;
+ * al elegirla pasa a la barra y queda activa.
+ */
+export async function openRepoTab(page: Page, name: string | RegExp): Promise<void> {
+  const tab = page.locator('.viewtabs').getByRole('tab', { name });
+  if (await tab.isVisible()) {
+    await tab.click();
+  } else {
+    await page.locator('.viewtabs-more-btn').click();
+    await page.locator('.viewtabs-menu').getByRole('menuitemradio', { name }).click();
+  }
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}

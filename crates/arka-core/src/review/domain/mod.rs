@@ -2,6 +2,7 @@
 
 pub mod ai;
 pub mod book;
+pub mod improvements;
 pub mod raw_diff;
 pub mod target;
 pub mod tracking;
@@ -11,6 +12,12 @@ pub use ai::{
     truncate_diff,
 };
 pub use book::{DraftComment, DraftInput, MAX_COMMENT_LEN, ReviewBook, ReviewRecord};
+pub use improvements::{
+    BudgetedDiff, MAX_CONTEXT_CHARS, MAX_IMPROVEMENTS_DIFF_CHARS, ParsedImprovements,
+    ai_metadata_signals, budget_diff, clip_context, improvements_system_prompt,
+    improvements_user_prompt, merge_estimates, normalize_patch, parse_improvements, patch_paths,
+    validate_patch,
+};
 pub use raw_diff::parse_raw_blobs;
 pub use target::{ReviewTarget, safe_path};
 pub use tracking::{commented_lines_changed, fix_status, same_commit};

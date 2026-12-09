@@ -1,13 +1,18 @@
-//! #230: barra de pestañas del repositorio.
+//! #230 / #256: barra de pestañas del repositorio.
 //!
-//! Las pestañas nunca se parten en varias líneas. Si no caben (p. ej. con el asistente
-//! abierto), la barra se desplaza en horizontal: un `ResizeObserver` detecta el desborde,
-//! los bordes ocultos muestran un degradado y un botón, y la pestaña activa se revela
-//! siempre. Todas siguen en el mismo `tablist`, así que el patrón ARIA *tabs* (flechas,
-//! `Inicio`/`Fin`, tabindex itinerante) funciona igual con o sin desborde.
+//! Las pestañas nunca se parten en varias líneas ni se muestran cortadas. Se ven las que
+//! caben en el ancho de la barra y el resto pasa a un menú «Más ▾» al final. La pestaña
+//! activa siempre está a la vista: si estaba en el menú, ocupa el sitio de la última
+//! visible. Un `ResizeObserver` (barra y pestañas) mide los anchos y recalcula el reparto
+//! con [`fit_tabs`], que es lógica pura y probada.
+//!
+//! Todas las pestañas siguen en el mismo `tablist` (las desbordadas, con `hidden`), así que
+//! las flechas, `Inicio` y `Fin` recorren las doce como antes. El botón «Más» anuncia el
+//! menú con `aria-haspopup`/`aria-expanded`; sus elementos son `menuitemradio` y se
+//! recorren con flechas, `Inicio` y `Fin`; `Escape` lo cierra y devuelve el foco al botón.
 
 use leptos::ev;
-use leptos::html::Div;
+use leptos::html::{Button, Div};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -15,13 +20,13 @@ use wasm_bindgen::closure::Closure;
 use crate::i18n::t;
 use crate::icons::Icon;
 use crate::store::RepoView;
-use crate::tab_strip::{EDGE_PAD, key_target, overflow_edges, page_step, reveal_offset};
+use crate::tab_strip::{TabFit, fit_tabs, key_target, menu_key_target};
 
 /// Una pestaña: vista, icono y nombre. El nombre llama a `t` con la clave literal para que
 /// el test de claves huérfanas de i18n la encuentre.
 type TabSpec = (RepoView, &'static str, fn() -> String);
 
-const TABS: [TabSpec; 11] = [
+const TABS: [TabSpec; 12] = [
     (RepoView::Graph, "branch", || t("repo.history")),
     (RepoView::Changes, "file", || t("repo.changes")),
     (RepoView::Activity, "chart", || t("repo.activity")),
@@ -33,7 +38,14 @@ const TABS: [TabSpec; 11] = [
     (RepoView::Hooks, "webhook", || t("repo.hooks")),
     (RepoView::Compare, "swap", || t("repo.compare")),
     (RepoView::Review, "eye", || t("repo.review")),
+    (RepoView::Notes, "note", || t("repo.notes")),
 ];
+
+/// Id del menú «Más», para `aria-controls`.
+const MENU_ID: &str = "repo-tabs-more-menu";
+
+/// Clase que muestra temporalmente todo lo oculto para medirlo (en el mismo frame).
+const MEASURING: &str = "measuring";
 
 fn index_of(view: RepoView) -> usize {
     TABS.iter().position(|(v, ..)| *v == view).unwrap_or(0)
@@ -47,31 +59,58 @@ fn tab_at(list: &web_sys::HtmlDivElement, i: usize) -> Option<web_sys::HtmlEleme
         .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
 }
 
-fn sync_edges(list: &web_sys::HtmlDivElement, edges: RwSignal<(bool, bool)>) {
-    let next = overflow_edges(
-        list.scroll_left().into(),
-        list.client_width().into(),
-        list.scroll_width().into(),
-    );
-    if edges.try_get_untracked() != Some(next) {
-        edges.try_set(next);
-    }
+fn css_px(el: &web_sys::Element, prop: &str) -> f64 {
+    window()
+        .get_computed_style(el)
+        .ok()
+        .flatten()
+        .and_then(|s| s.get_property_value(prop).ok())
+        .and_then(|v| v.trim().trim_end_matches("px").parse().ok())
+        .unwrap_or(0.0)
 }
 
-/// Desplaza la barra lo justo para que la pestaña `i` quede entera a la vista.
-fn reveal(list: &web_sys::HtmlDivElement, i: usize) {
-    let Some(tab) = tab_at(list, i) else { return };
-    let start = f64::from(tab.offset_left());
-    let end = start + f64::from(tab.offset_width());
-    if let Some(left) = reveal_offset(
-        start,
-        end,
-        list.scroll_left().into(),
-        list.client_width().into(),
-        list.scroll_width().into(),
-        EDGE_PAD,
-    ) {
-        list.set_scroll_left(left.round() as i32);
+/// Mide la barra y decide qué pestañas caben. `None` si la barra no está en el layout.
+fn measure_fit(
+    bar: &web_sys::HtmlDivElement,
+    list: &web_sys::HtmlDivElement,
+    more: &web_sys::HtmlDivElement,
+    active: usize,
+) -> Option<TabFit> {
+    if bar.client_width() == 0 {
+        return None;
+    }
+    let classes = bar.class_list();
+    let _ = classes.add_1(MEASURING);
+    let widths: Vec<f64> = (0..TABS.len())
+        .map(|i| tab_at(list, i).map_or(0.0, |tab| tab.get_bounding_client_rect().width()))
+        .collect();
+    let gap = css_px(list, "column-gap");
+    let padding = css_px(list, "padding-left") + css_px(list, "padding-right");
+    let more_width = more.get_bounding_client_rect().width();
+    let _ = classes.remove_1(MEASURING);
+    let available = f64::from(bar.client_width()) - padding;
+    Some(fit_tabs(&widths, gap, available, more_width, active))
+}
+
+/// Elementos del menú «Más», en orden.
+fn menu_items(menu: &web_sys::Element) -> Vec<web_sys::HtmlElement> {
+    let Ok(nodes) = menu.query_selector_all("[role='menuitemradio']") else {
+        return Vec::new();
+    };
+    (0..nodes.length())
+        .filter_map(|i| nodes.item(i))
+        .filter_map(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+        .collect()
+}
+
+fn focus_menu_item(last: bool) {
+    let Some(menu) = document().get_element_by_id(MENU_ID) else {
+        return;
+    };
+    let items = menu_items(&menu);
+    let item = if last { items.last() } else { items.first() };
+    if let Some(item) = item {
+        let _ = item.focus();
     }
 }
 
@@ -82,25 +121,48 @@ pub fn ViewTabs(
     #[prop(into)]
     changes: Signal<usize>,
 ) -> impl IntoView {
+    let bar = NodeRef::<Div>::new();
     let list = NodeRef::<Div>::new();
-    let edges = RwSignal::new((false, false));
+    let more = NodeRef::<Div>::new();
+    let more_btn = NodeRef::<Button>::new();
+    let fit = RwSignal::new(TabFit::all(TABS.len()));
+    let open = RwSignal::new(false);
 
-    // El ResizeObserver cubre el redimensionado de la ventana y de los paneles laterales.
+    let recompute = move || {
+        let (Some(bar), Some(list), Some(more)) = (
+            bar.get_untracked(),
+            list.get_untracked(),
+            more.get_untracked(),
+        ) else {
+            return;
+        };
+        let active = view.try_get_untracked().map_or(0, index_of);
+        let Some(next) = measure_fit(&bar, &list, &more, active) else {
+            return;
+        };
+        if fit.try_with_untracked(|f| *f != next) == Some(true) {
+            fit.try_set(next);
+        }
+    };
+
+    // El ResizeObserver cubre el redimensionado de la ventana y de los paneles laterales
+    // (barra) y los cambios de ancho de una pestaña (idioma, insignia de cambios).
     let observer = StoredValue::new_local(None::<(web_sys::ResizeObserver, Closure<dyn FnMut()>)>);
     Effect::new(move |_| {
-        let Some(el) = list.get() else { return };
+        let (Some(bar_el), Some(list_el)) = (bar.get(), list.get()) else {
+            return;
+        };
         if observer.with_value(Option::is_some) {
             return;
         }
-        let target = el.clone();
-        let cb = Closure::<dyn FnMut()>::new(move || {
-            sync_edges(&target, edges);
-            if let Some(v) = view.try_get_untracked() {
-                reveal(&target, index_of(v));
-            }
-        });
+        let cb = Closure::<dyn FnMut()>::new(recompute);
         if let Ok(ro) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()) {
-            ro.observe(&el);
+            ro.observe(&bar_el);
+            for i in 0..TABS.len() {
+                if let Some(tab) = tab_at(&list_el, i) {
+                    ro.observe(&tab);
+                }
+            }
             observer.set_value(Some((ro, cb)));
         }
     });
@@ -112,15 +174,28 @@ pub fn ViewTabs(
         });
     });
 
-    // La pestaña activa se revela al cambiar (clic, flechas, atajos o paleta) y cuando la
-    // insignia de cambios altera el ancho del contenido.
+    // La pestaña activa entra en la barra al cambiar (clic, flechas, atajos o paleta).
     Effect::new(move |_| {
-        let i = index_of(view.get());
+        view.track();
         changes.track();
-        let Some(el) = list.get() else { return };
-        reveal(&el, i);
-        sync_edges(&el, edges);
+        recompute();
     });
+
+    // Sin pestañas desbordadas no hay menú que mostrar.
+    Effect::new(move |_| {
+        if fit.with(|f| f.overflow.is_empty()) && open.get_untracked() {
+            open.set(false);
+        }
+    });
+
+    // Enfoca la pestaña `i` cuando el reparto ya la ha puesto a la vista.
+    let focus_tab = move |i: usize| {
+        request_animation_frame(move || {
+            if let Some(tab) = list.get_untracked().and_then(|el| tab_at(&el, i)) {
+                let _ = tab.focus();
+            }
+        });
+    };
 
     let on_keydown = move |e: ev::KeyboardEvent| {
         let current = index_of(view.get_untracked());
@@ -129,30 +204,76 @@ pub fn ViewTabs(
         };
         e.prevent_default();
         view.set(TABS[next].0);
-        if let Some(tab) = list.get_untracked().and_then(|el| tab_at(&el, next)) {
-            let _ = tab.focus();
+        focus_tab(next);
+    };
+
+    let open_menu = move |last: bool| {
+        open.set(true);
+        request_animation_frame(move || focus_menu_item(last));
+    };
+    let close_menu = move |refocus: bool| {
+        open.set(false);
+        if refocus && let Some(btn) = more_btn.get_untracked() {
+            let _ = btn.focus();
+        }
+    };
+    let select = move |i: usize| {
+        close_menu(false);
+        view.set(TABS[i].0);
+        focus_tab(i);
+    };
+
+    let on_more_keydown = move |e: ev::KeyboardEvent| match e.key().as_str() {
+        "ArrowDown" => {
+            e.prevent_default();
+            open_menu(false);
+        }
+        "ArrowUp" => {
+            e.prevent_default();
+            open_menu(true);
+        }
+        _ => {}
+    };
+
+    let on_menu_keydown = move |e: ev::KeyboardEvent| {
+        let key = e.key();
+        match key.as_str() {
+            "Escape" => {
+                e.prevent_default();
+                e.stop_propagation();
+                close_menu(true);
+            }
+            "Tab" => close_menu(false),
+            _ => {
+                let Some(menu) = document().get_element_by_id(MENU_ID) else {
+                    return;
+                };
+                let items = menu_items(&menu);
+                let focused = document().active_element();
+                let current = items.iter().position(|item| {
+                    focused
+                        .as_ref()
+                        .is_some_and(|f| f.is_same_node(Some(item.as_ref())))
+                });
+                if let Some(next) = menu_key_target(&key, current, items.len()) {
+                    e.prevent_default();
+                    let _ = items[next].focus();
+                }
+            }
         }
     };
 
-    // Rueda vertical → desplazamiento horizontal, solo si hay algo oculto.
-    let on_wheel = move |e: ev::WheelEvent| {
-        let (left, right) = edges.get_untracked();
-        if !(left || right) || e.delta_x().abs() > e.delta_y().abs() {
-            return;
-        }
-        let Some(el) = list.get_untracked() else {
-            return;
-        };
-        e.prevent_default();
-        el.set_scroll_left(el.scroll_left() + e.delta_y().round() as i32);
-    };
-
-    let step = move |dir: i32| {
-        let Some(el) = list.get_untracked() else {
-            return;
-        };
-        let delta = page_step(el.client_width().into()).round() as i32;
-        el.set_scroll_left(el.scroll_left() + dir * delta);
+    let badge_for = move |v: RepoView| {
+        (v == RepoView::Changes).then_some(move || {
+            let n = changes.get();
+            (n > 0).then(|| {
+                view! {
+                    <span class="viewtab-badge" aria-hidden="true">{n}</span>
+                    // El nombre accesible sigue siendo «Cambios (n)».
+                    <span class="sr-only">{format!(" ({n})")}</span>
+                }
+            })
+        })
     };
 
     let tabs = TABS
@@ -160,16 +281,6 @@ pub fn ViewTabs(
         .enumerate()
         .map(|(i, &(v, icon, label))| {
             let active = move || view.get() == v;
-            let badge = (v == RepoView::Changes).then_some(move || {
-                let n = changes.get();
-                (n > 0).then(|| {
-                    view! {
-                        <span class="viewtab-badge" aria-hidden="true">{n}</span>
-                        // El nombre accesible sigue siendo «Cambios (n)».
-                        <span class="sr-only">{format!(" ({n})")}</span>
-                    }
-                })
-            });
             view! {
                 <button
                     type="button"
@@ -179,57 +290,88 @@ pub fn ViewTabs(
                     aria-selected=move || active().to_string()
                     tabindex=move || if active() { "0" } else { "-1" }
                     class=move || if active() { "viewtab active" } else { "viewtab" }
+                    hidden=move || fit.with(|f| f.is_overflowed(i))
                     on:click=move |_| view.set(v)
                 >
                     <Icon name=icon />
                     <span class="viewtab-label">{move || label()}</span>
-                    {badge}
+                    {badge_for(v)}
                 </button>
             }
         })
         .collect_view();
 
+    let menu_entries = move || {
+        fit.with(|f| f.overflow.clone())
+            .into_iter()
+            .map(|i| {
+                let (v, icon, label) = TABS[i];
+                view! {
+                    <button
+                        type="button"
+                        role="menuitemradio"
+                        class="viewtabs-menu-item"
+                        tabindex="-1"
+                        aria-checked=move || (view.get() == v).to_string()
+                        on:click=move |_| select(i)
+                    >
+                        <Icon name=icon />
+                        <span class="viewtab-label">{move || label()}</span>
+                        {badge_for(v)}
+                    </button>
+                }
+            })
+            .collect_view()
+    };
+
     view! {
-        <div
-            class="viewtabs-bar"
-            class:overflow-left=move || edges.get().0
-            class:overflow-right=move || edges.get().1
-        >
-            <button
-                type="button"
-                class="viewtabs-scroll left"
-                tabindex="-1"
-                aria-hidden="true"
-                title=move || t("repo.tabs_scroll_left")
-                on:click=move |_| step(-1)
-            >
-                <Icon name="chevron-left" />
-            </button>
+        <div class="viewtabs-bar" node_ref=bar>
             <div
                 class="viewtabs"
                 role="tablist"
                 aria-label=move || t("repo.tabs_label")
                 node_ref=list
                 on:keydown=on_keydown
-                on:wheel=on_wheel
-                on:scroll=move |_| {
-                    if let Some(el) = list.get_untracked() {
-                        sync_edges(&el, edges);
-                    }
-                }
             >
                 {tabs}
             </div>
-            <button
-                type="button"
-                class="viewtabs-scroll right"
-                tabindex="-1"
-                aria-hidden="true"
-                title=move || t("repo.tabs_scroll_right")
-                on:click=move |_| step(1)
+            <div
+                class="viewtabs-more"
+                class:open=move || open.get()
+                node_ref=more
+                hidden=move || fit.with(|f| f.overflow.is_empty())
             >
-                <Icon name="chevron-right" />
-            </button>
+                <button
+                    type="button"
+                    class="viewtabs-more-btn"
+                    node_ref=more_btn
+                    aria-haspopup="menu"
+                    aria-expanded=move || open.get().to_string()
+                    aria-controls=MENU_ID
+                    title=move || t("repo.tabs_more_title")
+                    on:click=move |_| {
+                        if open.get_untracked() { close_menu(false) } else { open_menu(false) }
+                    }
+                    on:keydown=on_more_keydown
+                >
+                    <span>{move || t("repo.tabs_more")}</span>
+                    <span class="caret-icon" aria-hidden="true">
+                        <Icon name="chevron-down" />
+                    </span>
+                </button>
+                <Show when=move || open.get()>
+                    <div class="viewtabs-menu-backdrop" on:click=move |_| close_menu(false)></div>
+                    <div
+                        class="viewtabs-menu"
+                        role="menu"
+                        id=MENU_ID
+                        aria-label=move || t("repo.tabs_more_title")
+                        on:keydown=on_menu_keydown
+                    >
+                        {menu_entries}
+                    </div>
+                </Show>
+            </div>
         </div>
     }
 }

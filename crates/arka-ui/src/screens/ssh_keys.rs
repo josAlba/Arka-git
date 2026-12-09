@@ -1,12 +1,14 @@
-//! F-32: Ajustes → Claves SSH. Listar, generar (wizard), copiar la pública, añadir al agente,
-//! probar la conexión con la forja y subir la clave a GitHub con `gh`.
+//! F-32: Ajustes → Claves SSH. Listar, generar (wizard), copiar la pública, añadir al agente
+//! (pidiendo la passphrase si hace falta), importar, borrar con confirmación escrita, probar la
+//! conexión con la forja, abrir su página de claves y subir la clave a GitHub con `gh`.
 //!
 //! Nunca se muestra una clave privada y la passphrase se borra del estado en cuanto termina la
 //! generación (con éxito o con error).
 
 use arka_contract::{
-    AddSshKeyToAgent, ForgeKind, GenerateSshKey, GhStatus, SshKeyDto, SshKeyTestDto,
-    SshKeyTestStatus, SshKeyTypeDto, SshKeys, SshPublicKey, TestSshKey, UploadSshKeyToGitHub,
+    AddSshKeyToAgent, DeleteSshKey, ForgeKind, GenerateSshKey, GhStatus, ImportSshKey,
+    OpenExternal, SshKeyDto, SshKeyTestDto, SshKeyTestStatus, SshKeyTypeDto, SshKeys, SshPublicKey,
+    TestSshKey, UploadSshKeyToGitHub,
 };
 use leptos::prelude::*;
 
@@ -18,7 +20,8 @@ use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::ssh_keys::{
-    PassphraseIssue, default_upload_title, key_kind_label, key_name_looks_valid, passphrase_issue,
+    PassphraseIssue, default_upload_title, deletion_confirmed, forge_keys_url,
+    import_name_from_path, key_kind_label, key_name_looks_valid, passphrase_issue,
     test_status_slug,
 };
 use crate::store::Store;
@@ -57,15 +60,26 @@ pub(crate) fn SshKeysSection() -> impl IntoView {
     let testing = RwSignal::new(None::<Option<SshKeyDto>>);
     let uploading = RwSignal::new(None::<SshKeyDto>);
     let adding = RwSignal::new(None::<String>);
+    // F-32.6: clave protegida cuya passphrase se pide en un diálogo.
+    let unlocking = RwSignal::new(None::<String>);
+    let importing = RwSignal::new(false);
+    let deleting = RwSignal::new(None::<SshKeyDto>);
     let gh_ready = move || gh.data.get().is_some_and(|s| s.authenticated);
 
     let add_to_agent = move |name: String| {
         adding.set(Some(name.clone()));
         spawn(async move {
-            match call(AddSshKeyToAgent { name: name.clone() }).await {
+            let msg = AddSshKeyToAgent {
+                name: name.clone(),
+                ..AddSshKeyToAgent::default()
+            };
+            match call(msg).await {
                 Ok(()) => {
                     store.success(t("ssh_keys.agent_added"), Some(name));
                     data.reload();
+                }
+                Err(e) if e.code == "ssh-key.passphrase-required" => {
+                    unlocking.try_set(Some(name));
                 }
                 Err(e) => store.report(&e, &t("ssh_keys.agent_add_failed")),
             }
@@ -168,6 +182,15 @@ pub(crate) fn SshKeysSection() -> impl IntoView {
                             {move || format!(" {}", t("ssh_keys.upload_github"))}
                         </button>
                     </Show>
+                    <span class="grow"></span>
+                    <button
+                        class="btn sm ghost danger ssh-key-delete"
+                        aria-label=tf("ssh_keys.delete_aria", &[("key", name.clone())])
+                        title=move || t("ssh_keys.delete")
+                        on:click=move |_| deleting.set(Some(stored.get_value()))
+                    >
+                        <Icon name="trash" />
+                    </button>
                 </div>
             </li>
         }
@@ -211,6 +234,10 @@ pub(crate) fn SshKeysSection() -> impl IntoView {
                 >
                     <Icon name="refresh" />
                 </button>
+                <button class="btn ssh-keys-import" on:click=move |_| importing.set(true)>
+                    <Icon name="download" />
+                    {move || format!(" {}", t("ssh_keys.import"))}
+                </button>
                 <button class="btn ssh-keys-test-agent" on:click=move |_| testing.set(Some(None))>
                     <Icon name="plug" />
                     {move || format!(" {}", t("ssh_keys.test_agent"))}
@@ -221,11 +248,58 @@ pub(crate) fn SshKeysSection() -> impl IntoView {
                 </button>
             </div>
             {list}
+            <div class="ssh-keys-forges" role="group" aria-label=move || t("ssh_keys.forge_pages")>
+                <span class="muted">{move || t("ssh_keys.forge_pages")}</span>
+                {FORGES
+                    .into_iter()
+                    .map(|kind| {
+                        view! {
+                            <button
+                                class="btn sm ghost ssh-keys-forge-page"
+                                data-forge=forge_host(kind)
+                                aria-label=tf("ssh_keys.forge_page_aria", &[("forge", kind_label(kind).to_string())])
+                                on:click=move |_| {
+                                    spawn(async move {
+                                        let msg = OpenExternal { url: forge_keys_url(kind).to_string() };
+                                        if let Err(e) = call(msg).await {
+                                            store.report(&e, &t("ssh_keys.forge_page_failed"));
+                                        }
+                                    });
+                                }
+                            >
+                                <ForgeLogo kind=kind />
+                                <span>{kind_label(kind)}</span>
+                                <Icon name="external" />
+                            </button>
+                        }
+                    })
+                    .collect_view()}
+            </div>
             <Callout>
                 <Icon name="lock" />
                 {move || format!(" {}", t("ssh_keys.security"))}
             </Callout>
         </div>
+        {move || unlocking.get().map(|name| view! {
+            <UnlockSshKeyDialog
+                name=name
+                on_close=move |()| unlocking.set(None)
+                on_loaded=move |()| data.reload()
+            />
+        })}
+        {move || importing.get().then(|| view! {
+            <ImportSshKeyWizard
+                on_close=move |()| importing.set(false)
+                on_imported=move |()| data.reload()
+            />
+        })}
+        {move || deleting.get().map(|key| view! {
+            <DeleteSshKeyWizard
+                key=key
+                on_close=move |()| deleting.set(None)
+                on_deleted=move |()| data.reload()
+            />
+        })}
         {move || generating.get().then(|| {
             let d = data.data.get_untracked().unwrap_or_default();
             view! {
@@ -451,14 +525,20 @@ fn GenerateSshKeyWizard(
         };
         let comment_text = comment.get().trim().to_string();
         let protected = !passphrase.get().is_empty();
+        // F-32.5: con passphrase no hay `-N`; OpenSSH la pide a Arka por SSH_ASKPASS.
         let preview = format!(
-            "ssh-keygen -t {} -C \"{}\" -N {} -f ~/.ssh/{file}",
+            "{}ssh-keygen -t {} -C \"{}\"{} -f ~/.ssh/{file}",
+            if protected {
+                "SSH_ASKPASS=arka-git "
+            } else {
+                ""
+            },
             match key_type.get() {
                 SshKeyTypeDto::Ed25519 => "ed25519",
                 SshKeyTypeDto::Rsa => "rsa -b 4096",
             },
             comment_text,
-            if protected { "\"***\"" } else { "\"\"" },
+            if protected { "" } else { " -N \"\"" },
         );
         view! {
             <div class="summary">
@@ -782,5 +862,321 @@ fn UploadSshKeyDialog(
                 {move || error.get().map(|e| view! { <Callout kind="danger">{e}</Callout> })}
             </div>
         </Dialog>
+    }
+}
+
+/// F-32.6: pide la passphrase de una clave protegida y la carga en el agente. La passphrase solo
+/// vive en el campo mientras el diálogo está abierto y se borra tras cada intento.
+#[component]
+fn UnlockSshKeyDialog(
+    name: String,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_loaded: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let passphrase = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let pass_id = unique_id("ssh-unlock-pass");
+    let key_name = StoredValue::new(name.clone());
+    on_cleanup(move || {
+        passphrase.try_set(String::new());
+    });
+    let can = move || !busy.get() && !passphrase.get().is_empty();
+    let submit = move || {
+        if busy.get_untracked() || passphrase.with_untracked(String::is_empty) {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        let msg = AddSshKeyToAgent {
+            name: key_name.get_value(),
+            passphrase: passphrase.get_untracked(),
+        };
+        spawn(async move {
+            let result = call(msg).await;
+            passphrase.try_set(String::new());
+            match result {
+                Ok(()) => {
+                    store.success(t("ssh_keys.agent_added"), Some(key_name.get_value()));
+                    on_loaded.run(());
+                    on_close.run(());
+                }
+                Err(e) if e.code == "ssh-key.wrong-passphrase" => {
+                    error.try_set(Some(t("ssh_keys.unlock_wrong")));
+                }
+                Err(e) => {
+                    error.try_set(Some(e.message));
+                }
+            }
+            busy.try_set(false);
+        });
+    };
+    view! {
+        <Dialog
+            title=move || t("ssh_keys.unlock_title")
+            on_close=on_close
+            width=500
+            footer=Box::new(move || {
+                view! {
+                    <button class="btn ghost" disabled=move || busy.get() on:click=move |_| on_close.run(())>
+                        {move || t("common.cancel")}
+                    </button>
+                    <button class="btn primary ssh-unlock-confirm" disabled=move || !can() on:click=move |_| submit()>
+                        <Show when=move || busy.get()>
+                            <span class="spinner"></span>
+                        </Show>
+                        {move || t("ssh_keys.unlock_confirm")}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            <form
+                class="col ssh-unlock"
+                style="gap: 14px"
+                on:submit=move |ev| {
+                    ev.prevent_default();
+                    submit();
+                }
+            >
+                <p>{tf("ssh_keys.unlock_intro", &[("key", name)])}</p>
+                <Field
+                    label=move || t("ssh_keys.unlock_passphrase")
+                    error=Signal::derive(move || error.get())
+                    html_for=pass_id.clone()
+                >
+                    <input
+                        id=pass_id.clone()
+                        class="input ssh-unlock-passphrase"
+                        type="password"
+                        prop:value=move || passphrase.get()
+                        on:input=move |e| passphrase.set(event_target_value(&e))
+                        autocomplete="current-password"
+                        spellcheck="false"
+                        autofocus
+                    />
+                </Field>
+                <Callout kind="info">{move || t("ssh_keys.unlock_note")}</Callout>
+            </form>
+        </Dialog>
+    }
+}
+
+/// F-32.7: Origen → Resumen y confirmación → `sshKeys.import`.
+#[component]
+fn ImportSshKeyWizard(
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_imported: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let step = RwSignal::new(0usize);
+    let path = RwSignal::new(String::new());
+    let name = RwSignal::new(String::new());
+    let name_touched = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let path_id = StoredValue::new(unique_id("ssh-import-path"));
+    let name_id = StoredValue::new(unique_id("ssh-import-name"));
+    let source = move || {
+        let p = path.get();
+        let p = p.trim();
+        p.strip_suffix(".pub").unwrap_or(p).to_string()
+    };
+    let name_error = Signal::derive(move || {
+        let n = name.get();
+        (!n.trim().is_empty() && !key_name_looks_valid(&n)).then(|| t("ssh_keys.name_invalid"))
+    });
+    let run = move || {
+        busy.set(true);
+        error.set(None);
+        let msg = ImportSshKey {
+            path: path.get_untracked().trim().to_string(),
+            name: name.get_untracked().trim().to_string(),
+        };
+        spawn(async move {
+            match call(msg).await {
+                Ok(key) => {
+                    store.success(t("ssh_keys.imported"), Some(key.name));
+                    on_imported.run(());
+                    on_close.run(());
+                }
+                Err(e) => {
+                    error.try_set(Some(e.message));
+                    busy.try_set(false);
+                }
+            }
+        });
+    };
+    let body = move || {
+        if step.get() == 0 {
+            view! {
+                <Field
+                    label=move || t("ssh_keys.import_path")
+                    help=move || t("ssh_keys.import_path_help")
+                    html_for=path_id.get_value()
+                >
+                    <input
+                        id=path_id.get_value()
+                        class="input mono ssh-import-path"
+                        prop:value=move || path.get()
+                        on:input=move |e| {
+                            let value = event_target_value(&e);
+                            if !name_touched.get_untracked() {
+                                name.set(import_name_from_path(&value));
+                            }
+                            path.set(value);
+                        }
+                        placeholder="/home/ana/Descargas/id_ed25519"
+                        spellcheck="false"
+                        autocomplete="off"
+                    />
+                </Field>
+                <Field
+                    label=move || t("ssh_keys.file_name")
+                    help=move || t("ssh_keys.file_name_help")
+                    error=name_error
+                    html_for=name_id.get_value()
+                >
+                    <input
+                        id=name_id.get_value()
+                        class=move || if name_error.get().is_some() { "input mono invalid ssh-import-name" } else { "input mono ssh-import-name" }
+                        prop:value=move || name.get()
+                        on:input=move |e| {
+                            name_touched.set(true);
+                            name.set(event_target_value(&e));
+                        }
+                        spellcheck="false"
+                        autocomplete="off"
+                    />
+                </Field>
+            }
+            .into_any()
+        } else {
+            let target = name.get().trim().to_string();
+            let from = source();
+            view! {
+                <div class="summary">
+                    <div class="summary-row">
+                        <span class="muted">{move || t("ssh_keys.import_from")}</span>
+                        <strong class="mono ellipsis">{format!("{from} · {from}.pub")}</strong>
+                    </div>
+                    <div class="summary-row">
+                        <span class="muted">{move || t("ssh_keys.import_to")}</span>
+                        <strong class="mono">{format!("~/.ssh/{target} (0600) · ~/.ssh/{target}.pub (0644)")}</strong>
+                    </div>
+                </div>
+                <Callout kind="info">{move || t("ssh_keys.import_note")}</Callout>
+            }
+            .into_any()
+        }
+    };
+    view! {
+        <Wizard
+            title=move || t("ssh_keys.import_title")
+            steps=vec![ts("ssh_keys.import_step_source"), ts("common.confirm")]
+            step=step
+            on_close=on_close
+            on_back=move |()| step.set(0)
+            on_next=move |()| if step.get_untracked() == 0 { step.set(1) } else { run() }
+            next_label=Signal::derive(move || (step.get() == 1).then(|| t("ssh_keys.import_confirm")))
+            next_disabled=Signal::derive(move || {
+                path.get().trim().is_empty() || !key_name_looks_valid(&name.get())
+            })
+            busy=Signal::derive(move || busy.get())
+        >
+            {body}
+            {move || error.get().map(|e| view! { <Callout kind="danger">{e}</Callout> })}
+        </Wizard>
+    }
+}
+
+/// F-32.8: Resumen → escribir el nombre de la clave → `sshKeys.delete`.
+#[component]
+fn DeleteSshKeyWizard(
+    key: SshKeyDto,
+    #[prop(into)] on_close: Callback<()>,
+    #[prop(into)] on_deleted: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let step = RwSignal::new(0usize);
+    let typed = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let confirm_id = StoredValue::new(unique_id("ssh-delete-confirm"));
+    let key = StoredValue::new(key);
+    let name = move || key.with_value(|k| k.name.clone());
+    let run = move || {
+        busy.set(true);
+        error.set(None);
+        let msg = DeleteSshKey {
+            name: name(),
+            confirmation: typed.get_untracked().trim().to_string(),
+        };
+        spawn(async move {
+            match call(msg).await {
+                Ok(()) => {
+                    store.success(t("ssh_keys.deleted"), Some(name()));
+                    on_deleted.run(());
+                    on_close.run(());
+                }
+                Err(e) => {
+                    error.try_set(Some(e.message));
+                    busy.try_set(false);
+                }
+            }
+        });
+    };
+    let body = move || {
+        let k = key.get_value();
+        if step.get() == 0 {
+            view! {
+                <ul class="summary-list ssh-delete-summary">
+                    {k.private_path.clone().map(|p| view! { <li class="mono">{p}</li> })}
+                    <li class="mono">{k.public_path.clone()}</li>
+                    <li class="mono">{k.fingerprint.clone().unwrap_or_else(|| t("ssh_keys.no_fingerprint"))}</li>
+                    {k.loaded.then(|| view! { <li>{move || t("ssh_keys.delete_agent")}</li> })}
+                </ul>
+                <Callout kind="warn">{move || t("ssh_keys.delete_warning")}</Callout>
+            }
+            .into_any()
+        } else {
+            let label_name = k.name.clone();
+            view! {
+                <Callout kind="danger">{move || t("ssh_keys.delete_irreversible")}</Callout>
+                <Field
+                    label=move || tf("ssh_keys.delete_type", &[("name", label_name.clone())])
+                    html_for=confirm_id.get_value()
+                >
+                    <input
+                        id=confirm_id.get_value()
+                        class="input mono ssh-delete-confirm"
+                        prop:value=move || typed.get()
+                        on:input=move |e| typed.set(event_target_value(&e))
+                        spellcheck="false"
+                        autocomplete="off"
+                        autofocus
+                    />
+                </Field>
+            }
+            .into_any()
+        }
+    };
+    view! {
+        <Wizard
+            title=move || tf("ssh_keys.delete_title", &[("name", name())])
+            steps=vec![ts("common.review"), ts("common.confirm")]
+            step=step
+            on_close=on_close
+            on_back=move |()| step.set(0)
+            on_next=move |()| if step.get_untracked() == 0 { step.set(1) } else { run() }
+            next_danger=Signal::derive(move || step.get() == 1)
+            next_label=Signal::derive(move || (step.get() == 1).then(|| t("ssh_keys.delete")))
+            next_disabled=Signal::derive(move || step.get() == 1 && !deletion_confirmed(&name(), &typed.get()))
+            busy=Signal::derive(move || busy.get())
+        >
+            {body}
+            {move || error.get().map(|e| view! { <Callout kind="danger">{e}</Callout> })}
+        </Wizard>
     }
 }

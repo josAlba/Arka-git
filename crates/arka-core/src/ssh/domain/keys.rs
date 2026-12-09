@@ -84,11 +84,23 @@ impl Passphrase {
         Ok(Self(raw.to_string()))
     }
 
+    /// F-32.6: passphrase de una clave que ya existe (para `ssh-add`). Puede ser corta, pero no
+    /// lleva controles: viaja como una línea al ayudante `SSH_ASKPASS`.
+    pub fn existing(raw: &str) -> AppResult<Self> {
+        if raw.chars().count() > MAX_PASSPHRASE_LEN || raw.chars().any(char::is_control) {
+            return fail(
+                "ssh-key.invalid-passphrase",
+                "La passphrase no puede contener saltos de línea ni caracteres de control",
+            );
+        }
+        Ok(Self(raw.to_string()))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    /// Texto en claro: solo para el argumento de `ssh-keygen`.
+    /// Texto en claro: solo para el entorno del ayudante `SSH_ASKPASS` (nunca para argumentos).
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -145,7 +157,14 @@ impl NewSshKey {
         })
     }
 
+    /// F-32.5: con passphrase, `ssh-keygen` la pide a `SSH_ASKPASS` en lugar de recibirla con `-N`.
+    pub fn needs_askpass(&self) -> bool {
+        !self.passphrase.is_empty()
+    }
+
     /// Argumentos de `ssh-keygen` (en array, sin shell) para crear la clave en `private_path`.
+    /// La passphrase nunca va aquí (F-32.5): `/proc/<pid>/cmdline` es legible por cualquier
+    /// usuario local. Sin passphrase se pasa `-N ""` para que no pregunte nada.
     pub fn keygen_args(&self, private_path: &str) -> Vec<String> {
         let mut args: Vec<String> = vec!["-q".into(), "-t".into()];
         match self.key_type {
@@ -154,16 +173,70 @@ impl NewSshKey {
                 args.extend(["rsa".into(), "-b".into(), RSA_BITS.to_string()]);
             }
         }
-        args.extend([
-            "-C".into(),
-            self.comment.as_str().into(),
-            "-N".into(),
-            self.passphrase.expose().into(),
-            "-f".into(),
-            private_path.into(),
-        ]);
+        args.extend(["-C".into(), self.comment.as_str().into()]);
+        if !self.needs_askpass() {
+            args.extend(["-N".into(), String::new()]);
+        }
+        args.extend(["-f".into(), private_path.into()]);
         args
     }
+}
+
+/// F-32.7: clave a importar, ya validada. `source` es la privada; su `.pub` va al lado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportPlan {
+    pub source: String,
+    pub name: KeyName,
+}
+
+fn is_absolute_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    path.starts_with('/')
+        || path.starts_with("\\\\")
+        || (bytes.len() > 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/'))
+}
+
+impl ImportPlan {
+    /// Ruta absoluta de la privada (o de su `.pub`) y nombre en `~/.ssh`; si no se indica nombre,
+    /// el del archivo.
+    pub fn parse(path: &str, name: &str) -> AppResult<Self> {
+        let path = path.trim();
+        if path.is_empty() || !is_absolute_path(path) || path.chars().any(char::is_control) {
+            return fail(
+                "ssh-key.import-path",
+                "Indica la ruta absoluta de la clave privada que quieres importar",
+            );
+        }
+        let source = path.strip_suffix(".pub").unwrap_or(path).to_string();
+        let file_name = source
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        let name = if name.trim().is_empty() {
+            file_name.as_str()
+        } else {
+            name
+        };
+        Ok(Self {
+            name: KeyName::parse(name)?,
+            source,
+        })
+    }
+}
+
+/// F-32.8: el borrado solo sigue si se ha escrito el nombre exacto de la clave.
+pub fn confirm_deletion(name: &KeyName, typed: &str) -> AppResult<()> {
+    if typed.trim() != name.as_str() {
+        return fail(
+            "ssh-key.confirmation-mismatch",
+            format!("Escribe «{}» para confirmar el borrado", name.as_str()),
+        );
+    }
+    Ok(())
 }
 
 /// Título con el que se sube la clave a GitHub.
@@ -442,20 +515,83 @@ mod tests {
             .keygen_args("/k/id_rsa");
         assert_eq!(
             args,
-            [
-                "-q",
-                "-t",
-                "rsa",
-                "-b",
-                "4096",
-                "-C",
-                "",
-                "-N",
-                "frase-larga",
-                "-f",
-                "/k/id_rsa"
-            ]
+            ["-q", "-t", "rsa", "-b", "4096", "-C", "", "-f", "/k/id_rsa"]
         );
+    }
+
+    #[test]
+    fn f_32_5_la_passphrase_nunca_va_en_los_argumentos_de_ssh_keygen() {
+        let key =
+            NewSshKey::from_message(&generate("id", "ana@ejemplo.com", "frase-secreta")).unwrap();
+        let args = key.keygen_args("/home/ana/.ssh/id");
+        assert!(key.needs_askpass());
+        assert!(
+            !args.iter().any(|a| a.contains("frase-secreta")),
+            "{args:?}"
+        );
+        assert!(
+            !args.contains(&"-N".to_string()),
+            "sin -N: la pide SSH_ASKPASS"
+        );
+        let plain = NewSshKey::from_message(&generate("id", "", "")).unwrap();
+        assert!(!plain.needs_askpass());
+    }
+
+    #[test]
+    fn f_32_6_passphrase_de_una_clave_existente() {
+        assert!(Passphrase::existing("").unwrap().is_empty());
+        // Las claves antiguas pueden tener passphrases cortas: solo se rechazan los controles.
+        assert_eq!(Passphrase::existing("abc").unwrap().expose(), "abc");
+        for bad in ["con\nsalto", "nul\0x"] {
+            let e = Passphrase::existing(bad).unwrap_err();
+            assert_eq!(e.code, "ssh-key.invalid-passphrase");
+            assert!(!e.message.contains(bad));
+        }
+        assert!(Passphrase::existing(&"x".repeat(2000)).is_err());
+    }
+
+    #[test]
+    fn f_32_7_importar_valida_la_ruta_y_deduce_el_nombre() {
+        let plan = ImportPlan::parse("/home/ana/Descargas/trabajo", "").unwrap();
+        assert_eq!(plan.source, "/home/ana/Descargas/trabajo");
+        assert_eq!(plan.name.as_str(), "trabajo");
+        // Si se elige la `.pub`, se importa la pareja.
+        let from_pub = ImportPlan::parse("  /tmp/claves/id_ed25519.pub ", "").unwrap();
+        assert_eq!(from_pub.source, "/tmp/claves/id_ed25519");
+        assert_eq!(from_pub.name.as_str(), "id_ed25519");
+        let renamed = ImportPlan::parse("C:\\Users\\ana\\id_rsa", "servidor").unwrap();
+        assert_eq!(renamed.source, "C:\\Users\\ana\\id_rsa");
+        assert_eq!(renamed.name.as_str(), "servidor");
+        for (bad, code) in [
+            ("", "ssh-key.import-path"),
+            ("relativa/id", "ssh-key.import-path"),
+            ("/a/b\nc", "ssh-key.import-path"),
+            ("/home/ana/.oculta", "ssh-key.invalid-name"),
+        ] {
+            assert_eq!(
+                ImportPlan::parse(bad, "").unwrap_err().code,
+                code,
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            ImportPlan::parse("/tmp/id", "../fuera").unwrap_err().code,
+            "ssh-key.invalid-name"
+        );
+    }
+
+    #[test]
+    fn f_32_8_borrar_exige_escribir_el_nombre_exacto() {
+        let name = KeyName::parse("trabajo").unwrap();
+        assert!(confirm_deletion(&name, "trabajo").is_ok());
+        assert!(confirm_deletion(&name, " trabajo ").is_ok());
+        for typed in ["", "Trabajo", "trabajo.pub", "otra"] {
+            assert_eq!(
+                confirm_deletion(&name, typed).unwrap_err().code,
+                "ssh-key.confirmation-mismatch",
+                "{typed:?}"
+            );
+        }
     }
 
     #[test]

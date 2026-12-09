@@ -22,7 +22,8 @@ fn window_focused() -> bool {
 pub fn notify(store: Store, title: impl Into<String>, body: impl Into<String>) {
     if !crate::format::should_notify(
         store.notifications_enabled.get_untracked(),
-        window_focused(),
+        // F-42: oculta en la bandeja nunca cuenta como «delante», aunque el webview diga que sí.
+        window_focused() && !store.hidden_to_tray.get_untracked(),
     ) {
         return;
     }
