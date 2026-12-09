@@ -244,11 +244,22 @@ impl RepositoryFactory for GitRepositoryFactory {
         if let Some(d) = req.depth.filter(|d| *d > 0) {
             args.extend(git_args!["--depth", d.to_string()]);
         }
+        // F-40.1: clonado parcial y sparse checkout en cono.
+        if let Some(filter) = req.filter {
+            args.push(format!("--filter={}", filter.git_spec()));
+        }
+        if req.sparse.is_some() {
+            args.push("--sparse".into());
+        }
         args.extend(git_args!["--", &req.url, &req.path]);
-        self.git
-            .exec_with(None, &args, &GitOptions::from_ctx(ctx))
-            .await
-            .map(drop)
+        let opts = GitOptions::from_ctx(ctx);
+        self.git.exec_with(None, &args, &opts).await?;
+        if let Some(dirs) = req.sparse.as_ref().filter(|d| !d.is_empty()) {
+            let mut set = git_args!["sparse-checkout", "set", "--cone", "--"];
+            set.extend(dirs.iter().cloned());
+            self.git.exec_with(Some(&req.path), &set, &opts).await?;
+        }
+        Ok(())
     }
 
     async fn path_exists(&self, path: &str) -> bool {

@@ -44,7 +44,8 @@ use crate::version_control::application::fakes::FakeBisect;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
     FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakePatches, FakeRefs, FakeRemotes,
-    FakeSignatures, FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree, FakeWorktrees,
+    FakeSignatures, FakeSparse, FakeStashes, FakeSubmodules, FakeTags, FakeWorkingTree,
+    FakeWorktrees,
 };
 use crate::version_control::domain::{RepositorySizeHistory, WorktreeColors, WorktreeLocations};
 use crate::workspace::application as ws;
@@ -62,6 +63,7 @@ fn bus() -> Bus {
     let f38_notes = Arc::new(crate::version_control::application::fakes::FakeNotes::default());
     let refs = Arc::new(FakeRefs::default());
     let hooks = Arc::new(FakeHooks::default());
+    let sparse = Arc::new(FakeSparse::default());
     let journal = Arc::new(InMemoryDocumentStore::new(
         crate::version_control::domain::OperationJournal::default(),
     ));
@@ -329,6 +331,12 @@ fn bus() -> Bus {
         .register::<SetHookEnabled, _>(vc::SetHookEnabledHandler::new(hooks.clone()))
         .register::<RunHook, _>(vc::RunHookHandler::new(hooks.clone()))
         .register::<InstallSampleHook, _>(vc::InstallSampleHookHandler::new(hooks))
+        // F-40: sparse checkout
+        .register::<VcSparseCheckout, _>(vc::SparseCheckoutQueryHandler::new(sparse.clone()))
+        .register::<VcSparsePreview, _>(vc::SparsePreviewQueryHandler::new(sparse.clone()))
+        .register::<SetSparsePaths, _>(vc::SetSparsePathsHandler::new(sparse.clone()))
+        .register::<AddSparsePaths, _>(vc::AddSparsePathsHandler::new(sparse.clone()))
+        .register::<SetSparseEnabled, _>(vc::SetSparseEnabledHandler::new(sparse))
         .register::<VcCommitSignatures, _>(vc::CommitSignaturesQueryHandler::new(
             signatures.clone(),
             app_settings.clone(),
@@ -741,7 +749,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 280 - app_only.len());
+    assert_eq!(registered.len(), 285 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

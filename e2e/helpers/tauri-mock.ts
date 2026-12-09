@@ -68,6 +68,34 @@ export async function installTauriMock(
         drafts: [] as Array<Record<string, unknown>>,
         seq: 0,
       };
+      // F-40: sparse checkout simulado (cobertura cono: raíz, carpetas y archivos de los padres).
+      const sparseState = JSON.parse(JSON.stringify(data.sparseCheckout)) as Record<string, unknown>;
+      const coneCovers = (dirs: string[] | null, file: string) => {
+        if (!dirs || !file.includes('/')) return true;
+        const parent = file.slice(0, file.lastIndexOf('/'));
+        return dirs.some((d) => file.startsWith(`${d}/`) || d.startsWith(`${parent}/`) || d === parent);
+      };
+      const sparsePreview = (next: string[] | null) => {
+        const current = sparseState.sparse ? (sparseState.paths as string[]) : null;
+        const top = sparseState.topLevel as string[];
+        const visible = (dirs: string[] | null) =>
+          top.filter((t) => !dirs || dirs.some((d) => d.split('/')[0] === t));
+        const before = visible(current);
+        const after = visible(next);
+        return {
+          appear: after.filter((t) => !before.includes(t)),
+          disappear: before.filter((t) => !after.includes(t)),
+          atRisk: (data.sparseDirty as string[]).filter(
+            (f) => coneCovers(current, f) && !coneCovers(next, f),
+          ),
+        };
+      };
+      const sparseMode = () => {
+        const partial = Boolean(sparseState.partialFilter);
+        const sparse = Boolean(sparseState.sparse);
+        sparseState.mode =
+          partial && sparse ? 'partial-sparse' : partial ? 'partial' : sparse ? 'sparse' : 'full';
+      };
       const w = window as unknown as Record<string, unknown>;
 
       const detailFor = (hash: string) => {
@@ -709,6 +737,28 @@ export async function installTauriMock(
           case 'vc.notes.remove':
           case 'vc.notes.push':
             return null;
+          case 'vc.sparse':
+            return { ...sparseState, paths: [...(sparseState.paths as string[])] };
+          case 'vc.sparse.preview':
+            return sparsePreview((payload.paths as string[] | null) ?? null);
+          case 'vc.sparse.add':
+            sparseState.paths = [
+              ...new Set([...(sparseState.paths as string[]), ...(payload.paths as string[])]),
+            ].sort();
+            return null;
+          case 'vc.sparse.set':
+          case 'vc.sparse.setEnabled': {
+            const enabled = type === 'vc.sparse.set' || Boolean(payload.enabled);
+            const next = enabled ? ((payload.paths as string[]) ?? []) : null;
+            if (!payload.confirmed && sparsePreview(next).atRisk.length > 0) {
+              throw { code: 'sparse.dirty-paths', message: 'Hay cambios sin commit fuera del nuevo conjunto' };
+            }
+            sparseState.sparse = enabled;
+            sparseState.cone = enabled;
+            sparseState.paths = next ?? [];
+            sparseMode();
+            return null;
+          }
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':

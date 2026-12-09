@@ -11743,6 +11743,170 @@ pub const DICT: &[Entry] = &[
         "No se pudo abrir la herramienta externa",
         "Could not open the external tool"
     ),
+    // ── F-40 · Sparse checkout y clonado parcial (#207) ──
+    entry!("sparse.title", "Rutas del worktree", "Worktree paths"),
+    entry!("sparse.mode_full", "Completo", "Full"),
+    entry!("sparse.mode_partial", "Parcial", "Partial"),
+    entry!("sparse.mode_sparse", "Sparse", "Sparse"),
+    entry!(
+        "sparse.mode_partial_sparse",
+        "Parcial + sparse",
+        "Partial + sparse"
+    ),
+    entry!(
+        "sparse.statusbar_title",
+        "Modo del worktree: clonado parcial o sparse checkout",
+        "Worktree mode: partial clone or sparse checkout"
+    ),
+    entry!(
+        "sparse.full_hint",
+        "Todo el árbol del repositorio está en disco. Activa sparse checkout para trabajar solo con algunas carpetas.",
+        "The whole repository tree is on disk. Enable sparse checkout to work with only some folders."
+    ),
+    entry!(
+        "sparse.non_cone",
+        "Este worktree usa patrones sparse no cono. Arka solo gestiona carpetas (modo cono): desactívalo para volver al árbol completo.",
+        "This worktree uses non-cone sparse patterns. Arka only manages folders (cone mode): disable it to get the full tree back."
+    ),
+    entry!("sparse.included", "Carpetas incluidas", "Included folders"),
+    entry!(
+        "sparse.root_only",
+        "Solo los archivos de la raíz",
+        "Only the root files"
+    ),
+    entry!(
+        "sparse.top_level",
+        "Carpetas de primer nivel",
+        "Top-level folders"
+    ),
+    entry!("sparse.folder_present", "{dir}: en disco", "{dir}: on disk"),
+    entry!(
+        "sparse.folder_absent",
+        "{dir}: fuera del sparse checkout",
+        "{dir}: outside the sparse checkout"
+    ),
+    entry!("sparse.add", "Añadir", "Add"),
+    entry!("sparse.add_label", "Carpetas a añadir", "Folders to add"),
+    entry!(
+        "sparse.add_placeholder",
+        "apps/web, libs/core",
+        "apps/web, libs/core"
+    ),
+    entry!("sparse.added", "Rutas añadidas", "Paths added"),
+    entry!(
+        "sparse.add_failed",
+        "No se pudieron añadir las rutas",
+        "Could not add the paths"
+    ),
+    entry!("sparse.remove", "Quitar", "Remove"),
+    entry!("sparse.remove_aria", "Quitar {path}", "Remove {path}"),
+    entry!(
+        "sparse.remove_title",
+        "Quitar «{path}» del sparse checkout",
+        "Remove “{path}” from the sparse checkout"
+    ),
+    entry!(
+        "sparse.remove_summary",
+        "Los archivos de esa carpeta desaparecerán del disco (siguen en el historial y puedes volver a añadirla).",
+        "The files in that folder will disappear from disk (they stay in history and you can add it again)."
+    ),
+    entry!(
+        "sparse.enable",
+        "Activar sparse checkout",
+        "Enable sparse checkout"
+    ),
+    entry!(
+        "sparse.enable_title",
+        "Activar sparse checkout",
+        "Enable sparse checkout"
+    ),
+    entry!(
+        "sparse.enable_summary",
+        "Solo quedarán en disco los archivos de la raíz; después añade las carpetas con las que trabajas.",
+        "Only the root files will stay on disk; then add the folders you work with."
+    ),
+    entry!(
+        "sparse.disable",
+        "Desactivar sparse checkout",
+        "Disable sparse checkout"
+    ),
+    entry!(
+        "sparse.disable_title",
+        "Desactivar sparse checkout",
+        "Disable sparse checkout"
+    ),
+    entry!(
+        "sparse.disable_summary",
+        "Todas las carpetas vuelven al disco. En un clonado parcial, git descargará los contenidos que falten.",
+        "All folders come back to disk. In a partial clone, git will download the missing contents."
+    ),
+    entry!("sparse.appear", "Aparecen", "Appear"),
+    entry!("sparse.disappear", "Desaparecen", "Disappear"),
+    entry!(
+        "sparse.no_folder_change",
+        "No cambia ninguna carpeta de primer nivel.",
+        "No top-level folder changes."
+    ),
+    entry!(
+        "sparse.at_risk",
+        "{n} archivo(s) con cambios sin commit quedarán fuera del conjunto",
+        "{n} file(s) with uncommitted changes will fall outside the set"
+    ),
+    entry!(
+        "sparse.at_risk_aria",
+        "Archivos con cambios sin commit",
+        "Files with uncommitted changes"
+    ),
+    entry!(
+        "sparse.ack",
+        "Entiendo que git dejará esos archivos en disco aunque estén fuera del conjunto",
+        "I understand git will leave those files on disk even though they are outside the set"
+    ),
+    entry!(
+        "sparse.applied",
+        "Rutas del worktree actualizadas",
+        "Worktree paths updated"
+    ),
+    entry!(
+        "sparse.apply_failed",
+        "No se pudieron actualizar las rutas",
+        "Could not update the paths"
+    ),
+    entry!("clone.partial_title", "Clonado parcial", "Partial clone"),
+    entry!(
+        "clone.partial_none",
+        "Completo (todo el historial y contenidos)",
+        "Full (all history and contents)"
+    ),
+    entry!(
+        "clone.partial_blob_none",
+        "Sin contenidos (--filter=blob:none)",
+        "No contents (--filter=blob:none)"
+    ),
+    entry!(
+        "clone.partial_tree_zero",
+        "Sin árboles (--filter=tree:0)",
+        "No trees (--filter=tree:0)"
+    ),
+    entry!("clone.sparse_title", "Sparse checkout", "Sparse checkout"),
+    entry!(
+        "clone.sparse_toggle",
+        "Sparse checkout: solo algunas carpetas",
+        "Sparse checkout: only some folders"
+    ),
+    entry!("clone.sparse_folders", "Carpetas", "Folders"),
+    entry!(
+        "clone.sparse_help",
+        "Una por línea (o separadas por comas). Los archivos de la raíz siempre se incluyen.",
+        "One per line (or comma-separated). Root files are always included."
+    ),
+    entry!("clone.sparse_off", "No (árbol completo)", "No (full tree)"),
+    entry!(
+        "clone.sparse_root_only",
+        "Solo los archivos de la raíz",
+        "Only the root files"
+    ),
+    entry!("clone.mode_summary", "Modo de clonado", "Clone mode"),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

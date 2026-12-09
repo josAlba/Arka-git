@@ -1869,3 +1869,58 @@ impl super::ports::PatchFileGateway for FakePatches {
         Ok(())
     }
 }
+
+/// F-40: worktree sparse en memoria. Las acciones se registran en `calls` y actualizan el estado.
+#[derive(Default)]
+pub struct FakeSparse {
+    pub state: Mutex<crate::version_control::domain::SparseState>,
+    pub top_level: Vec<String>,
+    pub dirty: Vec<String>,
+    pub calls: Mutex<Vec<String>>,
+}
+
+impl FakeSparse {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+    fn log(&self, call: String) {
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[async_trait]
+impl super::ports::SparseGateway for FakeSparse {
+    async fn state(&self, _repo: &str) -> AppResult<crate::version_control::domain::SparseState> {
+        Ok(self.state.lock().unwrap().clone())
+    }
+    async fn top_level_dirs(&self, _repo: &str) -> AppResult<Vec<String>> {
+        Ok(self.top_level.clone())
+    }
+    async fn dirty_paths(&self, _repo: &str) -> AppResult<Vec<String>> {
+        Ok(self.dirty.clone())
+    }
+    async fn set(&self, _repo: &str, dirs: &[String]) -> AppResult<()> {
+        self.log(format!("set:{}", dirs.join(",")));
+        let mut s = self.state.lock().unwrap();
+        s.sparse = true;
+        s.cone = true;
+        s.paths = dirs.to_vec();
+        Ok(())
+    }
+    async fn add(&self, _repo: &str, dirs: &[String]) -> AppResult<()> {
+        self.log(format!("add:{}", dirs.join(",")));
+        self.state
+            .lock()
+            .unwrap()
+            .paths
+            .extend(dirs.iter().cloned());
+        Ok(())
+    }
+    async fn disable(&self, _repo: &str) -> AppResult<()> {
+        self.log("disable".into());
+        let mut s = self.state.lock().unwrap();
+        s.sparse = false;
+        s.paths.clear();
+        Ok(())
+    }
+}

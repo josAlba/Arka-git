@@ -46,6 +46,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   de commit y «Resolver en herramienta externa» en los conflictos (`git difftool` / `git mergetool` como proceso
   aparte), con aviso si no hay ninguna configurada o instalada.
 
+- **Sparse checkout y clonado parcial para monorepos** (F-40, #207, MVP): el wizard de clonar ofrece clonado parcial
+  (`--filter=blob:none` o `tree:0`) y sparse checkout por carpetas, y resume el modo antes de clonar. Nueva tarjeta
+  «Rutas del worktree» en Salud con el modo (completo, parcial, sparse), las carpetas incluidas y las de primer nivel
+  que están fuera; añadir una carpeta es directo y quitarla, activar o desactivar pasan por un wizard con las carpetas
+  que aparecen o desaparecen y confirmación explícita si quedan cambios sin commit fuera. La barra de estado muestra el
+  modo del worktree. Diferido: materializar archivos bajo demanda, estimar el tamaño y patrones no cono.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido

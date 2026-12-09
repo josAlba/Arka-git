@@ -828,6 +828,23 @@ pub trait NotesGateway: Send + Sync {
     async fn push(&self, repo: &str, remote: &str, progress: Option<Progress>) -> AppResult<()>;
 }
 
+/// F-40: sparse checkout en cono y clonado parcial del worktree.
+#[async_trait]
+pub trait SparseGateway: Send + Sync {
+    /// `core.sparseCheckout`, `core.sparseCheckoutCone`, filtro parcial y carpetas del conjunto.
+    async fn state(&self, repo: &str) -> AppResult<crate::version_control::domain::SparseState>;
+    /// Carpetas de primer nivel de HEAD (vacío en un repositorio sin commits).
+    async fn top_level_dirs(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// Rutas con cambios sin commit (incluidos los archivos sin seguimiento).
+    async fn dirty_paths(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// `git sparse-checkout set --cone -- <dirs>` (también activa sparse; vacío = solo la raíz).
+    async fn set(&self, repo: &str, dirs: &[String]) -> AppResult<()>;
+    /// `git sparse-checkout add <dirs>`.
+    async fn add(&self, repo: &str, dirs: &[String]) -> AppResult<()>;
+    /// `git sparse-checkout disable`.
+    async fn disable(&self, repo: &str) -> AppResult<()>;
+}
+
 /// Utilidad para handlers: el progreso del contexto como `Option<Progress>`.
 pub fn progress_of(ctx: &Ctx) -> Option<Progress> {
     ctx.sink.clone()
