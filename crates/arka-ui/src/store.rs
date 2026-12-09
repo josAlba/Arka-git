@@ -68,6 +68,18 @@ pub enum RepoView {
     Notes,
 }
 
+impl RepoView {
+    /// #288: la vista solo tiene sentido si el repositorio tiene algún remoto.
+    pub fn requires_remote(self) -> bool {
+        matches!(self, RepoView::GitHub)
+    }
+
+    /// Si la pestaña se puede abrir sabiendo si hay remoto.
+    pub fn is_available(self, has_remote: bool) -> bool {
+        has_remote || !self.requires_remote()
+    }
+}
+
 /// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompareRequest {
@@ -1191,5 +1203,37 @@ impl Store {
     /// #94: pide a Cambios que seleccione un archivo concreto (y su estado staged).
     pub fn request_changes_focus(&self, repo: &str, path: String, staged: bool) {
         self.arc(repo).changes_focus.set(Some((path, staged)));
+    }
+}
+
+#[cfg(test)]
+mod repo_view_tests {
+    use super::RepoView;
+
+    #[test]
+    fn la_pestana_github_necesita_un_remoto() {
+        assert!(RepoView::GitHub.requires_remote());
+        assert!(!RepoView::GitHub.is_available(false));
+        assert!(RepoView::GitHub.is_available(true));
+    }
+
+    #[test]
+    fn las_vistas_locales_no_dependen_del_remoto() {
+        for v in [
+            RepoView::Graph,
+            RepoView::Changes,
+            RepoView::Activity,
+            RepoView::Memory,
+            RepoView::Health,
+            RepoView::Reflog,
+            RepoView::Submodules,
+            RepoView::Hooks,
+            RepoView::Compare,
+            RepoView::Review,
+            RepoView::Notes,
+        ] {
+            assert!(!v.requires_remote(), "{v:?}");
+            assert!(v.is_available(false), "{v:?}");
+        }
     }
 }

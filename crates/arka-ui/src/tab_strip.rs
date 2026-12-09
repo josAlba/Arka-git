@@ -26,6 +26,28 @@ pub fn key_target(key: &str, current: usize, len: usize) -> Option<usize> {
     }
 }
 
+/// Como [`key_target`], pero saltando las pestañas deshabilitadas (#288).
+///
+/// `ArrowRight`/`ArrowLeft` van a la siguiente/anterior habilitada (circulando);
+/// `Home`/`End`, a la primera/última habilitada. `None` si no hay otra a la que ir.
+pub fn enabled_key_target(key: &str, current: usize, enabled: &[bool]) -> Option<usize> {
+    let len = enabled.len();
+    if len == 0 {
+        return None;
+    }
+    let current = current.min(len - 1);
+    let target = match key {
+        "ArrowRight" => (1..len).map(|d| (current + d) % len).find(|&i| enabled[i]),
+        "ArrowLeft" => (1..len)
+            .map(|d| (current + len - d) % len)
+            .find(|&i| enabled[i]),
+        "Home" => (0..len).find(|&i| enabled[i]),
+        "End" => (0..len).rev().find(|&i| enabled[i]),
+        _ => None,
+    };
+    target.filter(|&i| i != current)
+}
+
 /// Elemento destino para una tecla del patrón ARIA *menu* (vertical).
 ///
 /// `ArrowDown`/`ArrowUp` circulan (sin foco previo van al primero o al último);
@@ -130,6 +152,28 @@ pub fn fit_tabs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_skip_disabled_tabs() {
+        let enabled = [true, false, true, true];
+        assert_eq!(enabled_key_target("ArrowRight", 0, &enabled), Some(2));
+        assert_eq!(enabled_key_target("ArrowLeft", 2, &enabled), Some(0));
+        assert_eq!(enabled_key_target("ArrowLeft", 0, &enabled), Some(3));
+    }
+
+    #[test]
+    fn home_and_end_land_on_enabled_tabs() {
+        let enabled = [false, true, true, false];
+        assert_eq!(enabled_key_target("Home", 2, &enabled), Some(1));
+        assert_eq!(enabled_key_target("End", 1, &enabled), Some(2));
+    }
+
+    #[test]
+    fn no_target_when_nothing_else_is_enabled() {
+        assert_eq!(enabled_key_target("ArrowRight", 0, &[true, false]), None);
+        assert_eq!(enabled_key_target("ArrowRight", 0, &[]), None);
+        assert_eq!(enabled_key_target("Enter", 0, &[true, true]), None);
+    }
 
     #[test]
     fn arrows_cycle_through_the_tabs() {

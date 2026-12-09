@@ -2846,8 +2846,14 @@ select {
   gap: 6px;
   align-items: center;
 }
-.viewtab:hover:not(.active) {
+.viewtab:hover:not(.active):not(:disabled) {
   color: var(--fg-0);
+}
+/* #288: vista que necesita un remoto (GitHub) en un repositorio sin remotos. */
+.viewtab:disabled,
+.viewtabs-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .viewtab:focus-visible {
   outline-offset: -2px;

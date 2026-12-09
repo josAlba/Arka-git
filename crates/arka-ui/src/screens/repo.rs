@@ -1198,6 +1198,18 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             .data
             .with(|b| b.as_ref().is_some_and(|b| !b.remotes.is_empty()))
     };
+    // #288: mientras cargan las ramas no se sabe; la pestaña GitHub no parpadea deshabilitada.
+    let remote_tabs_enabled = move || {
+        branches
+            .data
+            .with(|b| b.as_ref().is_none_or(|b| !b.remotes.is_empty()))
+    };
+    // Sin remotos, una vista que los necesita (restaurada, paleta o remoto borrado) vuelve al grafo.
+    Effect::new(move |_| {
+        if !state.view.get().is_available(remote_tabs_enabled()) {
+            state.view.set(RepoView::Graph);
+        }
+    });
     let st = move |f: fn(&StatusDto) -> bool| status.data.with(|s| s.as_ref().is_some_and(f));
     let changes = move || {
         status.data.with(|s| {
@@ -1666,7 +1678,11 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <OperationBanner repo=current() status=status_signal on_done=reload />
                 // F-35: bisect en curso (detectado al abrir el repo, como merge/rebase).
                 <super::bisect::BisectPanel repo=current() request_repo=base.get_value() on_changed=reload />
-                <ViewTabs view=state.view changes=Signal::derive(changes) />
+                <ViewTabs
+                    view=state.view
+                    changes=Signal::derive(changes)
+                    has_remote=Signal::derive(remote_tabs_enabled)
+                />
                 <div class="content">
                     {move || match state.view.get() {
                         RepoView::Graph => {
