@@ -1275,29 +1275,94 @@ select {
   color: var(--fg-2);
   font-variant-numeric: tabular-nums;
 }
-/* Pull con desplegable de tipo */
+/* #231: botón dividido (Pull, Integrar). Acción principal y chevron son un único control:
+   misma altura, separador sutil, hover/foco compartidos y chevron que gira al abrir. */
 .tool-wrap {
   position: relative;
   display: flex;
   align-items: stretch;
 }
+.split-tool {
+  border-radius: var(--radius-md);
+  transition: box-shadow var(--transition);
+}
+.split-tool > .tool {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
 .tool-caret {
+  position: relative;
   display: inline-grid;
   place-items: center;
-  width: 16px;
+  width: 18px;
+  padding: 0;
   border: 0;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
   background: none;
   color: var(--fg-2);
+  font: inherit;
   cursor: pointer;
-  border-radius: var(--radius-md);
+  transition: background-color var(--transition), color var(--transition);
 }
-.tool-caret:hover {
-  color: var(--fg-0);
-  background: var(--bg-3);
+/* Separador: una línea corta y centrada, no un borde de lado a lado. */
+.tool-caret::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 25%;
+  bottom: 25%;
+  width: 1px;
+  background: var(--border);
+  transition: background-color var(--transition);
 }
 .tool-caret .icon {
   width: 12px;
   height: 12px;
+}
+.tool-caret .caret-icon {
+  display: inline-grid;
+  place-items: center;
+  transition: transform var(--transition);
+}
+.tool-caret[aria-expanded='true'] .caret-icon {
+  transform: rotate(180deg);
+}
+.tool-caret:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* Hover compartido: todo el control se ilumina; la parte bajo el puntero, un poco más. */
+.split-tool:hover > .tool:not(:disabled),
+.split-tool:hover > .tool-caret:not(:disabled),
+.split-tool.open > .tool:not(:disabled),
+.split-tool.open > .tool-caret {
+  background: var(--bg-3);
+}
+.split-tool > .tool:hover:not(:disabled),
+.split-tool > .tool-caret:hover:not(:disabled),
+.split-tool.open > .tool-caret {
+  color: var(--fg-0);
+  background: color-mix(in srgb, var(--fg-0) 7%, var(--bg-3));
+}
+.split-tool:hover > .tool-caret::before,
+.split-tool.open > .tool-caret::before {
+  background: color-mix(in srgb, var(--fg-2) 55%, transparent);
+}
+/* Foco compartido: el anillo rodea el control entero; la parte enfocada se resalta. */
+@supports selector(:has(*)) {
+  .split-tool:has(> :focus-visible) {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  .split-tool > .tool:focus-visible,
+  .split-tool > .tool-caret:focus-visible {
+    outline: none;
+    color: var(--fg-0);
+    background: var(--bg-3);
+  }
+}
+.tool-caret:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .tool-menu {
   position: absolute;
