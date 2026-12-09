@@ -4,6 +4,7 @@
 //! por HTTP con streaming SSE, documentos JSON, llavero del sistema, reloj e identificadores.
 
 pub mod ai;
+pub mod askpass;
 pub mod assistant_context;
 pub mod audit;
 pub mod binary;

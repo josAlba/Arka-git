@@ -28,6 +28,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   un resumen con confirmación, aplica con `git am --3way` (conserva el autor) o `git apply` (solo árbol de trabajo).
   Un conflicto en `git am` deja la operación en curso con Continuar, Saltar y Abortar y el editor de conflictos.
 
+- **Claves SSH: cargar protegidas, importar, borrar y forja** (F-32.6–F-32.9, #235): «Añadir al agente» pide la
+  passphrase en un campo de contraseña si la clave está protegida; «Importar» copia una clave y su `.pub` a `~/.ssh`
+  con permisos 0600/0644 tras un resumen, sin sobrescribir; la papelera borra una clave solo tras escribir su nombre
+  (y la saca del agente); y una fila abre la página de claves SSH de GitHub, GitLab o Bitbucket. Detectar la clave que
+  falta al añadir o clonar un remoto SSH queda para más adelante.
+
+### Seguridad
+
+- **La passphrase de las claves SSH ya no va en la línea de órdenes** (F-32.5, #235): `ssh-keygen` y `ssh-add` la
+  piden por `SSH_ASKPASS` (con `SSH_ASKPASS_REQUIRE=force`) al propio binario de Arka, que la recibe por el entorno
+  del proceso hijo; antes iba en `ssh-keygen -N` y era visible en `/proc/<pid>/cmdline` para cualquier usuario local.
+  Si OpenSSH no usara el ayudante, Arka detecta la clave sin cifrar, la borra y avisa.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido

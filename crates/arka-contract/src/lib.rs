@@ -6153,12 +6153,52 @@ pub struct SshPublicKey {
 }
 message!(SshPublicKey, "sshKeys.publicKey", Query, String);
 
-/// F-32.3: `ssh-add <clave privada>`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// F-32.3/F-32.6: `ssh-add <clave privada>`. Si la clave está protegida, la passphrase viaja al
+/// ayudante `SSH_ASKPASS` por el entorno; nunca a la línea de órdenes ni al `Debug`.
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct AddSshKeyToAgent {
     pub name: String,
+    /// Vacía = intentar sin passphrase.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub passphrase: String,
 }
 message!(AddSshKeyToAgent, "sshKeys.addToAgent", Command, ());
+
+impl std::fmt::Debug for AddSshKeyToAgent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let passphrase = if self.passphrase.is_empty() {
+            ""
+        } else {
+            "***"
+        };
+        f.debug_struct("AddSshKeyToAgent")
+            .field("name", &self.name)
+            .field("passphrase", &passphrase)
+            .finish()
+    }
+}
+
+/// F-32.7: copia una clave (privada + `.pub`) a `~/.ssh` con permisos 0600/0644, sin sobrescribir.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSshKey {
+    /// Ruta absoluta de la clave privada (o de su `.pub`).
+    pub path: String,
+    /// Nombre en `~/.ssh`; vacío = el del archivo.
+    #[serde(default)]
+    pub name: String,
+}
+message!(ImportSshKey, "sshKeys.import", Command, SshKeyDto);
+
+/// F-32.8: borra la privada y la `.pub` de `~/.ssh` tras escribir el nombre de la clave.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteSshKey {
+    pub name: String,
+    /// Lo que escribió el usuario; debe coincidir con `name`.
+    pub confirmation: String,
+}
+message!(DeleteSshKey, "sshKeys.delete", Command, ());
 
 /// F-32.3: resultado interpretado de `ssh -T git@<host>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -7152,6 +7192,8 @@ mod tests {
             AddSshKeyToAgent::TYPE,
             TestSshKey::TYPE,
             UploadSshKeyToGitHub::TYPE,
+            ImportSshKey::TYPE,
+            DeleteSshKey::TYPE,
             // F-33
             ReviewOpen::TYPE,
             MarkReviewFile::TYPE,
@@ -8292,6 +8334,21 @@ mod tests {
         assert!(debug.contains("***"));
         assert_eq!(GenerateSshKey::TYPE, "sshKeys.generate");
         assert_eq!(GenerateSshKey::KIND, MessageKind::Command);
+    }
+
+    #[test]
+    fn f_32_6_cargar_en_el_agente_nunca_muestra_la_passphrase() {
+        let msg: AddSshKeyToAgent =
+            serde_json::from_str(r#"{"name":"id","passphrase":"s3creta-larga"}"#).unwrap();
+        assert!(!format!("{msg:?}").contains("s3creta-larga"));
+        // Sin passphrase el mensaje sigue siendo `{"name": …}`.
+        let plain: AddSshKeyToAgent = serde_json::from_str(r#"{"name":"id"}"#).unwrap();
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap(),
+            serde_json::json!({"name": "id"})
+        );
+        assert_eq!(ImportSshKey::TYPE, "sshKeys.import");
+        assert_eq!(DeleteSshKey::KIND, MessageKind::Command);
     }
 
     #[test]

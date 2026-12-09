@@ -81,8 +81,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         Vec::<SshRepository>::new(),
     ));
     let ssh_gateway = Arc::new(SshCli::new());
-    // F-32: claves de ~/.ssh con ssh-keygen, ssh-add y ssh (la passphrase solo va al proceso).
-    let ssh_keys = Arc::new(SshKeysCli::new());
+    // F-32: claves de ~/.ssh con ssh-keygen, ssh-add y ssh. F-32.5: la passphrase llega a OpenSSH
+    // por `SSH_ASKPASS` = este mismo binario (modo askpass en `main.rs`), nunca en la línea de órdenes.
+    let ssh_keys = Arc::new(match std::env::current_exe() {
+        Ok(exe) => SshKeysCli::new().with_askpass(exe),
+        Err(_) => SshKeysCli::new(),
+    });
     // F-29: última salida conocida de los hooks (operaciones fallidas y «Ejecutar ahora»).
     let hook_log = HookRunLog::default();
     let git = GitRunner::new()
@@ -730,6 +734,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
         .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
         .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<ImportSshKey, _>(ssh::ImportSshKeyHandler::new(ssh_keys.clone()))
+        .register::<DeleteSshKey, _>(ssh::DeleteSshKeyHandler::new(ssh_keys.clone()))
         .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
         .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
             ssh_keys,

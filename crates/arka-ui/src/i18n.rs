@@ -10498,8 +10498,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "ssh_keys.security",
-        "Arka nunca lee ni muestra tus claves privadas y no guarda la passphrase: solo la pasa a ssh-keygen.",
-        "Arka never reads or shows your private keys and does not store the passphrase: it only passes it to ssh-keygen."
+        "Arka nunca muestra tus claves privadas ni guarda la passphrase: se la da a OpenSSH por SSH_ASKPASS, nunca en la línea de órdenes.",
+        "Arka never shows your private keys or stores the passphrase: it hands it to OpenSSH through SSH_ASKPASS, never on the command line."
     ),
     entry!("ssh_keys.loading", "Leyendo ~/.ssh…", "Reading ~/.ssh…"),
     entry!(
@@ -11463,6 +11463,110 @@ pub const DICT: &[Entry] = &[
         "patch.import_failed",
         "No se pudo aplicar el parche",
         "Could not apply the patch"
+    ),
+    // ─────────── F-32.5–F-32.9 · Passphrase segura, importar, borrar y páginas de la forja (#235) ───────────
+    entry!(
+        "ssh_keys.unlock_title",
+        "Cargar clave protegida",
+        "Load protected key"
+    ),
+    entry!(
+        "ssh_keys.unlock_intro",
+        "La clave {key} tiene passphrase. Escríbela para cargarla en ssh-agent.",
+        "The key {key} has a passphrase. Type it to load the key into ssh-agent."
+    ),
+    entry!(
+        "ssh_keys.unlock_note",
+        "La passphrase va a ssh-add por SSH_ASKPASS, no en la línea de órdenes, y Arka no la guarda.",
+        "The passphrase goes to ssh-add through SSH_ASKPASS, not on the command line, and Arka does not store it."
+    ),
+    entry!(
+        "ssh_keys.unlock_confirm",
+        "Cargar en el agente",
+        "Load into agent"
+    ),
+    entry!(
+        "ssh_keys.unlock_passphrase",
+        "Passphrase de la clave",
+        "Key passphrase"
+    ),
+    entry!(
+        "ssh_keys.unlock_wrong",
+        "La passphrase no es correcta. Vuelve a intentarlo.",
+        "The passphrase is not correct. Try again."
+    ),
+    entry!("ssh_keys.import", "Importar", "Import"),
+    entry!(
+        "ssh_keys.import_title",
+        "Importar clave SSH",
+        "Import SSH key"
+    ),
+    entry!("ssh_keys.import_step_source", "Origen", "Source"),
+    entry!(
+        "ssh_keys.import_path",
+        "Ruta de la clave privada",
+        "Private key path"
+    ),
+    entry!(
+        "ssh_keys.import_path_help",
+        "Ruta absoluta. Su .pub debe estar en la misma carpeta.",
+        "Absolute path. Its .pub must be in the same folder."
+    ),
+    entry!("ssh_keys.import_from", "Desde", "From"),
+    entry!("ssh_keys.import_to", "A", "To"),
+    entry!(
+        "ssh_keys.import_note",
+        "Se copia sin sobrescribir nada; el original no se toca.",
+        "It is copied without overwriting anything; the original is left untouched."
+    ),
+    entry!("ssh_keys.import_confirm", "Importar", "Import"),
+    entry!("ssh_keys.imported", "Clave importada", "Key imported"),
+    entry!("ssh_keys.delete", "Borrar clave", "Delete key"),
+    entry!(
+        "ssh_keys.delete_aria",
+        "Borrar la clave {key}",
+        "Delete the key {key}"
+    ),
+    entry!(
+        "ssh_keys.delete_title",
+        "Borrar la clave {name}",
+        "Delete the key {name}"
+    ),
+    entry!(
+        "ssh_keys.delete_agent",
+        "También se quitará de ssh-agent.",
+        "It will also be removed from ssh-agent."
+    ),
+    entry!(
+        "ssh_keys.delete_warning",
+        "Si la usas en una forja o un servidor, quítala también allí.",
+        "If you use it on a forge or a server, remove it there too."
+    ),
+    entry!(
+        "ssh_keys.delete_irreversible",
+        "Se borrarán la clave privada y la pública. No se puede deshacer.",
+        "The private and public keys will be deleted. This cannot be undone."
+    ),
+    entry!(
+        "ssh_keys.delete_type",
+        "Escribe {name} para confirmar",
+        "Type {name} to confirm"
+    ),
+    entry!("ssh_keys.deleted", "Clave borrada", "Key deleted"),
+    entry!(
+        "ssh_keys.forge_pages",
+        "Claves en tu forja:",
+        "Keys on your forge:"
+    ),
+    entry!(
+        "ssh_keys.forge_page_aria",
+        "Abrir la página de claves SSH de {forge}",
+        "Open the {forge} SSH keys page"
+    ),
+    entry!(
+        "ssh_keys.forge_page_failed",
+        "No se pudo abrir la página",
+        "Could not open the page"
     ),
 ];
 

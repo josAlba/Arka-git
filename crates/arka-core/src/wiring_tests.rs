@@ -163,6 +163,8 @@ fn bus() -> Bus {
         .register::<GenerateSshKey, _>(ssh::GenerateSshKeyHandler::new(ssh_keys.clone()))
         .register::<SshPublicKey, _>(ssh::SshPublicKeyHandler::new(ssh_keys.clone()))
         .register::<AddSshKeyToAgent, _>(ssh::AddSshKeyToAgentHandler::new(ssh_keys.clone()))
+        .register::<ImportSshKey, _>(ssh::ImportSshKeyHandler::new(ssh_keys.clone()))
+        .register::<DeleteSshKey, _>(ssh::DeleteSshKeyHandler::new(ssh_keys.clone()))
         .register::<TestSshKey, _>(ssh::TestSshKeyHandler::new(ssh_keys.clone()))
         .register::<UploadSshKeyToGitHub, _>(ssh::UploadSshKeyToGitHubHandler::new(
             ssh_keys,
@@ -726,7 +728,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         PickPatchFiles::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 272 - app_only.len());
+    assert_eq!(registered.len(), 274 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

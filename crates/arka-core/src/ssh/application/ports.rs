@@ -4,7 +4,7 @@ use arka_contract::{RemoteDirectoryDto, RemoteRepoStatusDto, SshProbeDto};
 use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, DocumentStore};
-use crate::ssh::domain::keys::{KeyName, NewSshKey, SshTestOutput};
+use crate::ssh::domain::keys::{ImportPlan, KeyName, NewSshKey, Passphrase, SshTestOutput};
 use crate::ssh::domain::{RemotePath, SshConnection, SshRepository};
 
 /// Conexiones guardadas (JSON sin secretos).
@@ -111,8 +111,12 @@ pub trait SshKeyGateway: Send + Sync {
     async fn exists(&self, name: &KeyName) -> AppResult<bool>;
     /// `ssh-keygen` sin sobrescribir nada.
     async fn generate(&self, key: &NewSshKey) -> AppResult<()>;
-    /// `ssh-add <privada>`.
-    async fn add_to_agent(&self, name: &KeyName) -> AppResult<()>;
+    /// `ssh-add <privada>`; con passphrase, a través de `SSH_ASKPASS` (F-32.6).
+    async fn add_to_agent(&self, name: &KeyName, passphrase: &Passphrase) -> AppResult<()>;
+    /// F-32.7: copia la privada y su `.pub` a la carpeta de claves sin sobrescribir.
+    async fn import(&self, plan: &ImportPlan) -> AppResult<()>;
+    /// F-32.8: borra la privada y la `.pub` (y la saca del agente si puede).
+    async fn delete(&self, name: &KeyName) -> AppResult<()>;
     /// `ssh -T git@<host>` (con `-i` si se indica clave).
     async fn test_connection(&self, host: &str, key: Option<&KeyName>) -> AppResult<SshTestOutput>;
 }
