@@ -10,7 +10,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::store::{Store, TerminalRequest};
@@ -1151,7 +1151,7 @@ fn DeleteWorktreeWizard(
                         view! {
                             <Callout kind="warn">
                                 {move || t("worktrees.delete_terminal_prefix")} <strong>{n}</strong>
-                                {move || t("worktrees.delete_terminal_suffix")}
+                                {move || tp("worktrees.delete_terminal_suffix_one", "worktrees.delete_terminal_suffix_many", n)}
                             </Callout>
                         }
                     })
@@ -1255,8 +1255,8 @@ fn DeleteWorktreeWizard(
                     let n = live_terminals();
                     view! {
                         <Callout kind="warn">
-                            {move || t("worktrees.delete_terminals_prefix")} <strong>{n}</strong>
-                            {move || t("worktrees.delete_terminals_suffix")}
+                            {move || tp("worktrees.delete_terminals_prefix_one", "worktrees.delete_terminals_prefix_many", n)} <strong>{n}</strong>
+                            {move || tp("worktrees.delete_terminals_suffix_one", "worktrees.delete_terminals_suffix_many", n)}
                         </Callout>
                     }
                 })}

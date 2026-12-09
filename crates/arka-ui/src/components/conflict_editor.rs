@@ -13,7 +13,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::Callout;
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
 use crate::util::spawn;
@@ -483,7 +483,7 @@ pub fn ConflictEditor(
         <div class="conflict-editor">
             <div class="conflict-toolbar" role="toolbar" aria-label=move || t("conflict.toolbar")>
                 <span class="badge">
-                    {move || tf("conflict.blocks", &[("n", block_count().to_string())])}
+                    {move || tp("conflict.blocks_one", "conflict.blocks_many", block_count() as usize)}
                 </span>
                 <button
                     class="btn ghost sm"

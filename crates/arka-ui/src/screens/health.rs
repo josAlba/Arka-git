@@ -23,7 +23,7 @@ use crate::health_dashboard::{
     self as hd, ChartBox, CheckKind, CheckState, HealthInput, HealthLevel, MaintenanceFrequency,
     RANGE_OPTIONS, Recommendation,
 };
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
@@ -239,27 +239,59 @@ fn check_label(kind: CheckKind) -> String {
 }
 
 fn check_detail(kind: CheckKind, state: CheckState, count: u64) -> String {
-    let n = count.to_string();
+    let n = count as usize;
     match (kind, state) {
         (CheckKind::Integrity, CheckState::Unknown) => t("health.integrity_unverified"),
         (CheckKind::Integrity, CheckState::Ok) => t("health.integrity_verified"),
-        (CheckKind::Integrity, _) => tf("health.integrity_problems", &[("n", n)]),
+        (CheckKind::Integrity, _) => tp(
+            "health.integrity_problems_one",
+            "health.integrity_problems_many",
+            n,
+        ),
         (CheckKind::Remotes, CheckState::Ok) => t("health.check_remotes_ok"),
-        (CheckKind::Remotes, _) => tf("health.stale_branches", &[("n", n)]),
+        (CheckKind::Remotes, _) => tp("health.stale_branches_one", "health.stale_branches_many", n),
         (CheckKind::Worktrees, CheckState::Ok) => t("health.check_worktrees_ok"),
-        (CheckKind::Worktrees, _) => tf("health.check_worktrees_warn", &[("n", n)]),
+        (CheckKind::Worktrees, _) => tp(
+            "health.check_worktrees_warn_one",
+            "health.check_worktrees_warn_many",
+            n,
+        ),
         (CheckKind::Maintenance, CheckState::Ok) => t("health.check_maintenance_ok"),
-        (CheckKind::Maintenance, _) => tf("health.check_maintenance_warn", &[("n", n)]),
+        (CheckKind::Maintenance, _) => tp(
+            "health.check_maintenance_warn_one",
+            "health.check_maintenance_warn_many",
+            n,
+        ),
     }
 }
 
 fn recommendation_text(rec: Recommendation) -> String {
     match rec {
-        Recommendation::BrokenObjects(n) => tf("health.reco_broken", &[("n", n.to_string())]),
-        Recommendation::StaleBranches(n) => tf("health.reco_stale", &[("n", n.to_string())]),
-        Recommendation::OrphanWorktrees(n) => tf("health.reco_orphans", &[("n", n.to_string())]),
-        Recommendation::Garbage(n) => tf("health.reco_garbage", &[("n", n.to_string())]),
-        Recommendation::LooseObjects(n) => tf("health.reco_loose", &[("n", n.to_string())]),
+        Recommendation::BrokenObjects(n) => tp(
+            "health.reco_broken_one",
+            "health.reco_broken_many",
+            n as usize,
+        ),
+        Recommendation::StaleBranches(n) => tp(
+            "health.reco_stale_one",
+            "health.reco_stale_many",
+            n as usize,
+        ),
+        Recommendation::OrphanWorktrees(n) => tp(
+            "health.reco_orphans_one",
+            "health.reco_orphans_many",
+            n as usize,
+        ),
+        Recommendation::Garbage(n) => tp(
+            "health.reco_garbage_one",
+            "health.reco_garbage_many",
+            n as usize,
+        ),
+        Recommendation::LooseObjects(n) => tp(
+            "health.reco_loose_one",
+            "health.reco_loose_many",
+            n as usize,
+        ),
         Recommendation::ScheduleMaintenance => t("health.reco_schedule"),
         Recommendation::VerifyIntegrity => t("health.reco_verify"),
         Recommendation::AllGood => t("health.reco_all_good"),
@@ -346,7 +378,7 @@ fn trend_chart(samples: Vec<RepoSizeSampleDto>) -> AnyView {
     view! {
         <div class="health-trend-meta">
             <span class=delta_class>{delta_text}</span>
-            <span class="muted">{move || tf("health.trend_samples", &[("n", n.to_string())])}</span>
+            <span class="muted">{move || tp("health.trend_samples_one", "health.trend_samples_many", n)}</span>
         </div>
         <svg
             class="health-chart"
@@ -827,7 +859,7 @@ pub fn RepoHealthView(
                     <span class="health-legend-value">
                         <strong>{size.packed_objects}</strong>
                         " · "
-                        {tf("health.packs", &[("n", size.packs.to_string())])}
+                        {tp("health.packs_one", "health.packs_many", size.packs as usize)}
                         " · "
                         {format_size(size.pack_size_bytes)}
                     </span>
@@ -889,7 +921,7 @@ pub fn RepoHealthView(
                                         <div class="grow">
                                             <strong class="mono">{remote.clone()}</strong>
                                             <span class="muted">
-                                                " · " {tf("health.stale_branches", &[("n", branches.len().to_string())])}
+                                                " · " {tp("health.stale_branches_one", "health.stale_branches_many", branches.len())}
                                             </span>
                                             <ul class="health-list">
                                                 {branches
@@ -1001,9 +1033,10 @@ pub fn RepoHealthView(
             Some(r) if r.ok => ("ok", t("health.integrity_verified")),
             Some(r) => (
                 "danger",
-                tf(
-                    "health.integrity_problems",
-                    &[("n", (r.broken.len() + r.errors.len()).max(1).to_string())],
+                tp(
+                    "health.integrity_problems_one",
+                    "health.integrity_problems_many",
+                    (r.broken.len() + r.errors.len()).max(1),
                 ),
             ),
         };

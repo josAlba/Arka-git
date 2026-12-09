@@ -484,7 +484,7 @@ Escenario: Puntuación de salud con datos reales
   Dado un repositorio con 17 objetos sueltos y el mantenimiento sin programar
   Cuando abro la pestaña "Salud"
   Entonces el anillo muestra "98 %" y la pill "Repositorio sano"
-  Y la recomendación dice "Hay 17 objeto(s) suelto(s)…" junto a "Optimizar repositorio"
+  Y la recomendación dice "Hay 17 objetos sueltos…" junto a "Optimizar repositorio"
 
 Escenario: La evolución no inventa datos
   Dado que solo hay una muestra de tamaño guardada

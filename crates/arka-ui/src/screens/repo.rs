@@ -41,7 +41,7 @@ use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, To
 use crate::components::view_tabs::ViewTabs;
 use crate::fetch_changes::fetch_brought_changes;
 use crate::format::{basename, worktree_color};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::panels;
@@ -850,7 +850,7 @@ fn OperationBanner(
                     <span class="operation-badge">{name}</span>
                     <strong class="grow">
                         {if count > 0 {
-                            tf("repo.operation_conflicts", &[("name", name.to_string()), ("n", count.to_string())])
+                            tpf("repo.operation_conflicts_one", "repo.operation_conflicts_many", count, &[("name", name.to_string())])
                         } else {
                             tf("repo.operation_in_progress", &[("name", name.to_string())])
                         }}

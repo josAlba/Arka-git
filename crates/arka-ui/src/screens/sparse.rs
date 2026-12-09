@@ -13,7 +13,7 @@ use leptos::prelude::*;
 
 use crate::a11y::unique_id;
 use crate::components::ui::{Callout, CommandPreview, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::sparse_view::{mode_class, parse_folder_list, set_command, without};
@@ -417,7 +417,7 @@ fn preview_lists(p: SparsePreviewDto) -> impl IntoView {
         let n = p.at_risk.len();
         view! {
             <Callout kind="danger">
-                <strong>{tf("sparse.at_risk", &[("n", n.to_string())])}</strong>
+                <strong>{tp("sparse.at_risk_one", "sparse.at_risk_many", n)}</strong>
                 <ul class="sparse-risk" aria-label=move || t("sparse.at_risk_aria")>
                     {p.at_risk.into_iter().map(|f| view! { <li><code>{f}</code></li> }).collect_view()}
                 </ul>

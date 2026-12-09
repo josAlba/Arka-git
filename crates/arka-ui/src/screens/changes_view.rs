@@ -904,7 +904,7 @@ pub fn ChangesView(
                                 view! {
                                     <div class="conflict-ai-bar">
                                         <div class="grow">
-                                            <strong>{move || tf("changes.conflict_bar", &[("n", conflicts().to_string())])}</strong>
+                                            <strong>{move || tp("changes.conflict_bar_one", "changes.conflict_bar_many", conflicts())}</strong>
                                             <div class="muted">
                                                 {move || t("changes.conflicts_hint")}
                                             </div>

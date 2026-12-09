@@ -14,7 +14,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Dialog, Field, Wizard};
 use crate::format::format_size;
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::memory_graph;
@@ -143,7 +143,7 @@ fn symbol_section(title: String, empty: String, items: Vec<RepoMapSymbolDto>) ->
                                 <span class="muted">
                                     {item.kind.clone()} " · " {item.path.clone()} ":" {item.line}
                                     " · "
-                                    {tf("memory.test_count", &[("n", item.tests.to_string())])}
+                                    {tp("memory.test_count_one", "memory.test_count_many", item.tests as usize)}
                                 </span>
                             </li>
                         }
@@ -953,7 +953,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     let selected_id = detail.get().map(|d| d.id);
                     view! {
                         <div class="muted memory-count">
-                            {tf("memory.results", &[("n", total.to_string())])}
+                            {tp("memory.results_one", "memory.results_many", total as usize)}
                         </div>
                         {truncated
                             .then(|| {
@@ -992,7 +992,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                                                 <span class="memory-meta">
                                                     <span>{move || t("memory.consumers")} " " {symbol.consumers}</span>
                                                     <span>
-                                                        {tf("memory.test_count", &[("n", symbol.tests.to_string())])}
+                                                        {tp("memory.test_count_one", "memory.test_count_many", symbol.tests as usize)}
                                                     </span>
                                                 </span>
                                             </button>
@@ -1262,7 +1262,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                         } else {
                             view! {
                                 <span class="health-pill warn">
-                                    {tf("memory.doctor_issues", &[("n", issues.to_string())])}
+                                    {tp("memory.doctor_issues_one", "memory.doctor_issues_many", issues)}
                                 </span>
                             }
                                 .into_any()
