@@ -10734,6 +10734,221 @@ pub const DICT: &[Entry] = &[
         "Clave subida a GitHub",
         "Key uploaded to GitHub"
     ),
+    // ─────────── F-35 · Bisect guiado (#208) ───────────
+    entry!(
+        "graph.bisect_from_here",
+        "Buscar regresión desde aquí (bisect)…",
+        "Find regression from here (bisect)…"
+    ),
+    entry!("bisect.title", "Bisect guiado", "Guided bisect"),
+    entry!("bisect.badge", "Bisect", "Bisect"),
+    entry!("bisect.step_commits", "Commits", "Commits"),
+    entry!(
+        "bisect.intro",
+        "Indica un commit donde todo funcionaba y otro donde ya falla. Arka irá sacando commits intermedios para que digas si están bien o mal hasta encontrar el que introdujo el fallo.",
+        "Pick a commit where everything worked and one where it already fails. Arka will check out commits in between for you to mark as good or bad until it finds the one that introduced the bug."
+    ),
+    entry!(
+        "bisect.good_label",
+        "Commit bueno (sin el fallo)",
+        "Good commit (without the bug)"
+    ),
+    entry!(
+        "bisect.good_help",
+        "Rama, tag o hash donde el fallo aún no existía.",
+        "Branch, tag or hash where the bug did not exist yet."
+    ),
+    entry!(
+        "bisect.good_placeholder",
+        "p. ej. v1.2.0 o a1b2c3d",
+        "e.g. v1.2.0 or a1b2c3d"
+    ),
+    entry!(
+        "bisect.bad_label",
+        "Commit malo (con el fallo)",
+        "Bad commit (with the bug)"
+    ),
+    entry!(
+        "bisect.bad_help",
+        "Normalmente HEAD: el estado actual en el que ves el fallo.",
+        "Usually HEAD: the current state where you see the bug."
+    ),
+    entry!(
+        "bisect.not_ancestor",
+        "El commit bueno debe ser un ancestro del malo.",
+        "The good commit must be an ancestor of the bad one."
+    ),
+    entry!(
+        "bisect.no_candidates",
+        "No hay commits entre el bueno y el malo: el culpable es el propio commit malo.",
+        "There are no commits between good and bad: the culprit is the bad commit itself."
+    ),
+    entry!(
+        "bisect.estimate",
+        "{n} commits por revisar · ≈ {steps} pasos",
+        "{n} commits to check · ≈ {steps} steps"
+    ),
+    entry!(
+        "bisect.detached_warning",
+        "Arka hará checkout de cada candidato (HEAD separado). Al terminar o abortar volverás a tu rama.",
+        "Arka will check out each candidate (detached HEAD). When you finish or abort you go back to your branch."
+    ),
+    entry!("bisect.start", "Empezar bisect", "Start bisect"),
+    entry!("bisect.started", "Bisect iniciado", "Bisect started"),
+    entry!(
+        "bisect.started_hint",
+        "Prueba el candidato y márcalo como bueno, malo o saltado.",
+        "Test the candidate and mark it as good, bad or skipped."
+    ),
+    entry!(
+        "bisect.start_failed",
+        "No se pudo empezar el bisect",
+        "Could not start the bisect"
+    ),
+    entry!("bisect.abort", "Abortar bisect", "Abort bisect"),
+    entry!(
+        "bisect.abort_title",
+        "¿Abortar el bisect?",
+        "Abort the bisect?"
+    ),
+    entry!(
+        "bisect.abort_summary",
+        "Volverás a «{ref}» y el repositorio quedará como antes de empezar.",
+        "You will go back to “{ref}” and the repository will be as it was before starting."
+    ),
+    entry!(
+        "bisect.abort_decisions",
+        "Se descartarán las {n} decisiones registradas.",
+        "The {n} recorded decisions will be discarded."
+    ),
+    entry!("bisect.aborted", "Bisect abortado", "Bisect aborted"),
+    entry!(
+        "bisect.reset_failed",
+        "No se pudo terminar el bisect",
+        "Could not finish the bisect"
+    ),
+    entry!(
+        "bisect.mark_failed",
+        "No se pudo marcar el commit",
+        "Could not mark the commit"
+    ),
+    entry!(
+        "bisect.progress",
+        "Buscando la regresión · paso {done} de ≈ {total}",
+        "Hunting the regression · step {done} of ≈ {total}"
+    ),
+    entry!(
+        "bisect.progress_label",
+        "Progreso del bisect",
+        "Bisect progress"
+    ),
+    entry!(
+        "bisect.found",
+        "Culpable encontrado: {hash}",
+        "Culprit found: {hash}"
+    ),
+    entry!(
+        "bisect.only_skipped",
+        "Solo quedan commits saltados",
+        "Only skipped commits are left"
+    ),
+    entry!(
+        "bisect.only_skipped_hint",
+        "git no puede decidir: el primer commit malo es uno de estos.",
+        "git cannot decide: the first bad commit is one of these."
+    ),
+    entry!("bisect.show_details", "Detalles", "Details"),
+    entry!("bisect.hide_details", "Ocultar detalles", "Hide details"),
+    entry!("bisect.candidate", "Commit a probar", "Commit to test"),
+    entry!(
+        "bisect.remaining",
+        "{n} pendientes · ≈ {steps} pasos",
+        "{n} pending · ≈ {steps} steps"
+    ),
+    entry!(
+        "bisect.verdict_group",
+        "Resultado de la prueba",
+        "Test result"
+    ),
+    entry!("bisect.verdict_good", "Bueno", "Good"),
+    entry!("bisect.verdict_bad", "Malo", "Bad"),
+    entry!("bisect.verdict_skip", "Saltar", "Skip"),
+    entry!(
+        "bisect.good_hint",
+        "El fallo no aparece en este commit (git bisect good)",
+        "The bug does not show up in this commit (git bisect good)"
+    ),
+    entry!(
+        "bisect.bad_hint",
+        "El fallo aparece en este commit (git bisect bad)",
+        "The bug shows up in this commit (git bisect bad)"
+    ),
+    entry!(
+        "bisect.skip_hint",
+        "No se puede probar este commit; no cuenta como bueno ni malo (git bisect skip)",
+        "This commit cannot be tested; it counts as neither good nor bad (git bisect skip)"
+    ),
+    entry!(
+        "bisect.changes",
+        "Cambios del candidato",
+        "Candidate changes"
+    ),
+    entry!("bisect.loading", "Cargando…", "Loading…"),
+    entry!(
+        "bisect.no_files",
+        "Sin cambios de archivos",
+        "No file changes"
+    ),
+    entry!(
+        "bisect.pending",
+        "Rango pendiente ({n})",
+        "Pending range ({n})"
+    ),
+    entry!(
+        "bisect.pending_aria",
+        "Commits aún sin decidir",
+        "Commits not decided yet"
+    ),
+    entry!(
+        "bisect.truncated",
+        "Se muestran los primeros 500.",
+        "Showing the first 500."
+    ),
+    entry!("bisect.log", "Decisiones", "Decisions"),
+    entry!("bisect.first_bad", "Primer commit malo", "First bad commit"),
+    entry!(
+        "bisect.culprit_actions",
+        "Acciones sobre el culpable",
+        "Culprit actions"
+    ),
+    entry!("bisect.view_detail", "Ver detalle", "View detail"),
+    entry!("bisect.create_branch", "Crear rama", "Create branch"),
+    entry!(
+        "bisect.revert",
+        "Terminar y revertir…",
+        "Finish and revert…"
+    ),
+    entry!(
+        "bisect.revert_hint",
+        "Vuelve a tu rama y abre el wizard para revertir el culpable",
+        "Go back to your branch and open the wizard to revert the culprit"
+    ),
+    entry!(
+        "bisect.ask_assistant",
+        "Abrir en el asistente",
+        "Open in the assistant"
+    ),
+    entry!("bisect.finish", "Terminar bisect", "Finish bisect"),
+    entry!(
+        "bisect.finish_hint",
+        "Al terminar volverás a «{ref}».",
+        "When you finish you will go back to “{ref}”."
+    ),
+    entry!(
+        "bisect.finished_done",
+        "Bisect terminado",
+        "Bisect finished"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

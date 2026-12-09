@@ -39,6 +39,7 @@ use crate::updates::application as updates;
 use crate::updates::application::fakes::FakeUpdater;
 use crate::updates::domain::InstallKind;
 use crate::version_control::application as vc;
+use crate::version_control::application::fakes::FakeBisect;
 use crate::version_control::application::fakes::{
     FakeBranches, FakeCompare, FakeConflicts, FakeFileHistory, FakeHistory, FakeHooks, FakeIgnore,
     FakeIntegration, FakeLfs, FakeMaintenance, FakePatch, FakeRefs, FakeRemotes, FakeSignatures,
@@ -64,6 +65,7 @@ fn bus() -> Bus {
     let history = Arc::new(FakeHistory::new());
     let file_history = Arc::new(FakeFileHistory::default());
     let wt = Arc::new(FakeWorkingTree::new());
+    let bisect = Arc::new(FakeBisect::default());
     let branches = Arc::new(FakeBranches::default());
     let stashes = Arc::new(FakeStashes::default());
     let tags = Arc::new(FakeTags::default());
@@ -341,6 +343,12 @@ fn bus() -> Bus {
         .register::<VcCompareFileDiff, _>(vc::CompareFileDiffQueryHandler::new(Arc::new(
             FakeCompare::default(),
         )))
+        // F-35: bisect guiado
+        .register::<VcBisectState, _>(vc::BisectStateQueryHandler::new(bisect.clone()))
+        .register::<VcBisectCheck, _>(vc::BisectCheckQueryHandler::new(bisect.clone()))
+        .register::<StartBisect, _>(vc::StartBisectHandler::new(bisect.clone(), wt.clone()))
+        .register::<MarkBisect, _>(vc::MarkBisectHandler::new(bisect.clone()))
+        .register::<ResetBisect, _>(vc::ResetBisectHandler::new(bisect))
         // F-25: reflog, restaurar y deshacer
         .register::<VcReflog, _>(vc::ReflogQueryHandler::new(refs.clone()))
         .register::<RestoreRef, _>(vc::RestoreRefHandler::new(refs.clone(), wt.clone()))
@@ -695,7 +703,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         NotifySystem::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 256 - app_only.len());
+    assert_eq!(registered.len(), 261 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

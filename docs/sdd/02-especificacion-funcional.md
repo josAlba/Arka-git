@@ -1888,3 +1888,92 @@ Escenario: Instalada con .deb
   Cuando pulso "Buscar actualizaciones"
   Entonces se me indica que la actualice con el gestor de paquetes
 ```
+
+## F-35 · Bisect guiado — P2
+
+> Issue #208. Relacionada con F-02 (Historial), F-06 (operaciones en curso) y F-12 (asistente).
+
+Encontrar el commit que introdujo un fallo con un asistente sobre `git bisect`, sin memorizar comandos ni perder el
+estado si se cierra la app a mitad.
+
+**Alcance MVP implementado**: F-35.1 a F-35.7. **Aplazado**: `git bisect run` con un script (necesitará confirmación
+explícita y salida en directo), términos personalizados (`--term-old/--term-new`: se leen como bueno/malo pero no se
+pueden elegir), `--first-parent`, bisección limitada a rutas (`-- <pathspec>`), bisect en submódulos, atajos de
+teclado propios para Bueno/Malo/Saltar y «Reset» del culpable desde el panel (se hace con el wizard de F-06).
+
+### F-35.1 Empezar (wizard)
+- Entradas: «Buscar regresión desde aquí (bisect)…» en el menú contextual de un commit del Historial (ese commit
+  queda como **bueno**). El **malo** es `HEAD` por defecto; ambos aceptan rama, tag o hash.
+- Paso 1 valida en vivo (`vc.bisectCheck`): las dos refs existen, son distintas y el bueno es **ancestro** del malo;
+  muestra «N commits por revisar · ≈ P pasos». Si no hay commits intermedios no deja continuar.
+- Paso 2 (resumen): hashes, estimación, comando equivalente (`git bisect start <malo> <bueno>`) y aviso de que HEAD
+  queda separado hasta terminar.
+- `vc.bisectStart` rechaza con códigos estables: `bisect.invalid-ref`, `bisect.unknown-ref`, `bisect.not-ancestor`,
+  `bisect.active` (ya hay uno), `integration.busy` (merge/rebase/cherry-pick/revert en curso) e `integration.dirty`
+  (cambios en archivos con seguimiento; los no seguidos no bloquean).
+
+### F-35.2 Candidato y decisión
+- Panel «Bisect» encima de las pestañas del repositorio (visible en todas) mientras hay un bisect en curso: commit a
+  probar (HEAD) con autor y fecha, «N pendientes · ≈ P pasos», barra de progreso («paso X de ≈ Y») y botones
+  **Bueno / Malo / Saltar** (`vc.bisectMark` → `git bisect good|bad|skip`).
+- «Detalles» (plegable) muestra los **cambios del candidato** (archivos con estado y `+/−`, reutilizando `vc.commit`).
+- La estimación de pasos sigue a `estimate_bisect_steps` de git (incluye el paso actual).
+
+### F-35.3 Rango pendiente y decisiones
+- Rango pendiente: commits de `<malo> --not <buenos>` sin el malo ni los saltados, del más nuevo al más antiguo
+  (máximo 500 en la UI; el recuento es completo).
+- Registro de decisiones interpretado de `git bisect log` (bueno, malo, saltado), en orden.
+- «Saltar» no cuenta como bueno ni malo: el commit sale del rango y el recuento baja.
+
+### F-35.4 Resultado
+- Cuando git encuentra el **primer commit malo** (`# first bad commit` en el log) el panel lo destaca con acciones:
+  **Ver detalle** (Historial con el commit seleccionado), **Crear rama** (sin mover HEAD), **Terminar y revertir…**
+  (termina el bisect y abre el wizard de revert de F-06) y **Abrir en el asistente** (adjunta el commit, F-12).
+- Si solo quedan commits saltados se listan los posibles culpables (`# possible first bad commit`).
+- «Terminar bisect» ejecuta `git bisect reset` y vuelve a la rama original (`.git/BISECT_START`).
+
+### F-35.5 Abortar
+- «Abortar bisect» siempre visible mientras no ha terminado; es un wizard de confirmación con la rama a la que se
+  vuelve, cuántas decisiones se descartan y el comando (`git bisect reset`). Deja el repositorio como estaba.
+
+### F-35.6 Persistencia y detección
+- El estado vive solo en los ficheros de git (`.git/BISECT_*`), no en Arka: un bisect a medias sobrevive a cerrar la
+  app. Al abrir el repo (y en cada refresco) `vc.bisectState` lo detecta, igual que merge/rebase, y el panel aparece
+  con el candidato actual. En un worktree se usa su propio directorio git.
+
+### F-35.7 Contrato y arquitectura
+- Queries `vc.bisectState` (`BisectStateDto`) y `vc.bisectCheck` (`BisectCheckDto`); commands `vc.bisectStart`,
+  `vc.bisectMark` y `vc.bisectReset`. DTOs `BisectCommitDto`, `BisectLogEntryDto` y `BisectVerdictDto`.
+- Dominio puro en `arka-core` (`version_control::domain::bisect`): parser del log, rango pendiente y estimación.
+  Puerto `BisectGateway` y adaptador `GitBisect` (`arka-infra`) con salidas crudas.
+- Decisión de UI: no se añade una pestaña nueva; el bisect es un estado transitorio del repositorio como un merge o
+  un rebase, así que vive en un panel persistente sobre las pestañas (no se pierde al cambiar de vista) y se lanza
+  desde el Historial, donde se eligen los commits.
+
+```gherkin
+Escenario: Encontrar el commit culpable
+  Dado un repositorio cuyo fallo apareció en un commit intermedio
+  Cuando empiezo un bisect con un commit bueno conocido y HEAD como malo
+  Y marco cada candidato como bueno o malo según la prueba
+  Entonces Arka muestra el primer commit malo con sus acciones
+
+Escenario: El bueno no es ancestro del malo
+  Dado dos commits donde el "bueno" no es ancestro del "malo"
+  Cuando los elijo en el wizard
+  Entonces veo "El commit bueno debe ser un ancestro del malo" y no puedo empezar
+
+Escenario: Saltar un commit
+  Dado un bisect en curso
+  Cuando pulso "Saltar"
+  Entonces el commit no cuenta como bueno ni malo y el rango pendiente se reduce
+
+Escenario: Reabrir con un bisect a medias
+  Dado un bisect en curso
+  Cuando cierro y vuelvo a abrir Arka
+  Entonces el panel del bisect aparece con el candidato actual y puedo continuar o abortar
+
+Escenario: Abortar
+  Dado un bisect en curso
+  Cuando pulso "Abortar bisect" y confirmo
+  Entonces vuelvo a mi rama y el repositorio queda como antes de empezar
+```

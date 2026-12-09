@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Bisect guiado** (F-35, #208): «Buscar regresión desde aquí (bisect)…» en el menú contextual del Historial abre un
+  wizard que valida que el commit bueno sea ancestro del malo (HEAD por defecto) y estima los pasos. Un panel sobre
+  las pestañas muestra el commit a probar con sus cambios, «Bueno / Malo / Saltar», el rango pendiente, el registro
+  de decisiones (`git bisect log`) y, al terminar, el primer commit malo con «Ver detalle», «Crear rama», «Terminar y
+  revertir…» y «Abrir en el asistente». «Abortar bisect» pide confirmación y deja el repo como estaba. Un bisect a
+  medias se detecta al abrir el repositorio y sobrevive a reiniciar la app. `git bisect run` queda para más adelante.
+
 ## [0.13.0] - 2026-12-09
 
 ### Añadido
