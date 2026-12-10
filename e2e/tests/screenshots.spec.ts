@@ -32,7 +32,8 @@ test.describe('Capturas para el README', () => {
     await expect(page.locator('.graph-row')).not.toHaveCount(0);
     await shot('historial');
 
-    await page.getByRole('tab', { name: /Actividad/ }).click();
+    // #281: Actividad vive en el menú «Herramientas».
+    await openRepoTab(page, /Actividad/);
     await expect(page.locator('.activity-view, .activity')).toBeVisible();
     await shot('actividad');
     await page.getByRole('tab', { name: /Historial/ }).click();

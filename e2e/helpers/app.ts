@@ -45,7 +45,7 @@ export function repoPath(): string {
 }
 
 /**
- * #256: activa una pestaña del repositorio. Si no cabe en la barra está en el menú «Más»;
+ * #256: activa una pestaña del repositorio. Si no cabe en la barra está en el menú «Herramientas» (#281);
  * al elegirla pasa a la barra y queda activa.
  */
 export async function openRepoTab(page: Page, name: string | RegExp): Promise<void> {

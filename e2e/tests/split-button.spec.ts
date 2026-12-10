@@ -17,7 +17,8 @@ test.describe('#231 · botón dividido de la barra de acciones', () => {
 
   test('acción y chevron comparten altura y borde superior', async ({ page }) => {
     const splits = page.locator('.toolbar .split-tool');
-    await expect(splits).toHaveCount(2);
+    // Actualizar, Stash (#281) e Integrar.
+    await expect(splits).toHaveCount(3);
     for (const split of await splits.all()) {
       const main = await box(split.locator('> .tool'));
       const caret = await box(split.locator('> .tool-caret'));

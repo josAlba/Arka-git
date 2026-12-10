@@ -3,13 +3,14 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 
+// #281: principales Historial · Cambios · GitHub · Salud; el resto en «Herramientas».
 const NAMES = [
   'Historial',
   /^Cambios/,
-  'Actividad',
   'GitHub',
-  'Memoria',
   'Salud',
+  'Actividad',
+  'Memoria',
   'Reflog',
   'Dependencias',
   'Hooks',
@@ -73,6 +74,7 @@ test.describe('#256 · pestañas que caben y menú «Más»', () => {
       await expect(page.locator('.viewtabs').getByRole('tab', { name })).toBeVisible();
     }
     await expect(moreButton(page)).toBeVisible();
+    await expect(moreButton(page)).toHaveText('Herramientas');
     await expectNoHalfCutTabs(page);
 
     await moreButton(page).click();

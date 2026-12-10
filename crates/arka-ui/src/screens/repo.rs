@@ -45,6 +45,7 @@ use crate::i18n::{t, tf, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::panels;
+use crate::repo_bars::{group_remote_branches, remote_branch_label};
 use crate::review::branch_target;
 use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
@@ -400,53 +401,77 @@ fn Sidebar(
         }).collect_view()
     };
 
-    let remotes = move || {
-        let list = branches.get().map(|b| b.remote).unwrap_or_default();
-        let mut groups: Vec<(String, Vec<BranchDto>)> = Vec::new();
-        for b in list {
-            let name = b.remote.clone().unwrap_or_else(|| "?".into());
-            match groups.iter_mut().find(|(n, _)| *n == name) {
-                Some((_, v)) => v.push(b),
-                None => groups.push((name, vec![b])),
-            }
-        }
-        groups
-            .into_iter()
-            .map(|(remote, list)| {
-                let items = list
-                    .into_iter()
-                    .map(|b| {
-                        let short = b.short_name.clone();
-                        let label = short.get(remote.len() + 1..).unwrap_or(&short).to_string();
-                        let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
-                        let s4 = short.clone();
-                        let head_click = b.head.clone();
-                        view! {
-                            <div
-                                class="side-item"
-                                on:click=move |_| focus_branch(s3.clone(), head_click.clone())
-                                on:contextmenu=move |e| open_branch_menu(s4.clone(), e)
-                                on:dblclick=move |_| checkout(s1.clone())
-                                title=move || t("repo.branch_tracks_remote")
-                            >
-                                <span><Icon name="branch" /></span>
-                                <span class="grow ellipsis">{label}</span>
-                                {b.counterpart.then(|| view! { <span title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
-                                <span class="actions">
-                                    <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |e| { e.stop_propagation(); show_only(s2.clone()) }>
-                                        <Icon name="target" />
-                                    </button>
-                                </span>
-                            </div>
-                        }
-                    })
-                    .collect_view();
+    // #281: ramas remotas agrupadas por remoto. Las de un remoto configurado se pintan bajo
+    // su fila de `RemoteManager` (nombre y URLs), así cada remoto aparece una sola vez.
+    let remote_groups = move || {
+        branches.with(|b| {
+            let Some(b) = b.as_ref() else {
+                return Vec::new();
+            };
+            let configured: Vec<&str> = b.remotes.iter().map(|r| r.name.as_str()).collect();
+            let remote_of: Vec<&str> = b
+                .remote
+                .iter()
+                .map(|x| x.remote.as_deref().unwrap_or("?"))
+                .collect();
+            group_remote_branches(&configured, &remote_of)
+                .into_iter()
+                .map(|g| {
+                    let list = g.branches.iter().map(|&i| b.remote[i].clone()).collect();
+                    (g.name, g.configured, list)
+                })
+                .collect::<Vec<(String, bool, Vec<BranchDto>)>>()
+        })
+    };
+    let remote_items = move |remote: String, list: Vec<BranchDto>| {
+        list.into_iter()
+            .map(|b| {
+                let short = b.short_name.clone();
+                let label = remote_branch_label(&remote, &short).to_string();
+                let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
+                let s4 = short.clone();
+                let head_click = b.head.clone();
                 view! {
-                    <div>
+                    <div
+                        class="side-item"
+                        on:click=move |_| focus_branch(s3.clone(), head_click.clone())
+                        on:contextmenu=move |e| open_branch_menu(s4.clone(), e)
+                        on:dblclick=move |_| checkout(s1.clone())
+                        title=move || t("repo.branch_tracks_remote")
+                    >
+                        <span><Icon name="branch" /></span>
+                        <span class="grow ellipsis">{label}</span>
+                        {b.counterpart.then(|| view! { <span title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
+                        <span class="actions">
+                            <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |e| { e.stop_propagation(); show_only(s2.clone()) }>
+                                <Icon name="target" />
+                            </button>
+                        </span>
+                    </div>
+                }
+            })
+            .collect_view()
+    };
+    let branches_of = Callback::new(move |remote: String| {
+        let list = remote_groups()
+            .into_iter()
+            .find(|(name, configured, _)| *configured && *name == remote)
+            .map(|(_, _, list)| list)
+            .unwrap_or_default();
+        remote_items(remote, list).into_any()
+    });
+    // Ramas de remotos que ya no están configurados: conservan su propia cabecera.
+    let orphan_remotes = move || {
+        remote_groups()
+            .into_iter()
+            .filter(|(_, configured, _)| !configured)
+            .map(|(remote, _, list)| {
+                view! {
+                    <div class="remote-group orphan">
                         <div class="side-sub">
                             <Icon name="cloud" /> " " {remote.clone()}
                         </div>
-                        {items}
+                        {remote_items(remote, list)}
                     </div>
                 }
             })
@@ -547,9 +572,10 @@ fn Sidebar(
                     repo=current()
                     remotes=Signal::derive(move || branches.get().map(|b| b.remotes))
                     add_open=add_remote
+                    branches_of=branches_of
                     on_changed=on_changed
                 />
-                {remotes}
+                {orphan_remotes}
             </Show>
 
             <TagsSection
@@ -941,6 +967,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let force_push_open = RwSignal::new(false);
     let force_push_remote = RwSignal::new(None::<String>);
     let integrate_menu = RwSignal::new(false);
+    let stash_menu = RwSignal::new(false);
     let integration_op = RwSignal::new(None::<IntegrationOp>);
     let integration_target = RwSignal::new(None::<String>);
     let assistant_open = store.assistant_open(&repo);
@@ -1297,19 +1324,22 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     <span class="ico"><Icon name="panel-left" /></span>
                 </button>
                 <strong style="margin-right: 8px" title=repo.clone()>{basename(&repo).to_string()}</strong>
-                <span class="badge" title=move || t("repo.branch_current")>
-                    <Icon name="branch" /> " "
-                    <span class="ellipsis">
-                        {move || {
-                            status
-                                .data
-                                .with(|s| match s {
-                                    Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { t("repo.branch_detached") } else { "…".into() }),
-                                    None => "…".into(),
-                                })
-                        }}
-                    </span>
-                </span>
+                // #281: la rama actual y el selector de worktrees comparten control en la
+                // barra del repositorio (antes, una barra de worktrees propia).
+                <WorktreeBar
+                    repo=repo.clone()
+                    active=active_signal
+                    branch=Signal::derive(move || {
+                        status
+                            .data
+                            .with(|s| match s {
+                                Some(s) => s.branch.clone().unwrap_or_else(|| if s.detached { t("repo.branch_detached") } else { "…".into() }),
+                                None => "…".into(),
+                            })
+                    })
+                    on_select=move |path| store.set_worktree(&base.get_value(), Some(path))
+                    on_changed=reload
+                />
                 {move || {
                     status
                         .data
@@ -1373,76 +1403,80 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     <span class="ico"><Icon name="undo" /></span>
                     {move || t("undo.button")}
                 </button>
-                <button
-                    class="tool"
-                    disabled=move || net_busy() || !has_remote()
-                    on:click=move |_| remote_op(RemoteOp::Fetch)
-                    title=move || t("repo.fetch_hint")
-                >
-                    <span class="ico">{spinner_or(&[RemoteOp::Fetch], "refresh")}</span>
-                    {move || t("repo.fetch")}
-                </button>
-                <SplitTool
-                    open=pull_menu
-                    menu_id="pull-kind-menu"
-                    caret_label=Signal::derive(|| t("repo.pull_kind"))
-                    caret_title=Signal::derive(|| t("repo.pull_kind_hint"))
-                    menu=move || {
-                        view! {
-                            <div class="tool-menu-head">{move || t("repo.pull_kind_hint")}</div>
-                            {[PullKind::FfIfPossible, PullKind::FfOnly, PullKind::Rebase]
-                                .into_iter()
-                                .map(|k| {
-                                    let selected = move || pull_kind.get() == k;
-                                    view! {
-                                        <button
-                                            class="tool-menu-item"
-                                            class:active=selected
-                                            role="menuitemradio"
-                                            aria-checked=move || if selected() { "true" } else { "false" }
-                                            on:click=move |_| {
-                                                pull_kind.set(k);
-                                                pull_menu.set(false);
-                                            }
-                                        >
-                                            <span class="check">
-                                                {move || selected().then(|| view! { <Icon name="check" /> })}
-                                            </span>
-                                            {k.label()}
-                                        </button>
-                                    }
-                                })
-                                .collect_view()}
-                        }
-                    }
-                >
+                <span class="sep"></span>
+                // #281: grupos de acciones (Sincronizar · Rama · Stash · Integrar · Paneles).
+                <div class="tool-group" role="group" aria-label=move || t("repo.sync_group")>
                     <button
                         class="tool"
-                        disabled=move || net_busy() || !st(|s| s.upstream.is_some())
-                        on:click=move |_| remote_op(RemoteOp::Pull)
-                        title=move || tf("repo.pull_title", &[("kind", pull_kind.get().label().to_string())])
+                        disabled=move || net_busy() || !has_remote()
+                        on:click=move |_| remote_op(RemoteOp::Fetch)
+                        title=move || t("repo.fetch_hint")
                     >
-                        <span class="ico">{spinner_or(&[RemoteOp::Pull], "arrow-down")}</span>
-                        {move || t("repo.pull")}
+                        <span class="ico">{spinner_or(&[RemoteOp::Fetch], "refresh")}</span>
+                        {move || t("repo.fetch")}
+                    </button>
+                    <SplitTool
+                        open=pull_menu
+                        menu_id="pull-kind-menu"
+                        caret_label=Signal::derive(|| t("repo.pull_kind"))
+                        caret_title=Signal::derive(|| t("repo.pull_kind_hint"))
+                        menu=move || {
+                            view! {
+                                <div class="tool-menu-head">{move || t("repo.pull_kind_hint")}</div>
+                                {[PullKind::FfIfPossible, PullKind::FfOnly, PullKind::Rebase]
+                                    .into_iter()
+                                    .map(|k| {
+                                        let selected = move || pull_kind.get() == k;
+                                        view! {
+                                            <button
+                                                class="tool-menu-item"
+                                                class:active=selected
+                                                role="menuitemradio"
+                                                aria-checked=move || if selected() { "true" } else { "false" }
+                                                on:click=move |_| {
+                                                    pull_kind.set(k);
+                                                    pull_menu.set(false);
+                                                }
+                                            >
+                                                <span class="check">
+                                                    {move || selected().then(|| view! { <Icon name="check" /> })}
+                                                </span>
+                                                {k.label()}
+                                            </button>
+                                        }
+                                    })
+                                    .collect_view()}
+                            }
+                        }
+                    >
+                        <button
+                            class="tool"
+                            disabled=move || net_busy() || !st(|s| s.upstream.is_some())
+                            on:click=move |_| remote_op(RemoteOp::Pull)
+                            title=move || tf("repo.pull_title", &[("kind", pull_kind.get().label().to_string())])
+                        >
+                            <span class="ico">{spinner_or(&[RemoteOp::Pull], "arrow-down")}</span>
+                            {move || t("repo.pull")}
+                            {move || {
+                                let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.behind));
+                                (n > 0).then(|| view! { <span class="badge down">{n}</span> })
+                            }}
+                        </button>
+                    </SplitTool>
+                    <button
+                        class="tool"
+                        disabled=move || net_busy() || !has_remote() || !st(|s| s.branch.is_some())
+                        on:click=move |_| remote_op(if st(|s| s.upstream.is_some()) { RemoteOp::Push } else { RemoteOp::Publish })
+                        title=move || if st(|s| s.upstream.is_some()) { t("repo.push_hint") } else { t("repo.publish_hint") }
+                    >
+                        <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "arrow-up")}</span>
+                        {move || if st(|s| s.upstream.is_some()) { t("repo.push") } else { t("repo.publish") }}
                         {move || {
-                            let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.behind));
-                            (n > 0).then(|| view! { <span class="badge down">{n}</span> })
+                            let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.ahead));
+                            (n > 0).then(|| view! { <span class="badge up">{n}</span> })
                         }}
                     </button>
-                </SplitTool>
-                <button
-                    class="tool"
-                    disabled=move || net_busy() || !has_remote() || !st(|s| s.branch.is_some())
-                    on:click=move |_| remote_op(if st(|s| s.upstream.is_some()) { RemoteOp::Push } else { RemoteOp::Publish })
-                    title=move || if st(|s| s.upstream.is_some()) { t("repo.push_hint") } else { t("repo.publish_hint") }
-                >
-                    <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "arrow-up")}</span>
-                    {move || if st(|s| s.upstream.is_some()) { t("repo.push") } else { t("repo.publish") }}
-                    {move || {
-                        let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.ahead));
-                        (n > 0).then(|| view! { <span class="badge up">{n}</span> })
-                    }}
-                </button>
+                </div>
                 <span class="sep"></span>
                 <button
                     class="tool"
@@ -1456,34 +1490,61 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     }
                 >
                     <span class="ico"><Icon name="branch" /></span>
-                    "Branch"
+                    {move || t("common.branch")}
                 </button>
-                <button
-                    class="tool"
-                    disabled=move || busy.get().is_some() || !has_changes()
-                    title=move || if has_changes() {
-                        t("repo.stash_hint")
-                    } else {
-                        t("repo.stash_empty")
+                // #281: guardar y recuperar el stash, en un único botón dividido.
+                <SplitTool
+                    open=stash_menu
+                    menu_id="stash-menu"
+                    caret_label=Signal::derive(|| t("repo.stash_actions"))
+                    caret_title=Signal::derive(|| t("repo.stash_actions"))
+                    caret_disabled=Signal::derive(move || busy.get().is_some())
+                    menu=move || {
+                        view! {
+                            <div class="tool-menu-head">{move || t("repo.stash_actions")}</div>
+                            <button
+                                class="tool-menu-item"
+                                role="menuitem"
+                                disabled=move || !has_changes()
+                                title=move || if has_changes() { t("repo.stash_hint") } else { t("repo.stash_empty") }
+                                on:click=move |_| {
+                                    stash_menu.set(false);
+                                    stash_open.set(true);
+                                }
+                            >
+                                <span class="check"><Icon name="stash" /></span>
+                                {move || t("repo.stash_save")}
+                            </button>
+                            <button
+                                class="tool-menu-item"
+                                role="menuitem"
+                                disabled=no_stashes
+                                title=move || if no_stashes() { t("repo.stash_pop_empty") } else { t("repo.stash_pop_hint") }
+                                on:click=move |_| {
+                                    stash_menu.set(false);
+                                    pop_open.set(true);
+                                }
+                            >
+                                <span class="check"><Icon name="pop" /></span>
+                                {move || t("repo.stash_pop")}
+                            </button>
+                        }
                     }
-                    on:click=move |_| stash_open.set(true)
                 >
-                    <span class="ico"><Icon name="stash" /></span>
-                    {move || t("repo.stash")}
-                </button>
-                <button
-                    class="tool"
-                    disabled=move || busy.get().is_some() || no_stashes()
-                    title=move || if no_stashes() {
-                        t("repo.stash_pop_empty")
-                    } else {
-                        t("repo.stash_pop_hint")
-                    }
-                    on:click=move |_| pop_open.set(true)
-                >
-                    <span class="ico"><Icon name="pop" /></span>
-                    "Pop"
-                </button>
+                    <button
+                        class="tool"
+                        disabled=move || busy.get().is_some() || !has_changes()
+                        title=move || if has_changes() {
+                            t("repo.stash_hint")
+                        } else {
+                            t("repo.stash_empty")
+                        }
+                        on:click=move |_| stash_open.set(true)
+                    >
+                        <span class="ico"><Icon name="stash" /></span>
+                        {move || t("repo.stash")}
+                    </button>
+                </SplitTool>
                 <SplitTool
                     open=integrate_menu
                     menu_id="integrate-menu"
@@ -1554,55 +1615,52 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         {move || t("repo.integrate")}
                     </button>
                 </SplitTool>
-                <button
-                    class=move || if assistant_open.get() { "tool active" } else { "tool" }
-                    on:click=move |_| store.toggle_assistant(&base.get_value())
-                    title=move || t("repo.assistant_hint")
-                    aria-pressed=move || if assistant_open.get() { "true" } else { "false" }
-                >
-                    <span class="ico"><Icon name="sparkle" /></span>
-                    {move || t("repo.assistant")}
-                </button>
-                <button
-                    class=move || if audit_open.get() { "tool active" } else { "tool" }
-                    on:click=move |_| store.toggle_audit_panel(&base.get_value())
-                    title=move || t("repo.audit_hint")
-                    aria-pressed=move || if audit_open.get() { "true" } else { "false" }
-                >
-                    <span class="ico"><Icon name="list" /></span>
-                    {move || t("repo.audit")}
-                </button>
-                <button
-                    class=move || if terminal_open.get() { "tool active" } else { "tool" }
-                    on:click=move |_| store.toggle_terminal_panel(&base.get_value())
-                    title=move || t("repo.terminal_hint")
-                    aria-pressed=move || terminal_open.get().to_string()
-                    aria-controls="terminal-panel"
-                >
-                    <span class="ico"><Icon name="terminal" /></span>
-                    {move || t("terminal.title")}
-                </button>
                 <span class="sep"></span>
-                <button
-                    class="tool"
-                    on:click=move |_| {
-                        let p = current();
-                        spawn(async move {
-                            let _ = call(ShowInFolder { path: p }).await;
-                        });
-                    }
-                    title=move || t("repo.folder_hint")
-                >
-                    <span class="ico"><Icon name="folder" /></span>
-                    {move || t("repo.folder")}
-                </button>
+                // #281: paneles como iconos; el nombre va en texto oculto (lector y tooltip).
+                <div class="tool-group panels-group" role="group" aria-label=move || t("repo.panels_group")>
+                    <button
+                        class=move || if assistant_open.get() { "tool icon-tool active" } else { "tool icon-tool" }
+                        on:click=move |_| store.toggle_assistant(&base.get_value())
+                        title=move || t("repo.assistant_hint")
+                        aria-pressed=move || if assistant_open.get() { "true" } else { "false" }
+                    >
+                        <span class="ico"><Icon name="sparkle" /></span>
+                        <span class="sr-only">{move || t("repo.assistant")}</span>
+                    </button>
+                    <button
+                        class=move || if audit_open.get() { "tool icon-tool active" } else { "tool icon-tool" }
+                        on:click=move |_| store.toggle_audit_panel(&base.get_value())
+                        title=move || t("repo.audit_hint")
+                        aria-pressed=move || if audit_open.get() { "true" } else { "false" }
+                    >
+                        <span class="ico"><Icon name="list" /></span>
+                        <span class="sr-only">{move || t("repo.audit")}</span>
+                    </button>
+                    <button
+                        class=move || if terminal_open.get() { "tool icon-tool active" } else { "tool icon-tool" }
+                        on:click=move |_| store.toggle_terminal_panel(&base.get_value())
+                        title=move || t("repo.terminal_hint")
+                        aria-pressed=move || terminal_open.get().to_string()
+                        aria-controls="terminal-panel"
+                    >
+                        <span class="ico"><Icon name="terminal" /></span>
+                        <span class="sr-only">{move || t("terminal.title")}</span>
+                    </button>
+                    <button
+                        class="tool icon-tool"
+                        on:click=move |_| {
+                            let p = current();
+                            spawn(async move {
+                                let _ = call(ShowInFolder { path: p }).await;
+                            });
+                        }
+                        title=move || t("repo.folder_hint")
+                    >
+                        <span class="ico"><Icon name="folder" /></span>
+                        <span class="sr-only">{move || t("repo.folder")}</span>
+                    </button>
+                </div>
             </div>
-            <WorktreeBar
-                repo=repo.clone()
-                active=active_signal
-                on_select=move |path| store.set_worktree(&base.get_value(), Some(path))
-                on_changed=reload
-            />
             <Sidebar
                 repo=repo.clone()
                 active=active_signal

@@ -12882,12 +12882,36 @@ pub const DICT: &[Entry] = &[
         "No se pudo abrir la página",
         "Could not open the page"
     ),
-    // #256: menú «Más» de la barra de pestañas del repositorio.
-    entry!("repo.tabs_more", "Más", "More"),
+    // #256 / #281: menú «Herramientas» de la barra de pestañas del repositorio.
+    entry!("repo.tabs_more", "Herramientas", "Tools"),
     entry!(
         "repo.tabs_more_title",
-        "Más vistas del repositorio",
-        "More repository views"
+        "Más vistas y herramientas del repositorio",
+        "More repository views and tools"
+    ),
+    // #281: grupos de la barra de herramientas y selector de worktrees.
+    entry!("repo.sync_group", "Sincronizar", "Sync"),
+    entry!("repo.panels_group", "Paneles", "Panels"),
+    entry!("repo.stash_actions", "Acciones de stash", "Stash actions"),
+    entry!(
+        "repo.stash_save",
+        "Guardar cambios en el stash…",
+        "Save changes to the stash…"
+    ),
+    entry!(
+        "repo.stash_pop",
+        "Recuperar el último stash…",
+        "Restore the latest stash…"
+    ),
+    entry!(
+        "worktrees.switch_title",
+        "Cambiar de worktree, crear uno o limpiar huérfanos",
+        "Switch worktree, create one or clean up orphans"
+    ),
+    entry!(
+        "worktrees.switch_aria",
+        "Worktree activo: {branch}",
+        "Active worktree: {branch}"
     ),
     // F-42 (#258): segundo plano y restauración del estado.
     entry!(
