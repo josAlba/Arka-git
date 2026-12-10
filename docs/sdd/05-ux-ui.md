@@ -66,7 +66,7 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
 - **Tema**: control segmentado (`role="radiogroup"`, opciones `role="radio"` con *roving tabindex*); flechas,
   `Inicio` y `Fin` cambian la opción y el foco. Guardar el tema no recarga la sección, así el foco no se pierde.
 - Los desplegables de Ajustes miden como mucho 420 px. La acción principal de cada sección va en la cabecera
-  (`settings-head`) como `btn primary` con icono; las acciones de IA mantienen `btn ai` y las destructivas, `btn danger`.
+  (`ViewHeader`) como `btn primary` con icono; las acciones de IA mantienen `btn ai` y las destructivas, `btn danger`.
 
 ### Errores que enseñan (#268)
 - **`ErrorState`**: cuando una vista o tarjeta no puede cargar, muestra qué no se pudo hacer, la explicación
