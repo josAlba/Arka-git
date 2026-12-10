@@ -217,7 +217,7 @@ pub fn WorktreeBar(
                 let is_offline = w.is_offline;
                 let color = w.color;
                 let color_dto = w.clone();
-                let dirty_title = tf("worktrees.dirty_count", &[("n", dirty.to_string())]);
+                let dirty_title = tp("worktrees.dirty_count_one", "worktrees.dirty_count_many", dirty as usize);
                 let select = path.clone();
                 let keyboard_select = path.clone();
                 let lock_target_dto = w.clone();

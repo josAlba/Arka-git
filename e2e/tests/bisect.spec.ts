@@ -38,7 +38,7 @@ test.describe('F-35 E2E · Bisect guiado', () => {
     const dialog = page.getByRole('dialog', { name: 'Bisect guiado' });
     await expect(dialog.locator('#bisect-good')).toHaveValue(good.hash);
     await expect(dialog.locator('#bisect-bad')).toHaveValue('HEAD');
-    await expect(dialog.locator('.bisect-estimate')).toHaveText('5 commits por revisar · ≈ 3 pasos');
+    await expect(dialog.locator('.bisect-estimate')).toHaveText('5 commits por revisar · pasos: ≈ 3');
     await dialog.getByRole('button', { name: 'Siguiente →' }).click();
     await expect(dialog.locator('.cmd-preview')).toHaveText(
       `git bisect start ${historyRows[0].hash.slice(0, 7)} ${good.hash.slice(0, 7)}`,
@@ -52,7 +52,7 @@ test.describe('F-35 E2E · Bisect guiado', () => {
     // Panel con candidato, cambios, rango pendiente y decisiones.
     await expect(panel(page)).toBeVisible();
     await expect(panel(page).locator('.bisect-candidate')).toContainText(historyRows[3].summary);
-    await expect(panel(page).locator('.bisect-candidate')).toContainText('5 pendientes · ≈ 3 pasos');
+    await expect(panel(page).locator('.bisect-candidate')).toContainText('5 pendientes · pasos: ≈ 3');
     await expect(panel(page).locator('#bisect-panel-title')).toHaveText(
       'Buscando la regresión · paso 0 de ≈ 3',
     );

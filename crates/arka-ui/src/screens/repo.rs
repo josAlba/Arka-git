@@ -757,10 +757,10 @@ enum RemoteOp {
 impl RemoteOp {
     fn label(self) -> &'static str {
         match self {
-            RemoteOp::Fetch => "Fetch",
-            RemoteOp::Pull => "Pull",
-            RemoteOp::Push => "Push",
-            RemoteOp::Publish => "Publicar",
+            RemoteOp::Fetch => ts("repo.fetch"),
+            RemoteOp::Pull => ts("repo.pull"),
+            RemoteOp::Push => ts("repo.push"),
+            RemoteOp::Publish => ts("repo.publish"),
         }
     }
 }
@@ -1033,13 +1033,19 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
             let changed = !matches!(result, Ok(false));
             match result {
-                Ok(true) => store.success(format!("{} completado", op.label()), None),
+                Ok(true) => {
+                    store.success(tf("repo.op_done", &[("op", op.label().to_string())]), None)
+                }
                 Ok(false) => store.success(t("repo.fetch_up_to_date"), None),
                 Err(e) => {
                     let retry = retry_remote
                         .get_value()
                         .map(|cb| Callback::new(move |()| cb.run(op)));
-                    store.report_retry(&e, &format!("{} ha fallado", op.label()), retry);
+                    store.report_retry(
+                        &e,
+                        &tf("notify.remote_failed", &[("op", op.label().to_string())]),
+                        retry,
+                    );
                     crate::notify::notify(
                         store,
                         tf("notify.remote_failed", &[("op", op.label().to_string())]),

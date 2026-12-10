@@ -56,11 +56,11 @@ test.describe('F-08 / #159 E2E · Añadir remoto desde GitHub', () => {
     await expect(dialog.locator('input[aria-label="Nombre del remoto"]')).toHaveValue(
       'origin',
     );
-    await expect(dialog.locator('input[aria-label="URL de fetch"]')).toHaveValue(
+    await expect(dialog.locator('input[aria-label="URL para traer"]')).toHaveValue(
       'https://github.com/ana-e2e/api.git',
     );
     await expect(
-      dialog.locator('input[aria-label="URL de push (opcional)"]'),
+      dialog.locator('input[aria-label="URL para publicar (opcional)"]'),
     ).toHaveValue('https://github.com/ana-e2e/api.git');
     await expect(dialog.locator('.remote-picked')).toContainText('ana-e2e/api');
 
@@ -110,7 +110,7 @@ test.describe('F-08 / #159 E2E · Añadir remoto desde GitHub', () => {
     await expect(dialog.locator('.remote-gh-notice')).toContainText(
       'Instala `gh` para elegir el repositorio sin pegar la URL.',
     );
-    await expect(dialog.locator('input[aria-label="URL de fetch"]')).toBeVisible();
+    await expect(dialog.locator('input[aria-label="URL para traer"]')).toBeVisible();
   });
 
   test('URL duplicada: avisa, bloquea el alta y ofrece editar el remoto', async ({

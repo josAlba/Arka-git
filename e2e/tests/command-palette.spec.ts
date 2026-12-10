@@ -34,7 +34,7 @@ test.describe('F-54 E2E · Paleta de comandos', () => {
   }) => {
     await gotoProjects(page);
 
-    const fetchAll = page.getByRole('button', { name: 'Fetch de todos' });
+    const fetchAll = page.getByRole('button', { name: 'Traer todos' });
     await fetchAll.focus();
     await page.keyboard.press('Control+K');
     await expect(page.getByRole('dialog', { name: 'Paleta de comandos' })).toBeVisible();

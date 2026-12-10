@@ -16,7 +16,7 @@ use leptos::prelude::*;
 
 use crate::bisect::{finished, progress, short, verdict_class, verdict_key};
 use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::screens::repo::NewBranchDialog;
@@ -75,12 +75,11 @@ pub fn BisectStartWizard(
     };
     let estimate = move || {
         check.with(|c| match c {
-            Some(Ok(dto)) if dto.good_is_ancestor && dto.candidates > 0 => Some(tf(
-                "bisect.estimate",
-                &[
-                    ("n", dto.candidates.to_string()),
-                    ("steps", dto.steps.to_string()),
-                ],
+            Some(Ok(dto)) if dto.good_is_ancestor && dto.candidates > 0 => Some(tpf(
+                "bisect.estimate_one",
+                "bisect.estimate_many",
+                dto.candidates as usize,
+                &[("steps", dto.steps.to_string())],
             )),
             _ => None,
         })
@@ -189,12 +188,11 @@ pub fn BisectStartWizard(
                                         <div class="bisect-estimate">
                                             <Icon name="target" />
                                             <span>
-                                                {tf(
-                                                    "bisect.estimate",
-                                                    &[
-                                                        ("n", dto.candidates.to_string()),
-                                                        ("steps", dto.steps.to_string()),
-                                                    ],
+                                                {tpf(
+                                                    "bisect.estimate_one",
+                                                    "bisect.estimate_many",
+                                                    dto.candidates as usize,
+                                                    &[("steps", dto.steps.to_string())],
                                                 )}
                                             </span>
                                         </div>
@@ -256,7 +254,7 @@ fn BisectAbortWizard(
         >
             <div class="bisect-summary">
                 <p>{tf("bisect.abort_summary", &[("ref", target.clone())])}</p>
-                <p class="muted">{tf("bisect.abort_decisions", &[("n", decisions.to_string())])}</p>
+                <p class="muted">{tp("bisect.abort_decisions_one", "bisect.abort_decisions_many", decisions)}</p>
                 <CommandPreview>"git bisect reset"</CommandPreview>
             </div>
         </Wizard>
@@ -472,7 +470,7 @@ pub fn BisectPanel(
                                 <span class="muted bisect-meta">
                                     {format!("{} · {}", c.author_name, relative_time(&c.date))}
                                     " · "
-                                    {tf("bisect.remaining", &[("n", remaining.to_string()), ("steps", steps.to_string())])}
+                                    {tpf("bisect.remaining_one", "bisect.remaining_many", remaining as usize, &[("steps", steps.to_string())])}
                                 </span>
                             </div>
                             <div class="bisect-actions" role="group" aria-label=move || t("bisect.verdict_group")>

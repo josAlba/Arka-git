@@ -25,7 +25,7 @@ use crate::components::ui::{Avatar, Dialog, Empty, ErrorState, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
 use crate::history_filters::{active_filter_count, active_filters_label};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
@@ -1017,7 +1017,7 @@ pub fn GraphView(
                     </Show>
                     <span class="muted graph-count">{move || {
                         let more = if has_more.get() { "+" } else { "" };
-                        format!("{}{more}", tf("graph.commits", &[("n", rows.with(Vec::len).to_string())]))
+                        format!("{}{more}", tp("graph.commits_one", "graph.commits_many", rows.with(Vec::len)))
                     }}</span>
                     <div class="graph-actions" role="group" aria-label=move || t("graph.columns_aria")>
                     <button

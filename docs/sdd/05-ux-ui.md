@@ -167,6 +167,38 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
 - **Glosario de género (#271):** «la PR» / «las PR» y «la issue» / «las issues» (femenino, como
   «la petición» y «la incidencia»): «PR abierta», «Issues abiertas», «Nueva issue». El test
   `issue_271_pr_and_issue_are_feminine` vigila las formas masculinas más comunes.
+- **Glosario de verbos git (#283):** la interfaz en español no mezcla idiomas ni usa jerga. Las
+  etiquetas usan el término de la columna «Interfaz»; el verbo git solo aparece en la vista previa
+  del comando equivalente (`.cmd-preview`), nunca como etiqueta, título ni entre paréntesis
+  («Preparados (staged)» no; «Preparados» sí).
+
+  | git | Interfaz (es) | Ejemplos |
+  |---|---|---|
+  | branch | rama | «Nueva rama», «Rama actual» |
+  | commit (sustantivo) | commit | «Hacer commit», «Commit corregido»; nunca «commitear» |
+  | stage / staged / unstage | preparar / preparados / quitar de preparados | «Preparados», «Quitar de preparados» |
+  | stash | stash | «Guardar en el stash», «Stash aplicado» |
+  | fetch | Traer | «Traer», «Traer todos», «Traer automáticamente», «Cambios traídos» |
+  | pull | Actualizar | «Actualizar», «Rama actualizada», «Tipo de actualización» |
+  | push | Publicar | «Publicar», «Forzar publicación con lease» |
+  | checkout / switch | cambiar a | «Cambiar a este commit», «Cambiar a esta PR», «Crear rama y cambiar a ella» |
+  | merge | fusionar / fusión | «Fusionar ramas», «Commit de fusión», «está fusionada» |
+  | fast-forward | avance rápido | «Avance rápido posible» |
+  | sparse checkout | árbol parcial | «Activar árbol parcial» |
+  | reset `--soft/--mixed/--hard` | reset Soft / Mixed / Hard | «Descartar cambios y hacer reset» (botón del modo Hard) |
+  | wizard | asistente paso a paso | «Ejecutar paso a paso», «Abrir asistente paso a paso» |
+
+  Se mantienen como sustantivos técnicos, sin traducir: commit, stash, tag, rebase, cherry-pick,
+  reset, HEAD, worktree, diff, blame, reflog, hook y remoto («origin»). «Asistente» a secas es el
+  panel de IA; para los diálogos guiados se dice «asistente paso a paso».
+  El test `issue_283_spanish_dictionary_follows_the_git_verb_glossary` prohíbe en el diccionario
+  `es` las formas vetadas (`commite…`, `wizard`, `staged`, `fetch`, `pull`, `push`, `checkout`,
+  `fast-forward`, `merge`, `branch`, `--hard`), salvo en la lista blanca de claves que muestran el
+  comando git literal como comando equivalente (`ISSUE_283_COMMAND_PREVIEWS`); «pull request» y los
+  marcadores `{…}` no cuentan.
+- **Plurales pendientes de #271 (#283):** `graph.commits`, `audit.count`, `rules.*`, `bisect.*`,
+  `wizard.ai_models`, `improve.summary`, `worktrees.dirty_count` y `ssh.changes` también son pares
+  `_one`/`_many`.
 - **Separadores:** los datos que comparten fila se separan con « · » (nombre · correo · aviso),
   nunca se concatenan sin espacio.
 - El selector «Idioma de la interfaz» de Ajustes → General persiste `Language` con

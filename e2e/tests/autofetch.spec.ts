@@ -36,7 +36,7 @@ test.describe('F-08.1 E2E · Fetch automático', () => {
     expect('autoFetchMinutes' in defaultSettings).toBe(false);
     await gotoProjects(page);
     await page.getByRole('button', { name: 'Ajustes' }).click();
-    const select = page.getByLabel('Fetch automático');
+    const select = page.getByLabel('Traer automáticamente');
     await expect(select).toHaveValue('5');
     await expect(select.locator('option')).toHaveText([
       'Desactivado',
@@ -81,8 +81,8 @@ test.describe('F-08.1 E2E · Fetch automático', () => {
     expect(call.payload).toMatchObject({ unattended: true });
 
     const status = page.locator('.autofetch-status');
-    await expect(status).toContainText('Fetch ');
-    await expect(status).toHaveAttribute('title', 'Fetch automático cada 5 min');
+    await expect(status).toContainText('Traído ');
+    await expect(status).toHaveAttribute('title', 'Trae cambios automáticamente cada 5 min');
     await expect(page.locator('.autofetch-incoming')).toHaveText('↓3 en origin/develop');
     // Sin toasts por un fetch automático.
     await expect(page.locator('.toast')).toHaveCount(0);
@@ -108,7 +108,7 @@ test.describe('F-08.1 E2E · Fetch automático', () => {
     await expect(status).toHaveClass(/error/);
     await expect(status).toHaveAttribute(
       'title',
-      'El último fetch automático ha fallado: Error de autenticación con el remoto',
+      'No se pudieron traer los cambios automáticamente: Error de autenticación con el remoto',
     );
     await expect(page.locator('.toast')).toHaveCount(0);
   });
@@ -123,7 +123,7 @@ test.describe('F-08.1 E2E · Fetch automático', () => {
     expect(await fetchCalls(page)).toEqual([]);
     await expect(page.locator('.autofetch-status')).toHaveAttribute(
       'title',
-      'Fetch automático desactivado',
+      'Traer automáticamente está desactivado',
     );
   });
 });

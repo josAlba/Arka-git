@@ -192,7 +192,7 @@ pub fn ResetWizard(
                     store.success(
                         tf(
                             "wizard.reset_done",
-                            &[("flag", kind_flag(k).to_string()), ("target", t.clone())],
+                            &[("kind", kind_label(k).to_string()), ("target", t.clone())],
                         ),
                         Some(out.message),
                     );
@@ -431,7 +431,7 @@ pub fn ResetWizard(
                     if step.get() == 0 {
                         t("common.review")
                     } else if kind.get() == ResetKindDto::Hard {
-                        "Reset --hard".to_string()
+                        t("wizard.reset_hard_do")
                     } else {
                         t("wizard.reset_do")
                     },

@@ -212,7 +212,7 @@ test.describe('F-29 E2E · Hooks de git', () => {
       },
     });
     await openMainRepo(page);
-    await page.locator('button.tool', { hasText: 'Push' }).first().click();
+    await page.locator('button.tool', { hasText: 'Publicar' }).first().click();
     const panel = page.getByRole('dialog');
     await expect(panel).toContainText('El hook pre-push ha fallado');
     await expect(panel.locator('.hook-output-text')).toContainText('tests rotos');

@@ -99,9 +99,9 @@ test.describe('F-30 E2E · Comparar ramas, tags o commits', () => {
     await openMainRepo(page);
     await openCompare(page);
 
-    await expect(page.locator('.compare-state')).toHaveText('Fast-forward posible');
+    await expect(page.locator('.compare-state')).toHaveText('Avance rápido posible');
     await page.locator('.compare-merge').click();
-    const wizard = page.getByRole('dialog', { name: 'Integrar ramas (merge)' });
+    const wizard = page.getByRole('dialog', { name: 'Fusionar ramas' });
     await expect(wizard).toBeVisible();
     await wizard.getByRole('button', { name: 'Siguiente →' }).click();
     await expect(wizard.getByRole('radio', { checked: true })).toContainText('ff-only');
