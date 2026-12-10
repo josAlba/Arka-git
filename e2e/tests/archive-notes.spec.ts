@@ -143,7 +143,7 @@ test.describe('F-38 E2E · Archivar y notas de commit', () => {
     await editor.getByRole('button', { name: 'Siguiente →' }).click();
     await expect(editor.locator('.cmd-preview')).toHaveText('git notes add -f -F - a1b2c3d');
     await expect(editor).toContainText('no crea un commit nuevo');
-    await expect(editor).toContainText('no se suben con el push normal');
+    await expect(editor).toContainText('no se suben al publicar la rama');
     await editor.getByRole('button', { name: 'Guardar nota' }).click();
     await expect(editor).toHaveCount(0);
     expect((await calls(page, 'vc.notes.set')).at(-1)?.payload).toEqual(
