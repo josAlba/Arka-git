@@ -108,6 +108,41 @@ for (const theme of THEMES) {
 }
 
 /**
+ * #269: con el detalle y el asistente abiertos el historial sigue siendo usable. El detalle
+ * pasa a un cajón superpuesto, el mensaje conserva 240 px, «Rama / Tag» va en chips por
+ * debajo de 1366 px y la cabecera del grafo no muestra «GRA…» cortado.
+ */
+test.describe('#269 historial con el detalle y el asistente abiertos', () => {
+  for (const width of [1280, 1440]) {
+    test(`${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await gotoProjects(page);
+      await openMainRepo(page);
+      await page.locator('.graph-row').nth(1).click();
+      await expect(page.locator('#repo-detail-panel')).toBeVisible();
+      await page.keyboard.press('Control+I');
+      await expect(page.locator('.assistant-panel')).toBeVisible();
+
+      await expect(page.locator('.graph-layout')).toHaveClass(/detail-drawer/);
+      const message = (await page.locator('.graph-columns-header > .graph-col.grow').boundingBox())!;
+      expect(message.width).toBeGreaterThanOrEqual(240);
+      await expect(page.locator('.graph-col-label', { hasText: /^Grafo$/i })).toHaveCount(0);
+      await expect(page.locator('.graph-col-icon')).toHaveAttribute('aria-label', 'Grafo');
+      if (width < 1366) {
+        await expect(page.locator('.graph-col-label', { hasText: /^Rama/i })).toHaveCount(0);
+        await expect(page.locator('.graph-refs-cell.inline').first()).toBeVisible();
+      }
+      await expectCleanLayout(page, `Historial ${width}px con asistente`, '.graph-wrap');
+
+      // El cajón se cierra con Escape.
+      await page.locator('#repo-detail-panel button').first().press('Escape');
+      await expect(page.locator('#repo-detail-panel')).toBeHidden();
+    });
+  }
+});
+
+/**
  * #250: en tema claro los colores semánticos (ok, aviso, peligro, acento y carriles del
  * grafo) se usaban con los tonos del tema oscuro y no llegaban a 4,5:1 como texto.
  */

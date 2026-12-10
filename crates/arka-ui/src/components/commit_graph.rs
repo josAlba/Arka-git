@@ -17,7 +17,9 @@ use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktr
 use crate::gravatar::{
     avatar_cache_key, graph_node_avatar_size, graph_node_avatar_visible, gravatar_url,
 };
+use crate::history_layout::{ColumnWidths, fit_meta_columns, graph_header_icon};
 use crate::i18n::{t, tf, ts};
+use crate::icons::Icon;
 use crate::store::Store;
 use crate::util::{format_date, locale_string, relative_time};
 
@@ -249,7 +251,11 @@ pub fn CommitGraph(
     /// desplazarse.
     #[prop(optional)]
     saved_scroll: Option<RwSignal<f64>>,
+    /// #269: la columna «Rama / Tag» se pinta como chips al inicio del mensaje.
+    #[prop(optional, into)]
+    refs_inline: Option<Signal<bool>>,
 ) -> impl IntoView {
+    let refs_inline = refs_inline.unwrap_or_else(|| Signal::derive(|| false));
     let signatures = signatures.unwrap_or_else(|| Signal::derive(HashMap::new));
     let ref_drag = RwSignal::new(None::<RefDrag>);
     // Tras soltar, el navegador emite un `click` que no debe abrir el commit de origen.
@@ -268,6 +274,8 @@ pub fn CommitGraph(
     let scroll_top = RwSignal::new(0.0f64);
     let height = RwSignal::new(600.0f64);
     let scrollbar = RwSignal::new(0.0f64);
+    // #269: ancho útil del historial (sin la barra de scroll), para repartir las columnas.
+    let width = RwSignal::new(0.0f64);
     // #162: los fallos de Gravatar se recuerdan por hash de email durante la sesión del grafo.
     // Así el scroll no vuelve a pedir una foto que ya respondió 404.
     let failed_avatars = StoredValue::new_local(HashSet::<String>::new());
@@ -282,10 +290,12 @@ pub fn CommitGraph(
             return;
         }
         height.set(f64::from(el.client_height()));
+        width.set(f64::from(el.client_width()));
         scrollbar.set(f64::from(el.offset_width() - el.client_width()).max(0.0));
         let target = el.clone();
         let cb = Closure::<dyn FnMut()>::new(move || {
             height.try_set(f64::from(target.client_height()));
+            width.try_set(f64::from(target.client_width()));
             // La cabecera vive fuera del scroller: compensa el ancho de la barra de scroll
             // para que sus columnas queden alineadas con las filas.
             scrollbar.try_set(f64::from(target.offset_width() - target.client_width()).max(0.0));
@@ -338,11 +348,29 @@ pub fn CommitGraph(
     // #173: columna «Rama / Tag» a la izquierda del grafo (como en los clientes de escritorio).
     let refs_width = Memo::new(move |_| {
         columns.with(|c| {
-            if c.show_refs {
+            if c.show_refs && !refs_inline.get() {
                 f64::from(c.refs_width)
             } else {
                 0.0
             }
+        })
+    });
+    // #269: chips de rama dentro del mensaje (ventanas estrechas).
+    let refs_chips = Memo::new(move |_| refs_inline.get() && columns.with(|c| c.show_refs));
+    // #269: columnas de metadatos que caben dejando al mensaje su mínimo.
+    let meta = Memo::new(move |_| {
+        let fixed = refs_width.get() + graph_width.get() + 12.0;
+        columns.with(|c| {
+            fit_meta_columns(
+                width.get(),
+                &ColumnWidths {
+                    fixed,
+                    author: author_column_visible(c.author_mode)
+                        .then_some(f64::from(c.author_width)),
+                    date: c.show_date.then_some(f64::from(c.date_width)),
+                    hash: c.show_hash.then_some(f64::from(c.hash_width)),
+                },
+            )
         })
     });
     let range = Memo::new(move |_| {
@@ -697,19 +725,19 @@ pub fn CommitGraph(
     // así el separador que se está arrastrando no se vuelve a crear (y no pierde la
     // captura del puntero) en cada cambio de ancho.
     let visibility = Memo::new(move |_| {
+        let m = meta.get();
         columns.with(|c| {
             (
                 c.show_graph,
-                author_column_visible(c.author_mode),
-                c.show_date,
-                c.show_hash,
-                c.show_refs,
+                m.author,
+                m.date,
+                m.hash,
+                c.show_refs && !refs_inline.get(),
             )
         })
     });
     let header = move || {
-        let (show_graph, show_author, show_date, show_hash, _) = visibility.get();
-        let show_refs = columns.with_untracked(|c| c.show_refs);
+        let (show_graph, show_author, show_date, show_hash, show_refs) = visibility.get();
         view! {
             <div
                 class="graph-columns-header"
@@ -736,7 +764,17 @@ pub fn CommitGraph(
                         class="graph-col"
                         style=move || format!("width: {}px; padding-left: 8px", graph_width.get())
                     >
-                        <span class="graph-col-label">{move || t("graph.column_graph")}</span>
+                        // #269: un icono si cabe entero o nada; nunca «GRA…» cortado.
+                        {move || graph_header_icon(graph_width.get()).then(|| view! {
+                            <span
+                                class="graph-col-icon"
+                                role="img"
+                                aria-label=move || t("graph.column_graph")
+                                title=move || t("graph.column_graph")
+                            >
+                                <Icon name="branch" />
+                            </span>
+                        })}
                         <ColumnResizer
                             value=graph_value
                             min=0
@@ -1064,7 +1102,11 @@ pub fn CommitGraph(
                                 >
                                     {move || {
                                         let w = refs_width.get();
-                                        (w > 0.0).then(|| {
+                                        // #269: en ventanas estrechas, chips al inicio del mensaje.
+                                        let inline = refs_chips.get()
+                                            && (row_refs.iter().any(|rf| rf.kind != RefKind::Head)
+                                                || !row_worktrees.is_empty());
+                                        (w > 0.0 || inline).then(|| {
                                             let mut chips: Vec<AnyView> = row_refs
                                                 .iter()
                                                 .filter(|rf| rf.kind != RefKind::Head)
@@ -1166,8 +1208,13 @@ pub fn CommitGraph(
                                             };
                                             view! {
                                                 <div
-                                                    class=if draggable { "graph-refs-cell draggable" } else { "graph-refs-cell" }
-                                                    style=format!("width: {w}px")
+                                                    class=match (draggable, inline) {
+                                                        (true, true) => "graph-refs-cell inline draggable",
+                                                        (true, false) => "graph-refs-cell draggable",
+                                                        (false, true) => "graph-refs-cell inline",
+                                                        (false, false) => "graph-refs-cell",
+                                                    }
+                                                    style=if inline { String::new() } else { format!("width: {w}px") }
                                                     title=if draggable {
                                                         format!("{all}\n{}", t("graph.drag_ref_hint"))
                                                     } else {
@@ -1189,7 +1236,7 @@ pub fn CommitGraph(
                                                     {(total > 1).then(|| view! {
                                                         <span class="ref-more">{format!("+{}", total - 1)}</span>
                                                     })}
-                                                    {(total > 0).then(|| view! {
+                                                    {(total > 0 && !inline).then(|| view! {
                                                         <span class="graph-ref-line" style=format!("background: {refs_color}")></span>
                                                     })}
                                                 </div>
@@ -1238,7 +1285,7 @@ pub fn CommitGraph(
                                     </span>
                                     {move || {
                                         let c = columns.get();
-                                        if !author_column_visible(c.author_mode) {
+                                        if !meta.get().author {
                                             return ().into_any();
                                         }
                                         let content = match c.author_mode {
@@ -1281,7 +1328,7 @@ pub fn CommitGraph(
                                     }}
                                     {move || {
                                         let c = columns.get();
-                                        if !c.show_date {
+                                        if !meta.get().date {
                                             return ().into_any();
                                         }
                                         let text = if c.relative_date {
@@ -1305,7 +1352,7 @@ pub fn CommitGraph(
                                     }}
                                     {move || {
                                         let c = columns.get();
-                                        if !c.show_hash {
+                                        if !meta.get().hash {
                                             return ().into_any();
                                         }
                                         view! {

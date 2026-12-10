@@ -8,6 +8,7 @@ use arka_contract::{
     VcBranches, VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
 };
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 use crate::binary_diff::commit_sides;
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
@@ -25,6 +26,7 @@ use crate::components::ui::{Avatar, Dialog, Empty, ErrorState, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
 use crate::history_filters::{active_filter_count, active_filters_label};
+use crate::history_layout::{DetailMode, Panels, history_layout};
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
@@ -838,6 +840,37 @@ pub fn GraphView(
         }
         open
     });
+    // #269: reparto del ancho según la ventana y los paneles abiertos (asistente, barra
+    // lateral y detalle). La decisión es pura: `history_layout`.
+    let window_width = || {
+        window()
+            .inner_width()
+            .ok()
+            .and_then(|w| w.as_f64())
+            .unwrap_or(1440.0)
+    };
+    let viewport = RwSignal::new(window_width());
+    let resize = window_event_listener(leptos::ev::resize, move |_| {
+        viewport.try_set(window_width());
+    });
+    on_cleanup(move || resize.remove());
+    let assistant_open = store.assistant_open(&base.get_value());
+    let layout = Memo::new(move |_| {
+        history_layout(&Panels {
+            viewport: viewport.get(),
+            sidebar: store
+                .sidebar_open
+                .get()
+                .then(|| f64::from(store.sidebar_width.get())),
+            assistant: assistant_open
+                .get()
+                .then(|| f64::from(store.assistant_width.get())),
+            detail: panel_open
+                .get()
+                .then(|| f64::from(store.detail_width.get())),
+        })
+    });
+    let detail_drawer = move || layout.with(|l| l.detail == DetailMode::Drawer);
     let wip = Memo::new(move |_| {
         status.with(|status| status.as_ref().map(wip_groups).unwrap_or_default())
     });
@@ -1001,7 +1034,9 @@ pub fn GraphView(
 
     view! {
         <div
-            class="row graph-layout"
+            class=move || {
+                if detail_drawer() { "row graph-layout detail-drawer" } else { "row graph-layout" }
+            }
             style=move || format!("flex: 1; min-width: 0; align-items: stretch; gap: 0; --detail-w: {}px", store.detail_width.get())
         >
             <div class="graph-wrap">
@@ -1282,6 +1317,7 @@ pub fn GraphView(
                     </p>
                     <CommitGraph
                         saved_scroll=store.history_scroll(&path.get_value())
+                        refs_inline=Signal::derive(move || layout.with(|l| l.refs_inline))
                         signatures=signatures
                         on_visible=on_visible
                         rows=rows
@@ -1817,6 +1853,18 @@ pub fn GraphView(
                 id="repo-detail-panel"
                 class="detail-panel"
                 hidden=move || (!panel_open.get()).then_some("")
+                // #269: el cajón superpuesto se cierra con Escape (vuelve el foco al historial).
+                on:keydown=move |e: web_sys::KeyboardEvent| {
+                    if e.key() == "Escape" && !e.default_prevented() && detail_drawer() {
+                        e.prevent_default();
+                        panel_open.set(false);
+                        if let Some(el) = document().query_selector(".graph-scroll").ok().flatten()
+                            && let Ok(el) = el.dyn_into::<web_sys::HtmlElement>()
+                        {
+                            let _ = el.focus();
+                        }
+                    }
+                }
             >
                 {move || {
                     if !panel_open.get() {
