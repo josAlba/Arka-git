@@ -413,9 +413,9 @@ Ver [07](07-integracion-github.md).
 - **F-13.5** Listar issues abiertas con labels y filtros; ver detalle; crear issue; crear rama desde issue.
 - **F-13.6** Crear repositorio en GitHub (F-01.3), clonar de la lista (F-01.4) y elegir un repo para añadirlo como
   remoto del repositorio abierto (#159). El picker de **Mis repos** se comparte entre clonar y añadir remoto.
-- **F-13.7** Sin remotos, la pestaña **GitHub** del repositorio se muestra deshabilitada (también en el menú «Más»)
+- **F-13.7** Sin remotos, la pestaña **GitHub** del repositorio se muestra deshabilitada (también en el menú «Herramientas»)
   (`aria-disabled`, con la explicación en el tooltip y en `aria-description`); las flechas del `tablist` la saltan,
-  en el menú «Más» se puede enfocar pero no elegir y, si era la vista activa, se vuelve al Historial (#288).
+  en el menú «Herramientas» se puede enfocar pero no elegir y, si era la vista activa, se vuelve al Historial (#288).
 
 ## F-14 · Ajustes — P0
 - Identidad git (user.name/email global y por repo), tema (oscuro/claro/sistema), idioma (es/en),
@@ -428,8 +428,10 @@ Ver [07](07-integracion-github.md).
 **Historia**: Como usuario quiero trabajar en varias ramas a la vez con worktrees, viéndolos y cambiando entre ellos
 como si fueran pestañas, sin recordar comandos.
 
-- **F-16.1** Barra de worktrees bajo la pestaña del repositorio: una "sub-pestaña" por worktree con rama, indicador
-  de cambios sin commit (●), y marca del principal. Clic = cambiar el contexto de toda la vista a ese worktree.
+- **F-16.1** Selector de worktrees en la barra del repositorio (#281): un botón con el color y la rama del worktree
+  activo (y el número de worktrees si hay más de uno) abre un panel con una "sub-pestaña" por worktree con rama,
+  indicador de cambios sin commit (●), marca del principal y sus acciones, más «+ Worktree» y «Limpiar huérfanos».
+  Clic = cambiar el contexto de toda la vista a ese worktree. `Escape` cierra el panel y devuelve el foco al botón.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
 - **F-16.3** Eliminar worktree (wizard): muestra cambios sin commit que se perderían; opción "forzar" solo si hay

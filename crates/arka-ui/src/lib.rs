@@ -42,6 +42,7 @@ pub mod patches;
 pub mod project_cards;
 pub mod reflog_view;
 pub mod remote_helpers;
+pub mod repo_bars;
 pub mod repo_view;
 pub mod reset_view;
 pub mod review;

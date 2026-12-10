@@ -1501,6 +1501,25 @@ select {
   background: var(--border);
   margin: 0 6px;
 }
+/* #281: ya no hay barra de worktrees; la barra del repositorio ocupa también la fila 2
+   (vacía, altura 0) para que la barra lateral, el centro y los paneles sigan en la 3. */
+.repo > .toolbar {
+  grid-row: 1 / 3;
+}
+/* #281: grupos de acciones (Sincronizar, Paneles): controles juntos, sin separador. */
+.tool-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.panels-group .tool.icon-tool {
+  min-width: 32px;
+  padding: 6px;
+}
+.panels-group .tool .ico {
+  font-size: var(--font-xl);
+}
 .tool {
   display: flex;
   flex-direction: column-reverse;
@@ -2895,22 +2914,108 @@ select {
   color: var(--danger);
 }
 /* ───────── Worktrees (F-16) ───────── */
-.worktabs {
-  grid-column: 1 / -1;
-  display: flex;
+/* #281: selector de worktrees en la barra del repositorio (rama actual + lista en un panel). */
+.worktree-switch-wrap {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.worktree-switch {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 34px;
-  padding: 3px 10px;
-  background: var(--bg-1);
-  border-bottom: 1px solid var(--border);
+  gap: 6px;
+  max-width: 240px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+.worktree-switch:hover,
+.worktree-switch-wrap.open .worktree-switch {
+  background: var(--bg-3);
+}
+.worktree-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.worktree-switch .icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.worktree-switch-branch {
+  min-width: 0;
+}
+.worktree-switch-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-0);
+  color: var(--fg-1);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+.worktree-switch .caret-icon {
+  display: inline-grid;
+  place-items: center;
+  color: var(--fg-2);
+  transition: transform var(--transition);
+}
+.worktree-switch[aria-expanded='true'] .caret-icon {
+  transform: rotate(180deg);
+}
+/* Por debajo del selector de color (`.color-pop`, 29/30), que se abre desde una fila. */
+.worktree-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 27;
+}
+.worktabs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: var(--bg-2);
+}
+.worktree-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 28;
+  min-width: 300px;
+  max-width: min(420px, 80vw);
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
 }
 .worktabs-list {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   min-width: 0;
-  overflow-x: auto;
+}
+.worktabs-actions {
+  display: flex;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.worktree-popover .worktab {
+  max-width: none;
+}
+.worktree-popover .worktab-tab {
+  flex: 1 1 auto;
+}
+.worktree-popover .worktab-tab .ellipsis {
+  max-width: 220px;
 }
 .worktab {
   display: flex;

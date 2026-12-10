@@ -1,14 +1,14 @@
-//! #230 / #256: barra de pestañas del repositorio.
+//! #230 / #256 / #281: barra de pestañas del repositorio.
 //!
 //! Las pestañas nunca se parten en varias líneas ni se muestran cortadas. La barra muestra
-//! solo las principales ([`PRIMARY_TABS`]: Historial, Cambios, Actividad y GitHub) que
-//! quepan en su ancho, y el resto pasa a un menú «Más ▾» al final. La pestaña
+//! solo las principales ([`PRIMARY_VIEWS`]: Historial, Cambios, GitHub y Salud) que
+//! quepan en su ancho, y el resto pasa al menú «Herramientas ▾» al final. La pestaña
 //! activa siempre está a la vista: si estaba en el menú, ocupa el sitio de la última
 //! visible. Un `ResizeObserver` (barra y pestañas) mide los anchos y recalcula el reparto
 //! con [`fit_tabs`], que es lógica pura y probada.
 //!
 //! Todas las pestañas siguen en el mismo `tablist` (las desbordadas, con `hidden`), así que
-//! las flechas, `Inicio` y `Fin` recorren las doce como antes. El botón «Más» anuncia el
+//! las flechas, `Inicio` y `Fin` recorren las doce como antes. El botón «Herramientas» anuncia el
 //! menú con `aria-haspopup`/`aria-expanded`; sus elementos son `menuitemradio` y se
 //! recorren con flechas, `Inicio` y `Fin`; `Escape` lo cierra y devuelve el foco al botón.
 
@@ -20,6 +20,7 @@ use wasm_bindgen::closure::Closure;
 
 use crate::i18n::t;
 use crate::icons::Icon;
+use crate::repo_bars::{PRIMARY_VIEWS, VIEW_ORDER};
 use crate::store::RepoView;
 use crate::tab_strip::{TabFit, enabled_key_target, fit_tabs, menu_key_target};
 
@@ -27,26 +28,38 @@ use crate::tab_strip::{TabFit, enabled_key_target, fit_tabs, menu_key_target};
 /// el test de claves huérfanas de i18n la encuentre.
 type TabSpec = (RepoView, &'static str, fn() -> String);
 
-const TABS: [TabSpec; 12] = [
-    (RepoView::Graph, "branch", || t("repo.history")),
-    (RepoView::Changes, "file", || t("repo.changes")),
-    (RepoView::Activity, "chart", || t("repo.activity")),
-    (RepoView::GitHub, "pull-request", || t("repo.github")),
-    (RepoView::Memory, "memory", || t("repo.memory")),
-    (RepoView::Health, "health", || t("repo.health")),
-    (RepoView::Reflog, "history", || t("repo.reflog")),
-    (RepoView::Submodules, "package", || t("repo.submodules")),
-    (RepoView::Hooks, "webhook", || t("repo.hooks")),
-    (RepoView::Compare, "swap", || t("repo.compare")),
-    (RepoView::Review, "eye", || t("repo.review")),
-    (RepoView::Notes, "note", || t("repo.notes")),
-];
+/// Icono y nombre de cada vista.
+const fn spec(view: RepoView) -> TabSpec {
+    match view {
+        RepoView::Graph => (view, "branch", || t("repo.history")),
+        RepoView::Changes => (view, "file", || t("repo.changes")),
+        RepoView::GitHub => (view, "pull-request", || t("repo.github")),
+        RepoView::Health => (view, "health", || t("repo.health")),
+        RepoView::Activity => (view, "chart", || t("repo.activity")),
+        RepoView::Memory => (view, "memory", || t("repo.memory")),
+        RepoView::Reflog => (view, "history", || t("repo.reflog")),
+        RepoView::Submodules => (view, "package", || t("repo.submodules")),
+        RepoView::Hooks => (view, "webhook", || t("repo.hooks")),
+        RepoView::Compare => (view, "swap", || t("repo.compare")),
+        RepoView::Review => (view, "eye", || t("repo.review")),
+        RepoView::Notes => (view, "note", || t("repo.notes")),
+    }
+}
 
-/// Pestañas principales: las `PRIMARY_TABS` primeras de [`TABS`] van en la barra; el resto
-/// vive en el menú «Más» (salvo la activa, que se muestra tras ellas).
-const PRIMARY_TABS: usize = 4;
+/// #281: pestañas en el orden de [`VIEW_ORDER`]. Las `PRIMARY_VIEWS` primeras (Historial,
+/// Cambios, GitHub y Salud) van en la barra; el resto vive en el menú «Herramientas» (salvo
+/// la activa, que se muestra tras ellas).
+const TABS: [TabSpec; VIEW_ORDER.len()] = {
+    let mut tabs = [spec(RepoView::Graph); VIEW_ORDER.len()];
+    let mut i = 0;
+    while i < VIEW_ORDER.len() {
+        tabs[i] = spec(VIEW_ORDER[i]);
+        i += 1;
+    }
+    tabs
+};
 
-/// Id del menú «Más», para `aria-controls`.
+/// Id del menú «Herramientas», para `aria-controls`.
 const MENU_ID: &str = "repo-tabs-more-menu";
 
 /// Clase que muestra temporalmente todo lo oculto para medirlo (en el mismo frame).
@@ -100,7 +113,7 @@ fn measure_fit(
         available,
         more_width,
         active,
-        PRIMARY_TABS,
+        PRIMARY_VIEWS,
     ))
 }
 

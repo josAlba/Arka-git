@@ -13,6 +13,7 @@ use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
+use crate::repo_bars::{active_worktree_index, is_active_worktree};
 use crate::store::{Store, TerminalRequest};
 use crate::terminal;
 use crate::util::{spawn, use_async};
@@ -126,10 +127,26 @@ fn WorktreeColorPicker(
 pub fn WorktreeBar(
     repo: String,
     #[prop(into)] active: Signal<Option<String>>,
+    /// #281: rama del worktree activo, que muestra el botón del selector.
+    #[prop(into)]
+    branch: Signal<String>,
     #[prop(into)] on_select: Callback<String>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
+    // #281: el selector vive en la barra del repositorio; la lista se abre en un panel.
+    let open = RwSignal::new(false);
+    let trigger = NodeRef::<leptos::html::Button>::new();
+    let close = move |refocus: bool| {
+        open.set(false);
+        if refocus && let Some(el) = trigger.get_untracked() {
+            let _ = el.focus();
+        }
+    };
+    let on_select = Callback::new(move |path: String| {
+        open.set(false);
+        on_select.run(path);
+    });
     let base = StoredValue::new(repo.clone());
     let state = store.repo(&repo);
     let list = use_async(move || {
@@ -230,10 +247,7 @@ pub fn WorktreeBar(
                 let terminal_branch = branch.clone();
                 let terminal_title = tf("worktrees.open_terminal", &[("branch", branch.clone())]);
                 let selected = Signal::derive(move || {
-                    active
-                        .get()
-                        .as_deref()
-                        .map_or(is_main, |current| current == selected_path)
+                    is_active_worktree(active.get().as_deref(), &selected_path, is_main)
                 });
                 view! {
                     <div
@@ -374,28 +388,123 @@ pub fn WorktreeBar(
         )
     };
 
+    // Color y número de worktrees para el botón del selector.
+    let active_color = move || {
+        list.data.with(|data| {
+            let items = data.as_ref()?;
+            let pairs: Vec<(&str, bool)> =
+                items.iter().map(|w| (w.path.as_str(), w.is_main)).collect();
+            active_worktree_index(active.get().as_deref(), &pairs)
+                .map(|i| worktree_color(items[i].color))
+        })
+    };
+    let count = move || list.data.with(|d| d.as_ref().map_or(0, Vec::len));
+    let open_popover = move || {
+        open.set(true);
+        request_animation_frame(move || {
+            let target = document()
+                .query_selector("#worktree-popover .worktab.active .worktab-tab")
+                .ok()
+                .flatten()
+                .or_else(|| {
+                    document()
+                        .query_selector("#worktree-popover button")
+                        .ok()
+                        .flatten()
+                });
+            if let Some(el) = target
+                .and_then(|el| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(el).ok())
+            {
+                let _ = el.focus();
+            }
+        });
+    };
+    let on_popover_keydown = move |e: leptos::ev::KeyboardEvent| {
+        if e.key() == "Escape" {
+            e.prevent_default();
+            e.stop_propagation();
+            close(true);
+        }
+    };
+
     view! {
-        <div class="worktabs">
-            <div class="worktabs-list" role="group" aria-label=move || t("worktrees.group")>
-                {tabs}
-            </div>
-            {empty()}
-            <span class="grow"></span>
+        <div class="worktree-switch-wrap" class:open=move || open.get()>
             <button
-                class="btn ghost sm worktabs-action"
-                title=move || t("worktrees.create")
-                on:click=move |_| create_open.set(true)
+                type="button"
+                class="worktree-switch"
+                node_ref=trigger
+                aria-haspopup="dialog"
+                aria-expanded=move || open.get().to_string()
+                aria-controls="worktree-popover"
+                aria-label=move || tf("worktrees.switch_aria", &[("branch", branch.get())])
+                title=move || t("worktrees.switch_title")
+                on:click=move |_| if open.get_untracked() { close(false) } else { open_popover() }
+                on:keydown=move |e: leptos::ev::KeyboardEvent| {
+                    if e.key() == "ArrowDown" && !open.get_untracked() {
+                        e.prevent_default();
+                        open_popover();
+                    }
+                }
             >
-                <Icon name="plus" />
-                "Worktree"
+                <span
+                    class="worktree-dot"
+                    style=move || active_color().map(|c| format!("background: {c}")).unwrap_or_default()
+                ></span>
+                <Icon name="branch" />
+                <span class="ellipsis worktree-switch-branch" title=move || t("repo.branch_current")>
+                    {move || branch.get()}
+                </span>
+                {move || {
+                    let n = count();
+                    (n > 1).then(|| view! { <span class="worktree-switch-count" aria-hidden="true">{n}</span> })
+                }}
+                <span class="caret-icon" aria-hidden="true"><Icon name="chevron-down" /></span>
             </button>
-            <button
-                class="btn ghost sm worktabs-action"
-                title=move || t("worktrees.prune")
-                on:click=move |_| prune_open.set(true)
-            >
-                {move || t("worktrees.clean_orphans")}
-            </button>
+            <Show when=move || open.get()>
+                <div
+                    class="worktree-popover-backdrop"
+                    on:click=move |_| close(false)
+                    on:contextmenu=move |e: web_sys::MouseEvent| {
+                        e.prevent_default();
+                        close(false);
+                    }
+                ></div>
+                <div
+                    class="worktabs worktree-popover"
+                    id="worktree-popover"
+                    role="dialog"
+                    aria-label=move || t("worktrees.group")
+                    on:keydown=on_popover_keydown
+                >
+                    <div class="worktabs-list" role="group" aria-label=move || t("worktrees.group")>
+                        {tabs}
+                    </div>
+                    {empty()}
+                    <div class="worktabs-actions">
+                        <button
+                            class="btn ghost sm worktabs-action"
+                            title=move || t("worktrees.create")
+                            on:click=move |_| {
+                                close(false);
+                                create_open.set(true);
+                            }
+                        >
+                            <Icon name="plus" />
+                            "Worktree"
+                        </button>
+                        <button
+                            class="btn ghost sm worktabs-action"
+                            title=move || t("worktrees.prune")
+                            on:click=move |_| {
+                                close(false);
+                                prune_open.set(true);
+                            }
+                        >
+                            {move || t("worktrees.clean_orphans")}
+                        </button>
+                    </div>
+                </div>
+            </Show>
         </div>
         {move || {
             create_open

@@ -15,6 +15,10 @@ pub fn RemoteManager(
     repo: String,
     #[prop(into)] remotes: Signal<Option<Vec<RemoteDto>>>,
     add_open: RwSignal<bool>,
+    /// #281: ramas de cada remoto, que se pintan bajo su fila (así el nombre del remoto
+    /// aparece una sola vez en la barra lateral).
+    #[prop(optional)]
+    branches_of: Option<Callback<String, AnyView>>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let path = StoredValue::new(repo);
@@ -63,47 +67,51 @@ pub fn RemoteManager(
                 let name_force = remote.name.clone();
                 let name_edit = remote.name.clone();
                 let name_delete = remote.name.clone();
+                let name_branches = remote.name.clone();
                 let title = format!(
                     "fetch: {}\npush: {}",
                     remote.fetch_url, remote.push_url
                 );
                 view! {
-                    <div class="side-item remote-config" role="listitem" title=title>
-                        <span class="side-ico"><Icon name="cloud" /></span>
-                        <span class="remote-main">
-                            <span class="remote-name ellipsis">{remote.name.clone()}</span>
-                            <span class="remote-url mono ellipsis">"fetch: " {remote.fetch_url.clone()}</span>
-                            <span class="remote-url mono ellipsis">"push: " {remote.push_url.clone()}</span>
-                        </span>
-                        <span class="actions">
-                            <button
-                                class="btn ghost sm"
-                                title=move || t("remotes.force_push")
-                                aria-label=move || tf("remotes.force_push_aria", &[("name", name_force.clone())])
-                                on:click=move |_| {
-                                    force_remote.set(Some(r1.name.clone()));
-                                    force_open.set(true);
-                                }
-                            >
-                                <Icon name="rocket" />
-                            </button>
-                            <button
-                                class="btn ghost sm"
-                                title=move || t("remotes.edit")
-                                aria-label=move || tf("remotes.edit_aria", &[("name", name_edit.clone())])
-                                on:click=move |_| edit.set(Some(r2.clone()))
-                            >
-                                <Icon name="pencil" />
-                            </button>
-                            <button
-                                class="btn ghost sm"
-                                title=move || t("remotes.delete")
-                                aria-label=move || tf("remotes.delete_aria", &[("name", name_delete.clone())])
-                                on:click=move |_| delete.set(Some(r3.clone()))
-                            >
-                                <Icon name="close" />
-                            </button>
-                        </span>
+                    <div class="remote-group" role="listitem">
+                        <div class="side-item remote-config" title=title>
+                            <span class="side-ico"><Icon name="cloud" /></span>
+                            <span class="remote-main">
+                                <span class="remote-name ellipsis">{remote.name.clone()}</span>
+                                <span class="remote-url mono ellipsis">"fetch: " {remote.fetch_url.clone()}</span>
+                                <span class="remote-url mono ellipsis">"push: " {remote.push_url.clone()}</span>
+                            </span>
+                            <span class="actions">
+                                <button
+                                    class="btn ghost sm"
+                                    title=move || t("remotes.force_push")
+                                    aria-label=move || tf("remotes.force_push_aria", &[("name", name_force.clone())])
+                                    on:click=move |_| {
+                                        force_remote.set(Some(r1.name.clone()));
+                                        force_open.set(true);
+                                    }
+                                >
+                                    <Icon name="rocket" />
+                                </button>
+                                <button
+                                    class="btn ghost sm"
+                                    title=move || t("remotes.edit")
+                                    aria-label=move || tf("remotes.edit_aria", &[("name", name_edit.clone())])
+                                    on:click=move |_| edit.set(Some(r2.clone()))
+                                >
+                                    <Icon name="pencil" />
+                                </button>
+                                <button
+                                    class="btn ghost sm"
+                                    title=move || t("remotes.delete")
+                                    aria-label=move || tf("remotes.delete_aria", &[("name", name_delete.clone())])
+                                    on:click=move |_| delete.set(Some(r3.clone()))
+                                >
+                                    <Icon name="close" />
+                                </button>
+                            </span>
+                        </div>
+                        {move || branches_of.map(|f| f.run(name_branches.clone()))}
                     </div>
                 }
             })

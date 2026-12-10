@@ -12,9 +12,11 @@
 Repositorios ───────┬─ Tarjetas / lista, grupos, filtros, escanear
                     └─ Wizards: Abrir · Inicializar · Clonar
 Repositorio (pestaña)
- ├─ Barra de worktrees (sub-pestañas de color)              [F-16]
- ├─ Barra lateral: Ramas locales · Remotas · Tags · Stashes · Worktrees · PRs · Issues
- ├─ Centro (vistas): Grafo [F-02] · Cambios [F-04] · Actividad [F-03] · PRs [F-13] · Issues [F-13] · Salud [F-17]
+ ├─ Barra del repositorio: nombre · selector de worktrees [F-16] · Deshacer · Sincronizar (Traer, Actualizar,
+ │  Publicar) · Rama · Stash · Integrar · Paneles (iconos: Asistente, Auditoría, Terminal, Carpeta)   (#281)
+ ├─ Barra lateral: Stashes · Ramas locales · Remotos (cada remoto una vez, con sus ramas debajo) · Tags · Worktrees
+ ├─ Centro (vistas): Historial [F-02] · Cambios [F-04] · GitHub [F-13] · Salud [F-17] y, en «Herramientas ▾»,
+ │  Actividad [F-03] · Memoria · Reflog · Dependencias · Hooks · Comparar · Revisión · Notas   (#256, #281)
  ├─ Panel derecho: Detalle de commit o WIP / formulario de commit / detalle de PR
  └─ Panel inferior: Terminales por worktree [F-18] · Auditoría de comandos [F-15]
 Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) · Terminal · IA · Perfiles · Integraciones · Claves SSH · Git · Firmas · Avanzado
