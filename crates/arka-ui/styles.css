@@ -17273,12 +17273,12 @@ button.sig-badge:focus-visible {
 }
 .view-header h2 {
   margin: 0 0 3px;
-  font-size: 20px;
+  font-size: var(--font-xl);
   letter-spacing: -0.01em;
 }
 .view-header-desc {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 .view-header-side,
 .view-header-status,

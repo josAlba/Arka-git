@@ -234,7 +234,7 @@ pub const DICT: &[Entry] = &[
         "Integrated terminal"
     ),
     entry!("home.continue", "Continuar", "Continue"),
-    entry!("home.pending_dirty", "{n} sin commitear", "{n} uncommitted"),
+    entry!("home.pending_dirty", "sin commit: {n}", "{n} uncommitted"),
     entry!("home.pending_ahead", "{n} por publicar", "{n} to push"),
     entry!("home.pending_behind", "{n} por traer", "{n} to pull"),
     entry!("home.pending_clean", "Al día", "Up to date"),
