@@ -112,7 +112,7 @@ test.describe('F-26.12–F-26.16 E2E · Git LFS (#206)', () => {
     );
     await page.locator('.lfs-install-hooks').click();
     const wizard = page.getByRole('dialog', { name: 'Configurar Git LFS' });
-    await expect(wizard.getByRole('checkbox', { name: 'Activar Git LFS en este repositorio' })).toBeChecked();
+    await expect(wizard.getByRole('switch', { name: 'Activar Git LFS en este repositorio' })).toBeChecked();
     await wizard.getByRole('button', { name: 'Revisar' }).click();
     await expect(wizard.locator('.cmd-preview')).toHaveText(['git lfs install --local']);
   });

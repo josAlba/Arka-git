@@ -1757,6 +1757,10 @@ pub const DICT: &[Entry] = &[
     entry!("settings.theme_dark", "Oscuro", "Dark"),
     entry!("settings.theme_light", "Claro", "Light"),
     entry!("settings.theme_system", "Según el sistema", "Follow system"),
+    entry!("settings.group_appearance", "Apariencia", "Appearance"),
+    entry!("settings.group_tools", "Herramientas", "Tools"),
+    entry!("settings.group_behavior", "Comportamiento", "Behavior"),
+    entry!("settings.group_privacy", "Privacidad", "Privacy"),
     entry!(
         "settings.git_path",
         "Ruta del binario git",

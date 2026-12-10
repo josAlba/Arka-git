@@ -86,7 +86,7 @@ test.describe('F-26 E2E · Dependencias (#229)', () => {
 
     await page.locator('.deps-lfs-empty .lfs-configure').click();
     const wizard = page.getByRole('dialog', { name: 'Configurar Git LFS' });
-    await expect(wizard.getByRole('checkbox', { name: 'Activar Git LFS en este repositorio' })).toBeChecked();
+    await expect(wizard.getByRole('switch', { name: 'Activar Git LFS en este repositorio' })).toBeChecked();
     await wizard.getByRole('button', { name: '*.psd' }).click();
     await wizard.getByRole('textbox', { name: 'Patrón' }).fill('*.blend');
     await wizard.getByRole('textbox', { name: 'Patrón' }).press('Enter');
