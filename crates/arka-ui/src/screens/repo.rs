@@ -51,6 +51,7 @@ use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
 use crate::util::{spawn, use_async};
+use crate::worktree_labels::{branch_label, dirty_badge, dirty_title};
 
 #[component]
 pub(crate) fn NewBranchDialog(
@@ -530,6 +531,7 @@ fn Sidebar(
                 <button
                     class="btn ghost sm sec-action"
                     title=move || t("repo.new_branch")
+                    aria-label=move || t("repo.new_branch")
                     on:click=move |_| {
                         new_from.set(Some(status.with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone())).unwrap_or_else(|| "HEAD".into())))
                     }
@@ -641,13 +643,21 @@ fn Sidebar(
                                                     >
                                                         <span class="worktree-dot" style=format!("background: {color}")></span>
                                                         <span class="grow ellipsis">
-                                                            {w.branch.clone().unwrap_or_else(|| "HEAD desacoplado".into())}
+                                                            {branch_label(w.branch.as_deref())}
                                                         </span>
                                                         {w.is_main.then(|| view! { <span class="worktab-main">{move || t("worktrees.main")}</span> })}
-                                                        {(w.dirty_count > 0)
-                                                            .then(|| view! { <span class="worktab-dirty" title=format!("{} cambios", w.dirty_count)>"●"</span> })}
-                                                        {w.is_locked.then(|| view! { <span title=move || t("worktrees.locked")><Icon name="lock" /></span> })}
-                                                        {w.is_offline.then(|| view! { <span title=move || t("worktrees.offline")><Icon name="warn" /></span> })}
+                                                        {dirty_badge(w.dirty_count)
+                                                            .map(|n| {
+                                                                let title = dirty_title(w.dirty_count);
+                                                                view! {
+                                                                    <span class="worktab-dirty" title=title.clone()>
+                                                                        <span aria-hidden="true">{n}</span>
+                                                                        <span class="sr-only">{title.clone()}</span>
+                                                                    </span>
+                                                                }
+                                                            })}
+                                                        {w.is_locked.then(|| view! { <span role="img" title=move || t("worktrees.locked") aria-label=move || t("worktrees.locked")><Icon name="lock" /></span> })}
+                                                        {w.is_offline.then(|| view! { <span role="img" title=move || t("worktrees.offline") aria-label=move || t("worktrees.offline")><Icon name="warn" /></span> })}
                                                     </button>
                                                 }
                                             })

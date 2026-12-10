@@ -428,10 +428,13 @@ Ver [07](07-integracion-github.md).
 **Historia**: Como usuario quiero trabajar en varias ramas a la vez con worktrees, viéndolos y cambiando entre ellos
 como si fueran pestañas, sin recordar comandos.
 
-- **F-16.1** Selector de worktrees en la barra del repositorio (#281): un botón con el color y la rama del worktree
-  activo (y el número de worktrees si hay más de uno) abre un panel con una "sub-pestaña" por worktree con rama,
-  indicador de cambios sin commit (●), marca del principal y sus acciones, más «+ Worktree» y «Limpiar huérfanos».
-  Clic = cambiar el contexto de toda la vista a ese worktree. `Escape` cierra el panel y devuelve el foco al botón.
+- **F-16.1** Selector de worktrees en la barra del repositorio (#281): un botón con el color, el icono de worktrees
+  (`layers`, no el de rama) y la rama del worktree activo (y el número de worktrees si hay más de uno) abre un panel
+  con una "sub-pestaña" por worktree con rama, número de cambios sin commit, marca del principal, selector de
+  color (muestra cuadrada con flecha, distinta del punto) y sus acciones (bloquear, eliminar con icono de papelera),
+  más «+ Nuevo worktree» y «Limpiar huérfanos». Clic = cambiar el contexto de toda la vista a ese worktree.
+  El nombre accesible del botón empieza por la rama visible. `Escape`, elegir un worktree o abrir un diálogo desde
+  el panel lo cierran y devuelven el foco al botón; al cerrar ese diálogo, el foco vuelve también al botón.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
 - **F-16.3** Eliminar worktree (wizard): muestra cambios sin commit que se perderían; opción "forzar" solo si hay

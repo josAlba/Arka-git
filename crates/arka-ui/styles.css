@@ -1527,9 +1527,10 @@ select {
 .panels-group .tool .ico {
   font-size: var(--font-xl);
 }
+/* C3: icono arriba y etiqueta abajo; la insignia (`.badge`) se ancla junto al icono. */
 .tool {
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   align-items: center;
   gap: 2px;
   min-width: 48px;
@@ -2559,8 +2560,9 @@ select {
 }
 .tool .badge {
   position: absolute;
-  top: -2px;
-  right: 0;
+  top: 0;
+  left: calc(50% + 6px);
+  right: auto;
   height: 15px;
   font-size: var(--font-xs);
   padding: 0 4px;
@@ -3081,11 +3083,19 @@ select {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+/* D10: número de cambios sin commit (antes, un «●» sin texto). */
 .worktab-dirty {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
   color: var(--warn);
   font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
 }
 .worktab-offline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 0 5px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--warn) 16%, transparent);
@@ -3106,8 +3116,28 @@ select {
   display: inline-flex;
 }
 .worktree-color-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   height: 20px;
   padding: 0 4px;
+}
+/* D10: la muestra del selector de color es cuadrada (el punto redondo identifica al worktree). */
+.worktree-color-chip {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.worktree-color-btn .caret-icon {
+  display: inline-grid;
+  place-items: center;
+  color: var(--fg-2);
+}
+.worktree-color-btn .caret-icon .icon {
+  width: 10px;
+  height: 10px;
 }
 .color-backdrop {
   position: fixed;

@@ -4074,6 +4074,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("worktrees.none", "Sin worktrees", "No worktrees"),
     entry!("worktrees.main", "principal", "main"),
+    entry!("worktrees.new_short", "Nuevo worktree", "New worktree"),
     entry!(
         "worktrees.offline",
         "unidad desconectada",
@@ -12967,9 +12968,14 @@ pub const DICT: &[Entry] = &[
         "Switch worktree, create one or clean up orphans"
     ),
     entry!(
-        "worktrees.switch_aria",
-        "Worktree activo: {branch}",
-        "Active worktree: {branch}"
+        "worktrees.switch_sr_one",
+        ", worktree activo",
+        ", active worktree"
+    ),
+    entry!(
+        "worktrees.switch_sr_many",
+        ", worktree activo de {n}",
+        ", active worktree of {n}"
     ),
     // F-42 (#258): segundo plano y restauración del estado.
     entry!(

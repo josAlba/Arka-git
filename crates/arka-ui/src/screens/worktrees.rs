@@ -17,6 +17,9 @@ use crate::repo_bars::{active_worktree_index, is_active_worktree};
 use crate::store::{Store, TerminalRequest};
 use crate::terminal;
 use crate::util::{spawn, use_async};
+use crate::worktree_labels::{
+    branch_label, dirty_badge, dirty_title, lock_action_label, switch_name_suffix,
+};
 use crate::worktree_removal::{
     DELETE_PHASE_TERMINALS, delete_phase_key, elapsed_label, show_slow_hint,
 };
@@ -73,11 +76,13 @@ fn WorktreeColorPicker(
                     open.update(|o| *o = !*o);
                 }
             >
+                // D10: muestra cuadrada con flecha, para no confundirla con el punto de color.
                 <span
-                    class="worktree-dot"
+                    class="worktree-color-chip"
                     style=move || format!("background: {}", worktree_color(current.get()))
                     data-worktree-color=move || worktree_color(current.get())
                 ></span>
+                <span class="caret-icon" aria-hidden="true"><Icon name="chevron-down" /></span>
             </button>
             {move || {
                 open.get()
@@ -143,10 +148,20 @@ pub fn WorktreeBar(
             let _ = el.focus();
         }
     };
+    // Al elegir un worktree, el panel se desmonta: el foco vuelve al botón del selector.
     let on_select = Callback::new(move |path: String| {
-        open.set(false);
+        close(true);
         on_select.run(path);
     });
+    // Tras cerrar un diálogo abierto desde el panel, el foco vuelve al selector (el nodo que lo
+    // abrió ya no existe: la lista se recarga).
+    let refocus_trigger = move || {
+        request_animation_frame(move || {
+            if let Some(el) = trigger.get_untracked() {
+                let _ = el.focus();
+            }
+        });
+    };
     let base = StoredValue::new(repo.clone());
     let state = store.repo(&repo);
     let list = use_async(move || {
@@ -223,10 +238,7 @@ pub fn WorktreeBar(
             .into_iter()
             .map(|w| {
                 let path = w.path.clone();
-                let branch = w
-                    .branch
-                    .clone()
-                    .unwrap_or_else(|| "HEAD desacoplado".into());
+                let branch = branch_label(w.branch.as_deref());
                 let label = branch.clone();
                 let is_main = w.is_main;
                 let locked = w.is_locked;
@@ -234,7 +246,8 @@ pub fn WorktreeBar(
                 let is_offline = w.is_offline;
                 let color = w.color;
                 let color_dto = w.clone();
-                let dirty_title = tp("worktrees.dirty_count_one", "worktrees.dirty_count_many", dirty as usize);
+                let dirty_title = dirty_title(dirty);
+                let dirty_text = dirty_badge(dirty);
                 let select = path.clone();
                 let keyboard_select = path.clone();
                 let lock_target_dto = w.clone();
@@ -272,7 +285,7 @@ pub fn WorktreeBar(
                             <span class="worktree-dot" style=format!("background: {tab_color}")></span>
                             <Icon name="branch" />
                             <span class="ellipsis">{label}</span>
-                            {is_main.then(|| view! { <span class="worktab-main">"principal"</span> })}
+                            {is_main.then(|| view! { <span class="worktab-main">{move || t("worktrees.main")}</span> })}
                             {is_offline
                                 .then(|| {
                                     view! {
@@ -280,15 +293,18 @@ pub fn WorktreeBar(
                                             class="worktab-offline"
                                             title=move || t("worktrees.missing")
                                         >
-                                            "🔌 unidad desconectada"
+                                            <Icon name="warn" />
+                                            {move || t("worktrees.offline")}
                                         </span>
                                     }
                                 })}
-                            {(!is_offline && dirty > 0)
-                                .then(|| {
+                            {dirty_text
+                                .filter(|_| !is_offline)
+                                .map(|n| {
                                     view! {
                                         <span class="worktab-dirty" title=dirty_title.clone()>
-                                            "●"
+                                            <span aria-hidden="true">{n}</span>
+                                            <span class="sr-only">{dirty_title.clone()}</span>
                                         </span>
                                     }
                                 })}
@@ -339,6 +355,7 @@ pub fn WorktreeBar(
                                             aria-label=move || t("worktrees.prune")
                                             on:click=move |e| {
                                                 e.stop_propagation();
+                                                close(true);
                                                 prune_open.set(true);
                                             }
                                         >
@@ -353,10 +370,11 @@ pub fn WorktreeBar(
                                     <span class="actions">
                                         <button
                                             class="btn ghost sm"
-                                            title=move || if locked { t("worktrees.unlock_title") } else { t("worktrees.lock_title") }
-                                            aria-label=if locked { "Desbloquear worktree" } else { "Bloquear worktree" }
+                                            title=move || lock_action_label(locked)
+                                            aria-label=move || lock_action_label(locked)
                                             on:click=move |e| {
                                                 e.stop_propagation();
+                                                close(true);
                                                 lock_target.set(Some(lock_target_dto.clone()));
                                             }
                                         >
@@ -368,10 +386,11 @@ pub fn WorktreeBar(
                                             aria-label=move || t("worktrees.delete")
                                             on:click=move |e| {
                                                 e.stop_propagation();
+                                                close(true);
                                                 delete_target.set(Some(delete_target_dto.clone()));
                                             }
                                         >
-                                            <Icon name="close" />
+                                            <Icon name="trash" />
                                         </button>
                                     </span>
                                 }
@@ -436,7 +455,6 @@ pub fn WorktreeBar(
                 aria-haspopup="dialog"
                 aria-expanded=move || open.get().to_string()
                 aria-controls="worktree-popover"
-                aria-label=move || tf("worktrees.switch_aria", &[("branch", branch.get())])
                 title=move || t("worktrees.switch_title")
                 on:click=move |_| if open.get_untracked() { close(false) } else { open_popover() }
                 on:keydown=move |e: leptos::ev::KeyboardEvent| {
@@ -450,10 +468,13 @@ pub fn WorktreeBar(
                     class="worktree-dot"
                     style=move || active_color().map(|c| format!("background: {c}")).unwrap_or_default()
                 ></span>
-                <Icon name="branch" />
+                // D10: icono de worktrees (el de la barra lateral), no de rama.
+                <Icon name="layers" />
                 <span class="ellipsis worktree-switch-branch" title=move || t("repo.branch_current")>
                     {move || branch.get()}
                 </span>
+                // El nombre accesible empieza por el texto visible (la rama) y sigue con este texto oculto.
+                <span class="sr-only">{move || switch_name_suffix(count())}</span>
                 {move || {
                     let n = count();
                     (n > 1).then(|| view! { <span class="worktree-switch-count" aria-hidden="true">{n}</span> })
@@ -485,18 +506,18 @@ pub fn WorktreeBar(
                             class="btn ghost sm worktabs-action"
                             title=move || t("worktrees.create")
                             on:click=move |_| {
-                                close(false);
+                                close(true);
                                 create_open.set(true);
                             }
                         >
                             <Icon name="plus" />
-                            "Worktree"
+                            {move || t("worktrees.new_short")}
                         </button>
                         <button
                             class="btn ghost sm worktabs-action"
                             title=move || t("worktrees.prune")
                             on:click=move |_| {
-                                close(false);
+                                close(true);
                                 prune_open.set(true);
                             }
                         >
@@ -513,7 +534,10 @@ pub fn WorktreeBar(
                     view! {
                         <CreateWorktreeWizard
                             repo=base.get_value()
-                            on_close=move |()| create_open.set(false)
+                            on_close=move |()| {
+                                create_open.set(false);
+                                refocus_trigger();
+                            }
                             on_done=move |path| {
                                 on_select.run(path);
                                 on_changed.run(());
@@ -530,7 +554,10 @@ pub fn WorktreeBar(
                         <DeleteWorktreeWizard
                             repo=base.get_value()
                             worktree=w
-                            on_close=move |()| delete_target.set(None)
+                            on_close=move |()| {
+                                delete_target.set(None);
+                                refocus_trigger();
+                            }
                             on_done=move |path: String| {
                                 if active.get_untracked().as_deref() == Some(path.as_str())
                                     && let Some(main) = main_path()
@@ -538,6 +565,7 @@ pub fn WorktreeBar(
                                     on_select.run(main);
                                 }
                                 on_changed.run(());
+                                refocus_trigger();
                             }
                         />
                     }
@@ -551,9 +579,13 @@ pub fn WorktreeBar(
                         <LockWorktreeDialog
                             repo=base.get_value()
                             worktree=w
-                            on_close=move |()| lock_target.set(None)
+                            on_close=move |()| {
+                                lock_target.set(None);
+                                refocus_trigger();
+                            }
                             on_done=move |()| {
                                 on_changed.run(());
+                                refocus_trigger();
                             }
                         />
                     }
@@ -566,9 +598,13 @@ pub fn WorktreeBar(
                     view! {
                         <PruneWorktreesDialog
                             repo=base.get_value()
-                            on_close=move |()| prune_open.set(false)
+                            on_close=move |()| {
+                                prune_open.set(false);
+                                refocus_trigger();
+                            }
                             on_done=move |()| {
                                 on_changed.run(());
+                                refocus_trigger();
                             }
                         />
                     }
