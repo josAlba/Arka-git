@@ -319,9 +319,7 @@ fn final_review_light_disabled_primary_is_legible() {
     assert!(has("opacity", "1"), "sin opacidad reducida");
 }
 
-/// Ficheros que aún tienen `font-size` en px en línea.
-// TODO(final-review): lo limpia fix/review-historial-paleta
-const INLINE_FONT_PX_WHITELIST: &[&str] = &["graph_view.rs", "commit_graph.rs"];
+const INLINE_FONT_PX_WHITELIST: &[&str] = &[];
 
 /// `font-size: Npx` literales en los estilos en línea de un fuente Rust.
 fn inline_font_px(source: &str) -> Vec<String> {
