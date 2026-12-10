@@ -638,3 +638,22 @@ pub fn ViewHeader(
         </header>
     }
 }
+
+/// Botón «X» de la cabecera de un panel lateral (detalle del Historial, panel WIP).
+#[component]
+pub fn PanelClose(
+    #[prop(into)] label: Signal<String>,
+    #[prop(into)] on_close: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <button
+            class="btn ghost sm panel-close"
+            type="button"
+            aria-label=move || label.get()
+            title=move || label.get()
+            on:click=move |_| on_close.run(())
+        >
+            <span class="icon" aria-hidden="true"><Icon name="close" /></span>
+        </button>
+    }
+}
