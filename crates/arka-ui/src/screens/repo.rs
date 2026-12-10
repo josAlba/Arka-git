@@ -32,6 +32,7 @@ use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
 use super::wizards::undo::UndoWizard;
 use crate::autofetch::{self, Blockers};
+use crate::branch_row::branch_row_label;
 use crate::compare::default_base;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::audit_panel::AuditPanel;
@@ -357,9 +358,22 @@ fn Sidebar(
             let s5 = short.clone();
             let bd = b.clone();
             let head_click = b.head.clone();
+            let (ahead, behind, counterpart) = (b.ahead, b.behind, b.counterpart);
+            let label_name = short.clone();
+            // F-05: el nombre accesible reúne lo que la fila enseña con iconos.
+            let aria = move || {
+                let state = if current { t("repo.branch_current") } else { String::new() };
+                let remote = if counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") };
+                branch_row_label(&label_name, ahead, behind, &[&state, &remote])
+            };
             view! {
-                <div
-                    class=if current { "side-item current" } else { "side-item " }
+                // F-05: la fila es un botón (teclado); las acciones son hermanas, no hijas,
+                // para no anidar controles interactivos (axe `nested-interactive`).
+                <div class=if current { "branch-row current" } else { "branch-row" }>
+                <button
+                    type="button"
+                    class=if current { "side-item branch current" } else { "side-item branch" }
+                    aria-label=aria
                     on:click=move |_| focus_branch(s4.clone(), head_click.clone())
                     on:contextmenu=move |e| open_branch_menu(s5.clone(), e)
                     on:dblclick=move |_| {
@@ -369,30 +383,34 @@ fn Sidebar(
                     }
                     title=move || t("repo.checkout_hint")
                 >
-                    <span>
+                    <span class="side-ico">
                         {if current {
                             view! { <span class="dot current" /> }.into_any()
                         } else {
                             view! { <Icon name="branch" /> }.into_any()
                         }}
                     </span>
+                    // Los " " no se pintan (flex), pero separan las palabras del texto visible
+                    // para que coincida con el nombre accesible (WCAG 2.5.3).
                     <span class="grow ellipsis">{short.clone()}</span>
-                    <span title=move || if b.counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") }>
-                        {b.counterpart.then(|| view! { <Icon name="cloud" /> })}
+                    " "
+                    <span class="side-ico" title=move || if counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") }>
+                        {counterpart.then(|| view! { <Icon name="cloud" /> })}
                     </span>
-                    {(b.ahead > 0).then(|| view! { <span class="badge up">"↑" {b.ahead}</span> })}
-                    {(b.behind > 0).then(|| view! { <span class="badge down">"↓" {b.behind}</span> })}
+                    {(ahead > 0).then(|| view! { <span class="badge up">"↑" {ahead}</span> " " })}
+                    {(behind > 0).then(|| view! { <span class="badge down">"↓" {behind}</span> })}
+                </button>
                     <span class="actions">
-                        <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |e| { e.stop_propagation(); show_only(s2.clone()) }>
+                        <button type="button" class="btn ghost sm" aria-label=move || t("repo.filter_branch") title=move || t("repo.filter_branch") on:click=move |e| { e.stop_propagation(); show_only(s2.clone()) }>
                             <Icon name="target" />
                         </button>
-                        <button class="btn ghost sm" title=move || t("repo.branch_from_here") on:click=move |e| { e.stop_propagation(); new_from.set(Some(s3.clone())) }>
+                        <button type="button" class="btn ghost sm" aria-label=move || t("repo.branch_from_here") title=move || t("repo.branch_from_here") on:click=move |e| { e.stop_propagation(); new_from.set(Some(s3.clone())) }>
                             <Icon name="plus" />
                         </button>
                         {(!current)
                             .then(|| {
                                 view! {
-                                    <button class="btn ghost sm" title=move || t("repo.branch_delete") on:click=move |e| { e.stop_propagation(); del.set(Some(bd.clone())) }>
+                                    <button type="button" class="btn ghost sm" aria-label=move || t("repo.branch_delete") title=move || t("repo.branch_delete") on:click=move |e| { e.stop_propagation(); del.set(Some(bd.clone())) }>
                                         <Icon name="close" />
                                     </button>
                                 }
@@ -433,19 +451,30 @@ fn Sidebar(
                 let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
                 let s4 = short.clone();
                 let head_click = b.head.clone();
+                let has_local = b.counterpart;
+                let label_aria = label.clone();
+                // F-05: el nombre accesible empieza por el texto visible (`origin/rama`).
+                let aria = move || {
+                    let local = if has_local { t("repo.branch_has_local") } else { String::new() };
+                    branch_row_label(&label_aria, 0, 0, &[&local])
+                };
                 view! {
-                    <div
-                        class="side-item"
+                    <div class="branch-row">
+                    <button
+                        type="button"
+                        class="side-item branch remote"
+                        aria-label=aria
                         on:click=move |_| focus_branch(s3.clone(), head_click.clone())
                         on:contextmenu=move |e| open_branch_menu(s4.clone(), e)
                         on:dblclick=move |_| checkout(s1.clone())
                         title=move || t("repo.branch_tracks_remote")
                     >
-                        <span><Icon name="branch" /></span>
+                        <span class="side-ico"><Icon name="branch" /></span>
                         <span class="grow ellipsis">{label}</span>
-                        {b.counterpart.then(|| view! { <span title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
+                        {has_local.then(|| view! { <span class="side-ico" title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
+                    </button>
                         <span class="actions">
-                            <button class="btn ghost sm" title=move || t("repo.filter_branch") on:click=move |e| { e.stop_propagation(); show_only(s2.clone()) }>
+                            <button type="button" class="btn ghost sm" aria-label=move || t("repo.filter_branch") title=move || t("repo.filter_branch") on:click=move |e| { e.stop_propagation(); show_only(s2.clone()) }>
                                 <Icon name="target" />
                             </button>
                         </span>

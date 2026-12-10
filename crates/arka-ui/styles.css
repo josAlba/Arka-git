@@ -2868,6 +2868,50 @@ select {
   max-width: none;
   overflow: visible;
 }
+/* F-05: la fila de una rama es un botón (teclado) con las acciones como hermanas. Igual
+   que en los tags, las acciones ocultas no ocupan sitio y aparecen con el ratón o el foco. */
+.branch-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 12px;
+}
+.branch-row:hover,
+.branch-row:focus-within {
+  background: var(--bg-hover);
+}
+.side-item.branch {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 4px;
+}
+.side-item.branch:hover {
+  background: none;
+}
+.side-item.branch:focus-visible {
+  outline-offset: -2px;
+}
+.side-item.branch .side-ico {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.branch-row .actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.branch-row:hover .actions,
+.branch-row:focus-within .actions {
+  max-width: none;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
 .side-empty,
 .side-error {
   display: flex;
@@ -9033,15 +9077,6 @@ h4.assistant-md-h {
 
 /* F-21: pestaña «Memoria» (índice de contexto y MCP). */
 .memory-view {
-  --mg-module: var(--accent);
-  --mg-symbol: var(--accent-2);
-  --mg-hub: #ff7a45;
-  --mg-test: var(--warn);
-  --mg-store: var(--ok);
-  --mg-mcp: var(--lane-5);
-  --mg-root: var(--fg-0);
-  --mg-rail: color-mix(in srgb, var(--border) 70%, transparent);
-  --mg-stage-bg: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 7%, var(--bg-1)) 0%, var(--bg-1) 55%);
   flex: 1;
   min-width: 0;
   gap: 14px;
@@ -9095,27 +9130,6 @@ h4.assistant-md-h {
   font-size: var(--font-xs);
   color: var(--fg-2);
 }
-.memory-figure.phase strong {
-  font-size: var(--font-xl);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.memory-figure.phase.live strong::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--mg-hub);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--mg-hub) 60%, transparent);
-  animation: mg-ping 1.4s ease-out infinite;
-}
-.memory-figure.phase.warn strong {
-  color: var(--warn);
-}
-.memory-figure.phase.danger strong {
-  color: var(--danger);
-}
 .memory-body {
   flex: 1;
   min-height: 0;
@@ -9143,439 +9157,583 @@ h4.assistant-md-h {
   }
 }
 
-/* Escenario animado */
+/* F-21.4 / F-21.33: centro de Memoria: barra por fase y vistas «Mapa» e «Historia». */
 .memory-stage {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
+  gap: 10px;
   min-height: 0;
   min-width: 0;
+  padding: 10px 12px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--mg-stage-bg);
+  background: var(--bg-1);
   overflow: hidden;
 }
-.mg-bar {
+.mm-phasebar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+}
+.mm-phases {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mm-phase {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+}
+.mm-phase-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mm-phase.done {
+  color: var(--fg-1);
+}
+.mm-phase.current {
+  color: var(--fg-0);
+  font-weight: 600;
+}
+.mm-phase-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-3);
+  overflow: hidden;
+}
+.mm-phase-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur-2) var(--ease-out);
+}
+.mm-phase.done .mm-phase-fill {
+  background: var(--ok);
+}
+.mm-phasebar.paused .mm-phase.current .mm-phase-fill {
+  background: var(--warn);
+}
+.mm-phase-foot {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg-1) 85%, transparent);
-  flex-wrap: wrap;
-}
-.mg-bar .btn .icon {
-  width: 14px;
-  height: 14px;
-}
-.mg-speed {
-  min-width: 44px;
-  justify-content: center;
-  font-variant-numeric: tabular-nums;
-  font-family: var(--mono);
-}
-.mg-scrub {
-  position: relative;
-  flex: 1 1 220px;
-  min-width: 160px;
-  height: 22px;
-}
-.mg-track {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 6px;
-  transform: translateY(-50%);
-  border-radius: 999px;
-  background: var(--bg-3);
-}
-.mg-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--mg-hub));
-}
-.mg-knob {
-  position: absolute;
-  top: 50%;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  background: var(--mg-hub);
-  border: 2px solid var(--bg-1);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--mg-hub) 25%, transparent);
-}
-.mg-tick {
-  position: absolute;
-  top: -7px;
-  width: 2px;
-  height: 6px;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--mg-hub);
-  opacity: 0.85;
-}
-.mg-tick.lane {
-  top: 0;
-  height: 100%;
-  width: 2px;
-  background: var(--bg-1);
-  opacity: 1;
-}
-.mg-scrub input[type='range'] {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.mg-scrub input[type='range']:disabled {
-  cursor: default;
-}
-.mg-scrub:focus-within .mg-knob {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.mg-clock {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  margin-left: auto;
-  font-size: var(--font-sm);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.mg-clock .muted {
+  min-width: 0;
   font-size: var(--font-xs);
 }
-.mg-live {
+.mm-phase-pct {
+  color: var(--fg-0);
+  font-variant-numeric: tabular-nums;
+}
+.mm-phase-msg {
+  min-width: 0;
+  color: var(--fg-2);
+}
+.mm-viewtabs {
+  align-self: flex-start;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+}
+.mm-viewtab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 700;
-  color: var(--mg-hub);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: var(--font-xs);
-}
-.mg-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--mg-hub);
-  animation: mg-ping 1.4s ease-out infinite;
-}
-.mg-now {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 7px 14px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-1);
+  font: inherit;
   font-size: var(--font-sm);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
-.mg-now-lane {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--mg-hub) 14%, transparent);
-  color: var(--mg-hub);
-  font-weight: 700;
-  font-size: var(--font-xs);
+.mm-viewtab .icon {
+  width: 14px;
+  height: 14px;
 }
-.mg-now-lane.done {
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
-  color: var(--ok);
+.mm-viewtab:hover {
+  color: var(--fg-0);
 }
-.mg-canvas {
-  position: relative;
+.mm-viewtab.active {
+  background: var(--bg-1);
+  color: var(--fg-0);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.mm-viewtab:focus-visible,
+.memory-tab:focus-visible,
+.mm-filter:focus-visible,
+.mm-module:focus-visible,
+.mm-dep:focus-visible,
+.mm-symbol:focus-visible,
+.mm-chip:focus-visible,
+.mh-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.mm-map,
+.mm-history {
   flex: 1;
-  min-height: 260px;
-  padding: 6px 8px 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  overflow: hidden;
-}
-/* C15: el dibujo no baja de una escala legible; si no cabe, se desplaza en vez de encogerse. */
-.mg-scroll {
-  flex: 1;
+  gap: 8px;
   min-height: 0;
-  display: flex;
+  min-width: 0;
+}
+.mm-history {
   overflow: auto;
+  padding-right: 2px;
 }
-/* El dibujo no se sale del lienzo: con zoom se recorta y se mueve arrastrando. */
-.mg-svg {
-  width: 100%;
-  height: 100%;
-  /* 640 × 353 ≈ 0,64 del mundo (1000 × 552): legible sin scroll horizontal en anchos habituales. */
-  min-width: 640px;
-  min-height: 353px;
-  overflow: hidden;
-  font-family: var(--mono);
-  touch-action: none;
-  cursor: default;
+.mm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
-.mg-svg.zoomed {
-  cursor: grab;
-}
-.mg-svg.zoomed:active {
-  cursor: grabbing;
-}
-/* C15: los controles de zoom van en su propia fila, fuera del dibujo: no tapan etiquetas. */
-.mg-zoom {
-  flex: none;
-  align-self: flex-end;
+.mm-filters {
   display: flex;
   gap: 4px;
-  padding: 4px;
+  flex-wrap: wrap;
+}
+.mm-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 999px;
   background: var(--bg-1);
-}
-.mg-zoom-level {
-  min-width: 58px;
-  font-variant-numeric: tabular-nums;
-}
-/* «Ver en grande»: el escenario pasa a un modal a pantalla completa. */
-.mg-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  background: rgb(0 0 0 / 45%);
-}
-.memory-stage.expanded {
-  position: fixed;
-  inset: 16px;
-  z-index: 901;
-  box-shadow: 0 24px 64px rgb(0 0 0 / 35%);
-}
-.memory-stage.expanded .mg-canvas {
-  min-height: 0;
-}
-.mg-lanes,
-.mg-links,
-.mg-exits,
-.mg-node.hidden {
-  pointer-events: none;
-}
-.mg-band {
-  fill: transparent;
-  transition: fill var(--dur-1) ease;
-}
-.mg-lane.current .mg-band {
-  fill: color-mix(in srgb, var(--accent) 6%, transparent);
-}
-.mg-rail {
-  stroke: var(--mg-rail);
-  stroke-width: 1;
-  stroke-dasharray: 2 5;
-}
-.mg-lane.reached .mg-rail,
-.mg-lane.current .mg-rail {
-  stroke-dasharray: none;
-}
-.mg-lane-name {
-  font-size: var(--font-xs);
-  font-weight: 700;
-  fill: var(--fg-2);
-  transition: fill var(--dur-1) ease;
-}
-.mg-lane-count {
-  font-size: var(--font-xs);
-  fill: var(--fg-2);
-  opacity: 0.75;
-}
-.mg-lane.reached .mg-lane-name {
-  fill: var(--fg-1);
-}
-.mg-lane.current .mg-lane-name {
-  fill: var(--fg-0);
-}
-
-.mg-link {
-  fill: none;
-  stroke-width: 1.1;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  transition: stroke-dashoffset var(--dur-2) var(--ease-out), opacity var(--dur-1) ease,
-    stroke var(--dur-1) ease;
-  opacity: 0;
-}
-.mg-link.tree {
-  stroke: color-mix(in srgb, var(--accent) 55%, var(--fg-2));
-}
-.mg-link.active,
-.mg-link.done {
-  stroke-dashoffset: 0;
-  opacity: 0.45;
-}
-.mg-link.active {
-  opacity: 1;
-  stroke-width: 1.6;
-}
-.mg-link.tree.active {
-  stroke: var(--accent);
-}
-.mg-comet {
-  fill: #fff;
-  opacity: 0;
-  offset-distance: 0%;
-  offset-rotate: 0deg;
-  filter: drop-shadow(0 0 3px var(--accent));
-}
-.mg-comet.on {
-  animation: mg-travel 900ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-.mg-exit {
-  fill: none;
-  stroke: var(--mg-hub);
-  stroke-width: 1.6;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: mg-draw var(--dur-2) var(--ease-out) forwards;
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--mg-hub) 70%, transparent));
-}
-
-.mg-node {
-  opacity: 0;
-  transition: opacity var(--dur-1) ease;
-}
-.mg-node.active,
-.mg-node.done {
-  opacity: 1;
-}
-.mg-node.clickable {
+  color: var(--fg-1);
+  font: inherit;
+  font-size: var(--font-sm);
   cursor: pointer;
 }
-/* El halo hace de zona de clic generosa alrededor de nodos pequeños. */
-.mg-node.clickable .mg-halo {
-  pointer-events: all;
+.mm-filter:hover {
+  border-color: var(--fg-2);
+  color: var(--fg-0);
 }
-.mg-shape {
-  stroke-width: 1.5;
-  stroke: var(--bg-1);
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform var(--dur-1) ease;
+.mm-filter.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-1));
+  color: var(--fg-0);
 }
-.mg-node.root .mg-shape {
-  fill: var(--mg-root);
+.mm-filter-count {
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
 }
-.mg-node.module .mg-shape {
-  fill: var(--mg-module);
+.mm-count {
+  font-size: var(--font-sm);
 }
-.mg-node.symbol .mg-shape {
-  fill: var(--mg-symbol);
+.mm-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: var(--font-xs);
+  color: var(--fg-1);
 }
-.mg-node.hub .mg-shape {
-  fill: var(--mg-hub);
+.mm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
-.mg-node.test .mg-shape {
-  fill: var(--mg-test);
+/* Salud de un módulo: un color por nivel, con los tokens semánticos. */
+.mm-h-good {
+  --mm-c: var(--ok);
 }
-.mg-node.store .mg-shape {
-  fill: var(--mg-store);
+.mm-h-fair {
+  --mm-c: color-mix(in srgb, var(--ok) 50%, var(--warn));
 }
-.mg-node.mcp .mg-shape {
-  fill: var(--mg-mcp);
+.mm-h-weak {
+  --mm-c: var(--warn);
 }
-.mg-halo {
+.mm-h-risky {
+  --mm-c: var(--danger);
+}
+.mm-h-unknown {
+  --mm-c: var(--fg-2);
+}
+.mm-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--mm-c, var(--fg-2));
+}
+.mm-swatch-line {
+  width: 16px;
+  height: 0;
+  border-top: 2px solid var(--accent);
+}
+.mm-swatch-line.in {
+  border-top-style: dashed;
+  border-color: var(--accent-2);
+}
+.mm-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  gap: 10px;
+}
+@container (max-width: 760px) {
+  .mm-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.mm-scroll {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-radius: var(--radius-md);
+}
+/* El lienzo conserva la proporción del mundo (1000 × 620): bloques y flechas casan. */
+.mm-canvas {
+  position: relative;
+  min-width: 480px;
+  aspect-ratio: 1000 / 620;
+}
+.mm-group {
+  position: absolute;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-2) 70%, transparent);
+}
+.mm-group-name {
+  display: block;
+  padding: 3px 8px;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--fg-1);
+}
+.mm-module {
+  position: absolute;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--mm-c) 55%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mm-c) 22%, var(--bg-1));
+  color: var(--fg-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out);
+}
+.mm-module:hover {
+  background: color-mix(in srgb, var(--mm-c) 34%, var(--bg-1));
+}
+.mm-module:focus-visible {
+  z-index: 2;
+}
+.mm-module.related {
+  border-color: var(--accent);
+}
+.mm-module.selected {
+  z-index: 1;
+  border-color: var(--fg-0);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+/* Lo que no pasa el filtro se atenúa en vez de desaparecer (F-02.5). */
+.mm-module.dim {
+  opacity: 0.22;
+  filter: grayscale(1);
+}
+.mm-module-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+.mm-module-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--font-xs);
+  color: var(--fg-1);
+}
+.mm-module-risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--danger);
+  font-weight: 600;
+}
+.mm-module-risk .icon {
+  width: 11px;
+  height: 11px;
+}
+@container (max-height: 40px) {
+  .mm-module-meta {
+    display: none;
+  }
+}
+@container (max-height: 20px) {
+  .mm-module-name {
+    display: none;
+  }
+}
+.mm-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.mm-link {
   fill: none;
-  stroke: currentColor;
-  stroke-width: 1.2;
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: center;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
 }
-.mg-node.root {
-  color: var(--mg-root);
+.mm-link.out {
+  stroke: var(--accent);
 }
-.mg-node.module {
-  color: var(--mg-module);
+.mm-link.in {
+  stroke: var(--accent-2);
+  stroke-dasharray: 6 4;
 }
-.mg-node.symbol {
-  color: var(--mg-symbol);
+.mm-link.ambient {
+  stroke: var(--fg-2);
+  opacity: 0.5;
 }
-.mg-node.hub {
-  color: var(--mg-hub);
+.mm-arrow.out path {
+  fill: var(--accent);
 }
-.mg-node.test {
-  color: var(--mg-test);
+.mm-arrow.in path {
+  fill: var(--accent-2);
 }
-.mg-node.store {
-  color: var(--mg-store);
+.mm-arrow.ambient path {
+  fill: var(--fg-2);
 }
-.mg-node.mcp {
-  color: var(--mg-mcp);
+.mm-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
 }
-.mg-node.active .mg-shape {
-  filter: drop-shadow(0 0 5px currentColor);
-}
-.mg-node.active .mg-halo,
-.mg-node.focus .mg-halo {
-  animation: mg-halo 1.2s ease-out infinite;
-}
-.mg-node.hub.active .mg-halo {
-  stroke-width: 1.6;
-  fill: color-mix(in srgb, var(--mg-hub) 14%, transparent);
-}
-.mg-node.focus .mg-shape {
-  filter: drop-shadow(0 0 6px var(--mg-hub));
-  fill: var(--mg-hub);
-}
-.mg-node.root.done .mg-shape {
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--mg-root) 60%, transparent));
-}
-.mg-node.hub.done .mg-shape {
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--mg-hub) 70%, transparent));
-}
-.mg-node.clickable:hover .mg-shape,
-.mg-node.clickable:focus-visible .mg-shape {
-  transform: scale(1.35);
-}
-.mg-node.clickable:focus {
-  outline: none;
-}
-/* Nodo elegido: su detalle está abierto en el panel lateral. */
-.mg-node.selected .mg-halo {
-  opacity: 1;
-  stroke-width: 2;
-  fill: color-mix(in srgb, currentColor 16%, transparent);
-}
-.mg-node.selected .mg-shape {
-  transform: scale(1.35);
-}
-.mg-node.selected .mg-caption {
-  fill: var(--fg-0);
-  font-weight: 700;
-}
-
-/* Sin índice no hay grafo: estado vacío con la acción para crearlo. */
-.memory-stage.mg-empty {
+.mm-detail-empty {
   align-items: center;
   justify-content: center;
-  min-height: 320px;
+  text-align: center;
+  color: var(--fg-2);
 }
-.mg-empty-body {
+.mm-detail-empty .icon {
+  width: 22px;
+  height: 22px;
+}
+.mm-detail-empty p {
+  margin: 0;
+  font-size: var(--font-sm);
+}
+.mm-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.mm-detail-head .col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mm-detail-head .mm-swatch {
+  margin-top: 4px;
+}
+.mm-detail-head .mono {
+  font-size: var(--font-xs);
+}
+.mm-health-pill {
+  align-self: flex-start;
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, var(--mm-c) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mm-c) 16%, transparent);
+  color: var(--fg-0);
+  font-size: var(--font-xs);
+  font-weight: 600;
+}
+.mm-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px;
+}
+.mm-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+  font-variant-numeric: tabular-nums;
+}
+.mm-stat strong {
+  font-size: var(--font-md);
+}
+.mm-stat span {
+  font-size: var(--font-xs);
+}
+.mm-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.mh-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--fg-1);
+}
+.mh-label .icon {
+  width: 12px;
+  height: 12px;
+}
+.mm-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mm-symbol {
+  max-width: 100%;
+  padding: 2px 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-1);
+  color: var(--fg-0);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mm-symbol:hover {
+  border-color: var(--accent);
+}
+.mm-deps,
+.mm-notes {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mm-deps {
+  gap: 2px;
+}
+.mm-notes {
+  gap: 8px;
+}
+.mm-dep {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-0);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.mm-dep:hover {
+  background: var(--bg-3);
+}
+.mm-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-1);
+}
+.mm-loading {
+  justify-content: center;
+  padding: 24px;
+}
+.mm-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 8px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--mm-c) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mm-c) 16%, transparent);
+  color: var(--fg-0);
+  font: inherit;
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.mm-chip {
+  cursor: pointer;
+}
+button.mm-chip:hover {
+  background: color-mix(in srgb, var(--mm-c) 30%, transparent);
+}
+
+/* Sin índice: estado vacío con la acción para crearlo. */
+.mg-empty {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  max-width: 420px;
+  min-height: 280px;
   padding: 32px 24px;
   text-align: center;
 }
-.mg-empty-body h3 {
+.mg-empty h3 {
   margin: 0;
   font-size: var(--font-lg);
 }
-.mg-empty-body p {
+.mg-empty p {
+  max-width: 420px;
   margin: 0;
 }
 .mg-empty-icon {
@@ -9588,153 +9746,264 @@ h4.assistant-md-h {
   color: var(--accent);
   font-size: var(--font-2xl);
 }
-.mg-empty-progress {
-  font-size: var(--font-xl);
-  color: var(--accent);
-}
-.mg-caption {
-  font-size: var(--font-xs);
-  fill: var(--fg-1);
-  paint-order: stroke;
-  stroke: var(--bg-1);
-  stroke-width: 3px;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
-.mg-node.root .mg-caption {
-  font-size: var(--font-xs);
-  font-weight: 700;
-  fill: var(--fg-0);
-}
-.mg-node.hub .mg-caption {
-  fill: var(--mg-hub);
-}
-.mg-node.active .mg-caption {
-  fill: var(--fg-0);
-}
-.mg-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  padding: 10px 14px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  font-size: var(--font-xs);
-  color: var(--fg-1);
-}
-.mg-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.mg-swatch {
+/* C15: los controles de zoom van en su propia fila, fuera del dibujo: no tapan etiquetas. */
+.mg-zoom {
   flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--mg-symbol);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-1);
 }
-.mg-swatch.root {
-  background: var(--mg-root);
-}
-.mg-swatch.module {
-  background: var(--mg-module);
-}
-.mg-swatch.hub {
-  background: var(--mg-hub);
-  border-radius: 2px;
-  transform: rotate(45deg) scale(0.85);
-}
-.mg-swatch.test {
-  background: var(--mg-test);
-}
-.mg-swatch.store {
-  background: var(--mg-store);
-  border-radius: 3px;
-}
-.mg-swatch.mcp {
-  background: var(--mg-mcp);
+.mg-zoom-level {
+  min-width: 58px;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Feed de actividad */
-.mg-feed {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-.mg-feed-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+/* Historia: línea de tiempo vertical de la rama principal. */
+.mh-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: 999px;
   background: var(--bg-2);
   font-size: var(--font-sm);
 }
-.mg-feed-count {
-  font-size: var(--font-2xl);
-  font-variant-numeric: tabular-nums;
+.mh-branch .icon {
+  width: 13px;
+  height: 13px;
 }
-.mg-feed-list {
-  list-style: none;
+.mh-list {
+  display: flex;
+  flex-direction: column;
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+.mh-item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+}
+.mh-rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.mh-rail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+}
+.mh-item:first-child .mh-rail::before {
+  top: 18px;
+}
+.mh-item:last-child .mh-rail::before {
+  bottom: calc(100% - 18px);
+}
+.mh-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  margin-top: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--bg-1);
+}
+/* Una fusión es un anillo; un commit directo, un punto. */
+.mh-item.merge .mh-dot {
+  width: 14px;
+  height: 14px;
+  margin-top: 12px;
+  border: 3px solid var(--accent-2);
+  background: var(--bg-1);
+}
+.mh-item.dim .mh-dot {
+  background: var(--fg-2);
+}
+.mh-item.dim.merge .mh-dot {
+  border-color: var(--fg-2);
+  background: var(--bg-1);
+}
+.mh-card {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: 46vh;
-  overflow: auto;
-}
-.mg-event {
-  animation: mg-slide-in var(--dur-2) var(--ease-out);
-}
-.mg-event-btn {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
+  gap: 6px;
   min-width: 0;
-  padding: 7px 10px;
+  margin: 4px 0;
+  padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-1);
-  color: var(--fg-0);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  transition: border-color var(--transition), background var(--transition), box-shadow var(--transition);
+  background: var(--bg-2);
 }
-.mg-event-btn:disabled {
-  cursor: default;
+.mh-item.dim .mh-card {
+  border-style: dashed;
+  background: transparent;
 }
-.mg-event-btn:not(:disabled):hover {
-  background: var(--bg-hover);
+.mh-item.dim .mh-subject {
+  color: var(--fg-1);
+  font-weight: 500;
 }
-.mg-event.latest .mg-event-btn {
-  border-color: var(--mg-hub);
-  background: color-mix(in srgb, var(--mg-hub) 9%, var(--bg-1));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mg-hub) 14%, transparent);
+.mh-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
 }
-.mg-event-body {
+.mh-subject {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-md);
+  overflow-wrap: anywhere;
+}
+.mh-kind {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--fg-1);
+  font-size: var(--font-xs);
+}
+.mh-kind.merge {
+  border-color: color-mix(in srgb, var(--accent-2) 60%, transparent);
+  color: var(--accent-2);
+}
+.mh-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--fg-1);
+  font-size: var(--font-xs);
+}
+.mh-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mh-chips:empty {
+  display: none;
+}
+.mh-note {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 6px;
   min-width: 0;
-  flex: 1;
   font-size: var(--font-sm);
 }
-.mg-event-body .muted {
+.mh-summary,
+.mh-intent {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mh-summary {
+  color: var(--fg-0);
+}
+.mh-intent {
+  color: var(--fg-1);
+}
+.mh-block ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding-left: 18px;
+}
+.mh-risks {
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 9%, var(--bg-1));
+}
+.mh-risks .mh-label {
+  color: var(--danger);
+}
+.mh-note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: var(--font-xs);
 }
-.mg-event-time {
-  flex: none;
-  font-size: var(--font-xs);
-  color: var(--fg-2);
+.mh-note-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--font-sm);
+}
+.mh-note-head strong {
+  flex: 1;
+  min-width: 0;
+}
+.mh-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-sm);
+}
+.mh-more {
+  align-self: center;
 }
 
-/* Columna derecha */
-/* La cabecera del estado envuelve las píldoras bajo el título en columnas estrechas: sin scroll horizontal. */
+/* F-21.33: pestaña «Commits» de la columna derecha. */
+.mc-auto,
+.mc-usage,
+.mc-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.mc-auto .health-hint {
+  margin: 0;
+}
+.mc-limit {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.mc-limit .field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.mc-running {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-1));
+}
+.mc-failure {
+  align-items: center;
+  gap: 8px;
+}
+.mc-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-sm);
+}
+.mc-plan-list li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.memory-progress.full > span {
+  background: var(--warn);
+}
 .memory-status-head {
   flex-wrap: wrap;
   gap: 6px 8px;
@@ -9754,17 +10023,6 @@ h4.assistant-md-h {
   gap: 4px;
   padding-top: 6px;
   border-top: 1px solid var(--border);
-}
-.memory-current {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 8px;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--mg-hub) 10%, transparent);
-  color: var(--fg-0);
-  font-size: var(--font-xs);
 }
 .memory-action {
   justify-content: flex-start;
@@ -9860,55 +10118,10 @@ h4.assistant-md-h {
   min-width: 0;
 }
 
-@keyframes mg-halo {
-  0% {
-    opacity: 0.85;
-    transform: scale(0.45);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.6);
-  }
-}
-@keyframes mg-ping {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--mg-hub) 60%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 8px transparent;
-  }
-}
-@keyframes mg-travel {
-  0% {
-    offset-distance: 0%;
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  100% {
-    offset-distance: 100%;
-    opacity: 0;
-  }
-}
-@keyframes mg-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes mg-slide-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .memory-view * {
+  .memory-view *:not(.spinner) {
     animation: none !important;
     transition: none !important;
-  }
-  .memory-view .mg-exit {
-    stroke-dashoffset: 0;
   }
 }
 .memory-search {
@@ -10003,25 +10216,6 @@ h4.assistant-md-h {
 .memory-section > .muted {
   font-size: var(--font-xs);
 }
-.memory-module-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 8px;
-}
-.memory-module {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-2);
-}
-.memory-module .mono {
-  font-size: var(--font-xs);
-  color: var(--fg-2);
-}
 .memory-badge {
   display: inline-flex;
   align-items: center;
@@ -10061,7 +10255,7 @@ h4.assistant-md-h {
 .memory-progress > span {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--mg-hub, var(--accent)));
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
   transition: width var(--dur-2) var(--ease-out);
 }
 .memory-progress.live > span {
@@ -10071,7 +10265,7 @@ h4.assistant-md-h {
       rgba(255, 255, 255, 0.35) 45%,
       transparent 60%
     ),
-    linear-gradient(90deg, var(--accent), var(--mg-hub, var(--accent)));
+    linear-gradient(90deg, var(--accent), var(--accent-2));
   background-size: 200% 100%, 100% 100%;
   animation: mg-shimmer 1.3s linear infinite;
 }
@@ -11175,8 +11369,22 @@ h4.assistant-md-h {
 .graph-wip-row .wip-label {
   font-style: italic;
 }
+/* A 1024 px las columnas de refs y del carril (fijas) dejan poco sitio: el resumen nunca baja
+   de lo que ocupa «1 sin preparar» (con elipsis) y la pista «Abrir» encoge primero hasta
+   desaparecer (flex-shrink muy alto y min-width 0). */
+.wip-row.graph-wip-row {
+  overflow: hidden;
+}
 .graph-wip-row .wip-summary {
+  flex: 0 1 auto;
+  min-width: 14ch;
+}
+.graph-wip-row > .wip-hint {
+  flex: 0 1000 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
 }
 
 /* Formulario de commit al pie del panel WIP (como la columna derecha de un cliente de escritorio). */

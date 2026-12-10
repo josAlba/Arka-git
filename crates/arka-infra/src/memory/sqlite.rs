@@ -9,7 +9,12 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arka_core::memory::application::handlers::SCHEMA_VERSION;
-use arka_core::memory::application::ports::{MemoryStore, SearchPage};
+use std::collections::BTreeSet;
+
+use arka_contract::CommitInsightDto;
+use arka_core::memory::application::ports::{
+    CommitInsightStore, MemoryStore, ReviewSettings, SearchPage,
+};
 use arka_core::memory::domain::types::{
     Confidence, DeleteInfo, Edge, EdgeKind, FileFingerprint, Gap, IndexMeta, JobProgress, Node,
     NodeKind, Snapshot, StoreDiagnostics, SymbolHit,
@@ -376,6 +381,28 @@ impl SqliteMemoryStore {
                  COMMIT;",
             )
             .map_err(|e| db_err("migrar FTS5", e))?;
+        }
+        if version < 3 {
+            // v3 (F-21.33): notas de commits de la IA. Por repositorio, no por worktree.
+            conn.execute_batch(
+                "BEGIN;
+                 CREATE TABLE IF NOT EXISTS commit_insights(
+                    sha TEXT PRIMARY KEY,
+                    date TEXT NOT NULL,
+                    reviewed_at TEXT NOT NULL,
+                    json TEXT NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS commit_insights_date ON commit_insights(date);
+                 CREATE TABLE IF NOT EXISTS commit_insight_paths(
+                    sha TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    PRIMARY KEY(sha, path)
+                 );
+                 CREATE INDEX IF NOT EXISTS commit_insight_paths_path ON commit_insight_paths(path);
+                 PRAGMA user_version=3;
+                 COMMIT;",
+            )
+            .map_err(|e| db_err("migrar notas de commits", e))?;
         }
         Ok(())
     }
@@ -1146,6 +1173,142 @@ impl MemoryStore for SqliteMemoryStore {
     }
 }
 
+// ───────────── F-21.33: notas de commits y ajustes de su revisión ─────────────
+
+const REVIEW_SETTINGS_KEY: &str = "commit_review";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoredSettings {
+    auto: bool,
+    enabled_at: Option<i64>,
+    daily_limit: u32,
+    day: String,
+    used: u32,
+}
+
+#[async_trait]
+impl CommitInsightStore for SqliteMemoryStore {
+    async fn review_settings(&self, repo: &str) -> AppResult<ReviewSettings> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let raw = conn
+            .query_row(
+                "SELECT value FROM meta WHERE key=?1",
+                params![REVIEW_SETTINGS_KEY],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| db_err("leer ajustes de revisión", e))?;
+        Ok(raw
+            .and_then(|r| serde_json::from_str::<StoredSettings>(&r).ok())
+            .map(|s| ReviewSettings {
+                auto: s.auto,
+                enabled_at: s.enabled_at,
+                daily_limit: s.daily_limit,
+                day: s.day,
+                used: s.used,
+            })
+            .unwrap_or_default())
+    }
+
+    async fn save_review_settings(&self, repo: &str, settings: &ReviewSettings) -> AppResult<()> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let json = serde_json::to_string(&StoredSettings {
+            auto: settings.auto,
+            enabled_at: settings.enabled_at,
+            daily_limit: settings.daily_limit,
+            day: settings.day.clone(),
+            used: settings.used,
+        })
+        .map_err(|e| db_err("serializar ajustes", e))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES(?1, ?2)",
+            params![REVIEW_SETTINGS_KEY, json],
+        )
+        .map_err(|e| db_err("guardar ajustes de revisión", e))?;
+        Ok(())
+    }
+
+    async fn reviewed_shas(&self, repo: &str) -> AppResult<BTreeSet<String>> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let mut stmt = conn
+            .prepare("SELECT sha FROM commit_insights")
+            .map_err(|e| db_err("leer notas", e))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| db_err("leer notas", e))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    async fn save_insight(&self, repo: &str, insight: &CommitInsightDto) -> AppResult<()> {
+        let (_, _, mut conn) = self.open_index(repo)?;
+        let json = serde_json::to_string(insight).map_err(|e| db_err("serializar nota", e))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| db_err("abrir transacción", e))?;
+        tx.execute(
+            "INSERT OR REPLACE INTO commit_insights(sha, date, reviewed_at, json) VALUES(?1,?2,?3,?4)",
+            params![insight.sha, insight.date, insight.reviewed_at, json],
+        )
+        .map_err(|e| db_err("guardar nota", e))?;
+        tx.execute(
+            "DELETE FROM commit_insight_paths WHERE sha=?1",
+            params![insight.sha],
+        )
+        .map_err(|e| db_err("limpiar rutas", e))?;
+        for path in &insight.paths {
+            tx.execute(
+                "INSERT OR IGNORE INTO commit_insight_paths(sha, path) VALUES(?1, ?2)",
+                params![insight.sha, path],
+            )
+            .map_err(|e| db_err("guardar ruta", e))?;
+        }
+        tx.commit().map_err(|e| db_err("confirmar nota", e))
+    }
+
+    async fn insights(
+        &self,
+        repo: &str,
+        limit: u32,
+        path: Option<&str>,
+    ) -> AppResult<Vec<CommitInsightDto>> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let rows: Vec<String> = match path
+            .map(|p| p.trim_end_matches('/'))
+            .filter(|p| !p.is_empty())
+        {
+            Some(prefix) => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT json FROM commit_insights WHERE sha IN (
+                            SELECT sha FROM commit_insight_paths
+                            WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'
+                         ) ORDER BY date DESC, reviewed_at DESC LIMIT ?2",
+                    )
+                    .map_err(|e| db_err("leer notas", e))?;
+                stmt.query_map(params![prefix, limit], |r| r.get::<_, String>(0))
+                    .map_err(|e| db_err("leer notas", e))?
+                    .filter_map(Result::ok)
+                    .collect()
+            }
+            None => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT json FROM commit_insights ORDER BY date DESC, reviewed_at DESC LIMIT ?1",
+                    )
+                    .map_err(|e| db_err("leer notas", e))?;
+                stmt.query_map(params![limit], |r| r.get::<_, String>(0))
+                    .map_err(|e| db_err("leer notas", e))?
+                    .filter_map(Result::ok)
+                    .collect()
+            }
+        };
+        Ok(rows
+            .iter()
+            .filter_map(|j| serde_json::from_str(j).ok())
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1203,6 +1366,66 @@ mod tests {
         let data = tempdir().unwrap();
         let store = SqliteMemoryStore::new(data.path(), "/home/ana").unwrap();
         (data, store)
+    }
+
+    fn insight(sha: &str, date: &str, paths: &[&str]) -> CommitInsightDto {
+        CommitInsightDto {
+            sha: sha.into(),
+            short_sha: sha.into(),
+            date: date.into(),
+            summary: format!("nota {sha}"),
+            paths: paths.iter().map(|p| p.to_string()).collect(),
+            ..CommitInsightDto::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn f_21_33_guarda_y_filtra_notas_por_ruta() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        store
+            .save_insight(&path, &insight("a", "2026-01-01", &["src/memory/a.rs"]))
+            .await
+            .unwrap();
+        store
+            .save_insight(&path, &insight("b", "2026-02-01", &["src/memoryx/b.rs"]))
+            .await
+            .unwrap();
+        // Reescribir una nota la sustituye.
+        store
+            .save_insight(&path, &insight("a", "2026-01-01", &["src/memory/a.rs"]))
+            .await
+            .unwrap();
+        let all = store.insights(&path, 10, None).await.unwrap();
+        assert_eq!(
+            all.iter().map(|n| n.sha.as_str()).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        let memory = store.insights(&path, 10, Some("src/memory")).await.unwrap();
+        assert_eq!(memory.len(), 1, "el prefijo respeta los límites de carpeta");
+        assert_eq!(memory[0].sha, "a");
+        assert_eq!(store.reviewed_shas(&path).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn f_21_33_ajustes_de_revision_persisten_y_se_borran_con_la_memoria() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        assert!(!store.review_settings(&path).await.unwrap().auto);
+        let mut settings = ReviewSettings::default();
+        settings.set_auto(true, 42);
+        settings.consume("2026-12-10", 3);
+        store.save_review_settings(&path, &settings).await.unwrap();
+        assert_eq!(store.review_settings(&path).await.unwrap(), settings);
+        store
+            .save_insight(&path, &insight("a", "2026-01-01", &["x.rs"]))
+            .await
+            .unwrap();
+        store.delete(&path).await.unwrap();
+        assert!(store.insights(&path, 10, None).await.unwrap().is_empty());
+        assert!(!store.review_settings(&path).await.unwrap().auto);
     }
 
     #[tokio::test]

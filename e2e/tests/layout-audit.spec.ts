@@ -86,6 +86,22 @@ for (const theme of THEMES) {
         await expect(row).toBeFocused();
       });
 
+      test('Ramas de la barra lateral: la fila es un botón (F-05)', async ({ page }) => {
+        await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
+        await openMainRepo(page);
+        const row = page.locator('.sidebar .side-item.branch', { hasText: 'develop' }).first();
+        await expect(row).toBeVisible();
+        await expect(row).toHaveJSProperty('tagName', 'BUTTON');
+        // El nombre accesible empieza por el texto visible y añade lo que solo se ve con iconos.
+        await expect(row).toHaveAccessibleName('develop ↑1, Rama actual, También en el remoto');
+        // Las acciones son hermanas del botón, no hijas (axe `nested-interactive`).
+        await expect(row.locator('button')).toHaveCount(0);
+        await expectCleanLayout(page, 'Ramas', '.branch-row');
+
+        await row.focus();
+        await expect(row).toBeFocused();
+      });
+
       test('Salud: el estado del mantenimiento no pisa la frecuencia (#250)', async ({ page }) => {
         await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
         await openMainRepo(page);
@@ -134,6 +150,23 @@ for (const theme of THEMES) {
     const row = (await head.boundingBox())!;
     expect(row.y + row.height).toBeLessThanOrEqual(form.y + 0.5);
     await expectCleanLayout(page, 'Panel WIP 1024×700', 'aside.wip-panel');
+  });
+}
+
+/**
+ * Revisión final: a 1024 px las columnas de refs y del carril dejaban la fila «Cambios sin
+ * commit» del grafo sin sitio y el resumen medía 0 px. Ahora la pista se oculta antes.
+ */
+for (const theme of THEMES) {
+  test(`fila WIP del grafo a 1024 px · tema ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
+    await openMainRepo(page);
+    const summary = page.locator('.graph-wip-row .wip-summary');
+    await expect(summary).toBeVisible();
+    const box = (await summary.boundingBox())!;
+    expect(box.width).toBeGreaterThan(40);
   });
 }
 

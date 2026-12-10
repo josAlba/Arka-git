@@ -21,6 +21,12 @@ use crate::insights::application as insights;
 use crate::integrations::application as forge;
 use crate::integrations::application::fakes::FakeForgeApi;
 use crate::memory::application as memory;
+use crate::memory::application::commit_review::{
+    CommitReviewQueries, CommitReviewQueue, CommitReviewService,
+};
+use crate::memory::application::fakes::{
+    FakeCommitLog, FakeInsightModel, InMemoryInsightStore, ManualReviewer,
+};
 use crate::memory::application::fakes::{
     FakeFacade, FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher,
     NullHistory,
@@ -117,6 +123,14 @@ fn bus() -> Bus {
         Arc::new(FakeMcp::default()),
         "/home/ci".into(),
     ));
+    let commit_review = Arc::new(CommitReviewService::new(
+        Arc::new(FakeCommitLog::default()),
+        Arc::new(InMemoryInsightStore::default()),
+        Arc::new(FakeInsightModel::new(false, "")),
+        clock.clone(),
+        "/home/ci".into(),
+    ));
+    let commit_worker = Arc::new(ManualReviewer::default());
 
     let ssh_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
     let ssh_repos = Arc::new(InMemoryDocumentStore::new(Vec::new()));
@@ -735,6 +749,26 @@ fn bus() -> Bus {
             github,
         ))
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
+        .register::<MemoryModuleMap, _>(memory::ModuleMapHandler::new(memory_service.clone()))
+        .register::<MemoryCommitNotes, _>(CommitReviewQueries::new(commit_review.clone()))
+        .register::<MemoryCommitTimeline, _>(CommitReviewQueries::new(commit_review.clone()))
+        .register::<MemoryCommitReviewPlan, _>(CommitReviewQueries::new(commit_review.clone()))
+        .register::<MemoryCommitReviewStatus, _>(CommitReviewQueue::new(
+            commit_review.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemorySetCommitReview, _>(CommitReviewQueue::new(
+            commit_review.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemoryReviewCommits, _>(CommitReviewQueue::new(
+            commit_review.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemoryCancelCommitReview, _>(CommitReviewQueue::new(
+            commit_review.clone(),
+            commit_worker.clone(),
+        ))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))
         .register::<MemoryRepoMap, _>(memory::RepoMapHandler::new(memory_service.clone()))
         .register::<MemoryGetContext, _>(memory::GetContextHandler::new(memory_service.clone()))
@@ -783,7 +817,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 296 - app_only.len());
+    assert_eq!(registered.len(), 304 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

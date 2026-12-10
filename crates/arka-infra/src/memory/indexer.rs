@@ -21,6 +21,10 @@ struct Job {
     cancel: Arc<AtomicBool>,
 }
 
+/// F-21.33: aviso tras publicar una instantánea (p. ej. para revisar commits nuevos).
+pub type IndexHook = Arc<dyn Fn(&str) + Send + Sync>;
+type SharedHook = Arc<Mutex<Option<IndexHook>>>;
+
 /// Coordinador de trabajos de indexación. Clonable y compartido por el contenedor.
 pub struct MemoryIndexer {
     store: Arc<dyn MemoryStore>,
@@ -28,6 +32,7 @@ pub struct MemoryIndexer {
     home: String,
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     watched: Mutex<BTreeSet<String>>,
+    after_index: SharedHook,
 }
 
 impl MemoryIndexer {
@@ -42,6 +47,22 @@ impl MemoryIndexer {
             home: home.into(),
             jobs: Arc::new(Mutex::new(HashMap::new())),
             watched: Mutex::new(BTreeSet::new()),
+            after_index: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// F-21.33: registra la acción que se ejecuta al terminar cada indexación correcta.
+    pub fn set_after_index(&self, hook: IndexHook) {
+        *self.after_index.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
+    }
+
+    fn handle(&self) -> IndexerHandle {
+        IndexerHandle {
+            store: self.store.clone(),
+            source: self.source.clone(),
+            home: self.home.clone(),
+            jobs: self.jobs.clone(),
+            after_index: self.after_index.clone(),
         }
     }
 
@@ -69,12 +90,7 @@ impl MemoryIndexer {
             .watch(&path, notify::RecursiveMode::Recursive)
             .map_err(|e| DomainError::new("memory.watch", e.to_string()))?;
         let repo = repo.to_string();
-        let handle = IndexerHandle {
-            store: self.store.clone(),
-            source: self.source.clone(),
-            home: self.home.clone(),
-            jobs: self.jobs.clone(),
-        };
+        let handle = self.handle();
         std::thread::spawn(move || {
             let _watcher = watcher;
             let mut last = std::time::Instant::now();
@@ -190,12 +206,7 @@ impl BackgroundIndexer for MemoryIndexer {
         );
         drop(jobs);
         let repo = repo.to_string();
-        let indexer = IndexerHandle {
-            store: self.store.clone(),
-            source: self.source.clone(),
-            home: self.home.clone(),
-            jobs: self.jobs.clone(),
-        };
+        let indexer = self.handle();
         std::thread::spawn(move || indexer.run(repo));
         Ok(())
     }
@@ -247,6 +258,7 @@ struct IndexerHandle {
     source: Arc<dyn RepoSource>,
     home: String,
     jobs: Arc<Mutex<HashMap<String, Job>>>,
+    after_index: SharedHook,
 }
 
 impl IndexerHandle {
@@ -285,13 +297,23 @@ impl IndexerHandle {
             .build();
         let Ok(runtime) = runtime else { return };
         match runtime.block_on(self.index_once(&repo)) {
-            Ok((files, symbols, edges)) => self.finish(
-                &repo,
-                "idle",
-                Some(format!(
-                    "{files} archivos · {symbols} símbolos · {edges} aristas"
-                )),
-            ),
+            Ok((files, symbols, edges)) => {
+                self.finish(
+                    &repo,
+                    "idle",
+                    Some(format!(
+                        "{files} archivos · {symbols} símbolos · {edges} aristas"
+                    )),
+                );
+                let hook = self
+                    .after_index
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                if let Some(hook) = hook {
+                    hook(&repo);
+                }
+            }
             Err(e) if e.code == "memory.cancelled" => {
                 self.finish(&repo, "paused", Some("Indexación pausada".into()))
             }
@@ -438,13 +460,20 @@ mod tests {
         let source: Arc<dyn RepoSource> =
             Arc::new(MemoryRepoSource::new(GitRunner::new(), "/home/ana"));
         let indexer = Arc::new(MemoryIndexer::new(store.clone(), source, "/home/ana"));
+        // F-21.33: el aviso posterior se dispara al publicar la instantánea.
+        let notified = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = notified.clone();
+        indexer.set_after_index(Arc::new(move |repo: &str| {
+            sink.lock().unwrap().push(repo.to_string());
+        }));
         indexer.start(&path, true).unwrap();
         for _ in 0..200 {
-            if !indexer.running(&path) {
+            if !indexer.running(&path) && !notified.lock().unwrap().is_empty() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
+        assert_eq!(*notified.lock().unwrap(), vec![path.clone()]);
         let snapshot = store.load_snapshot(&path, None).await.unwrap().unwrap();
         assert!(!snapshot.rev.is_empty());
         assert!(snapshot.nodes.iter().any(|n| n.label == "helper"));

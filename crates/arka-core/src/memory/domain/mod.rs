@@ -1,7 +1,9 @@
+pub mod commit_review;
 pub mod context;
 pub mod decisions;
 pub mod eval;
 pub mod evolution;
+pub mod module_map;
 pub mod redaction;
 pub mod repo_map;
 pub mod rust;

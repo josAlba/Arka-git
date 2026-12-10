@@ -8,5 +8,5 @@ cd "$ROOT/crates/arka-ui"
 
 exec trunk serve \
   --address 127.0.0.1 \
-  --port 1420 \
+  --port "${E2E_PORT:-1420}" \
   --no-autoreload
