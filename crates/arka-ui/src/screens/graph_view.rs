@@ -22,7 +22,7 @@ use crate::components::external_tool::ExternalToolButton;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::signature::CommitSignature;
-use crate::components::ui::{Avatar, Dialog, Empty, ErrorState, Splitter};
+use crate::components::ui::{Avatar, Dialog, Empty, ErrorState, PanelClose, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
 use crate::history_filters::{active_filter_count, active_filters_label};
@@ -350,7 +350,13 @@ fn FilterBar(
 }
 
 #[component]
-fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoView {
+fn CommitDetail(
+    repo: String,
+    #[prop(into)] hash: Signal<String>,
+    /// X de la cabecera: oculta el panel derecho del Historial.
+    #[prop(into)]
+    on_close: Callback<()>,
+) -> impl IntoView {
     let store = Store::get();
     let detail = RwSignal::new(None::<CommitDetailDto>);
     let loading = RwSignal::new(true);
@@ -484,6 +490,13 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
         let Some(d) = detail.get() else {
             return view! {
                 <aside class="detail" aria-busy="true" aria-label=move || t("graph.detail_loading")>
+                    <div class="detail-head">
+                        <span class="grow"></span>
+                        <PanelClose
+                            label=Signal::derive(|| t("graph.panel_close"))
+                            on_close=on_close
+                        />
+                    </div>
                     <div class="detail-skeleton" role="status">
                         <p class="muted">{move || t("graph.detail_loading")}</p>
                         <div class="file-skeleton"></div>
@@ -541,7 +554,13 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
         view! {
             <aside class="detail" aria-label=move || t("graph.detail_title")>
                 <section>
-                    <div class="detail-summary">{d.summary.clone()}</div>
+                    <div class="detail-head">
+                        <div class="detail-summary">{d.summary.clone()}</div>
+                        <PanelClose
+                            label=Signal::derive(|| t("graph.panel_close"))
+                            on_close=on_close
+                        />
+                    </div>
                     {(!d.body.is_empty())
                         .then(|| {
                             view! {
@@ -871,6 +890,16 @@ pub fn GraphView(
                 .get()
                 .then(|| f64::from(store.detail_width.get())),
         })
+    });
+    // La X del panel y Escape en el cajón lo ocultan y devuelven el foco al historial; la
+    // selección se conserva y un clic en otra fila (o Enter) lo vuelve a abrir.
+    let close_panel = Callback::new(move |()| {
+        panel_open.set(false);
+        if let Some(el) = document().query_selector(".graph-scroll").ok().flatten()
+            && let Ok(el) = el.dyn_into::<web_sys::HtmlElement>()
+        {
+            let _ = el.focus();
+        }
     });
     let detail_drawer = move || layout.with(|l| l.detail == DetailMode::Drawer);
     let wip = Memo::new(move |_| {
@@ -1864,12 +1893,7 @@ pub fn GraphView(
                     let mode = layout.with_untracked(|l| l.detail);
                     if drawer_escape_closes(&e.key(), e.default_prevented(), mode, from_dialog_or_field) {
                         e.prevent_default();
-                        panel_open.set(false);
-                        if let Some(el) = document().query_selector(".graph-scroll").ok().flatten()
-                            && let Ok(el) = el.dyn_into::<web_sys::HtmlElement>()
-                        {
-                            let _ = el.focus();
-                        }
+                        close_panel.run(());
                     }
                 }
             >
@@ -1885,6 +1909,7 @@ pub fn GraphView(
                                 status=status
                                 on_changed=on_changed
                                 on_open_changes=open_changes
+                                on_close=close_panel
                             />
                         }
                             .into_any();
@@ -1897,6 +1922,7 @@ pub fn GraphView(
                                 <CommitDetail
                                     repo=path.get_value()
                                     hash=Signal::derive(move || hash.clone())
+                                    on_close=close_panel
                                 />
                             }
                                 .into_any()

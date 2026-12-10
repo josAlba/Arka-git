@@ -11,7 +11,7 @@ use leptos::prelude::*;
 use leptos::tachys::html::attribute::custom::custom_attribute;
 
 use crate::components::commit_form::CommitForm;
-use crate::components::ui::{CommandPreview, Dialog};
+use crate::components::ui::{CommandPreview, Dialog, PanelClose};
 use crate::file_tree::{ChangeStatus, FileTree, TreeFile, TreeRow, wip_groups};
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
@@ -548,6 +548,9 @@ pub fn WipPanel(
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
     #[prop(into)] on_open_changes: Callback<(String, bool)>,
+    /// X de la cabecera: oculta el panel derecho del Historial.
+    #[prop(optional, into)]
+    on_close: Option<Callback<()>>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
@@ -677,6 +680,14 @@ pub fn WipPanel(
                     </div>
                     <span class="grow"></span>
                     <span class="badge" aria-live="polite">{total}</span>
+                    {on_close.map(|on_close| {
+                        view! {
+                            <PanelClose
+                                label=Signal::derive(|| t("graph.panel_close"))
+                                on_close=on_close
+                            />
+                        }
+                    })}
                 </div>
                 <p class="muted wip-summary">{summary}</p>
             </section>

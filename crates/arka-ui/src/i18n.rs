@@ -1349,6 +1349,11 @@ pub const DICT: &[Entry] = &[
         "Hide the files panel"
     ),
     entry!(
+        "graph.panel_close",
+        "Cerrar el panel de detalle",
+        "Close the detail panel"
+    ),
+    entry!(
         "graph.panel_show",
         "Mostrar el panel de archivos",
         "Show the files panel"
