@@ -2868,6 +2868,50 @@ select {
   max-width: none;
   overflow: visible;
 }
+/* F-05: la fila de una rama es un botón (teclado) con las acciones como hermanas. Igual
+   que en los tags, las acciones ocultas no ocupan sitio y aparecen con el ratón o el foco. */
+.branch-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 12px;
+}
+.branch-row:hover,
+.branch-row:focus-within {
+  background: var(--bg-hover);
+}
+.side-item.branch {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 4px;
+}
+.side-item.branch:hover {
+  background: none;
+}
+.side-item.branch:focus-visible {
+  outline-offset: -2px;
+}
+.side-item.branch .side-ico {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.branch-row .actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.branch-row:hover .actions,
+.branch-row:focus-within .actions {
+  max-width: none;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
 .side-empty,
 .side-error {
   display: flex;
@@ -11175,8 +11219,22 @@ h4.assistant-md-h {
 .graph-wip-row .wip-label {
   font-style: italic;
 }
+/* A 1024 px las columnas de refs y del carril (fijas) dejan poco sitio: el resumen nunca baja
+   de lo que ocupa «1 sin preparar» (con elipsis) y la pista «Abrir» encoge primero hasta
+   desaparecer (flex-shrink muy alto y min-width 0). */
+.wip-row.graph-wip-row {
+  overflow: hidden;
+}
 .graph-wip-row .wip-summary {
+  flex: 0 1 auto;
+  min-width: 14ch;
+}
+.graph-wip-row > .wip-hint {
+  flex: 0 1000 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
 }
 
 /* Formulario de commit al pie del panel WIP (como la columna derecha de un cliente de escritorio). */

@@ -233,7 +233,7 @@ fn AddRepoDialog(
             <div class="add-repo-options">
                 {option("folder", "t-open", || t("projects.open"), || t("home.add_open_desc"), on_open)}
                 {option("download", "t-clone", || t("projects.clone"), || t("home.add_clone_desc"), new_cb(NewKind::Clone))}
-                {option("sparkle", "t-create", || t("projects.create"), || t("home.add_create_desc"), new_cb(NewKind::Init))}
+                {option("plus", "t-create", || t("projects.create"), || t("home.add_create_desc"), new_cb(NewKind::Init))}
                 {option("search", "t-scan", || t("projects.scan_folder_ellipsis"), || t("home.add_scan_desc"), new_cb(NewKind::Scan))}
                 {option("server", "t-ssh", || t("ssh.add_option"), || t("ssh.add_option_desc"), on_ssh)}
             </div>
@@ -869,7 +869,7 @@ fn Dashboard(
                                     <Icon name="download" /> {move || t("projects.clone")}
                                 </button>
                                 <button role="menuitem" on:click=move |_| { new_open.set(false); on_new.run(NewKind::Init); }>
-                                    <Icon name="sparkle" /> {move || t("projects.create")}
+                                    <Icon name="plus" /> {move || t("projects.create")}
                                 </button>
                                 <button role="menuitem" on:click=move |_| { new_open.set(false); on_new.run(NewKind::Scan); }>
                                     <Icon name="search" /> {move || t("projects.scan_folder_ellipsis")}

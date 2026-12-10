@@ -446,7 +446,8 @@ como si fueran pestañas, sin recordar comandos.
 - **F-16.6** **Color por worktree**: cada worktree recibe un color estable (paleta de 8, asignado por orden de
   creación y editable con un selector). El color se usa en: su sub-pestaña, el borde superior de la vista, sus pestañas
   de terminal (F-18), su etiqueta en el grafo (el commit HEAD de cada worktree lleva un chip de su color) y la barra
-  de estado. El color elegido se persiste por ruta de worktree.
+  de estado. El color elegido se persiste por ruta de worktree. Tras elegirlo, el foco vuelve al botón de color de
+  ese worktree (o al selector si ya no está).
 - **F-16.7** **Ubicación de worktrees en otro disco**: carpeta base configurable (global y por repo), p. ej. una unidad
   externa con más espacio para compilar. El wizard muestra las unidades disponibles con **espacio libre** y avisa si
   queda poco (< 5 GB). Si la unidad no está montada, el worktree aparece como "🔌 unidad desconectada" (no se borra)

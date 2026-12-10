@@ -153,6 +153,8 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   En ancho reducido el panel se pliega con el botón «Panel» y, por debajo de 760 px, se superpone al grafo.
   En el panel WIP la lista de archivos (`.wip-files`, mínimo 120 px) tiene scroll propio y el `CommitForm`
   va debajo sin superponerse: a 1024×700 la fila «Sin preparar · Descartar · Preparar» se ve entera.
+  En la fila WIP del grafo el resumen (`.wip-summary`) nunca baja de 14ch (se ve al menos «1 sin preparar», con
+  elipsis) y la pista «Abrir» (`.wip-hint`) encoge primero hasta ocultarse: a 1024 px el resumen mide más de 40 px.
 - Enlace «Saltar al contenido» como primer foco; los diálogos atrapan `Tab`/`Shift+Tab`, enfocan su primer
   control y devuelven el foco al cerrar. Los errores de formulario se anuncian (`role="alert"`).
 - El grafo es un `listbox` virtualizado con `aria-activedescendant`, `Home`/`End` y texto alternativo para lectores.
@@ -163,6 +165,15 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   borrar) son hermanas del botón, no hijas, y las acciones aparecen al pasar el ratón o al llegar con el teclado.
   El nombre nunca baja de 6ch; si no cabe todo, la fecha es lo primero que se oculta. La auditoría de
   maquetación (`e2e/tests/layout-audit.spec.ts`) marca cualquier texto pintado con 0 px de ancho.
+- **Ramas de la barra lateral (F-05)**: igual que los tags, cada rama local o remota es un
+  `<button class="side-item branch">` dentro de `.branch-row`, alcanzable con `Tab`. Clic revela su commit en el
+  grafo, doble clic cambia a la rama y el clic derecho abre su menú. Las acciones
+  (ver solo esta rama, nueva rama desde aquí, borrar) son hermanas del botón y aparecen con el ratón o el foco.
+  El nombre accesible empieza por el texto visible (nombre e insignias `↑n`/`↓n`) y añade lo que solo se ve con
+  iconos: «Rama actual», «También en el remoto» / «Solo local» o, en una remota, «Tienes una rama local que la sigue».
+- **Color de un worktree (F-16.6)**: al elegir un color en el selector de worktrees, la lista se recarga; cuando
+  llega, el foco vuelve al botón de color de esa misma fila (`data-worktree-path`) o, si ya no existe, al
+  disparador del selector. Nunca cae en `body`.
 - La auditoría automática vive en `e2e/tests/a11y.spec.ts` (axe, WCAG 2.1 AA, sin exclusiones).
 
 ## Paleta de comandos y atajos (F-53)

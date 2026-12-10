@@ -30,6 +30,9 @@ fn WorktreeColorPicker(
     repo: String,
     worktree: WorktreeDto,
     #[prop(into)] on_changed: Callback<()>,
+    /// Se llama con la ruta del worktree al guardar un color, antes de recargar la lista.
+    #[prop(into)]
+    on_picked: Callback<String>,
 ) -> impl IntoView {
     let store = Store::get();
     let open = RwSignal::new(false);
@@ -53,6 +56,7 @@ fn WorktreeColorPicker(
                 Ok(()) => {
                     current.try_set(color);
                     open.try_set(false);
+                    on_picked.run(path.get_value());
                     on_changed.run(());
                 }
                 Err(e) => store.report(&e, &t("worktrees.color_failed")),
@@ -66,6 +70,7 @@ fn WorktreeColorPicker(
             <button
                 class="btn ghost sm worktree-color-btn"
                 type="button"
+                data-worktree-path=path.get_value()
                 aria-label=move || t("worktrees.change_color")
                 aria-haspopup="listbox"
                 aria-expanded=move || if open.get() { "true" } else { "false" }
@@ -162,6 +167,37 @@ pub fn WorktreeBar(
             }
         });
     };
+    // F-16.6: al elegir un color, la lista se recarga y desmonta el botón que tenía el foco.
+    // Cuando llegan los datos nuevos, el foco vuelve al botón de color de esa misma fila
+    // (por su `data-worktree-path`) o, si ya no está, al disparador del selector.
+    let color_focus = StoredValue::new(None::<String>);
+    let refocus_color = move |path: String| {
+        request_animation_frame(move || {
+            let button = document()
+                .query_selector_all("#worktree-popover .worktree-color-btn")
+                .ok()
+                .and_then(|nodes| {
+                    (0..nodes.length())
+                        .filter_map(|i| nodes.item(i))
+                        .filter_map(|n| {
+                            wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(n).ok()
+                        })
+                        .find(|el| {
+                            el.get_attribute("data-worktree-path").as_deref() == Some(path.as_str())
+                        })
+                });
+            match button {
+                Some(el) => {
+                    let _ = el.focus();
+                }
+                None => {
+                    if let Some(el) = trigger.get_untracked() {
+                        let _ = el.focus();
+                    }
+                }
+            }
+        });
+    };
     let base = StoredValue::new(repo.clone());
     let state = store.repo(&repo);
     let list = use_async(move || {
@@ -222,6 +258,15 @@ pub fn WorktreeBar(
         if create_tick.get() > 0 {
             create_tick.set(0);
             create_open.set(true);
+        }
+    });
+
+    Effect::new(move |_| {
+        list.data.track();
+        list.error.track();
+        if let Some(path) = color_focus.get_value() {
+            color_focus.set_value(None);
+            refocus_color(path);
         }
     });
 
@@ -332,6 +377,7 @@ pub fn WorktreeBar(
                             repo=base.get_value()
                             worktree=color_dto
                             on_changed=on_changed
+                            on_picked=Callback::new(move |path: String| color_focus.set_value(Some(path)))
                         />
                         {is_offline
                             .then(|| {

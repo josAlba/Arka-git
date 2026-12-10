@@ -3116,7 +3116,11 @@ pub const DICT: &[Entry] = &[
         "Refs (ramas, tags, worktrees)",
         "Refs (branches, tags, worktrees)"
     ),
-    entry!("graph.column_badges", "Badges de estado", "Status badges"),
+    entry!(
+        "graph.column_badges",
+        "Insignias de estado",
+        "Status badges"
+    ),
     entry!(
         "graph.columns_reset",
         "Restablecer columnas",
@@ -13670,6 +13674,7 @@ mod tests {
         ("merge", "«Fusionar» / «fusión»"),
         ("branch", "«rama»"),
         ("--hard", "«modo Hard»"),
+        ("badge", "«insignia»"),
     ];
 
     /// #283: únicas claves `es` que muestran el comando git literal (comando equivalente de
