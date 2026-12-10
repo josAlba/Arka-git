@@ -319,8 +319,8 @@ pub fn catalog() -> Vec<CommandSpec> {
             t("commands.fetch"),
             ts("commands.section_repository"),
             &[
+                "traer",
                 "descargar",
-                "actualizar",
                 "remoto",
                 "fetch",
                 "download",
@@ -334,8 +334,9 @@ pub fn catalog() -> Vec<CommandSpec> {
             t("commands.pull"),
             ts("commands.section_repository"),
             &[
-                "traer",
                 "actualizar",
+                "bajar",
+                "fusionar",
                 "merge",
                 "rebase",
                 "pull",
@@ -863,7 +864,11 @@ mod tests {
     #[test]
     fn f_53_busca_por_sinonimos() {
         let ranked = rank_commands(&catalog(), "subir");
-        assert_eq!(find(&ranked, "Push").spec.id, CommandId::Push);
+        assert_eq!(find(&ranked, "Publicar").spec.id, CommandId::Push);
+
+        // #283: el verbo git sigue encontrando la acción con su nombre en español.
+        let ranked = rank_commands(&catalog(), "fetch");
+        assert_eq!(find(&ranked, "Traer").spec.id, CommandId::Fetch);
 
         let ranked = rank_commands(&catalog(), "heatmap");
         assert_eq!(find(&ranked, "Actividad").spec.id, CommandId::ViewActivity);

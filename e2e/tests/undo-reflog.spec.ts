@@ -167,7 +167,7 @@ test.describe('F-25.3–F-25.6 E2E · diff, commits perdidos, aviso y limpieza (
     await expect(wizard.locator('.reset-lost li')).toHaveText(resetPreview.uncommitted);
     await expect(wizard).toContainText('Podrás deshacerlo desde Reflog');
     await wizard.getByRole('textbox', { name: 'Confirmación del reset hard' }).fill('develop');
-    await wizard.getByRole('button', { name: 'Reset --hard' }).click();
+    await wizard.getByRole('button', { name: 'Descartar cambios y hacer reset' }).click();
     await expect(wizard).toBeHidden();
 
     const toast = page.locator('.toast', { hasText: 'Puedes deshacerlo desde Reflog' });

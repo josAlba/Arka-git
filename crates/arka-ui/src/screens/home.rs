@@ -573,10 +573,10 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
                             <Icon name="branch" /> {move || t("projects.card_open")}
                         </button>
                         <button role="menuitem" disabled=missing on:click=move |_| run_network("fetch")>
-                            <Icon name="refresh" /> "Fetch"
+                            <Icon name="refresh" /> {move || t("projects.card_fetch")}
                         </button>
                         <button role="menuitem" disabled=missing on:click=move |_| run_network("pull")>
-                            <Icon name="arrow-down" /> "Pull"
+                            <Icon name="arrow-down" /> {move || t("projects.card_pull")}
                         </button>
                         <button role="menuitem" disabled=missing on:click=move |_| {
                             menu_open.set(false);

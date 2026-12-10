@@ -189,8 +189,8 @@ test.describe('#227 · panel del asistente rediseñado', () => {
     await expect(answer.locator('.assistant-md li')).toHaveCount(2);
     const code = answer.locator('.assistant-code');
     await expect(code.getByRole('button', { name: 'Copiar' })).toBeVisible();
-    await code.getByRole('button', { name: /Ejecutar con wizard/ }).click();
-    await expect(page.getByRole('dialog', { name: 'Ejecutar con wizard' })).toBeVisible();
+    await code.getByRole('button', { name: /Ejecutar paso a paso/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Ejecutar paso a paso' })).toBeVisible();
   });
 
   test('el panel no tiene violaciones WCAG 2.1 AA serias en ningún tema', async ({ page }) => {

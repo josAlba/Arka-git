@@ -8,7 +8,7 @@ use arka_contract::{AuditEntryDto, AuditLogEntries, AuditOriginDto, ClearAuditLo
 use leptos::prelude::*;
 
 use crate::format::command_line;
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
@@ -250,7 +250,7 @@ pub fn AuditPanel(#[prop(into)] repo: String) -> impl IntoView {
                     {move || {
                         let n = shown();
                         let all = total();
-                        if n == all { tf("audit.count", &[("n", all.to_string())]) } else { tf("audit.count_filtered", &[("n", n.to_string()), ("all", all.to_string())]) }
+                        if n == all { tp("audit.count_one", "audit.count_many", all) } else { tf("audit.count_filtered", &[("n", n.to_string()), ("all", all.to_string())]) }
                     }}
                 </span>
                 <button

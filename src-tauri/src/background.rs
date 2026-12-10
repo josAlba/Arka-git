@@ -123,7 +123,7 @@ pub fn tray_texts(language: Language) -> TrayTexts {
             quit: "Salir",
             tooltip: "Arka Git",
             notice_title: "Arka sigue en segundo plano",
-            notice_body: "El fetch automático, la memoria y las terminales siguen activos. \
+            notice_body: "Arka sigue trayendo cambios de los remotos; la memoria y las terminales siguen activas. \
                           Ábrelo desde el icono de la bandeja; «Salir» lo cierra del todo.",
         },
         Language::En => TrayTexts {

@@ -104,19 +104,19 @@ test.describe('F-40 E2E · Rutas del worktree', () => {
   test('desactivar y volver a activar con wizard', async ({ page }) => {
     await openPaths(page, { fixtures: { sparseCheckout: sparseMonorepo } });
     const card = page.locator('.sparse-card');
-    await card.getByRole('button', { name: 'Desactivar sparse checkout' }).click();
-    let dialog = page.getByRole('dialog', { name: 'Desactivar sparse checkout' });
+    await card.getByRole('button', { name: 'Desactivar árbol parcial' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Desactivar árbol parcial' });
     await expect(dialog.locator('.sparse-chip.appear')).toHaveText(['docs']);
     await expect(dialog.locator('.cmd-preview')).toContainText('git sparse-checkout disable');
-    await dialog.getByRole('button', { name: 'Desactivar sparse checkout' }).click();
+    await dialog.getByRole('button', { name: 'Desactivar árbol parcial' }).click();
     await expect(dialog).toBeHidden();
     await expect(card.locator('.sparse-mode')).toContainText('Parcial');
     await expect(page.locator('.statusbar .statusbar-sparse')).toHaveText('Parcial');
 
-    await card.getByRole('button', { name: 'Activar sparse checkout' }).click();
-    dialog = page.getByRole('dialog', { name: 'Activar sparse checkout' });
+    await card.getByRole('button', { name: 'Activar árbol parcial' }).click();
+    dialog = page.getByRole('dialog', { name: 'Activar árbol parcial' });
     await expect(dialog.locator('.sparse-chip.disappear')).toHaveText(['apps', 'docs', 'libs']);
-    await dialog.getByRole('button', { name: 'Activar sparse checkout' }).click();
+    await dialog.getByRole('button', { name: 'Activar árbol parcial' }).click();
     await expect(dialog).toBeHidden();
     await expect(card.locator('.sparse-path.empty')).toHaveText('Solo los archivos de la raíz');
   });
@@ -149,7 +149,7 @@ test.describe('F-40.1 E2E · Clonado parcial y sparse', () => {
 
     await dialog.locator('details > summary').click();
     await dialog.getByRole('radio', { name: /blob:none/ }).check();
-    await dialog.getByLabel('Sparse checkout: solo algunas carpetas').check();
+    await dialog.getByLabel('Árbol parcial: solo algunas carpetas').check();
     await dialog.getByLabel('Carpetas', { exact: true }).fill('apps/web\nlibs/');
     const summary = dialog.locator('.clone-mode-summary');
     await expect(summary).toContainText('Sin contenidos (--filter=blob:none)');

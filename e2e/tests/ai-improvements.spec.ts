@@ -79,7 +79,7 @@ test.describe('F-41 E2E · Mejoras de código con IA', () => {
     await expect
       .poll(async () => (await calls(page, 'review.improvements.analyze')).map((c) => c.payload.detectAi))
       .toEqual([true]);
-    await expect(dialog.locator('.improve-summary')).toHaveText('3 mejoras en 2 archivos analizados');
+    await expect(dialog.locator('.improve-summary')).toHaveText('3 mejoras · archivos analizados: 2');
     await expect(dialog.locator('.improve-disclaimer')).toContainText('no una prueba');
     await expect(dialog.locator('.improve-group-title')).toHaveText([/Importante/, /Menor/, /Detalle/]);
     // Un commit no tiene borradores de revisión.

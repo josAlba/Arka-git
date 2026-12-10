@@ -96,11 +96,11 @@ impl ChatCommand {
 
     pub fn label(&self) -> &'static str {
         match self.kind {
-            CommandKind::Fetch => "Fetch",
-            CommandKind::Pull { .. } => "Pull",
-            CommandKind::Push { .. } => "Push",
+            CommandKind::Fetch => "Traer",
+            CommandKind::Pull { .. } => "Actualizar",
+            CommandKind::Push { .. } => "Publicar",
             CommandKind::Checkout { .. } => "Cambiar de rama",
-            CommandKind::Merge => "Merge",
+            CommandKind::Merge => "Fusionar",
             CommandKind::Rebase => "Rebase",
             CommandKind::Reset { .. } => "Reset",
             CommandKind::Stash { .. } => "Stash",

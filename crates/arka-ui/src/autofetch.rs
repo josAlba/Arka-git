@@ -86,7 +86,7 @@ pub fn is_due(
     now_ms - since >= f64::from(minutes) * 60_000.0
 }
 
-/// Texto discreto del indicador: «Fetch hace 2 minutos», «Comprobando origin…» o nada.
+/// Texto discreto del indicador: «Traído hace 2 minutos», «Comprobando origin…» o nada.
 pub fn status_label(state: &FetchState, now_ms: f64) -> Option<String> {
     if state.running {
         return Some(t("repo.autofetch_running"));
@@ -229,7 +229,7 @@ mod tests {
         state.succeeded(0.0);
         assert_eq!(
             status_label(&state, 2.0 * MIN).as_deref(),
-            Some("Fetch hace 2 minutos")
+            Some("Traído hace 2 minutos")
         );
         state.started(3.0 * MIN);
         assert_eq!(
@@ -238,16 +238,16 @@ mod tests {
         );
         assert_eq!(
             status_tooltip(&FetchState::default(), 5),
-            "Fetch automático cada 5 min"
+            "Trae cambios automáticamente cada 5 min"
         );
         assert_eq!(
             status_tooltip(&FetchState::default(), 0),
-            "Fetch automático desactivado"
+            "Traer automáticamente está desactivado"
         );
         state.failed(4.0 * MIN, "Error de autenticación");
         assert_eq!(
             status_tooltip(&state, 5),
-            "El último fetch automático ha fallado: Error de autenticación"
+            "No se pudieron traer los cambios automáticamente: Error de autenticación"
         );
     }
 

@@ -28,7 +28,7 @@ const fetchFails = {
 
 async function failFetch(page: Page) {
   await openMainRepo(page);
-  await page.locator('.toolbar .tool', { hasText: 'Fetch' }).first().click();
+  await page.locator('.toolbar .tool', { hasText: 'Traer' }).first().click();
   await expect.poll(async () => (await calls(page, 'vc.fetch')).length).toBe(1);
 }
 
@@ -39,14 +39,14 @@ test.describe('F-28 E2E · Notificaciones del sistema', () => {
     await failFetch(page);
     await expect
       .poll(async () => (await calls(page, 'shell.notify')).map((c) => c.payload))
-      .toEqual([{ title: 'Fetch ha fallado', body: 'No se pudo conectar con origin' }]);
+      .toEqual([{ title: 'Traer ha fallado', body: 'No se pudo conectar con origin' }]);
   });
 
   test('con la ventana delante solo se ve el toast', async ({ page }) => {
     await setFocused(page, true);
     await gotoProjects(page, fetchFails);
     await failFetch(page);
-    await expect(page.locator('.toast')).toContainText('Fetch ha fallado');
+    await expect(page.locator('.toast')).toContainText('Traer ha fallado');
     expect(await calls(page, 'shell.notify')).toEqual([]);
   });
 
@@ -57,7 +57,7 @@ test.describe('F-28 E2E · Notificaciones del sistema', () => {
       fixtures: { settings: { ...settings, notificationsEnabled: false } as typeof settings },
     });
     await failFetch(page);
-    await expect(page.locator('.toast')).toContainText('Fetch ha fallado');
+    await expect(page.locator('.toast')).toContainText('Traer ha fallado');
     expect(await calls(page, 'shell.notify')).toEqual([]);
   });
 

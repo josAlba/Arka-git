@@ -11,7 +11,7 @@ use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Wizard};
 use crate::format::{is_gitattributes, rule_line_class, untrack_command};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
@@ -176,7 +176,12 @@ pub fn RulesEditor(
                         } else {
                             r.matches.len().to_string()
                         };
-                        let label = tf("rules.matches", &[("n", count)]);
+                        let label = tpf(
+                            "rules.matches_one",
+                            "rules.matches_many",
+                            r.matches.len(),
+                            &[("count", count)],
+                        );
                         let files = r.matches.clone();
                         view! {
                             <details class="rules-matches">
@@ -214,7 +219,7 @@ pub fn RulesEditor(
             }
             let count = paths.len();
             view! {
-                <Callout kind="warn">{tf("rules.tracked_found", &[("n", count.to_string())])}</Callout>
+                <Callout kind="warn">{tp("rules.tracked_found_one", "rules.tracked_found_many", count)}</Callout>
                 <ul class="rules-tracked-list">
                     {paths
                         .into_iter()
@@ -387,7 +392,10 @@ pub fn UntrackWizard(
         spawn(async move {
             match call(msg).await {
                 Ok(()) => {
-                    store.success(tf("rules.untracked", &[("n", count.to_string())]), None);
+                    store.success(
+                        tp("rules.untracked_one", "rules.untracked_many", count),
+                        None,
+                    );
                     on_done.run(());
                     on_close.run(());
                 }
@@ -410,7 +418,7 @@ pub fn UntrackWizard(
             busy=Signal::derive(move || busy.get())
         >
             <div class="rules-untrack-summary">
-                <p>{tf("rules.untrack_summary", &[("n", count.to_string())])}</p>
+                <p>{tp("rules.untrack_summary_one", "rules.untrack_summary_many", count)}</p>
                 <ul class="rules-tracked-list">
                     {paths.get_value().into_iter().map(|p| view! { <li class="mono ellipsis">{p}</li> }).collect_view()}
                 </ul>

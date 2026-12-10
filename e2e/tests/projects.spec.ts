@@ -57,7 +57,7 @@ test.describe('F-54 E2E · Repositorios', () => {
     const arka = projectCard(page, 'arka-git');
     await expect(arka.getByRole('button', { name: 'Abrir repositorio' })).toBeVisible();
     await expect(arka.getByRole('button', { name: 'Abrir terminal en el repositorio' })).toBeVisible();
-    await expect(arka.getByRole('button', { name: 'Fetch' })).toHaveCount(0);
+    await expect(arka.getByRole('button', { name: 'Traer' })).toHaveCount(0);
 
     const more = arka.getByRole('button', { name: 'Más acciones' });
     await expect(more).toHaveAttribute('aria-haspopup', 'menu');
@@ -90,6 +90,6 @@ test.describe('F-54 E2E · Repositorios', () => {
     await expect(empty.getByRole('button', { name: 'Abrir' })).toHaveClass(/primary/);
     await expect(empty.getByRole('button', { name: 'Clonar' })).toBeVisible();
     await expect(empty.getByRole('button', { name: 'Escanear carpeta…' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Fetch de todos' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Traer todos' })).toHaveCount(0);
   });
 });
