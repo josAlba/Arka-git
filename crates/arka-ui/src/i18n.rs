@@ -965,6 +965,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("repo.branch_delete", "Borrar rama", "Delete branch"),
     entry!(
+        "repo.branch_delete_ellipsis",
+        "Borrar rama…",
+        "Delete branch…"
+    ),
+    entry!(
+        "repo.checkout_branch",
+        "Cambiar a esta rama",
+        "Check out this branch"
+    ),
+    entry!(
         "repo.branch_deleted",
         "Rama {name} borrada",
         "Branch {name} deleted"
@@ -1387,6 +1397,31 @@ pub const DICT: &[Entry] = &[
         "Open in the Changes view"
     ),
     entry!("graph.wip_stash", "Guardar en stash…", "Save to stash…"),
+    entry!(
+        "graph.wip_discard",
+        "Descartar cambios…",
+        "Discard changes…"
+    ),
+    entry!(
+        "graph.wip_discard_title",
+        "¿Descartar todos los cambios?",
+        "Discard all changes?"
+    ),
+    entry!(
+        "graph.wip_discard_warning",
+        "Se pierden los cambios preparados y sin preparar, y se borran los archivos nuevos. No se puede deshacer.",
+        "Staged and unstaged changes are lost and new files are deleted. This cannot be undone."
+    ),
+    entry!(
+        "graph.wip_discard_conflicts",
+        "Los archivos en conflicto ({n}) no se tocan: resuélvelos o aborta la operación.",
+        "Conflicted files ({n}) are left untouched: resolve them or abort the operation."
+    ),
+    entry!(
+        "graph.wip_discard_only_conflicts",
+        "Solo hay archivos en conflicto: resuélvelos o aborta la operación.",
+        "There are only conflicted files: resolve them or abort the operation."
+    ),
     entry!("graph.parent", "Ir al commit padre", "Go to parent commit"),
     entry!(
         "graph.compare_parent",
@@ -2870,6 +2905,11 @@ pub const DICT: &[Entry] = &[
         "Cambiar a este commit",
         "Checkout this commit"
     ),
+    entry!(
+        "graph.checkout_branch",
+        "Cambiar a la rama {branch}",
+        "Check out {branch}"
+    ),
     entry!("graph.copy_sha", "Copy commit sha", "Copy commit sha"),
     entry!(
         "graph.view_detail",
@@ -3126,6 +3166,9 @@ pub const DICT: &[Entry] = &[
         "Insignias de estado",
         "Status badges"
     ),
+    entry!("graph.scale", "Tamaño del grafo", "Graph size"),
+    entry!("graph.scale_down", "Grafo más pequeño", "Smaller graph"),
+    entry!("graph.scale_up", "Grafo más grande", "Larger graph"),
     entry!(
         "graph.columns_reset",
         "Restablecer columnas",
