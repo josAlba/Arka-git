@@ -45,6 +45,7 @@ pub mod repo_view;
 pub mod reset_view;
 pub mod review;
 pub mod session_state;
+pub mod settings_layout;
 pub mod shortcuts;
 pub mod sparse_view;
 pub mod ssh;

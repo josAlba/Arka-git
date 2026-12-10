@@ -17,7 +17,7 @@ Repositorio (pestaña)
  ├─ Centro (vistas): Grafo [F-02] · Cambios [F-04] · Actividad [F-03] · PRs [F-13] · Issues [F-13] · Salud [F-17]
  ├─ Panel derecho: Detalle de commit o WIP / formulario de commit / detalle de PR
  └─ Panel inferior: Terminales por worktree [F-18] · Auditoría de comandos [F-15]
-Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
+Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) · Terminal · IA · Perfiles · Integraciones · Claves SSH · Git · Firmas · Avanzado
 ```
 
 ## Sistema de diseño
@@ -38,6 +38,12 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
   Ajustes → General (se puede desmarcar) y solo envía el hash MD5 del email (nunca el email en claro); si no hay
   cuenta o falla la red, se mantienen las iniciales.
 
+- **Suelo de oficio (#285)**: sin franjas laterales de color (`border-left: 3px solid …`, `box-shadow: inset 3px 0 0 …`)
+  sobre cajas redondeadas; el estado (activa, sin leer, severidad, resultado) se marca con el borde completo o con un
+  tinte `color-mix(in srgb, <color> N%, <fondo>)`. Solo las cajas con la esquina izquierda recta (citas) pueden llevar
+  franja. Lo comprueba `crates/arka-ui/tests/side_stripes.rs`. Nada de glifos de texto como iconos («>_», «+»): se
+  usan los iconos `terminal` y `plus`.
+
 - **Grafo inmersivo (F-02.5, #173)**: modal solo de grafo con metáfora de plano de metro; lo que no coincide
   con los filtros se atenúa (opacidad ~20 % y gris) en vez de desaparecer. Las animaciones respetan
   `prefers-reduced-motion`; la regla global solo quita transiciones y animaciones (no `transform`, que romperría
@@ -50,6 +56,17 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 `TextInput` · `Select` · `Toggle` · `Chip` · `Badge` · `Tabs` · `Dialog` · `Toast` · `EmptyState` · `Spinner` ·
 `Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel` ·
 `ErrorState` · `CommitForm` · `ViewHeader`.
+
+### Ajustes (#286)
+- **General** se divide en subsecciones con encabezado: Apariencia (tema, idioma), Herramientas (rutas de git y `gh`,
+  carpeta de worktrees), Comportamiento (pull, refresco y fetch automáticos, notificaciones, cierre, arranque con el
+  sistema, actualizaciones) y Privacidad (Gravatar). El reparto vive en `crates/arka-ui/src/settings_layout.rs`.
+- **`Toggle`** es un interruptor: `<input type="checkbox" role="switch">` con dibujo propio (pista y botón), foco
+  visible y el mismo comportamiento de teclado (Espacio). Se usa en lugar de casillas nativas.
+- **Tema**: control segmentado (`role="radiogroup"`, opciones `role="radio"` con *roving tabindex*); flechas,
+  `Inicio` y `Fin` cambian la opción y el foco. Guardar el tema no recarga la sección, así el foco no se pierde.
+- Los desplegables de Ajustes miden como mucho 420 px. La acción principal de cada sección va en la cabecera
+  (`settings-head`) como `btn primary` con icono; las acciones de IA mantienen `btn ai` y las destructivas, `btn danger`.
 
 ### Errores que enseñan (#268)
 - **`ErrorState`**: cuando una vista o tarjeta no puede cargar, muestra qué no se pudo hacer, la explicación

@@ -116,7 +116,7 @@ test.describe('F-25 E2E · Reflog rediseñado (#228)', () => {
     await wizard.getByRole('button', { name: 'Siguiente →' }).click();
 
     await expect(wizard.getByRole('radio', { name: /Mixed/ })).toHaveAttribute('aria-checked', 'true');
-    await expect(wizard.getByRole('checkbox', { name: 'Crear antes una rama de seguridad' })).toBeChecked();
+    await expect(wizard.getByRole('switch', { name: 'Crear antes una rama de seguridad' })).toBeChecked();
     await expect(wizard.getByRole('textbox', { name: 'Nombre de la rama de seguridad' })).toHaveValue(
       recoverPreview.suggestedBackup,
     );
@@ -146,7 +146,7 @@ test.describe('F-25 E2E · Reflog rediseñado (#228)', () => {
     const wizard = page.getByRole('dialog', { name: 'Recuperar estado' });
     await wizard.getByRole('button', { name: 'Siguiente →' }).click();
     await wizard.getByRole('radio', { name: /Hard/ }).click();
-    await wizard.getByRole('checkbox', { name: 'Crear antes una rama de seguridad' }).uncheck();
+    await wizard.getByRole('switch', { name: 'Crear antes una rama de seguridad' }).uncheck();
     await expect(wizard.locator('.callout.warn')).toContainText('Sin rama de seguridad');
     await wizard.getByRole('button', { name: 'Revisar' }).click();
 
@@ -155,7 +155,7 @@ test.describe('F-25 E2E · Reflog rediseñado (#228)', () => {
     ]);
     const confirm = wizard.getByRole('button', { name: 'Recuperar estado' });
     await expect(confirm).toBeDisabled();
-    await wizard.getByRole('checkbox', { name: /se descartará 1 archivo/ }).check();
+    await wizard.getByRole('switch', { name: /se descartará 1 archivo/ }).check();
     await confirm.click();
     await expect
       .poll(async () => (await calls(page, 'vc.recoverState')).map((c) => c.payload))

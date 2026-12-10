@@ -504,10 +504,18 @@ pub fn Toggle(
     #[prop(into)] on_change: Callback<bool>,
     #[prop(into)] label: Signal<String>,
 ) -> impl IntoView {
+    // #286: interruptor (`role="switch"`) en lugar de la casilla nativa; sigue siendo un
+    // `<input type="checkbox">` para conservar el teclado (Espacio) y el `label` asociado.
     view! {
         <label class="toggle">
-            <input type="checkbox" prop:checked=move || checked.get() on:change=move |e| on_change.run(event_target_checked(&e)) />
-            {move || label.get()}
+            <input
+                type="checkbox"
+                role="switch"
+                class="toggle-switch"
+                prop:checked=move || checked.get()
+                on:change=move |e| on_change.run(event_target_checked(&e))
+            />
+            <span class="toggle-label">{move || label.get()}</span>
         </label>
     }
 }

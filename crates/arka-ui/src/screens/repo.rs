@@ -384,7 +384,7 @@ fn Sidebar(
                             <Icon name="target" />
                         </button>
                         <button class="btn ghost sm" title=move || t("repo.branch_from_here") on:click=move |e| { e.stop_propagation(); new_from.set(Some(s3.clone())) }>
-                            "+"
+                            <Icon name="plus" />
                         </button>
                         {(!current)
                             .then(|| {
@@ -508,7 +508,7 @@ fn Sidebar(
                         new_from.set(Some(status.with_untracked(|s| s.as_ref().and_then(|s| s.branch.clone())).unwrap_or_else(|| "HEAD".into())))
                     }
                 >
-                    "+"
+                    <Icon name="plus" />
                 </button>
             </div>
             <Show when=move || open_local.get() fallback=|| ()>

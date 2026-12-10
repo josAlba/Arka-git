@@ -37,7 +37,7 @@ test.describe('F-14 E2E · idioma de la interfaz', () => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Artificial intelligence' })).toBeVisible();
     await expect(page.getByLabel('Interface language')).toHaveValue('en');
-    await expect(page.getByRole('option', { name: 'Dark' })).toHaveCount(1);
+    await expect(page.getByRole('radio', { name: 'Dark' })).toHaveCount(1);
 
     await page.getByLabel('Interface language').selectOption('es');
     await expect(page.getByRole('button', { name: 'Ajustes' })).toBeVisible();
@@ -135,5 +135,39 @@ test.describe('#169 E2E · Gravatar activado por defecto', () => {
   test('un gravatarEnabled:false explícito sigue desmarcado', async ({ page }) => {
     await gotoSettings(page, { ...defaultSettings, gravatarEnabled: false });
     await expect(page.getByLabel(GRAVATAR_LABEL)).not.toBeChecked();
+  });
+});
+
+/**
+ * #286: Ajustes → General se agrupa en subsecciones, usa interruptores (`role="switch"`) y el tema
+ * es un control segmentado accesible (radiogroup con flechas) que conserva el foco al guardar.
+ */
+test.describe('#286 E2E · Ajustes agrupados y controles', () => {
+  test('subsecciones, interruptores, selects acotados y tema con flechas', async ({ page }) => {
+    await gotoProjects(page);
+    await page.getByRole('button', { name: 'Ajustes' }).click();
+
+    for (const name of ['Apariencia', 'Herramientas', 'Comportamiento', 'Privacidad']) {
+      await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole('switch', { name: GRAVATAR_LABEL })).toBeVisible();
+    const language = await page.getByLabel('Idioma de la interfaz').boundingBox();
+    expect(language!.width).toBeLessThanOrEqual(420);
+
+    const theme = page.getByRole('radiogroup', { name: 'Tema' });
+    const dark = theme.getByRole('radio', { name: 'Oscuro' });
+    const light = theme.getByRole('radio', { name: 'Claro' });
+    await expect(dark).toHaveAttribute('aria-checked', 'true');
+    await expect(light).toHaveAttribute('tabindex', '-1');
+
+    await dark.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(light).toHaveAttribute('aria-checked', 'true');
+    await expect(light).toBeFocused();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    await page.keyboard.press('Home');
+    await expect(dark).toHaveAttribute('aria-checked', 'true');
+    await expect(dark).toBeFocused();
   });
 });

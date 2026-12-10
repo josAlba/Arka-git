@@ -296,7 +296,7 @@ pub fn WorktreeBar(
                                 );
                             }
                         >
-                            <span class="terminal-prompt">"＞_"</span>
+                            <span class="terminal-prompt" aria-hidden="true"><Icon name="terminal" /></span>
                         </button>
                         <WorktreeColorPicker
                             repo=base.get_value()
@@ -386,7 +386,8 @@ pub fn WorktreeBar(
                 title=move || t("worktrees.create")
                 on:click=move |_| create_open.set(true)
             >
-                "+ Worktree"
+                <Icon name="plus" />
+                "Worktree"
             </button>
             <button
                 class="btn ghost sm worktabs-action"
