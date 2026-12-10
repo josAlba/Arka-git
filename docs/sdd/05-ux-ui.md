@@ -21,7 +21,17 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
 ```
 
 ## Sistema de diseño
-- **Tema oscuro** por defecto (claro disponible). Tokens CSS (`--bg-0..3`, `--fg-0..2`, `--accent`, `--ok`, `--warn`, `--danger`).
+- **Tema oscuro** por defecto (claro disponible). Tokens CSS (`--bg-0..3`, `--fg-0..2`, `--accent`, `--accent-2`,
+  `--ok`, `--warn`, `--danger`, y `--on-accent`/`--on-danger` para el texto sobre esos colores sólidos), en un solo
+  bloque `:root` y un solo bloque `:root[data-theme='light']`.
+- **Un solo sistema de color (#274)**: ninguna pantalla tiene paleta propia (Inicio usa los mismos tokens que el
+  resto); `--brand` (violeta de marca) solo se usa en el logo; los botones de IA (`.btn.ai`) son sólidos con
+  `--accent-2`; ningún texto lleva degradado.
+- **Contraste (#273)**: los pares texto/fondo clave (`--fg-0..2` sobre `--bg-0..3`, los semánticos sobre
+  `--bg-0..2` y `--on-*` sobre su color) llegan a AA (4,5:1) en los dos temas; los placeholders usan `--fg-2`.
+- **Escala tipográfica (#273)**: `--font-xs` 11 px (mínimo), `--font-sm` 12, `--font-base` 13, `--font-md` 14,
+  `--font-lg` 15, `--font-xl` 18, `--font-2xl` 22 y `--font-display` 28 (cifras grandes). `styles.css` no usa
+  `font-size` en px sueltos. Lo comprueba `crates/arka-ui/tests/design_tokens.rs`.
 - **Paleta de carriles/worktrees** (8): `#7aa2f7 #9ece6a #e0af68 #f7768e #bb9af7 #2ac3de #ff9e64 #73daca`.
   F-16.6 expone el índice en `WorktreeDto.color` (0–7) y el helper `worktree_color(index)`; las terminales de
   F-18 deben usar el mismo color de su worktree para pestañas, borde e indicadores.

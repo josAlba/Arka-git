@@ -20,7 +20,7 @@ use leptos::prelude::*;
 use super::projects::{Projects, ScanFolderWizard};
 use super::ssh::SshScreen;
 use super::wizards::{clone::CloneWizard, init::InitWizard};
-use crate::components::ui::Dialog;
+use crate::components::ui::{Dialog, Empty};
 use crate::dashboard::{
     self, ActivityItem, CheckState, REMOTE_QUERY_LIMIT, RepoFilter, RepoPr, Suggestion,
     SuggestionAction, TasksEmpty,
@@ -29,6 +29,7 @@ use crate::format::{basename, hash_color, parent_dir};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::project_cards::{HeaderAction, empty_actions};
 use crate::store::{HomeSection, RepoView, Store, ToastKind};
 use crate::util::{Async, relative_time, spawn, use_async};
 
@@ -624,6 +625,96 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
     }
 }
 
+// ───────────────────────────── Continuar y primer arranque (#275) ─────────────────────────────
+
+/// Un repositorio reciente con su rama y lo que tiene pendiente.
+#[component]
+fn ContinueItem(repo: RecentRepositoryDto) -> impl IntoView {
+    let store = Store::get();
+    let snap = store.snapshot_value(&repo.path);
+    let path = StoredValue::new(repo.path.clone());
+    let color = hash_color(&repo.name);
+    let initial = dashboard::initial(&repo.name);
+    let badge = |class: &'static str, text: String| {
+        view! { <span class=format!("dash-pending {class}")>{text}</span> }
+    };
+    view! {
+        <div role="listitem" class="dash-continue-cell">
+            <button
+                class="dash-continue-item"
+                title=repo.path.clone()
+                on:click=move |_| store.open_repo(&path.get_value())
+            >
+                <span class="dash-avatar" style=format!("--c: {color}") aria-hidden="true">{initial}</span>
+                <span class="dash-continue-text">
+                    <strong class="ellipsis">{repo.name.clone()}</strong>
+                    <span class="dash-continue-branch ellipsis mono">
+                        {move || snap.with(|s| s.as_ref().and_then(|s| s.branch.clone())).unwrap_or_default()}
+                    </span>
+                </span>
+                <span class="dash-continue-pending">
+                    {move || {
+                        let Some(pending) = snap.with(|s| s.as_ref().map(dashboard::Pending::of)) else {
+                            return view! { <span class="dash-skeleton short"></span> }.into_any();
+                        };
+                        if pending.is_clean() {
+                            return badge("ok", t("home.pending_clean")).into_any();
+                        }
+                        view! {
+                            {(pending.dirty > 0).then(|| badge("warn", tf("home.pending_dirty", &[("n", pending.dirty.to_string())])))}
+                            {(pending.behind > 0).then(|| badge("accent", tf("home.pending_behind", &[("n", pending.behind.to_string())])))}
+                            {(pending.ahead > 0).then(|| badge("accent", tf("home.pending_ahead", &[("n", pending.ahead.to_string())])))}
+                        }
+                            .into_any()
+                    }}
+                </span>
+            </button>
+        </div>
+    }
+}
+
+/// Primer arranque: sin repositorios, Inicio es un estado vacío con las tres formas de empezar.
+#[component]
+fn FirstRun(
+    #[prop(into)] on_new: Callback<NewKind>,
+    #[prop(into)] on_open: Callback<()>,
+) -> impl IntoView {
+    let button = move |action: HeaderAction, primary: bool| {
+        let (icon, label): (&'static str, fn() -> String) = match action {
+            HeaderAction::Clone => ("download", || t("projects.clone")),
+            HeaderAction::Scan => ("search", || t("projects.scan_folder_ellipsis")),
+            _ => ("folder", || t("projects.open")),
+        };
+        view! {
+            <button
+                class=if primary { "btn primary" } else { "btn" }
+                on:click=move |_| match action {
+                    HeaderAction::Clone => on_new.run(NewKind::Clone),
+                    HeaderAction::Scan => on_new.run(NewKind::Scan),
+                    _ => on_open.run(()),
+                }
+            >
+                <Icon name=icon /> {move || label()}
+            </button>
+        }
+    };
+    view! {
+        <div class="home-first-run">
+            <h1 class="sr-only">{move || t("home.nav_dashboard")}</h1>
+            <Empty icon="folder" title=Signal::derive(|| t("projects.empty_title"))>
+                <span>{move || t("projects.empty_body")}</span>
+                <div class="row empty-actions">
+                    {empty_actions()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, action)| button(action, i == 0))
+                        .collect_view()}
+                </div>
+            </Empty>
+        </div>
+    }
+}
+
 // ───────────────────────────── Dashboard ─────────────────────────────
 
 #[component]
@@ -665,14 +756,18 @@ fn Dashboard(
             .collect::<Vec<_>>()
     };
 
-    let feature = move |view_kind: RepoView, assistant: bool| {
-        if let Some(repo) = require_repo(store, data.primary()) {
-            store.open_repo_view(&repo, view_kind);
-            if assistant {
-                store.set_assistant_open(&repo, true);
-            }
-        }
-    };
+    // Solo cambia cuando cambia la lista, no con cada snapshot que llega.
+    let continue_list = Memo::new(move |_| {
+        data.recents.data.with(|r| {
+            data.snaps.with(|s| {
+                dashboard::continue_repos(
+                    r.as_deref().unwrap_or_default(),
+                    s,
+                    dashboard::CONTINUE_LIMIT,
+                )
+            })
+        })
+    });
 
     let memory_pct = Signal::derive(move || {
         data.memory.with(|m| {
@@ -699,81 +794,52 @@ fn Dashboard(
 
     view! {
         <div class="home-dash">
-            // ── Hero ──
-            <section class="dash-hero dash-in" style="--i: 0">
-                <div class="dash-hero-glow" aria-hidden="true"></div>
-                <div class="dash-hero-text">
-                    <h1>{move || t("home.hero_title")}</h1>
-                    <p>{move || t("home.hero_subtitle")}</p>
-                    <div class="dash-features">
-                        <button class="dash-feature f-memory" on:click=move |_| feature(RepoView::Memory, false)>
-                            <span class="dash-feature-icon"><Icon name="memory" /></span>
-                            {move || t("home.feature_memory")}
-                        </button>
-                        <button class="dash-feature f-changes" on:click=move |_| feature(RepoView::Changes, false)>
-                            <span class="dash-feature-icon"><Icon name="pull-request" /></span>
-                            {move || t("home.feature_changes")}
-                        </button>
-                        <button class="dash-feature f-review" on:click=move |_| feature(RepoView::Changes, true)>
-                            <span class="dash-feature-icon"><Icon name="sparkle" /></span>
-                            {move || t("home.feature_review")}
-                        </button>
-                        <button class="dash-feature f-bugs" on:click=move |_| feature(RepoView::GitHub, false)>
-                            <span class="dash-feature-icon"><Icon name="bug" /></span>
-                            {move || t("home.feature_bugs")}
-                        </button>
-                    </div>
-                </div>
-                <div class="dash-hero-art" aria-hidden="true">
-                    <svg class="dash-waves" viewBox="0 0 640 90" preserveAspectRatio="none">
-                        <path class="wave w1" d="M0 50 Q40 30 80 50 T160 50 T240 50 T320 50 T400 50 T480 50 T560 50 T640 50 V90 H0Z" />
-                        <path class="wave w2" d="M0 60 Q40 44 80 60 T160 60 T240 60 T320 60 T400 60 T480 60 T560 60 T640 60 V90 H0Z" />
-                    </svg>
-                    <img class="dash-hero-logo" src="/logo.png" alt="" />
-                    <span class="spark s1"></span>
-                    <span class="spark s2"></span>
-                    <span class="spark s3"></span>
+            <h1 class="sr-only">{move || t("home.nav_dashboard")}</h1>
+
+            // ── Continuar (#275): los últimos repositorios y lo que tienen pendiente ──
+            <section class="dash-panel dash-continue dash-in" style="--i: 0" aria-labelledby="dash-continue-title">
+                <header class="dash-panel-head">
+                    <h2 id="dash-continue-title">{move || t("home.continue")}</h2>
+                </header>
+                <div class="dash-continue-list" role="list">
+                    {move || {
+                        continue_list
+                            .get()
+                            .into_iter()
+                            .map(|r| view! { <ContinueItem repo=r /> })
+                            .collect_view()
+                    }}
                 </div>
             </section>
 
-            // ── Métricas ──
-            <div class="dash-stats">
-                <button class="dash-stat dash-in c-blue" style="--i: 1" on:click=move |_| section.set(HomeSection::Repositories)>
+            // ── Estadísticas en una fila ──
+            <div class="dash-stats dash-in" style="--i: 1" role="group" aria-label=move || t("home.stats_aria")>
+                <button class="dash-stat" on:click=move |_| section.set(HomeSection::Repositories)>
                     <span class="dash-stat-icon"><Icon name="layers" /></span>
-                    <span class="dash-stat-text">
-                        <strong><CountUp value=count_repos /></strong>
-                        <span>{move || t("home.stat_repos")}</span>
-                    </span>
+                    <strong><CountUp value=count_repos /></strong>
+                    <span class="dash-stat-label">{move || t("home.stat_repos")}</span>
                 </button>
-                <button class="dash-stat dash-in c-violet" style="--i: 2" on:click=move |_| section.set(HomeSection::PullRequests)
+                <button class="dash-stat" on:click=move |_| section.set(HomeSection::PullRequests)
                     title=move || if gh_ok() { String::new() } else { t("home.gh_needed") }>
                     <span class="dash-stat-icon"><Icon name="pull-request" /></span>
-                    <span class="dash-stat-text">
-                        <strong>{move || if gh_ok() { view! { <CountUp value=count_prs /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
-                        <span>{move || t("home.nav_prs")}</span>
-                    </span>
+                    <strong>{move || if gh_ok() { view! { <CountUp value=count_prs /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
+                    <span class="dash-stat-label">{move || t("home.nav_prs")}</span>
                 </button>
-                <button class="dash-stat dash-in c-red" style="--i: 3" on:click=move |_| section.set(HomeSection::Issues)
+                <button class="dash-stat" on:click=move |_| section.set(HomeSection::Issues)
                     title=move || if gh_ok() { String::new() } else { t("home.gh_needed") }>
                     <span class="dash-stat-icon"><Icon name="issue" /></span>
-                    <span class="dash-stat-text">
-                        <strong>{move || if gh_ok() { view! { <CountUp value=count_issues /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
-                        <span>{move || t("home.stat_issues")}</span>
-                    </span>
+                    <strong>{move || if gh_ok() { view! { <CountUp value=count_issues /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
+                    <span class="dash-stat-label">{move || t("home.stat_issues")}</span>
                 </button>
-                <button class="dash-stat dash-in c-green" style="--i: 4" on:click=move |_| data.filter.set(RepoFilter::Dirty)>
+                <button class="dash-stat warn" on:click=move |_| data.filter.set(RepoFilter::Dirty)>
                     <span class="dash-stat-icon"><Icon name="refresh" /></span>
-                    <span class="dash-stat-text">
-                        <strong><CountUp value=count_dirty /></strong>
-                        <span>{move || t("home.stat_dirty")}</span>
-                    </span>
+                    <strong><CountUp value=count_dirty /></strong>
+                    <span class="dash-stat-label">{move || t("home.stat_dirty")}</span>
                 </button>
-                <button class="dash-stat dash-in c-pink" style="--i: 5" on:click=move |_| section.set(HomeSection::PullRequests)>
+                <button class="dash-stat" on:click=move |_| section.set(HomeSection::PullRequests)>
                     <span class="dash-stat-icon"><Icon name="rocket" /></span>
-                    <span class="dash-stat-text">
-                        <strong>{move || if gh_ok() { view! { <CountUp value=count_review /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
-                        <span>{move || t("home.stat_review")}</span>
-                    </span>
+                    <strong>{move || if gh_ok() { view! { <CountUp value=count_review /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
+                    <span class="dash-stat-label">{move || t("home.stat_review")}</span>
                 </button>
             </div>
 
@@ -1315,6 +1381,10 @@ pub fn Home() -> impl IntoView {
         });
     });
 
+    // Memo: el dashboard no se vuelve a montar con cada recarga de los recientes.
+    let first_run = Memo::new(move |_| {
+        dashboard::is_first_run(recents.data.with(|r| r.as_ref().map(Vec::len)))
+    });
     let new_kind = RwSignal::new(None::<NewKind>);
     let init_dir = RwSignal::new(None::<String>);
     let add_open = RwSignal::new(false);
@@ -1333,6 +1403,16 @@ pub fn Home() -> impl IntoView {
             <HomeNav data=data on_add=move |()| add_open.set(true) />
             <div class="home-content">
                 {move || match store.home_section.get() {
+                    HomeSection::Dashboard if first_run.get() => view! {
+                        <FirstRun
+                            on_new=move |kind| {
+                                init_dir.set(None);
+                                new_kind.set(Some(kind));
+                            }
+                            on_open=open_folder_cb
+                        />
+                    }
+                        .into_any(),
                     HomeSection::Dashboard => view! {
                         <Dashboard
                             data=data

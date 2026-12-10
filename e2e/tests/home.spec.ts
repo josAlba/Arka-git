@@ -3,6 +3,17 @@ import { expect, test } from '@playwright/test';
 import { fixtures } from '../helpers/fixtures';
 import { installTauriMock } from '../helpers/tauri-mock';
 
+test('#275 primer arranque: Inicio ofrece abrir, clonar o escanear', async ({ page }) => {
+  await installTauriMock(page, { fixtures: { recents: [] } });
+  await page.goto('/');
+  const empty = page.locator('.home-first-run .empty');
+  await expect(empty).toContainText('Aún no hay repositorios');
+  await expect(empty.getByRole('button', { name: 'Abrir' })).toHaveClass(/primary/);
+  await expect(empty.getByRole('button', { name: 'Clonar' })).toBeVisible();
+  await expect(empty.getByRole('button', { name: 'Escanear carpeta…' })).toBeVisible();
+  await expect(page.locator('.home-dash')).toHaveCount(0);
+});
+
 test.describe('Inicio · dashboard', () => {
   test.beforeEach(async ({ page }) => {
     await installTauriMock(page);
@@ -16,6 +27,15 @@ test.describe('Inicio · dashboard', () => {
     await expect(page.locator('.dash-stat').first()).toContainText(String(fixtures.recents.length));
     await expect(page.locator('.dash-pr').first()).toBeVisible();
     await expect(page.locator('.home-status-row.on')).toBeVisible();
+  });
+
+  test('#275 «Continuar» enseña los últimos repositorios con su estado pendiente', async ({ page }) => {
+    await expect(page.locator('.dash-hero')).toHaveCount(0);
+    const items = page.locator('.dash-continue .dash-continue-item');
+    await expect(items).toHaveCount(Math.min(4, fixtures.recents.length));
+    await expect(items.first().locator('.dash-pending').first()).toBeVisible();
+    await items.first().click();
+    await expect(page.locator('.graph-row')).not.toHaveCount(0);
   });
 
   test('filtra favoritos y abre un repositorio desde la tabla', async ({ page }) => {

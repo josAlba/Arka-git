@@ -381,6 +381,56 @@ pub fn count_up(target: u32, step: u32, steps: u32) -> u32 {
     value.min(target)
 }
 
+/// #275: repositorios que enseña «Continuar».
+pub const CONTINUE_LIMIT: usize = 4;
+
+/// #275: los últimos repositorios abiertos (el más reciente primero, sin subir los favoritos) que siguen en disco.
+/// Los que aún no tienen snapshot se incluyen: su estado llega después.
+pub fn continue_repos(
+    repos: &[RecentRepositoryDto],
+    snaps: &[ProjectSnapshotDto],
+    limit: usize,
+) -> Vec<RecentRepositoryDto> {
+    let mut list: Vec<RecentRepositoryDto> = repos
+        .iter()
+        .filter(|r| !snaps.iter().any(|s| s.path == r.path && !s.exists))
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| b.last_opened_at.cmp(&a.last_opened_at));
+    list.truncate(limit);
+    list
+}
+
+/// #275: trabajo pendiente de un repositorio.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Pending {
+    /// Ficheros sin commitear.
+    pub dirty: u32,
+    /// Commits por publicar.
+    pub ahead: u32,
+    /// Commits por traer.
+    pub behind: u32,
+}
+
+impl Pending {
+    pub fn of(snap: &ProjectSnapshotDto) -> Self {
+        Self {
+            dirty: snap.dirty_count,
+            ahead: snap.ahead,
+            behind: snap.behind,
+        }
+    }
+
+    pub fn is_clean(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// #275: primer arranque = la lista de recientes ya cargó y está vacía.
+pub fn is_first_run(repo_count: Option<usize>) -> bool {
+    repo_count == Some(0)
+}
+
 /// Inicial para el avatar de la tabla.
 pub fn initial(name: &str) -> String {
     name.chars()
@@ -743,5 +793,70 @@ mod tests {
         assert_eq!(initial("arka-git"), "A");
         assert_eq!(initial("_sage50"), "S");
         assert_eq!(initial(""), "?");
+    }
+
+    fn opened(name: &str, at: &str, favorite: bool) -> RecentRepositoryDto {
+        RecentRepositoryDto {
+            last_opened_at: at.into(),
+            ..repo(name, favorite)
+        }
+    }
+
+    #[test]
+    fn i275_continue_lists_the_last_opened_repos_without_favorites_first() {
+        let repos = vec![
+            opened("viejo", "2026-01-01T00:00:00Z", true),
+            opened("nuevo", "2026-03-01T00:00:00Z", false),
+            opened("medio", "2026-02-01T00:00:00Z", false),
+        ];
+        let names: Vec<String> = continue_repos(&repos, &[], 2)
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, ["nuevo", "medio"]);
+    }
+
+    #[test]
+    fn i275_continue_skips_repos_missing_on_disk_but_keeps_loading_ones() {
+        let repos = vec![
+            opened("borrado", "2026-03-01T00:00:00Z", false),
+            opened("cargando", "2026-02-01T00:00:00Z", false),
+        ];
+        let gone = ProjectSnapshotDto {
+            exists: false,
+            ..snap("borrado")
+        };
+        let names: Vec<String> = continue_repos(&repos, &[gone], 4)
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, ["cargando"]);
+    }
+
+    #[test]
+    fn i275_pending_sums_up_what_is_left_to_do() {
+        let busy = ProjectSnapshotDto {
+            dirty_count: 3,
+            ahead: 2,
+            behind: 1,
+            ..snap("a")
+        };
+        assert_eq!(
+            Pending::of(&busy),
+            Pending {
+                dirty: 3,
+                ahead: 2,
+                behind: 1
+            }
+        );
+        assert!(!Pending::of(&busy).is_clean());
+        assert!(Pending::of(&snap("b")).is_clean());
+    }
+
+    #[test]
+    fn i275_first_run_only_when_the_loaded_list_is_empty() {
+        assert!(!is_first_run(None));
+        assert!(is_first_run(Some(0)));
+        assert!(!is_first_run(Some(2)));
     }
 }
