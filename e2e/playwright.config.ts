@@ -4,6 +4,10 @@ import { defineConfig, devices } from '@playwright/test';
  * F-54: E2E deterministas contra `trunk serve` y el bridge Tauri simulado.
  * Sin red externa: todos los mensajes del contrato se responden con fixtures.
  */
+/** Puerto de `trunk serve`; `E2E_PORT` evita reutilizar otro servidor ya abierto en el 1420. */
+const port = Number(process.env.E2E_PORT ?? 1420);
+const baseURL = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: './tests',
   fullyParallel: false,
@@ -16,14 +20,14 @@ export default defineConfig({
   timeout: 45_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: 'http://127.0.0.1:1420',
+    baseURL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'off',
   },
   webServer: {
     command: 'bash scripts/serve.sh',
-    url: 'http://127.0.0.1:1420',
+    url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
     stdout: 'pipe',

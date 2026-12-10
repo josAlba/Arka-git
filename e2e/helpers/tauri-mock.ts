@@ -405,6 +405,24 @@ export async function installTauriMock(
               ...(data.memoryStatus as Record<string, unknown>),
             };
           }
+          case 'memory.moduleMap':
+            return { ...(data.memoryModuleMap as Record<string, unknown>), repo: payload.repo };
+          case 'memory.commitTimeline':
+            return { ...(data.memoryTimeline as Record<string, unknown>), repo: payload.repo };
+          case 'memory.commitNotes': {
+            const prefix = payload.path ? String(payload.path) : '';
+            return (data.memoryInsights as Array<{ paths: string[] }>).filter(
+              (n) => !prefix || n.paths.some((p) => p === prefix || p.startsWith(`${prefix}/`)),
+            );
+          }
+          case 'memory.commitReviewStatus':
+            return { ...(data.memoryCommitReviewStatus as Record<string, unknown>), repo: payload.repo };
+          case 'memory.commitReviewPlan':
+            return { ...(data.memoryCommitReviewPlan as Record<string, unknown>), repo: payload.repo };
+          case 'memory.setCommitReview':
+          case 'memory.reviewCommits':
+          case 'memory.cancelCommitReview':
+            return null;
           case 'memory.repoMap':
             return { ...(data.memoryRepoMap as Record<string, unknown>), repo: payload.repo };
           case 'gh.status':

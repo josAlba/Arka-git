@@ -782,6 +782,205 @@ const memoryRepoMap = {
   negativeFacts: [],
 };
 
+/** F-21.4: mapa de módulos (grupo = crate) con salud y riesgos de la IA (F-21.33). */
+const mod = (
+  group: string,
+  label: string,
+  path: string,
+  symbols: number,
+  tests: number,
+  untested: number,
+  extra: Partial<Record<string, unknown>> = {},
+) => ({
+  id: `${group}::${label}`,
+  label,
+  group,
+  path,
+  files: Math.max(1, Math.round(symbols / 9)),
+  symbols,
+  tests,
+  untested,
+  ambiguous: 0,
+  central: [] as string[],
+  commits: 0,
+  risks: 0,
+  lastChange: null as string | null,
+  ...extra,
+});
+
+export const memoryModuleMap = {
+  repo: REPO,
+  indexedRev: 'abc1234',
+  stale: false,
+  omitted: 0,
+  modules: [
+    mod('arka-core', 'memory/domain', 'crates/arka-core/src/memory/domain', 142, 41, 6, {
+      central: ['compile', 'Snapshot', 'SecretsPolicy'], commits: 4, risks: 2, lastChange: '2026-12-09T18:20:00+01:00',
+    }),
+    mod('arka-core', 'memory/application', 'crates/arka-core/src/memory/application', 96, 22, 9, {
+      central: ['MemoryService', 'CommitReviewService'], commits: 3, risks: 1, lastChange: '2026-12-09T18:20:00+01:00',
+    }),
+    mod('arka-core', 'shared', 'crates/arka-core/src/shared', 38, 14, 1, { central: ['Bus', 'Ctx', 'DomainError'] }),
+    mod('arka-core', 'assistant/application', 'crates/arka-core/src/assistant/application', 120, 35, 12, {
+      central: ['Completion', 'ChatHandler'], commits: 2, risks: 1, lastChange: '2026-12-02T11:00:00+01:00',
+    }),
+    mod('arka-core', 'version_control/application', 'crates/arka-core/src/version_control/application', 210, 64, 18, {
+      central: ['CommitHandler', 'MergeHandler'], commits: 2,
+    }),
+    mod('arka-infra', 'memory', 'crates/arka-infra/src/memory', 88, 18, 11, {
+      central: ['SqliteMemoryStore', 'MemoryIndexer'], commits: 3, risks: 3, lastChange: '2026-12-09T18:20:00+01:00', ambiguous: 4,
+    }),
+    mod('arka-infra', 'git', 'crates/arka-infra/src/git', 260, 52, 31, { central: ['GitRunner', 'parse_porcelain'], commits: 1 }),
+    mod('arka-infra', 'ai', 'crates/arka-infra/src/ai', 54, 9, 14, { central: ['AnthropicProvider'], risks: 0 }),
+    mod('arka-ui', 'screens', 'crates/arka-ui/src/screens', 230, 12, 96, {
+      central: ['RepoScreen', 'RepoMemoryView'], commits: 3, risks: 2, lastChange: '2026-12-10T09:05:00+01:00',
+    }),
+    mod('arka-ui', 'arka-ui', 'crates/arka-ui/src', 140, 30, 40, { central: ['Store', 'invoke'] }),
+    mod('arka-contract', 'arka-contract', 'crates/arka-contract/src', 180, 6, 2, { central: ['Message', 'MessageKind'] }),
+    mod('src-tauri', 'src-tauri', 'src-tauri/src', 48, 3, 20, { central: ['build_bus', 'dispatch'], commits: 1 }),
+  ],
+  links: [
+    { from: 'arka-core::memory/application', to: 'arka-core::memory/domain', weight: 64 },
+    { from: 'arka-core::memory/application', to: 'arka-core::shared', weight: 22 },
+    { from: 'arka-core::memory/application', to: 'arka-core::assistant/application', weight: 6 },
+    { from: 'arka-core::assistant/application', to: 'arka-core::shared', weight: 30 },
+    { from: 'arka-core::version_control/application', to: 'arka-core::shared', weight: 41 },
+    { from: 'arka-infra::memory', to: 'arka-core::memory/application', weight: 27 },
+    { from: 'arka-infra::memory', to: 'arka-core::memory/domain', weight: 18 },
+    { from: 'arka-infra::git', to: 'arka-core::version_control/application', weight: 35 },
+    { from: 'arka-infra::ai', to: 'arka-core::assistant/application', weight: 12 },
+    { from: 'arka-ui::screens', to: 'arka-contract::arka-contract', weight: 58 },
+    { from: 'arka-ui::screens', to: 'arka-ui::arka-ui', weight: 44 },
+    { from: 'src-tauri::src-tauri', to: 'arka-infra::memory', weight: 9 },
+    { from: 'src-tauri::src-tauri', to: 'arka-infra::git', weight: 14 },
+  ],
+};
+
+const insight = (
+  sha: string,
+  subject: string,
+  date: string,
+  paths: string[],
+  summary: string,
+  intent: string,
+  decisions: string[],
+  risks: string[],
+  extra: Partial<Record<string, unknown>> = {},
+) => ({
+  sha,
+  shortSha: sha.slice(0, 8),
+  subject,
+  author: 'Ana García',
+  date,
+  isMerge: false,
+  summary,
+  intent,
+  decisions,
+  risks,
+  paths,
+  model: 'anthropic/claude-sonnet-5-5',
+  reviewedAt: '2026-12-10T09:30:00+01:00',
+  truncated: false,
+  partial: false,
+  ...extra,
+});
+
+export const memoryInsights = [
+  insight(
+    'a1b2c3d4e5f60718',
+    'Merge pull request #318 from feature/317-revision-commits',
+    '2026-12-09T18:20:00+01:00',
+    ['crates/arka-core/src/memory/domain/commit_review.rs', 'crates/arka-core/src/memory/application/commit_review.rs', 'crates/arka-infra/src/memory/reviewer.rs'],
+    'Integra la revisión de commits con IA: una cola por repositorio redacta notas con resumen, intención, decisiones y riesgos, y las guarda en el índice SQLite.',
+    'Que la memoria pueda explicar el «por qué» de un cambio aunque el mensaje del commit no lo diga.',
+    ['Las notas viven en index.sqlite (esquema v3) para borrarse con la memoria', 'Primer padre de la rama principal: un merge cuenta como una unidad'],
+    ['El tope diario solo aplica al modo automático; el historial depende de la confirmación', 'Si la IA cambia de idioma a mitad de una tanda, las notas quedan mezcladas'],
+    { isMerge: true },
+  ),
+  insight(
+    'b2c3d4e5f6071829',
+    'fix(memory): la deny-list se aplica también al diff enviado a la IA',
+    '2026-12-08T12:10:00+01:00',
+    ['crates/arka-core/src/memory/domain/redaction.rs', 'crates/arka-infra/src/memory/commits.rs'],
+    'Quita del diff los archivos de la deny-list antes de redactar y recorta por líneas para no partir un secreto a la mitad.',
+    'Evitar que un .env o una clave lleguen al proveedor de IA.',
+    ['Filtrar por cabecera «diff --git» en lugar de por contenido'],
+    [],
+  ),
+  insight(
+    'c3d4e5f607182930',
+    'feat(ui): pantalla de memoria con mapa de módulos',
+    '2026-12-10T09:05:00+01:00',
+    ['crates/arka-ui/src/screens/memory.rs', 'crates/arka-ui/src/memory_graph.rs'],
+    'Sustituye el grafo por carriles por un mapa de módulos agrupado por crate con color según salud.',
+    'Que el mapa responda qué partes del código son frágiles.',
+    ['Treemap por grupo en lugar de grafo de fuerzas'],
+    ['screens no tiene tests de componente: 96 funciones sin test'],
+    { truncated: true },
+  ),
+  insight(
+    'd4e5f60718293041',
+    'refactor(assistant): Completion expone el modelo que respondió',
+    '2026-12-02T11:00:00+01:00',
+    ['crates/arka-core/src/assistant/application/handlers.rs', 'crates/arka-infra/src/ai/anthropic.rs'],
+    'run_reporting devuelve el modelo real (p. ej. el que elige openrouter/free).',
+    'Mostrar en la UI qué modelo generó cada respuesta.',
+    [],
+    ['Los proveedores que no informan del modelo caen al configurado sin avisar'],
+  ),
+];
+
+const timelineCommit = (sha: string, subject: string, date: string, files: number, isMerge = false) => ({
+  sha,
+  shortSha: sha.slice(0, 8),
+  subject,
+  author: 'Ana García',
+  date,
+  isMerge,
+  files,
+  insertions: files * 24,
+  deletions: files * 6,
+});
+
+export const memoryTimeline = {
+  repo: REPO,
+  branch: 'main',
+  items: [
+    { commit: timelineCommit('c3d4e5f607182930', 'feat(ui): pantalla de memoria con mapa de módulos', '2026-12-10T09:05:00+01:00', 2), note: memoryInsights[2], modules: ['arka-ui::screens', 'arka-ui::arka-ui'] },
+    { commit: timelineCommit('a1b2c3d4e5f60718', 'Merge pull request #318 from feature/317-revision-commits', '2026-12-09T18:20:00+01:00', 3, true), note: memoryInsights[0], modules: ['arka-core::memory/domain', 'arka-core::memory/application', 'arka-infra::memory'] },
+    { commit: timelineCommit('b2c3d4e5f6071829', 'fix(memory): la deny-list se aplica también al diff enviado a la IA', '2026-12-08T12:10:00+01:00', 2), note: memoryInsights[1], modules: ['arka-core::memory/domain', 'arka-infra::memory'] },
+    { commit: timelineCommit('e5f6071829304152', 'chore(release): 0.15.0', '2026-12-05T10:00:00+01:00', 4), modules: ['src-tauri::src-tauri'] },
+    { commit: timelineCommit('d4e5f60718293041', 'refactor(assistant): Completion expone el modelo que respondió', '2026-12-02T11:00:00+01:00', 2), note: memoryInsights[3], modules: ['arka-core::assistant/application', 'arka-infra::ai'] },
+    { commit: timelineCommit('f607182930415263', 'Merge pull request #312 from feature/309-git-diff-merges', '2026-11-28T16:45:00+01:00', 6, true), modules: ['arka-infra::git', 'arka-core::version_control/application'] },
+  ],
+};
+
+export const memoryCommitReviewStatus = {
+  repo: REPO,
+  autoEnabled: true,
+  enabledAt: '2026-12-01T09:00:00+01:00',
+  dailyLimit: 30,
+  usedToday: 3,
+  aiConfigured: true,
+  mainBranch: 'main',
+  notes: memoryInsights.length,
+  running: false,
+  done: 0,
+  total: 0,
+  message: '4 commits revisados',
+};
+
+export const memoryCommitReviewPlan = {
+  repo: REPO,
+  branch: 'main',
+  commits: [memoryTimeline.items[3].commit, memoryTimeline.items[5].commit],
+  alreadyReviewed: 4,
+  estimatedBytes: 41_200,
+  estimatedTokens: 11_700,
+  provider: 'Anthropic',
+  model: 'claude-sonnet-5-5',
+};
+
 /** F-25: reflog de HEAD (más reciente primero). */
 export const reflog = [
   {
@@ -1636,6 +1835,11 @@ export const fixtures = {
   /** F-21: sobrescribe campos de `memory.status` (p. ej. indexación en curso). */
   memoryStatus: {} as Record<string, unknown>,
   memoryRepoMap,
+  memoryModuleMap: memoryModuleMap as Record<string, unknown>,
+  memoryInsights: memoryInsights as Array<Record<string, unknown>>,
+  memoryTimeline: memoryTimeline as Record<string, unknown>,
+  memoryCommitReviewStatus: memoryCommitReviewStatus as Record<string, unknown>,
+  memoryCommitReviewPlan: memoryCommitReviewPlan as Record<string, unknown>,
   reflog,
   undoPlan: undoPlan as Record<string, unknown>,
   refDiff: refDiff as Record<string, unknown>,

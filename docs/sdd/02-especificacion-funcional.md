@@ -739,18 +739,26 @@ todo lo externo es un puerto con implementación nula; sin secretos (deny-list a
 - Ofrecer repo map y búsqueda de símbolos con consumidores, con navegación al código.
 - Mostrar `stale`, `dirty` y un acceso a «Diagnóstico» (F-21.26).
 - Permitir eliminar el índice de ese repositorio indicando cuánto espacio libera.
-- La pestaña se llama «Memoria» y va justo antes de «Salud». El grafo es una vista secundaria: SVG no escala a
-  5–8k nodos; layout en Rust persistido por revisión, pintado en canvas y LOD comunidad → módulo → archivo →
-  símbolo.
-- La pestaña ocupa todo el ancho: en el centro, un **grafo animado de la indexación** por carriles (orquestar →
-  escanear → extraer → enlazar → tests → publicar) con nodos acotados (módulos, una muestra de símbolos, símbolos
-  centrales, tests, instantánea y MCP), recuento real `hecho / total` por carril y línea de tiempo con reproducir,
-  pausar, velocidad (1×/2×/4×), arrastre y marcas de los hitos. En directo sigue la fase y el progreso del indexador
-  y resalta el módulo del archivo que se está indexando; en reposo repite la última indexación. A la derecha, el
-  estado, las acciones y las pestañas Actividad (hitos sincronizados con la línea de tiempo), Símbolos, Mapa y MCP.
-  Pulsar un símbolo central del grafo abre su detalle. Respeta `prefers-reduced-motion` (grafo completo, sin
-  animación). El dibujo no baja de una escala mínima legible (si no cabe, el lienzo se desplaza) y los controles
-  de zoom van en su propia fila, fuera del dibujo.
+- La pestaña se llama «Memoria» y va justo antes de «Salud».
+- La pestaña ocupa todo el ancho. En el centro, dos vistas en pestañas, ambas pensadas para responder preguntas y no
+  para enseñar el proceso de indexación:
+  - **Mapa** (la vista por defecto): un bloque por módulo (`memory.moduleMap`), agrupado por crate o carpeta de primer
+    nivel.
+    - El área del bloque es proporcional a sus símbolos y su color indica la salud: proporción de funciones sin test,
+      riesgos señalados por la IA (F-21.33) y aristas `AMBIGUOUS`.
+    - Las flechas son las dependencias entre módulos (llamadas y usos agregados), con grosor según el peso.
+    - Al pasar el ratón por un módulo se resaltan sus dependencias y quién depende de él. Al pulsarlo, un panel muestra
+      sus archivos, símbolos centrales, tests, funciones sin test y las últimas notas de commits que lo tocan.
+    - Una leyenda explica el tamaño y el color, y un filtro deja ver solo los módulos con riesgos o sin tests. Como
+      mucho se pintan 60 módulos (los más relevantes) y se indica cuántos se omiten.
+  - **Historia**: línea de tiempo vertical de la rama principal (`memory.commitTimeline`). Cada commit muestra su fecha,
+    asunto, autor y los módulos que toca (como chips del mismo color que el mapa). Si tiene nota de la IA, también
+    muestra el resumen, la intención, las decisiones y los riesgos. Los merges se distinguen de los commits directos y
+    los commits sin nota aparecen atenuados con la acción «Revisar con IA».
+- La indexación en curso se ve como una barra de progreso por fase encima de las vistas, no como animación.
+- A la derecha, el estado, las acciones y las pestañas Actividad, Símbolos, Commits (F-21.33) y MCP. Con
+  `prefers-reduced-motion` no hay transiciones. Las vistas se adaptan al ancho disponible, sin desplazamiento
+  horizontal de la página.
 
 ### F-21.5 Servidor MCP: herramientas y recursos del contexto — #135
 
@@ -917,6 +925,63 @@ criterios en esta oleada.
 - Ejecutable en CI sin claves (modo seco) y en local con un cliente real.
 - Si el baseline no mejora, el banco falla el job; no solo avisa. Distinguir medido de estimado y reutilizar las
   tareas de F-21.23.
+
+### F-21.33 Revisión de commits con IA en la memoria
+
+La IA lee cada commit o merge y guarda en la memoria del repositorio **qué cambia y para qué, las decisiones técnicas
+y los riesgos o deuda** que se ven en el diff. Así `get_context`, `explain`, MCP y el chat pueden responder «por qué»
+aunque el mensaje del commit no lo diga. Decisión técnica en
+[ADR-0012](../adr/0012-revision-de-commits-con-ia-en-la-memoria.md).
+
+- **Nota por commit**: resumen (2–3 frases), intención, decisiones y riesgos. Cada nota guarda el SHA, el asunto, el
+  autor, la fecha, si es un merge, las rutas tocadas y el modelo que la generó. Siempre es `INFERRED`: es una lectura
+  de la IA, no un hecho documentado.
+- **Automática y opcional por repositorio** (desactivada por defecto): al activarla se apunta la fecha de activación y
+  solo se revisan los commits nuevos de HEAD (primer padre) a partir de esa fecha. El historial anterior nunca se
+  revisa solo. Cada vez que HEAD cambia, los commits nuevos entran en una cola en segundo plano, que se puede cancelar.
+- **Revisión manual del historial**: solo commits de la rama principal (`origin/HEAD`, o en su defecto `main`,
+  `master` o `trunk`), siguiendo el primer padre para que cada merge cuente como una unidad, del más reciente al más
+  antiguo, sin los que ya tienen nota y con un máximo de N (por defecto 50, tope 500). Antes de empezar se muestra un
+  resumen con el número de commits y una estimación de bytes y tokens, y hay que confirmarlo.
+- **Coste acotado**:
+  - El diff que se envía se corta a un presupuesto en bytes (24 000 por defecto) y la nota indica si se truncó.
+  - Un commit enorme se revisa en modo resumen: mensaje, estadística y lista de archivos, sin diff.
+  - Un commit sin cambios no llama a la IA.
+  - La revisión automática tiene un tope diario (30 commits por defecto) y al llegar a él se para y lo dice.
+  - La revisión manual solo gasta lo que se confirmó.
+- **Privacidad**: los archivos de la deny-list (F-21.30) se quitan del diff, y el resto se redacta con la misma
+  política antes de salir del equipo. Nunca se guardan ni se registran en logs el diff ni la respuesta en bruto.
+- **Sin IA configurada** no se encola nada, y la UI lo explica con un enlace a la configuración de IA. Si la IA
+  devuelve algo que no se puede interpretar, ese commit queda como fallido con el motivo, sin nota inventada, y se
+  puede reintentar.
+- **Consumo**:
+  - `get_context` añade hasta 5 notas cuyas rutas coinciden con el bundle o con la tarea, como hechos `commit-note` /
+    `commit-risk` citados con `commit:<sha>`.
+  - `explain` las usa como evidencia no documentada (`documented = false`).
+  - Las notas también están en la pestaña «Memoria».
+- **UI «Memoria» → pestaña «Commits»**: activar o desactivar la revisión automática, ver el uso del día respecto al
+  tope, el progreso y la cola, la lista de notas (resumen, decisiones, riesgos, modelo y si se truncó) y el asistente
+  «Revisar historial de la rama principal».
+- Las notas se guardan en el índice del repositorio (`index.sqlite`): borrar la memoria (F-21.16) las borra también.
+
+```gherkin
+Escenario: Revisión automática de un commit nuevo
+  Dado un repositorio con IA configurada y la revisión automática activada
+  Cuando hago un commit
+  Entonces en segundo plano se crea una nota con resumen, intención, decisiones y riesgos
+  Y get_context sobre un archivo de ese commit incluye la nota citada como commit:<sha> e INFERRED
+
+Escenario: Revisar el historial de la rama principal con coste conocido
+  Dado un repositorio con 5000 commits en main
+  Cuando pido revisar los últimos 50
+  Entonces veo cuántos commits se revisarán y una estimación de tokens antes de confirmar
+  Y solo se revisan commits de main por primer padre que aún no tienen nota
+
+Escenario: Secretos fuera del prompt
+  Dado un commit que añade .env y una clave AWS en un .rs
+  Cuando se revisa
+  Entonces .env no forma parte del diff enviado y la clave va redactada
+```
 
 ```gherkin
 Escenario: Indexar y consultar con frescura explícita

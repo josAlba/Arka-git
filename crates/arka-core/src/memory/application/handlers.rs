@@ -13,22 +13,24 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::ports::{
-    BackgroundIndexer, ContextEnricher, ContextFacade, HistorySource, McpControl, MemoryStore,
-    RepoSource,
+    BackgroundIndexer, CommitInsightStore, ContextEnricher, ContextFacade, HistorySource,
+    McpControl, MemoryStore, RepoSource,
 };
+use crate::memory::domain::commit_review::{insight_evidence, insight_facts, relevant_insights};
 use crate::memory::domain::context::{
     ContextInput, ContextRequest, cache_key, compile, effective_budget,
 };
 use crate::memory::domain::decisions::explain_decision;
 use crate::memory::domain::eval;
 use crate::memory::domain::evolution::evolution_dto;
+use crate::memory::domain::module_map::build_module_map;
 use crate::memory::domain::redaction::SecretsPolicy;
 use crate::memory::domain::repo_map::{ranked_symbols, repo_map_from};
 use crate::memory::domain::types::{Confidence, IndexMeta, Node, Snapshot, SymbolHit};
 use crate::shared::{AppResult, Ctx, DomainError};
 
 /// F-21.2: versión de esquema que entiende este núcleo.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// Servicio de contexto compartido por IPC y MCP.
 pub struct MemoryService {
@@ -40,6 +42,8 @@ pub struct MemoryService {
     mcp: Arc<dyn McpControl>,
     home: String,
     cache: Mutex<HashMap<String, ContextBundleDto>>,
+    /// F-21.33: notas de commits de la IA (opcional; sin ellas todo funciona igual).
+    insights: Option<Arc<dyn CommitInsightStore>>,
 }
 
 impl MemoryService {
@@ -62,7 +66,30 @@ impl MemoryService {
             mcp,
             home,
             cache: Mutex::new(HashMap::new()),
+            insights: None,
         }
+    }
+
+    /// F-21.33: añade las notas de commits al bundle, a `explain` y al mapa de módulos.
+    pub fn with_insights(mut self, insights: Arc<dyn CommitInsightStore>) -> Self {
+        self.insights = Some(insights);
+        self
+    }
+
+    async fn all_insights(&self, repo: &str) -> Vec<arka_contract::CommitInsightDto> {
+        match &self.insights {
+            Some(store) => store.insights(repo, 2_000, None).await.unwrap_or_default(),
+            None => Vec::new(),
+        }
+    }
+
+    /// F-21.4: mapa de módulos con dependencias, tests y riesgos.
+    pub async fn module_map(&self, repo: &str) -> AppResult<arka_contract::ModuleMapDto> {
+        let snapshot = self.snapshot_or_empty(repo).await?;
+        let head = self.source.head_rev(repo).await.ok();
+        let stale = snapshot.rev.is_empty() || head.as_deref() != Some(snapshot.rev.as_str());
+        let insights = self.all_insights(repo).await;
+        Ok(build_module_map(repo, &snapshot, &insights, stale))
     }
 
     fn policy(&self) -> SecretsPolicy {
@@ -187,7 +214,18 @@ impl MemoryService {
             extra_facts: Vec::new(),
             enrichments: Vec::new(),
         };
-        let key = cache_key(&input);
+        let insights = self.all_insights(&request.repo).await;
+        // Las notas nuevas (p. ej. del historial) cambian el bundle aunque HEAD no cambie.
+        let key = format!(
+            "{}|notes:{}:{}",
+            cache_key(&input),
+            insights.len(),
+            insights
+                .iter()
+                .map(|n| n.reviewed_at.as_str())
+                .max()
+                .unwrap_or("")
+        );
         if let Ok(cache) = self.cache.lock()
             && let Some(hit) = cache.get(&key)
         {
@@ -200,6 +238,15 @@ impl MemoryService {
             .into_iter()
             .cloned()
             .collect();
+        if !insights.is_empty() {
+            let paths: BTreeSet<String> = selected
+                .iter()
+                .filter(|n| !n.path.is_empty())
+                .map(|n| n.path.clone())
+                .collect();
+            let relevant = relevant_insights(&insights, &paths, &request.task, 5);
+            input.extra_facts.extend(insight_facts(&relevant));
+        }
         let policy = self.policy();
         for node in selected {
             if node.kind.is_test() || node.path.is_empty() {
@@ -599,7 +646,10 @@ impl MemoryService {
         repo: &str,
         topic: &str,
     ) -> AppResult<arka_contract::DecisionExplanationDto> {
-        let evidence = self.history.decision_evidence(repo, topic).await?;
+        let mut evidence = self.history.decision_evidence(repo, topic).await?;
+        let insights = self.all_insights(repo).await;
+        let relevant = relevant_insights(&insights, &BTreeSet::new(), topic, 3);
+        evidence.extend(insight_evidence(&relevant));
         Ok(explain_decision(repo, topic, evidence))
     }
 
@@ -821,6 +871,10 @@ mod tests {
     }
 
     fn service() -> Arc<MemoryService> {
+        Arc::new(plain_service())
+    }
+
+    fn plain_service() -> MemoryService {
         use crate::memory::application::fakes::{
             FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher, NullHistory,
         };
@@ -887,7 +941,7 @@ mod tests {
             dirty: true,
             files,
         });
-        Arc::new(MemoryService::new(
+        MemoryService::new(
             store,
             source,
             Arc::new(NullHistory),
@@ -895,7 +949,76 @@ mod tests {
             Arc::new(ManualIndexer::default()),
             Arc::new(FakeMcp::default()),
             "/home/ana".into(),
-        ))
+        )
+    }
+
+    fn insight_store() -> Arc<crate::memory::application::fakes::InMemoryInsightStore> {
+        let store = Arc::new(crate::memory::application::fakes::InMemoryInsightStore::default());
+        let note = arka_contract::CommitInsightDto {
+            sha: "abc12345ff".into(),
+            short_sha: "abc12345".into(),
+            date: "2026-12-01T00:00:00Z".into(),
+            summary: "Sustituye la caché de foo por un mapa".into(),
+            intent: "Evitar recalcular".into(),
+            risks: vec!["foo ya no invalida la caché".into()],
+            paths: vec!["src/a.rs".into()],
+            ..Default::default()
+        };
+        store
+            .notes
+            .lock()
+            .unwrap()
+            .insert("/repo/arka".into(), vec![note]);
+        store
+    }
+
+    #[test]
+    fn f_21_33_el_bundle_incluye_las_notas_de_commits_de_sus_rutas() {
+        let service = plain_service().with_insights(insight_store());
+        let bundle = futures::executor::block_on(service.get_context(ContextRequest {
+            repo: "/repo/arka".into(),
+            task: "foo".into(),
+            ..Default::default()
+        }))
+        .unwrap();
+        let note = bundle
+            .facts
+            .iter()
+            .find(|f| f.kind == "commit-note")
+            .expect("nota del commit en el bundle");
+        assert_eq!(note.reference.as_deref(), Some("commit:abc12345"));
+        assert_eq!(note.confidence, arka_contract::ConfidenceDto::Inferred);
+        assert!(bundle.facts.iter().any(|f| f.kind == "commit-risk"));
+    }
+
+    #[test]
+    fn f_21_33_sin_notas_el_bundle_no_cambia() {
+        let bundle = futures::executor::block_on(service().get_context(ContextRequest {
+            repo: "/repo/arka".into(),
+            task: "foo".into(),
+            ..Default::default()
+        }))
+        .unwrap();
+        assert!(!bundle.facts.iter().any(|f| f.kind.starts_with("commit-")));
+    }
+
+    #[test]
+    fn f_21_33_explain_usa_las_notas_como_evidencia_no_documentada() {
+        let service = plain_service().with_insights(insight_store());
+        let dto =
+            futures::executor::block_on(service.explain("/repo/arka", "caché de foo")).unwrap();
+        assert!(!dto.documented);
+        assert!(dto.evidence.iter().any(|e| e.source == "ai-commit-note"));
+    }
+
+    #[test]
+    fn f_21_4_mapa_de_modulos_del_indice_con_riesgos() {
+        let service = plain_service().with_insights(insight_store());
+        let map = futures::executor::block_on(service.module_map("/repo/arka")).unwrap();
+        assert!(map.stale);
+        let module = map.modules.first().expect("un módulo");
+        assert_eq!(module.risks, 1);
+        assert_eq!(module.commits, 1);
     }
 
     #[test]
@@ -998,6 +1121,12 @@ macro_rules! service_handler {
     };
 }
 
+service_handler!(
+    ModuleMapHandler,
+    arka_contract::MemoryModuleMap,
+    arka_contract::ModuleMapDto,
+    |s, m, _c| { s.module_map(&m.repo).await }
+);
 service_handler!(
     StatusHandler,
     arka_contract::MemoryStatus,

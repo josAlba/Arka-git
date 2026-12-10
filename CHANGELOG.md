@@ -4,6 +4,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **La IA revisa los commits y lo guarda en la Memoria** (F-21.33, ADR-0012): por cada commit o merge deja una nota
+  con resumen, intención, decisiones técnicas y riesgos. Es automática y opcional por repositorio para los commits
+  nuevos, con un tope diario. Además se puede revisar a mano el historial de la rama principal (primer padre, los N
+  más recientes sin nota) tras ver una estimación de tokens. El diff se recorta, excluye la deny-list y va redactado.
+  `get_context`, `explain`, MCP y el chat usan las notas como hechos `INFERRED` citados con `commit:<sha>`.
+
+### Cambiado
+
+- **Nueva pestaña Memoria** (F-21.4): el grafo animado por carriles se sustituye por dos vistas.
+  - **Mapa**: los módulos agrupados por crate; el tamaño indica los símbolos y el color la salud (funciones sin
+    tests, riesgos de la IA y aristas ambiguas). Muestra las dependencias entre módulos y, al pulsar uno, su detalle.
+  - **Historia**: línea de tiempo de la rama principal con la nota de la IA de cada commit y los módulos que toca.
+  - La indexación pasa a una barra de progreso.
+
 ## [0.15.0] - 2026-12-10
 
 ### Añadido

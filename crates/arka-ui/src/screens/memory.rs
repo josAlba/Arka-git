@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use arka_contract::{
     ConfidenceDto, ContextEvalReportDto, DoctorSeverityDto, McpClientConfigDto, McpConfigureClient,
-    McpRevokeClient, McpStart, McpStatus, McpStatusDto, McpStop, MemoryConsumerDto,
-    MemoryConsumers, MemoryDelete, MemoryDeletePreview, MemoryDeletePreviewDto, MemoryDoctor,
-    MemoryDoctorDto, MemoryEval, MemoryGc, MemoryIndexNow, MemoryPause, MemoryPhaseDto,
+    McpRevokeClient, McpStart, McpStatus, McpStatusDto, McpStop, MemoryCommitNotes,
+    MemoryCommitReviewStatus, MemoryCommitTimeline, MemoryConsumerDto, MemoryConsumers,
+    MemoryDelete, MemoryDeletePreview, MemoryDeletePreviewDto, MemoryDoctor, MemoryDoctorDto,
+    MemoryEval, MemoryGc, MemoryIndexNow, MemoryModuleMap, MemoryPause, MemoryPhaseDto,
     MemoryRepoMap, MemoryResume, MemorySearch, MemorySearchDto, MemorySetEnabled, MemoryStatus,
     MemoryStatusDto, MemorySymbol, MemorySymbolDto, Message, RepoMapSymbolDto,
 };
@@ -20,18 +21,18 @@ use crate::format::format_size;
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
-use crate::memory_graph;
 use crate::store::Store;
 use crate::util::{format_date, spawn, use_async};
 
-use super::memory_stage::{MemoryFeed, MemoryStage, Timeline, drive};
+use super::memory_commits::{CommitsPanel, ReviewWizard};
+use super::memory_views::{CenterTab, MemoryCenter, MemoryCtx, phase_label};
 
 /// Pestañas de la columna derecha.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AsideTab {
     Activity,
     Symbols,
-    Map,
+    Commits,
     Mcp,
 }
 
@@ -69,19 +70,6 @@ fn run_command<M, F>(
         }
         busy.try_set(None);
     });
-}
-
-fn phase_label(phase: MemoryPhaseDto) -> String {
-    match phase {
-        MemoryPhaseDto::Idle => t("memory.phase.idle"),
-        MemoryPhaseDto::Scanning => t("memory.phase.scanning"),
-        MemoryPhaseDto::Extracting => t("memory.phase.extracting"),
-        MemoryPhaseDto::Linking => t("memory.phase.linking"),
-        MemoryPhaseDto::Persisting => t("memory.phase.persisting"),
-        MemoryPhaseDto::Paused => t("memory.phase.paused"),
-        MemoryPhaseDto::Disabled => t("memory.phase.disabled"),
-        MemoryPhaseDto::Error => t("memory.phase.error"),
-    }
 }
 
 fn confidence_label(confidence: ConfidenceDto) -> String {
@@ -362,23 +350,52 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
     let action_busy = RwSignal::new(None::<&'static str>);
     let mcp_busy = RwSignal::new(None::<&'static str>);
 
-    // ───────── Escenario animado ─────────
-    let status_signal = Signal::derive(move || status.data.get());
-    let graph = Memo::new(move |_| {
-        let current = status.data.get().unwrap_or_default();
-        repo_map
-            .data
-            .with(|map| memory_graph::build(&current, map.as_ref(), &repo_name(&path.get_value())))
+    // ───────── Mapa, historia y revisión de commits (F-21.4, F-21.33) ─────────
+    let module_map = use_async(move || {
+        call(MemoryModuleMap {
+            repo: path.get_value(),
+        })
     });
-    let timeline = Timeline::new();
-    drive(timeline, status_signal);
+    let timeline_limit = RwSignal::new(100u32);
+    let timeline = use_async(move || {
+        call(MemoryCommitTimeline {
+            repo: path.get_value(),
+            limit: timeline_limit.get(),
+        })
+    });
+    let review = use_async(move || {
+        call(MemoryCommitReviewStatus {
+            repo: path.get_value(),
+        })
+    });
+    let notes = use_async(move || {
+        call(MemoryCommitNotes {
+            repo: path.get_value(),
+            limit: 20,
+            path: None,
+        })
+    });
+    let ctx = MemoryCtx {
+        repo: path,
+        status,
+        module_map,
+        timeline,
+        timeline_limit,
+        review,
+        notes,
+        selected: RwSignal::new(None),
+        center: RwSignal::new(CenterTab::Map),
+        review_wizard: RwSignal::new(false),
+    };
     let aside_tab = RwSignal::new(AsideTab::Activity);
-    // Al terminar una indexación el repo map cambia: recárgalo para que el grafo crezca.
+    // Al terminar una indexación cambian el repo map y el mapa de módulos: recárgalos.
     let running = Memo::new(move |_| status.data.with(|s| s.as_ref().is_some_and(|s| s.running)));
     Effect::new(move |previous: Option<bool>| {
         let now = running.get();
         if previous == Some(true) && !now {
             repo_map.reload();
+            module_map.reload();
+            timeline.reload();
             crate::notify::notify(
                 store,
                 t("notify.memory_indexed"),
@@ -387,17 +404,31 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         }
         now
     });
+    // Al terminar una revisión de commits hay notas nuevas: historia, notas y riesgos del mapa.
+    let reviewing = Memo::new(move |_| review.data.with(|r| r.as_ref().is_some_and(|r| r.running)));
+    Effect::new(move |previous: Option<bool>| {
+        let now = reviewing.get();
+        if previous == Some(true) && !now {
+            timeline.reload();
+            notes.reload();
+            module_map.reload();
+        }
+        now
+    });
 
-    // La indexación corre en segundo plano: refresca mientras haya trabajo.
+    // La indexación y la revisión corren en segundo plano: refresca mientras haya trabajo.
     Effect::new(move |_| {
         let handle = set_interval_with_handle(
             move || {
                 if status.data.with(|s| s.as_ref().is_some_and(|s| s.running)) {
                     status.reload();
                 }
+                if review.data.with(|r| r.as_ref().is_some_and(|r| r.running)) {
+                    review.reload();
+                    timeline.reload();
+                }
             },
-            // Refresco ágil para que el escenario siga al indexador en directo.
-            Duration::from_millis(700),
+            Duration::from_millis(1000),
         )
         .ok();
         on_cleanup(move || {
@@ -471,14 +502,13 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         });
     };
 
-    let select_symbol = Callback::new(move |id: String| {
+    // Un símbolo central del mapa se busca en la pestaña «Símbolos».
+    let find_symbol = Callback::new(move |name: String| {
         aside_tab.set(AsideTab::Symbols);
-        open_symbol(id);
+        query.set(name);
+        run_search();
     });
-    // Un módulo del grafo lleva al repo map, donde se ve su peso y sus símbolos.
-    let select_module = Callback::new(move |_path: String| aside_tab.set(AsideTab::Map));
     let index_first = Callback::new(move |()| {
-        timeline.t.set(0.0);
         run_command(
             MemoryIndexNow {
                 repo: path.get_value(),
@@ -492,6 +522,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
             move |()| {
                 status.reload();
                 repo_map.reload();
+                module_map.reload();
             },
         );
     });
@@ -582,6 +613,10 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     delete_open.set(false);
                     status.reload();
                     repo_map.reload();
+                    module_map.reload();
+                    timeline.reload();
+                    review.reload();
+                    notes.reload();
                 }
                 Err(e) => store.report(&e, &t("memory.delete_failed")),
             }
@@ -688,26 +723,6 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                             </div>
                         }
                     })}
-                <div
-                    class=if s.running { "memory-progress live" } else { "memory-progress" }
-                    role="progressbar"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                    aria-valuenow=progress.to_string()
-                >
-                    <span style=format!("width: {progress}%")></span>
-                </div>
-                {s.running
-                    .then(|| s.message.clone())
-                    .flatten()
-                    .map(|message| {
-                        view! {
-                            <div class="memory-current">
-                                <span class="spinner"></span>
-                                <span class="mono ellipsis">{message}</span>
-                            </div>
-                        }
-                    })}
                 <div class="memory-revs">
                     <div class="health-stat">
                         <span class="muted">{move || t("memory.indexed_rev")}</span>
@@ -761,7 +776,6 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     class="btn primary memory-action"
                     disabled=move || action_busy.get().is_some() || !s.enabled || s.running
                     on:click=move |_| {
-                        timeline.t.set(0.0);
                         run_command(
                             MemoryIndexNow {
                                 repo: path.get_value(),
@@ -775,6 +789,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                             move |()| {
                                 status.reload();
                                 repo_map.reload();
+                                module_map.reload();
                             },
                         );
                     }
@@ -859,6 +874,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                                 move |()| {
                                     status.reload();
                                     repo_map.reload();
+                                    module_map.reload();
                                 },
                             );
                         }
@@ -1178,37 +1194,6 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
             </div>
             {map.truncated
                 .then(|| view! { <p class="health-hint muted">{move || t("memory.map_truncated")}</p> })}
-            <div class="memory-section">
-                <span class="muted">{move || t("memory.modules")}</span>
-                {if map.modules.is_empty() {
-                    view! {
-                        <p class="health-empty">{move || t("memory.no_modules")}</p>
-                    }
-                        .into_any()
-                } else {
-                    view! {
-                        <div class="memory-module-grid">
-                            {map
-                                .modules
-                                .into_iter()
-                                .map(|module| {
-                                    view! {
-                                        <div class="memory-module">
-                                            <strong>{module.name.clone()}</strong>
-                                            <span class="mono ellipsis">{module.path.clone()}</span>
-                                            <span class="memory-meta">
-                                                {module.symbols} " " {move || t("memory.symbols")}
-                                                " · " {module.tests} " " {move || t("memory.tests")}
-                                            </span>
-                                        </div>
-                                    }
-                                })
-                                .collect_view()}
-                        </div>
-                    }
-                        .into_any()
-                }}
-            </div>
             {symbol_section(
                 t("memory.central_symbols"),
                 t("memory.no_central"),
@@ -1617,6 +1602,10 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                         status.reload();
                         repo_map.reload();
                         mcp.reload();
+                        module_map.reload();
+                        timeline.reload();
+                        review.reload();
+                        notes.reload();
                     }
                     aria-label=move || t("memory.refresh")
                 >
@@ -1626,14 +1615,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
             {summary}
 
             <div class="memory-body">
-                <MemoryStage
-                    graph=graph
-                    timeline=timeline
-                    status=status_signal
-                    on_select=select_symbol
-                    on_module=select_module
-                    on_index=index_first
-                />
+                <MemoryCenter ctx=ctx on_index=index_first on_symbol=find_symbol />
 
                 <aside class="memory-aside">
                     {status_card}
@@ -1644,13 +1626,16 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                         <div class="memory-tabs" role="tablist">
                             {tab_button(AsideTab::Activity, "chart", || t("memory.tab_activity"))}
                             {tab_button(AsideTab::Symbols, "search", || t("memory.tab_symbols"))}
-                            {tab_button(AsideTab::Map, "layers", || t("memory.tab_map"))}
+                            {tab_button(AsideTab::Commits, "commit", || t("memory.tab_commits"))}
                             {tab_button(AsideTab::Mcp, "cloud", || t("memory.tab_mcp"))}
                         </div>
                         {move || match aside_tab.get() {
                             AsideTab::Activity => {
                                 view! {
-                                    <MemoryFeed graph=graph timeline=timeline on_select=select_symbol />
+                                    <div class="memory-panel" role="tabpanel" aria-label=move || t("memory.repo_map")>
+                                        <p class="muted health-hint">{move || t("memory.repo_map_hint")}</p>
+                                        {map_card}
+                                    </div>
                                 }
                                     .into_any()
                             }
@@ -1664,15 +1649,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                                 }
                                     .into_any()
                             }
-                            AsideTab::Map => {
-                                view! {
-                                    <div class="memory-panel" role="tabpanel" aria-label=move || t("memory.repo_map")>
-                                        <p class="muted health-hint">{move || t("memory.repo_map_hint")}</p>
-                                        {map_card}
-                                    </div>
-                                }
-                                    .into_any()
-                            }
+                            AsideTab::Commits => view! { <CommitsPanel ctx=ctx /> }.into_any(),
                             AsideTab::Mcp => {
                                 view! {
                                     <div class="memory-panel" role="tabpanel" aria-label=move || t("memory.mcp_title")>
@@ -1789,6 +1766,8 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                         }
                     })
             }}
+
+            {move || ctx.review_wizard.get().then(|| view! { <ReviewWizard ctx=ctx /> })}
 
             {move || {
                 configure_open

@@ -16,8 +16,12 @@ use arka_core::insights::application as insights;
 use arka_core::integrations::application as forge;
 use arka_core::integrations::domain::ForgeAccount;
 use arka_core::memory::application as memory;
+use arka_core::memory::application::commit_review::{
+    CommitReviewQueries, CommitReviewQueue, CommitReviewService,
+};
 use arka_core::memory::application::handlers::MemoryService;
 use arka_core::memory::application::ports::McpControl;
+use arka_core::memory::application::ports::{BackgroundCommitReviewer, ReviewJob};
 use arka_core::review::application as review;
 use arka_core::review::domain::ReviewBook;
 use arka_core::settings::application as settings;
@@ -33,7 +37,9 @@ use arka_infra::engram::EngramEnricher;
 use arka_infra::forge::{ForgeCredentialSource, HttpForgeApi};
 use arka_infra::git_history::GitHistorySource;
 use arka_infra::mcp::McpServer;
-use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
+use arka_infra::memory::{
+    CommitReviewWorker, GitCommitLog, MemoryIndexer, MemoryRepoSource, SqliteMemoryStore,
+};
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBlobs,
     GitBranches, GitConfigCli, GitConflict, GitHistoryReader, GitHooks, GitIdentityConfig,
@@ -247,15 +253,38 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let memory_history = Arc::new(GitHistorySource::new(git.clone()));
     let memory_enricher = Arc::new(EngramEnricher::from_env());
     let lazy_mcp = Arc::new(LazyMcp::new(data_dir.to_path_buf()));
-    let memory_service = Arc::new(MemoryService::new(
+    let memory_service = Arc::new(
+        MemoryService::new(
+            memory_store.clone(),
+            memory_source.clone(),
+            memory_history,
+            memory_enricher,
+            memory_indexer.clone(),
+            lazy_mcp.clone(),
+            home.clone(),
+        )
+        .with_insights(memory_store.clone()),
+    );
+    // F-21.33: la IA revisa los commits y deja notas en la memoria (ADR-0012).
+    let commit_review = Arc::new(CommitReviewService::new(
+        Arc::new(GitCommitLog::new(git.clone())),
         memory_store.clone(),
-        memory_source.clone(),
-        memory_history,
-        memory_enricher,
-        memory_indexer.clone(),
-        lazy_mcp.clone(),
+        Arc::new(assistant::Completion::new(
+            ai_store.clone(),
+            secrets.clone(),
+            registry.clone(),
+        )),
+        clock.clone(),
         home.clone(),
     ));
+    let commit_worker = Arc::new(CommitReviewWorker::new(commit_review.clone()));
+    {
+        // Cada indexación correcta (también tras un commit o un merge) mira si hay commits nuevos.
+        let worker = commit_worker.clone();
+        memory_indexer.set_after_index(Arc::new(move |repo: &str| {
+            let _ = worker.enqueue(repo, ReviewJob::Auto);
+        }));
+    }
     lazy_mcp.attach(memory_service.clone());
     // F-41: mejoras de código con IA (reutiliza F-33, F-12 y la memoria de F-21/F-22).
     let f41_improvements = review::ImprovementsService::new(
@@ -903,6 +932,26 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<ApplySuggestedPatch, _>(review::ApplySuggestedPatchHandler::new(f41_patches))
         // F-21: memoria del repositorio y MCP
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
+        .register::<MemoryModuleMap, _>(memory::ModuleMapHandler::new(memory_service.clone()))
+        .register::<MemoryCommitNotes, _>(CommitReviewQueries::new(commit_review.clone()))
+        .register::<MemoryCommitTimeline, _>(CommitReviewQueries::new(commit_review.clone()))
+        .register::<MemoryCommitReviewPlan, _>(CommitReviewQueries::new(commit_review.clone()))
+        .register::<MemoryCommitReviewStatus, _>(CommitReviewQueue::new(
+            commit_review.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemorySetCommitReview, _>(CommitReviewQueue::new(
+            commit_review.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemoryReviewCommits, _>(CommitReviewQueue::new(
+            commit_review.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemoryCancelCommitReview, _>(CommitReviewQueue::new(
+            commit_review.clone(),
+            commit_worker.clone(),
+        ))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))
         .register::<MemoryRepoMap, _>(memory::RepoMapHandler::new(memory_service.clone()))
         .register::<MemoryGetContext, _>(memory::GetContextHandler::new(memory_service.clone()))
