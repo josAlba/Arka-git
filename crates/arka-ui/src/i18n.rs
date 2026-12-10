@@ -13001,6 +13001,89 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("improve.cancel", "Cancelar análisis", "Cancel analysis"),
     entry!(
+        "improve.step_prepared",
+        "Cambio preparado",
+        "Change prepared"
+    ),
+    entry!(
+        "improve.step_prepared_one",
+        "{n} archivo · ≈ {tokens} tokens de entrada",
+        "{n} file · ≈ {tokens} input tokens"
+    ),
+    entry!(
+        "improve.step_prepared_many",
+        "{n} archivos · ≈ {tokens} tokens de entrada",
+        "{n} files · ≈ {tokens} input tokens"
+    ),
+    entry!(
+        "improve.step_waiting",
+        "Esperando respuesta de {provider}",
+        "Waiting for {provider} to answer"
+    ),
+    entry!(
+        "improve.step_answering",
+        "{provider} está respondiendo",
+        "{provider} is answering"
+    ),
+    entry!(
+        "improve.step_findings",
+        "Buscando mejoras",
+        "Looking for improvements"
+    ),
+    entry!(
+        "improve.step_findings_reading",
+        "Leyendo el diff…",
+        "Reading the diff…"
+    ),
+    entry!(
+        "improve.step_findings_one",
+        "{n} mejora detectada",
+        "{n} improvement found"
+    ),
+    entry!(
+        "improve.step_findings_many",
+        "{n} mejoras detectadas",
+        "{n} improvements found"
+    ),
+    entry!("improve.step_file", "revisando {path}", "reviewing {path}"),
+    entry!(
+        "improve.step_ai",
+        "Estimando código generado por IA",
+        "Estimating AI-generated code"
+    ),
+    entry!(
+        "improve.step_ai_pending",
+        "Al terminar las mejoras",
+        "After the improvements"
+    ),
+    entry!(
+        "improve.step_ai_one",
+        "{n} bloque evaluado",
+        "{n} block evaluated"
+    ),
+    entry!(
+        "improve.step_ai_many",
+        "{n} bloques evaluados",
+        "{n} blocks evaluated"
+    ),
+    entry!("improve.usage", "Consumo estimado", "Estimated usage"),
+    entry!("improve.usage_input", "Entrada", "Input"),
+    entry!("improve.usage_output", "Salida", "Output"),
+    entry!("improve.usage_total", "Total", "Total"),
+    entry!("improve.usage_speed", "Velocidad", "Speed"),
+    entry!("improve.usage_elapsed", "Tiempo", "Time"),
+    entry!("improve.usage_speed_value", "{n} tok/s", "{n} tok/s"),
+    entry!(
+        "improve.usage_note",
+        "Aproximado (~4 caracteres por token).",
+        "Approximate (~4 characters per token)."
+    ),
+    entry!(
+        "improve.slow",
+        "Algunos modelos tardan en empezar a responder. Sigue trabajando; puedes cancelar cuando quieras.",
+        "Some models take a while to start answering. It is still working; you can cancel at any time."
+    ),
+    entry!(
         "improve.failed",
         "No se pudo analizar el cambio",
         "Could not analyze the change"

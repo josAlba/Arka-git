@@ -11,19 +11,47 @@ use arka_contract::{
     ImprovementsReportDto, PlanImprovements, ReviewSideDto, SaveReviewDraft,
     SuggestedPatchCheckDto,
 };
+use std::time::Duration;
+
 use leptos::prelude::*;
 
+use crate::assistant_state::format_elapsed;
 use crate::components::ui::{Callout, Dialog, Toggle};
-use crate::i18n::{t, tf, tpf};
+use crate::i18n::{t, tf, tp, tpf};
 use crate::icons::Icon;
 use crate::improvements::{
-    CATEGORIES, FindingFilter, SEVERITIES, careful_files, category_from_value, category_value,
-    diff_line_class, estimate_for, estimate_location, finding_markdown, format_tokens,
-    group_by_severity, location, severity_counts, severity_index, severity_value, visible_findings,
+    CATEGORIES, FindingFilter, RunStep, SEVERITIES, StepState, StreamScan, careful_files,
+    category_from_value, category_value, diff_line_class, estimate_for, estimate_location,
+    finding_markdown, format_tokens, group_by_severity, location, output_tokens, run_steps,
+    severity_counts, severity_index, severity_value, slow_start, tokens_per_second,
+    visible_findings,
 };
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
 use crate::util::{copy_to_clipboard, spawn};
+
+/// `Date.now()` en milisegundos.
+fn now_ms() -> u64 {
+    js_sys::Date::now().max(0.0) as u64
+}
+
+/// Icono propio de cada paso del análisis.
+fn step_icon(step: RunStep) -> &'static str {
+    match step {
+        RunStep::Prepared => "file-text",
+        RunStep::Waiting => "send",
+        RunStep::Findings => "lightbulb",
+        RunStep::AiEstimate => "eye",
+    }
+}
+
+fn step_class(state: StepState) -> &'static str {
+    match state {
+        StepState::Done => "done",
+        StepState::Active => "active",
+        StepState::Pending => "pending",
+    }
+}
 
 fn severity_label(s: ImprovementSeverityDto) -> String {
     match s {
@@ -105,7 +133,10 @@ pub fn ImprovementsDialog(
     let plan = RwSignal::new(None::<ImprovementsPlanDto>);
     let plan_error = RwSignal::new(None::<String>);
     let detect_ai = RwSignal::new(true);
-    let received = RwSignal::new(0usize);
+    let scan = RwSignal::new(StreamScan::default());
+    let started_ms = RwSignal::new(0u64);
+    let now = RwSignal::new(0u64);
+    let ticker = StoredValue::new(None::<IntervalHandle>);
     let cancel = StoredValue::new(None::<Cancel>);
     let report = RwSignal::new(None::<ImprovementsReportDto>);
     let discarded = RwSignal::new(Vec::<String>::new());
@@ -137,8 +168,10 @@ pub fn ImprovementsDialog(
     });
 
     let run = move || {
+        scan.set(StreamScan::default());
+        started_ms.set(now_ms());
+        now.set(now_ms());
         phase.set(Phase::Running);
-        received.set(0);
         let (fut, handle) = stream(
             AnalyzeImprovements {
                 repo: repo.get_value(),
@@ -146,7 +179,7 @@ pub fn ImprovementsDialog(
                 detect_ai: detect_ai.get_untracked(),
             },
             move |chunk| {
-                received.try_update(|n| *n += chunk.chars().count());
+                scan.try_update(|s| s.push(&chunk));
             },
         );
         cancel.set_value(Some(handle));
@@ -172,6 +205,30 @@ pub fn ImprovementsDialog(
             }
         });
     };
+    // El reloj del análisis solo late mientras está en curso.
+    Effect::new(move |_| {
+        let running = phase.with(|p| *p == Phase::Running);
+        if let Some(h) = ticker.get_value() {
+            h.clear();
+            ticker.set_value(None);
+        }
+        if running {
+            let h = set_interval_with_handle(
+                move || {
+                    now.try_set(now_ms());
+                },
+                Duration::from_millis(500),
+            )
+            .ok();
+            ticker.set_value(h);
+        }
+    });
+    on_cleanup(move || {
+        if let Some(h) = ticker.try_get_value().flatten() {
+            h.clear();
+        }
+    });
+
     let stop = move || {
         if let Some(c) = cancel.get_value() {
             c.cancel();
@@ -307,13 +364,146 @@ pub fn ImprovementsDialog(
     };
 
     let running_view = move || {
+        let elapsed = move || now.get().saturating_sub(started_ms.get());
+        let (provider, model, files, input) = plan.with_untracked(|p| {
+            p.as_ref().map_or_else(Default::default, |p| {
+                (p.provider.clone(), p.model.clone(), p.files.len(), p.tokens)
+            })
+        });
+        let provider = StoredValue::new(provider);
+        let model = StoredValue::new(model);
+        let ai = detect_ai.get_untracked();
+        let step_text = move |step: RunStep, state: StepState| -> (String, String) {
+            scan.with(|s| match step {
+                RunStep::Prepared => (
+                    t("improve.step_prepared"),
+                    tpf(
+                        "improve.step_prepared_one",
+                        "improve.step_prepared_many",
+                        files,
+                        &[("tokens", format_tokens(input))],
+                    ),
+                ),
+                RunStep::Waiting => {
+                    let p = [("provider", provider.get_value())];
+                    let title = if state == StepState::Done {
+                        tf("improve.step_answering", &p)
+                    } else {
+                        tf("improve.step_waiting", &p)
+                    };
+                    (title, model.get_value())
+                }
+                RunStep::Findings => {
+                    let detail = match state {
+                        StepState::Pending => String::new(),
+                        _ if s.findings == 0 => t("improve.step_findings_reading"),
+                        _ => tp(
+                            "improve.step_findings_one",
+                            "improve.step_findings_many",
+                            s.findings,
+                        ),
+                    };
+                    let detail = match (&s.last_path, state, s.in_estimates) {
+                        (Some(path), StepState::Active, false) => {
+                            format!(
+                                "{detail} · {}",
+                                tf("improve.step_file", &[("path", path.clone())])
+                            )
+                        }
+                        _ => detail,
+                    };
+                    (t("improve.step_findings"), detail)
+                }
+                RunStep::AiEstimate => {
+                    let detail = if state == StepState::Pending {
+                        t("improve.step_ai_pending")
+                    } else {
+                        tp("improve.step_ai_one", "improve.step_ai_many", s.estimates)
+                    };
+                    (t("improve.step_ai"), detail)
+                }
+            })
+        };
+        let steps = move || {
+            scan.with(|s| run_steps(s, ai))
+                .into_iter()
+                .map(|(step, state)| {
+                    let (title, detail) = step_text(step, state);
+                    view! {
+                        <li
+                            class=format!("improve-run-step {}", step_class(state))
+                            aria-current=(state == StepState::Active).then_some("step")
+                        >
+                            <span class="improve-run-mark" aria-hidden="true">
+                                {match state {
+                                    StepState::Done => view! { <Icon name="check" /> }.into_any(),
+                                    _ => view! { <Icon name=step_icon(step) /> }.into_any(),
+                                }}
+                            </span>
+                            <div class="improve-run-text">
+                                <span class="improve-run-label">{title}</span>
+                                {(!detail.is_empty()).then(|| view! { <span class="improve-run-detail">{detail}</span> })}
+                            </div>
+                            {(state == StepState::Active).then(|| view! { <span class="spinner" aria-hidden="true"></span> })}
+                        </li>
+                    }
+                })
+                .collect_view()
+        };
+        let chars = move || scan.with(|s| s.chars);
         view! {
-            <div class="improve-running" role="status" aria-live="polite">
-                <span class="spinner"></span>
-                <div>
-                    <strong>{move || t("improve.running")}</strong>
-                    <div class="muted">{move || tf("improve.received", &[("n", received.get().to_string())])}</div>
+            <div class="improve-running">
+                <div class="improve-run-head">
+                    <span class="improve-run-orb" aria-hidden="true"><Icon name="sparkle" /></span>
+                    <div class="improve-run-title">
+                        <strong>{move || t("improve.running")}</strong>
+                        <span class="muted">{move || format!("{} · {}", provider.get_value(), model.get_value())}</span>
+                    </div>
                 </div>
+                <div class="improve-run-bar" aria-hidden="true"><span></span></div>
+                <ol class="improve-run-steps" role="status" aria-live="polite" aria-label=move || t("ui.progress")>
+                    {steps}
+                </ol>
+                <Show when=move || scan.with(|s| slow_start(s, elapsed()))>
+                    <p class="improve-run-slow">
+                        <Icon name="clock" />
+                        <span>{move || t("improve.slow")}</span>
+                    </p>
+                </Show>
+                <section class="improve-usage" aria-label=move || t("improve.usage")>
+                    <dl class="improve-usage-grid">
+                        <div>
+                            <dt><Icon name="arrow-up" />{move || format!(" {}", t("improve.usage_input"))}</dt>
+                            <dd class="improve-usage-input">{format!("≈ {}", format_tokens(input))}</dd>
+                        </div>
+                        <div>
+                            <dt><Icon name="arrow-down" />{move || format!(" {}", t("improve.usage_output"))}</dt>
+                            <dd class="improve-usage-output">{move || format!("≈ {}", format_tokens(output_tokens(chars())))}</dd>
+                        </div>
+                        <div>
+                            <dt><Icon name="layers" />{move || format!(" {}", t("improve.usage_total"))}</dt>
+                            <dd class="improve-usage-total">{move || format!("≈ {}", format_tokens(input + output_tokens(chars())))}</dd>
+                        </div>
+                        <div>
+                            <dt><Icon name="rocket" />{move || format!(" {}", t("improve.usage_speed"))}</dt>
+                            <dd>{move || tokens_per_second(chars(), elapsed()).map_or_else(
+                                || "—".to_string(),
+                                |n| tf("improve.usage_speed_value", &[("n", n.to_string())]),
+                            )}</dd>
+                        </div>
+                        <div>
+                            <dt><Icon name="clock" />{move || format!(" {}", t("improve.usage_elapsed"))}</dt>
+                            <dd class="improve-usage-elapsed">{move || format_elapsed(elapsed())}</dd>
+                        </div>
+                    </dl>
+                    <p class="improve-usage-note">
+                        {move || format!(
+                            "{} · {}",
+                            tf("improve.received", &[("n", chars().to_string())]),
+                            t("improve.usage_note"),
+                        )}
+                    </p>
+                </section>
             </div>
         }
     };

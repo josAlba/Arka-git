@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -109,6 +111,49 @@ test.describe('F-41 E2E · Mejoras de código con IA', () => {
       .click();
     await expect(findings(page)).toHaveCount(2);
     await expect(filters.getByRole('button', { name: 'Menor (0)' })).toBeVisible();
+  });
+
+  test('F-41.3 muestra los pasos del análisis, el consumo de tokens y se puede cancelar', async ({ page }) => {
+    await gotoProjects(page, { fixtures: { improveHold: true } });
+    await openMainRepo(page);
+    const dialog = await openFromHistory(page);
+    await dialog.getByRole('button', { name: /^Analizar/ }).click();
+
+    const steps = dialog.locator('.improve-run-step');
+    await expect(steps).toHaveCount(4);
+    await expect(steps.nth(0)).toHaveClass(/done/);
+    await expect(steps.nth(0)).toContainText('2 archivos · ≈ 2.5k tokens de entrada');
+    await expect(steps.nth(1)).toHaveClass(/done/);
+    await expect(steps.nth(1)).toContainText('OpenRouter está respondiendo');
+    await expect(steps.nth(2)).toHaveClass(/active/);
+    await expect(steps.nth(2)).toContainText('3 mejoras detectadas · revisando src/ui/panel.rs');
+    await expect(steps.nth(3)).toHaveClass(/pending/);
+    await expect(dialog.locator('.improve-usage-input')).toHaveText('≈ 2.5k');
+    await expect(dialog.locator('.improve-usage-output')).not.toHaveText('≈ 0');
+    await expect(dialog.locator('.improve-usage-elapsed')).toHaveText(/\d+ s/);
+
+    await dialog.getByRole('button', { name: 'Cancelar análisis' }).click();
+  });
+
+  /**
+   * Capturas del análisis en curso para docs/images:
+   *   SCREENSHOTS=1 npx playwright test tests/ai-improvements.spec.ts -g capturas
+   */
+  test('capturas del análisis en curso', async ({ page }) => {
+    test.skip(!process.env.SCREENSHOTS, 'solo se ejecuta con SCREENSHOTS=1');
+    const out = path.resolve(process.cwd(), '../docs/images');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await gotoProjects(page, { fixtures: { improveHold: true, improveStepMs: 250 } });
+    await openMainRepo(page);
+    const dialog = await openFromHistory(page);
+    await dialog.getByRole('button', { name: /^Analizar/ }).click();
+    await expect(dialog.locator('.improve-run-step').nth(2)).toContainText('3 mejoras detectadas');
+    await page.waitForTimeout(1200);
+    for (const theme of ['dark', 'light'] as const) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      await page.waitForTimeout(200);
+      await dialog.screenshot({ path: `${out}/mejoras-progreso${theme === 'light' ? '-claro' : ''}.png` });
+    }
   });
 
   test('F-41.4/F-33 aplica un diff sugerido con wizard y convierte un hallazgo en borrador', async ({

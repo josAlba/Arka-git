@@ -1142,6 +1142,13 @@ export async function installTauriMock(
             }
             if (data.agentHold) await new Promise(() => undefined);
             if (data.agentStepMs) await new Promise((r) => setTimeout(r, data.agentStepMs));
+          } else if (type === 'review.improvements.analyze') {
+            // F-41: el modelo responde JSON por fragmentos; la UI deduce los pasos de él.
+            for (const chunk of data.improveChunks as string[]) {
+              if (data.improveStepMs) await new Promise((r) => setTimeout(r, data.improveStepMs));
+              channel.onmessage(chunk);
+            }
+            if (data.improveHold) await new Promise(() => undefined);
           } else if (type === 'assistant.chat') {
             for (const word of String(data.chatReply).split(' ')) channel.onmessage(`${word} `);
           } else {

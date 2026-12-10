@@ -216,6 +216,165 @@ pub fn diff_line_class(line: &str) -> &'static str {
     }
 }
 
+// ───────────── Progreso del análisis en curso (F-41) ─────────────
+
+/// Claves del JSON que marcan avance. `"aiLikelihood"` no contiene `"likelihood"` (mayúscula).
+const KEYS: [&str; 5] = [
+    "\"findings\"",
+    "\"severity\"",
+    "\"path\"",
+    "\"aiLikelihood\"",
+    "\"likelihood\"",
+];
+const MAX_KEY: usize = 14;
+
+/// Lo que se deduce del JSON parcial que va llegando: hallazgos, estimaciones y último archivo.
+/// Es incremental: cada fragmento solo se recorre una vez (más un margen para claves partidas).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StreamScan {
+    buffer: String,
+    pos: usize,
+    /// Caracteres recibidos.
+    pub chars: usize,
+    /// Hallazgos empezados (`"severity"` dentro de `findings`).
+    pub findings: usize,
+    /// Bloques evaluados en `aiLikelihood`.
+    pub estimates: usize,
+    /// El modelo ya escribe la estimación de código IA.
+    pub in_estimates: bool,
+    /// Último archivo mencionado completo.
+    pub last_path: Option<String>,
+}
+
+/// Valor de cadena tras una clave (`: "valor"`). `None` si aún no ha llegado entero;
+/// `Some(None)` si no es una cadena.
+fn string_value(rest: &str) -> Option<Option<String>> {
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix(':') else {
+        return if rest.is_empty() { None } else { Some(None) };
+    };
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('"') else {
+        return if rest.is_empty() { None } else { Some(None) };
+    };
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(Some(out)),
+            '\\' => out.push(chars.next()?),
+            c => out.push(c),
+        }
+    }
+    None
+}
+
+impl StreamScan {
+    /// Añade un fragmento del stream y actualiza los contadores.
+    pub fn push(&mut self, chunk: &str) {
+        self.chars += chunk.chars().count();
+        self.buffer.push_str(chunk);
+        loop {
+            let hay = &self.buffer[self.pos..];
+            let Some((i, key)) = KEYS
+                .iter()
+                .filter_map(|k| hay.find(k).map(|i| (i, *k)))
+                .min_by_key(|(i, _)| *i)
+            else {
+                break;
+            };
+            let at = self.pos + i;
+            match key {
+                "\"findings\"" => self.in_estimates = false,
+                "\"severity\"" if !self.in_estimates => self.findings += 1,
+                "\"aiLikelihood\"" => self.in_estimates = true,
+                "\"likelihood\"" if self.in_estimates => self.estimates += 1,
+                "\"path\"" => match string_value(&self.buffer[at + key.len()..]) {
+                    Some(Some(p)) if !p.trim().is_empty() => self.last_path = Some(p),
+                    Some(_) => {}
+                    None => {
+                        // Ruta a medias: se relee cuando llegue el resto.
+                        self.pos = at;
+                        return;
+                    }
+                },
+                _ => {}
+            }
+            self.pos = at + key.len();
+        }
+        // Deja margen para una clave partida entre fragmentos.
+        let mut keep = self.buffer.len().saturating_sub(MAX_KEY - 1).max(self.pos);
+        while !self.buffer.is_char_boundary(keep) {
+            keep -= 1;
+        }
+        self.pos = keep.max(self.pos);
+    }
+}
+
+/// Pasos visibles mientras se analiza.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunStep {
+    /// Diff recortado y enviado.
+    Prepared,
+    /// Esperando el primer fragmento del proveedor.
+    Waiting,
+    /// El modelo redacta las mejoras.
+    Findings,
+    /// El modelo estima el código probablemente generado por IA.
+    AiEstimate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepState {
+    Done,
+    Active,
+    Pending,
+}
+
+/// Estado de cada paso según lo recibido.
+pub fn run_steps(scan: &StreamScan, detect_ai: bool) -> Vec<(RunStep, StepState)> {
+    use StepState::{Active, Done, Pending};
+    let started = scan.chars > 0;
+    let estimating = detect_ai && scan.in_estimates;
+    let mut steps = vec![
+        (RunStep::Prepared, Done),
+        (RunStep::Waiting, if started { Done } else { Active }),
+        (
+            RunStep::Findings,
+            match (started, estimating) {
+                (false, _) => Pending,
+                (true, false) => Active,
+                (true, true) => Done,
+            },
+        ),
+    ];
+    if detect_ai {
+        steps.push((
+            RunStep::AiEstimate,
+            if estimating { Active } else { Pending },
+        ));
+    }
+    steps
+}
+
+/// El proveedor lleva un rato sin responder: se tranquiliza al usuario.
+pub fn slow_start(scan: &StreamScan, elapsed_ms: u64) -> bool {
+    scan.chars == 0 && elapsed_ms >= 15_000
+}
+
+/// Tokens aproximados de salida: misma regla que la estimación de entrada (~4 caracteres/token).
+pub fn output_tokens(chars: usize) -> u64 {
+    (chars as u64).div_ceil(4)
+}
+
+/// Velocidad aproximada de salida en tokens por segundo, si ya hay algo que medir.
+pub fn tokens_per_second(chars: usize, elapsed_ms: u64) -> Option<u64> {
+    if chars == 0 || elapsed_ms == 0 {
+        return None;
+    }
+    Some(output_tokens(chars) * 1000 / elapsed_ms)
+}
+
 #[cfg(test)]
 mod tests {
     use arka_contract::{AiSignalSourceDto, FindingBasisDto};
@@ -349,5 +508,113 @@ mod tests {
             estimate_location(&estimate(None, AiLikelihoodDto::Medium)),
             "src/a.rs"
         );
+    }
+
+    // ── Progreso del análisis en curso (stream JSON parcial) ──
+
+    fn scan_of(chunks: &[&str]) -> StreamScan {
+        let mut s = StreamScan::default();
+        for c in chunks {
+            s.push(c);
+        }
+        s
+    }
+
+    #[test]
+    fn f_41_progreso_sin_respuesta_espera_al_proveedor() {
+        let s = StreamScan::default();
+        assert_eq!(s.chars, 0);
+        assert_eq!(
+            run_steps(&s, true),
+            vec![
+                (RunStep::Prepared, StepState::Done),
+                (RunStep::Waiting, StepState::Active),
+                (RunStep::Findings, StepState::Pending),
+                (RunStep::AiEstimate, StepState::Pending),
+            ]
+        );
+    }
+
+    #[test]
+    fn f_41_progreso_cuenta_hallazgos_y_ultimo_archivo_aunque_lleguen_partidos() {
+        let s = scan_of(&[
+            "```json\n{\"findings\":[{\"category\":\"errors\",\"sev",
+            "erity\":\"important\",\"pa",
+            "th\": \"src/a",
+            ".rs\",\"message\":\"x\"},{\"severity\":\"nit\",\"path\":\"src/b.rs\"",
+        ]);
+        assert_eq!(s.findings, 2);
+        assert_eq!(s.last_path.as_deref(), Some("src/b.rs"));
+        assert!(!s.in_estimates);
+        assert!(s.chars > 0);
+        assert_eq!(
+            run_steps(&s, true),
+            vec![
+                (RunStep::Prepared, StepState::Done),
+                (RunStep::Waiting, StepState::Done),
+                (RunStep::Findings, StepState::Active),
+                (RunStep::AiEstimate, StepState::Pending),
+            ]
+        );
+    }
+
+    #[test]
+    fn f_41_progreso_ruta_incompleta_no_se_muestra_hasta_cerrarse() {
+        let mut s = scan_of(&["{\"findings\":[{\"path\":\"src/lar"]);
+        assert_eq!(s.last_path, None);
+        s.push("go.rs\"}");
+        assert_eq!(s.last_path.as_deref(), Some("src/largo.rs"));
+    }
+
+    #[test]
+    fn f_41_progreso_pasa_a_estimar_ia_y_no_confunde_claves() {
+        let s = scan_of(&[
+            "{\"findings\":[{\"severity\":\"minor\",\"path\":\"a.rs\"}],\"aiLikeli",
+            "hood\":[{\"path\":\"b.rs\",\"likelihood\":\"high\"},{\"path\":\"c.rs\",\"likelihood\":\"low\"}",
+        ]);
+        assert_eq!(s.findings, 1);
+        assert_eq!(s.estimates, 2);
+        assert!(s.in_estimates);
+        assert_eq!(s.last_path.as_deref(), Some("c.rs"));
+        assert_eq!(run_steps(&s, true)[2], (RunStep::Findings, StepState::Done));
+        assert_eq!(
+            run_steps(&s, true)[3],
+            (RunStep::AiEstimate, StepState::Active)
+        );
+    }
+
+    #[test]
+    fn f_41_progreso_sin_deteccion_ia_no_muestra_ese_paso() {
+        let s = scan_of(&["{\"findings\":[],\"aiLikelihood\":[]}"]);
+        let steps = run_steps(&s, false);
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[2], (RunStep::Findings, StepState::Active));
+    }
+
+    #[test]
+    fn f_41_progreso_cuenta_caracteres_unicode() {
+        let s = scan_of(&["ñá", "€"]);
+        assert_eq!(s.chars, 3);
+    }
+
+    #[test]
+    fn f_41_progreso_avisa_si_el_modelo_tarda_en_empezar() {
+        let mut s = StreamScan::default();
+        assert!(!slow_start(&s, 14_999));
+        assert!(slow_start(&s, 15_000));
+        s.push("{");
+        assert!(!slow_start(&s, 60_000));
+    }
+
+    #[test]
+    fn f_41_progreso_estima_tokens_de_salida_y_velocidad() {
+        assert_eq!(output_tokens(0), 0);
+        assert_eq!(output_tokens(1), 1);
+        assert_eq!(output_tokens(8), 2);
+        assert_eq!(output_tokens(9), 3);
+        // Sin tiempo o sin salida no hay velocidad.
+        assert_eq!(tokens_per_second(400, 0), None);
+        assert_eq!(tokens_per_second(0, 5_000), None);
+        assert_eq!(tokens_per_second(400, 2_000), Some(50));
     }
 }
