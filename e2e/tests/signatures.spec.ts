@@ -64,7 +64,8 @@ test.describe('F-31 E2E · Verificación de firmas', () => {
     await gotoProjects(page);
     await openMainRepo(page);
 
-    const tag = page.locator('.side-item.tag', { hasText: 'v0.5.0' });
+    // #270: la firma es hermana del botón de la fila, no hija (no se anidan controles).
+    const tag = page.locator('.tag-row', { hasText: 'v0.5.0' });
     await expect(tag.locator('.sig-badge.sig-verified')).toBeVisible();
     await tag.locator('.sig-badge').click();
     const dialog = page.getByRole('dialog', { name: 'Firma del tag v0.5.0' });
@@ -84,7 +85,7 @@ test.describe('F-31 E2E · Verificación de firmas', () => {
     await expect(keys.first()).toContainText('Ana Pruebas <ana.pruebas@e2e.test>');
     await expect(page.locator('.trusted-keys-section')).toContainText('/home/ana/.ssh/allowed_signers');
 
-    const toggle = page.getByLabel('Mostrar badges de firma en el historial');
+    const toggle = page.getByLabel('Mostrar insignias de firma en el historial');
     await expect(toggle).toBeChecked();
     await toggle.uncheck();
     await expect

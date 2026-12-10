@@ -4,7 +4,7 @@ use arka_contract::{PatchCommitDto, PickDirectory, VcExportPatches, VcPatchExpor
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::patches::{ExportScope, export_command, export_range};
@@ -93,7 +93,11 @@ pub fn PatchExportWizard(
                         files => tf("patch.export_files", &[("n", files.len().to_string())]),
                     };
                     store.success(
-                        tf("patch.export_done", &[("n", out.commits.to_string())]),
+                        tp(
+                            "patch.export_done_one",
+                            "patch.export_done_many",
+                            out.commits as usize,
+                        ),
                         Some(detail),
                     );
                     on_close.run(());

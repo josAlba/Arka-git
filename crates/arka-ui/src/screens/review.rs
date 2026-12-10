@@ -12,9 +12,9 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::compare::{default_base, default_compared};
+use crate::compare::{default_base, default_compared, ref_suggestions};
 use crate::components::improvements_panel::ImprovementsDialog;
-use crate::components::ui::{Callout, CommandPreview, Empty, Wizard};
+use crate::components::ui::{Callout, CommandPreview, Empty, ViewHeader, Wizard};
 use crate::diff::{DiffKind, parse_unified_diff};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
@@ -384,6 +384,8 @@ pub fn ReviewView(
             repo: path.get_value(),
         })
     });
+    // Ramas locales, remotas y tags como sugerencias; el campo sigue aceptando cualquier ref.
+    let ref_options = Memo::new(move |_| branches.data.with(|b| ref_suggestions(b.as_ref(), &[])));
     let request = store.review_request(&tab.get_value());
     Effect::new(move |_| {
         if let Some(pending) = request.get() {
@@ -579,25 +581,50 @@ pub fn ReviewView(
                         <input
                             class="input mono"
                             type="text"
+                            list="review-refs"
+                            autocomplete="off"
                             spellcheck="false"
                             aria-label=move || t("review.base")
                             prop:value=move || base_input.get()
                             on:input=move |e| base_input.set(event_target_value(&e))
                         />
                     </label>
-                    <span class="muted">"…"</span>
+                    <button
+                        class="btn ghost review-swap"
+                        type="button"
+                        title=move || t("review.swap")
+                        aria-label=move || t("review.swap")
+                        on:click=move |_| {
+                            let b = base_input.get_untracked();
+                            base_input.set(head_input.get_untracked());
+                            head_input.set(b);
+                        }
+                    >
+                        <Icon name="swap" />
+                    </button>
                     <label class="review-picker">
                         <span class="muted">{move || t("review.head")}</span>
                         <input
                             class="input mono"
                             type="text"
+                            list="review-refs"
+                            autocomplete="off"
                             spellcheck="false"
                             aria-label=move || t("review.head")
                             prop:value=move || head_input.get()
                             on:input=move |e| head_input.set(event_target_value(&e))
                         />
                     </label>
-                    <button class="btn sm review-run" type="submit">
+                    <datalist id="review-refs">
+                        {move || {
+                            ref_options
+                                .get()
+                                .into_iter()
+                                .map(|name| view! { <option value=name></option> })
+                                .collect_view()
+                        }}
+                    </datalist>
+                    <button class="btn primary review-run" type="submit">
                         <Icon name="search" />
                         {move || format!(" {}", t("review.open"))}
                     </button>
@@ -872,13 +899,14 @@ pub fn ReviewView(
 
     view! {
         <div class="review-view">
-            <div class="review-head">
-                <div class="review-heading">
-                    <h2 class="review-title">{move || t("review.title")}</h2>
-                    <div class="muted">{move || t("review.subtitle")}</div>
-                </div>
+            <ViewHeader
+                title=move || t("review.title")
+                description=Signal::derive(move || Some(t("review.subtitle")))
+                icon="eye"
+                class="review-head"
+            >
                 {header}
-            </div>
+            </ViewHeader>
 
             {move || error.get().map(|message| view! { <Callout kind="danger">{message}</Callout> })}
 
@@ -924,7 +952,7 @@ pub fn ReviewView(
                     </div>
                     <span class="grow"></span>
                     <button
-                        class="btn sm review-ai"
+                        class="btn ai sm review-ai"
                         type="button"
                         disabled=move || ai_busy.get()
                         on:click=move |_| run_ai.run(None)
@@ -968,7 +996,7 @@ pub fn ReviewView(
                             <span class="mono grow ellipsis">{move || selected.get().unwrap_or_default()}</span>
                             <Show when=move || selected.with(Option::is_some)>
                                 <button
-                                    class="btn ghost sm review-ai-file"
+                                    class="btn ai sm review-ai-file"
                                     type="button"
                                     disabled=move || ai_busy.get()
                                     on:click=move |_| run_ai.run(selected.get_untracked())

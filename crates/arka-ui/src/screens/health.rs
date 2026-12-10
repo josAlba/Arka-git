@@ -9,20 +9,21 @@ use arka_contract::{
     Fetch, FsckFindingDto, FsckReportDto, MaintenanceStatusDto, Message, PruneRemote,
     PruneWorktrees, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto, RunMaintenance,
     StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck, VcMaintenanceStatus,
-    VcRepoHealth, VcRepoSizeHistory,
+    VcRepoHealth, VcRepoSizeHistory, VcWorktrees,
 };
 use leptos::prelude::*;
 
 use super::home::CountUp;
 use super::sparse::RepoSparseSection;
 use super::wizards::optimize::OptimizeWizard;
-use crate::components::ui::{Callout, CommandPreview, Dialog};
+use super::wizards::remove_all_worktrees::RemoveAllWorktreesWizard;
+use crate::components::ui::{Callout, CommandPreview, Dialog, ErrorState, ViewHeader};
 use crate::format::format_size;
 use crate::health_dashboard::{
     self as hd, ChartBox, CheckKind, CheckState, HealthInput, HealthLevel, MaintenanceFrequency,
     RANGE_OPTIONS, Recommendation,
 };
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
@@ -238,27 +239,59 @@ fn check_label(kind: CheckKind) -> String {
 }
 
 fn check_detail(kind: CheckKind, state: CheckState, count: u64) -> String {
-    let n = count.to_string();
+    let n = count as usize;
     match (kind, state) {
         (CheckKind::Integrity, CheckState::Unknown) => t("health.integrity_unverified"),
         (CheckKind::Integrity, CheckState::Ok) => t("health.integrity_verified"),
-        (CheckKind::Integrity, _) => tf("health.integrity_problems", &[("n", n)]),
+        (CheckKind::Integrity, _) => tp(
+            "health.integrity_problems_one",
+            "health.integrity_problems_many",
+            n,
+        ),
         (CheckKind::Remotes, CheckState::Ok) => t("health.check_remotes_ok"),
-        (CheckKind::Remotes, _) => tf("health.stale_branches", &[("n", n)]),
+        (CheckKind::Remotes, _) => tp("health.stale_branches_one", "health.stale_branches_many", n),
         (CheckKind::Worktrees, CheckState::Ok) => t("health.check_worktrees_ok"),
-        (CheckKind::Worktrees, _) => tf("health.check_worktrees_warn", &[("n", n)]),
+        (CheckKind::Worktrees, _) => tp(
+            "health.check_worktrees_warn_one",
+            "health.check_worktrees_warn_many",
+            n,
+        ),
         (CheckKind::Maintenance, CheckState::Ok) => t("health.check_maintenance_ok"),
-        (CheckKind::Maintenance, _) => tf("health.check_maintenance_warn", &[("n", n)]),
+        (CheckKind::Maintenance, _) => tp(
+            "health.check_maintenance_warn_one",
+            "health.check_maintenance_warn_many",
+            n,
+        ),
     }
 }
 
 fn recommendation_text(rec: Recommendation) -> String {
     match rec {
-        Recommendation::BrokenObjects(n) => tf("health.reco_broken", &[("n", n.to_string())]),
-        Recommendation::StaleBranches(n) => tf("health.reco_stale", &[("n", n.to_string())]),
-        Recommendation::OrphanWorktrees(n) => tf("health.reco_orphans", &[("n", n.to_string())]),
-        Recommendation::Garbage(n) => tf("health.reco_garbage", &[("n", n.to_string())]),
-        Recommendation::LooseObjects(n) => tf("health.reco_loose", &[("n", n.to_string())]),
+        Recommendation::BrokenObjects(n) => tp(
+            "health.reco_broken_one",
+            "health.reco_broken_many",
+            n as usize,
+        ),
+        Recommendation::StaleBranches(n) => tp(
+            "health.reco_stale_one",
+            "health.reco_stale_many",
+            n as usize,
+        ),
+        Recommendation::OrphanWorktrees(n) => tp(
+            "health.reco_orphans_one",
+            "health.reco_orphans_many",
+            n as usize,
+        ),
+        Recommendation::Garbage(n) => tp(
+            "health.reco_garbage_one",
+            "health.reco_garbage_many",
+            n as usize,
+        ),
+        Recommendation::LooseObjects(n) => tp(
+            "health.reco_loose_one",
+            "health.reco_loose_many",
+            n as usize,
+        ),
         Recommendation::ScheduleMaintenance => t("health.reco_schedule"),
         Recommendation::VerifyIntegrity => t("health.reco_verify"),
         Recommendation::AllGood => t("health.reco_all_good"),
@@ -345,7 +378,7 @@ fn trend_chart(samples: Vec<RepoSizeSampleDto>) -> AnyView {
     view! {
         <div class="health-trend-meta">
             <span class=delta_class>{delta_text}</span>
-            <span class="muted">{move || tf("health.trend_samples", &[("n", n.to_string())])}</span>
+            <span class="muted">{move || tp("health.trend_samples_one", "health.trend_samples_many", n)}</span>
         </div>
         <svg
             class="health-chart"
@@ -421,9 +454,15 @@ fn trend_chart(samples: Vec<RepoSizeSampleDto>) -> AnyView {
 }
 
 #[component]
-pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> impl IntoView {
+pub fn RepoHealthView(
+    repo: String,
+    /// Repositorio base (worktree principal): F-16.8 lista y borra los worktrees desde él.
+    request_repo: String,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
+    let base = StoredValue::new(request_repo);
     let health = use_async(move || {
         call(VcRepoHealth {
             repo: path.get_value(),
@@ -447,6 +486,19 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
     let fsck = RwSignal::new(None::<FsckReportDto>);
     let pending = RwSignal::new(None::<Action>);
     let optimize_open = RwSignal::new(false);
+    let remove_all_open = RwSignal::new(false);
+    // F-16.8: cuántos worktrees secundarios hay, para ofrecer «Borrar todos».
+    let worktrees = use_async(move || {
+        call(VcWorktrees {
+            repo: base.get_value(),
+        })
+    });
+    let secondary_count = Signal::derive(move || {
+        worktrees.data.with(|w| {
+            w.as_ref()
+                .map_or(0, |w| w.iter().filter(|w| !w.is_main).count())
+        })
+    });
     let cancel = StoredValue::new(None::<Cancel>);
     let running = Signal::derive(move || busy.get().is_some());
     let reco_open = RwSignal::new(false);
@@ -470,6 +522,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
         health.reload();
         maintenance.reload();
         sample();
+        worktrees.reload();
     };
     let after_change = move || {
         reload();
@@ -645,10 +698,21 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
         }
     };
 
+    // #268: mientras carga, skeleton; si el análisis ha fallado, un aviso (el error se
+    // explica una sola vez arriba) en lugar de un skeleton eterno.
+    let placeholder = move || {
+        if health.error.with(Option::is_some) {
+            view! { <p class="health-card-unavailable">{move || t("health.card_unavailable")}</p> }
+                .into_any()
+        } else {
+            view! { <div class="health-skeleton"></div> }.into_any()
+        }
+    };
+
     // ───────── Fila 1: puntuación y recomendaciones ─────────
     let score_card = move || {
         let Some((score, level, checks, _)) = summary.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         view! {
             <div class="health-score">
@@ -694,7 +758,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
 
     let reco_card = move || {
         let Some((_, _, _, recs)) = summary.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         let top = recs.first().copied().unwrap_or(Recommendation::AllGood);
         let rest: Vec<Recommendation> = recs.iter().skip(1).copied().collect();
@@ -709,7 +773,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                     on:click=move |_| optimize_open.set(true)
                     title=move || t("health.optimize_hint_aria")
                 >
-                    <Icon name="sparkle" />
+                    <Icon name="rocket" />
                     {move || t("health.optimize")}
                 </button>
                 {secondary
@@ -764,7 +828,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
     // ───────── Fila 2: almacén y evolución ─────────
     let store_card = move || {
         let Some(h) = health.data.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         let RepoHealthDto { size, .. } = h;
         let (loose_pct, pack_pct) = hd::stacked_bar(size.loose_size_bytes, size.pack_size_bytes);
@@ -795,7 +859,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                     <span class="health-legend-value">
                         <strong>{size.packed_objects}</strong>
                         " · "
-                        {tf("health.packs", &[("n", size.packs.to_string())])}
+                        {tp("health.packs_one", "health.packs_many", size.packs as usize)}
                         " · "
                         {format_size(size.pack_size_bytes)}
                     </span>
@@ -807,7 +871,15 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
 
     let trend_card = move || {
         if let Some(e) = history.error.get() {
-            return view! { <Callout kind="danger">{e.message}</Callout> }.into_any();
+            return view! {
+                <ErrorState
+                    title=move || t("health.trend_failed")
+                    error=e
+                    on_retry=move |()| history.reload()
+                    compact=true
+                />
+            }
+            .into_any();
         }
         match history.data.get() {
             Some(samples) => trend_chart(samples),
@@ -818,7 +890,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
     // ───────── Fila 3: ramas remotas, worktrees e integridad ─────────
     let remotes_card = move || {
         let Some(h) = health.data.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         let stale = h.stale_remote_branches.len();
         let remotes = h.remotes.clone();
@@ -849,7 +921,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                                         <div class="grow">
                                             <strong class="mono">{remote.clone()}</strong>
                                             <span class="muted">
-                                                " · " {tf("health.stale_branches", &[("n", branches.len().to_string())])}
+                                                " · " {tp("health.stale_branches_one", "health.stale_branches_many", branches.len())}
                                             </span>
                                             <ul class="health-list">
                                                 {branches
@@ -891,7 +963,7 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
 
     let worktrees_card = move || {
         let Some(h) = health.data.get() else {
-            return view! { <div class="health-skeleton"></div> }.into_any();
+            return placeholder();
         };
         let items = h.orphan_worktrees.clone();
         let count = items.len();
@@ -901,6 +973,20 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                 <span class="muted">{move || t("health.orphans_label")}</span>
             </div>
             {chip(count == 0)}
+            <div class="health-mini-figure">
+                <strong>{move || secondary_count.get()}</strong>
+                <span class="muted">{move || t("health.worktrees_secondary")}</span>
+            </div>
+            <div class="health-actions">
+                <button
+                    class="btn sm danger health-remove-all-worktrees"
+                    disabled=move || running.get() || secondary_count.get() == 0
+                    on:click=move |_| remove_all_open.set(true)
+                    aria-label=move || t("health.remove_all_aria")
+                >
+                    <Icon name="close" /> {move || t("health.remove_all")}
+                </button>
+            </div>
             <Show when=move || worktrees_open.get()>
                 <div class="health-mini-detail">
                     {if items.is_empty() {
@@ -947,9 +1033,10 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
             Some(r) if r.ok => ("ok", t("health.integrity_verified")),
             Some(r) => (
                 "danger",
-                tf(
-                    "health.integrity_problems",
-                    &[("n", (r.broken.len() + r.errors.len()).max(1).to_string())],
+                tp(
+                    "health.integrity_problems_one",
+                    "health.integrity_problems_many",
+                    (r.broken.len() + r.errors.len()).max(1),
                 ),
             ),
         };
@@ -1000,9 +1087,12 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
     let maintenance_card = move || {
         if let Some(e) = maintenance.error.get() {
             return view! {
-                <Callout kind="danger">
-                    {move || t("health.maintenance_query_failed")} {e.message}
-                </Callout>
+                <ErrorState
+                    title=move || t("health.maintenance_query_failed")
+                    error=e
+                    on_retry=move |()| maintenance.reload()
+                    compact=true
+                />
             }
             .into_any();
         }
@@ -1014,43 +1104,37 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
 
     view! {
         <div class="health-view" class:refreshing=refreshing>
-            <header class="health-head">
-                <div class="health-title">
-                    <span class="health-title-icon" aria-hidden="true">
-                        <Icon name="health" />
+            <ViewHeader
+                title=move || t("health.title")
+                description=Signal::derive(move || Some(t("health.subtitle")))
+                icon="health"
+                class="health-head"
+                status=move || {
+                    summary
+                        .get()
+                        .map(|(_, level, _, _)| {
+                            let icon = if level == HealthLevel::Healthy { "check" } else { "warn" };
+                            view! {
+                                <span class=format!("health-pill {}", level.class()) role="status">
+                                    <Icon name=icon />
+                                    {level_label(level)}
+                                </span>
+                            }
+                        })
+                }
+            >
+                <button
+                    class="btn"
+                    disabled=move || running.get()
+                    on:click=move |_| reload()
+                    aria-label=move || t("health.refresh")
+                >
+                    <span class="health-refresh-icon" class:spin=move || health.loading.get()>
+                        <Icon name="refresh" />
                     </span>
-                    <div>
-                        <h2>{move || t("health.title")}</h2>
-                        <p class="muted">{move || t("health.subtitle")}</p>
-                    </div>
-                </div>
-                <div class="health-actions">
-                    {move || {
-                        summary
-                            .get()
-                            .map(|(_, level, _, _)| {
-                                let icon = if level == HealthLevel::Healthy { "check" } else { "warn" };
-                                view! {
-                                    <span class=format!("health-pill {}", level.class()) role="status">
-                                        <Icon name=icon />
-                                        {level_label(level)}
-                                    </span>
-                                }
-                            })
-                    }}
-                    <button
-                        class="btn"
-                        disabled=move || running.get()
-                        on:click=move |_| reload()
-                        aria-label=move || t("health.refresh")
-                    >
-                        <span class="health-refresh-icon" class:spin=move || health.loading.get()>
-                            <Icon name="refresh" />
-                        </span>
-                        {move || t("common.refresh")}
-                    </button>
-                </div>
-            </header>
+                    {move || t("common.refresh")}
+                </button>
+            </ViewHeader>
 
             {move || {
                 health
@@ -1058,12 +1142,12 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                     .get()
                     .map(|e| {
                         view! {
-                            <Callout kind="danger">
-                                {move || t("health.load_failed")} {e.message}
-                                <button class="btn sm" on:click=move |_| reload()>
-                                    {move || t("health.retry")}
-                                </button>
-                            </Callout>
+                            <ErrorState
+                                title=move || t("health.load_failed")
+                                error=e
+                                on_retry=move |()| reload()
+                                compact=true
+                            />
                         }
                     })
             }}
@@ -1237,6 +1321,19 @@ pub fn RepoHealthView(repo: String, #[prop(into)] on_changed: Callback<()>) -> i
                             <OptimizeWizard
                                 repo=path.get_value()
                                 on_close=move |()| optimize_open.set(false)
+                                on_done=move |()| after_change()
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                remove_all_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <RemoveAllWorktreesWizard
+                                repo=base.get_value()
+                                on_close=move |()| remove_all_open.set(false)
                                 on_done=move |()| after_change()
                             />
                         }

@@ -4,7 +4,7 @@ use arka_contract::{CherryPick, CommitDetailDto, Revert, VcCommitDetail};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Toggle, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -322,8 +322,8 @@ fn commit_row(d: CommitDetailDto) -> impl IntoView {
                 <strong class="grow ellipsis">{d.summary.clone()}</strong>
                 <span class="muted">{d.author_name.clone()}</span>
             </div>
-            <div class="muted" style="font-size: 12px">
-                {tf("wizard.pick_files", &[("n", d.files.len().to_string())])} {crate::util::format_date(&d.author_date)}
+            <div class="muted text-sm">
+                {tp("wizard.pick_files_one", "wizard.pick_files_many", d.files.len())} {crate::util::format_date(&d.author_date)}
             </div>
         </div>
     }

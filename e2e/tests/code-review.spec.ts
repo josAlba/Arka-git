@@ -211,9 +211,9 @@ test.describe('F-33 E2E · Revisión de código', () => {
   test('F-33.1 «Revisar rama» desde la barra lateral no ofrece publicar', async ({ page }) => {
     await gotoProjects(page);
     await openMainRepo(page);
-    const remoteGroup = page
-      .locator('.sidebar .side-sub', { hasText: 'origin' })
-      .locator('xpath=..');
+    const remoteGroup = page.locator('.sidebar .remote-group', {
+      has: page.locator('.remote-name', { hasText: /^origin$/ }),
+    });
     await remoteGroup
       .locator('.side-item', { hasText: 'develop' })
       .first()
@@ -223,7 +223,8 @@ test.describe('F-33 E2E · Revisión de código', () => {
     await expect
       .poll(async () => (await calls(page, 'review.open')).at(-1)?.payload.target)
       .toEqual({ base: 'main', head: 'origin/develop' });
-    await expect(page.getByRole('textbox', { name: 'Rama revisada' })).toHaveValue('origin/develop');
+    // Con `list` (datalist de ramas) el input expone el rol implícito combobox, no textbox.
+    await expect(page.getByRole('combobox', { name: 'Rama revisada' })).toHaveValue('origin/develop');
     await expect(page.getByRole('button', { name: /^Publicar revisión/ })).toHaveCount(0);
     await expect(page.locator('.review-published')).toHaveCount(0);
     expect(await calls(page, 'review.prComments')).toEqual([]);

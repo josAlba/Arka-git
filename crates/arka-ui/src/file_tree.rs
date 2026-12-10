@@ -159,8 +159,11 @@ impl TreeFile {
     }
 }
 
+/// Último segmento de la ruta. Ignora la barra final con la que `git status` lista los
+/// directorios no rastreados (`.worktrees/rama/`).
 fn file_name(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed)
 }
 
 fn path_segments(path: &str) -> Vec<String> {
@@ -662,6 +665,20 @@ mod tests {
             row.file.as_ref().unwrap().original_path.as_deref(),
             Some("viejo.ts")
         );
+    }
+
+    #[test]
+    fn directorios_no_rastreados_con_barra_final_conservan_el_nombre() {
+        // `git status` lista los directorios no rastreados (p. ej. worktrees anidados)
+        // con barra final: el nombre visible no puede quedar vacío.
+        let file = f(".worktrees/ci-limpieza/", ChangeStatus::Untracked);
+        assert_eq!(file.display_name(), "ci-limpieza");
+        let windows = f(r"carpeta\sub\", ChangeStatus::Untracked);
+        assert_eq!(windows.display_name(), "sub");
+        let tree = FileTree::build(vec![file]);
+        let rows = tree.rows(&HashSet::new(), "");
+        assert_eq!(rows[1].name, "ci-limpieza");
+        assert_eq!(rows[1].file.as_ref().unwrap().display_name(), "ci-limpieza");
     }
 
     #[test]

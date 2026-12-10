@@ -460,7 +460,7 @@ pub fn RebaseWizard(
                     {move || t("wizard.rebase_apply")} {total()} {move || t("wizard.rebase_apply_suffix")}
                     <span class="mono">{move || upstream.get()}</span>
                 </strong>
-                <span class="muted" style="font-size: 12px">{move || t("wizard.rebase_order")}</span>
+                <span class="muted text-sm">{move || t("wizard.rebase_order")}</span>
             </div>
             {list}
             {move || {
@@ -472,7 +472,7 @@ pub fn RebaseWizard(
             <CommandPreview>
                 {move || format!("git rebase -i {}", upstream.get())}
             </CommandPreview>
-            <p class="muted" style="font-size: 12px; margin: 0">
+            <p class="muted text-sm" style="margin: 0">
                 {move || t("wizard.rebase_reference")}
             </p>
         }

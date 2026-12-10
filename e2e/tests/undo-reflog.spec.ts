@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
-import { historyRows, lostCommits, reflog, undoPlan } from '../helpers/fixtures';
+import { historyRows, lostCommits, reflog, resetPreview, undoPlan } from '../helpers/fixtures';
 
 type E2ECall = { command: string; type: string; payload: Record<string, unknown> };
 
@@ -157,10 +157,17 @@ test.describe('F-25.3–F-25.6 E2E · diff, commits perdidos, aviso y limpieza (
     await page.getByRole('button', { name: 'Integrar' }).first().click();
     await page.getByRole('menuitem', { name: 'Reset…' }).click();
     const wizard = page.getByRole('dialog', { name: /Reset/ });
+    await expect(wizard.locator('.reset-target')).toContainText(resetPreview.targetSummary);
+    await expect(wizard.locator('.reset-effects')).toHaveCount(1);
     await wizard.getByRole('radio', { name: /Hard/ }).click();
+    await expect(wizard.locator('.reset-effects thead th.selected')).toHaveText('Hard');
     await wizard.getByRole('button', { name: 'Revisar' }).click();
+    await expect(wizard).toContainText(`${resetPreview.shortTarget} · ${resetPreview.targetSummary}`);
+    await expect(wizard.locator('.recover-commits.leaving li')).toHaveCount(1);
+    await expect(wizard.locator('.reset-lost li')).toHaveText(resetPreview.uncommitted);
+    await expect(wizard).toContainText('Podrás deshacerlo desde Reflog');
     await wizard.getByRole('textbox', { name: 'Confirmación del reset hard' }).fill('develop');
-    await wizard.getByRole('button', { name: 'Reset --hard' }).click();
+    await wizard.getByRole('button', { name: 'Descartar cambios y hacer reset' }).click();
     await expect(wizard).toBeHidden();
 
     const toast = page.locator('.toast', { hasText: 'Puedes deshacerlo desde Reflog' });

@@ -1,15 +1,18 @@
-//! Componentes base (Dialog, Wizard, Field, Callout, Avatar, Toasts…).
+//! Componentes base (Dialog, Wizard, Field, Callout, Avatar, Toasts, ErrorState…).
 
 use leptos::ev;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use arka_contract::ErrorDto;
+
 use crate::a11y;
 use crate::format::{hash_color, initials, lane_color};
+use crate::git_errors::{explain_git_error, technical_detail};
 use crate::gravatar::gravatar_url;
 use crate::i18n::t;
 use crate::icons::Icon;
-use crate::store::Store;
+use crate::store::{Store, ToastKind};
 
 #[component]
 pub fn Dialog(
@@ -144,6 +147,7 @@ pub fn Wizard(
                         }
                         disabled=move || busy.get()
                     >
+                        <Icon name="chevron-left" />
                         {move || t("common.back")}
                     </button>
                 </Show>
@@ -385,41 +389,111 @@ pub fn Empty(
     }
 }
 
+/// #268: avisos flotantes. Los errores van en una región `role="alert"` (asertiva) y se
+/// quedan hasta cerrarlos; el resto, en una región `role="status"` educada. Todos tienen
+/// un botón de cerrar accesible con teclado.
 #[component]
 pub fn Toasts() -> impl IntoView {
     let store = Store::get();
-    view! {
-        <div class="toasts" role="status" aria-live="polite">
-            <For
-                each=move || store.toasts.get()
-                key=|t| t.id
-                children=move |t| {
-                    let id = t.id;
-                    let action = t.action.map(|a| {
-                        let label = a.label.clone();
-                        view! {
-                            <button
-                                class="btn sm toast-action"
-                                type="button"
-                                on:click=move |e| {
-                                    e.stop_propagation();
-                                    store.open_repo_view(&a.repo, a.view);
-                                    store.dismiss(id);
-                                }
-                            >
-                                {label}
-                            </button>
-                        }
-                    });
-                    view! {
-                        <div class=format!("toast {}", t.kind.class()) on:click=move |_| store.dismiss(id)>
-                            <strong>{t.title}</strong>
-                            {t.message.map(|m| view! { <span class="muted">{m}</span> })}
-                            {action}
-                        </div>
+    let toast = move |item: crate::store::Toast| {
+        let id = item.id;
+        let action = item.action.map(|a| {
+            let label = a.label.clone();
+            view! {
+                <button
+                    class="btn sm toast-action"
+                    type="button"
+                    on:click=move |_| {
+                        store.open_repo_view(&a.repo, a.view);
+                        store.dismiss(id);
                     }
-                }
-            />
+                >
+                    {label}
+                </button>
+            }
+        });
+        view! {
+            <div class=format!("toast {}", item.kind.class())>
+                <div class="toast-body">
+                    <strong>{item.title}</strong>
+                    {item.message.map(|m| view! { <span class="muted">{m}</span> })}
+                    {action}
+                </div>
+                <button
+                    class="btn ghost icon-only sm toast-close"
+                    type="button"
+                    aria-label=move || t("toast.dismiss")
+                    title=move || t("toast.dismiss")
+                    on:click=move |_| store.dismiss(id)
+                >
+                    <Icon name="close" />
+                </button>
+            </div>
+        }
+    };
+    let errors = move || {
+        store
+            .toasts
+            .get()
+            .into_iter()
+            .filter(|item| item.kind == ToastKind::Error)
+            .collect::<Vec<_>>()
+    };
+    let notices = move || {
+        store
+            .toasts
+            .get()
+            .into_iter()
+            .filter(|item| item.kind != ToastKind::Error)
+            .collect::<Vec<_>>()
+    };
+    view! {
+        <div class="toasts">
+            <div class="toast-region" role="alert" aria-live="assertive">
+                <For each=errors key=|item| item.id children=toast />
+            </div>
+            <div class="toast-region" role="status" aria-live="polite">
+                <For each=notices key=|item| item.id children=toast />
+            </div>
+        </div>
+    }
+}
+
+/// #268: estado de error de una vista o tarjeta. Explica qué ha pasado, por qué y qué
+/// hacer (ver [`crate::git_errors::explain_git_error`]), ofrece «Reintentar» y guarda el
+/// mensaje original de git en un plegable «Detalle técnico».
+#[component]
+pub fn ErrorState(
+    /// Qué no se ha podido hacer («No se pudo cargar el historial»).
+    #[prop(into)]
+    title: Signal<String>,
+    error: ErrorDto,
+    #[prop(into)] on_retry: Callback<()>,
+    /// Variante compacta para tarjetas: sin icono grande.
+    #[prop(optional)]
+    compact: bool,
+) -> impl IntoView {
+    let detail = technical_detail(&error.code, &error.message);
+    let explanation = Memo::new(move |_| explain_git_error(&error.code, &error.message));
+    view! {
+        <div class="error-state" class:compact=compact role="alert">
+            {(!compact)
+                .then(|| view! { <div class="error-state-icon" aria-hidden="true"><Icon name="warn" /></div> })}
+            <strong class="error-state-title">{move || title.get()}</strong>
+            <p class="error-state-cause">
+                <strong>{move || explanation.with(|e| e.title.clone())}</strong>
+                " "
+                {move || explanation.with(|e| e.cause.clone())}
+            </p>
+            <p class="error-state-action muted">{move || explanation.with(|e| e.action.clone())}</p>
+            <button class="btn sm error-state-retry" type="button" on:click=move |_| on_retry.run(())>
+                <Icon name="refresh" />
+                {move || t("common.retry")}
+            </button>
+            <details class="error-state-detail">
+                <summary>{move || t("errors.details")}</summary>
+                <pre class="mono">{detail}</pre>
+            </details>
         </div>
     }
 }
@@ -430,10 +504,18 @@ pub fn Toggle(
     #[prop(into)] on_change: Callback<bool>,
     #[prop(into)] label: Signal<String>,
 ) -> impl IntoView {
+    // #286: interruptor (`role="switch"`) en lugar de la casilla nativa; sigue siendo un
+    // `<input type="checkbox">` para conservar el teclado (Espacio) y el `label` asociado.
     view! {
         <label class="toggle">
-            <input type="checkbox" prop:checked=move || checked.get() on:change=move |e| on_change.run(event_target_checked(&e)) />
-            {move || label.get()}
+            <input
+                type="checkbox"
+                role="switch"
+                class="toggle-switch"
+                prop:checked=move || checked.get()
+                on:change=move |e| on_change.run(event_target_checked(&e))
+            />
+            <span class="toggle-label">{move || label.get()}</span>
         </label>
     }
 }
@@ -501,5 +583,58 @@ pub fn Splitter(
                 on_change.run(next);
             }
         ></div>
+    }
+}
+
+/// #276: cabecera común de las vistas de un repositorio (docs/sdd/05).
+///
+/// Título, descripción de una línea, un chip de estado opcional y las acciones (`children`).
+/// Regla: como mucho una acción principal (`btn primary`) y un solo «Actualizar» por vista.
+#[component]
+pub fn ViewHeader(
+    #[prop(into)] title: Signal<String>,
+    #[prop(optional, into)] description: MaybeProp<String>,
+    /// Icono del título (tile con el color de acento).
+    #[prop(optional)]
+    icon: Option<&'static str>,
+    /// Clase extra para los selectores propios de la vista (`health-head`, `deps-head`…).
+    #[prop(optional)]
+    class: Option<&'static str>,
+    #[prop(optional, into)] title_id: Option<String>,
+    /// Chip de estado (`.health-pill`), uno por entidad.
+    #[prop(optional, into)]
+    status: Option<ViewFn>,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    let class = match class {
+        Some(extra) => format!("view-header {extra}"),
+        None => "view-header".to_string(),
+    };
+    view! {
+        <header class=class>
+            <div class="view-header-title">
+                {icon.map(|name| {
+                    view! {
+                        <span class="view-header-icon" aria-hidden="true">
+                            <Icon name=name />
+                        </span>
+                    }
+                })}
+                <div class="view-header-text">
+                    <h2 id=title_id>{move || title.get()}</h2>
+                    {move || {
+                        description
+                            .get()
+                            .filter(|d| !d.is_empty())
+                            .map(|d| view! { <p class="view-header-desc muted">{d}</p> })
+                    }}
+                </div>
+            </div>
+            <div class="view-header-side">
+                // Reactivo: el chip cambia cuando llegan los datos de la vista.
+                {status.map(|s| view! { <div class="view-header-status">{move || s.run()}</div> })}
+                {children.map(|c| view! { <div class="view-header-actions">{c()}</div> })}
+            </div>
+        </header>
     }
 }

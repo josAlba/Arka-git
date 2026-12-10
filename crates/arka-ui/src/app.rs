@@ -8,8 +8,9 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::components::background::BackgroundMode;
-use crate::components::command_palette::{CommandPalette, detect_platform};
+use crate::components::command_palette::CommandPalette;
 use crate::components::hook_output::HookFailurePanel;
+use crate::components::kbd::Kbd;
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
@@ -22,8 +23,8 @@ use crate::screens::settings::Settings;
 use crate::screens::sparse::SparseModeChip;
 use crate::screens::wizards::ai_setup::AiSetupWizard;
 use crate::screens::wizards::profile_setup::ProfileSetupWizard;
-use crate::shortcuts::{self, Platform, ShortcutAction};
-use crate::store::{Active, RepoView, Store, ToastKind};
+use crate::shortcuts::{self, ShortcutAction};
+use crate::store::{Active, RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{apply_platform, apply_theme, spawn};
 
 fn repo_required(store: Store) {
@@ -179,6 +180,20 @@ pub fn App() -> impl IntoView {
                         repo_required(store);
                     }
                 }
+                // #280: las mismas órdenes que los botones de la barra y la paleta.
+                ShortcutAction::Fetch | ShortcutAction::Pull | ShortcutAction::Push => {
+                    let command = match action {
+                        ShortcutAction::Fetch => RepoCommand::Fetch,
+                        ShortcutAction::Pull => RepoCommand::Pull,
+                        _ => RepoCommand::Push,
+                    };
+                    if let Some(repo) = active_repo() {
+                        store.palette_open.set(false);
+                        store.send_repo_command(&repo, command);
+                    } else {
+                        repo_required(store);
+                    }
+                }
             }
         });
     on_cleanup(move || shortcut_handle.remove());
@@ -194,11 +209,6 @@ pub fn App() -> impl IntoView {
     let notif_open = RwSignal::new(false);
     let terminal_open = RwSignal::new(false);
     let terminal_repos = RwSignal::new(Vec::<RecentRepositoryDto>::new());
-    let search_hint = if detect_platform() == Platform::Mac {
-        "⌘K"
-    } else {
-        "Ctrl K"
-    };
     // Terminal: con un repo activo despliega su panel integrado; en Inicio deja elegir repo.
     let toggle_terminal = move || match store.active.get_untracked() {
         Active::Repo(path) => store.toggle_terminal_panel(&path),
@@ -287,7 +297,7 @@ pub fn App() -> impl IntoView {
                     <span class="icon folder">
                         <Icon name="folder" />
                     </span>
-                    {move || t("app.projects")}
+                    {move || t("app.home")}
                 </button>
                 <For
                     each=move || store.open_repos.get()
@@ -342,7 +352,7 @@ pub fn App() -> impl IntoView {
                 >
                     <span class="icon"><Icon name="search" /></span>
                     <span class="titlebar-search-text ellipsis">{move || t("app.search_placeholder")}</span>
-                    <kbd>{search_hint}</kbd>
+                    <Kbd chord="Mod+K" />
                 </button>
                 <div class="grow" data-tauri-drag-region></div>
                 <div class="topbar-actions">

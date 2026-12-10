@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use arka_contract::{
     CreateTag, DeleteTag, OperationOutcomeDto, PushTags, SignatureDto, Stash, StashApply,
-    StashDrop, StashDto, StashPop, TagInfoDto, TagPushResultDto, VcStashDiff, VcTagSignatures,
+    StashDrop, StashDto, StashPop, TagInfoDto, TagPushResultDto, VcStashDiff, VcStatus,
+    VcTagSignatures,
 };
 use leptos::prelude::*;
 
@@ -13,10 +14,13 @@ use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::blob_viewer::{BinaryPreviews, BlobSides};
 use crate::components::signature::{SignatureBadge, SignatureDetails};
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
-use crate::store::Store;
+use crate::stash_leftovers::{leftovers_summary, stash_leftovers};
+use crate::stash_target::current_stash_index;
+use crate::store::{Store, ToastKind};
+use crate::tag_row::tag_row_label;
 use crate::util::{Async, spawn, use_async};
 
 /// Fecha `AAAA-MM-DD` a partir de una marca ISO o de `git` (`2026-12-01 10:00:00 +0100`).
@@ -26,6 +30,22 @@ fn short_date(raw: &str) -> String {
 
 fn short_hash(raw: &str) -> String {
     raw.chars().take(7).collect()
+}
+
+/// F-09.1: `git stash -u` no guarda repositorios/worktrees anidados; si quedan cambios, lo explica.
+async fn warn_leftovers(store: Store, repo: String, include_untracked: bool) {
+    let Ok(status) = call(VcStatus { repo }).await else {
+        return;
+    };
+    let leftovers = stash_leftovers(&status, include_untracked);
+    let Some(list) = leftovers_summary(&leftovers) else {
+        return;
+    };
+    store.toast(
+        ToastKind::Info,
+        t("stashes.leftovers_title"),
+        Some(tf("stashes.leftovers_body", &[("paths", list)])),
+    );
 }
 
 /// Diálogo para crear un stash con mensaje y opción de incluir untracked.
@@ -45,9 +65,10 @@ pub fn StashCreateDialog(
         busy.set(true);
         let msg = message.get_untracked();
         let include = untracked.get_untracked();
+        let repo = path.get_value();
         spawn(async move {
             match call(Stash {
-                repo: path.get_value(),
+                repo: repo.clone(),
                 message: (!msg.trim().is_empty()).then(|| msg.clone()),
                 include_untracked: include,
             })
@@ -55,8 +76,10 @@ pub fn StashCreateDialog(
             {
                 Ok(()) => {
                     store.success(t("stashes.saved"), Some(msg));
-                    on_done.run(());
-                    on_close.run(());
+                    // Cerrar antes de recargar: la recarga puede desmontar al dueño del diálogo.
+                    on_close.try_run(());
+                    on_done.try_run(());
+                    warn_leftovers(store, repo, include).await;
                 }
                 Err(e) => store.report(&e, &t("stashes.save_failed")),
             }
@@ -148,10 +171,15 @@ impl StashConfirmKind {
 }
 
 /// Confirmación en dos pasos para `pop` y `drop` (la UI destructiva siempre avisa).
+///
+/// Con `resolve`, el índice no se fija al abrir: la pila puede renumerarse mientras el wizard sigue
+/// abierto, así que se busca el índice vigente (por commit) justo antes de ejecutar. Si el stash ya
+/// no está, no se hace nada y se avisa.
 #[component]
 pub fn StashConfirmWizard(
     repo: String,
     #[prop(optional)] index: Option<u32>,
+    #[prop(optional)] resolve: Option<Callback<(), Option<u32>>>,
     #[prop(into)] label: String,
     kind: StashConfirmKind,
     #[prop(into)] on_close: Callback<()>,
@@ -163,15 +191,33 @@ pub fn StashConfirmWizard(
     let busy = RwSignal::new(false);
     let index_sv = StoredValue::new(index);
     let label = StoredValue::new(label);
+    // Índice a mostrar: el vigente si se puede resolver, si no el capturado al abrir.
+    let shown_index = move || {
+        resolve
+            .and_then(|r| r.run(()))
+            .or(index_sv.get_value())
+            .unwrap_or(0)
+    };
 
     let execute = move || {
         if step.get_untracked() == 0 {
             step.set(1);
             return;
         }
+        let index = match resolve {
+            Some(r) => match r.run(()) {
+                Some(current) => Some(current),
+                None => {
+                    store.toast(ToastKind::Error, t("stashes.gone"), None);
+                    on_close.run(());
+                    on_done.run(());
+                    return;
+                }
+            },
+            None => index_sv.get_value(),
+        };
         busy.set(true);
         let repo = path.get_value();
-        let index = index_sv.get_value();
         let kind = kind;
         spawn(async move {
             let result = match kind {
@@ -188,9 +234,10 @@ pub fn StashConfirmWizard(
             match result {
                 Ok(Some(out)) if out.in_progress => store.success(
                     t("stashes.applied_conflicts"),
-                    Some(tf(
-                        "stashes.conflicts_before",
-                        &[("n", out.conflicted_files.len().to_string())],
+                    Some(tp(
+                        "stashes.conflicts_before_one",
+                        "stashes.conflicts_before_many",
+                        out.conflicted_files.len(),
                     )),
                 ),
                 Ok(Some(out)) => store.success(t("stashes.applied_dropped"), Some(out.message)),
@@ -198,8 +245,9 @@ pub fn StashConfirmWizard(
                 Err(e) => store.report(&e, &t("stashes.operation_failed")),
             }
             busy.try_set(false);
-            on_done.run(());
-            on_close.run(());
+            // Cerrar antes de recargar y sin pánico si el dueño ya se desmontó.
+            on_close.try_run(());
+            on_done.try_run(());
         });
     };
 
@@ -208,7 +256,7 @@ pub fn StashConfirmWizard(
             view! {
                 <ul class="summary-list">
                     <li>
-                        "Stash " <strong class="mono">{format!("stash@{{{}}}", index_sv.get_value().unwrap_or(0))}</strong>
+                        "Stash " <strong class="mono">{move || format!("stash@{{{}}}", shown_index())}</strong>
                         " · " {label.get_value()}
                     </li>
                     <li>
@@ -222,7 +270,7 @@ pub fn StashConfirmWizard(
                             <li style="color: var(--warn)">{move || t("stashes.only_copy")}</li>
                         })}
                 </ul>
-                <CommandPreview>{kind.command(index_sv.get_value())}</CommandPreview>
+                <CommandPreview>{move || kind.command(Some(shown_index()))}</CommandPreview>
             }
             .into_any()
         } else {
@@ -344,16 +392,19 @@ pub fn StashDiffDialog(
 }
 
 /// Fila compacta de un stash con acciones contextuales.
+///
+/// Los diálogos (diff y confirmación) viven en la sección, no en la fila: así una recarga de la
+/// lista no deja un wizard colgado de una fila ya desechada.
 #[component]
 fn StashRow(
     repo: String,
     stash: StashDto,
     #[prop(into)] on_changed: Callback<()>,
+    #[prop(into)] on_diff: Callback<StashDto>,
+    #[prop(into)] on_confirm: Callback<(StashDto, StashConfirmKind)>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
-    let diff_stash = RwSignal::new(None::<StashDto>);
-    let confirm = RwSignal::new(None::<StashConfirmKind>);
     let stash = StoredValue::new(stash);
     let idx = stash.get_value().index;
     let label = stash.get_value().message.clone();
@@ -382,15 +433,16 @@ fn StashRow(
             {
                 Ok(out) if out.in_progress => store.success(
                     t("stashes.applied_conflicts"),
-                    Some(tf(
-                        "stashes.conflicts_review",
-                        &[("n", out.conflicted_files.len().to_string())],
+                    Some(tp(
+                        "stashes.conflicts_review_one",
+                        "stashes.conflicts_review_many",
+                        out.conflicted_files.len(),
                     )),
                 ),
                 Ok(out) => store.success(t("stashes.applied"), Some(out.message)),
                 Err(e) => store.report(&e, &t("stashes.operation_failed")),
             }
-            on_changed.run(());
+            on_changed.try_run(());
         });
     };
 
@@ -409,7 +461,7 @@ fn StashRow(
                     class="btn ghost sm"
                     aria-label=move || tf("stashes.diff_aria", &[("label", label_diff.clone())])
                     title=move || t("stashes.diff")
-                    on:click=move |_| diff_stash.set(Some(stash.get_value()))
+                    on:click=move |_| on_diff.run(stash.get_value())
                 >
                     <Icon name="eye" />
                 </button>
@@ -425,7 +477,7 @@ fn StashRow(
                     class="btn ghost sm"
                     aria-label=move || tf("stashes.pop_aria", &[("label", label_pop.clone())])
                     title=move || t("stashes.pop")
-                    on:click=move |_| confirm.set(Some(StashConfirmKind::Pop))
+                    on:click=move |_| on_confirm.run((stash.get_value(), StashConfirmKind::Pop))
                 >
                     <Icon name="pop" />
                 </button>
@@ -433,41 +485,12 @@ fn StashRow(
                     class="btn ghost sm"
                     aria-label=move || tf("stashes.drop_aria", &[("label", label_drop.clone())])
                     title=move || t("stashes.drop")
-                    on:click=move |_| confirm.set(Some(StashConfirmKind::Drop))
+                    on:click=move |_| on_confirm.run((stash.get_value(), StashConfirmKind::Drop))
                 >
                     <Icon name="close" />
                 </button>
             </span>
         </div>
-        {move || {
-            diff_stash
-                .get()
-                .map(|s| {
-                    view! {
-                        <StashDiffDialog
-                            repo=path.get_value()
-                            stash=s
-                            on_close=move |()| diff_stash.set(None)
-                        />
-                    }
-                })
-        }}
-        {move || {
-            confirm
-                .get()
-                .map(|kind| {
-                    view! {
-                        <StashConfirmWizard
-                            repo=path.get_value()
-                            index=idx
-                            label=label.clone()
-                            kind=kind
-                            on_close=move |()| confirm.set(None)
-                            on_done=on_changed
-                        />
-                    }
-                })
-        }}
     }
 }
 
@@ -482,6 +505,8 @@ pub fn StashesSection(
     let path = StoredValue::new(repo);
     let open = RwSignal::new(true);
     let create_open = RwSignal::new(false);
+    let diff_stash = RwSignal::new(None::<StashDto>);
+    let confirm = RwSignal::new(None::<(StashDto, StashConfirmKind)>);
     let count = move || stashes.data.with(|s| s.as_ref().map_or(0, Vec::len));
 
     view! {
@@ -519,51 +544,91 @@ pub fn StashesSection(
         <Show when=move || open.get() fallback=|| ()>
             {move || {
                 if stashes.loading.get() && stashes.data.with(Option::is_none) {
-                    view! {
+                    Some(view! {
                         <div class="side-empty" role="status">
                             <span class="spinner"></span> " " {move || t("stashes.loading")}
                         </div>
                     }
-                        .into_any()
+                        .into_any())
                 } else if let Some(e) = stashes.error.get() {
-                    view! {
+                    Some(view! {
                         <div class="side-error" role="alert">
                             <Icon name="warn" /> " " {e.message}
                         </div>
                     }
-                        .into_any()
+                        .into_any())
                 } else if count() == 0 {
-                    view! {
+                    Some(view! {
                         <div class="side-empty">
                             {move || t("stashes.empty")}
                         </div>
                     }
-                        .into_any()
+                        .into_any())
                 } else {
-                    stashes
-                        .data
-                        .with(|s| {
-                            s.as_ref()
-                                .map(|list| {
-                                    list.iter()
-                                        .map(|stash| {
-                                            view! {
-                                                <StashRow
-                                                    repo=path.get_value()
-                                                    stash=stash.clone()
-                                                    on_changed=on_changed
-                                                />
-                                            }
-                                        })
-                                        .collect_view()
-                                        .into_any()
-                                })
-                                .unwrap_or_else(|| ().into_any())
-                        })
-                        .into_any()
+                    None
                 }
             }}
+            // Filas con clave: una recarga solo cambia las que cambian, sin reconstruir la lista.
+            // Con error de recarga no se pintan filas viejas accionables junto al aviso.
+            <For
+                each=move || {
+                    if stashes.error.with(Option::is_some) {
+                        Vec::new()
+                    } else {
+                        stashes.data.get().unwrap_or_default()
+                    }
+                }
+                key=|s| (s.index, s.commit.clone())
+                let:stash
+            >
+                <StashRow
+                    repo=path.get_value()
+                    stash=stash
+                    on_changed=on_changed
+                    on_diff=move |s| diff_stash.set(Some(s))
+                    on_confirm=move |(s, kind)| confirm.set(Some((s, kind)))
+                />
+            </For>
         </Show>
+        {move || {
+            diff_stash
+                .get()
+                .map(|s| {
+                    view! {
+                        <StashDiffDialog
+                            repo=path.get_value()
+                            stash=s
+                            on_close=move |()| diff_stash.set(None)
+                        />
+                    }
+                })
+        }}
+        {move || {
+            confirm
+                .get()
+                .map(|(s, kind)| {
+                    view! {
+                        <StashConfirmWizard
+                            repo=path.get_value()
+                            index=s.index
+                            resolve=Callback::new(move |()| {
+                                // Lista no fiable (error de recarga): mejor no actuar.
+                                if stashes.error.with_untracked(Option::is_some) {
+                                    return None;
+                                }
+                                stashes.data.with_untracked(|list| {
+                                    list.as_deref()
+                                        .and_then(|list| current_stash_index(list, &s.commit))
+                                })
+                            })
+                            label=s.message.clone()
+                            kind=kind
+                            on_close=move |()| confirm.set(None)
+                            on_done=on_changed
+                        />
+                    }
+                })
+        }}
         {move || {
             create_open
                 .get()
@@ -833,7 +898,11 @@ pub fn PushTagsDialog(
                     if failed == 0 {
                         store.success(
                             t("tags.published"),
-                            Some(tf("tags.published_count", &[("n", list.len().to_string())])),
+                            Some(tp(
+                                "tags.published_count_one",
+                                "tags.published_count_many",
+                                list.len(),
+                            )),
                         );
                     } else {
                         store.success(
@@ -878,7 +947,7 @@ pub fn PushTagsDialog(
             })
         >
             <p class="muted">
-                {move || t("tags.publish_send")} {names.get_value().len()} {move || t("tags.publish_send_suffix")}
+                {move || tp("tags.publish_send_one", "tags.publish_send_many", names.get_value().len())} {names.get_value().len()} {move || tp("tags.publish_send_suffix_one", "tags.publish_send_suffix_many", names.get_value().len())}
                 <span class="mono">"git push origin refs/tags/…"</span> "."
             </p>
             <ul class="summary-list">
@@ -1064,10 +1133,28 @@ pub fn TagsSection(
                                             let show = name.clone();
                                             let show_dbl = name.clone();
                                             let menu_name = name.clone();
+                                            let date = short_date(&t.date);
+                                            let annotated = t.annotated;
+                                            let label_name = name.clone();
+                                            let label_date = date.clone();
+                                            // #270: el nombre accesible reúne lo que la fila enseña con iconos.
+                                            let aria = move || {
+                                                tag_row_label(
+                                                    &label_name,
+                                                    annotated.then(|| crate::i18n::t("tags.annotated")).as_deref(),
+                                                    &label_date,
+                                                    &if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") },
+                                                )
+                                            };
                                             view! {
-                                                <div
+                                                // #270: la fila es un botón (teclado); la firma y las acciones son
+                                                // hermanos, no hijos, para no anidar controles interactivos.
+                                                <div class="tag-row">
+                                                <button
+                                                    type="button"
                                                     class="side-item tag"
                                                     title=crate::i18n::t("tags.show_only")
+                                                    aria-label=aria
                                                     on:click=move |_| on_show.run(show.clone())
                                                     on:dblclick=move |_| on_show.run(show_dbl.clone())
                                                     on:contextmenu=move |e: web_sys::MouseEvent| {
@@ -1079,12 +1166,23 @@ pub fn TagsSection(
                                                         )));
                                                     }
                                                 >
+                                                    // Los " " no se pintan (flex), pero separan las palabras del texto
+                                                    // visible para que coincida con el nombre accesible (WCAG 2.5.3).
                                                     <span class="side-ico"><Icon name="tag" /></span>
-                                                    <span class="grow ellipsis">{name.clone()}</span>
-                                                    {(t.annotated)
+                                                    <span class="tag-name ellipsis">{name.clone()}</span>
+                                                    " "
+                                                    {annotated
                                                         .then(|| view! {
                                                             <span class="tag-badge" title=move || crate::i18n::t("tags.annotated_hint")>{move || crate::i18n::t("tags.annotated")}</span>
                                                         })}
+                                                    " "
+                                                    <span class="tag-remote" title=move || if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") }>
+                                                        {published.then(|| view! { <Icon name="cloud" /> })}
+                                                    </span>
+                                                    " "
+                                                    // Última: si no cabe, pasa a una segunda línea que no se ve.
+                                                    <span class="muted side-date">{date}</span>
+                                                </button>
                                                     {
                                                         let sig_name = name.clone();
                                                         move || {
@@ -1104,10 +1202,6 @@ pub fn TagsSection(
                                                                 })
                                                         }
                                                     }
-                                                    <span class="muted side-date">{short_date(&t.date)}</span>
-                                                    <span title=move || if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") }>
-                                                        {published.then(|| view! { <Icon name="cloud" /> })}
-                                                    </span>
                                                     <span class="actions">
                                                         <Show when=move || has_remote.get() && !published>
                                                             <button

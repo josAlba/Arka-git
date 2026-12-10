@@ -9,28 +9,56 @@
 
 ## Mapa de pantallas
 ```
-Proyectos (inicio) ─┬─ Tarjetas / lista, grupos, filtros, escanear
+Repositorios ───────┬─ Tarjetas / lista, grupos, filtros, escanear
                     └─ Wizards: Abrir · Inicializar · Clonar
 Repositorio (pestaña)
- ├─ Barra de worktrees (sub-pestañas de color)              [F-16]
- ├─ Barra lateral: Ramas locales · Remotas · Tags · Stashes · Worktrees · PRs · Issues
- ├─ Centro (vistas): Grafo [F-02] · Cambios [F-04] · Actividad [F-03] · PRs [F-13] · Issues [F-13] · Salud [F-17]
+ ├─ Barra del repositorio: nombre · selector de worktrees [F-16] · Deshacer · Sincronizar (Traer, Actualizar,
+ │  Publicar) · Rama · Stash · Integrar · Paneles (iconos: Asistente, Auditoría, Terminal, Carpeta)   (#281)
+ ├─ Barra lateral: Stashes · Ramas locales · Remotos (cada remoto una vez, con sus ramas debajo) · Tags · Worktrees
+ ├─ Centro (vistas): Historial [F-02] · Cambios [F-04] · GitHub [F-13] · Salud [F-17] y, en «Herramientas ▾»,
+ │  Actividad [F-03] · Memoria · Reflog · Dependencias · Hooks · Comparar · Revisión · Notas   (#256, #281)
  ├─ Panel derecho: Detalle de commit o WIP / formulario de commit / detalle de PR
  └─ Panel inferior: Terminales por worktree [F-18] · Auditoría de comandos [F-15]
-Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
+Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) · Terminal · IA · Perfiles · Integraciones · Claves SSH · Git · Firmas · Avanzado
 ```
 
 ## Sistema de diseño
-- **Tema oscuro** por defecto (claro disponible). Tokens CSS (`--bg-0..3`, `--fg-0..2`, `--accent`, `--ok`, `--warn`, `--danger`).
+- **Tema oscuro** por defecto (claro disponible). Tokens CSS (`--bg-0..3`, `--fg-0..2`, `--accent`, `--accent-2`,
+  `--ok`, `--warn`, `--danger`, y `--on-accent`/`--on-danger` para el texto sobre esos colores sólidos), en un solo
+  bloque `:root` y un solo bloque `:root[data-theme='light']`.
+- **Un solo sistema de color (#274)**: ninguna pantalla tiene paleta propia (Inicio usa los mismos tokens que el
+  resto); `--brand` (violeta de marca) solo se usa en el logo; los botones de IA (`.btn.ai`) son sólidos con
+  `--accent-2`; ningún texto lleva degradado.
+- **Contraste (#273)**: los pares texto/fondo clave (`--fg-0..2` sobre `--bg-0..3`, los semánticos sobre
+  `--bg-0..2` y `--on-*` sobre su color) llegan a AA (4,5:1) en los dos temas; los placeholders usan `--fg-2`.
+- **Escala tipográfica (#273)**: `--font-xs` 11 px (mínimo), `--font-sm` 12, `--font-base` 13, `--font-md` 14,
+  `--font-lg` 15, `--font-xl` 18, `--font-2xl` 22 y `--font-display` 28 (cifras grandes). `styles.css` no usa
+  `font-size` en px sueltos, y los componentes (`src/**/*.rs`) tampoco los ponen en `style=`: usan clases
+  (`.text-xs`, `.text-sm` u otras propias con tokens). Lo comprueba `crates/arka-ui/tests/design_tokens.rs`.
+- **Jerarquía de texto**: `--fg-1` (secundario) se distingue de `--fg-2` (apagado) en los dos temas. En claro,
+  un `.btn.primary` deshabilitado usa `--bg-3` con `--fg-2`, sin opacidad reducida.
+- **Márgenes de vista**: las vistas de herramientas (Actividad, Salud, …) usan `--space-4` de margen lateral.
 - **Paleta de carriles/worktrees** (8): `#7aa2f7 #9ece6a #e0af68 #f7768e #bb9af7 #2ac3de #ff9e64 #73daca`.
   F-16.6 expone el índice en `WorktreeDto.color` (0–7) y el helper `worktree_color(index)`; las terminales de
   F-18 deben usar el mismo color de su worktree para pestañas, borde e indicadores.
 - **Heatmap** (5 niveles) en verde: `#161b22 #0e4429 #006d32 #26a641 #39d353` (oscuro).
 - Tipografía: la del sistema (`system-ui`: SF Pro, Segoe UI, Ubuntu) para sentirse nativa, monoespaciada para hashes/diffs (`JetBrains Mono`, `ui-monospace`).
 - Espaciado en múltiplos de 4 px; radio 8 px; sombras sutiles; animaciones ≤ 150 ms y respetando `prefers-reduced-motion`.
+- **Movimiento (#284)**: tokens `--dur-1` (120 ms, microinteracciones), `--dur-2` (200 ms, solo entrada de
+  superficies —paneles, modales, tarjetas— y barras de progreso) y `--ease-out` (sin rebote: `cubic-bezier`
+  con valores en [0, 1]). Escalonados ≤ 30 ms por elemento. Los bucles infinitos solo se permiten en indicadores
+  de carga o de estado vivo (spinners, shimmers, skeletons, pulsos de «en directo»); nada decorativo en bucle.
+  Con `prefers-reduced-motion` los spinners no se congelan: pulsan en opacidad lentamente. Lo comprueba
+  `crates/arka-ui/tests/motion_budget.rs`.
 - **Avatares (#90, #169)**: iniciales con color estable por defecto. Gravatar viene activado por defecto en
   Ajustes → General (se puede desmarcar) y solo envía el hash MD5 del email (nunca el email en claro); si no hay
   cuenta o falla la red, se mantienen las iniciales.
+
+- **Suelo de oficio (#285)**: sin franjas laterales de color (`border-left: 3px solid …`, `box-shadow: inset 3px 0 0 …`)
+  sobre cajas redondeadas; el estado (activa, sin leer, severidad, resultado) se marca con el borde completo o con un
+  tinte `color-mix(in srgb, <color> N%, <fondo>)`. Solo las cajas con la esquina izquierda recta (citas) pueden llevar
+  franja. Lo comprueba `crates/arka-ui/tests/side_stripes.rs`. Nada de glifos de texto como iconos («>_», «+»): se
+  usan los iconos `terminal` y `plus`.
 
 - **Grafo inmersivo (F-02.5, #173)**: modal solo de grafo con metáfora de plano de metro; lo que no coincide
   con los filtros se atenúa (opacidad ~20 % y gris) en vez de desaparecer. Las animaciones respetan
@@ -38,11 +66,67 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
   el zoom, el paneo y los centrados).
 - **Paneles redimensionables (#173)**: separador fino que se resalta con el acento al pasar, al arrastrar o con
   foco; sin «pastillas» ni fondos.
+- **Historial con paneles abiertos (#269)**: la decisión es pura (`history_layout.rs`) y depende del ancho de la
+  ventana y de los paneles abiertos. Prioridad: el asistente manda; si con él abierto el historial acoplado se
+  quedaría por debajo de 560 px, el detalle del commit pasa a un **cajón superpuesto** a la derecha (se cierra con
+  `Escape` o con su botón; la barra lateral no cambia). Un `Escape` que sale de un campo de texto (el mensaje del
+  commit) o de un diálogo pintado dentro del cajón no lo cierra. El mensaje conserva al menos 240 px: antes ceden
+  las columnas de metadatos (autor, luego hash, luego fecha); en la cabecera se ocultan sin recrearse, así que un
+  separador que se está arrastrando no pierde el puntero ni el foco. Por debajo de 1366 px la columna «Rama / Tag» pasa a
+  chips al inicio del mensaje (se siguen pudiendo arrastrar). La cabecera del grafo muestra un icono, o nada si
+  no cabe entero.
 
 ## Componentes base
 `Button` (primary/secondary/danger/ghost) · `Wizard` + `WizardStep` · `Field` (label, ayuda, error inline) ·
 `TextInput` · `Select` · `Toggle` · `Chip` · `Badge` · `Tabs` · `Dialog` · `Toast` · `EmptyState` · `Spinner` ·
-`Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel`.
+`Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel` ·
+`ErrorState` · `CommitForm` · `ViewHeader`.
+
+### Ajustes (#286)
+- **General** se divide en subsecciones con encabezado: Apariencia (tema, idioma), Herramientas (rutas de git y `gh`,
+  carpeta de worktrees), Comportamiento (pull, refresco y fetch automáticos, notificaciones, cierre, arranque con el
+  sistema, actualizaciones) y Privacidad (Gravatar). El reparto vive en `crates/arka-ui/src/settings_layout.rs`.
+- **`Toggle`** es un interruptor: `<input type="checkbox" role="switch">` con dibujo propio (pista y botón), foco
+  visible y el mismo comportamiento de teclado (Espacio). Se usa en lugar de casillas nativas.
+- **Tema**: control segmentado (`role="radiogroup"`, opciones `role="radio"` con *roving tabindex*); flechas,
+  `Inicio` y `Fin` cambian la opción y el foco. Guardar el tema no recarga la sección, así el foco no se pierde.
+- Los desplegables de Ajustes miden como mucho 420 px. La acción principal de cada sección va en la cabecera
+  (`ViewHeader`) como `btn primary` con icono; las acciones de IA mantienen `btn ai` y las destructivas, `btn danger`.
+
+### Errores que enseñan (#268)
+- **`ErrorState`**: cuando una vista o tarjeta no puede cargar, muestra qué no se pudo hacer, la explicación
+  (título, causa y acción de `explain_git_error(code, stderr)`), «Reintentar» y un plegable «Detalle técnico» con el
+  mensaje original de git. Nunca se confunde con un estado vacío: si `vc.history` falla, el Historial no dice «sin
+  commits»; si el análisis de Salud falla, las tarjetas muestran «Sin datos» en vez de un skeleton eterno.
+- **Toasts**: todos tienen un botón «Cerrar aviso». Los de error van en una región `role="alert"`
+  (`aria-live="assertive"`) y se quedan hasta cerrarlos; los demás, en `role="status"` y desaparecen solos
+  (4 s; 8 s si llevan enlace).
+
+### Formulario de commit (#277)
+- **`CommitForm`**: el mismo formulario de commit en Cambios y en el panel WIP del Historial; sus
+  reglas (contador, validación y motivo de deshabilitado) son funciones puras en `crates/arka-ui/src/commit_form.rs`.
+  «Generar con IA» lleva icono y texto. Cuando el formulario mide menos de 340 px (consulta de contenedor),
+  el texto pasa a solo lectores de pantalla: queda el icono, el nombre accesible sigue siendo «Generar con IA»
+  y el `title` explica la acción o por qué está deshabilitado. El botón Commit deshabilitado enlaza con
+  `aria-describedby` la pista que explica el motivo.
+
+
+### Cabecera y estado (#276, #278)
+- **Cabecera de vista (`ViewHeader`, #276)**: Salud, GitHub, Memoria, Dependencias, Actividad, Reflog, Hooks,
+  Comparar, Revisión, Notas y las secciones de Ajustes (también Integraciones, Claves SSH y Configuración de git)
+  empiezan igual: título, descripción de una línea, un chip de estado opcional y las acciones, con
+  **como mucho una principal** y **un solo «Recargar»** por vista (`btn` con icono `refresh` y texto). Comparar y
+  Revisión no lo necesitan: su acción es el formulario de refs (base ⇆ comparada, botón `btn primary`). Los títulos
+  de sección y las etiquetas de campo van en minúscula normal (`--font-md`, `--fg-0`), sin eyebrows en mayúsculas.
+- **IA = `sparkle` = `btn ai`**: el icono `sparkle` se reserva a la IA, y todo botón `.btn` que lo lleva usa
+  `btn ai` (o `btn ai sm`). Lo comprueba `crates/arka-ui/tests/ai_buttons.rs`.
+- **Un estado por entidad (#278)**: cada entidad muestra un único chip calculado por una función pura
+  (`entity_status`), nunca varias insignias que se contradigan. Lo más urgente manda (p. ej. un submódulo con
+  commits nuevos en su rama remota es «Por actualizar», no «Al día»; la memoria indexada sin fecha conocida
+  muestra «—», no «Nunca»; un hook es «No ejecutable», «Activo» o «Desactivado», en ese orden de prioridad; la
+  identidad global del perfil activo es «Activo (global)», sin un «Global» aparte). Los contadores a cero se
+  ocultan (`↑0`, cifras vacías, la sección «En conflicto» del panel WIP sin conflictos). Si una vista depende de una
+  sesión que falta (GitHub sin `gh auth login`), no muestra pestañas ni contadores: un único `Empty` con la acción.
 
 ## Patrón Wizard
 ```
@@ -67,19 +151,37 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
   con el árbol de carpetas (`role="tree"`, `aria-level`, `aria-expanded`) y foco visible. `↑/↓` recorren los
   archivos, `←/→` pliegan o despliegan carpetas, `Enter` abre el diff y `Space` prepara o quita el archivo.
   En ancho reducido el panel se pliega con el botón «Panel» y, por debajo de 760 px, se superpone al grafo.
+  En el panel WIP la lista de archivos (`.wip-files`, mínimo 120 px) tiene scroll propio y el `CommitForm`
+  va debajo sin superponerse: a 1024×700 la fila «Sin preparar · Descartar · Preparar» se ve entera.
 - Enlace «Saltar al contenido» como primer foco; los diálogos atrapan `Tab`/`Shift+Tab`, enfocan su primer
   control y devuelven el foco al cerrar. Los errores de formulario se anuncian (`role="alert"`).
 - El grafo es un `listbox` virtualizado con `aria-activedescendant`, `Home`/`End` y texto alternativo para lectores.
 - Las pestañas con botón de cerrar (documentos y worktrees) son botones de navegación con `aria-current`/
   `aria-pressed` en lugar de `role="tab"`: así no se anidan controles interactivos y se mantiene el foco visible.
+- **Tags de la barra lateral (#270)**: cada fila es un `<button class="side-item tag">` que se alcanza con
+  `Tab`; su nombre accesible reúne nombre, «anotado», fecha y estado remoto. La firma y las acciones (publicar,
+  borrar) son hermanas del botón, no hijas, y las acciones aparecen al pasar el ratón o al llegar con el teclado.
+  El nombre nunca baja de 6ch; si no cabe todo, la fecha es lo primero que se oculta. La auditoría de
+  maquetación (`e2e/tests/layout-audit.spec.ts`) marca cualquier texto pintado con 0 px de ancho.
 - La auditoría automática vive en `e2e/tests/a11y.spec.ts` (axe, WCAG 2.1 AA, sin exclusiones).
 
 ## Paleta de comandos y atajos (F-53)
 - `Ctrl/Cmd+K` abre la paleta; se busca por nombre, sinónimos y sección con ranking difuso.
-- La paleta es un modal de teclado: `↑/↓`, `Enter`, `Esc`, contador y estado vacío. Las acciones reutilizan
-  botones/wizards existentes; nunca duplican lógica de git.
+- La paleta es un modal de teclado: `↑/↓`, `Enter`, `Esc`, un único contador de resultados y estado vacío. Las
+  acciones reutilizan botones/wizards existentes; nunca duplican lógica de git. No se lista a sí misma.
+- Ranking (#280): título exacto > principio del título > principio de una palabra del título > sinónimo >
+  subcadena > sección > palabras sueltas > subsecuencia. Ramas, commits y archivos (secciones propias, con el
+  hash/autor o el estado como texto secundario) solo aparecen al escribir y como mucho 8 por sección.
 - Registro central de atajos: `Ctrl/Cmd+K`, `Ctrl/Cmd+/` (ayuda), `Ctrl/Cmd+J` (terminal), `Ctrl/Cmd+I`
-  (asistente), `Ctrl/Cmd+Enter` (commit), `Ctrl/Cmd+1..5` (vistas) y `Ctrl/Cmd+,` (ajustes).
+  (asistente), `Ctrl/Cmd+Enter` (commit), `Ctrl/Cmd+1..5` (vistas), `Ctrl/Cmd+,` (ajustes) y, desde #280,
+  `Ctrl/Cmd+Shift+F` (fetch), `Ctrl/Cmd+Shift+L` (pull) y `Ctrl/Cmd+Shift+P` (push). Los atajos y la paleta
+  siguen las reglas de la barra (`sync_rules.rs`): sin rama remota, publicar hace `push --set-upstream`; sin
+  remoto, con HEAD desacoplado o (al actualizar) sin rama remota se explica el motivo con un aviso. Se descartan `Ctrl+Shift+U`
+  (IBus lo reserva en Linux) y las flechas (las usa el grafo); `Ctrl/Cmd+F` sigue siendo la búsqueda del grafo
+  inmersivo, que ignora la variante con Shift.
+- `Kbd` (`components/kbd.rs`) pinta cualquier combinación: símbolos nativos en macOS (`⌘⇧K`, `↩`, `⇥`) y
+  `Ctrl+Shift+K` en el resto, letras en mayúscula, `Esc` y `Espacio` iguales en toda la app; el lector de pantalla
+  recibe los nombres (`Cmd+Shift+K`). La ayuda de atajos incluye la sección «Grafo».
 - **Conflicto documentado**: `Ctrl/Cmd+J` y `Ctrl/Cmd+I` los consumían componentes sueltos; ahora los resuelve
   un único listener global para que la ayuda y la ejecución no diverjan. `Ctrl/Cmd+Enter` sigue funcionando
   dentro del formulario de commit y, fuera de un campo de texto, lleva el foco al resumen.
@@ -92,6 +194,51 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 - `t("clave")` devuelve el texto reactivo del idioma activo; `ts("clave")` es para props
   `&'static str`; `tf("clave", &[("n", n)])` interpola `{n}` y `tp("uno", "muchos", n)` aplica
   el plural simple. Las claves se declaran una sola vez y nunca se duplican.
+- **Plurales (#271):** todo recuento usa un par de claves `<clave>_one`/`<clave>_many` con
+  `tp("…_one", "…_many", n)` o, si hay más marcadores, `tpf("…_one", "…_many", n, &[…])`.
+  Nunca «archivo(s)» ni «terminal(es)»: el test `issue_271_spanish_dictionary_has_no_parenthesized_plurals`
+  lo prohíbe en el diccionario `es`. Cuando la frase no admite un plural limpio, se reformula
+  («Tags con fallo: {failed} de {total}»).
+- **Glosario de género (#271):** «la PR» / «las PR» y «la issue» / «las issues» (femenino, como
+  «la petición» y «la incidencia»): «PR abierta», «Issues abiertas», «Nueva issue». El test
+  `issue_271_pr_and_issue_are_feminine` vigila las formas masculinas más comunes.
+- **Glosario de verbos git (#283):** la interfaz en español no mezcla idiomas ni usa jerga. Las
+  etiquetas usan el término de la columna «Interfaz»; el verbo git solo aparece en la vista previa
+  del comando equivalente (`.cmd-preview`), nunca como etiqueta, título ni entre paréntesis
+  («Preparados (staged)» no; «Preparados» sí).
+
+  | git | Interfaz (es) | Ejemplos |
+  |---|---|---|
+  | branch | rama | «Nueva rama», «Rama actual» |
+  | commit (sustantivo) | commit | «Hacer commit», «Commit corregido»; nunca «commitear» |
+  | stage / staged / unstage | preparar / preparados / quitar de preparados | «Preparados», «Quitar de preparados» |
+  | stash | stash | «Guardar en el stash», «Stash aplicado» |
+  | fetch | Traer | «Traer», «Traer todos», «Traer automáticamente», «Cambios traídos» |
+  | pull | Actualizar | «Actualizar», «Rama actualizada», «Tipo de actualización» |
+  | push | Publicar | «Publicar», «Forzar publicación con lease» |
+  | checkout / switch | cambiar a | «Cambiar a este commit», «Cambiar a esta PR», «Crear rama y cambiar a ella» |
+  | merge | fusionar / fusión | «Fusionar ramas», «Commit de fusión», «está fusionada» |
+  | fast-forward | avance rápido | «Avance rápido posible» |
+  | sparse checkout | árbol parcial | «Activar árbol parcial» |
+  | reset `--soft/--mixed/--hard` | reset Soft / Mixed / Hard | «Descartar cambios y hacer reset» (botón del modo Hard) |
+  | wizard | asistente paso a paso | «Ejecutar paso a paso», «Abrir asistente paso a paso» |
+
+  Se mantienen como sustantivos técnicos, sin traducir: commit, stash, tag, rebase, cherry-pick,
+  reset, HEAD, worktree, diff, blame, reflog, hook y remoto («origin»). «Asistente» a secas es el
+  panel de IA; para los diálogos guiados se dice «asistente paso a paso».
+  El test `issue_283_spanish_dictionary_follows_the_git_verb_glossary` prohíbe en el diccionario
+  `es` las formas vetadas (`commite…`, `wizard`, `staged`, `fetch`, `pull`, `push`, `checkout`,
+  `fast-forward`, `merge`, `branch`, `--hard`), salvo en la lista blanca de claves que muestran el
+  comando git literal como comando equivalente (`ISSUE_283_COMMAND_PREVIEWS`); «pull request» y los
+  marcadores `{…}` no cuentan.
+- **Recargar no es Actualizar:** volver a leer una vista es «Recargar» (`common.refresh`, «Reload» en inglés);
+  «Actualizar» queda solo para pull. `issue_283_reload_is_not_pull` impide que una clave `*refresh*` diga
+  «Actualizar».
+- **Plurales pendientes de #271 (#283):** `graph.commits`, `audit.count`, `rules.*`, `bisect.*`,
+  `wizard.ai_models`, `improve.summary`, `worktrees.dirty_count` y `ssh.changes` también son pares
+  `_one`/`_many`.
+- **Separadores:** los datos que comparten fila se separan con « · » (nombre · correo · aviso),
+  nunca se concatenan sin espacio.
 - El selector «Idioma de la interfaz» de Ajustes → General persiste `Language` con
   `UpdateSettings` y aplica el cambio al instante (`set_language`), sin recargar. Al arrancar,
   `App` carga el idioma desde `GetSettings`.

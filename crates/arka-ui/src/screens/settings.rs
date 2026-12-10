@@ -14,11 +14,14 @@ use super::ssh_keys::SshKeysSection;
 use super::updates_card::UpdatesCard;
 use crate::ai_setup::card_actions;
 use crate::autofetch::AUTO_FETCH_OPTIONS;
-use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
+use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle, ViewHeader};
 use crate::format::{email_looks_valid, lane_color};
 use crate::i18n::{set_language, t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::settings_layout::{
+    GeneralGroup, GeneralSetting, THEMES, reloads_section, settings_in, theme_for_key,
+};
 use crate::store::{Active, Store, ToastKind};
 use crate::util::{apply_theme, spawn, use_async};
 
@@ -53,6 +56,8 @@ fn General() -> impl IntoView {
             let theme = patch.theme.clone();
             let language = patch.language;
             let auto_fetch = patch.auto_fetch_minutes;
+            // #286: el tema no recarga la sección (el control segmentado conserva el foco).
+            let reload = reloads_section(&patch);
             match call(UpdateSettings { patch }).await {
                 Ok(()) => {
                     // F-08.1: el temporizador del repositorio se rearma con el nuevo intervalo.
@@ -67,348 +72,490 @@ fn General() -> impl IntoView {
                     if let Some(language) = language {
                         set_language(language);
                     }
+                    if reload {
+                        data.reload();
+                    }
+                }
+                Err(e) => {
+                    store.report(&e, &t("common.error"));
                     data.reload();
                 }
-                Err(e) => store.report(&e, &t("common.error")),
             }
         });
     };
     move || {
         let d = data.data.get()?;
-        let git_path = d.git_path.clone();
-        let gh_path = d.gh_path.clone();
-        let theme = d.theme.clone();
-        let language = d.language;
-        let pull = d.pull_mode;
-        let worktrees_base = d.worktrees_base_dir.clone().unwrap_or_default();
         let close_behavior = d.close_behavior;
-        Some(view! {
-            <div class="col" style="gap: 18px">
-                <h2>{move || t("settings.general")}</h2>
-                <Field label=move || t("settings.theme")>
-                    <select
-                        class="select"
-                        on:change=move |e| {
-                            let t = match event_target_value(&e).as_str() {
-                                "light" => Theme::Light,
-                                "system" => Theme::System,
-                                _ => Theme::Dark,
-                            };
-                            update(SettingsPatch { theme: Some(t), ..Default::default() });
-                        }
-                    >
-                        <option value="dark" selected=theme == Theme::Dark>{move || t("settings.theme_dark")}</option>
-                        <option value="light" selected=theme == Theme::Light>{move || t("settings.theme_light")}</option>
-                        <option value="system" selected=theme == Theme::System>{move || t("settings.theme_system")}</option>
-                    </select>
-                </Field>
-                <Field
-                    label=move || t("settings.language")
-                    help=move || t("settings.language_help")
-                >
-                    <select
-                        class="select"
-                        aria-label=move || t("settings.language")
-                        on:change=move |e| {
-                            let language = if event_target_value(&e) == "en" { Language::En } else { Language::Es };
-                            update(SettingsPatch { language: Some(language), ..Default::default() });
-                        }
-                    >
-                        <option value="es" selected=language == Language::Es>"Español"</option>
-                        <option value="en" selected=language == Language::En>"English"</option>
-                    </select>
-                </Field>
-                <Field
-                    label=move || t("settings.git_path")
-                    help=move || {
-                        env.data
-                            .with(|e| e.as_ref().and_then(|e| e.git_version.clone()))
-                            .map_or_else(|| t("settings.git_missing"), |v| tf("settings.git_detected", &[("version", v)]))
+        // #286: cada ajuste se pinta en su subsección (ver `settings_layout`).
+        let row = |setting: GeneralSetting| -> AnyView {
+            match setting {
+                GeneralSetting::Theme => {
+                    let theme = d.theme.clone();
+                    view! {
+                        <Field label=move || t("settings.theme")>
+                            <ThemeSegmented
+                                initial=theme
+                                on_change=move |theme| update(SettingsPatch { theme: Some(theme), ..Default::default() })
+                            />
+                        </Field>
                     }
-                    error=Signal::derive(move || {
-                        env.data
-                            .with(|e| e.as_ref().is_some_and(|e| e.git_version.is_none()))
-                            .then(|| t("settings.git_missing_help"))
-                    })
-                >
-                    <input
-                        class="input mono"
-                        value=git_path.clone()
-                        on:blur=move |e| {
-                            let v = event_target_value(&e);
-                            if v != git_path {
-                                update(SettingsPatch { git_path: Some(v), ..Default::default() });
-                            }
-                        }
-                    />
-                </Field>
-                <Field
-                    label=move || t("settings.gh_path")
-                    help=move || {
-                        env.data
-                            .with(|e| e.as_ref().and_then(|e| e.gh_version.clone()))
-                            .map_or_else(
-                                || t("settings.gh_missing"),
-                                |v| tf("settings.gh_detected", &[("version", v)]),
-                            )
+                    .into_any()
+                }
+                GeneralSetting::Language => {
+                    let language = d.language;
+                    view! {
+                        <Field
+                            label=move || t("settings.language")
+                            help=move || t("settings.language_help")
+                        >
+                            <select
+                                class="select"
+                                aria-label=move || t("settings.language")
+                                on:change=move |e| {
+                                    let language = if event_target_value(&e) == "en" { Language::En } else { Language::Es };
+                                    update(SettingsPatch { language: Some(language), ..Default::default() });
+                                }
+                            >
+                                <option value="es" selected=language == Language::Es>"Español"</option>
+                                <option value="en" selected=language == Language::En>"English"</option>
+                            </select>
+                        </Field>
                     }
-                >
-                    <input
-                        class="input mono"
-                        aria-label=move || t("settings.gh_path")
-                        value=gh_path.clone()
-                        placeholder="gh"
-                        on:blur=move |e| {
-                            let v = event_target_value(&e);
-                            if v != gh_path {
-                                update(SettingsPatch {
-                                    gh_path: Some((!v.trim().is_empty()).then_some(v)),
-                                    ..Default::default()
-                                });
+                    .into_any()
+                }
+                GeneralSetting::GitPath => {
+                    let git_path = d.git_path.clone();
+                    view! {
+                        <Field
+                            label=move || t("settings.git_path")
+                            help=move || {
+                                env.data
+                                    .with(|e| e.as_ref().and_then(|e| e.git_version.clone()))
+                                    .map_or_else(|| t("settings.git_missing"), |v| tf("settings.git_detected", &[("version", v)]))
                             }
-                        }
-                    />
-                </Field>
-                <Field label=move || t("settings.pull_mode")>
-                    <select
-                        class="select"
-                        on:change=move |e| {
-                            let m = if event_target_value(&e) == "rebase" { PullMode::Rebase } else { PullMode::Merge };
-                            update(SettingsPatch { pull_mode: Some(m), ..Default::default() });
-                        }
-                    >
-                        <option value="merge" selected=pull == PullMode::Merge>{move || t("settings.pull_merge")}</option>
-                        <option value="rebase" selected=pull == PullMode::Rebase>{move || t("settings.pull_rebase")}</option>
-                    </select>
-                </Field>
-                <Toggle
-                    checked=d.gravatar_enabled
-                    on_change=move |enabled| {
-                        store.set_gravatar_enabled(enabled);
-                        update(SettingsPatch {
-                            gravatar_enabled: Some(enabled),
-                            ..Default::default()
-                        });
-                    }
-                    label=move || t("settings.gravatar")
-                />
-                <p class="muted" style="margin: -10px 0 0">
-                    {move || t("settings.gravatar_help")}
-                </p>
-                <div class="settings-notifications">
-                    <Toggle
-                        checked=d.notifications_enabled
-                        on_change=move |enabled| {
-                            store.notifications_enabled.set(enabled);
-                            update(SettingsPatch {
-                                notifications_enabled: Some(enabled),
-                                ..Default::default()
-                            });
-                        }
-                        label=move || t("settings.notifications")
-                    />
-                </div>
-                <p class="muted" style="margin: -10px 0 0">
-                    {move || t("settings.notifications_help")}
-                </p>
-                // F-42.1: qué hace el botón de cerrar la ventana.
-                <Field
-                    label=move || t("background.close_label")
-                    help=move || t("background.close_help")
-                >
-                    <select
-                        class="select close-behavior-select"
-                        aria-label=move || t("background.close_label")
-                        on:change=move |e| {
-                            let behavior = if event_target_value(&e) == "quit" {
-                                CloseBehavior::Quit
-                            } else {
-                                CloseBehavior::Background
-                            };
-                            update(SettingsPatch {
-                                close_behavior: Some(behavior),
-                                ..Default::default()
-                            });
-                        }
-                    >
-                        <option value="background" selected=close_behavior == CloseBehavior::Background>
-                            {move || t("background.close_background")}
-                        </option>
-                        <option value="quit" selected=close_behavior == CloseBehavior::Quit>
-                            {move || t("background.close_quit")}
-                        </option>
-                    </select>
-                </Field>
-                {move || {
-                    (close_behavior == CloseBehavior::Background
-                        && tray.get().is_some_and(|tray| !tray))
-                        .then(|| {
-                            view! {
-                                <div class="close-behavior-no-tray">
-                                    <Callout kind="warn">{move || t("background.no_tray_setting")}</Callout>
-                                </div>
-                            }
-                        })
-                }}
-                // F-42.8: arrancar con el sistema (oculto en la bandeja si la hay).
-                <div class="launch-at-login">
-                    <Toggle
-                        checked=d.launch_at_login
-                        on_change=move |enabled| {
-                            spawn(async move {
-                                match call(SetLaunchAtLogin { enabled }).await {
-                                    Ok(()) => data.reload(),
-                                    Err(e) => {
-                                        store.report(&e, &t("background.launch_at_login_failed"));
-                                        data.reload();
+                            error=Signal::derive(move || {
+                                env.data
+                                    .with(|e| e.as_ref().is_some_and(|e| e.git_version.is_none()))
+                                    .then(|| t("settings.git_missing_help"))
+                            })
+                        >
+                            <input
+                                class="input mono"
+                                aria-label=move || t("settings.git_path")
+                                value=git_path.clone()
+                                on:blur=move |e| {
+                                    let v = event_target_value(&e);
+                                    if v != git_path {
+                                        update(SettingsPatch { git_path: Some(v), ..Default::default() });
                                     }
                                 }
-                            });
-                        }
-                        label=move || t("background.launch_at_login")
-                    />
-                </div>
-                <p class="muted" style="margin: -10px 0 0">
-                    {move || {
-                        if tray.get() == Some(false) {
-                            t("background.launch_at_login_no_tray")
-                        } else {
-                            t("background.launch_at_login_help")
-                        }
-                    }}
-                </p>
-                <Field
-                    label=move || t("settings.auto_refresh")
-                    help=move || t("settings.auto_refresh_help")
-                >
-                    <select
-                        class="select"
-                        aria-label=move || t("settings.auto_refresh")
-                        on:change=move |e| {
-                            let minutes = event_target_value(&e).parse::<u32>().unwrap_or(10);
-                            update(SettingsPatch {
-                                auto_refresh_minutes: Some(minutes),
-                                ..Default::default()
-                            });
-                        }
-                    >
-                        {[0u32, 1, 5, 10, 15, 30, 60]
-                            .into_iter()
-                            .map(|m| {
-                                view! {
-                                    <option value=m.to_string() selected=d.auto_refresh_minutes == m>
-                                        {if m == 0 { t("settings.auto_refresh_off") } else { tf("settings.auto_refresh_every", &[("n", m.to_string())]) }}
-                                    </option>
-                                }
-                            })
-                            .collect_view()}
-                    </select>
-                </Field>
-                <Field
-                    label=move || t("settings.auto_fetch")
-                    help=move || t("settings.auto_fetch_help")
-                >
-                    <select
-                        class="select"
-                        aria-label=move || t("settings.auto_fetch")
-                        on:change=move |e| {
-                            let minutes = event_target_value(&e)
-                                .parse::<u32>()
-                                .unwrap_or(DEFAULT_AUTO_FETCH_MINUTES);
-                            update(SettingsPatch {
-                                auto_fetch_minutes: Some(minutes),
-                                ..Default::default()
-                            });
-                        }
-                    >
-                        {AUTO_FETCH_OPTIONS
-                            .into_iter()
-                            .map(|m| {
-                                view! {
-                                    <option value=m.to_string() selected=d.auto_fetch_minutes == m>
-                                        {if m == 0 { t("settings.auto_refresh_off") } else { tf("settings.auto_refresh_every", &[("n", m.to_string())]) }}
-                                    </option>
-                                }
-                            })
-                            .collect_view()}
-                    </select>
-                </Field>
-                <Field
-                    label=move || t("settings.worktrees_base")
-                    help=move || t("settings.worktrees_base_help")
-                >
-                    <div class="row">
-                        <input
-                            class="input mono"
-                            aria-label=move || t("settings.worktrees_base")
-                            value=worktrees_base.clone()
-                            placeholder=move || t("settings.worktrees_base_placeholder")
-                            on:blur=move |e| {
-                                let v = event_target_value(&e);
-                                update(SettingsPatch {
-                                    worktrees_base_dir: Some((!v.trim().is_empty()).then_some(v)),
-                                    ..Default::default()
-                                });
+                            />
+                        </Field>
+                    }
+                    .into_any()
+                }
+                GeneralSetting::GhPath => {
+                    let gh_path = d.gh_path.clone();
+                    view! {
+                        <Field
+                            label=move || t("settings.gh_path")
+                            help=move || {
+                                env.data
+                                    .with(|e| e.as_ref().and_then(|e| e.gh_version.clone()))
+                                    .map_or_else(
+                                        || t("settings.gh_missing"),
+                                        |v| tf("settings.gh_detected", &[("version", v)]),
+                                    )
                             }
-                        />
-                        <button
-                            class="btn"
-                            on:click=move |_| {
-                                spawn(async move {
-                                    if let Ok(Some(dir)) = call(PickDirectory {
-                                        title: Some(t("settings.worktrees_base_pick")),
-                                    })
-                                    .await
-                                    {
+                        >
+                            <input
+                                class="input mono"
+                                aria-label=move || t("settings.gh_path")
+                                value=gh_path.clone()
+                                placeholder="gh"
+                                on:blur=move |e| {
+                                    let v = event_target_value(&e);
+                                    if v != gh_path {
                                         update(SettingsPatch {
-                                            worktrees_base_dir: Some(Some(dir)),
+                                            gh_path: Some((!v.trim().is_empty()).then_some(v)),
                                             ..Default::default()
                                         });
                                     }
-                                });
-                            }
+                                }
+                            />
+                        </Field>
+                        <Callout>
+                            "GitHub CLI (" <code>"gh"</code> "): "
+                            {move || {
+                                env.data
+                                    .with(|e| {
+                                        let gh = match e.as_ref().and_then(|e| e.gh_version.clone()) {
+                                            Some(v) => tf("settings.gh_status_installed", &[("version", v)]),
+                                            None => t("settings.gh_status_missing"),
+                                        };
+                                        let app = e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default();
+                                        format!("{gh} · Arka {app}")
+                                    })
+                            }}
+                        </Callout>
+                    }
+                    .into_any()
+                }
+                GeneralSetting::WorktreesBase => {
+                    let worktrees_base = d.worktrees_base_dir.clone().unwrap_or_default();
+                    view! {
+                        <Field
+                            label=move || t("settings.worktrees_base")
+                            help=move || t("settings.worktrees_base_help")
                         >
-                            {move || t("settings.pick_folder")}
-                        </button>
-                        <button
-                            class="btn ghost"
-                            disabled=move || worktrees_base.is_empty()
-                            on:click=move |_| {
+                            <div class="row">
+                                <input
+                                    class="input mono"
+                                    aria-label=move || t("settings.worktrees_base")
+                                    value=worktrees_base.clone()
+                                    placeholder=move || t("settings.worktrees_base_placeholder")
+                                    on:blur=move |e| {
+                                        let v = event_target_value(&e);
+                                        update(SettingsPatch {
+                                            worktrees_base_dir: Some((!v.trim().is_empty()).then_some(v)),
+                                            ..Default::default()
+                                        });
+                                    }
+                                />
+                                <button
+                                    class="btn"
+                                    on:click=move |_| {
+                                        spawn(async move {
+                                            if let Ok(Some(dir)) = call(PickDirectory {
+                                                title: Some(t("settings.worktrees_base_pick")),
+                                            })
+                                            .await
+                                            {
+                                                update(SettingsPatch {
+                                                    worktrees_base_dir: Some(Some(dir)),
+                                                    ..Default::default()
+                                                });
+                                            }
+                                        });
+                                    }
+                                >
+                                    <Icon name="folder" />
+                                    {move || t("settings.pick_folder")}
+                                </button>
+                                <button
+                                    class="btn ghost"
+                                    disabled=move || worktrees_base.is_empty()
+                                    on:click=move |_| {
+                                        update(SettingsPatch {
+                                            worktrees_base_dir: Some(None),
+                                            ..Default::default()
+                                        });
+                                    }
+                                >
+                                    {move || t("common.remove")}
+                                </button>
+                            </div>
+                        </Field>
+                    }
+                    .into_any()
+                }
+                GeneralSetting::PullMode => {
+                    let pull = d.pull_mode;
+                    view! {
+                        <Field label=move || t("settings.pull_mode")>
+                            <select
+                                class="select"
+                                aria-label=move || t("settings.pull_mode")
+                                on:change=move |e| {
+                                    let m = if event_target_value(&e) == "rebase" { PullMode::Rebase } else { PullMode::Merge };
+                                    update(SettingsPatch { pull_mode: Some(m), ..Default::default() });
+                                }
+                            >
+                                <option value="merge" selected=pull == PullMode::Merge>{move || t("settings.pull_merge")}</option>
+                                <option value="rebase" selected=pull == PullMode::Rebase>{move || t("settings.pull_rebase")}</option>
+                            </select>
+                        </Field>
+                    }
+                    .into_any()
+                }
+                GeneralSetting::AutoRefresh => {
+                    let current = d.auto_refresh_minutes;
+                    view! {
+                        <Field
+                            label=move || t("settings.auto_refresh")
+                            help=move || t("settings.auto_refresh_help")
+                        >
+                            <select
+                                class="select"
+                                aria-label=move || t("settings.auto_refresh")
+                                on:change=move |e| {
+                                    let minutes = event_target_value(&e).parse::<u32>().unwrap_or(10);
+                                    update(SettingsPatch {
+                                        auto_refresh_minutes: Some(minutes),
+                                        ..Default::default()
+                                    });
+                                }
+                            >
+                                {[0u32, 1, 5, 10, 15, 30, 60]
+                                    .into_iter()
+                                    .map(|m| {
+                                        view! {
+                                            <option value=m.to_string() selected=current == m>
+                                                {if m == 0 { t("settings.auto_refresh_off") } else { tf("settings.auto_refresh_every", &[("n", m.to_string())]) }}
+                                            </option>
+                                        }
+                                    })
+                                    .collect_view()}
+                            </select>
+                        </Field>
+                    }
+                    .into_any()
+                }
+                GeneralSetting::AutoFetch => {
+                    let current = d.auto_fetch_minutes;
+                    view! {
+                        <Field
+                            label=move || t("settings.auto_fetch")
+                            help=move || t("settings.auto_fetch_help")
+                        >
+                            <select
+                                class="select"
+                                aria-label=move || t("settings.auto_fetch")
+                                on:change=move |e| {
+                                    let minutes = event_target_value(&e)
+                                        .parse::<u32>()
+                                        .unwrap_or(DEFAULT_AUTO_FETCH_MINUTES);
+                                    update(SettingsPatch {
+                                        auto_fetch_minutes: Some(minutes),
+                                        ..Default::default()
+                                    });
+                                }
+                            >
+                                {AUTO_FETCH_OPTIONS
+                                    .into_iter()
+                                    .map(|m| {
+                                        view! {
+                                            <option value=m.to_string() selected=current == m>
+                                                {if m == 0 { t("settings.auto_refresh_off") } else { tf("settings.auto_refresh_every", &[("n", m.to_string())]) }}
+                                            </option>
+                                        }
+                                    })
+                                    .collect_view()}
+                            </select>
+                        </Field>
+                    }
+                    .into_any()
+                }
+                GeneralSetting::Notifications => view! {
+                    <div class="settings-toggle">
+                        <div class="settings-notifications">
+                            <Toggle
+                                checked=d.notifications_enabled
+                                on_change=move |enabled| {
+                                    store.notifications_enabled.set(enabled);
+                                    update(SettingsPatch {
+                                        notifications_enabled: Some(enabled),
+                                        ..Default::default()
+                                    });
+                                }
+                                label=move || t("settings.notifications")
+                            />
+                        </div>
+                        <p class="muted settings-help">{move || t("settings.notifications_help")}</p>
+                    </div>
+                }
+                .into_any(),
+                // F-42.1: qué hace el botón de cerrar la ventana.
+                GeneralSetting::CloseBehavior => view! {
+                    <Field
+                        label=move || t("background.close_label")
+                        help=move || t("background.close_help")
+                    >
+                        <select
+                            class="select close-behavior-select"
+                            aria-label=move || t("background.close_label")
+                            on:change=move |e| {
+                                let behavior = if event_target_value(&e) == "quit" {
+                                    CloseBehavior::Quit
+                                } else {
+                                    CloseBehavior::Background
+                                };
                                 update(SettingsPatch {
-                                    worktrees_base_dir: Some(None),
+                                    close_behavior: Some(behavior),
                                     ..Default::default()
                                 });
                             }
                         >
-                            {move || t("common.remove")}
-                        </button>
-                    </div>
-                </Field>
-                <UpdatesCard
-                    check_on_start=d.check_updates_on_start
-                    on_toggle=move |enabled| {
-                        update(SettingsPatch {
-                            check_updates_on_start: Some(enabled),
-                            ..Default::default()
-                        });
-                    }
-                />
-                <Callout>
-                    "GitHub CLI (" <code>"gh"</code> "): "
+                            <option value="background" selected=close_behavior == CloseBehavior::Background>
+                                {move || t("background.close_background")}
+                            </option>
+                            <option value="quit" selected=close_behavior == CloseBehavior::Quit>
+                                {move || t("background.close_quit")}
+                            </option>
+                        </select>
+                    </Field>
                     {move || {
-                        env.data
-                            .with(|e| {
-                                let gh = match e.as_ref().and_then(|e| e.gh_version.clone()) {
-                                    Some(v) => tf("settings.gh_status_installed", &[("version", v)]),
-                                    None => t("settings.gh_status_missing"),
-                                };
-                                let app = e.as_ref().map(|e| e.app_version.clone()).unwrap_or_default();
-                                format!("{gh} · Arka {app}")
+                        (close_behavior == CloseBehavior::Background
+                            && tray.get().is_some_and(|tray| !tray))
+                            .then(|| {
+                                view! {
+                                    <div class="close-behavior-no-tray">
+                                        <Callout kind="warn">{move || t("background.no_tray_setting")}</Callout>
+                                    </div>
+                                }
                             })
                     }}
-                </Callout>
+                }
+                .into_any(),
+                // F-42.8: arrancar con el sistema (oculto en la bandeja si la hay).
+                GeneralSetting::LaunchAtLogin => view! {
+                    <div class="settings-toggle">
+                        <div class="launch-at-login">
+                            <Toggle
+                                checked=d.launch_at_login
+                                on_change=move |enabled| {
+                                    spawn(async move {
+                                        match call(SetLaunchAtLogin { enabled }).await {
+                                            Ok(()) => data.reload(),
+                                            Err(e) => {
+                                                store.report(&e, &t("background.launch_at_login_failed"));
+                                                data.reload();
+                                            }
+                                        }
+                                    });
+                                }
+                                label=move || t("background.launch_at_login")
+                            />
+                        </div>
+                        <p class="muted settings-help">
+                            {move || {
+                                if tray.get() == Some(false) {
+                                    t("background.launch_at_login_no_tray")
+                                } else {
+                                    t("background.launch_at_login_help")
+                                }
+                            }}
+                        </p>
+                    </div>
+                }
+                .into_any(),
+                GeneralSetting::Updates => view! {
+                    <UpdatesCard
+                        check_on_start=d.check_updates_on_start
+                        on_toggle=move |enabled| {
+                            update(SettingsPatch {
+                                check_updates_on_start: Some(enabled),
+                                ..Default::default()
+                            });
+                        }
+                    />
+                }
+                .into_any(),
+                GeneralSetting::Gravatar => view! {
+                    <div class="settings-toggle">
+                        <Toggle
+                            checked=d.gravatar_enabled
+                            on_change=move |enabled| {
+                                store.set_gravatar_enabled(enabled);
+                                update(SettingsPatch {
+                                    gravatar_enabled: Some(enabled),
+                                    ..Default::default()
+                                });
+                            }
+                            label=move || t("settings.gravatar")
+                        />
+                        <p class="muted settings-help">{move || t("settings.gravatar_help")}</p>
+                    </div>
+                }
+                .into_any(),
+            }
+        };
+        let groups = GeneralGroup::ALL
+            .into_iter()
+            .map(|group| {
+                let title = move || match group {
+                    GeneralGroup::Appearance => t("settings.group_appearance"),
+                    GeneralGroup::Tools => t("settings.group_tools"),
+                    GeneralGroup::Behavior => t("settings.group_behavior"),
+                    GeneralGroup::Privacy => t("settings.group_privacy"),
+                };
+                view! {
+                    <section class="settings-group" aria-labelledby=group.heading_id()>
+                        <h3 id=group.heading_id()>{title}</h3>
+                        {settings_in(group).into_iter().map(&row).collect_view()}
+                    </section>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <div class="col settings-general">
+                <ViewHeader title=move || t("settings.general") />
+                {groups}
             </div>
         })
+    }
+}
+
+/// #286: tema como control segmentado (`radiogroup`): clic o flechas, `Inicio` y `Fin`.
+/// Lleva su propia selección para no perder el foco mientras se guarda el ajuste.
+#[component]
+fn ThemeSegmented(initial: Theme, #[prop(into)] on_change: Callback<Theme>) -> impl IntoView {
+    let selected = RwSignal::new(initial);
+    let refs: [NodeRef<leptos::html::Button>; 3] = Default::default();
+    let choose = move |theme: Theme| {
+        if selected.get_untracked() != theme {
+            selected.set(theme.clone());
+            on_change.run(theme);
+        }
+    };
+    let options = THEMES
+        .into_iter()
+        .enumerate()
+        .map(|(i, theme)| {
+            let node = refs[i];
+            let checked = {
+                let theme = theme.clone();
+                move || selected.with(|s| *s == theme)
+            };
+            let label = {
+                let theme = theme.clone();
+                move || match theme {
+                    Theme::Dark => t("settings.theme_dark"),
+                    Theme::Light => t("settings.theme_light"),
+                    Theme::System => t("settings.theme_system"),
+                }
+            };
+            let checked_tab = checked.clone();
+            view! {
+                <button
+                    type="button"
+                    role="radio"
+                    class="segmented-option"
+                    node_ref=node
+                    aria-checked=move || if checked() { "true" } else { "false" }
+                    tabindex=move || if checked_tab() { "0" } else { "-1" }
+                    on:click=move |_| choose(theme.clone())
+                    on:keydown=move |e| {
+                        let current = selected.get_untracked();
+                        if let Some(next) = theme_for_key(&current, &e.key()) {
+                            e.prevent_default();
+                            let index = THEMES.iter().position(|t| *t == next).unwrap_or(0);
+                            choose(next);
+                            if let Some(button) = refs[index].get() {
+                                let _ = button.focus();
+                            }
+                        }
+                    }
+                >
+                    {label}
+                </button>
+            }
+        })
+        .collect_view();
+    view! {
+        <div class="segmented settings-theme" role="radiogroup" aria-label=move || t("settings.theme")>
+            {options}
+        </div>
     }
 }
 
@@ -430,11 +577,11 @@ fn TerminalSection() -> impl IntoView {
         let app = d.terminal_app.clone().unwrap_or_default();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <h2>{move || t("settings.terminal")}</h2>
+                <ViewHeader title=move || t("settings.terminal") />
                 <p class="muted" style="margin: 0">
                     {move || t("settings.terminal_intro")}
                     <kbd>"Ctrl/Cmd+J"</kbd>
-                    {move || t("settings.terminal_intro_suffix")} <code>"＞_"</code> {move || t("settings.terminal_button_suffix")}
+                    {move || t("settings.terminal_intro_suffix")} <span class="terminal-prompt inline" role="img" aria-label=move || t("terminal.title")><Icon name="terminal" /></span> {move || t("settings.terminal_button_suffix")}
                 </p>
                 <Field
                     label=move || t("settings.terminal_shell")
@@ -492,7 +639,9 @@ fn trusted_key_row(key: TrustedKeyDto) -> impl IntoView {
         key.user_ids.join(", ")
     };
     let meta = [
-        key.validity.clone(),
+        key.validity
+            .as_deref()
+            .map(crate::format::signature_trust_label),
         key.expires.as_deref().map(crate::util::format_date),
     ]
     .into_iter()
@@ -593,8 +742,10 @@ fn SignaturesSection() -> impl IntoView {
         let home = d.gnupg_home.clone().unwrap_or_default();
         Some(view! {
             <div class="col settings-signatures" style="gap: 18px">
-                <h2>{move || t("settings.signatures")}</h2>
-                <p class="muted" style="margin: 0">{move || t("settings.signatures_intro")}</p>
+                <ViewHeader
+                    title=move || t("settings.signatures")
+                    description=Signal::derive(move || Some(t("settings.signatures_intro")))
+                />
                 <Toggle
                     checked=d.signature_badges
                     on_change=move |enabled| {
@@ -772,15 +923,14 @@ fn AiSection() -> impl IntoView {
         let lang = d.language;
         Some(view! {
             <div class="col" style="gap: 18px">
-                <div class="row">
-                    <h2 class="grow">{move || t("settings.ai_title")}</h2>
+                <ViewHeader title=move || t("settings.ai_title")>
                     <button class="btn ai" on:click=move |_| store.set_ai_wizard(true)>
                         <span class="icon sparkle">
                             <Icon name="sparkle" />
                         </span>
                         {move || format!(" {}", t("settings.ai_connect"))}
                     </button>
-                </div>
+                </ViewHeader>
                 {providers}
                 <Field label=move || t("settings.ai_language")>
                     <select
@@ -1442,7 +1592,9 @@ fn Profiles() -> impl IntoView {
                                 </span>
                                 {target
                                     .map(|label| {
+                                        // #271: separador para que el correo y el aviso no salgan pegados.
                                         view! {
+                                            <span class="muted" aria-hidden="true">" · "</span>
                                             <span class="muted" style="font-size: var(--font-xs)">
                                                 {tf("settings.profile_global_target", &[("name", label)])}
                                             </span>
@@ -1547,7 +1699,7 @@ fn Profiles() -> impl IntoView {
                         .is_empty()
                         .then(|| {
                             view! {
-                                <div class="muted" style="font-size: 12px; padding: 2px 2px 4px">
+                                <div class="muted text-sm" style="padding: 2px 2px 4px">
                                     {move || t("settings.rules_empty")}
                                 </div>
                             }
@@ -1591,10 +1743,11 @@ fn Profiles() -> impl IntoView {
                         {options}
                     </select>
                     <button
-                        class="btn"
+                        class="btn primary"
                         disabled=move || rule.with(|r| r.pattern.is_empty() || r.profile_id.is_empty())
                         on:click=move |_| add_rule()
                     >
+                        <Icon name="plus" />
                         {move || t("settings.rules_add")}
                     </button>
                 </div>
@@ -1603,12 +1756,12 @@ fn Profiles() -> impl IntoView {
         let empty = d.profiles.is_empty();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <div class="row">
-                    <h2 class="grow">{move || t("settings.profiles_title")}</h2>
+                <ViewHeader title=move || t("settings.profiles_title")>
                     <button class="btn primary" on:click=move |_| editing.set(Some(empty_profile()))>
-                        {move || format!("+ {}", t("settings.profile_new"))}
+                        <Icon name="plus" />
+                        {move || t("settings.profile_new")}
                     </button>
-                </div>
+                </ViewHeader>
                 <p class="muted" style="margin: 0">
                     {move || t("settings.profiles_intro")}
                 </p>
@@ -1690,8 +1843,10 @@ fn AdvancedSection() -> impl IntoView {
     let wizard = RwSignal::new(false);
     view! {
         <div class="col settings-advanced" style="gap: 18px">
-            <h2>{move || t("settings.advanced")}</h2>
-            <p class="muted" style="margin: 0">{move || t("settings.advanced_intro")}</p>
+            <ViewHeader
+                title=move || t("settings.advanced")
+                description=Signal::derive(move || Some(t("settings.advanced_intro")))
+            />
             <section class="settings-card reflog-expire-card" aria-labelledby="reflog-expire-title">
                 <h3 id="reflog-expire-title">{move || t("reflog.expire_title")}</h3>
                 <p class="muted">{move || t("reflog.expire_intro")}</p>

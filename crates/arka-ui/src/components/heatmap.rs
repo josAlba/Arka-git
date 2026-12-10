@@ -102,7 +102,7 @@ pub fn Heatmap(
 #[component]
 pub fn HeatLegend() -> impl IntoView {
     view! {
-        <div class="row muted" style="font-size: 11px; gap: 4px">
+        <div class="row muted text-xs" style="gap: 4px">
             {move || t("heatmap.less")}
             {(0..5)
                 .map(|l| {

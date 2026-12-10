@@ -244,9 +244,10 @@ test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
   });
 
   test('clic en una rama remota selecciona su tip', async ({ page }) => {
-    const remoteGroup = page
-      .locator('.sidebar .side-sub', { hasText: 'origin' })
-      .locator('xpath=..');
+    // #281: las ramas de origin cuelgan de su fila de remoto (el nombre sale una vez).
+    const remoteGroup = page.locator('.sidebar .remote-group', {
+      has: page.locator('.remote-name', { hasText: /^origin$/ }),
+    });
     await remoteGroup.locator('.side-item', { hasText: 'develop' }).first().click();
     await expect(page.locator('.graph-row.selected')).toContainText(
       'fix(ui): foco atrapado en los diálogos',

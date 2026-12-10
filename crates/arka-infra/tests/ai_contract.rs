@@ -495,7 +495,9 @@ async fn openrouter_envia_chat_completions_con_cabeceras_de_atribucion() {
         json!({
             "model": "anthropic/claude",
             "stream": true,
-            "max_tokens": 100,
+            // F-12.2: margen para el razonamiento (×4, mínimo 8000) y esfuerzo acotado.
+            "max_tokens": 8000,
+            "reasoning": {"effort": "low"},
             "messages": [
                 {"role": "system", "content": "sys"},
                 {"role": "user", "content": "hola"},
@@ -522,6 +524,20 @@ async fn openai_no_envia_cabeceras_de_openrouter() {
     let chat = &srv.requests()[0];
     assert_eq!(chat.header("x-title"), None);
     assert_eq!(chat.header("authorization"), Some("Bearer sk"));
+    // Modelo no razonador: el límite tal cual (gpt-4o admite 16384 de salida; el ping usa 16).
+    assert_eq!(chat.json()["max_completion_tokens"], 100);
+    assert!(chat.json().get("max_tokens").is_none());
+}
+
+#[tokio::test]
+async fn openai_modelo_razonador_recibe_margen_para_pensar() {
+    let srv = server(Dialect::OpenAi, Mode::Ok).await;
+    OpenAiCompatibleProvider::openai()
+        .with_base_url(&srv.base)
+        .complete(request("o4-mini", 100), "sk", &Ctx::default())
+        .await
+        .unwrap();
+    assert_eq!(srv.requests()[0].json()["max_completion_tokens"], 8000);
 }
 
 #[tokio::test]

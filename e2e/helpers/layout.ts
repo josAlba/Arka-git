@@ -7,13 +7,22 @@ import type { Page } from '@playwright/test';
  * - `page-hscroll`: la página entera tiene scroll horizontal;
  * - `spill`: el contenido se sale de su caja (`overflow: visible`) y puede pisar al vecino;
  * - `clipped`: texto recortado (`overflow: hidden`) sin elipsis ni `title`;
- * - `overlap`: dos textos o chips visibles se cruzan en la misma capa.
+ * - `overlap`: dos textos o chips visibles se cruzan en la misma capa;
+ * - `zero-width`: un texto que se pinta con 0 px de ancho (p. ej. un nombre que el flex
+ *   ha encogido del todo, #270).
  *
  * Es determinista: solo lee cajas y estilos calculados. Los elementos con
  * `data-layout-ignore` (y sus descendientes) se ignoran.
  */
 export interface LayoutIssue {
-  kind: 'page-hscroll' | 'spill' | 'clipped' | 'overlap' | 'ellipsis-no-title' | 'button-wrap';
+  kind:
+    | 'page-hscroll'
+    | 'spill'
+    | 'clipped'
+    | 'overlap'
+    | 'zero-width'
+    | 'ellipsis-no-title'
+    | 'button-wrap';
   where: string;
   detail: string;
 }
@@ -88,6 +97,32 @@ export async function findLayoutIssues(
       const all = [...root.querySelectorAll('*')].filter(
         (el) => !el.closest(IGNORE) && visible(el),
       );
+
+      // #270: textos aplastados a 0 px. `visible` los descarta por tamaño, así que se
+      // buscan aparte: el elemento se pinta (tiene alto y ningún ancestro lo oculta) pero
+      // su caja no tiene ancho. Solo cuenta el primero que se aplasta, no sus hijos. Los
+      // contenedores que recortan a propósito (`allowClip`) se respetan también aquí.
+      for (const el of root.querySelectorAll('*')) {
+        if (el.closest(IGNORE) || !ownText(el)) continue;
+        if (allowClip && el.closest(allowClip)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width >= 1 || r.height < 2) continue;
+        const s = cs(el);
+        if (s.display === 'none' || s.visibility === 'hidden') continue;
+        if (s.position === 'absolute' || s.position === 'fixed') continue;
+        let hidden = false;
+        for (let a: Element | null = el; a; a = a.parentElement) {
+          const as = cs(a);
+          if (as.display === 'none' || Number(as.opacity) < 0.05) {
+            hidden = true;
+            break;
+          }
+        }
+        if (hidden) continue;
+        const parent = el.parentElement;
+        if (parent && parent.getBoundingClientRect().width < 1) continue;
+        issues.push({ kind: 'zero-width', where: label(el), detail: 'texto con 0px de ancho' });
+      }
 
       // Desbordes horizontales: nos quedamos con el elemento más profundo.
       const flagged: Array<{ el: Element; kind: string; detail: string }> = [];

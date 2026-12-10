@@ -14,7 +14,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, Dialog, Toggle};
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tpf};
 use crate::icons::Icon;
 use crate::improvements::{
     CATEGORIES, FindingFilter, SEVERITIES, careful_files, category_from_value, category_value,
@@ -444,7 +444,7 @@ pub fn ImprovementsDialog(
         view! {
             <div class="improve-results">
                 <p class="improve-summary" role="status">
-                    {tf("improve.summary", &[("n", total.to_string()), ("files", r.analyzed.len().to_string())])}
+                    {tpf("improve.summary_one", "improve.summary_many", total, &[("files", r.analyzed.len().to_string())])}
                 </p>
                 {(!r.truncated.is_empty()).then(|| view! {
                     <Callout kind="warn">{tf("improve.truncated", &[("files", r.truncated.join(", "))])}</Callout>
@@ -589,7 +589,7 @@ pub fn ImprovementsDialog(
                 view! {
                     <button class="btn ghost" type="button" on:click=move |_| close.run(())>{move || t("common.cancel")}</button>
                     <div class="grow"></div>
-                    <button class="btn primary improve-run" type="button" disabled=!ready on:click=move |_| run()>
+                    <button class="btn ai improve-run" type="button" disabled=!ready on:click=move |_| run()>
                         <Icon name="sparkle" />
                         {format!(" {}", tf("improve.run", &[("tokens", format_tokens(tokens))]))}
                     </button>
@@ -630,6 +630,7 @@ pub fn ImprovementsDialog(
                                 disabled=move || applying.get()
                                 on:click=move |_| phase.set(Phase::Apply(Box::new(back.clone()), 0))
                             >
+                                <Icon name="chevron-left" />
                                 {move || t("common.back")}
                             </button>
                         }

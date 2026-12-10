@@ -3,13 +3,14 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 
+// #281: principales Historial · Cambios · GitHub · Salud; el resto en «Herramientas».
 const NAMES = [
   'Historial',
   /^Cambios/,
-  'Actividad',
   'GitHub',
-  'Memoria',
   'Salud',
+  'Actividad',
+  'Memoria',
   'Reflog',
   'Dependencias',
   'Hooks',
@@ -66,11 +67,27 @@ async function openRepo(page: Page, width: number, assistant = false) {
 }
 
 test.describe('#256 · pestañas que caben y menú «Más»', () => {
-  test('a 1920 px se ven las 12 pestañas y no hay «Más»', async ({ page }) => {
+  test('a 1920 px solo se ven las 4 principales y el resto está en «Más»', async ({ page }) => {
     await openRepo(page, 1920);
-    await expect(visibleTabs(page)).toHaveCount(12);
-    await expect(moreButton(page)).toBeHidden();
+    await expect(visibleTabs(page)).toHaveCount(4);
+    for (const name of NAMES.slice(0, 4)) {
+      await expect(page.locator('.viewtabs').getByRole('tab', { name })).toBeVisible();
+    }
+    await expect(moreButton(page)).toBeVisible();
+    await expect(moreButton(page)).toHaveText('Herramientas');
     await expectNoHalfCutTabs(page);
+
+    await moreButton(page).click();
+    await expect(menu(page).getByRole('menuitemradio')).toHaveCount(8);
+  });
+
+  test('a 1920 px una secundaria activa se añade tras las principales', async ({ page }) => {
+    await openRepo(page, 1920);
+    await openRepoTab(page, 'Dependencias');
+    await expect(visibleTabs(page)).toHaveCount(5);
+    await expect(visibleTabs(page).last()).toHaveAccessibleName('Dependencias');
+    await openRepoTab(page, 'Historial');
+    await expect(visibleTabs(page)).toHaveCount(4);
   });
 
   for (const width of [1024, 1280]) {
@@ -110,8 +127,8 @@ test.describe('#256 · pestañas que caben y menú «Más»', () => {
     await expect(notes).toHaveAttribute('aria-selected', 'true');
     await expect(notes).toBeFocused();
     await expect.poll(() => fullyVisibleInBar(page, notes)).toBe(true);
-    // Ocupa el sitio de la última visible: el número de pestañas a la vista no crece.
-    expect(await visibleTabs(page).count()).toBeLessThanOrEqual(visibleBefore);
+    // Se añade tras las principales (o ocupa el sitio de la última si no cabe).
+    expect(await visibleTabs(page).count()).toBeLessThanOrEqual(visibleBefore + 1);
     await expectNoHalfCutTabs(page);
 
     // La desplazada está ahora en el menú; la activa está marcada y no se repite.

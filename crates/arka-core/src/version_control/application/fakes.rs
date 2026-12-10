@@ -37,6 +37,8 @@ pub struct FakeHistory {
     /// Rangos pedidos a `rev_list`.
     pub range_calls: Mutex<Vec<String>>,
     pub last_dates_query: Mutex<Option<(Option<String>, String)>>,
+    /// Detalle por hash; los que no están fallan.
+    pub details: HashMap<String, CommitDetailDto>,
 }
 
 impl FakeHistory {
@@ -85,8 +87,11 @@ impl CommitHistoryReader for FakeHistory {
         self.range_calls.lock().unwrap().push(range.to_string());
         Ok(self.ranges.get(range).cloned().unwrap_or_default())
     }
-    async fn commit_detail(&self, _repo: &str, _hash: &str) -> AppResult<CommitDetailDto> {
-        fail("not-implemented", "")
+    async fn commit_detail(&self, _repo: &str, hash: &str) -> AppResult<CommitDetailDto> {
+        match self.details.get(hash) {
+            Some(d) => Ok(d.clone()),
+            None => fail("not-implemented", ""),
+        }
     }
     async fn commit_file_diff(&self, _repo: &str, _hash: &str, _path: &str) -> AppResult<String> {
         Ok(String::new())
@@ -158,6 +163,8 @@ pub struct FakeWorkingTree {
     pub diffs: Mutex<HashMap<(String, bool), String>>,
     pub commits: Mutex<Vec<(String, bool)>>,
     pub calls: Mutex<Vec<String>>,
+    /// Rutas cuyo estado no se puede leer (`status` falla).
+    pub status_failures: Mutex<Vec<String>>,
 }
 
 impl Default for FakeWorkingTree {
@@ -179,6 +186,7 @@ impl FakeWorkingTree {
             diffs: Mutex::default(),
             commits: Mutex::default(),
             calls: Mutex::default(),
+            status_failures: Mutex::default(),
         }
     }
     pub fn calls(&self) -> Vec<String> {
@@ -195,7 +203,19 @@ impl FakeWorkingTree {
 
 #[async_trait]
 impl WorkingTreeGateway for FakeWorkingTree {
-    async fn status(&self, _repo: &str) -> AppResult<RepoStatus> {
+    async fn status(&self, repo: &str) -> AppResult<RepoStatus> {
+        if self
+            .status_failures
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p == repo)
+        {
+            return Err(DomainError::new(
+                "git.status",
+                format!("no se pudo leer {repo}"),
+            ));
+        }
         Ok(self.current.lock().unwrap().clone())
     }
     async fn diff(&self, _repo: &str, path: &str, staged: bool) -> AppResult<String> {
@@ -441,6 +461,8 @@ pub struct FakeWorktrees {
     pub merged_branches: Vec<String>,
     pub list_error: Option<DomainError>,
     pub add_error: Option<DomainError>,
+    /// Rutas cuyo `remove` falla.
+    pub remove_failures: Vec<String>,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -487,6 +509,12 @@ impl WorktreeGateway for FakeWorktrees {
             .lock()
             .unwrap()
             .push(format!("remove:{path}:{force}"));
+        if self.remove_failures.iter().any(|p| p == path) {
+            return Err(DomainError::new(
+                "git.worktree-remove",
+                format!("no se pudo eliminar {path}"),
+            ));
+        }
         Ok(())
     }
     async fn lock(&self, _repo: &str, path: &str, reason: Option<&str>) -> AppResult<()> {

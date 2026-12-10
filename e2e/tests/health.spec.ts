@@ -72,7 +72,7 @@ test.describe('Salud del repositorio', () => {
       await expect(page.getByRole('region', { name })).toBeVisible();
     }
     // Primera recomendación: la rama remota obsoleta, con su acción.
-    await expect(page.locator('.health-reco-text')).toContainText('1 rama(s) remota(s) obsoleta(s)');
+    await expect(page.locator('.health-reco-text')).toContainText('1 rama remota obsoleta');
     // Barra apilada y leyenda con datos reales.
     await expect(page.locator('.health-bar-seg')).toHaveCount(2);
     await expect(page.locator('.health-legend')).toContainText('128');
@@ -85,11 +85,11 @@ test.describe('Salud del repositorio', () => {
     await expect(page.getByRole('button', { name: 'Ejecutar ahora' })).toBeVisible();
   });
 
-  test('Actualizar vuelve a leer la salud y Optimizar abre el wizard', async ({ page }) => {
+  test('Recargar vuelve a leer la salud y Optimizar abre el wizard', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await openHealth(page, healthy);
     await expect(page.locator('.health-head .health-pill.ok')).toHaveText(/Repositorio sano/);
-    await expect(page.locator('.health-reco-text')).toContainText('Hay 17 objeto(s) suelto(s)');
+    await expect(page.locator('.health-reco-text')).toContainText('Hay 17 objetos sueltos');
 
     const before = await callsOf(page, 'vc.repoHealth');
     await page.getByRole('button', { name: 'Volver a analizar la salud del repositorio' }).click();

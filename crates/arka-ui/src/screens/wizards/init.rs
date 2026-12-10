@@ -538,7 +538,7 @@ pub fn InitWizard(
                         on_change=move |v| with_readme.set(v)
                         label=move || t("wizard.init_readme_empty")
                     />
-                    <p class="muted" style="margin: 0; font-size: 12px">
+                    <p class="muted text-sm" style="margin: 0">
                         {move || t("wizard.init_readme_hint")}
                     </p>
                 </Show>

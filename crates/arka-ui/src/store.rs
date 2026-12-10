@@ -43,30 +43,7 @@ pub enum HomeSection {
     Ssh,
 }
 
-/// Vista central de un repositorio.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepoView {
-    Graph,
-    Changes,
-    Activity,
-    GitHub,
-    /// F-21: índice de contexto (memoria) y servidor MCP.
-    Memory,
-    /// F-17: salud, fsck y mantenimiento del repositorio.
-    Health,
-    /// F-25: reflog con restauración y «Deshacer».
-    Reflog,
-    /// F-26: submódulos y Git LFS.
-    Submodules,
-    /// F-29: hooks de git.
-    Hooks,
-    /// F-30: comparar dos ramas, tags o commits.
-    Compare,
-    /// F-33: revisión de código de una PR o una rama.
-    Review,
-    /// F-38: notas de commit.
-    Notes,
-}
+pub use crate::repo_view::RepoView;
 
 /// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -151,6 +128,8 @@ struct RepoArc {
     selected: ArcRwSignal<Option<String>>,
     /// #156: petición de revelar un commit y abrir su detalle (clic en rama).
     reveal_tick: ArcRwSignal<u32>,
+    /// #156: última petición de revelar ya atendida por el grafo (sobrevive a remontarlo).
+    reveal_seen: ArcRwSignal<u32>,
     tick: ArcRwSignal<u32>,
     /// Worktree activo de la pestaña (`None` = el principal del repositorio).
     worktree: ArcRwSignal<Option<String>>,
@@ -212,6 +191,7 @@ impl RepoArc {
             filter_open: ArcRwSignal::new(false),
             selected: ArcRwSignal::new(None),
             reveal_tick: ArcRwSignal::new(0),
+            reveal_seen: ArcRwSignal::new(0),
             tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
             worktree_color: ArcRwSignal::new(None),
@@ -770,11 +750,28 @@ impl Store {
         self.arc(path).selected.set(hash);
     }
 
+    /// #156: quita el filtro de ramas si dejaría fuera a `branch` (el resto se conserva).
+    pub fn unfilter_branch(&self, path: &str, branch: &str) {
+        let filter = self.arc(path).filter;
+        if filter.with_untracked(|f| crate::branch_reveal::filter_hides_branch(f, branch)) {
+            filter.update(|f| f.branches.clear());
+        }
+    }
+
     /// #156: selecciona el tip de una rama y pide al grafo abrir su detalle.
     pub fn reveal_commit(&self, path: &str, hash: String) {
         let arc = self.arc(path);
         arc.selected.set(Some(hash));
         arc.reveal_tick.update(|t| *t += 1);
+    }
+
+    /// #156: última petición de revelar ya atendida (el grafo la usa al montarse).
+    pub fn reveal_seen(&self, path: &str) -> u32 {
+        self.arc(path).reveal_seen.get_untracked()
+    }
+
+    pub fn mark_reveal_seen(&self, path: &str, tick: u32) {
+        self.arc(path).reveal_seen.set(tick);
     }
 
     pub fn refresh(&self, path: &str) {
@@ -978,12 +975,9 @@ impl Store {
     ) {
         let id = self.toast_seq.with_value(|n| n + 1);
         self.toast_seq.set_value(id);
-        // Un aviso con enlace dura más: hay que tener tiempo de pulsarlo.
-        let ms = if kind == ToastKind::Error || action.is_some() {
-            8000
-        } else {
-            4000
-        };
+        // #268: un error se queda hasta cerrarlo; un aviso con enlace dura más.
+        let lifetime =
+            crate::git_errors::toast_lifetime_ms(kind == ToastKind::Error, action.is_some());
         self.toasts.update(|t| {
             t.push(Toast {
                 id,
@@ -993,8 +987,10 @@ impl Store {
                 action,
             })
         });
-        let store = *self;
-        set_timeout(move || store.dismiss(id), Duration::from_millis(ms));
+        if let Some(ms) = lifetime {
+            let store = *self;
+            set_timeout(move || store.dismiss(id), Duration::from_millis(ms));
+        }
     }
 
     /// F-25.6: aviso no bloqueante tras una operación que reescribe historia

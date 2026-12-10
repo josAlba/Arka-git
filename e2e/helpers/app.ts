@@ -32,7 +32,7 @@ export function projectCard(page: Page, name: string) {
 /** Abre el repositorio principal con el botón accesible de la tarjeta. */
 export async function openMainRepo(page: Page): Promise<void> {
   await projectCard(page, 'arka-git')
-    .getByRole('button', { name: 'Abrir proyecto' })
+    .getByRole('button', { name: 'Abrir repositorio' })
     .click();
   await expect(
     page.locator('.titlebar-tabs .tab-main', { hasText: 'arka-git' }),
@@ -45,7 +45,7 @@ export function repoPath(): string {
 }
 
 /**
- * #256: activa una pestaña del repositorio. Si no cabe en la barra está en el menú «Más»;
+ * #256: activa una pestaña del repositorio. Si no cabe en la barra está en el menú «Herramientas» (#281);
  * al elegirla pasa a la barra y queda activa.
  */
 export async function openRepoTab(page: Page, name: string | RegExp): Promise<void> {

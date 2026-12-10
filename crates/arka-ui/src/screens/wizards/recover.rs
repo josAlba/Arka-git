@@ -17,7 +17,11 @@ use crate::reflog_view::recover_commands;
 use crate::store::Store;
 use crate::util::{relative_time, spawn, use_async};
 
-fn commit_list(commits: Vec<RecoverCommitDto>, more: bool, class: &'static str) -> impl IntoView {
+pub(super) fn commit_list(
+    commits: Vec<RecoverCommitDto>,
+    more: bool,
+    class: &'static str,
+) -> impl IntoView {
     view! {
         <ul class=format!("recover-commits {class}")>
             {commits

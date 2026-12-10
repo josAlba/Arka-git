@@ -11,7 +11,8 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::hook_output::HookOutput;
-use crate::components::ui::{Callout, CommandPreview, Dialog, Empty, Wizard};
+use crate::components::ui::{Callout, CommandPreview, Dialog, Empty, ViewHeader, Wizard};
+use crate::entity_status::{HookStatus, hook_status};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
@@ -94,17 +95,27 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
                                 <span class="muted mono ellipsis hook-path" title=hook.path.clone()>{hook.path.clone()}</span>
                             </div>
                             {hook.manager.map(|m| view! { <span class="badge hook-manager">{manager_label(m)}</span> })}
-                            <span class=if active { "hook-state on" } else { "hook-state off" }>
-                                {if active { t("hooks.active") } else { t("hooks.inactive") }}
-                            </span>
-                            {(!hook.executable)
-                                .then(|| {
-                                    view! {
-                                        <span class="hook-state warn" title=move || t("hooks.not_executable_hint")>
-                                            {move || t("hooks.not_executable")}
-                                        </span>
-                                    }
-                                })}
+                            {match hook_status(active, hook.executable) {
+                                HookStatus::NotExecutable => view! {
+                                    <span
+                                        class=HookStatus::NotExecutable.class()
+                                        title=move || t("hooks.not_executable_hint")
+                                    >
+                                        {move || t("hooks.not_executable")}
+                                    </span>
+                                }
+                                    .into_any(),
+                                status => view! {
+                                    <span class=status.class()>
+                                        {if status == HookStatus::Active {
+                                            t("hooks.active")
+                                        } else {
+                                            t("hooks.inactive")
+                                        }}
+                                    </span>
+                                }
+                                    .into_any(),
+                            }}
                             {last
                                 .map(|run| {
                                     let ok = run.exit_code == 0;
@@ -259,10 +270,20 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
     view! {
         <div class="hooks-view">
             <section class="hooks-section" aria-labelledby="hooks-title">
-                <div class="hooks-head">
-                    <h2 id="hooks-title" class="grow">{move || t("hooks.title")}</h2>
-                    <button class="btn ghost" title=move || t("common.refresh") on:click=move |_| hooks.reload()>
+                <ViewHeader
+                    title=move || t("hooks.title")
+                    description=Signal::derive(move || Some(t("hooks.intro")))
+                    icon="webhook"
+                    class="hooks-head"
+                    title_id="hooks-title"
+                >
+                    <button
+                        class="btn hooks-refresh"
+                        aria-label=move || t("common.refresh")
+                        on:click=move |_| hooks.reload()
+                    >
                         <Icon name="refresh" />
+                        {move || t("common.refresh")}
                     </button>
                     <button
                         class="btn primary hooks-install"
@@ -273,8 +294,7 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
                         <Icon name="plus" />
                         {move || format!(" {}", t("hooks.install"))}
                     </button>
-                </div>
-                <p class="muted hooks-intro">{move || t("hooks.intro")}</p>
+                </ViewHeader>
                 {move || hooks.error.get().map(|e| view! { <Callout kind="danger">{e.message}</Callout> })}
                 {header}
                 <ul class="hook-list">{rows}</ul>

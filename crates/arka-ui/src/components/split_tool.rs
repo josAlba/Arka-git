@@ -2,8 +2,8 @@
 //!
 //! La acción principal (`children`, un `button.tool`) y el chevron forman un único control:
 //! misma altura, separador sutil y hover/foco compartidos. El chevron anuncia el menú con
-//! `aria-haspopup`/`aria-expanded`/`aria-controls` y gira al abrirlo. `Escape` lo cierra y
-//! devuelve el foco al chevron. Se conservan `.tool-wrap`, `.tool-caret` y `.tool-menu`
+//! `aria-haspopup`/`aria-expanded`/`aria-controls` y gira al abrirlo. `Escape` o un clic
+//! fuera lo cierran; `Escape` devuelve el foco al chevron. Se conservan `.tool-wrap`, `.tool-caret` y `.tool-menu`
 //! (los usa el modo smoke).
 
 use leptos::ev;
@@ -59,6 +59,15 @@ pub fn SplitTool(
                 </span>
             </button>
             <Show when=move || open.get()>
+                // Capa transparente: un clic fuera del menú lo cierra (y no activa lo de debajo).
+                <div
+                    class="tool-menu-backdrop"
+                    on:click=move |_| open.set(false)
+                    on:contextmenu=move |e: web_sys::MouseEvent| {
+                        e.prevent_default();
+                        open.set(false);
+                    }
+                ></div>
                 <div class="tool-menu" role="menu" id=menu_id>
                     {menu.run()}
                 </div>

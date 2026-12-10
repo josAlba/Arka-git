@@ -9,7 +9,7 @@ use leptos::prelude::*;
 
 use crate::archive_notes::{filter_notes, note_preview, push_notes_command};
 use crate::components::commit_notes::{NoteEditorWizard, RemoveNoteWizard};
-use crate::components::ui::{Callout, CommandPreview, Empty, Wizard};
+use crate::components::ui::{Callout, CommandPreview, Empty, ViewHeader, Wizard};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
@@ -139,24 +139,25 @@ pub fn RepoNotesView(
 
     view! {
         <section class="notes-view" aria-label=move || t("repo.notes")>
-            <header class="notes-header">
-                <div class="grow">
-                    <h2>{move || t("notes.title")}</h2>
-                    <p class="muted">{move || t("notes.subtitle")}</p>
-                </div>
+            <ViewHeader
+                title=move || t("notes.title")
+                description=Signal::derive(move || Some(t("notes.subtitle")))
+                icon="note"
+                class="notes-header"
+            >
                 <button
-                    class="btn ghost sm notes-refresh"
+                    class="btn notes-refresh"
                     type="button"
                     aria-label=move || t("common.refresh")
-                    title=move || t("common.refresh")
                     on:click=move |_| {
                         notes.reload();
                         branches.reload();
                     }
                 >
                     <Icon name="refresh" />
+                    {move || t("common.refresh")}
                 </button>
-            </header>
+            </ViewHeader>
             <div class="callout warn notes-push-warning" role="note">
                 <span class="icon"><Icon name="cloud" /></span>
                 <div class="grow">

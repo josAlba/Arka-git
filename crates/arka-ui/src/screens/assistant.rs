@@ -1838,7 +1838,7 @@ pub fn AssistantPanel(
                             (ai_ready.get() == Some(false))
                                 .then(|| {
                                     view! {
-                                        <button class="btn primary" on:click=move |_| store.set_ai_wizard(true)>
+                                        <button class="btn ai" on:click=move |_| store.set_ai_wizard(true)>
                                             <Icon name="sparkle" /> " " {move || t("assistant.configure_ai")}
                                         </button>
                                     }

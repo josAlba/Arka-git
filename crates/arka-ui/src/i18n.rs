@@ -49,11 +49,11 @@ pub const DICT: &[Entry] = &[
     entry!("common.save", "Guardar", "Save"),
     entry!("common.saving", "Guardando…", "Saving…"),
     entry!("common.remove", "Quitar", "Remove"),
-    entry!("common.back", "← Atrás", "← Back"),
+    entry!("common.back", "Atrás", "Back"),
     entry!("common.next", "Siguiente →", "Next →"),
     entry!("common.confirm", "Confirmar", "Confirm"),
     entry!("common.review", "Revisar", "Review"),
-    entry!("common.refresh", "Actualizar", "Refresh"),
+    entry!("common.refresh", "Recargar", "Reload"),
     entry!("common.generate", "Generar", "Generate"),
     entry!("common.stop", "Detener", "Stop"),
     entry!("common.edit", "Editar", "Edit"),
@@ -79,7 +79,7 @@ pub const DICT: &[Entry] = &[
         "Skip to main content"
     ),
     entry!("app.tabs", "Pestañas", "Tabs"),
-    entry!("app.projects", "Proyectos", "Projects"),
+    entry!("app.home", "Inicio", "Home"),
     entry!("app.close_tab", "Cerrar pestaña", "Close tab"),
     entry!("app.notifications", "Notificaciones", "Notifications"),
     entry!(
@@ -233,26 +233,41 @@ pub const DICT: &[Entry] = &[
         "Terminal integrada",
         "Integrated terminal"
     ),
+    entry!("home.continue", "Continuar", "Continue"),
     entry!(
-        "home.hero_title",
-        "Tus repositorios, con contexto y memoria",
-        "Your repositories, with context and memory"
+        "home.pending_dirty_one",
+        "{n} cambio sin commit",
+        "{n} uncommitted change"
     ),
     entry!(
-        "home.hero_subtitle",
-        "Gestiona, revisa y entiende tu código con IA, MCP y memorias automáticas por proyecto.",
-        "Manage, review and understand your code with AI, MCP and automatic per-project memory."
+        "home.pending_dirty_many",
+        "{n} cambios sin commit",
+        "{n} uncommitted changes"
     ),
-    entry!("home.feature_memory", "Memoria por repo", "Per-repo memory"),
     entry!(
-        "home.feature_changes",
-        "Análisis de cambios",
-        "Change analysis"
+        "home.pending_ahead_one",
+        "↑{n} commit por publicar",
+        "↑{n} commit to push"
     ),
-    entry!("home.feature_review", "Revisión con IA", "AI review"),
-    entry!("home.feature_bugs", "Contexto para bugs", "Bug context"),
+    entry!(
+        "home.pending_ahead_many",
+        "↑{n} commits por publicar",
+        "↑{n} commits to push"
+    ),
+    entry!(
+        "home.pending_behind_one",
+        "↓{n} commit por integrar",
+        "↓{n} commit to pull"
+    ),
+    entry!(
+        "home.pending_behind_many",
+        "↓{n} commits por integrar",
+        "↓{n} commits to pull"
+    ),
+    entry!("home.pending_clean", "Al día", "Up to date"),
+    entry!("home.stats_aria", "Resumen", "Summary"),
     entry!("home.stat_repos", "Repositorios", "Repositories"),
-    entry!("home.stat_issues", "Issues abiertos", "Open issues"),
+    entry!("home.stat_issues", "Issues abiertas", "Open issues"),
     entry!("home.stat_dirty", "Con cambios", "With changes"),
     entry!("home.stat_review", "En revisión", "In review"),
     entry!(
@@ -292,18 +307,18 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "home.task_commit",
-        "Commitear cambios en {repo} ({n})",
+        "Hacer commit de los cambios en {repo} ({n})",
         "Commit changes in {repo} ({n})"
     ),
     entry!(
         "home.task_pull",
-        "Traer commits remotos en {repo} (↓{n})",
-        "Pull remote commits in {repo} (↓{n})"
+        "Ver commits por traer en {repo} (↓{n})",
+        "Review incoming commits in {repo} (↓{n})"
     ),
     entry!(
         "home.task_push",
-        "Publicar commits de {repo} (↑{n})",
-        "Push commits from {repo} (↑{n})"
+        "Ver commits por publicar de {repo} (↑{n})",
+        "Review outgoing commits from {repo} (↑{n})"
     ),
     entry!(
         "home.task_memory",
@@ -354,8 +369,12 @@ pub const DICT: &[Entry] = &[
     entry!("home.draft", "Borrador", "Draft"),
     entry!("home.open_github", "Abrir en GitHub", "Open on GitHub"),
     // ─────────── Proyectos ───────────
-    entry!("projects.title", "Proyectos", "Projects"),
-    entry!("projects.view_aria", "Vista de proyectos", "Projects view"),
+    entry!("projects.title", "Repositorios", "Repositories"),
+    entry!(
+        "projects.view_aria",
+        "Vista de repositorios",
+        "Repositories view"
+    ),
     entry!("projects.local", "Locales", "Local"),
     entry!("projects.cloud", "Mis repos", "My repos"),
     entry!(
@@ -396,11 +415,11 @@ pub const DICT: &[Entry] = &[
         "Buscar repositorios en una carpeta",
         "Find repositories in a folder"
     ),
-    entry!("projects.fetch_all", "Fetch de todos", "Fetch all"),
+    entry!("projects.fetch_all", "Traer todos", "Fetch all"),
     entry!(
         "projects.fetch_all_title",
-        "Ejecutar git fetch en todos los proyectos (máximo 4 a la vez)",
-        "Run git fetch on all projects (max 4 at a time)"
+        "Traer los cambios de los remotos en todos los repositorios (máximo 4 a la vez)",
+        "Run git fetch on all repositories (max 4 at a time)"
     ),
     entry!("projects.updating", "Actualizando…", "Updating…"),
     entry!(
@@ -421,8 +440,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.groups_aria",
-        "Grupos de proyectos",
-        "Project groups"
+        "Grupos de repositorios",
+        "Repository groups"
     ),
     entry!("projects.group_rename", "Renombrar grupo", "Rename group"),
     entry!("projects.group_delete", "Borrar grupo", "Delete group"),
@@ -448,15 +467,20 @@ pub const DICT: &[Entry] = &[
     entry!("projects.with_prs", "Con PRs abiertas", "With open PRs"),
     entry!(
         "projects.with_prs_hint",
-        "Disponible con la integración de GitHub",
-        "Available with the GitHub integration"
+        "Aún no disponible: llegará con la integración de GitHub",
+        "Not available yet: it will come with the GitHub integration"
     ),
-    entry!("projects.count_one", "{n} proyecto", "{n} project"),
-    entry!("projects.count_many", "{n} proyectos", "{n} projects"),
+    entry!("projects.with_prs_reason", "pronto", "soon"),
+    entry!("projects.count_one", "{n} repositorio", "{n} repository"),
+    entry!(
+        "projects.count_many",
+        "{n} repositorios",
+        "{n} repositories"
+    ),
     entry!(
         "projects.empty_filtered",
-        "Ningún proyecto coincide",
-        "No project matches"
+        "Ningún repositorio coincide",
+        "No repository matches"
     ),
     entry!("projects.clear_filters", "Quitar filtros", "Clear filters"),
     entry!(
@@ -466,12 +490,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.fetch_progress",
-        "Fetch de todos: {done}/{total}",
+        "Trayendo todos: {done}/{total}",
         "Fetch all: {done}/{total}"
     ),
     entry!(
         "projects.fetch_finished",
-        "Fetch terminado: {ok} correctos, {errors} con error",
+        "Cambios traídos: {ok} correctos, {errors} con error",
         "Fetch finished: {ok} succeeded, {errors} failed"
     ),
     entry!(
@@ -486,13 +510,14 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.fetch_close",
-        "Cerrar resumen de fetch",
+        "Cerrar el resumen",
         "Close fetch summary"
     ),
-    entry!("projects.fetch_errors", "{n} errores", "{n} errors"),
+    entry!("projects.fetch_errors_one", "{n} error", "{n} error"),
+    entry!("projects.fetch_errors_many", "{n} errores", "{n} errors"),
     entry!(
         "projects.fetch_all_done",
-        "Fetch de todos completado",
+        "Cambios traídos en todos los repositorios",
         "Fetch all completed"
     ),
     entry!(
@@ -506,19 +531,24 @@ pub const DICT: &[Entry] = &[
         "{n} repositories updated"
     ),
     entry!(
-        "projects.fetch_partial_title",
-        "Fetch terminado con {n} error(es)",
-        "Fetch finished with {n} error(s)"
+        "projects.fetch_partial_title_one",
+        "Cambios traídos con {n} error",
+        "Fetch finished with {n} error"
+    ),
+    entry!(
+        "projects.fetch_partial_title_many",
+        "Cambios traídos con {n} errores",
+        "Fetch finished with {n} errors"
     ),
     entry!(
         "projects.fetch_errors_hint",
-        "Revisa la lista de errores en Proyectos.",
-        "Check the error list in Projects."
+        "Revisa la lista de errores en Repositorios.",
+        "Check the error list in Repositories."
     ),
     entry!(
         "projects.no_projects",
-        "No hay proyectos para actualizar",
-        "There are no projects to update"
+        "No hay repositorios para actualizar",
+        "There are no repositories to update"
     ),
     entry!(
         "projects.open_pick_title",
@@ -538,8 +568,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.move_failed",
-        "No se pudo mover el proyecto",
-        "Could not move the project"
+        "No se pudo mover el repositorio",
+        "Could not move the repository"
     ),
     entry!("projects.scan_title", "Escanear carpeta", "Scan folder"),
     entry!("projects.scan_step_folder", "Carpeta", "Folder"),
@@ -558,23 +588,23 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.search_label",
-        "Buscar proyecto por nombre o ruta",
-        "Search projects by name or path"
+        "Buscar repositorio por nombre o ruta",
+        "Search repositories by name or path"
     ),
     entry!("projects.group_new", "Nuevo grupo", "New group"),
     entry!("projects.favorites", "Favoritos", "Favorites"),
     entry!("projects.ungrouped", "Sin grupo", "Ungrouped"),
     entry!(
         "projects.empty_title",
-        "Aún no hay proyectos",
-        "No projects yet"
+        "Aún no hay repositorios",
+        "No repositories yet"
     ),
     entry!(
         "projects.empty_body",
-        "Añade una carpeta de repositorios o abre un repositorio concreto.",
-        "Add a folder of repositories or open a specific repository."
+        "Abre un repositorio que ya tengas, clona uno o busca todos los de una carpeta.",
+        "Open a repository you already have, clone one or find every repository in a folder."
     ),
-    entry!("projects.card_open", "Abrir proyecto", "Open project"),
+    entry!("projects.card_open", "Abrir repositorio", "Open repository"),
     entry!(
         "projects.card_favorite_add",
         "Marcar como favorito",
@@ -589,6 +619,15 @@ pub const DICT: &[Entry] = &[
         "projects.card_terminal",
         "Abrir terminal en el repositorio",
         "Open terminal in repository"
+    ),
+    entry!("projects.card_terminal_short", "Terminal", "Terminal"),
+    entry!("projects.card_fetch", "Traer", "Fetch"),
+    entry!("projects.card_pull", "Actualizar", "Pull"),
+    entry!("projects.card_more", "Más acciones", "More actions"),
+    entry!(
+        "projects.card_more_menu",
+        "Más acciones de {name}",
+        "More actions for {name}"
     ),
     entry!(
         "projects.card_explorer",
@@ -648,19 +687,36 @@ pub const DICT: &[Entry] = &[
         "Commits to pull"
     ),
     entry!("projects.card_local_only", "solo local", "local only"),
-    entry!("projects.card_group", "Grupo del proyecto", "Project group"),
-    entry!("projects.card_changes_badge", "{n} cambios", "{n} changes"),
-    entry!("projects.card_aria", "Proyecto {name}", "Project {name}"),
-    entry!("projects.fetch_done", "Fetch completado", "Fetch completed"),
-    entry!("projects.pull_done", "Pull completado", "Pull completed"),
+    entry!(
+        "projects.card_group",
+        "Grupo del repositorio",
+        "Repository group"
+    ),
+    entry!(
+        "projects.card_changes_badge_one",
+        "{n} cambio",
+        "{n} change"
+    ),
+    entry!(
+        "projects.card_changes_badge_many",
+        "{n} cambios",
+        "{n} changes"
+    ),
+    entry!(
+        "projects.card_aria",
+        "Repositorio {name}",
+        "Repository {name}"
+    ),
+    entry!("projects.fetch_done", "Cambios traídos", "Fetch completed"),
+    entry!("projects.pull_done", "Rama actualizada", "Pull completed"),
     entry!(
         "projects.fetch_failed",
-        "No se pudo hacer fetch",
+        "No se pudieron traer los cambios",
         "Could not fetch"
     ),
     entry!(
         "projects.pull_failed",
-        "No se pudo hacer pull",
+        "No se pudo actualizar la rama",
         "Could not pull"
     ),
     entry!(
@@ -697,8 +753,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.group_delete_hint",
-        "Los repositorios seguirán en la lista de proyectos y no se borrará nada del disco.",
-        "Repositories stay in the project list and nothing is deleted from disk."
+        "Los repositorios seguirán en la lista y no se borrará nada del disco.",
+        "Repositories stay in the list and nothing is deleted from disk."
     ),
     entry!("projects.group_deleted", "Grupo eliminado", "Group deleted"),
     entry!(
@@ -748,7 +804,8 @@ pub const DICT: &[Entry] = &[
         "Prueba con otra carpeta o más profundidad.",
         "Try another folder or a greater depth."
     ),
-    entry!("projects.scan_found", "{n} encontrados", "{n} found"),
+    entry!("projects.scan_found_one", "{n} encontrado", "{n} found"),
+    entry!("projects.scan_found_many", "{n} encontrados", "{n} found"),
     entry!(
         "projects.scan_select_all",
         "Seleccionar todos",
@@ -771,8 +828,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "projects.scan_added_body",
-        "{n} en la lista de proyectos",
-        "{n} in the project list"
+        "{n} en la lista de repositorios",
+        "{n} in the repository list"
     ),
     // ─────────── Repositorio ───────────
     entry!("repo.history", "Historial", "History"),
@@ -784,32 +841,43 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("repo.activity", "Actividad", "Activity"),
     entry!("repo.github", "GitHub", "GitHub"),
+    entry!(
+        "repo.github_no_remote",
+        "Este repositorio no tiene remotos: añade uno (p. ej. «origin») para usar GitHub",
+        "This repository has no remotes: add one (e.g. \"origin\") to use GitHub"
+    ),
     entry!("repo.memory", "Memoria", "Memory"),
     entry!("repo.health", "Salud", "Health"),
     entry!("repo.worktrees", "Worktrees", "Worktrees"),
-    entry!("repo.fetch", "Fetch", "Fetch"),
-    entry!("repo.pull", "Pull", "Pull"),
-    entry!("repo.push", "Push", "Push"),
+    entry!("repo.fetch", "Traer", "Fetch"),
+    entry!(
+        "repo.fetch_up_to_date",
+        "Cambios traídos: no hay novedades en el remoto",
+        "Fetch completed: nothing new on the remote"
+    ),
+    entry!("repo.pull", "Actualizar", "Pull"),
+    entry!("repo.push", "Publicar", "Push"),
     entry!("repo.publish", "Publicar", "Publish"),
+    entry!("repo.op_done", "{op}: completado", "{op}: done"),
     entry!(
         "repo.autofetch_running",
         "Comprobando remotos…",
         "Checking remotes…"
     ),
-    entry!("repo.autofetch_last", "Fetch {ago}", "Fetched {ago}"),
+    entry!("repo.autofetch_last", "Traído {ago}", "Fetched {ago}"),
     entry!(
         "repo.autofetch_failed",
-        "El último fetch automático ha fallado: {error}",
+        "No se pudieron traer los cambios automáticamente: {error}",
         "The last automatic fetch failed: {error}"
     ),
     entry!(
         "repo.autofetch_every",
-        "Fetch automático cada {n} min",
+        "Trae cambios automáticamente cada {n} min",
         "Automatic fetch every {n} min"
     ),
     entry!(
         "repo.autofetch_off",
-        "Fetch automático desactivado",
+        "Traer automáticamente está desactivado",
         "Automatic fetch off"
     ),
     entry!(
@@ -819,7 +887,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "repo.autofetch_incoming_hint",
-        "Hay commits nuevos en el remoto. Usa Pull para traerlos.",
+        "Hay commits nuevos en el remoto. Usa «Actualizar» para incorporarlos.",
         "There are new commits on the remote. Use Pull to bring them in."
     ),
     entry!(
@@ -876,9 +944,14 @@ pub const DICT: &[Entry] = &[
         "{name} in progress"
     ),
     entry!(
-        "repo.operation_conflicts",
-        "{name} en curso · {n} archivo(s) en conflicto",
-        "{name} in progress · {n} conflicted file(s)"
+        "repo.operation_conflicts_one",
+        "{name} en curso · {n} archivo en conflicto",
+        "{name} in progress · {n} conflicted file"
+    ),
+    entry!(
+        "repo.operation_conflicts_many",
+        "{name} en curso · {n} archivos en conflicto",
+        "{name} in progress · {n} conflicted files"
     ),
     entry!(
         "repo.branch_created",
@@ -913,6 +986,36 @@ pub const DICT: &[Entry] = &[
         "There are no changes to stash"
     ),
     entry!(
+        "repo.sync_no_remote",
+        "Este repositorio no tiene remotos",
+        "This repository has no remotes"
+    ),
+    entry!(
+        "repo.sync_no_remote_hint",
+        "Añade un remoto (p. ej. «origin») desde la barra lateral para traer, actualizar o publicar.",
+        "Add a remote (e.g. \"origin\") from the sidebar to fetch, pull or push."
+    ),
+    entry!(
+        "repo.sync_detached",
+        "HEAD desacoplado: no hay rama que sincronizar",
+        "Detached HEAD: there is no branch to sync"
+    ),
+    entry!(
+        "repo.sync_detached_hint",
+        "Cambia a una rama o crea una desde este commit y vuelve a intentarlo.",
+        "Switch to a branch or create one from this commit and try again."
+    ),
+    entry!(
+        "repo.sync_no_upstream",
+        "La rama no sigue a ninguna rama remota",
+        "The branch does not track any remote branch"
+    ),
+    entry!(
+        "repo.sync_no_upstream_hint",
+        "Publícala primero con «Publicar»; después podrás actualizarla.",
+        "Push it first with “Push”; then you can pull it."
+    ),
+    entry!(
         "repo.stash_pop_empty",
         "No hay stashes que recuperar",
         "There are no stashes to restore"
@@ -925,7 +1028,7 @@ pub const DICT: &[Entry] = &[
     entry!("repo.integrate", "Integrar", "Integrate"),
     entry!(
         "repo.integrate_hint",
-        "Merge, rebase interactivo o reset",
+        "Fusión, rebase interactivo o reset",
         "Merge, interactive rebase or reset"
     ),
     entry!(
@@ -938,7 +1041,7 @@ pub const DICT: &[Entry] = &[
         "Integración de ramas",
         "Branch integration"
     ),
-    entry!("repo.merge", "Merge de ramas…", "Merge branches…"),
+    entry!("repo.merge", "Fusionar ramas…", "Merge branches…"),
     entry!("repo.rebase", "Rebase interactivo…", "Interactive rebase…"),
     entry!("repo.reset", "Reset…", "Reset…"),
     entry!(
@@ -969,23 +1072,23 @@ pub const DICT: &[Entry] = &[
         "Abriendo repositorio…",
         "Opening repository…"
     ),
-    entry!("repo.pull_kind", "Tipo de pull", "Pull type"),
+    entry!("repo.pull_kind", "Tipo de actualización", "Pull type"),
     entry!(
         "repo.pull_kind_hint",
-        "Elige la operación de pull por defecto",
+        "Elige cómo se actualiza la rama por defecto",
         "Choose the default pull operation"
     ),
     entry!(
         "repo.pull_ff",
-        "Pull (fast-forward si es posible)",
+        "Avance rápido si es posible",
         "Pull (fast-forward if possible)"
     ),
     entry!(
         "repo.pull_ff_only",
-        "Pull (solo fast-forward)",
+        "Solo avance rápido",
         "Pull (fast-forward only)"
     ),
-    entry!("repo.pull_rebase", "Pull (rebase)", "Pull (rebase)"),
+    entry!("repo.pull_rebase", "Con rebase", "Pull (rebase)"),
     entry!(
         "repo.operation_updated",
         "Operación actualizada",
@@ -1107,7 +1210,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "repo.branch_force",
-        "Forzar aunque no esté mergeada (se pueden perder commits)",
+        "Forzar aunque no esté fusionada (se pueden perder commits)",
         "Force even if not merged (commits may be lost)"
     ),
     entry!(
@@ -1122,7 +1225,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "repo.branch_delete_safe",
-        "Si la rama no está mergeada, git rechazará el borrado y no se perderá nada.",
+        "Si la rama no está fusionada, git rechazará el borrado y no se perderá nada.",
         "If the branch is not merged, git rejects the deletion and nothing is lost."
     ),
     // ─────────── Historial / grafo ───────────
@@ -1150,18 +1253,28 @@ pub const DICT: &[Entry] = &[
     entry!("graph.filter_from", "Desde", "From"),
     entry!("graph.filter_to", "Hasta", "To"),
     entry!("graph.filter_path", "Ruta de archivo…", "File path…"),
-    entry!("graph.filter_merges_with", "Con merges", "With merges"),
+    entry!("graph.filter_merges_with", "Con fusiones", "With merges"),
     entry!(
         "graph.filter_merges_without",
-        "Sin merges",
+        "Sin fusiones",
         "Without merges"
     ),
-    entry!("graph.filter_merges_only", "Solo merges", "Only merges"),
+    entry!("graph.filter_merges_only", "Solo fusiones", "Only merges"),
     entry!("graph.loading", "Cargando historial…", "Loading history…"),
     entry!(
         "graph.load_failed",
         "No se pudo cargar el historial",
         "Could not load history"
+    ),
+    entry!(
+        "graph.reveal_filtered",
+        "El commit de la rama queda fuera de los filtros activos",
+        "The branch commit is outside the active filters"
+    ),
+    entry!(
+        "graph.reveal_not_found",
+        "El commit de la rama no se encontró en el historial cargado",
+        "The branch commit was not found in the loaded history"
     ),
     entry!(
         "graph.empty_repo",
@@ -1250,7 +1363,8 @@ pub const DICT: &[Entry] = &[
         "↓ en remoto, sin bajar",
         "↓ on remote, not pulled"
     ),
-    entry!("graph.commits", "{n} commits", "{n} commits"),
+    entry!("graph.commits_one", "{n} commit", "{n} commit"),
+    entry!("graph.commits_many", "{n} commits", "{n} commits"),
     entry!("graph.wip", "Cambios sin commit", "Uncommitted changes"),
     entry!(
         "graph.wip_open",
@@ -1262,13 +1376,19 @@ pub const DICT: &[Entry] = &[
         "Ver y preparar los cambios pendientes sin salir del historial",
         "View and stage pending changes without leaving history"
     ),
+    entry!(
+        "graph.wip_in_changes",
+        "Abrir en la vista Cambios",
+        "Open in the Changes view"
+    ),
+    entry!("graph.wip_stash", "Guardar en stash…", "Save to stash…"),
     entry!("graph.parent", "Ir al commit padre", "Go to parent commit"),
     entry!(
         "graph.compare_parent",
         "Calcular los archivos y el diff contra el padre {n}",
         "Compute files and diff against parent {n}"
     ),
-    entry!("graph.merge_prefix", "Merge: ", "Merge: "),
+    entry!("graph.merge_prefix", "Fusión: ", "Merge: "),
     entry!(
         "graph.compare_parent_aria",
         "Comparar el commit con un padre",
@@ -1276,7 +1396,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("graph.vs_parent", "vs padre {n}", "vs parent {n}"),
     // ─────────── Cambios ───────────
-    entry!("changes.staged", "Preparados (staged)", "Staged"),
+    entry!("changes.staged", "Preparados", "Staged"),
     entry!("changes.identity_local", "Este repo", "This repo"),
     entry!("changes.identity_global", "Global", "Global"),
     entry!("changes.identity_none", "Sin identidad", "No identity"),
@@ -1297,7 +1417,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "changes.identity_no_warning_hint",
-        "Git usará la identidad global si existe. Aplica un perfil para no commitear con el email equivocado.",
+        "Git usará la identidad global si existe. Aplica un perfil para no hacer commit con el email equivocado.",
         "Git will use the global identity if it exists. Apply a profile to avoid committing with the wrong email."
     ),
     entry!(
@@ -1333,7 +1453,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "changes.identity_will_commit",
-        "Vas a commitear como {email}",
+        "Harás commit como {email}",
         "You are about to commit as {email}"
     ),
     entry!(
@@ -1342,9 +1462,14 @@ pub const DICT: &[Entry] = &[
         "The rule suggests “{name}” for this repository."
     ),
     entry!(
-        "changes.conflict_bar",
-        "{n} archivo(s) en conflicto",
-        "{n} conflicted file(s)"
+        "changes.conflict_bar_one",
+        "{n} archivo en conflicto",
+        "{n} conflicted file"
+    ),
+    entry!(
+        "changes.conflict_bar_many",
+        "{n} archivos en conflicto",
+        "{n} conflicted files"
     ),
     entry!(
         "changes.ai_writing",
@@ -1375,7 +1500,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "changes.unstaged_done",
-        "Cambios quitados de staged",
+        "Cambios quitados de preparados",
         "Changes unstaged"
     ),
     entry!(
@@ -1424,6 +1549,12 @@ pub const DICT: &[Entry] = &[
     entry!("changes.open_all", "Abrir todo", "Open all"),
     entry!("changes.stage_all", "Preparar todo", "Stage all"),
     entry!("changes.unstage_all", "Quitar todo", "Unstage all"),
+    entry!("changes.discard_all", "Descartar todo", "Discard all"),
+    entry!(
+        "changes.discard_file",
+        "Descartar cambios",
+        "Discard changes"
+    ),
     entry!(
         "changes.conflicts_hint",
         "Puedes resolverlos a mano o pedir propuestas a la IA.",
@@ -1555,7 +1686,7 @@ pub const DICT: &[Entry] = &[
     entry!("changes.clear", "Limpiar", "Clear"),
     entry!(
         "changes.unstage_selection",
-        "Quitar de staged las líneas seleccionadas",
+        "Quitar de preparados las líneas seleccionadas",
         "Unstage selected lines"
     ),
     entry!(
@@ -1608,8 +1739,8 @@ pub const DICT: &[Entry] = &[
     entry!("changes.ai_review", "Revisar propuesta", "Review proposal"),
     entry!(
         "changes.ai_pending",
-        "{pending} de {total} archivo(s) tienen propuesta pendiente. Nada se aplica ni se marca como resuelto hasta que revises cada archivo.",
-        "{pending} of {total} file(s) have a pending proposal. Nothing is applied or marked resolved until you review each file."
+        "Archivos con propuesta pendiente: {pending} de {total}. Nada se aplica ni se marca como resuelto hasta que revises cada archivo.",
+        "Files with a pending proposal: {pending} of {total}. Nothing is applied or marked resolved until you review each file."
     ),
     entry!(
         "changes.discard_selection_title",
@@ -1674,6 +1805,10 @@ pub const DICT: &[Entry] = &[
     entry!("settings.theme_dark", "Oscuro", "Dark"),
     entry!("settings.theme_light", "Claro", "Light"),
     entry!("settings.theme_system", "Según el sistema", "Follow system"),
+    entry!("settings.group_appearance", "Apariencia", "Appearance"),
+    entry!("settings.group_tools", "Herramientas", "Tools"),
+    entry!("settings.group_behavior", "Comportamiento", "Behavior"),
+    entry!("settings.group_privacy", "Privacidad", "Privacy"),
     entry!(
         "settings.git_path",
         "Ruta del binario git",
@@ -1709,10 +1844,14 @@ pub const DICT: &[Entry] = &[
         "Detectado gh {version}",
         "Detected gh {version}"
     ),
-    entry!("settings.pull_mode", "Al hacer pull", "When pulling"),
+    entry!(
+        "settings.pull_mode",
+        "Al actualizar la rama",
+        "When pulling"
+    ),
     entry!(
         "settings.pull_merge",
-        "Merge (por defecto)",
+        "Fusión (por defecto)",
         "Merge (default)"
     ),
     entry!("settings.pull_rebase", "Rebase", "Rebase"),
@@ -1733,7 +1872,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.auto_refresh_help",
-        "Actualiza en segundo plano el estado de las tarjetas visibles. No ejecuta fetch de red.",
+        "Recarga en segundo plano el estado de las tarjetas visibles. No trae cambios de la red.",
         "Refreshes visible cards in the background. It does not run a network fetch."
     ),
     entry!("settings.auto_refresh_off", "Desactivado", "Off"),
@@ -1742,10 +1881,14 @@ pub const DICT: &[Entry] = &[
         "Cada {n} min",
         "Every {n} min"
     ),
-    entry!("settings.auto_fetch", "Fetch automático", "Automatic fetch"),
+    entry!(
+        "settings.auto_fetch",
+        "Traer automáticamente",
+        "Automatic fetch"
+    ),
     entry!(
         "settings.auto_fetch_help",
-        "Comprueba en segundo plano si hay cambios en los remotos del repositorio abierto (fetch --prune). Nunca pide credenciales: si falla, lo verás en la barra del repositorio.",
+        "Comprueba en segundo plano si hay cambios en los remotos del repositorio abierto, los trae y limpia las ramas remotas borradas. Nunca pide credenciales: si falla, lo verás en la barra del repositorio.",
         "Checks the open repository's remotes for changes in the background (fetch --prune). It never asks for credentials: if it fails, you'll see it in the repository toolbar."
     ),
     entry!(
@@ -2205,7 +2348,8 @@ pub const DICT: &[Entry] = &[
     entry!("github.prs", "Pull requests", "Pull requests"),
     entry!("github.issues", "Issues", "Issues"),
     entry!("github.notifications", "Notificaciones", "Notifications"),
-    entry!("github.open_count", "{n} abiertas", "{n} open"),
+    entry!("github.open_count_one", "{n} abierta", "{n} open"),
+    entry!("github.open_count_many", "{n} abiertas", "{n} open"),
     entry!("github.unread_count", "{n} sin leer", "{n} unread"),
     entry!(
         "github.filter_prs",
@@ -2235,7 +2379,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github.refresh_hint",
-        "Actualizar el estado de GitHub",
+        "Recargar el estado de GitHub",
         "Refresh GitHub status"
     ),
     entry!("github.discussion", "Discusión", "Discussion"),
@@ -2277,9 +2421,9 @@ pub const DICT: &[Entry] = &[
     entry!("github.new_pr", "Nueva PR", "New PR"),
     entry!("github.new_issue", "Nueva issue", "New issue"),
     entry!(
-        "github.activate_when_ready",
-        "GitHub se activa cuando gh esté listo",
-        "GitHub enables once gh is ready"
+        "github.status_failed",
+        "No se pudo comprobar GitHub CLI",
+        "Could not check GitHub CLI"
     ),
     entry!(
         "github.session_note",
@@ -2300,7 +2444,7 @@ pub const DICT: &[Entry] = &[
     entry!("github.no_commits", "Sin commits.", "No commits."),
     entry!(
         "github.checkout_pr",
-        "Hacer checkout de esta PR",
+        "Cambiar a esta PR",
         "Check out this PR"
     ),
     entry!("github.select_pr", "Selecciona una PR", "Select a PR"),
@@ -2338,7 +2482,12 @@ pub const DICT: &[Entry] = &[
     entry!("github.wants_merge", "quiere fusionar", "wants to merge"),
     entry!("github.into", "en", "into"),
     entry!(
-        "github.files_count",
+        "github.files_count_one",
+        "+{added} −{removed} · {n} archivo",
+        "+{added} −{removed} · {n} file"
+    ),
+    entry!(
+        "github.files_count_many",
         "+{added} −{removed} · {n} archivos",
         "+{added} −{removed} · {n} files"
     ),
@@ -2366,7 +2515,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("github.checks", "Checks", "Checks"),
     entry!("github.commits", "Commits", "Commits"),
-    entry!("github.checkout_continue", "Hacer checkout", "Check out"),
+    entry!("github.checkout_continue", "Cambiar a la rama", "Check out"),
     entry!("github.draft_badge", "Borrador", "Draft"),
     // ─────────── Archivos cambiados / estados de git ───────────
     entry!("files.added", "Añadido", "Added"),
@@ -2413,7 +2562,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "changed_files.unstage_file",
-        "Quitar de staged",
+        "Quitar de preparados",
         "Unstage file"
     ),
     entry!("changed_files.stage_file", "Preparar archivo", "Stage file"),
@@ -2469,12 +2618,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "changed_files.unstaged_ok",
-        "Archivos quitados de staged",
+        "Archivos quitados de preparados",
         "Files unstaged"
     ),
     entry!(
         "changed_files.unstage_failed",
-        "No se pudieron quitar de staged",
+        "No se pudieron quitar de preparados",
         "Could not unstage"
     ),
     entry!(
@@ -2502,7 +2651,7 @@ pub const DICT: &[Entry] = &[
     entry!("changed_files.stage_action", "Preparar", "Stage"),
     entry!(
         "changed_files.unstage_action",
-        "Quitar de staged",
+        "Quitar de preparados",
         "Unstage"
     ),
     entry!(
@@ -2522,9 +2671,14 @@ pub const DICT: &[Entry] = &[
         "Discard changes?"
     ),
     entry!(
-        "changed_files.discard_count",
-        "Descartar {n} archivo(s)",
-        "Discard {n} file(s)"
+        "changed_files.discard_count_one",
+        "Descartar {n} archivo",
+        "Discard {n} file"
+    ),
+    entry!(
+        "changed_files.discard_count_many",
+        "Descartar {n} archivos",
+        "Discard {n} files"
     ),
     entry!(
         "changed_files.discard_warning",
@@ -2653,7 +2807,11 @@ pub const DICT: &[Entry] = &[
         "Modifica archivos con seguimiento o incluye los nuevos en el diálogo.",
         "Modify tracked files or include new ones in the dialog."
     ),
-    entry!("repo.pull_title", "Pull · {kind}", "Pull · {kind}"),
+    entry!(
+        "repo.pull_title",
+        "Actualizar desde el remoto · {kind}",
+        "Pull · {kind}"
+    ),
     entry!("repo.last_stash", "último stash", "last stash"),
     entry!(
         "changes.nothing_staged",
@@ -2686,7 +2844,11 @@ pub const DICT: &[Entry] = &[
         "La IA no pudo explicar el commit",
         "The AI could not explain the commit"
     ),
-    entry!("graph.checkout_done", "Checkout hecho", "Checkout done"),
+    entry!(
+        "graph.checkout_done",
+        "Cambiado a este commit",
+        "Checkout done"
+    ),
     entry!(
         "graph.checkout_moved",
         "HEAD movido al commit",
@@ -2694,13 +2856,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "graph.checkout_failed",
-        "No se pudo hacer checkout",
+        "No se pudo cambiar a este commit",
         "Could not check out"
     ),
     entry!("graph.sha_copied", "SHA copiado", "SHA copied"),
     entry!(
         "graph.checkout_this",
-        "Checkout this commit",
+        "Cambiar a este commit",
         "Checkout this commit"
     ),
     entry!("graph.copy_sha", "Copy commit sha", "Copy commit sha"),
@@ -2727,12 +2889,12 @@ pub const DICT: &[Entry] = &[
     // ─────────── F-02.6 · Arrastrar ramas en el grafo ───────────
     entry!(
         "graph.drop_ff",
-        "Fast-forward de {branch} a {to}",
+        "Avance rápido de {branch} a {to}",
         "Fast-forward {branch} to {to}"
     ),
     entry!(
         "graph.drop_merge",
-        "Merge de {source} en {into}…",
+        "Fusionar {source} en {into}…",
         "Merge {source} into {into}…"
     ),
     entry!(
@@ -2747,7 +2909,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "graph.drop_needs_checkout",
-        "Haz checkout de {branch} primero",
+        "Cambia primero a {branch}",
         "Check out {branch} first"
     ),
     entry!(
@@ -2757,7 +2919,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "graph.drag_ref_hint",
-        "Arrastra la rama sobre otra para hacer merge, rebase o reset",
+        "Arrastra la rama sobre otra para fusionarlas, hacer rebase o reset",
         "Drag the branch onto another to merge, rebase or reset"
     ),
     // ─────────── F-02.5 (#173) · Grafo inmersivo ───────────
@@ -2850,7 +3012,7 @@ pub const DICT: &[Entry] = &[
         "With worktree"
     ),
     entry!("graph_focus.quick_tag", "Con tag", "With tag"),
-    entry!("graph_focus.quick_merges", "Merges", "Merges"),
+    entry!("graph_focus.quick_merges", "Fusiones", "Merges"),
     entry!("graph_focus.chip_text", "Texto", "Text"),
     entry!("graph_focus.chip_author", "Autor", "Author"),
     entry!("graph_focus.chip_line", "Línea aislada", "Isolated line"),
@@ -2902,7 +3064,7 @@ pub const DICT: &[Entry] = &[
         "and {n} more files"
     ),
     entry!("graph_focus.open_detail", "Abrir detalle", "Open detail"),
-    entry!("graph_focus.checkout", "Checkout aquí", "Checkout here"),
+    entry!("graph_focus.checkout", "Cambiar aquí", "Checkout here"),
     entry!("graph_focus.follow_route", "Seguir ruta", "Follow route"),
     entry!(
         "graph_focus.isolate_line",
@@ -2962,8 +3124,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "graph.column_width_aria",
-        "Ancho de la columna {name}",
-        "Width of the {name} column"
+        "Ancho de la columna {column}",
+        "Width of the {column} column"
     ),
     entry!(
         "graph.column_reset_hint",
@@ -3012,7 +3174,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github_repos.refresh_aria",
-        "Actualizar repositorios",
+        "Recargar repositorios",
         "Refresh repositories"
     ),
     entry!(
@@ -3064,12 +3226,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "remotes.force_push",
-        "Force push con lease…",
+        "Forzar publicación con lease…",
         "Force push with lease…"
     ),
     entry!(
         "remotes.force_push_aria",
-        "Force push con lease en el remoto {name}",
+        "Forzar publicación con lease en el remoto {name}",
         "Force push with lease to remote {name}"
     ),
     entry!("remotes.edit", "Editar remoto", "Edit remote"),
@@ -3122,7 +3284,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "health.start_maintenance_hint",
-        "Git registrará este repositorio y creará una tarea en el planificador del sistema (cron, launchd o el Programador de tareas). Se ejecutarán tareas como gc, commit-graph y prefetch en segundo plano. No modifica tus commits ni tus archivos.",
+        "Git registrará este repositorio y creará una tarea en el planificador del sistema (cron, launchd o el Programador de tareas). Se ejecutarán tareas como gc, commit-graph y traer los remotos en segundo plano. No modifica tus commits ni tus archivos.",
         "Git will register this repository and create a task in the system scheduler (cron, launchd or Task Scheduler). Tasks such as gc, commit-graph and prefetch run in the background. It does not modify your commits or files."
     ),
     entry!("health.schedule", "Programar", "Schedule"),
@@ -3137,9 +3299,14 @@ pub const DICT: &[Entry] = &[
         "The scheduled task will be removed and the repository will stop receiving automatic maintenance. No data is deleted."
     ),
     entry!(
-        "health.integrity_problems",
-        "{n} problema(s) de integridad",
-        "{n} integrity problem(s)"
+        "health.integrity_problems_one",
+        "{n} problema de integridad",
+        "{n} integrity problem"
+    ),
+    entry!(
+        "health.integrity_problems_many",
+        "{n} problemas de integridad",
+        "{n} integrity problems"
     ),
     entry!(
         "health.integrity_ok_hint",
@@ -3184,7 +3351,7 @@ pub const DICT: &[Entry] = &[
     entry!("health.unscheduled", "Sin programar", "Not scheduled"),
     entry!(
         "health.maintenance_hint",
-        "El mantenimiento automático ejecuta gc, commit-graph, prefetch y otras tareas en segundo plano. No modifica commits ni archivos de trabajo.",
+        "El mantenimiento automático ejecuta gc, commit-graph, trae los remotos y hace otras tareas en segundo plano. No modifica commits ni archivos de trabajo.",
         "Automatic maintenance runs gc, commit-graph, prefetch and other tasks in the background. It does not modify commits or working files."
     ),
     entry!(
@@ -3401,7 +3568,8 @@ pub const DICT: &[Entry] = &[
     ),
     // ─────────── Auditoría, terminal y visores ───────────
     entry!("audit.no_output", "Sin salida", "No output"),
-    entry!("audit.count", "{n} comandos", "{n} commands"),
+    entry!("audit.count_one", "{n} comando", "{n} command"),
+    entry!("audit.count_many", "{n} comandos", "{n} commands"),
     entry!("audit.count_filtered", "{n} de {all}", "{n} of {all}"),
     entry!(
         "terminal.none_suffix",
@@ -3491,9 +3659,14 @@ pub const DICT: &[Entry] = &[
     entry!("stashes.verb_pop", "Aplicar y borrar", "Apply and drop"),
     entry!("stashes.verb_drop", "Borrar stash", "Drop stash"),
     entry!(
-        "stashes.conflicts_before",
-        "{n} archivo(s) en conflicto. Resuélvelos antes de continuar.",
-        "{n} conflicted file(s). Resolve them before continuing."
+        "stashes.conflicts_before_one",
+        "{n} archivo en conflicto. Resuélvelo antes de continuar.",
+        "{n} conflicted file. Resolve it before continuing."
+    ),
+    entry!(
+        "stashes.conflicts_before_many",
+        "{n} archivos en conflicto. Resuélvelos antes de continuar.",
+        "{n} conflicted files. Resolve them before continuing."
     ),
     entry!(
         "stashes.applied_dropped",
@@ -3501,6 +3674,11 @@ pub const DICT: &[Entry] = &[
         "Stash applied and dropped"
     ),
     entry!("stashes.dropped", "Stash borrado", "Stash dropped"),
+    entry!(
+        "stashes.gone",
+        "El stash ya no está en la pila; no se ha hecho nada",
+        "The stash is no longer in the stack; nothing was done"
+    ),
     entry!(
         "stashes.pop_hint",
         "Se aplican los cambios y el stash se elimina de la pila.",
@@ -3538,9 +3716,14 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("stashes.no_branch", "sin rama", "no branch"),
     entry!(
-        "stashes.conflicts_review",
-        "{n} archivo(s) en conflicto. Revísalos en Cambios.",
-        "{n} conflicted file(s). Review them in Changes."
+        "stashes.conflicts_review_one",
+        "{n} archivo en conflicto. Revísalo en Cambios.",
+        "{n} conflicted file. Review it in Changes."
+    ),
+    entry!(
+        "stashes.conflicts_review_many",
+        "{n} archivos en conflicto. Revísalos en Cambios.",
+        "{n} conflicted files. Review them in Changes."
     ),
     entry!(
         "stashes.diff_aria",
@@ -3624,30 +3807,41 @@ pub const DICT: &[Entry] = &[
     entry!("tags.publish_title", "Publicar tags", "Publish tags"),
     entry!("tags.published", "Tags publicados", "Tags published"),
     entry!(
-        "tags.published_count",
-        "{n} tag(s) enviados al remoto",
-        "{n} tag(s) pushed to the remote"
+        "tags.published_count_one",
+        "{n} tag enviado al remoto",
+        "{n} tag pushed to the remote"
+    ),
+    entry!(
+        "tags.published_count_many",
+        "{n} tags enviados al remoto",
+        "{n} tags pushed to the remote"
     ),
     entry!(
         "tags.publish_errors",
-        "Push de tags con errores",
+        "Tags publicados con errores",
         "Tag push with errors"
     ),
     entry!(
         "tags.publish_failed_count",
-        "{failed} de {total} tag(s) fallaron",
-        "{failed} of {total} tag(s) failed"
+        "Tags con fallo: {failed} de {total}",
+        "Failed tags: {failed} of {total}"
     ),
     entry!(
         "tags.publish_failed",
         "No se pudieron publicar los tags",
         "Could not publish the tags"
     ),
-    entry!("tags.publish_send", "Se enviarán ", "Will push "),
+    entry!("tags.publish_send_one", "Se enviará ", "Will push "),
+    entry!("tags.publish_send_many", "Se enviarán ", "Will push "),
     entry!(
-        "tags.publish_send_suffix",
-        " tag(s) al remoto con ",
-        " tag(s) to the remote with "
+        "tags.publish_send_suffix_one",
+        " tag al remoto con ",
+        " tag to the remote with "
+    ),
+    entry!(
+        "tags.publish_send_suffix_many",
+        " tags al remoto con ",
+        " tags to the remote with "
     ),
     entry!("tags.publish", "Publicar", "Publish"),
     entry!(
@@ -3864,7 +4058,12 @@ pub const DICT: &[Entry] = &[
         "Could not save the worktree colors"
     ),
     entry!(
-        "worktrees.dirty_count",
+        "worktrees.dirty_count_one",
+        "{n} cambio sin commit",
+        "{n} uncommitted change"
+    ),
+    entry!(
+        "worktrees.dirty_count_many",
         "{n} cambios sin commit",
         "{n} uncommitted changes"
     ),
@@ -3875,6 +4074,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("worktrees.none", "Sin worktrees", "No worktrees"),
     entry!("worktrees.main", "principal", "main"),
+    entry!("worktrees.new_short", "Nuevo worktree", "New worktree"),
     entry!(
         "worktrees.offline",
         "unidad desconectada",
@@ -3901,9 +4101,14 @@ pub const DICT: &[Entry] = &[
         "This worktree has "
     ),
     entry!(
-        "worktrees.delete_terminal_suffix",
-        " terminal(es) abierta(s). Se cerrarán antes de eliminarlo.",
-        " open terminal(s). They will be closed before deleting it."
+        "worktrees.delete_terminal_suffix_one",
+        " terminal abierta. Se cerrará antes de eliminarlo.",
+        " open terminal. It will be closed before deleting it."
+    ),
+    entry!(
+        "worktrees.delete_terminal_suffix_many",
+        " terminales abiertas. Se cerrarán antes de eliminarlo.",
+        " open terminals. They will be closed before deleting it."
     ),
     entry!(
         "worktrees.delete_dirty_prefix",
@@ -3922,24 +4127,39 @@ pub const DICT: &[Entry] = &[
         "Force deletion (those changes will be lost)"
     ),
     entry!(
+        "worktrees.delete_status_unknown",
+        "No se pudo leer el estado de este worktree (git status falló): puede tener cambios sin commit. Solo se puede eliminar forzando el borrado.",
+        "Could not read this worktree's status (git status failed): it may have uncommitted changes. It can only be deleted by forcing it."
+    ),
+    entry!(
         "worktrees.delete_force_hint",
-        "Marca «forzar» para poder eliminar un worktree con cambios.",
-        "Check “force” to delete a worktree with changes."
+        "Marca «forzar» para poder eliminar un worktree con cambios o cuyo estado no se pudo leer.",
+        "Check “force” to delete a worktree with changes or whose status could not be read."
     ),
     entry!(
         "worktrees.delete_branch",
-        "Borrar también la rama {branch} (está mergeada)",
+        "Borrar también la rama {branch} (está fusionada)",
         "Also delete branch {branch} (it is merged)"
     ),
     entry!(
-        "worktrees.delete_terminals_prefix",
+        "worktrees.delete_terminals_prefix_one",
+        "Se cerrará ",
+        "Will close "
+    ),
+    entry!(
+        "worktrees.delete_terminals_prefix_many",
         "Se cerrarán ",
         "Will close "
     ),
     entry!(
-        "worktrees.delete_terminals_suffix",
-        " terminal(es) de este worktree antes de eliminarlo.",
-        " terminal(s) of this worktree before deleting it."
+        "worktrees.delete_terminals_suffix_one",
+        " terminal de este worktree antes de eliminarlo.",
+        " terminal of this worktree before deleting it."
+    ),
+    entry!(
+        "worktrees.delete_terminals_suffix_many",
+        " terminales de este worktree antes de eliminarlo.",
+        " terminals of this worktree before deleting it."
     ),
     entry!(
         "worktrees.delete_force_warning",
@@ -4028,7 +4248,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github.checkout_stash_message",
-        "Antes del checkout de la PR #{number}",
+        "Antes de cambiar a la PR #{number}",
         "Before checking out PR #{number}"
     ),
     entry!(
@@ -4038,7 +4258,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github.checkout_done_title",
-        "Checkout de la PR #{number}",
+        "Cambiado a la PR #{number}",
         "Checkout of PR #{number}"
     ),
     entry!(
@@ -4053,7 +4273,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github.checkout_pr_failed",
-        "No se pudo hacer checkout de la PR",
+        "No se pudo cambiar a la PR",
         "Could not check out the PR"
     ),
     entry!(
@@ -4125,7 +4345,7 @@ pub const DICT: &[Entry] = &[
     entry!("github.mark_read", "Marcar como leída", "Mark as read"),
     entry!(
         "github.checkout_title",
-        "Checkout de la PR #{number}",
+        "Cambiar a la PR #{number}",
         "Checkout of PR #{number}"
     ),
     entry!(
@@ -4136,7 +4356,7 @@ pub const DICT: &[Entry] = &[
     entry!("github.checkout_dirty_prefix", "Tienes ", "You have "),
     entry!(
         "github.checkout_dirty_suffix",
-        " cambios sin commit. Para no perderlos, se guardarán en el stash antes del checkout.",
+        " cambios sin commit. Para no perderlos, se guardarán en el stash antes de cambiar de rama.",
         " uncommitted changes. To avoid losing them, they will be stashed before checkout."
     ),
     entry!(
@@ -4185,7 +4405,7 @@ pub const DICT: &[Entry] = &[
     // ─────────── Asistente: diálogos y mensajes ───────────
     entry!(
         "assistant.staged_attachment",
-        "Cambios en staged",
+        "Cambios preparados",
         "Staged changes"
     ),
     entry!(
@@ -4227,15 +4447,19 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "assistant.command_review_hint",
-        "Revisar y ejecutar con un wizard; nunca se ejecuta sin confirmar",
+        "Revisar y ejecutar con un asistente paso a paso; nunca se ejecuta sin confirmar",
         "Review and run with a wizard; nothing runs without confirmation"
     ),
     entry!(
         "assistant.run_wizard_button",
-        "Ejecutar con wizard",
+        "Ejecutar paso a paso",
         "Run with wizard"
     ),
-    entry!("assistant.open_wizard", "Abrir wizard", "Open wizard"),
+    entry!(
+        "assistant.open_wizard",
+        "Abrir asistente paso a paso",
+        "Open wizard"
+    ),
     entry!("assistant.review", "Revisar", "Review"),
     entry!(
         "assistant.no_safe_command",
@@ -4388,7 +4612,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "assistant.pr_prepared_hint",
-        "Completa el wizard y crea la PR",
+        "Completa el asistente paso a paso y crea la PR",
         "Complete the wizard and create the PR"
     ),
     entry!(
@@ -4498,7 +4722,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github.pr_head_unpublished",
-        "La rama {name} aún no está publicada. Haz push primero.",
+        "La rama {name} aún no está publicada. Publícala primero.",
         "Branch {name} is not published yet. Push it first."
     ),
     entry!(
@@ -4514,7 +4738,7 @@ pub const DICT: &[Entry] = &[
     entry!("github.pr_unpublished_prefix", "La rama ", "The branch "),
     entry!(
         "github.pr_unpublished_hint",
-        " todavía no está publicada. Súbela con Push (o «Publicar») en la barra superior y vuelve a intentarlo.",
+        " todavía no está publicada. Publícala con «Publicar» en la barra superior y vuelve a intentarlo.",
         " is not published yet. Push it (or “Publish”) from the top bar and try again."
     ),
     entry!("github.pr_base_label", "Rama base", "Base branch"),
@@ -4766,7 +4990,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github.issue_branch_created_hint",
-        "Checkout realizado desde la issue #{number}. Si tu gh admite issue develop, la rama queda ligada en GitHub.",
+        "Rama creada desde la issue #{number} y activa. Si tu gh admite issue develop, la rama queda ligada en GitHub.",
         "Checked out from issue #{number}. If your gh supports issue develop, the branch is linked on GitHub."
     ),
     entry!(
@@ -4809,7 +5033,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github.issue_branch_clean",
-        "Árbol limpio: se puede crear la rama y hacer checkout.",
+        "Árbol limpio: se puede crear la rama y cambiar a ella.",
         "Clean tree: the branch can be created and checked out."
     ),
     entry!("github.issue_branch_summary_issue", "Issue", "Issue"),
@@ -4830,14 +5054,19 @@ pub const DICT: &[Entry] = &[
         "Checking…"
     ),
     entry!(
-        "github.issue_branch_dirty_count",
+        "github.issue_branch_dirty_count_one",
+        "{n} cambio sin commit",
+        "{n} uncommitted change"
+    ),
+    entry!(
+        "github.issue_branch_dirty_count_many",
         "{n} cambios sin commit",
         "{n} uncommitted changes"
     ),
     entry!("github.issue_branch_clean_short", "Limpio", "Clean"),
     entry!(
         "github.issue_branch_note",
-        "Se crea la rama local y se hace checkout. Si tu gh no admite «issue develop», Arka usará git switch -c y la rama igualmente quedará lista.",
+        "Se crea la rama local y se cambia a ella. Si tu gh no admite «issue develop», Arka usará git switch -c y la rama igualmente quedará lista.",
         "The local branch is created and checked out. If your gh does not support “issue develop”, Arka uses git switch -c and the branch is still ready."
     ),
     entry!(
@@ -4850,7 +5079,7 @@ pub const DICT: &[Entry] = &[
     entry!("github.issue_branch_step_summary", "Resumen", "Summary"),
     entry!(
         "github.issue_branch_create_checkout",
-        "Crear rama y checkout",
+        "Crear rama y cambiar a ella",
         "Create branch and check out"
     ),
     // ─────────── Asistente ───────────
@@ -5104,7 +5333,7 @@ pub const DICT: &[Entry] = &[
         "Pregunta sobre el repositorio…",
         "Ask about the repository…"
     ),
-    entry!("assistant.staged", "Cambios en staged", "Staged changes"),
+    entry!("assistant.staged", "Cambios preparados", "Staged changes"),
     entry!("assistant.conflicts", "Conflictos", "Conflicts"),
     entry!("assistant.current_pr", "PR actual", "Current PR"),
     entry!("assistant.commit_label", "Commit", "Commit"),
@@ -5161,8 +5390,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "health.load_failed",
-        "No se pudo leer la salud del repositorio: ",
-        "Could not read the repository health: "
+        "No se pudo leer la salud del repositorio",
+        "Could not read the repository health"
     ),
     entry!("health.object_store", "Almacén de objetos", "Object store"),
     entry!("health.loose_objects", "Objetos sueltos", "Loose objects"),
@@ -5178,7 +5407,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "health.optimize_hint_aria",
-        "Abrir el wizard de optimización (git gc)",
+        "Abrir el asistente paso a paso de optimización (git gc)",
         "Open the optimization wizard (git gc)"
     ),
     entry!("health.remotes", "Ramas remotas", "Remote branches"),
@@ -5195,12 +5424,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "health.fetch_prune",
-        "Actualizar remotos (fetch --prune)",
+        "Traer y limpiar remotos",
         "Update remotes (fetch --prune)"
     ),
     entry!(
         "health.fetch_prune_hint",
-        "Ejecutar git fetch --all --prune",
+        "Trae todos los remotos y limpia las ramas remotas que ya no existen",
         "Run git fetch --all --prune"
     ),
     entry!("health.worktrees", "Worktrees", "Worktrees"),
@@ -5244,13 +5473,13 @@ pub const DICT: &[Entry] = &[
         "Recomendaciones",
         "Recommendations"
     ),
-    entry!("health.retry", "Reintentar", "Retry"),
     entry!("health.no_remotes", "sin remotos", "no remotes"),
-    entry!("health.stale_branches", "{n} obsoleta(s)", "{n} stale"),
+    entry!("health.stale_branches_one", "{n} obsoleta", "{n} stale"),
+    entry!("health.stale_branches_many", "{n} obsoletas", "{n} stale"),
     entry!(
         "health.maintenance_query_failed",
-        "No se pudo consultar el mantenimiento: ",
-        "Could not query maintenance: "
+        "No se pudo consultar el mantenimiento",
+        "Could not query maintenance"
     ),
     entry!(
         "health.integrity_hint",
@@ -5258,6 +5487,89 @@ pub const DICT: &[Entry] = &[
         "Checks that every object and reference in the repository can be read. It changes nothing: read-only."
     ),
     entry!("health.clean_orphans", "Limpiar huérfanos", "Clean orphans"),
+    entry!(
+        "health.worktrees_secondary",
+        "Worktrees secundarios",
+        "Secondary worktrees"
+    ),
+    entry!("health.remove_all", "Borrar todos", "Delete all"),
+    entry!(
+        "health.remove_all_aria",
+        "Borrar todos los worktrees secundarios",
+        "Delete all secondary worktrees"
+    ),
+    entry!(
+        "health.remove_all_title",
+        "Borrar todos los worktrees",
+        "Delete all worktrees"
+    ),
+    entry!("health.remove_all_step_summary", "Resumen", "Summary"),
+    entry!("health.remove_all_step_confirm", "Confirmar", "Confirm"),
+    entry!(
+        "health.remove_all_hint",
+        "Se eliminarán las carpetas de estos worktrees. El worktree principal no se toca.",
+        "These worktrees' folders will be deleted. The main worktree is left untouched."
+    ),
+    entry!(
+        "health.remove_all_skip_locked",
+        "bloqueado: se omite",
+        "locked: skipped"
+    ),
+    entry!(
+        "health.remove_all_skip_offline",
+        "desconectado: se omite",
+        "offline: skipped"
+    ),
+    entry!(
+        "health.remove_all_skip_dirty",
+        "cambios sin commit: se omite",
+        "uncommitted changes: skipped"
+    ),
+    entry!(
+        "health.remove_all_skip_status_unknown",
+        "no se pudo leer su estado: se omite salvo que fuerces",
+        "status could not be read: skipped unless you force"
+    ),
+    entry!(
+        "health.remove_all_nothing",
+        "No hay ningún worktree que se pueda borrar con estas opciones.",
+        "No worktree can be deleted with these options."
+    ),
+    entry!(
+        "health.remove_all_force",
+        "Forzar: borrar también los que tienen cambios sin commit o un estado ilegible (se perderán sus cambios)",
+        "Force: also delete those with uncommitted changes or an unreadable status (their changes will be lost)"
+    ),
+    entry!(
+        "health.remove_all_branches_kept",
+        "Las ramas se conservan; solo se borran las carpetas de trabajo. Sus terminales se cerrarán.",
+        "Branches are kept; only the working folders are deleted. Their terminals will be closed."
+    ),
+    entry!(
+        "health.remove_all_warning",
+        "Vas a borrar {n} worktrees. Esta acción no se puede deshacer.",
+        "You are about to delete {n} worktrees. This cannot be undone."
+    ),
+    entry!(
+        "health.remove_all_force_warning",
+        "Los cambios sin commit de esos worktrees se perderán.",
+        "Uncommitted changes in those worktrees will be lost."
+    ),
+    entry!(
+        "health.remove_all_button",
+        "Borrar {n} worktrees",
+        "Delete {n} worktrees"
+    ),
+    entry!(
+        "health.remove_all_done",
+        "Worktrees eliminados",
+        "Worktrees deleted"
+    ),
+    entry!(
+        "health.remove_all_failed",
+        "No se pudieron eliminar todos los worktrees",
+        "Not every worktree could be deleted"
+    ),
     entry!("health.score", "Salud", "Health"),
     entry!(
         "health.score_aria",
@@ -5284,9 +5596,14 @@ pub const DICT: &[Entry] = &[
     entry!("health.check_remotes_ok", "Al día", "Up to date"),
     entry!("health.check_worktrees_ok", "Sin huérfanos", "No orphans"),
     entry!(
-        "health.check_worktrees_warn",
-        "{n} huérfano(s)",
-        "{n} orphan(s)"
+        "health.check_worktrees_warn_one",
+        "{n} huérfano",
+        "{n} orphan"
+    ),
+    entry!(
+        "health.check_worktrees_warn_many",
+        "{n} huérfanos",
+        "{n} orphans"
     ),
     entry!(
         "health.check_maintenance_ok",
@@ -5294,9 +5611,14 @@ pub const DICT: &[Entry] = &[
         "Nothing pending"
     ),
     entry!(
-        "health.check_maintenance_warn",
-        "{n} objeto(s) por compactar",
-        "{n} object(s) to pack"
+        "health.check_maintenance_warn_one",
+        "{n} objeto por compactar",
+        "{n} object to pack"
+    ),
+    entry!(
+        "health.check_maintenance_warn_many",
+        "{n} objetos por compactar",
+        "{n} objects to pack"
     ),
     entry!("health.integrity_verified", "Verificada", "Verified"),
     entry!(
@@ -5325,29 +5647,54 @@ pub const DICT: &[Entry] = &[
         "Needs maintenance"
     ),
     entry!(
-        "health.reco_broken",
-        "git fsck encontró {n} problema(s). Haz una copia del repositorio y revisa el detalle de integridad.",
-        "git fsck found {n} problem(s). Back up the repository and review the integrity details."
+        "health.reco_broken_one",
+        "git fsck encontró {n} problema. Haz una copia del repositorio y revisa el detalle de integridad.",
+        "git fsck found {n} problem. Back up the repository and review the integrity details."
     ),
     entry!(
-        "health.reco_stale",
-        "Hay {n} rama(s) remota(s) obsoleta(s). Pódalas para que el grafo refleje el remoto.",
-        "There are {n} stale remote branch(es). Prune them so the graph matches the remote."
+        "health.reco_broken_many",
+        "git fsck encontró {n} problemas. Haz una copia del repositorio y revisa el detalle de integridad.",
+        "git fsck found {n} problems. Back up the repository and review the integrity details."
     ),
     entry!(
-        "health.reco_orphans",
-        "Hay {n} worktree(s) huérfano(s). Límpialos para liberar sus registros.",
-        "There are {n} orphan worktree(s). Clean them to free their records."
+        "health.reco_stale_one",
+        "Hay {n} rama remota obsoleta. Pódala para que el grafo refleje el remoto.",
+        "There is {n} stale remote branch. Prune it so the graph matches the remote."
     ),
     entry!(
-        "health.reco_garbage",
-        "Hay {n} objeto(s) basura o redundante(s). Ejecuta una optimización para recuperar espacio.",
-        "There are {n} garbage or redundant object(s). Run an optimization to reclaim space."
+        "health.reco_stale_many",
+        "Hay {n} ramas remotas obsoletas. Pódalas para que el grafo refleje el remoto.",
+        "There are {n} stale remote branches. Prune them so the graph matches the remote."
     ),
     entry!(
-        "health.reco_loose",
-        "Hay {n} objeto(s) suelto(s). Ejecuta una optimización para mantener el repositorio ligero.",
-        "There are {n} loose object(s). Run an optimization to keep the repository lean."
+        "health.reco_orphans_one",
+        "Hay {n} worktree huérfano. Límpialo para liberar su registro.",
+        "There is {n} orphan worktree. Clean it to free its record."
+    ),
+    entry!(
+        "health.reco_orphans_many",
+        "Hay {n} worktrees huérfanos. Límpialos para liberar sus registros.",
+        "There are {n} orphan worktrees. Clean them to free their records."
+    ),
+    entry!(
+        "health.reco_garbage_one",
+        "Hay {n} objeto basura o redundante. Ejecuta una optimización para recuperar espacio.",
+        "There is {n} garbage or redundant object. Run an optimization to reclaim space."
+    ),
+    entry!(
+        "health.reco_garbage_many",
+        "Hay {n} objetos basura o redundantes. Ejecuta una optimización para recuperar espacio.",
+        "There are {n} garbage or redundant objects. Run an optimization to reclaim space."
+    ),
+    entry!(
+        "health.reco_loose_one",
+        "Hay {n} objeto suelto. Ejecuta una optimización para mantener el repositorio ligero.",
+        "There is {n} loose object. Run an optimization to keep the repository lean."
+    ),
+    entry!(
+        "health.reco_loose_many",
+        "Hay {n} objetos sueltos. Ejecuta una optimización para mantener el repositorio ligero.",
+        "There are {n} loose objects. Run an optimization to keep the repository lean."
     ),
     entry!(
         "health.reco_schedule",
@@ -5379,7 +5726,8 @@ pub const DICT: &[Entry] = &[
         "Reparto del tamaño entre objetos sueltos y empaquetados",
         "Size split between loose and packed objects"
     ),
-    entry!("health.packs", "{n} packs", "{n} packs"),
+    entry!("health.packs_one", "{n} pack", "{n} pack"),
+    entry!("health.packs_many", "{n} packs", "{n} packs"),
     entry!(
         "health.trend_title",
         "Evolución del repositorio",
@@ -5392,9 +5740,14 @@ pub const DICT: &[Entry] = &[
         "Last {n} days"
     ),
     entry!(
-        "health.trend_samples",
+        "health.trend_samples_one",
+        "{n} día con muestra",
+        "{n} day with a sample"
+    ),
+    entry!(
+        "health.trend_samples_many",
         "{n} días con muestra",
-        "{n} days sampled"
+        "{n} days with a sample"
     ),
     entry!(
         "health.trend_empty_title",
@@ -5435,7 +5788,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "memory.refresh",
-        "Actualizar el estado de la memoria",
+        "Recargar el estado de la memoria",
         "Refresh memory status"
     ),
     entry!("memory.loading", "Cargando la memoria…", "Loading memory…"),
@@ -5476,11 +5829,6 @@ pub const DICT: &[Entry] = &[
     entry!("memory.stale", "Desactualizado", "Stale"),
     entry!("memory.up_to_date", "Al día", "Up to date"),
     entry!("memory.dirty", "Cambios sin indexar", "Unindexed changes"),
-    entry!(
-        "memory.clean",
-        "Sin cambios pendientes",
-        "No pending changes"
-    ),
     entry!("memory.files", "Archivos", "Files"),
     entry!("memory.symbols", "Símbolos", "Symbols"),
     entry!("memory.edges", "Aristas", "Edges"),
@@ -5488,6 +5836,7 @@ pub const DICT: &[Entry] = &[
     entry!("memory.size", "Tamaño", "Size"),
     entry!("memory.last_indexed", "Última indexación", "Last indexed"),
     entry!("memory.never", "Nunca", "Never"),
+    entry!("memory.not_indexed", "Sin indexar", "Not indexed"),
     entry!("memory.create", "Crear memoria", "Create memory"),
     entry!("memory.reindex", "Reindexar", "Reindex"),
     entry!("memory.pause", "Pausar", "Pause"),
@@ -5564,7 +5913,8 @@ pub const DICT: &[Entry] = &[
         "No se pudo buscar en el índice",
         "Could not search the index"
     ),
-    entry!("memory.results", "{n} resultado(s)", "{n} result(s)"),
+    entry!("memory.results_one", "{n} resultado", "{n} result"),
+    entry!("memory.results_many", "{n} resultados", "{n} results"),
     entry!(
         "memory.truncated",
         "Resultados truncados; afina la búsqueda.",
@@ -5587,7 +5937,8 @@ pub const DICT: &[Entry] = &[
     entry!("memory.module", "Módulo", "Module"),
     entry!("memory.tokens", "Tokens", "Tokens"),
     entry!("memory.token_estimate", "≈ {n} tokens", "≈ {n} tokens"),
-    entry!("memory.test_count", "{n} test(s)", "{n} test(s)"),
+    entry!("memory.test_count_one", "{n} test", "{n} test"),
+    entry!("memory.test_count_many", "{n} tests", "{n} tests"),
     entry!("memory.consumers", "Consumidores", "Consumers"),
     entry!(
         "memory.consumers_empty",
@@ -5673,9 +6024,14 @@ pub const DICT: &[Entry] = &[
         "No issues found"
     ),
     entry!(
-        "memory.doctor_issues",
-        "{n} comprobación(es) con avisos",
-        "{n} check(s) with warnings"
+        "memory.doctor_issues_one",
+        "{n} comprobación con avisos",
+        "{n} check with warnings"
+    ),
+    entry!(
+        "memory.doctor_issues_many",
+        "{n} comprobaciones con avisos",
+        "{n} checks with warnings"
     ),
     entry!("memory.doctor_hint", "Sugerencia", "Hint"),
     entry!(
@@ -6022,6 +6378,41 @@ pub const DICT: &[Entry] = &[
         "Eliminar worktree {name}",
         "Delete worktree {name}"
     ),
+    entry!(
+        "worktrees.phase_terminals",
+        "Cerrando los terminales del worktree…",
+        "Closing the worktree's terminals…"
+    ),
+    entry!(
+        "worktrees.phase_check",
+        "Comprobando el worktree…",
+        "Checking the worktree…"
+    ),
+    entry!(
+        "worktrees.phase_status",
+        "Buscando cambios sin commit…",
+        "Looking for uncommitted changes…"
+    ),
+    entry!(
+        "worktrees.phase_merged",
+        "Comprobando si la rama está fusionada…",
+        "Checking whether the branch is merged…"
+    ),
+    entry!(
+        "worktrees.phase_remove",
+        "Borrando la carpeta del worktree…",
+        "Deleting the worktree folder…"
+    ),
+    entry!(
+        "worktrees.phase_branch",
+        "Borrando la rama…",
+        "Deleting the branch…"
+    ),
+    entry!(
+        "worktrees.phase_slow",
+        "Git sigue borrando archivos uno a uno. Si el worktree tiene vendor/, node_modules/ o builds, puede tardar varios minutos. No cierres la app.",
+        "Git is still deleting files one by one. If the worktree has vendor/, node_modules/ or builds, this can take several minutes. Don't close the app."
+    ),
     entry!("worktrees.group", "Worktrees", "Worktrees"),
     entry!("worktrees.create", "Crear un worktree", "Create a worktree"),
     entry!(
@@ -6061,13 +6452,23 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "stashes.include_untracked",
-        "Incluir archivos sin seguimiento (git stash push -u)",
+        "Incluir archivos sin seguimiento",
         "Include untracked files (git stash push -u)"
     ),
     entry!(
         "stashes.saved",
         "Cambios guardados en el stash",
         "Changes saved to the stash"
+    ),
+    entry!(
+        "stashes.leftovers_title",
+        "Git no pudo guardar todo en el stash",
+        "Git could not stash everything"
+    ),
+    entry!(
+        "stashes.leftovers_body",
+        "Siguen con cambios: {paths}. Los repositorios o worktrees anidados no se pueden guardar en un stash; añádelos a .gitignore.",
+        "Still changed: {paths}. Nested repositories or worktrees cannot be stashed; add them to .gitignore."
     ),
     entry!(
         "stashes.save_failed",
@@ -6124,11 +6525,6 @@ pub const DICT: &[Entry] = &[
     entry!("commands.section_panels", "Paneles", "Panels"),
     entry!("commands.section_repository", "Repositorio", "Repository"),
     entry!("commands.section_help", "Ayuda", "Help"),
-    entry!(
-        "commands.palette",
-        "Abrir la paleta de comandos",
-        "Open the command palette"
-    ),
     entry!("commands.projects", "Ir a Proyectos", "Go to Projects"),
     entry!("commands.settings", "Abrir ajustes", "Open settings"),
     entry!(
@@ -6170,9 +6566,13 @@ pub const DICT: &[Entry] = &[
         "Crear commit con lo preparado",
         "Create commit from staged changes"
     ),
-    entry!("commands.fetch", "Fetch del remoto", "Fetch from remote"),
-    entry!("commands.pull", "Pull desde el remoto", "Pull from remote"),
-    entry!("commands.push", "Push al remoto", "Push to remote"),
+    entry!("commands.fetch", "Traer del remoto", "Fetch from remote"),
+    entry!(
+        "commands.pull",
+        "Actualizar desde el remoto",
+        "Pull from remote"
+    ),
+    entry!("commands.push", "Publicar en el remoto", "Push to remote"),
     entry!("commands.new_branch", "Nueva rama", "New branch"),
     entry!(
         "commands.stash",
@@ -6207,6 +6607,16 @@ pub const DICT: &[Entry] = &[
         "Repositorios abiertos",
         "Open repositories"
     ),
+    // #280: proveedores dinámicos de la paleta.
+    entry!("commands.section_branches", "Ramas", "Branches"),
+    entry!("commands.section_commits", "Commits", "Commits"),
+    entry!("commands.section_files", "Archivos", "Files"),
+    entry!("commands.branch_current", "Rama actual", "Current branch"),
+    entry!("commands.branch_local", "Rama local", "Local branch"),
+    entry!("commands.branch_remote", "Rama remota", "Remote branch"),
+    entry!("commands.file_staged", "Preparado", "Staged"),
+    entry!("commands.file_unstaged", "Sin preparar", "Unstaged"),
+    entry!("commands.file_conflicted", "En conflicto", "Conflicted"),
     // ─────────── Wizards: crear repositorio ───────────
     entry!(
         "wizard.init_name_invalid",
@@ -6240,7 +6650,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.init_published",
-        "{name} · publicada con push",
+        "{name} · publicada",
         "{name} · published with push"
     ),
     entry!(
@@ -6377,7 +6787,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.init_local_source_help",
-        "Si ya tienes un repositorio git, se publica y se sube con push. Déjalo vacío para crear un repositorio vacío.",
+        "Si ya tienes un repositorio git, se publica en GitHub con su historia. Déjalo vacío para crear un repositorio vacío.",
         "If you already have a git repository, it is published and pushed. Leave empty to create an empty repository."
     ),
     entry!(
@@ -6402,7 +6812,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.init_readme_hint",
-        "GitHub CLI solo añade README al crear vacío. Para .gitignore o licencia, crea el repositorio en modo local: se generan y se publican con push.",
+        "GitHub CLI solo añade README al crear vacío. Para .gitignore o licencia, crea el repositorio en modo local: se generan y se publican.",
         "GitHub CLI only adds a README when creating an empty repository. For .gitignore or a license, create the repository locally: they are generated and published with push."
     ),
     entry!(
@@ -6419,7 +6829,7 @@ pub const DICT: &[Entry] = &[
     entry!("wizard.init_summary_content", "Contenido", "Content"),
     entry!(
         "wizard.init_publish",
-        "Publicar {path} y push",
+        "Publicar {path}",
         "Publish {path} and push"
     ),
     entry!(
@@ -6562,7 +6972,7 @@ pub const DICT: &[Entry] = &[
         "Se usa para referirte a él, p. ej. origin o upstream",
         "Used to refer to it, e.g. origin or upstream"
     ),
-    entry!("wizard.remote_fetch_url", "URL de fetch", "Fetch URL"),
+    entry!("wizard.remote_fetch_url", "URL para traer", "Fetch URL"),
     entry!(
         "wizard.remote_fetch_help",
         "HTTPS o SSH: https://github.com/usuario/repo.git · git@github.com:usuario/repo.git",
@@ -6570,7 +6980,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.remote_push_url",
-        "URL de push (opcional)",
+        "URL para publicar (opcional)",
         "Push URL (optional)"
     ),
     entry!(
@@ -6579,11 +6989,11 @@ pub const DICT: &[Entry] = &[
         "Leave empty to use the same URL for fetch and push"
     ),
     entry!("wizard.remote_summary_name", "Nombre: ", "Name: "),
-    entry!("wizard.remote_summary_fetch", "Fetch: ", "Fetch: "),
-    entry!("wizard.remote_summary_push", "Push: ", "Push: "),
+    entry!("wizard.remote_summary_fetch", "Traer: ", "Fetch: "),
+    entry!("wizard.remote_summary_push", "Publicar: ", "Push: "),
     entry!(
         "wizard.remote_save_hint",
-        "Git guardará la configuración en .git/config. Después podrás hacer fetch o publicar ramas en este remoto.",
+        "Git guardará la configuración en .git/config. Después podrás traer cambios o publicar ramas en este remoto.",
         "Git will save the configuration in .git/config. Afterwards you can fetch or publish branches to this remote."
     ),
     entry!(
@@ -6601,10 +7011,10 @@ pub const DICT: &[Entry] = &[
         "Remoto «{name}» actualizado",
         "Remote “{name}” updated"
     ),
-    entry!("wizard.remote_edit_push", "URL de push", "Push URL"),
+    entry!("wizard.remote_edit_push", "URL para publicar", "Push URL"),
     entry!(
         "wizard.remote_edit_push_help",
-        "Si la dejas igual que la de fetch, se usa la misma para subir",
+        "Si la dejas igual que la de traer, se usa la misma para publicar",
         "If left equal to fetch, the same URL is used for push"
     ),
     entry!(
@@ -6852,19 +7262,20 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.pick_no_touch",
-        "El wizard no toca commits existentes: cherry-pick crea copias y revert crea commits nuevos.",
+        "El asistente no toca commits existentes: cherry-pick crea copias y revert crea commits nuevos.",
         "The wizard does not touch existing commits: cherry-pick creates copies and revert creates new commits."
     ),
-    entry!("wizard.pick_files", "{n} archivo(s) · ", "{n} file(s) · "),
+    entry!("wizard.pick_files_one", "{n} archivo · ", "{n} file · "),
+    entry!("wizard.pick_files_many", "{n} archivos · ", "{n} files · "),
     // ─────────── Wizards: reset ───────────
     entry!(
         "wizard.reset_soft_help",
-        "Mueve HEAD y deja todos los cambios en el índice (staged).",
+        "Mueve HEAD y deja todos los cambios preparados en el índice.",
         "Move HEAD and leave all changes staged."
     ),
     entry!(
         "wizard.reset_mixed_help",
-        "Mueve HEAD y deja los cambios sin preparar (unestaged). Es el modo por defecto.",
+        "Mueve HEAD y deja los cambios sin preparar. Es el modo por defecto.",
         "Move HEAD and leave changes unstaged. This is the default mode."
     ),
     entry!(
@@ -6874,13 +7285,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.reset_kept_staged",
-        "se conserva (staged)",
+        "se conserva preparado",
         "kept (staged)"
     ),
     entry!("wizard.reset_kept", "se conserva", "kept"),
     entry!(
         "wizard.reset_unstaged",
-        "se reinicia (unestaged)",
+        "se vacía: cambios sin preparar",
         "reset (unstaged)"
     ),
     entry!("wizard.reset_reset", "se reinicia", "reset"),
@@ -6895,12 +7306,16 @@ pub const DICT: &[Entry] = &[
         "Efecto del reset {kind}",
         "Reset effect {kind}"
     ),
-    entry!("wizard.reset_index", "Índice (staged)", "Index (staged)"),
+    entry!(
+        "wizard.reset_index",
+        "Índice (preparados)",
+        "Index (staged)"
+    ),
     entry!("wizard.reset_worktree", "Árbol de trabajo", "Working tree"),
     entry!(
         "wizard.reset_done",
-        "Reset {flag} a {target}",
-        "Reset {flag} to {target}"
+        "Reset {kind} a {target}",
+        "Reset {kind} to {target}"
     ),
     entry!(
         "wizard.reset_failed",
@@ -6923,13 +7338,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.reset_hard_warning",
-        "Reset --hard es irreversible.",
-        "Reset --hard is irreversible."
+        "El modo Hard descarta los cambios sin commit.",
+        "Reset --hard discards uncommitted changes."
     ),
     entry!(
         "wizard.reset_hard_warning_hint",
-        " Se descartarán los cambios del índice y del árbol de trabajo. Escribe el nombre de la rama actual para confirmar.",
-        " Index and working-tree changes will be discarded. Type the current branch name to confirm."
+        " Los cambios del índice y del árbol de trabajo no se pueden recuperar. Escribe el nombre de la rama actual para confirmar.",
+        " Index and working-tree changes cannot be recovered. Type the current branch name to confirm."
     ),
     entry!(
         "wizard.reset_hard_confirm",
@@ -6941,12 +7356,98 @@ pub const DICT: &[Entry] = &[
         "Confirmación del reset hard",
         "Hard reset confirmation"
     ),
-    entry!(
-        "wizard.reset_soft_warning",
-        "Se moverá HEAD; los cambios se conservan según el diagrama. Puedes recuperar el commit anterior con reflog.",
-        "HEAD will move; changes are kept as shown in the diagram. You can recover the previous commit with reflog."
-    ),
     entry!("wizard.reset_do", "Hacer reset", "Reset"),
+    entry!(
+        "wizard.reset_hard_do",
+        "Descartar cambios y hacer reset",
+        "Discard changes and reset"
+    ),
+    entry!(
+        "wizard.reset_resolving",
+        "Resolviendo el destino…",
+        "Resolving the target…"
+    ),
+    entry!(
+        "wizard.reset_effects",
+        "Qué pasa con cada tipo de reset",
+        "What each reset type does"
+    ),
+    entry!("wizard.reset_area", "Zona", "Area"),
+    entry!(
+        "wizard.reset_leaving_one",
+        "{n} commit sale de la rama",
+        "{n} commit leaves the branch"
+    ),
+    entry!(
+        "wizard.reset_leaving_many",
+        "{n} commits salen de la rama",
+        "{n} commits leave the branch"
+    ),
+    entry!(
+        "wizard.reset_leaving_none",
+        "Ningún commit sale de la rama.",
+        "No commit leaves the branch."
+    ),
+    entry!(
+        "wizard.reset_leaving_staged",
+        "Sus cambios quedan preparados.",
+        "Their changes stay staged."
+    ),
+    entry!(
+        "wizard.reset_leaving_unstaged",
+        "Sus cambios quedan sin preparar en el árbol de trabajo.",
+        "Their changes stay unstaged in the working tree."
+    ),
+    entry!(
+        "wizard.reset_leaving_discarded",
+        "Sus cambios desaparecen del árbol de trabajo; los commits siguen en Reflog.",
+        "Their changes leave the working tree; the commits stay in Reflog."
+    ),
+    entry!(
+        "wizard.reset_entering_one",
+        "{n} commit entra en la rama",
+        "{n} commit enters the branch"
+    ),
+    entry!(
+        "wizard.reset_entering_many",
+        "{n} commits entran en la rama",
+        "{n} commits enter the branch"
+    ),
+    entry!(
+        "wizard.reset_lost_one",
+        "Se pierde {n} cambio sin commit",
+        "{n} uncommitted change is lost"
+    ),
+    entry!(
+        "wizard.reset_lost_many",
+        "Se pierden {n} cambios sin commit",
+        "{n} uncommitted changes are lost"
+    ),
+    entry!(
+        "wizard.reset_lost_none",
+        "No hay cambios sin commit: no se pierde nada del árbol de trabajo.",
+        "No uncommitted changes: nothing in the working tree is lost."
+    ),
+    entry!(
+        "wizard.reset_lost_hint",
+        "Los archivos nuevos sin seguimiento no se tocan.",
+        "New untracked files are not touched."
+    ),
+    entry!(
+        "wizard.reset_reflog_hint",
+        "Podrás deshacerlo desde Reflog: HEAD vuelve a {head}.",
+        "You can undo it from Reflog: HEAD goes back to {head}."
+    ),
+    entry!(
+        "wizard.reset_same_as_head",
+        "El destino ya es HEAD: no sale ningún commit.",
+        "The target is already HEAD: no commit leaves."
+    ),
+    entry!(
+        "wizard.reset_in_progress",
+        "Hay una operación en curso (fusión, rebase…). Contínuala o abórtala antes del reset.",
+        "An operation is in progress (merge, rebase…). Continue or abort it before resetting."
+    ),
     // ─────────── Wizards: optimizar ───────────
     entry!(
         "wizard.optimize_done",
@@ -7021,7 +7522,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.merge_no_ff",
-        "Crear commit de merge (--no-ff)",
+        "Crear commit de fusión (--no-ff)",
         "Create merge commit (--no-ff)"
     ),
     entry!(
@@ -7031,12 +7532,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.merge_ff_help",
-        "Si la rama destino no puede avanzar en línea recta, git rechaza el merge. Historial lineal.",
+        "Si la rama destino no puede avanzar en línea recta, git rechaza la fusión. Historial lineal.",
         "If the target branch cannot advance in a straight line, git rejects the merge. Linear history."
     ),
     entry!(
         "wizard.merge_no_ff_help",
-        "Crea siempre un commit de merge, aunque el avance rápido sea posible.",
+        "Crea siempre un commit de fusión, aunque el avance rápido sea posible.",
         "Always create a merge commit, even when fast-forward is possible."
     ),
     entry!(
@@ -7048,12 +7549,12 @@ pub const DICT: &[Entry] = &[
     entry!("wizard.tag_suffix", " (tag)", " (tag)"),
     entry!(
         "wizard.merge_conflicts",
-        "Merge de {source} con conflictos",
+        "Fusión de {source} con conflictos",
         "Merge of {source} with conflicts"
     ),
     entry!(
         "wizard.merge_failed",
-        "No se pudo hacer el merge",
+        "No se pudo fusionar",
         "Could not merge"
     ),
     entry!("wizard.merge_source", "Rama de origen", "Source branch"),
@@ -7075,7 +7576,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.merge_strategy",
-        "Estrategia de merge",
+        "Estrategia de fusión",
         "Merge strategy"
     ),
     entry!(
@@ -7099,25 +7600,30 @@ pub const DICT: &[Entry] = &[
         "Commits included "
     ),
     entry!(
-        "wizard.merge_conflicts_expected",
-        "Conflictos previstos en {n} archivo(s)",
-        "Conflicts expected in {n} file(s)"
+        "wizard.merge_conflicts_expected_one",
+        "Conflictos previstos en {n} archivo",
+        "Conflicts expected in {n} file"
+    ),
+    entry!(
+        "wizard.merge_conflicts_expected_many",
+        "Conflictos previstos en {n} archivos",
+        "Conflicts expected in {n} files"
     ),
     entry!(
         "wizard.merge_continue_hint",
-        "Puedes continuar: el merge quedará en curso para resolverlos.",
+        "Puedes continuar: la fusión quedará en curso para resolverlos.",
         "You can continue: the merge stays in progress so you can resolve them."
     ),
     entry!(
         "wizard.merge_ff_possible",
-        "Avance rápido posible: el destino puede avanzar sin commit de merge.",
+        "Avance rápido posible: el destino puede avanzar sin commit de fusión.",
         "Fast-forward possible: the target can advance without a merge commit."
     ),
-    entry!("wizard.merge_do", "Hacer merge", "Merge"),
+    entry!("wizard.merge_do", "Fusionar", "Merge"),
     // ─────────── Wizards: force push ───────────
     entry!(
         "wizard.force_push_done",
-        "Force push con lease en {remote}/{branch}",
+        "Publicación forzada en {remote}/{branch}",
         "Force push with lease to {remote}/{branch}"
     ),
     entry!(
@@ -7132,7 +7638,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.force_push_prepare_failed",
-        "No se pudo preparar el force push.",
+        "No se pudo preparar la publicación forzada.",
         "Could not prepare the force push."
     ),
     entry!(
@@ -7142,7 +7648,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.force_push_no_need_hint",
-        " El remoto está detrás de tu rama: un push normal publicará tus commits sin sobrescribir nada.",
+        " El remoto está detrás de tu rama: publicar de forma normal subirá tus commits sin sobrescribir nada.",
         " The remote is behind your branch: a normal push publishes your commits without overwriting anything."
     ),
     entry!(
@@ -7164,7 +7670,7 @@ pub const DICT: &[Entry] = &[
     entry!("wizard.force_push_missing", "no existe", "does not exist"),
     entry!(
         "wizard.force_push_rewrite",
-        "Un force push reescribe la historia del remoto.",
+        "Forzar la publicación reescribe la historia del remoto.",
         "A force push rewrites the remote history."
     ),
     entry!(
@@ -7196,17 +7702,17 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.force_push_confirm_aria",
-        "Confirmación del force push",
+        "Confirmación de la publicación forzada",
         "Force push confirmation"
     ),
     entry!(
         "wizard.force_push_progress",
-        "Progreso del force push",
+        "Progreso de la publicación forzada",
         "Force push progress"
     ),
     entry!(
         "wizard.force_push_cancel",
-        "Cancelar force push",
+        "Cancelar la publicación forzada",
         "Cancel force push"
     ),
     entry!("wizard.retry", "Reintentar", "Retry"),
@@ -7292,7 +7798,12 @@ pub const DICT: &[Entry] = &[
         " or private keys are always excluded."
     ),
     entry!(
-        "wizard.ai_models",
+        "wizard.ai_models_one",
+        "{n} modelo disponible",
+        "{n} model available"
+    ),
+    entry!(
+        "wizard.ai_models_many",
         "{n} modelos disponibles",
         "{n} models available"
     ),
@@ -7399,7 +7910,8 @@ pub const DICT: &[Entry] = &[
         "Marcar como resuelto",
         "Mark as resolved"
     ),
-    entry!("conflict.blocks", "{n} bloque(s)", "{n} block(s)"),
+    entry!("conflict.blocks_one", "{n} bloque", "{n} block"),
+    entry!("conflict.blocks_many", "{n} bloques", "{n} blocks"),
     entry!(
         "conflict.previous",
         "Conflicto anterior",
@@ -7488,8 +8000,8 @@ pub const DICT: &[Entry] = &[
     entry!("palette.title", "Paleta de comandos", "Command palette"),
     entry!(
         "palette.placeholder",
-        "Busca un comando, una vista o una acción…",
-        "Search for a command, view or action…"
+        "Busca un comando, una rama, un commit o un archivo…",
+        "Search for a command, branch, commit or file…"
     ),
     entry!("palette.close", "Cerrar la paleta", "Close the palette"),
     entry!("palette.close_hint", "Cerrar (Esc)", "Close (Esc)"),
@@ -7512,8 +8024,8 @@ pub const DICT: &[Entry] = &[
         "Could not change the theme"
     ),
     entry!("palette.theme_changed", "Tema {theme}", "Theme {theme}"),
-    entry!("palette.count", "{n} comando(s)", "{n} command(s)"),
-    entry!("palette.counter", "{n} de {total}", "{n} of {total}"),
+    entry!("palette.results_one", "{n} resultado", "{n} result"),
+    entry!("palette.results_many", "{n} resultados", "{n} results"),
     entry!(
         "shortcuts.note",
         "Se desactivan mientras escribes en un campo, salvo ",
@@ -7534,6 +8046,66 @@ pub const DICT: &[Entry] = &[
     entry!("shortcuts.group_general", "General", "General"),
     entry!("shortcuts.group_navigation", "Navegación", "Navigation"),
     entry!("shortcuts.group_views", "Vistas", "Views"),
+    entry!("shortcuts.group_repository", "Repositorio", "Repository"),
+    entry!("shortcuts.group_graph", "Grafo", "Graph"),
+    entry!("shortcuts.fetch", "Traer del remoto", "Fetch from remote"),
+    entry!(
+        "shortcuts.pull",
+        "Actualizar desde el remoto",
+        "Pull from remote"
+    ),
+    entry!("shortcuts.push", "Publicar en el remoto", "Push to remote"),
+    entry!("shortcuts.key_space", "Espacio", "Space"),
+    entry!(
+        "shortcuts.graph_move",
+        "Ir al commit anterior o siguiente",
+        "Go to the previous or next commit"
+    ),
+    entry!(
+        "shortcuts.graph_ends",
+        "Ir al primer o al último commit",
+        "Go to the first or last commit"
+    ),
+    entry!(
+        "shortcuts.graph_open",
+        "Abrir el detalle del commit (fijarlo en el inmersivo)",
+        "Open the commit detail (pin it in immersive mode)"
+    ),
+    entry!(
+        "shortcuts.graph_parents",
+        "Inmersivo: ir al hijo o al segundo padre",
+        "Immersive: go to the child or the second parent"
+    ),
+    entry!(
+        "shortcuts.graph_lines",
+        "Inmersivo: saltar a la línea siguiente o anterior",
+        "Immersive: jump to the next or previous line"
+    ),
+    entry!(
+        "shortcuts.graph_zoom",
+        "Inmersivo: acercar o alejar",
+        "Immersive: zoom in or out"
+    ),
+    entry!(
+        "shortcuts.graph_fit",
+        "Inmersivo: encajar todo el mapa",
+        "Immersive: fit the whole map"
+    ),
+    entry!(
+        "shortcuts.graph_fullscreen",
+        "Inmersivo: pantalla completa",
+        "Immersive: full screen"
+    ),
+    entry!(
+        "shortcuts.graph_search",
+        "Inmersivo: buscar commits",
+        "Immersive: search commits"
+    ),
+    entry!(
+        "shortcuts.graph_close",
+        "Inmersivo: soltar la selección o cerrar",
+        "Immersive: release the selection or close"
+    ),
     entry!("shortcuts.palette", "Paleta de comandos", "Command palette"),
     entry!(
         "shortcuts.help",
@@ -7652,7 +8224,7 @@ pub const DICT: &[Entry] = &[
         "Filtrar comandos por texto",
         "Filter commands by text"
     ),
-    entry!("audit.refresh", "Actualizar auditoría", "Refresh audit"),
+    entry!("audit.refresh", "Recargar auditoría", "Refresh audit"),
     entry!(
         "audit.clear_log",
         "Limpiar registro de auditoría",
@@ -7765,7 +8337,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "wizard.merge_title",
-        "Integrar ramas (merge)",
+        "Fusionar ramas",
         "Integrate branches (merge)"
     ),
     entry!(
@@ -7776,7 +8348,7 @@ pub const DICT: &[Entry] = &[
     entry!("wizard.reset_title", "Reset", "Reset"),
     entry!(
         "wizard.force_push_title",
-        "Force push con lease",
+        "Forzar publicación con lease",
         "Force push with lease"
     ),
     entry!("wizard.remote_title", "Añadir remoto", "Add remote"),
@@ -7834,7 +8406,7 @@ pub const DICT: &[Entry] = &[
     entry!("wizard.understood", "Entendido, revisar", "Got it, review"),
     entry!(
         "wizard.force_push_action",
-        "Force push con lease",
+        "Forzar publicación",
         "Force push with lease"
     ),
     entry!("settings.integrations", "Integraciones", "Integrations"),
@@ -8061,7 +8633,7 @@ pub const DICT: &[Entry] = &[
     entry!("undo.button", "Deshacer", "Undo"),
     entry!(
         "undo.hint",
-        "Deshacer la última operación hecha desde Arka (reset, rebase, merge, commit, checkout o borrado de rama)",
+        "Deshacer la última operación hecha desde Arka (reset, rebase, fusión, commit, cambio de rama o borrado de rama)",
         "Undo the last operation made from Arka (reset, rebase, merge, commit, checkout or branch deletion)"
     ),
     entry!(
@@ -8078,11 +8650,11 @@ pub const DICT: &[Entry] = &[
     entry!("undo.done", "Operación deshecha", "Operation undone"),
     entry!("undo.failed", "No se pudo deshacer", "Could not undo"),
     entry!("undo.op_commit", "Commit", "Commit"),
-    entry!("undo.op_amend", "Commit (amend)", "Commit (amend)"),
+    entry!("undo.op_amend", "Commit corregido", "Commit (amend)"),
     entry!("undo.op_reset", "Reset", "Reset"),
     entry!("undo.op_rebase", "Rebase", "Rebase"),
-    entry!("undo.op_merge", "Merge", "Merge"),
-    entry!("undo.op_checkout", "Checkout", "Checkout"),
+    entry!("undo.op_merge", "Fusión", "Merge"),
+    entry!("undo.op_checkout", "Cambio de rama", "Checkout"),
     entry!("undo.op_delete_branch", "Rama borrada", "Deleted branch"),
     entry!("undo.op_restore", "Restauración", "Restore"),
     entry!(
@@ -8117,7 +8689,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "undo.blocked_in_progress",
-        "Hay una operación en curso (merge, rebase…). Contínuala o abórtala antes de deshacer.",
+        "Hay una operación en curso (fusión, rebase…). Contínuala o abórtala antes de deshacer.",
         "An operation is in progress (merge, rebase…). Continue or abort it before undoing."
     ),
     entry!(
@@ -8147,7 +8719,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "undo.warning_branch_switch",
-        "El merge cambió de rama antes de integrar. Deshacer devuelve la rama destino, pero te deja en ella.",
+        "La fusión cambió de rama antes de integrar. Deshacer devuelve la rama destino, pero te deja en ella.",
         "The merge switched branches before integrating. Undo moves the target branch back but keeps you on it."
     ),
     entry!("reflog.title", "Reflog", "Reflog"),
@@ -8178,12 +8750,12 @@ pub const DICT: &[Entry] = &[
         "Create a branch here"
     ),
     entry!("reflog.action_commit", "commit", "commit"),
-    entry!("reflog.action_amend", "amend", "amend"),
-    entry!("reflog.action_checkout", "checkout", "checkout"),
+    entry!("reflog.action_amend", "corrección", "amend"),
+    entry!("reflog.action_checkout", "cambio de rama", "checkout"),
     entry!("reflog.action_reset", "reset", "reset"),
     entry!("reflog.action_rebase", "rebase", "rebase"),
-    entry!("reflog.action_merge", "merge", "merge"),
-    entry!("reflog.action_pull", "pull", "pull"),
+    entry!("reflog.action_merge", "fusión", "merge"),
+    entry!("reflog.action_pull", "actualización", "pull"),
     entry!("reflog.action_cherry_pick", "cherry-pick", "cherry-pick"),
     entry!("reflog.action_revert", "revert", "revert"),
     entry!("reflog.action_branch", "rama", "branch"),
@@ -8242,7 +8814,11 @@ pub const DICT: &[Entry] = &[
         "Not initialized"
     ),
     entry!("submodules.state_up_to_date", "Al día", "Up to date"),
-    entry!("submodules.state_modified", "Con cambios", "Modified"),
+    entry!(
+        "submodules.state_update_available",
+        "Por actualizar",
+        "Update available"
+    ),
     entry!(
         "submodules.state_commit_differs",
         "Otro commit",
@@ -8558,7 +9134,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.notifications_help",
-        "Avisa cuando Arka no está en primer plano: clonado terminado, fallos de fetch, pull o push, conflictos o fin de merge y rebase, e indexación de la Memoria.",
+        "Avisa cuando Arka no está en primer plano: clonado terminado, fallos al traer, actualizar o publicar, conflictos o fin de fusiones y rebases, e indexación de la Memoria.",
         "Alerts you when Arka is in the background: clone finished, fetch, pull or push failures, merge and rebase conflicts or completion, and Memory indexing."
     ),
     entry!(
@@ -8569,10 +9145,10 @@ pub const DICT: &[Entry] = &[
     entry!("notify.remote_failed", "{op} ha fallado", "{op} failed"),
     entry!(
         "repo.autofetch_op",
-        "El fetch automático",
+        "La comprobación automática del remoto",
         "Automatic fetch"
     ),
-    entry!("notify.merge_done", "Merge completado", "Merge completed"),
+    entry!("notify.merge_done", "Fusión completada", "Merge completed"),
     entry!(
         "notify.memory_indexed",
         "Memoria indexada",
@@ -8636,7 +9212,8 @@ pub const DICT: &[Entry] = &[
         "No se pudo quitar el repositorio",
         "Could not remove the repository"
     ),
-    entry!("ssh.changes", "{n} cambios", "{n} changes"),
+    entry!("ssh.changes_one", "{n} cambio", "{n} change"),
+    entry!("ssh.changes_many", "{n} cambios", "{n} changes"),
     entry!("ssh.status_unavailable", "sin estado", "status unavailable"),
     // Wizard de conexión
     entry!("ssh.new_title", "Nueva conexión SSH", "New SSH connection"),
@@ -8852,7 +9429,7 @@ pub const DICT: &[Entry] = &[
     entry!("hooks.title", "Hooks de git", "Git hooks"),
     entry!(
         "hooks.intro",
-        "Scripts que git ejecuta en commit, push o checkout. Arka nunca los salta: si uno falla, verás su salida.",
+        "Scripts que git ejecuta al hacer commit, publicar o cambiar de rama. Arka nunca los salta: si uno falla, verás su salida.",
         "Scripts git runs on commit, push or checkout. Arka never skips them: if one fails, you'll see its output."
     ),
     entry!("hooks.loading", "Buscando hooks…", "Looking for hooks…"),
@@ -9116,6 +9693,15 @@ pub const DICT: &[Entry] = &[
     entry!("signature.key", "Clave", "Key"),
     entry!("signature.fingerprint", "Huella", "Fingerprint"),
     entry!("signature.trust", "Confianza", "Trust"),
+    entry!("signature.trust_ultimate", "Absoluta", "Ultimate"),
+    entry!("signature.trust_full", "Total", "Full"),
+    entry!("signature.trust_marginal", "Marginal", "Marginal"),
+    entry!("signature.trust_never", "Ninguna", "Never"),
+    entry!("signature.trust_unknown", "Sin definir", "Unknown"),
+    entry!("signature.trust_expired", "Caducada", "Expired"),
+    entry!("signature.trust_revoked", "Revocada", "Revoked"),
+    entry!("signature.trust_invalid", "No válida", "Invalid"),
+    entry!("signature.trust_disabled", "Desactivada", "Disabled"),
     entry!("signature.date", "Fecha de la firma", "Signed on"),
     entry!(
         "signature.tag_title",
@@ -9130,12 +9716,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.signature_badges",
-        "Mostrar badges de firma en el historial",
+        "Mostrar insignias de firma en el historial",
         "Show signature badges in the history"
     ),
     entry!(
         "settings.signature_badges_help",
-        "Verde: firma verificada. Ámbar: firma correcta de una clave no confiable, caducada, revocada o desconocida. Rojo: firma inválida. Sin badge: sin firma.",
+        "Verde: firma verificada. Ámbar: firma correcta de una clave no confiable, caducada, revocada o desconocida. Rojo: firma inválida. Sin insignia: sin firma.",
         "Green: verified signature. Amber: correct signature from an untrusted, expired, revoked or unknown key. Red: invalid signature. No badge: unsigned."
     ),
     entry!(
@@ -9224,6 +9810,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("review.base", "Base", "Base"),
     entry!("review.head", "Rama revisada", "Reviewed branch"),
+    entry!(
+        "review.swap",
+        "Intercambiar base y rama revisada",
+        "Swap base and reviewed branch"
+    ),
     entry!("review.open", "Revisar", "Review"),
     entry!(
         "review.refs_required",
@@ -9443,7 +10034,7 @@ pub const DICT: &[Entry] = &[
     entry!("compare.state_identical", "Iguales", "Identical"),
     entry!(
         "compare.state_fast_forward",
-        "Fast-forward posible",
+        "Avance rápido posible",
         "Fast-forward possible"
     ),
     entry!(
@@ -9462,7 +10053,7 @@ pub const DICT: &[Entry] = &[
         "Commits de la base que no están en la comparada",
         "Commits in the base that are not in the compared ref"
     ),
-    entry!("compare.merge_base", "Merge base", "Merge base"),
+    entry!("compare.merge_base", "Base común", "Merge base"),
     entry!(
         "compare.no_merge_base",
         "sin ancestro común",
@@ -9479,8 +10070,12 @@ pub const DICT: &[Entry] = &[
         "Preguntar al asistente",
         "Ask the assistant"
     ),
-    entry!("compare.merge", "Merge…", "Merge…"),
-    entry!("compare.merge_ff", "Merge --ff-only…", "Merge --ff-only…"),
+    entry!("compare.merge", "Fusionar…", "Merge…"),
+    entry!(
+        "compare.merge_ff",
+        "Fusionar solo con avance rápido…",
+        "Merge --ff-only…"
+    ),
     entry!("compare.rebase", "Rebase…", "Rebase…"),
     entry!(
         "compare.truncated",
@@ -9685,7 +10280,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "submodules.tracking_hint",
-        "Commits por delante / por detrás de su rama remota (según el último fetch del submódulo)",
+        "Commits por delante / por detrás de su rama remota (según la última vez que se trajo el submódulo)",
         "Commits ahead / behind its remote branch (as of the submodule's last fetch)"
     ),
     entry!("submodules.add", "Añadir submódulo…", "Add submodule…"),
@@ -9826,7 +10421,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "submodules.remote_hint",
-        "El rango se calcula con el último fetch del submódulo; al confirmar, git vuelve a traer el remoto.",
+        "El rango se calcula con lo último que se trajo del submódulo; al confirmar, git vuelve a traer el remoto.",
         "The range uses the submodule's last fetch; on confirm, git fetches the remote again."
     ),
     entry!(
@@ -9905,10 +10500,14 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("reflog.filter_all", "Todos", "All"),
     entry!("reflog.filter_commits", "Commits", "Commits"),
-    entry!("reflog.filter_merge_pull", "Merge / Pull", "Merge / Pull"),
+    entry!(
+        "reflog.filter_merge_pull",
+        "Fusión / Actualización",
+        "Merge / Pull"
+    ),
     entry!("reflog.filter_reset", "Reset", "Reset"),
     entry!("reflog.filter_rebase", "Rebase", "Rebase"),
-    entry!("reflog.filter_checkout", "Checkout", "Checkout"),
+    entry!("reflog.filter_checkout", "Cambio de rama", "Checkout"),
     entry!("reflog.search", "Buscar en el reflog", "Search the reflog"),
     entry!(
         "reflog.search_placeholder",
@@ -10027,7 +10626,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "recover.in_progress",
-        "Hay un rebase, merge o cherry-pick a medias. Termínalo o abórtalo antes de recuperar un estado.",
+        "Hay un rebase, una fusión o un cherry-pick a medias. Termínalo o abórtalo antes de recuperar un estado.",
         "A rebase, merge or cherry-pick is in progress. Finish or abort it before recovering a state."
     ),
     entry!(
@@ -10246,7 +10845,7 @@ pub const DICT: &[Entry] = &[
     entry!("submodules.add_short", "Añadir submódulo", "Add submodule"),
     entry!("submodules.open_short", "Abrir en Arka", "Open in Arka"),
     entry!("submodules.more", "Más acciones", "More actions"),
-    entry!("submodules.dirty", "cambios locales", "local changes"),
+    entry!("submodules.dirty", "Cambios locales", "Local changes"),
     entry!(
         "submodules.dirty_hint",
         "Hay archivos modificados o sin seguimiento dentro del submódulo",
@@ -10424,7 +11023,8 @@ pub const DICT: &[Entry] = &[
         "No se pudo calcular la vista previa",
         "Could not compute the preview"
     ),
-    entry!("rules.matches", "{n} archivos", "{n} files"),
+    entry!("rules.matches_one", "{count} archivo", "{count} file"),
+    entry!("rules.matches_many", "{count} archivos", "{count} files"),
     entry!("rules.save", "Guardar", "Save"),
     entry!("rules.saved", "{file} guardado", "{file} saved"),
     entry!(
@@ -10443,7 +11043,12 @@ pub const DICT: &[Entry] = &[
         "No tracked file matches the rules."
     ),
     entry!(
-        "rules.tracked_found",
+        "rules.tracked_found_one",
+        "{n} archivo sigue en el repositorio aunque las reglas lo ignoran.",
+        "{n} file is still in the repository even though the rules ignore it."
+    ),
+    entry!(
+        "rules.tracked_found_many",
         "{n} archivos siguen en el repositorio aunque las reglas los ignoran.",
         "{n} files are still in the repository even though the rules ignore them."
     ),
@@ -10459,7 +11064,12 @@ pub const DICT: &[Entry] = &[
         "Stop tracking files"
     ),
     entry!(
-        "rules.untrack_summary",
+        "rules.untrack_summary_one",
+        "Se quitará {n} archivo del índice:",
+        "{n} file will be removed from the index:"
+    ),
+    entry!(
+        "rules.untrack_summary_many",
         "Se quitarán {n} archivos del índice:",
         "{n} files will be removed from the index:"
     ),
@@ -10470,7 +11080,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("rules.untrack_confirm", "Dejar de seguir", "Stop tracking"),
     entry!(
-        "rules.untracked",
+        "rules.untracked_one",
+        "{n} archivo ya no tiene seguimiento",
+        "{n} file is no longer tracked"
+    ),
+    entry!(
+        "rules.untracked_many",
         "{n} archivos ya no tienen seguimiento",
         "{n} files are no longer tracked"
     ),
@@ -10774,13 +11389,18 @@ pub const DICT: &[Entry] = &[
         "There are no commits between good and bad: the culprit is the bad commit itself."
     ),
     entry!(
-        "bisect.estimate",
-        "{n} commits por revisar · ≈ {steps} pasos",
-        "{n} commits to check · ≈ {steps} steps"
+        "bisect.estimate_one",
+        "{n} commit por revisar · pasos: ≈ {steps}",
+        "{n} commit to check · steps: ≈ {steps}"
+    ),
+    entry!(
+        "bisect.estimate_many",
+        "{n} commits por revisar · pasos: ≈ {steps}",
+        "{n} commits to check · steps: ≈ {steps}"
     ),
     entry!(
         "bisect.detached_warning",
-        "Arka hará checkout de cada candidato (HEAD separado). Al terminar o abortar volverás a tu rama.",
+        "Arka cambiará a cada candidato (HEAD separado). Al terminar o abortar volverás a tu rama.",
         "Arka will check out each candidate (detached HEAD). When you finish or abort you go back to your branch."
     ),
     entry!("bisect.start", "Empezar bisect", "Start bisect"),
@@ -10807,7 +11427,12 @@ pub const DICT: &[Entry] = &[
         "You will go back to “{ref}” and the repository will be as it was before starting."
     ),
     entry!(
-        "bisect.abort_decisions",
+        "bisect.abort_decisions_one",
+        "Se descartará la decisión registrada.",
+        "The recorded decision will be discarded."
+    ),
+    entry!(
+        "bisect.abort_decisions_many",
         "Se descartarán las {n} decisiones registradas.",
         "The {n} recorded decisions will be discarded."
     ),
@@ -10851,9 +11476,14 @@ pub const DICT: &[Entry] = &[
     entry!("bisect.hide_details", "Ocultar detalles", "Hide details"),
     entry!("bisect.candidate", "Commit a probar", "Commit to test"),
     entry!(
-        "bisect.remaining",
-        "{n} pendientes · ≈ {steps} pasos",
-        "{n} pending · ≈ {steps} steps"
+        "bisect.remaining_one",
+        "{n} pendiente · pasos: ≈ {steps}",
+        "{n} pending · steps: ≈ {steps}"
+    ),
+    entry!(
+        "bisect.remaining_many",
+        "{n} pendientes · pasos: ≈ {steps}",
+        "{n} pending · steps: ≈ {steps}"
     ),
     entry!(
         "bisect.verdict_group",
@@ -10920,7 +11550,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "bisect.revert_hint",
-        "Vuelve a tu rama y abre el wizard para revertir el culpable",
+        "Vuelve a tu rama y abre el asistente paso a paso para revertir el culpable",
         "Go back to your branch and open the wizard to revert the culprit"
     ),
     entry!(
@@ -11113,7 +11743,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "notes.not_pushed",
-        "Las notas no se suben con el push normal: usa «Publicar notas» en la pestaña Notas.",
+        "Las notas no se suben al publicar la rama: usa «Publicar notas» en la pestaña Notas.",
         "Notes are not uploaded by a normal push: use “Publish notes” in the Notes tab."
     ),
     entry!("notes.save", "Guardar nota", "Save note"),
@@ -11158,7 +11788,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "notes.push_warning",
-        "El push normal no sube refs/notes/*. Publícalas de forma explícita cuando quieras compartirlas.",
+        "Publicar la rama no sube refs/notes/*. Publícalas de forma explícita cuando quieras compartirlas.",
         "A normal push does not upload refs/notes/*. Publish them explicitly when you want to share them."
     ),
     entry!("notes.publish", "Publicar notas", "Publish notes"),
@@ -11333,9 +11963,14 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("patch.export_button", "Exportar", "Export"),
     entry!(
-        "patch.export_done",
-        "{n} commit(s) exportados",
-        "{n} commit(s) exported"
+        "patch.export_done_one",
+        "{n} commit exportado",
+        "{n} commit exported"
+    ),
+    entry!(
+        "patch.export_done_many",
+        "{n} commits exportados",
+        "{n} commits exported"
     ),
     entry!(
         "patch.export_files",
@@ -11399,7 +12034,8 @@ pub const DICT: &[Entry] = &[
     entry!("patch.check_detail", "Salida de git", "git output"),
     entry!("patch.import_commits", "Commits", "Commits"),
     entry!("patch.import_files", "Archivos", "Files"),
-    entry!("patch.files_count", "{n} archivo(s)", "{n} file(s)"),
+    entry!("patch.files_count_one", "{n} archivo", "{n} file"),
+    entry!("patch.files_count_many", "{n} archivos", "{n} files"),
     entry!("patch.binary", "binario", "binary"),
     entry!("patch.import_mode", "Cómo aplicarlo", "How to apply it"),
     entry!(
@@ -11593,7 +12229,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "git_config.no_tools",
-        "No se ha detectado ninguna herramienta de diff o merge instalada. Instala una (Meld, KDiff3, Beyond Compare, VS Code…) o define difftool.<nombre>.cmd.",
+        "No se ha detectado ninguna herramienta de comparación o fusión instalada. Instala una (Meld, KDiff3, Beyond Compare, VS Code…) o define difftool.<nombre>.cmd.",
         "No installed diff or merge tool was detected. Install one (Meld, KDiff3, Beyond Compare, VS Code…) or define difftool.<name>.cmd."
     ),
     entry!("git_config.entries", "Entradas", "Entries"),
@@ -11715,7 +12351,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "git_config.tool_not_configured",
-        "No hay ninguna herramienta de diff o merge configurada.",
+        "No hay ninguna herramienta de comparación o fusión configurada.",
         "No diff or merge tool is configured."
     ),
     entry!(
@@ -11745,12 +12381,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "sparse.statusbar_title",
-        "Modo del worktree: clonado parcial o sparse checkout",
+        "Modo del worktree: clonado parcial o árbol parcial",
         "Worktree mode: partial clone or sparse checkout"
     ),
     entry!(
         "sparse.full_hint",
-        "Todo el árbol del repositorio está en disco. Activa sparse checkout para trabajar solo con algunas carpetas.",
+        "Todo el árbol del repositorio está en disco. Activa el árbol parcial para trabajar solo con algunas carpetas.",
         "The whole repository tree is on disk. Enable sparse checkout to work with only some folders."
     ),
     entry!(
@@ -11772,7 +12408,7 @@ pub const DICT: &[Entry] = &[
     entry!("sparse.folder_present", "{dir}: en disco", "{dir}: on disk"),
     entry!(
         "sparse.folder_absent",
-        "{dir}: fuera del sparse checkout",
+        "{dir}: fuera del árbol parcial",
         "{dir}: outside the sparse checkout"
     ),
     entry!("sparse.add", "Añadir", "Add"),
@@ -11792,7 +12428,7 @@ pub const DICT: &[Entry] = &[
     entry!("sparse.remove_aria", "Quitar {path}", "Remove {path}"),
     entry!(
         "sparse.remove_title",
-        "Quitar «{path}» del sparse checkout",
+        "Quitar «{path}» del árbol parcial",
         "Remove “{path}” from the sparse checkout"
     ),
     entry!(
@@ -11802,12 +12438,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "sparse.enable",
-        "Activar sparse checkout",
+        "Activar árbol parcial",
         "Enable sparse checkout"
     ),
     entry!(
         "sparse.enable_title",
-        "Activar sparse checkout",
+        "Activar árbol parcial",
         "Enable sparse checkout"
     ),
     entry!(
@@ -11817,12 +12453,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "sparse.disable",
-        "Desactivar sparse checkout",
+        "Desactivar árbol parcial",
         "Disable sparse checkout"
     ),
     entry!(
         "sparse.disable_title",
-        "Desactivar sparse checkout",
+        "Desactivar árbol parcial",
         "Disable sparse checkout"
     ),
     entry!(
@@ -11838,9 +12474,14 @@ pub const DICT: &[Entry] = &[
         "No top-level folder changes."
     ),
     entry!(
-        "sparse.at_risk",
-        "{n} archivo(s) con cambios sin commit quedarán fuera del conjunto",
-        "{n} file(s) with uncommitted changes will fall outside the set"
+        "sparse.at_risk_one",
+        "{n} archivo con cambios sin commit quedará fuera del conjunto",
+        "{n} file with uncommitted changes will fall outside the set"
+    ),
+    entry!(
+        "sparse.at_risk_many",
+        "{n} archivos con cambios sin commit quedarán fuera del conjunto",
+        "{n} files with uncommitted changes will fall outside the set"
     ),
     entry!(
         "sparse.at_risk_aria",
@@ -11878,10 +12519,10 @@ pub const DICT: &[Entry] = &[
         "Sin árboles (--filter=tree:0)",
         "No trees (--filter=tree:0)"
     ),
-    entry!("clone.sparse_title", "Sparse checkout", "Sparse checkout"),
+    entry!("clone.sparse_title", "Árbol parcial", "Sparse checkout"),
     entry!(
         "clone.sparse_toggle",
-        "Sparse checkout: solo algunas carpetas",
+        "Árbol parcial: solo algunas carpetas",
         "Sparse checkout: only some folders"
     ),
     entry!("clone.sparse_folders", "Carpetas", "Folders"),
@@ -12080,9 +12721,14 @@ pub const DICT: &[Entry] = &[
         "Could not analyze the change"
     ),
     entry!(
-        "improve.summary",
-        "{n} mejoras en {files} archivos analizados",
-        "{n} improvements in {files} analyzed files"
+        "improve.summary_one",
+        "{n} mejora · archivos analizados: {files}",
+        "{n} improvement · files analysed: {files}"
+    ),
+    entry!(
+        "improve.summary_many",
+        "{n} mejoras · archivos analizados: {files}",
+        "{n} improvements · files analysed: {files}"
     ),
     entry!(
         "improve.ai_disclaimer",
@@ -12309,12 +12955,41 @@ pub const DICT: &[Entry] = &[
         "No se pudo abrir la página",
         "Could not open the page"
     ),
-    // #256: menú «Más» de la barra de pestañas del repositorio.
-    entry!("repo.tabs_more", "Más", "More"),
+    // #256 / #281: menú «Herramientas» de la barra de pestañas del repositorio.
+    entry!("repo.tabs_more", "Herramientas", "Tools"),
     entry!(
         "repo.tabs_more_title",
-        "Más vistas del repositorio",
-        "More repository views"
+        "Más vistas y herramientas del repositorio",
+        "More repository views and tools"
+    ),
+    // #281: grupos de la barra de herramientas y selector de worktrees.
+    entry!("repo.sync_group", "Sincronizar", "Sync"),
+    entry!("repo.panels_group", "Paneles", "Panels"),
+    entry!("repo.stash_actions", "Acciones de stash", "Stash actions"),
+    entry!(
+        "repo.stash_save",
+        "Guardar cambios en el stash…",
+        "Save changes to the stash…"
+    ),
+    entry!(
+        "repo.stash_pop",
+        "Recuperar el último stash…",
+        "Restore the latest stash…"
+    ),
+    entry!(
+        "worktrees.switch_title",
+        "Cambiar de worktree, crear uno o limpiar huérfanos",
+        "Switch worktree, create one or clean up orphans"
+    ),
+    entry!(
+        "worktrees.switch_sr_one",
+        ", worktree activo",
+        ", active worktree"
+    ),
+    entry!(
+        "worktrees.switch_sr_many",
+        ", worktree activo de {n}",
+        ", active worktree of {n}"
     ),
     // F-42 (#258): segundo plano y restauración del estado.
     entry!(
@@ -12324,7 +12999,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "background.close_help",
-        "En segundo plano, el fetch automático, la memoria, el mantenimiento, las notificaciones y las terminales siguen activos. Vuelve desde el icono de la bandeja.",
+        "En segundo plano, Arka sigue trayendo cambios de los remotos y mantiene activos la memoria, el mantenimiento, las notificaciones y las terminales. Vuelve desde el icono de la bandeja.",
         "In the background, auto-fetch, memory, maintenance, notifications and terminals keep running. Come back from the tray icon."
     ),
     entry!(
@@ -12351,7 +13026,7 @@ pub const DICT: &[Entry] = &[
     entry!("background.quit_title", "¿Salir de Arka?", "Quit Arka?"),
     entry!(
         "background.quit_body",
-        "Operaciones en curso: {n} (push, clonado, indexación…). Si sales ahora, se cancelarán.",
+        "Operaciones en curso: {n} (publicación, clonado, indexación…). Si sales ahora, se cancelarán.",
         "Operations in progress: {n} (push, clone, indexing…). Quitting now will cancel them."
     ),
     entry!("background.quit_cancel", "Seguir en Arka", "Stay in Arka"),
@@ -12374,7 +13049,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "background.launch_at_login_help",
-        "Arka se abre al iniciar sesión y espera en la bandeja, con el fetch automático y la memoria al día.",
+        "Arka se abre al iniciar sesión y espera en la bandeja, trayendo cambios automáticamente y con la memoria al día.",
         "Arka opens when you log in and waits in the tray, keeping auto-fetch and memory up to date."
     ),
     entry!(
@@ -12388,6 +13063,259 @@ pub const DICT: &[Entry] = &[
         "Could not change start with the system"
     ),
     entry!("shortcuts.quit", "Salir de Arka", "Quit Arka"),
+    // ─────────── Errores que enseñan (#268) ───────────
+    entry!(
+        "errors.not_repo_title",
+        "No es un repositorio git",
+        "Not a git repository"
+    ),
+    entry!(
+        "errors.not_repo_cause",
+        "La carpeta no contiene un repositorio git, o se ha movido o borrado.",
+        "The folder does not contain a git repository, or it was moved or deleted."
+    ),
+    entry!(
+        "errors.not_repo_action",
+        "Comprueba la ruta del proyecto o vuelve a añadirlo desde Proyectos.",
+        "Check the project path or add it again from Projects."
+    ),
+    entry!(
+        "errors.bad_object_title",
+        "Faltan objetos o están dañados",
+        "Objects are missing or damaged"
+    ),
+    entry!(
+        "errors.bad_object_cause",
+        "Git no encuentra un objeto al que apunta el repositorio (por ejemplo, HEAD). Suele pasar tras una copia incompleta o un fallo del disco.",
+        "Git cannot find an object the repository points to (for example, HEAD). This usually follows an incomplete copy or a disk failure."
+    ),
+    entry!(
+        "errors.bad_object_action",
+        "Abre Salud y verifica la integridad (git fsck) para localizar el daño.",
+        "Open Health and verify integrity (git fsck) to find the damage."
+    ),
+    entry!(
+        "errors.no_commits_title",
+        "La rama aún no tiene commits",
+        "The branch has no commits yet"
+    ),
+    entry!(
+        "errors.no_commits_cause",
+        "El repositorio está recién creado y no hay nada que mostrar.",
+        "The repository is brand new and there is nothing to show."
+    ),
+    entry!(
+        "errors.no_commits_action",
+        "Haz el primer commit desde Cambios.",
+        "Make the first commit from Changes."
+    ),
+    entry!(
+        "errors.locked_title",
+        "El repositorio está bloqueado",
+        "The repository is locked"
+    ),
+    entry!(
+        "errors.locked_cause",
+        "Otro proceso de git está trabajando, o uno anterior se cortó y dejó el archivo index.lock.",
+        "Another git process is running, or a previous one was interrupted and left index.lock behind."
+    ),
+    entry!(
+        "errors.locked_action",
+        "Espera a que termine. Si no hay ningún git en marcha, borra .git/index.lock y reintenta.",
+        "Wait for it to finish. If no git is running, delete .git/index.lock and retry."
+    ),
+    entry!(
+        "errors.ownership_title",
+        "Git no confía en esta carpeta",
+        "Git does not trust this folder"
+    ),
+    entry!(
+        "errors.ownership_cause",
+        "La carpeta pertenece a otro usuario y git la bloquea por seguridad.",
+        "The folder belongs to another user and git blocks it for safety."
+    ),
+    entry!(
+        "errors.ownership_action",
+        "Si confías en ella, ejecuta git config --global --add safe.directory con su ruta.",
+        "If you trust it, run git config --global --add safe.directory with its path."
+    ),
+    entry!(
+        "errors.permission_title",
+        "Faltan permisos",
+        "Missing permissions"
+    ),
+    entry!(
+        "errors.permission_cause",
+        "Tu usuario no puede leer o escribir algunos archivos del repositorio.",
+        "Your user cannot read or write some files in the repository."
+    ),
+    entry!(
+        "errors.permission_action",
+        "Revisa los permisos de la carpeta del repositorio y reintenta.",
+        "Check the permissions of the repository folder and retry."
+    ),
+    entry!(
+        "errors.auth_title",
+        "El remoto no te reconoce",
+        "The remote does not recognise you"
+    ),
+    entry!(
+        "errors.auth_cause",
+        "Ha rechazado tus credenciales o tu clave SSH.",
+        "It rejected your credentials or your SSH key."
+    ),
+    entry!(
+        "errors.auth_action",
+        "Revisa tus credenciales o tus claves SSH en Ajustes y reintenta.",
+        "Check your credentials or SSH keys in Settings and retry."
+    ),
+    entry!(
+        "errors.network_title",
+        "Sin conexión con el remoto",
+        "Cannot reach the remote"
+    ),
+    entry!(
+        "errors.network_cause",
+        "No se ha podido contactar con el servidor del remoto.",
+        "The remote server could not be contacted."
+    ),
+    entry!(
+        "errors.network_action",
+        "Comprueba tu conexión o la URL del remoto y reintenta.",
+        "Check your connection or the remote URL and retry."
+    ),
+    entry!(
+        "errors.not_installed_title",
+        "No se encuentra git",
+        "git was not found"
+    ),
+    entry!(
+        "errors.not_installed_cause",
+        "Arka necesita git y no lo encuentra en el sistema.",
+        "Arka needs git and cannot find it on this system."
+    ),
+    entry!(
+        "errors.not_installed_action",
+        "Instala git o indica su ruta en Ajustes.",
+        "Install git or set its path in Settings."
+    ),
+    entry!(
+        "errors.timeout_title",
+        "Git ha tardado demasiado",
+        "Git took too long"
+    ),
+    entry!(
+        "errors.timeout_cause",
+        "La operación superó el tiempo máximo y se ha detenido.",
+        "The operation exceeded the time limit and was stopped."
+    ),
+    entry!(
+        "errors.timeout_action",
+        "Reintenta. Si el repositorio es muy grande, optimízalo desde Salud.",
+        "Retry. If the repository is very large, optimise it from Health."
+    ),
+    entry!(
+        "errors.cancelled_title",
+        "Operación cancelada",
+        "Operation cancelled"
+    ),
+    entry!(
+        "errors.cancelled_cause",
+        "Se ha detenido antes de terminar.",
+        "It stopped before finishing."
+    ),
+    entry!(
+        "errors.cancelled_action",
+        "Vuelve a lanzarla cuando quieras.",
+        "Run it again whenever you want."
+    ),
+    entry!(
+        "errors.local_changes_title",
+        "Hay cambios sin guardar",
+        "There are unsaved changes"
+    ),
+    entry!(
+        "errors.local_changes_cause",
+        "La operación sobrescribiría cambios que no están en ningún commit.",
+        "The operation would overwrite changes that are not in any commit."
+    ),
+    entry!(
+        "errors.local_changes_action",
+        "Haz commit o guárdalos en un stash y reintenta.",
+        "Commit them or stash them and retry."
+    ),
+    entry!(
+        "errors.conflict_title",
+        "Hay conflictos",
+        "There are conflicts"
+    ),
+    entry!(
+        "errors.conflict_cause",
+        "Git no ha podido combinar los cambios por sí solo.",
+        "Git could not combine the changes on its own."
+    ),
+    entry!(
+        "errors.conflict_action",
+        "Resuelve los conflictos desde Cambios y continúa.",
+        "Resolve the conflicts from Changes and continue."
+    ),
+    entry!(
+        "errors.push_rejected_title",
+        "El remoto tiene cambios nuevos",
+        "The remote has new changes"
+    ),
+    entry!(
+        "errors.push_rejected_cause",
+        "El remoto tiene commits que tu rama aún no tiene.",
+        "The remote has commits your branch does not have yet."
+    ),
+    entry!(
+        "errors.push_rejected_action",
+        "Actualiza la rama y vuelve a publicar.",
+        "Pull the changes and push again."
+    ),
+    entry!(
+        "errors.no_upstream_title",
+        "La rama no tiene remoto",
+        "The branch has no remote"
+    ),
+    entry!(
+        "errors.no_upstream_cause",
+        "La rama no sigue a ninguna rama remota.",
+        "The branch does not track any remote branch."
+    ),
+    entry!(
+        "errors.no_upstream_action",
+        "Publícala con «Publicar rama».",
+        "Publish it with “Publish branch”."
+    ),
+    entry!(
+        "errors.unknown_title",
+        "Algo ha fallado",
+        "Something went wrong"
+    ),
+    entry!(
+        "errors.unknown_cause",
+        "Git ha devuelto un error que Arka no sabe explicar.",
+        "Git returned an error Arka cannot explain."
+    ),
+    entry!(
+        "errors.unknown_action",
+        "Reintenta. Si se repite, revisa el detalle técnico.",
+        "Retry. If it happens again, check the technical details."
+    ),
+    entry!("errors.details", "Detalle técnico", "Technical details"),
+    entry!("toast.dismiss", "Cerrar aviso", "Dismiss notification"),
+    entry!(
+        "health.card_unavailable",
+        "Sin datos: no se pudo analizar el repositorio.",
+        "No data: the repository could not be analysed."
+    ),
+    entry!(
+        "health.trend_failed",
+        "No se pudo cargar la evolución",
+        "Could not load the trend"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {
@@ -12428,8 +13356,21 @@ pub fn tf_lang(language: Language, key: &str, args: &[(&str, String)]) -> String
 
 /// Plural simple: elige la clave `one`/`many` y sustituye `{n}`.
 pub fn tp_lang(language: Language, one: &str, many: &str, n: usize) -> String {
+    tpf_lang(language, one, many, n, &[])
+}
+
+/// Plural con más marcadores: elige `one`/`many` según `n` e interpola `{n}` y `args`.
+pub fn tpf_lang(
+    language: Language,
+    one: &str,
+    many: &str,
+    n: usize,
+    args: &[(&str, String)],
+) -> String {
     let key = if n == 1 { one } else { many };
-    tf_lang(language, key, &[("n", n.to_string())])
+    let mut all = vec![("n", n.to_string())];
+    all.extend(args.iter().cloned());
+    tf_lang(language, key, &all)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -12488,10 +13429,15 @@ mod reactive {
     pub fn tp(one: &str, many: &str, n: usize) -> String {
         tp_lang(language().get(), one, many, n)
     }
+
+    /// Plural con marcadores adicionales y el idioma activo.
+    pub fn tpf(one: &str, many: &str, n: usize, args: &[(&str, String)]) -> String {
+        tpf_lang(language().get(), one, many, n, args)
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use reactive::{init_language, language, set_language, t, tf, tp, ts};
+pub use reactive::{init_language, language, set_language, t, tf, tp, tpf, ts};
 
 /// En nativo (tests de lógica pura) el idioma activo es siempre el español por defecto.
 #[cfg(not(target_arch = "wasm32"))]
@@ -12516,10 +13462,14 @@ mod plain {
     pub fn tp(one: &str, many: &str, n: usize) -> String {
         tp_lang(Language::Es, one, many, n)
     }
+
+    pub fn tpf(one: &str, many: &str, n: usize, args: &[(&str, String)]) -> String {
+        tpf_lang(Language::Es, one, many, n, args)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use plain::{t, tf, tp, ts};
+pub use plain::{t, tf, tp, tpf, ts};
 
 /// Código BCP-47 del idioma (para `<html lang>` y `toLocaleString`).
 pub fn locale(language: Language) -> &'static str {
@@ -12563,9 +13513,9 @@ mod tests {
     #[test]
     fn spanish_is_the_default_language() {
         assert_eq!(locale(Language::Es), "es");
-        assert_eq!(translate(Language::Es, "app.projects"), "Proyectos");
-        assert_eq!(translate(Language::En, "app.projects"), "Projects");
-        assert_eq!(translate(Language::Es, "projects.title"), "Proyectos");
+        assert_eq!(translate(Language::Es, "app.home"), "Inicio");
+        assert_eq!(translate(Language::En, "app.home"), "Home");
+        assert_eq!(translate(Language::Es, "projects.title"), "Repositorios");
         assert_eq!(translate(Language::Es, "app.settings"), "Ajustes");
     }
 
@@ -12581,19 +13531,328 @@ mod tests {
         );
         assert_eq!(
             tp_lang(Language::Es, "projects.count_one", "projects.count_many", 1),
-            "1 proyecto"
+            "1 repositorio"
         );
         assert_eq!(
             tp_lang(Language::Es, "projects.count_one", "projects.count_many", 4),
-            "4 proyectos"
+            "4 repositorios"
         );
         assert_eq!(
             tp_lang(Language::En, "projects.count_one", "projects.count_many", 1),
-            "1 project"
+            "1 repository"
         );
         assert_eq!(
             tp_lang(Language::En, "projects.count_one", "projects.count_many", 4),
-            "4 projects"
+            "4 repositories"
+        );
+    }
+
+    /// #271: los recuentos se resuelven con `tp`/`tpf`, nunca con «(s)» o «(es)».
+    #[test]
+    fn issue_271_spanish_dictionary_has_no_parenthesized_plurals() {
+        for entry in DICT {
+            for marker in ["(s)", "(es)"] {
+                assert!(
+                    !entry.es.contains(marker),
+                    "plural con «{marker}» en {}: {}",
+                    entry.key,
+                    entry.es
+                );
+            }
+        }
+    }
+
+    /// #271: cada forma plural `_many` tiene su singular `_one`.
+    #[test]
+    fn issue_271_plural_keys_come_in_pairs() {
+        let keys: HashSet<&str> = DICT.iter().map(|entry| entry.key).collect();
+        for key in &keys {
+            if let Some(base) = key.strip_suffix("_many") {
+                assert!(
+                    keys.contains(format!("{base}_one").as_str()),
+                    "falta {base}_one"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn issue_271_counts_agree_with_one_and_many() {
+        let stale = |n| {
+            tp_lang(
+                Language::Es,
+                "health.reco_stale_one",
+                "health.reco_stale_many",
+                n,
+            )
+        };
+        assert!(stale(1).starts_with("Hay 1 rama remota obsoleta."));
+        assert!(stale(3).starts_with("Hay 3 ramas remotas obsoletas."));
+        assert_eq!(
+            tp_lang(
+                Language::Es,
+                "palette.results_one",
+                "palette.results_many",
+                1
+            ),
+            "1 resultado"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::Es,
+                "github.open_count_one",
+                "github.open_count_many",
+                1
+            ),
+            "1 abierta"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::En,
+                "projects.card_changes_badge_one",
+                "projects.card_changes_badge_many",
+                0
+            ),
+            "0 changes"
+        );
+        assert_eq!(
+            tpf_lang(
+                Language::Es,
+                "repo.operation_conflicts_one",
+                "repo.operation_conflicts_many",
+                2,
+                &[("name", "Rebase".into())]
+            ),
+            "Rebase en curso · 2 archivos en conflicto"
+        );
+    }
+
+    /// #271: glosario de género (docs/sdd/05): «la PR» y «la issue».
+    #[test]
+    fn issue_271_pr_and_issue_are_feminine() {
+        let masculine = [
+            "el PR",
+            "del PR",
+            "al PR",
+            "este PR",
+            "un PR",
+            "los PR",
+            "el issue",
+            "del issue",
+            "este issue",
+            "un issue",
+            "los issues",
+            "Issues abiertos",
+            "PRs abiertos",
+        ];
+        for entry in DICT {
+            for form in masculine {
+                assert!(
+                    !entry.es.contains(form),
+                    "género incoherente «{form}» en {}: {}",
+                    entry.key,
+                    entry.es
+                );
+            }
+        }
+    }
+
+    /// #283: formas vetadas por el glosario de verbos git (docs/sdd/05) y su término en español.
+    const ISSUE_283_VETOED: &[(&str, &str)] = &[
+        ("commite", "«hacer commit»"),
+        ("wizard", "«asistente paso a paso»"),
+        ("staged", "«preparados» / «sin preparar»"),
+        ("fetch", "«Traer»"),
+        ("pull", "«Actualizar»"),
+        ("push", "«Publicar»"),
+        ("checkout", "«Cambiar a»"),
+        ("fast-forward", "«avance rápido»"),
+        ("merge", "«Fusionar» / «fusión»"),
+        ("branch", "«rama»"),
+        ("--hard", "«modo Hard»"),
+    ];
+
+    /// #283: únicas claves `es` que muestran el comando git literal (comando equivalente de
+    /// una acción sin asistente). El resto de vistas previas se generan fuera del diccionario.
+    const ISSUE_283_COMMAND_PREVIEWS: &[&str] = &["lfs.pull_hint", "lfs.fetch_hint"];
+
+    /// Quita lo que no es texto de interfaz: marcadores `{…}` y el nombre «pull request».
+    fn issue_283_visible_text(text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut depth = 0usize;
+        for c in text.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                _ if depth == 0 => out.extend(c.to_lowercase()),
+                _ => {}
+            }
+        }
+        out.replace("pull requests", "").replace("pull request", "")
+    }
+
+    #[test]
+    fn issue_283_spanish_dictionary_follows_the_git_verb_glossary() {
+        for entry in DICT {
+            if ISSUE_283_COMMAND_PREVIEWS.contains(&entry.key) {
+                continue;
+            }
+            let visible = issue_283_visible_text(entry.es);
+            for (form, instead) in ISSUE_283_VETOED {
+                assert!(
+                    !visible.contains(form),
+                    "glosario (#283): «{form}» en {}: «{}». Usa {instead}",
+                    entry.key,
+                    entry.es
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn issue_283_command_previews_show_the_literal_git_command() {
+        for key in ISSUE_283_COMMAND_PREVIEWS {
+            assert!(
+                es(key).contains("git "),
+                "{key} está en la lista blanca pero no muestra un comando git"
+            );
+        }
+    }
+
+    #[test]
+    fn issue_283_glossary_terms_are_applied() {
+        assert_eq!(es("common.branch"), "Rama");
+        assert_eq!(es("repo.fetch"), "Traer");
+        assert_eq!(es("repo.pull"), "Actualizar");
+        assert_eq!(es("repo.push"), "Publicar");
+        assert_eq!(es("changes.staged"), "Preparados");
+        assert_eq!(es("projects.fetch_all"), "Traer todos");
+        assert_eq!(es("assistant.run_wizard_button"), "Ejecutar paso a paso");
+        assert_eq!(
+            es("wizard.reset_hard_do"),
+            "Descartar cambios y hacer reset"
+        );
+        assert!(es("home.task_commit").starts_with("Hacer commit"));
+    }
+
+    /// A12: la pestaña de Inicio se llama como la navegación y los pendientes de Inicio usan
+    /// el mismo formato que las tarjetas de Repositorios, con singular y plural.
+    #[test]
+    fn a12_home_tab_and_pending_badges_are_consistent() {
+        assert_eq!(es("app.home"), es("home.nav_dashboard"));
+        assert_eq!(en("app.home"), en("home.nav_dashboard"));
+        let es_n = |one: &str, many: &str, n| tp_lang(Language::Es, one, many, n);
+        let en_n = |one: &str, many: &str, n| tp_lang(Language::En, one, many, n);
+        let dirty = ("home.pending_dirty_one", "home.pending_dirty_many");
+        let ahead = ("home.pending_ahead_one", "home.pending_ahead_many");
+        let behind = ("home.pending_behind_one", "home.pending_behind_many");
+        assert_eq!(es_n(dirty.0, dirty.1, 1), "1 cambio sin commit");
+        assert_eq!(es_n(dirty.0, dirty.1, 2), "2 cambios sin commit");
+        assert_eq!(es_n(ahead.0, ahead.1, 1), "↑1 commit por publicar");
+        assert_eq!(es_n(ahead.0, ahead.1, 3), "↑3 commits por publicar");
+        assert_eq!(es_n(behind.0, behind.1, 1), "↓1 commit por integrar");
+        assert_eq!(es_n(behind.0, behind.1, 4), "↓4 commits por integrar");
+        assert_eq!(en_n(dirty.0, dirty.1, 1), "1 uncommitted change");
+        assert_eq!(en_n(ahead.0, ahead.1, 2), "↑2 commits to push");
+        assert_eq!(en_n(behind.0, behind.1, 1), "↓1 commit to pull");
+    }
+
+    /// A1: «Actualizar» es solo pull; volver a leer una vista es «Recargar».
+    #[test]
+    fn issue_283_reload_is_not_pull() {
+        assert_eq!(es("common.refresh"), "Recargar");
+        for entry in DICT {
+            if !entry.key.contains("refresh") {
+                continue;
+            }
+            assert!(
+                !entry.es.to_lowercase().contains("actualiz"),
+                "glosario (#283): {} recarga la vista pero dice «{}». «Actualizar» es pull: usa «Recargar»",
+                entry.key,
+                entry.es
+            );
+        }
+    }
+
+    #[test]
+    fn issue_283_counts_agree_with_one_and_many() {
+        let one = |a: &str, b: &str| tp_lang(Language::Es, a, b, 1);
+        assert_eq!(one("graph.commits_one", "graph.commits_many"), "1 commit");
+        assert_eq!(one("audit.count_one", "audit.count_many"), "1 comando");
+        assert_eq!(
+            one("worktrees.dirty_count_one", "worktrees.dirty_count_many"),
+            "1 cambio sin commit"
+        );
+        assert_eq!(
+            one("wizard.ai_models_one", "wizard.ai_models_many"),
+            "1 modelo disponible"
+        );
+        assert_eq!(one("ssh.changes_one", "ssh.changes_many"), "1 cambio");
+        assert_eq!(
+            one("rules.untracked_one", "rules.untracked_many"),
+            "1 archivo ya no tiene seguimiento"
+        );
+        assert_eq!(
+            one("rules.untrack_summary_one", "rules.untrack_summary_many"),
+            "Se quitará 1 archivo del índice:"
+        );
+        assert!(
+            one("rules.tracked_found_one", "rules.tracked_found_many")
+                .starts_with("1 archivo sigue")
+        );
+        assert_eq!(
+            tpf_lang(
+                Language::Es,
+                "rules.matches_one",
+                "rules.matches_many",
+                1,
+                &[("count", "1".into())]
+            ),
+            "1 archivo"
+        );
+        assert_eq!(
+            tpf_lang(
+                Language::Es,
+                "rules.matches_one",
+                "rules.matches_many",
+                200,
+                &[("count", "200+".into())]
+            ),
+            "200+ archivos"
+        );
+        assert_eq!(
+            tpf_lang(
+                Language::Es,
+                "bisect.estimate_one",
+                "bisect.estimate_many",
+                1,
+                &[("steps", "1".into())]
+            ),
+            "1 commit por revisar · pasos: ≈ 1"
+        );
+        assert_eq!(
+            tpf_lang(
+                Language::Es,
+                "bisect.remaining_one",
+                "bisect.remaining_many",
+                1,
+                &[("steps", "1".into())]
+            ),
+            "1 pendiente · pasos: ≈ 1"
+        );
+        assert_eq!(
+            one("bisect.abort_decisions_one", "bisect.abort_decisions_many"),
+            "Se descartará la decisión registrada."
+        );
+        assert_eq!(
+            tpf_lang(
+                Language::Es,
+                "improve.summary_one",
+                "improve.summary_many",
+                1,
+                &[("files", "1".into())]
+            ),
+            "1 mejora · archivos analizados: 1"
         );
     }
 
@@ -12643,7 +13902,7 @@ mod tests {
         }
     }
 
-    /// Extrae las claves literales de `t`, `ts`, `tf` y las dos de `tp`.
+    /// Extrae las claves literales de `t`, `ts`, `tf` y las dos de `tp`/`tpf`.
     ///
     /// Acepta llamadas multilínea (`tp(\n  "una",\n  "muchas",\n  n,\n)`) y evita
     /// falsos positivos como `format!("…")`, que también termina en `t(`.
@@ -12660,7 +13919,13 @@ mod tests {
                 offset = start + end + 1;
             }
         }
-        for (name, second) in [("t", false), ("ts", false), ("tf", false), ("tp", true)] {
+        for (name, second) in [
+            ("t", false),
+            ("ts", false),
+            ("tf", false),
+            ("tp", true),
+            ("tpf", true),
+        ] {
             let mut offset = 0;
             while let Some(found) = source[offset..].find(name) {
                 let absolute = offset + found;
@@ -12717,6 +13982,154 @@ mod tests {
         }
     }
 
+    /// Cada marcador que pasa una llamada literal `tf("clave", &[("x", …)])` aparece como
+    /// `{x}` en los dos idiomas de la clave (si no, el texto sale sin sustituir).
+    #[test]
+    fn tf_placeholders_match_the_dictionary() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut calls = Vec::new();
+        visit_tf_calls(&root, &mut calls);
+        assert!(!calls.is_empty(), "no se encontró ninguna llamada a tf");
+        for (file, key, names) in calls {
+            let Some(entry) = entry(&key) else {
+                continue;
+            };
+            for name in names {
+                let marker = format!("{{{name}}}");
+                assert!(
+                    entry.es.contains(&marker) && entry.en.contains(&marker),
+                    "{file}: tf(\"{key}\") pasa «{name}», pero el texto no tiene {marker}"
+                );
+            }
+        }
+    }
+
+    fn visit_tf_calls(path: &Path, calls: &mut Vec<(String, String, Vec<String>)>) {
+        let Ok(entries) = fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                visit_tf_calls(&path, calls);
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && path.file_name().is_some_and(|name| name != "i18n.rs")
+            {
+                let source = fs::read_to_string(&path).unwrap();
+                for (key, names) in tf_calls(&source) {
+                    calls.push((path.display().to_string(), key, names));
+                }
+            }
+        }
+    }
+
+    /// Salta un literal de cadena que empieza en `start` (`"`); devuelve el índice tras él.
+    fn skip_string(bytes: &[u8], start: usize) -> usize {
+        let mut i = start + 1;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\\' => i += 2,
+                b'"' => return i + 1,
+                _ => i += 1,
+            }
+        }
+        i
+    }
+
+    fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    }
+
+    /// Llamadas `tf("clave", &[("a", …), ("b", …)])` con clave y marcadores literales.
+    fn tf_calls(source: &str) -> Vec<(String, Vec<String>)> {
+        let bytes = source.as_bytes();
+        let mut found = Vec::new();
+        let mut offset = 0;
+        while let Some(pos) = source[offset..].find("tf(") {
+            let at = offset + pos;
+            offset = at + 3;
+            let boundary = source[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            if !boundary {
+                continue;
+            }
+            let mut i = skip_ws(bytes, at + 3);
+            if bytes.get(i) != Some(&b'"') {
+                continue;
+            }
+            let key_end = skip_string(bytes, i);
+            let key = source[i + 1..key_end - 1].to_string();
+            i = skip_ws(bytes, key_end);
+            if bytes.get(i) != Some(&b',') {
+                continue;
+            }
+            i = skip_ws(bytes, i + 1);
+            if !source[i..].starts_with("&[") {
+                continue;
+            }
+            i += 2;
+            let mut names = Vec::new();
+            loop {
+                i = skip_ws(bytes, i);
+                if bytes.get(i) != Some(&b'(') {
+                    break;
+                }
+                i = skip_ws(bytes, i + 1);
+                if bytes.get(i) != Some(&b'"') {
+                    break;
+                }
+                let name_end = skip_string(bytes, i);
+                names.push(source[i + 1..name_end - 1].to_string());
+                // Hasta el `)` que cierra la tupla, saltando cadenas y anidamientos.
+                let mut depth = 1;
+                i = name_end;
+                while i < bytes.len() && depth > 0 {
+                    match bytes[i] {
+                        b'"' => {
+                            i = skip_string(bytes, i);
+                            continue;
+                        }
+                        b'(' | b'[' | b'{' => depth += 1,
+                        b')' | b']' | b'}' => depth -= 1,
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                i = skip_ws(bytes, i);
+                if bytes.get(i) == Some(&b',') {
+                    i += 1;
+                }
+            }
+            found.push((key, names));
+        }
+        found
+    }
+
+    #[test]
+    fn tf_call_parser_reads_literal_placeholders() {
+        let src = r#"let a = tf("x.y", &[("column", t("z")), ("n", format!("{}", 1))]);
+            let b = tf(
+                "x.z",
+                &[("name", name.clone())],
+            );
+            let c = tf(key, &[("n", n)]);"#;
+        assert_eq!(
+            tf_calls(src),
+            vec![
+                (
+                    "x.y".to_string(),
+                    vec!["column".to_string(), "n".to_string()]
+                ),
+                ("x.z".to_string(), vec!["name".to_string()]),
+            ]
+        );
+    }
+
     #[test]
     fn no_raw_common_ui_literals_outside_the_dictionary() {
         // Guardia barata contra regresiones: estos textos deben pasar por `t`/`ts`.
@@ -12758,15 +14171,49 @@ mod tests {
     #[test]
     fn e2e_sensitive_spanish_texts_are_unchanged() {
         // Los E2E/smoke dependen de estos textos y aria-labels en español.
-        assert_eq!(es("projects.title"), "Proyectos");
+        assert_eq!(es("projects.title"), "Repositorios");
         assert_eq!(
             es("projects.search_label"),
-            "Buscar proyecto por nombre o ruta"
+            "Buscar repositorio por nombre o ruta"
         );
         assert_eq!(es("app.settings"), "Ajustes");
         assert_eq!(es("palette.search"), "Buscar comandos");
         assert_eq!(es("graph.wip"), "Cambios sin commit");
         assert_eq!(es("repo.changes"), "Cambios");
-        assert_eq!(en("projects.title"), "Projects");
+        assert_eq!(en("projects.title"), "Repositories");
+        // #283: glosario de verbos git.
+        assert_eq!(es("repo.fetch"), "Traer");
+        assert_eq!(es("repo.push"), "Publicar");
+        assert_eq!(es("projects.fetch_all"), "Traer todos");
+        assert_eq!(es("projects.card_fetch"), "Traer");
+        assert_eq!(es("settings.auto_fetch"), "Traer automáticamente");
+        assert_eq!(
+            es("repo.autofetch_every"),
+            "Trae cambios automáticamente cada {n} min"
+        );
+        assert_eq!(
+            es("repo.autofetch_off"),
+            "Traer automáticamente está desactivado"
+        );
+        assert_eq!(
+            es("repo.autofetch_failed"),
+            "No se pudieron traer los cambios automáticamente: {error}"
+        );
+        assert_eq!(es("notify.remote_failed"), "{op} ha fallado");
+        assert_eq!(es("assistant.run_wizard_button"), "Ejecutar paso a paso");
+        assert_eq!(es("wizard.merge_title"), "Fusionar ramas");
+        assert_eq!(es("wizard.remote_fetch_url"), "URL para traer");
+        assert_eq!(es("wizard.remote_push_url"), "URL para publicar (opcional)");
+        assert_eq!(es("compare.state_fast_forward"), "Avance rápido posible");
+        assert_eq!(es("sparse.enable"), "Activar árbol parcial");
+        assert_eq!(es("sparse.disable"), "Desactivar árbol parcial");
+        assert_eq!(
+            es("clone.sparse_toggle"),
+            "Árbol parcial: solo algunas carpetas"
+        );
+        assert_eq!(
+            es("wizard.reset_hard_do"),
+            "Descartar cambios y hacer reset"
+        );
     }
 }

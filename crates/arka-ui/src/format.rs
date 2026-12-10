@@ -299,6 +299,24 @@ pub fn signature_class(level: arka_contract::SignatureLevelDto) -> &'static str 
     }
 }
 
+/// F-31: nivel de confianza/validez de GPG (`%GT` o `gpg --with-colons`) en el idioma de la
+/// interfaz. Un valor desconocido se muestra tal cual.
+pub fn signature_trust_label(raw: &str) -> String {
+    use crate::i18n::t;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "ultimate" => t("signature.trust_ultimate"),
+        "full" | "fully" => t("signature.trust_full"),
+        "marginal" => t("signature.trust_marginal"),
+        "never" => t("signature.trust_never"),
+        "undefined" | "unknown" => t("signature.trust_unknown"),
+        "expired" => t("signature.trust_expired"),
+        "revoked" => t("signature.trust_revoked"),
+        "invalid" => t("signature.trust_invalid"),
+        "disabled" => t("signature.trust_disabled"),
+        _ => raw.to_string(),
+    }
+}
+
 /// F-31: hashes visibles aún no pedidos, en lotes de `size` (en orden de pantalla).
 pub fn signature_batches(
     visible: &[String],
@@ -813,6 +831,24 @@ mod tests {
         ];
         assert_eq!(commit_form_hooks(&hooks), vec!["pre-commit", "commit-msg"]);
         assert!(commit_form_hooks(&[]).is_empty());
+    }
+
+    #[test]
+    fn f_31_la_confianza_de_gpg_se_traduce() {
+        assert_eq!(signature_trust_label("ultimate"), "Absoluta");
+        assert_eq!(signature_trust_label("ULTIMATE"), "Absoluta");
+        assert_eq!(signature_trust_label("fully"), "Total");
+        assert_eq!(signature_trust_label("full"), "Total");
+        assert_eq!(signature_trust_label("marginal"), "Marginal");
+        assert_eq!(signature_trust_label("never"), "Ninguna");
+        assert_eq!(signature_trust_label("undefined"), "Sin definir");
+        assert_eq!(signature_trust_label("unknown"), "Sin definir");
+        assert_eq!(signature_trust_label("expired"), "Caducada");
+        assert_eq!(signature_trust_label("revoked"), "Revocada");
+        assert_eq!(signature_trust_label("invalid"), "No válida");
+        assert_eq!(signature_trust_label("disabled"), "Desactivada");
+        // Un valor desconocido de gpg se muestra tal cual.
+        assert_eq!(signature_trust_label("rara"), "rara");
     }
 
     #[test]

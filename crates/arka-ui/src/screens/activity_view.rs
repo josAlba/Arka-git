@@ -2,7 +2,7 @@ use arka_contract::{HistoryFilterDto, InsightsActivity, VcAuthors};
 use leptos::prelude::*;
 
 use crate::components::heatmap::{HeatLegend, Heatmap};
-use crate::components::ui::{Avatar, Empty};
+use crate::components::ui::{Avatar, Empty, ViewHeader};
 use crate::format::format_day;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
@@ -59,6 +59,7 @@ pub fn ActivityView(repo: String) -> impl IntoView {
             Some(b) => tf("activity.busiest", &[("date", format_day(&b.date))]),
             None => t("activity.busiest_plain"),
         };
+        let total = d.total;
         let top = d.top_authors.first().map_or(1, |a| a.commits.max(1));
         let authors_view = (!d.top_authors.is_empty()).then(|| {
             let rows = d
@@ -86,10 +87,12 @@ pub fn ActivityView(repo: String) -> impl IntoView {
         });
         view! {
             <div class="activity">
-                <div class="row">
-                    <h2 style="margin: 0" class="grow">
-                        {tf("activity.total", &[("n", d.total.to_string())])}
-                    </h2>
+                <ViewHeader
+                    title=move || t("repo.activity")
+                    description=Signal::derive(move || Some(tf("activity.total", &[("n", total.to_string())])))
+                    icon="chart"
+                    class="activity-head"
+                >
                     <select
                         class="input"
                         style="width: 260px"
@@ -116,7 +119,7 @@ pub fn ActivityView(repo: String) -> impl IntoView {
                                 .collect_view()
                         }}
                     </select>
-                </div>
+                </ViewHeader>
                 <div class="stats">
                     <div class="stat">
                         <div class="v">{d.total}</div>
@@ -138,7 +141,7 @@ pub fn ActivityView(repo: String) -> impl IntoView {
                 <div style="overflow-x: auto; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-1)">
                     <Heatmap weeks=d.weeks.clone() on_day=open_day />
                     <div class="row" style="justify-content: space-between; margin-top: 8px">
-                        <span class="muted" style="font-size: 12px">
+                        <span class="muted text-sm">
                             {move || t("activity.hint")}
                         </span>
                         <HeatLegend />

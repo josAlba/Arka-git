@@ -349,7 +349,7 @@ pub fn TerminalPanel(
                     aria-expanded=move || if open.get() { "true" } else { "false" }
                     on:click=move |_| store.toggle_terminal_panel(&base.get_value())
                 >
-                    <span class="terminal-prompt">"＞_"</span>
+                    <span class="terminal-prompt" aria-hidden="true"><Icon name="terminal" /></span>
                     {move || t("terminal.title")}
                     <span class="terminal-count">{move || {
                         let n = visible.with(Vec::len);
@@ -440,7 +440,7 @@ pub fn TerminalPanel(
                     aria-label=move || t("terminal.open_here")
                     on:click=move |_| open_active.run(())
                 >
-                    <span class="terminal-prompt">"＞_"</span>
+                    <span class="terminal-prompt" aria-hidden="true"><Icon name="terminal" /></span>
                 </button>
                 <Show when=move || !is_remote>
                     <button
@@ -468,7 +468,7 @@ pub fn TerminalPanel(
                         .then(|| {
                             view! {
                                 <div class="terminal-empty muted">
-                                    {move || t("terminal.none")} <code>"＞_"</code>
+                                    {move || t("terminal.none")} <span class="terminal-prompt inline" role="img" aria-label=move || t("terminal.title")><Icon name="terminal" /></span>
                                     {move || t("terminal.none_suffix")}
                                 </div>
                             }

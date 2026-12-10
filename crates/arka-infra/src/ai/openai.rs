@@ -98,12 +98,36 @@ impl OpenAiCompatibleProvider {
             "stream": true,
             "messages": messages,
         });
-        body[limit] = json!(req.max_tokens);
+        // Los modelos razonadores (p. ej. `openrouter/free`, `o4-mini`) gastan parte del límite
+        // pensando: se deja el mismo margen que en Anthropic para que siempre quede respuesta. Los no
+        // razonadores de OpenAI rechazan (400) un límite por encima de su tope de salida (gpt-4o 16384,
+        // gpt-4-turbo 4096), así que reciben el valor pedido tal cual.
+        body[limit] =
+            if self.kind == AiProviderKind::Openai && !is_openai_reasoning_model(&req.model) {
+                json!(req.max_tokens)
+            } else {
+                json!(req.max_tokens.saturating_mul(4).max(8000))
+            };
+        if self.kind == AiProviderKind::Openrouter {
+            // Parámetro unificado de OpenRouter; los modelos sin razonamiento lo ignoran.
+            let effort = if req.max_tokens <= 1024 {
+                "low"
+            } else {
+                "medium"
+            };
+            body["reasoning"] = json!({"effort": effort});
+        }
         body
     }
 }
 
-/// Texto de un `content` de Chat Completions: cadena o array de partes (`{"type": "text", "text": …}`).
+/// ¿Modelo razonador de OpenAI (`o1*`, `o3*`, `o4*`, `gpt-5*`)? Solo ellos gastan el límite pensando.
+fn is_openai_reasoning_model(model: &str) -> bool {
+    let m = model.trim().to_ascii_lowercase();
+    ["o1", "o3", "o4", "gpt-5"].iter().any(|p| m.starts_with(p))
+}
+
+/// Texto de un `content` de Chat Completions:cadena o array de partes (`{"type": "text", "text": …}`).
 fn content_text(content: &Value) -> Option<String> {
     match content {
         Value::String(s) => Some(s.clone()),
@@ -473,10 +497,64 @@ mod tests {
             max_tokens: 16,
         };
         let or = OpenAiCompatibleProvider::openrouter().body(&req);
-        assert_eq!(or["max_tokens"], 16);
+        assert_eq!(or["max_tokens"], 8000);
         assert!(or.get("max_completion_tokens").is_none());
+        // Modelo no razonador de OpenAI: el límite tal cual (gpt-4o tope 16384, gpt-4-turbo 4096).
         let oa = OpenAiCompatibleProvider::openai().body(&req);
         assert_eq!(oa["max_completion_tokens"], 16);
         assert!(oa.get("max_tokens").is_none());
+        assert!(oa.get("reasoning").is_none());
+    }
+
+    #[test]
+    fn openai_solo_da_margen_de_razonamiento_a_modelos_razonadores() {
+        let body = |model: &str, max_tokens| {
+            OpenAiCompatibleProvider::openai().body(&CompletionRequest {
+                model: model.into(),
+                system: "s".into(),
+                messages: Vec::new(),
+                max_tokens,
+            })["max_completion_tokens"]
+                .clone()
+        };
+        for model in [
+            "gpt-4o",
+            "gpt-4o-mini",
+            "gpt-4-turbo",
+            "gpt-3.5-turbo",
+            "chatgpt-4o-latest",
+        ] {
+            assert_eq!(body(model, 16), 16, "{model}");
+            assert_eq!(body(model, 8192), 8192, "{model}");
+        }
+        for model in [
+            "o1",
+            "o1-mini",
+            "o3-mini",
+            "o4-mini",
+            "gpt-5",
+            "gpt-5-mini",
+            "GPT-5.1",
+        ] {
+            assert_eq!(body(model, 16), 8000, "{model}");
+            assert_eq!(body(model, 8192), 32768, "{model}");
+        }
+    }
+
+    #[test]
+    fn f_12_2_deja_margen_al_razonamiento_y_lo_acota_en_openrouter() {
+        let req = |max_tokens| CompletionRequest {
+            model: "openrouter/free".into(),
+            system: "s".into(),
+            messages: Vec::new(),
+            max_tokens,
+        };
+        // Mensaje de commit (1024): el razonador no puede agotar el presupuesto pensando.
+        let short = OpenAiCompatibleProvider::openrouter().body(&req(1024));
+        assert_eq!(short["max_tokens"], 8000);
+        assert_eq!(short["reasoning"]["effort"], "low");
+        let chat = OpenAiCompatibleProvider::openrouter().body(&req(8192));
+        assert_eq!(chat["max_tokens"], 32768);
+        assert_eq!(chat["reasoning"]["effort"], "medium");
     }
 }

@@ -7,6 +7,8 @@ use arka_contract::{
     MemoryStatusDto, ProjectSnapshotDto, PullRequestChecksDto, PullRequestDto, RecentRepositoryDto,
 };
 
+use crate::repo_view::RepoView;
+
 /// Días sin commits a partir de los cuales un repositorio se considera inactivo.
 pub const INACTIVE_DAYS: usize = 30;
 
@@ -156,11 +158,15 @@ pub enum Suggestion {
         repo_path: String,
         repo_name: String,
         behind: u32,
+        branch: Option<String>,
+        upstream: Option<String>,
     },
     Push {
         repo_path: String,
         repo_name: String,
         ahead: u32,
+        branch: Option<String>,
+        upstream: Option<String>,
     },
     IndexMemory {
         repo_path: String,
@@ -191,6 +197,106 @@ impl Suggestion {
             Self::IndexMemory { repo_path, .. } => format!("memory:{repo_path}"),
         }
     }
+
+    /// #272: motivo real de la sugerencia (salen de reglas, no de la IA).
+    pub fn reason(&self) -> SuggestionReason {
+        match self {
+            Self::ReviewPr { .. } => SuggestionReason::Review,
+            Self::Commit { .. } => SuggestionReason::Dirty,
+            Self::Pull { .. } => SuggestionReason::Behind,
+            Self::Push { .. } => SuggestionReason::Ahead,
+            Self::IndexMemory { .. } => SuggestionReason::Memory,
+        }
+    }
+
+    /// #272: qué abre la tarea. Nunca ejecuta pull ni push: primero se ven los commits.
+    pub fn action(&self) -> SuggestionAction {
+        let compare = |base: Option<&String>, compared: Option<&String>| match (base, compared) {
+            (Some(base), Some(compared)) => SuggestionAction::Compare {
+                base: base.clone(),
+                compared: compared.clone(),
+            },
+            _ => SuggestionAction::Open(RepoView::Graph),
+        };
+        let head = |branch: &Option<String>| Some(branch.clone().unwrap_or_else(|| "HEAD".into()));
+        match self {
+            Self::ReviewPr { .. } => SuggestionAction::Open(RepoView::GitHub),
+            Self::Commit { .. } => SuggestionAction::Open(RepoView::Changes),
+            // Commits que llegarían: los del upstream que no están en la rama.
+            Self::Pull {
+                branch, upstream, ..
+            } => compare(head(branch).as_ref(), upstream.as_ref()),
+            // Commits que se publicarían: los de la rama que no están en el upstream.
+            Self::Push {
+                branch, upstream, ..
+            } => compare(upstream.as_ref(), head(branch).as_ref()),
+            Self::IndexMemory { .. } => SuggestionAction::Open(RepoView::Memory),
+        }
+    }
+}
+
+/// #272: motivo visible de una tarea sugerida (icono + color con significado).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuggestionReason {
+    Review,
+    /// ↓ commits remotos por traer.
+    Behind,
+    /// ● cambios sin commitear.
+    Dirty,
+    /// ↑ commits locales por publicar.
+    Ahead,
+    Memory,
+}
+
+impl SuggestionReason {
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Review => "pull-request",
+            Self::Behind => "arrow-down",
+            Self::Dirty => "commit",
+            Self::Ahead => "arrow-up",
+            Self::Memory => "memory",
+        }
+    }
+
+    /// Modificador CSS de `.dash-task-icon`.
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Review => "review",
+            Self::Behind => "behind",
+            Self::Dirty => "dirty",
+            Self::Ahead => "ahead",
+            Self::Memory => "memory",
+        }
+    }
+}
+
+/// #272: destino de una tarea sugerida al pulsarla.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SuggestionAction {
+    /// Abre el repositorio en una vista.
+    Open(RepoView),
+    /// Abre «Comparar» con los commits que entrarían o saldrían (vista previa de pull/push).
+    Compare { base: String, compared: String },
+}
+
+/// #272: qué enseña el panel «Tareas sugeridas» cuando no hay ninguna.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TasksEmpty {
+    /// Aún se cargan los repositorios.
+    Loading,
+    /// No queda nada pendiente.
+    AllDone,
+}
+
+/// `repo_count` es `None` mientras se cargan los repositorios recientes.
+///
+/// Con 0 repositorios Inicio muestra la bienvenida ([`is_first_run`]), no este panel.
+pub fn tasks_empty(repo_count: Option<usize>) -> TasksEmpty {
+    match repo_count {
+        None => TasksEmpty::Loading,
+        Some(_) => TasksEmpty::AllDone,
+    }
 }
 
 /// Prioridad: revisar PRs → integrar cambios remotos → commitear → publicar → indexar memoria.
@@ -215,6 +321,8 @@ pub fn suggestions(
         repo_path: s.path.clone(),
         repo_name: s.name.clone(),
         behind: s.behind,
+        branch: s.branch.clone(),
+        upstream: s.upstream.clone(),
     }));
     out.extend(
         live()
@@ -229,6 +337,8 @@ pub fn suggestions(
         repo_path: s.path.clone(),
         repo_name: s.name.clone(),
         ahead: s.ahead,
+        branch: s.branch.clone(),
+        upstream: s.upstream.clone(),
     }));
     out.extend(
         unindexed
@@ -268,6 +378,56 @@ pub fn count_up(target: u32, step: u32, steps: u32) -> u32 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let value = value as u32;
     value.min(target)
+}
+
+/// #275: repositorios que enseña «Continuar».
+pub const CONTINUE_LIMIT: usize = 4;
+
+/// #275: los últimos repositorios abiertos (el más reciente primero, sin subir los favoritos) que siguen en disco.
+/// Los que aún no tienen snapshot se incluyen: su estado llega después.
+pub fn continue_repos(
+    repos: &[RecentRepositoryDto],
+    snaps: &[ProjectSnapshotDto],
+    limit: usize,
+) -> Vec<RecentRepositoryDto> {
+    let mut list: Vec<RecentRepositoryDto> = repos
+        .iter()
+        .filter(|r| !snaps.iter().any(|s| s.path == r.path && !s.exists))
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| b.last_opened_at.cmp(&a.last_opened_at));
+    list.truncate(limit);
+    list
+}
+
+/// #275: trabajo pendiente de un repositorio.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Pending {
+    /// Ficheros sin commitear.
+    pub dirty: u32,
+    /// Commits por publicar.
+    pub ahead: u32,
+    /// Commits por traer.
+    pub behind: u32,
+}
+
+impl Pending {
+    pub fn of(snap: &ProjectSnapshotDto) -> Self {
+        Self {
+            dirty: snap.dirty_count,
+            ahead: snap.ahead,
+            behind: snap.behind,
+        }
+    }
+
+    pub fn is_clean(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// #275: primer arranque = la lista de recientes ya cargó y está vacía.
+pub fn is_first_run(repo_count: Option<usize>) -> bool {
+    repo_count == Some(0)
 }
 
 /// Inicial para el avatar de la tabla.
@@ -475,7 +635,9 @@ mod tests {
                 Suggestion::Pull {
                     repo_path: "/r/behind".into(),
                     repo_name: "behind".into(),
-                    behind: 3
+                    behind: 3,
+                    branch: Some("main".into()),
+                    upstream: Some("origin/main".into()),
                 },
                 Suggestion::Commit {
                     repo_path: "/r/dirty".into(),
@@ -485,7 +647,9 @@ mod tests {
                 Suggestion::Push {
                     repo_path: "/r/ahead".into(),
                     repo_name: "ahead".into(),
-                    ahead: 1
+                    ahead: 1,
+                    branch: Some("main".into()),
+                    upstream: Some("origin/main".into()),
                 },
                 Suggestion::IndexMemory {
                     repo_path: "/r/mem".into(),
@@ -499,6 +663,95 @@ mod tests {
         );
         assert_eq!(all[0].key(), "pr:/r/web:280");
         assert_eq!(all[2].repo_path(), "/r/dirty");
+    }
+
+    #[test]
+    fn issue_272_tasks_show_the_rule_reason_not_an_ai_chip() {
+        let mut s = snap("r");
+        s.behind = 1;
+        s.ahead = 1;
+        s.dirty_count = 1;
+        let icons: Vec<&str> = suggestions(&[s], &[], &[], 10)
+            .iter()
+            .map(|t| t.reason().icon())
+            .collect();
+        assert_eq!(icons, vec!["arrow-down", "commit", "arrow-up"]);
+        assert_eq!(SuggestionReason::Behind.class(), "behind");
+        assert_eq!(SuggestionReason::Ahead.class(), "ahead");
+        assert_eq!(SuggestionReason::Dirty.class(), "dirty");
+    }
+
+    #[test]
+    fn issue_272_pull_and_push_open_a_preview_instead_of_running() {
+        let mut s = snap("r");
+        s.behind = 2;
+        s.ahead = 1;
+        let tasks = suggestions(&[s], &[], &[], 10);
+        // Pull: commits del upstream que no están en la rama.
+        assert_eq!(
+            tasks[0].action(),
+            SuggestionAction::Compare {
+                base: "main".into(),
+                compared: "origin/main".into()
+            }
+        );
+        // Push: commits de la rama que no están en el upstream.
+        assert_eq!(
+            tasks[1].action(),
+            SuggestionAction::Compare {
+                base: "origin/main".into(),
+                compared: "main".into()
+            }
+        );
+    }
+
+    #[test]
+    fn issue_272_preview_falls_back_to_head_or_history() {
+        let mut detached = snap("d");
+        detached.branch = None;
+        detached.ahead = 1;
+        assert_eq!(
+            suggestions(&[detached], &[], &[], 10)[0].action(),
+            SuggestionAction::Compare {
+                base: "origin/main".into(),
+                compared: "HEAD".into()
+            }
+        );
+        let mut no_upstream = snap("n");
+        no_upstream.upstream = None;
+        no_upstream.behind = 1;
+        assert_eq!(
+            suggestions(&[no_upstream], &[], &[], 10)[0].action(),
+            SuggestionAction::Open(RepoView::Graph)
+        );
+    }
+
+    #[test]
+    fn issue_272_other_tasks_open_their_view() {
+        let mut s = snap("r");
+        s.dirty_count = 1;
+        let prs = vec![repo_pr("web", pr(1, "", Some("REVIEW_REQUIRED"), false))];
+        let unindexed = vec![("/r/m".to_string(), "m".to_string())];
+        let actions: Vec<SuggestionAction> = suggestions(&[s], &prs, &unindexed, 10)
+            .iter()
+            .map(Suggestion::action)
+            .collect();
+        assert_eq!(
+            actions,
+            vec![
+                SuggestionAction::Open(RepoView::GitHub),
+                SuggestionAction::Open(RepoView::Changes),
+                SuggestionAction::Open(RepoView::Memory),
+            ]
+        );
+    }
+
+    #[test]
+    fn issue_272_empty_tasks_wait_for_the_repositories() {
+        // Sin repositorios no se llega al panel: Inicio enseña la bienvenida.
+        assert!(is_first_run(Some(0)));
+        assert_eq!(tasks_empty(None), TasksEmpty::Loading);
+        assert_eq!(tasks_empty(Some(3)), TasksEmpty::AllDone);
     }
 
     #[test]
@@ -540,5 +793,70 @@ mod tests {
         assert_eq!(initial("arka-git"), "A");
         assert_eq!(initial("_sage50"), "S");
         assert_eq!(initial(""), "?");
+    }
+
+    fn opened(name: &str, at: &str, favorite: bool) -> RecentRepositoryDto {
+        RecentRepositoryDto {
+            last_opened_at: at.into(),
+            ..repo(name, favorite)
+        }
+    }
+
+    #[test]
+    fn i275_continue_lists_the_last_opened_repos_without_favorites_first() {
+        let repos = vec![
+            opened("viejo", "2026-01-01T00:00:00Z", true),
+            opened("nuevo", "2026-03-01T00:00:00Z", false),
+            opened("medio", "2026-02-01T00:00:00Z", false),
+        ];
+        let names: Vec<String> = continue_repos(&repos, &[], 2)
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, ["nuevo", "medio"]);
+    }
+
+    #[test]
+    fn i275_continue_skips_repos_missing_on_disk_but_keeps_loading_ones() {
+        let repos = vec![
+            opened("borrado", "2026-03-01T00:00:00Z", false),
+            opened("cargando", "2026-02-01T00:00:00Z", false),
+        ];
+        let gone = ProjectSnapshotDto {
+            exists: false,
+            ..snap("borrado")
+        };
+        let names: Vec<String> = continue_repos(&repos, &[gone], 4)
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, ["cargando"]);
+    }
+
+    #[test]
+    fn i275_pending_sums_up_what_is_left_to_do() {
+        let busy = ProjectSnapshotDto {
+            dirty_count: 3,
+            ahead: 2,
+            behind: 1,
+            ..snap("a")
+        };
+        assert_eq!(
+            Pending::of(&busy),
+            Pending {
+                dirty: 3,
+                ahead: 2,
+                behind: 1
+            }
+        );
+        assert!(!Pending::of(&busy).is_clean());
+        assert!(Pending::of(&snap("b")).is_clean());
+    }
+
+    #[test]
+    fn i275_first_run_only_when_the_loaded_list_is_empty() {
+        assert!(!is_first_run(None));
+        assert!(is_first_run(Some(0)));
+        assert!(!is_first_run(Some(2)));
     }
 }

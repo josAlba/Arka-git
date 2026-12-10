@@ -6,7 +6,7 @@ use leptos::prelude::*;
 
 use crate::ai_setup::wizard_start;
 use crate::components::ui::{Callout, Field, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::spawn;
@@ -235,7 +235,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 label=move || t("settings.ai_model_label")
                 help=move || {
                     let n = models.with(Vec::len);
-                    if n > 0 { tf("wizard.ai_models", &[("n", n.to_string())]) } else { t("wizard.ai_model_placeholder") }
+                    if n > 0 { tp("wizard.ai_models_one", "wizard.ai_models_many", n) } else { t("wizard.ai_model_placeholder") }
                 }
             >
                 <input class="input mono" prop:value=move || model.get() on:input=move |e| model.set(event_target_value(&e)) />
@@ -260,7 +260,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                                     on:click=move |_| model.set(id.clone())
                                 >
                                     <span class="grow ellipsis">{m.name.clone()}</span>
-                                    <span class="muted mono" style="font-size: 11px">
+                                    <span class="muted mono text-xs">
                                         {m.id.clone()}
                                     </span>
                                 </div>

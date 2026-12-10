@@ -11,7 +11,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::a11y::unique_id;
-use crate::components::ui::{Callout, CommandPreview, Dialog, Empty, Field, Wizard};
+use crate::components::ui::{Callout, CommandPreview, Dialog, Empty, Field, ViewHeader, Wizard};
 use crate::git_config::{
     SHORTCUTS, ShortcutControl, effective_for, filter_entries, key_looks_valid, scope_entries,
     scope_value, unset_command,
@@ -506,8 +506,10 @@ pub(crate) fn GitConfigSection() -> impl IntoView {
 
     view! {
         <div class="col git-config" style="gap: 18px">
-            <h2>{move || t("settings.git_config_section")}</h2>
-            <p class="muted" style="margin: 0">{move || t("git_config.intro")}</p>
+            <ViewHeader
+                title=move || t("settings.git_config_section")
+                description=Signal::derive(move || Some(t("git_config.intro")))
+            />
             <div class="row git-config-scope">
                 <div
                     class="git-config-tabs"

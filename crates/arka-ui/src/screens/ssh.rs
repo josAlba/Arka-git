@@ -41,7 +41,7 @@ fn RemoteStatus(connection_id: String, path: String) -> impl IntoView {
         if let Some(s) = status.data.get() {
             let changes = (s.dirty_count > 0).then(|| {
                 view! {
-                    <span class="badge warn">{tf("ssh.changes", &[("n", s.dirty_count.to_string())])}</span>
+                    <span class="badge warn">{tp("ssh.changes_one", "ssh.changes_many", s.dirty_count as usize)}</span>
                 }
             });
             let sync = (s.ahead > 0 || s.behind > 0)

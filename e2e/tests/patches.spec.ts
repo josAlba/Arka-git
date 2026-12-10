@@ -77,7 +77,7 @@ test.describe('F-36 E2E · Exportar e importar parches', () => {
     await expect(wizard.locator('.patch-summary')).toContainText('Serie numerada');
     await wizard.getByRole('button', { name: 'Exportar', exact: true }).click();
     await expect(wizard).toBeHidden();
-    await expect(page.locator('.toast').last()).toContainText('2 commit(s) exportados');
+    await expect(page.locator('.toast').last()).toContainText('2 commits exportados');
     const [exported] = await calls(page, 'vc.exportPatches');
     expect(exported.payload).toMatchObject({
       outDir: '/home/ana/proyectos',
@@ -151,7 +151,7 @@ test.describe('F-36 E2E · Exportar e importar parches', () => {
     await expect(wizard.locator('.callout.danger')).toContainText('no contiene ningún diff');
     await expect(wizard.getByRole('button', { name: 'Siguiente →' })).toBeDisabled();
 
-    await wizard.getByRole('button', { name: '← Atrás' }).click();
+    await wizard.getByRole('button', { name: 'Atrás' }).click();
     await wizard
       .getByLabel('Texto del parche')
       .fill('diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1 +1 @@\n-a\n+b\n');

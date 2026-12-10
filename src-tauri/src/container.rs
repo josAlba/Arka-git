@@ -438,6 +438,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             integration.clone(),
             working_tree.clone(),
         )))
+        // F-06 (#279): vista previa del wizard de reset.
+        .register::<VcResetPreview, _>(vc::ResetPreviewQueryHandler::new(
+            compare.clone(),
+            history.clone(),
+            working_tree.clone(),
+        ))
         // F-25.8: «Recuperar estado» (rama de seguridad + reset), también en el diario.
         .register::<RecoverState, _>(journaled.wrap(vc::RecoverStateHandler::new(
             integration.clone(),
@@ -598,6 +604,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             worktrees.clone(),
             working_tree.clone(),
             branches,
+        ))
+        .register::<RemoveAllWorktrees, _>(vc::RemoveAllWorktreesHandler::new(
+            worktrees.clone(),
+            working_tree.clone(),
         ))
         .register::<LockWorktree, _>(vc::LockWorktreeHandler::new(worktrees.clone()))
         .register::<UnlockWorktree, _>(vc::UnlockWorktreeHandler::new(worktrees.clone()))

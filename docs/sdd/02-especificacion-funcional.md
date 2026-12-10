@@ -234,6 +234,10 @@ Escenario: Calcular niveles de intensidad
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
 - **F-04.5** Validación: no se puede commitear sin staged (salvo amend) ni con resumen vacío.
+  El botón Commit deshabilitado muestra debajo el motivo (conflictos, nada preparado o resumen vacío).
+- **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial:
+  identidad y *amend* en la cabecera, aviso de hooks (F-29.4), resumen con contador «n/72», descripción,
+  «Generar con IA» y botón Commit con la acción y la rama («Commit (3) · main»).
 ```gherkin
 Escenario: Commit con resumen vacío
   Dado que tengo archivos en staged
@@ -243,8 +247,9 @@ Escenario: Commit con resumen vacío
 
 ## F-05 · Ramas — P0
 - Panel lateral: locales, remotas, tags, stashes, con ahead/behind (↑2 ↓1).
-- Un clic en una rama local o remota filtra el historial, selecciona su commit `head`, abre el panel derecho y
-  desplaza el grafo hasta él (#156); el doble clic sigue haciendo checkout.
+- Un clic en una rama local o remota selecciona su commit `head` en el grafo completo (sin filtrarlo), abre el
+  panel derecho y desplaza el grafo hasta él, cargando más historial si hace falta (#156); el botón de diana
+  filtra el historial por esa rama y el doble clic sigue haciendo checkout.
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
@@ -254,6 +259,27 @@ Escenario: Commit con resumen vacío
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
 - **Cherry-pick** (uno o varios commits), **revert**.
 - **Reset** (wizard): soft / mixed / hard explicado con diagrama de qué pasa con HEAD, índice y working tree.
+  «Ver antes de hacer» (#279), con la query `vc.resetPreview` (`ResetPreviewDto`, no muta nada):
+  - **Paso 1 · Destino y tipo**: bajo el campo, el destino resuelto (hash corto y asunto). Si la referencia no
+    existe se muestra el error y no se puede seguir. Debajo, los tres tipos y **una sola tabla de efectos**
+    (HEAD / índice / árbol de trabajo × Soft / Mixed / Hard) con la columna del tipo elegido resaltada.
+  - **Paso 2 · Resumen**: «Mixed a `a1b2c3d · asunto`», el diagrama del tipo elegido, el comando y las
+    consecuencias: **commits que salen de la rama** (`git log` entre HEAD y el destino, 50 como máximo, con qué pasa
+    con sus cambios según el tipo), los que **entran** si el destino no es un ancestro y, solo con `--hard`, los
+    **cambios sin commit que se pierden** (sin contar archivos nuevos sin seguimiento ni ignorados). Siempre se
+    avisa «Podrás deshacerlo desde Reflog» con el hash actual de HEAD. Con hard hay que escribir la rama actual.
+  - Con una operación en curso (merge, rebase…) el resumen lo avisa y no deja confirmar. Si el destino ya es HEAD
+    se indica que no sale ningún commit.
+  - «Atrás» del pie de los wizards lleva el icono `chevron-left` (sin flecha de texto).
+
+```gherkin
+Escenario: Ver qué se pierde antes de un reset --hard
+  Dado un repositorio con un commit encima de HEAD~1 y un archivo modificado sin commit
+  Cuando abro «Reset…» con destino HEAD~1, elijo Hard y pulso «Revisar»
+  Entonces el resumen muestra el hash corto y el asunto de HEAD~1
+  Y lista 1 commit que sale de la rama y el archivo modificado como cambio que se pierde
+  Y avisa de que podré deshacerlo desde Reflog
+```
 
 ## F-07 · Conflictos — P0
 - **F-07.1** Banner "Merge/rebase en curso: N archivos en conflicto" con acciones Continuar / Abortar / Saltar (rebase).
@@ -288,40 +314,46 @@ Escenario: No se puede marcar resuelto con marcadores
   host case-insensitive) ya existen; si `gh` falta, no hay sesión o falla la lista, se muestra un aviso compacto con
   reintento y el modo manual sigue disponible.
 - Indicador de progreso y errores comprensibles (auth, rechazado por no fast-forward → sugerir pull).
-- **F-08.1** **Fetch automático** del repositorio abierto: cada N minutos (Ajustes → General, «Fetch automático»:
+- **F-08.1** **Fetch automático** del repositorio abierto: cada N minutos (Ajustes → General, «Traer automáticamente»:
   Desactivado, 1, 5, 10, 15, 30 o 60 min; **5 por defecto**; el dominio acepta 0–120 y `0` lo desactiva; los ajustes
   guardados antes de existir el campo lo reciben con 5) se ejecuta `git fetch --all --prune` sobre la pestaña activa.
   - Es **desatendido**: nunca pide credenciales (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_ASKPASS`
     vacío, `SSH_ASKPASS_REQUIRE=never`), tiene tiempo límite (120 s) y sigue usando las credenciales de las cuentas
     conectadas (F-23.2). El fetch manual conserva su comportamiento (el gestor de credenciales puede preguntar).
   - No se lanza si ya hay un fetch/pull/push en curso en ese repositorio, si la ventana está oculta
-    (`document.hidden`) o si el repositorio no tiene remotos. Mientras corre, Fetch/Pull/Push quedan deshabilitados.
+    (`document.hidden`) o si el repositorio no tiene remotos. Mientras corre, Traer/Actualizar/Publicar quedan deshabilitados.
   - El plazo cuenta desde el último intento (manual o automático, con o sin éxito) o, si no lo hay, desde que se abrió
     el repositorio o se cambió el ajuste. El temporizador se rearma al cambiar el ajuste y se limpia al cerrar la
     pestaña o cambiar a otra.
-  - Al terminar con éxito se recargan estado (ahead/behind), ramas remotas e Historial con el refresco habitual.
-  - La barra del repositorio muestra un indicador discreto («Fetch hace 2 minutos», «Comprobando remotos…» con el
-    icono de Fetch girando) y, si hay commits por traer, un aviso «↓3 en origin/main». Un fallo **no** abre modales
+  - Al terminar con éxito se compara la huella de ramas remotas y tags de antes y después del fetch. Solo si cambió
+    (alguna referencia avanzó, se creó o se podó; o no se pudo leer alguna de las dos) se recargan estado
+    (ahead/behind), ramas remotas e Historial con el refresco habitual; si es la misma, la vista no se recarga.
+    Lo mismo vale para el botón **Traer** (fetch manual), que en ese caso avisa «Cambios traídos: no hay novedades en el remoto».
+  - La barra del repositorio muestra un indicador discreto («Traído hace 2 minutos», «Comprobando remotos…» con el
+    icono de Traer girando) y, si hay commits por traer, un aviso «↓3 en origin/main». Un fallo **no** abre modales
     ni toasts: el indicador pasa a aviso y el tooltip muestra el error. Si la ventana no tiene el foco y las
     notificaciones están activas (F-28), el **primer** fallo seguido se avisa por el sistema; mientras siga fallando
     no se insiste, y tras un éxito vuelve a avisarse.
   - Fuera de alcance: el fetch automático de los repositorios de Proyectos/Inicio que no están abiertos (siguen con
-    «Fetch de todos» manual y el refresco local de F-19.5, que no hace red).
+    «Traer todos» manual y el refresco local de F-19.5, que no hace red).
 ```gherkin
 Escenario: Fetch automático cada 5 minutos
-  Dado un repositorio abierto con remotos y el ajuste "Fetch automático" en 5 min
+  Dado un repositorio abierto con remotos y el ajuste "Traer automáticamente" en 5 min
   Cuando pasan 5 minutos con la ventana visible y sin otra operación de red
   Entonces se ejecuta un fetch desatendido de todos los remotos con prune
   Y la barra muestra cuándo fue el último fetch y "↓N en <upstream>" si hay commits por traer
 
 Escenario: Fetch automático desactivado
-  Dado el ajuste "Fetch automático" en "Desactivado"
+  Dado el ajuste "Traer automáticamente" en "Desactivado"
   Cuando pasan 5 minutos
   Entonces no se ejecuta ningún fetch
 ```
 
 ## F-09 · Stash — P1
 - Crear (mensaje, incluir untracked), listar, ver diff, aplicar, pop, borrar.
+- **F-09.1** Aviso de cambios que git no pudo guardar en el stash: tras crear el stash, si siguen quedando cambios
+  (p. ej. repositorios o worktrees anidados que `git stash -u` ignora), se muestra un aviso con las 3 primeras rutas y
+  «(+N)» si hay más. Si no se incluyen untracked, los archivos untracked no cuentan como restos: es lo esperado.
 
 ## F-10 · Tags — P1
 - Crear ligero/anotado, borrar local/remoto, push de tags.
@@ -334,7 +366,9 @@ Ver [06](06-integracion-ia.md).
 - **F-12.1** Configurar proveedor (wizard): proveedor → clave API → modelo (lista dinámica) → probar conexión.
 - **F-12.2** Generar **título y descripción** del commit a partir del diff staged: rellena los campos *Resumen* (≤ 72,
   Conventional Commits opcional) y *Descripción* (qué y por qué, viñetas) del formulario, en streaming; ambos quedan
-  editables y se puede "Regenerar" o "Solo título". Idioma configurable (es/en).
+  editables y se puede "Regenerar" o "Solo título". Idioma configurable (es/en). Con modelos razonadores
+  (p. ej. `openrouter/free`) se deja margen de tokens al razonamiento y se pide esfuerzo bajo, para que siempre
+  quede respuesta.
 ```gherkin
 Escenario: Generar título y descripción
   Dado que tengo cambios en staged y un proveedor configurado
@@ -349,11 +383,15 @@ Escenario: Generar título y descripción
 - **F-12.7** **Chat con la IA** (panel lateral "✨ Asistente", `Ctrl/Cmd+I`): conversación en streaming sobre el repo
   actual. Se puede **adjuntar contexto** con chips: cambios staged/unstaged, un commit, una rama vs. otra, un archivo,
   la PR actual o los conflictos. Si existe índice de memoria, se añade automáticamente un bundle citado y acotado
-  (sin MCP) con símbolos, consumidores, tests, decisiones y hechos negativos. Muestra cuántos tokens/caracteres se
+  (sin MCP) con símbolos, consumidores, tests, decisiones y hechos negativos. Si la pregunta trata de **cambios
+  pendientes** (revisar, diff, sin commitear…) y no hay chip de staged/unstaged, se adjuntan en vivo `git status`
+  (incluidos archivos nuevos sin seguimiento), los diffs staged y sin preparar y un extracto de los archivos nuevos;
+  la IA los revisa directamente en vez de pedir que se ejecute `git status`/`git diff`. En «Investigar», la
+  herramienta `git` del agente ofrece el mismo estado con `kind: status`. Muestra cuántos tokens/caracteres se
   enviarán antes de enviar.
 - **F-12.8** **Biblioteca de prompts**: prompts guardados con nombre y variables (`{{diff}}`, `{{branch}}`,
   `{{commits}}`), incluidos de serie ("Revisa este diff", "Escribe tests para…", "Resume la rama") y editables.
-- **F-12.9** Las respuestas con bloques de comandos git muestran "Ejecutar con wizard" (nunca ejecución directa) y
+- **F-12.9** Las respuestas con bloques de comandos git muestran "Ejecutar paso a paso" (nunca ejecución directa) y
   las que proponen mensaje de commit/PR, "Usar como mensaje".
 - **F-12.10** Historial de conversaciones por repositorio (local), borrable.
 - **F-12.6** Responder en streaming (texto aparece progresivamente) y poder cancelar.
@@ -367,13 +405,17 @@ Escenario: Generar commit sin proveedor configurado
 ## F-13 · GitHub (vía `gh`) — P1
 Ver [07](07-integracion-github.md).
 - **F-13.1** Detectar `gh` y estado de autenticación; guía si falta. Centro de notificaciones:
-  hilos sin leer, badge y acciones para abrir o marcar como leídas.
+  hilos sin leer, badge y acciones para abrir o marcar como leídas. (#278) Sin `gh` o sin sesión, la vista no muestra
+  pestañas ni contadores: un único estado vacío con la acción para continuar.
 - **F-13.2** Listar PRs abiertas (estado de checks, revisores, rama) y ver detalle.
 - **F-13.3** Crear PR (wizard): base → head → título/descripción (✨ IA) → draft/reviewers/labels → crear.
 - **F-13.4** Checkout de una PR (`gh pr checkout`).
 - **F-13.5** Listar issues abiertas con labels y filtros; ver detalle; crear issue; crear rama desde issue.
 - **F-13.6** Crear repositorio en GitHub (F-01.3), clonar de la lista (F-01.4) y elegir un repo para añadirlo como
   remoto del repositorio abierto (#159). El picker de **Mis repos** se comparte entre clonar y añadir remoto.
+- **F-13.7** Sin remotos, la pestaña **GitHub** del repositorio se muestra deshabilitada (también en el menú «Herramientas»)
+  (`aria-disabled`, con la explicación en el tooltip y en `aria-description`); las flechas del `tablist` la saltan,
+  en el menú «Herramientas» se puede enfocar pero no elegir y, si era la vista activa, se vuelve al Historial (#288).
 
 ## F-14 · Ajustes — P0
 - Identidad git (user.name/email global y por repo), tema (oscuro/claro/sistema), idioma (es/en),
@@ -386,12 +428,20 @@ Ver [07](07-integracion-github.md).
 **Historia**: Como usuario quiero trabajar en varias ramas a la vez con worktrees, viéndolos y cambiando entre ellos
 como si fueran pestañas, sin recordar comandos.
 
-- **F-16.1** Barra de worktrees bajo la pestaña del repositorio: una "sub-pestaña" por worktree con rama, indicador
-  de cambios sin commit (●), y marca del principal. Clic = cambiar el contexto de toda la vista a ese worktree.
+- **F-16.1** Selector de worktrees en la barra del repositorio (#281): un botón con el color, el icono de worktrees
+  (`layers`, no el de rama) y la rama del worktree activo (y el número de worktrees si hay más de uno) abre un panel
+  con una "sub-pestaña" por worktree con rama, número de cambios sin commit, marca del principal, selector de
+  color (muestra cuadrada con flecha, distinta del punto) y sus acciones (bloquear, eliminar con icono de papelera),
+  más «+ Nuevo worktree» y «Limpiar huérfanos». Clic = cambiar el contexto de toda la vista a ese worktree.
+  El nombre accesible del botón empieza por la rama visible. `Escape`, elegir un worktree o abrir un diálogo desde
+  el panel lo cierran y devuelven el foco al botón; al cerrar ese diálogo, el foco vuelve también al botón.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
 - **F-16.3** Eliminar worktree (wizard): muestra cambios sin commit que se perderían; opción "forzar" solo si hay
-  cambios y tras confirmación escrita del nombre; ofrece borrar también la rama si está mergeada.
+  cambios y tras confirmación escrita del nombre; ofrece borrar también la rama si está mergeada. Mientras borra,
+  el wizard muestra la fase en curso (cerrar terminales, comprobar cambios, borrar la carpeta, borrar la rama) y el
+  tiempo transcurrido; si borrar la carpeta pasa de 15 s, explica que git borra archivo a archivo y puede tardar
+  minutos con `vendor/`, `node_modules/` o builds.
 - **F-16.4** Bloquear/desbloquear (`lock`/`unlock`) con motivo, y "Limpiar huérfanos" (`git worktree prune`) mostrando qué se eliminará.
 - **F-16.6** **Color por worktree**: cada worktree recibe un color estable (paleta de 8, asignado por orden de
   creación y editable con un selector). El color se usa en: su sub-pestaña, el borde superior de la vista, sus pestañas
@@ -401,6 +451,12 @@ como si fueran pestañas, sin recordar comandos.
   externa con más espacio para compilar. El wizard muestra las unidades disponibles con **espacio libre** y avisa si
   queda poco (< 5 GB). Si la unidad no está montada, el worktree aparece como "🔌 unidad desconectada" (no se borra)
   y se ofrece "Reintentar" o "Limpiar" (prune) explícitamente.
+- **F-16.8** **Borrar todos los worktrees** desde el panel Salud (wizard): resumen de los worktrees secundarios con
+  su estado → confirmación escrita del nombre del repo. Nunca toca el principal ni las ramas; omite los bloqueados,
+  los desconectados, los que no dejan leer su estado y, salvo que se marque "forzar", los que tienen cambios sin
+  commit, y avisa de los omitidos y de los que fallen. Solo borra las rutas que se mostraron en el resumen (si siguen
+  existiendo) y siempre opera sobre el repositorio base, aunque haya otro worktree activo; si el activo se borra,
+  vuelve al principal. Cierra antes sus terminales (F-18.6).
 - **F-16.5** Validaciones: no se puede crear un worktree de una rama ya extraída en otro worktree; la carpeta destino no debe existir o debe estar vacía.
 ```gherkin
 Escenario: Crear worktree para una rama nueva
@@ -455,7 +511,7 @@ Escenario: Puntuación de salud con datos reales
   Dado un repositorio con 17 objetos sueltos y el mantenimiento sin programar
   Cuando abro la pestaña "Salud"
   Entonces el anillo muestra "98 %" y la pill "Repositorio sano"
-  Y la recomendación dice "Hay 17 objeto(s) suelto(s)…" junto a "Optimizar repositorio"
+  Y la recomendación dice "Hay 17 objetos sueltos…" junto a "Optimizar repositorio"
 
 Escenario: La evolución no inventa datos
   Dado que solo hay una muestra de tamaño guardada
@@ -490,7 +546,7 @@ Escenario: Abrir terminal en un worktree
 **Historia**: Como usuario con muchos repositorios quiero una vista general de todos mis proyectos, para saber de un
 vistazo dónde tengo trabajo pendiente y saltar a él.
 
-- **F-19.1** Pantalla "Proyectos" (inicio por defecto): rejilla de **tarjetas** (o modo lista) con: nombre, ruta,
+- **F-19.1** Pantalla «Repositorios» (entrada de la barra lateral de Inicio, F-19.8): rejilla de **tarjetas** (o modo lista) con: nombre, ruta,
   rama actual, nº de worktrees (puntos de color F-16.6), cambios sin commit, ahead/behind respecto al upstream,
   último commit (mensaje + fecha relativa), **mini-mapa de actividad** de las últimas 12 semanas y, si hay `gh`,
   nº de PRs/issues abiertas.
@@ -500,16 +556,27 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
   tarjeta sobre un chip para moverla y el chip muestra renombrar/borrar al pasar el ratón. «Todos» quita grupo y filtros.
 - **F-19.3** Búsqueda por nombre/ruta y filtros rápidos: "con cambios", "por detrás del remoto", "con PRs abiertas".
 - **F-19.4** Acciones rápidas por tarjeta: abrir, fetch, pull, abrir terminal, abrir en el explorador, optimizar, quitar.
-- **F-19.5** "Fetch de todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).
+  A la vista solo van «Abrir» y «Terminal» (con texto); el resto está en un menú «⋯» (`aria-haspopup="menu"`,
+  flechas/Inicio/Fin, `Esc` devuelve el foco al botón y un clic fuera lo cierra). Si la carpeta ya no existe solo
+  quedan «Mover a grupo…» y «Quitar de la lista». La acción principal de la cabecera depende del estado: «Traer
+  todos» con repositorios; sin ninguno desaparece y la principal es «Abrir». El estado vacío ofrece Abrir, Clonar y
+  Escanear carpeta…; un filtro no disponible (p. ej. «Con PRs abiertas») sigue enfocable y explica el motivo.
+- **F-19.5** "Traer todos" con progreso global; refresco en segundo plano configurable (por defecto cada 10 min, desactivable).
   Ese refresco solo relee el estado local de las tarjetas (no hace red); el fetch automático del repositorio abierto
   es F-08.1 y no se aplica a las tarjetas.
 - **F-19.6** "Escanear carpeta…": busca repos git en una carpeta (profundidad configurable) y permite añadirlos en bloque.
 - **F-19.7** El estado de las tarjetas se calcula de forma perezosa (solo tarjetas visibles) y en paralelo limitado (máx. 4 procesos git).
-- **F-19.8** **Inicio (dashboard)**: pantalla de arranque con barra lateral (Inicio, Repositorios, Pull Requests,
-  Issues, Asistente IA, favoritos, estado del MCP y modelo de IA), hero con accesos a memoria, cambios, revisión IA y
-  contexto de bugs, métricas (repos, PRs, issues, con cambios, en revisión), tabla de repositorios con filtros
+- **F-19.8** **Inicio (dashboard)**: pantalla de arranque (su pestaña de la barra de título también se llama «Inicio») con barra lateral (Inicio, Repositorios, Pull Requests,
+  Issues, Asistente IA, favoritos, estado del MCP y modelo de IA). Es una herramienta, no una landing (#275): abre
+  con «Continuar», los 4 últimos repositorios abiertos con su rama y lo pendiente («N cambios sin commit»,
+  «↓N commits por integrar», «↑N commits por publicar» o «Al día», con singular y plural); debajo, las estadísticas en una sola fila (repos, PRs, issues, con cambios, en revisión),
+  tabla de repositorios con filtros (la rama tiene al menos 120 px y la actividad es un sparkline de 64 px)
   (todos, favoritos, con cambios, inactivos ≥ 30 días sin commits) y menú de acciones, actividad reciente, PRs,
   tareas sugeridas a partir del estado real (revisar PR, pull, commit, push, indexar memoria) y cobertura de memoria.
+  Las tareas sugeridas salen de reglas, no de la IA: cada una lleva el icono de su motivo (↓ por traer, ↑ por
+  publicar, ● sin commitear). Pull y push no se ejecutan desde Inicio: abren el repositorio en «Comparar» con los
+  commits que entrarían o saldrían (ver antes de hacer). En el primer arranque (sin ningún repositorio) Inicio es
+  un estado vacío con Abrir, Clonar y Escanear carpeta….
   Las PRs/issues se consultan con `gh` en los 8 repos más relevantes (favoritos primero). La vista de tarjetas de
   F-19.1 pasa a la sección "Repositorios". Animaciones suaves que respetan `prefers-reduced-motion`.
 - **F-19.9** Barra superior con buscador (abre la paleta F-53, `Ctrl/⌘+K`) y botón de terminal: con un repositorio
@@ -560,12 +627,28 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   `↑/↓` para navegar, `Enter` para ejecutar, `Esc` para cerrar, contador de resultados y estado vacío.
 - **F-53.2** **Acciones**: abrir/cerrar pestañas de repositorio; ir a Historial, Cambios, Actividad, GitHub y Salud;
   mostrar/ocultar Terminal, Auditoría y Asistente; fetch/pull/push; commit (solo con cambios preparados);
-  nueva rama; stash/pop; nuevo tag; nuevo worktree; optimizar; ajustes; tema; la propia paleta y la ayuda de atajos.
+  nueva rama; stash/pop; nuevo tag; nuevo worktree; optimizar; ajustes; tema y la ayuda de atajos. La paleta no
+  se lista a sí misma (#280).
 - **F-53.3** **Sin duplicar lógica**: las acciones delegan en el `Store` y en las vistas/wizards existentes. Las
   operaciones destructivas conservan sus confirmaciones y wizards.
 - **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
-  `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas y `Ctrl/Cmd+,` ajustes. La ayuda se
-  pinta desde el mismo registro que resuelve los eventos.
+  `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas, `Ctrl/Cmd+,` ajustes y (#280)
+  `Ctrl/Cmd+Shift+F` fetch, `Ctrl/Cmd+Shift+L` pull y `Ctrl/Cmd+Shift+P` push del repositorio activo, con las
+  mismas reglas que los botones de la barra (sin rama remota, push publica la rama; sin remoto, con HEAD
+  desacoplado o, en pull, sin rama remota, un aviso explica por qué no se hace nada). La ayuda se
+  pinta desde el mismo registro que resuelve los eventos y añade la sección **Grafo** con `G` y las teclas que
+  solo actúan con el foco en el grafo (`↑/↓`, `Home/End`, `Enter/Espacio`, `←/→`, `Tab/Shift+Tab`, `+/-`, `0`,
+  `F`, `Ctrl/Cmd+F`, `Esc`).
+- **F-53.7** **Ranking** (#280): el título gana a los sinónimos y, dentro del título, el principio (del título o
+  de una palabra) gana a una subcadena: «rama» → «Nueva rama» antes que «Nuevo worktree». Un único contador de
+  resultados.
+- **F-53.8** **Proveedores** (#280): con un repositorio activo la paleta busca también ramas locales y remotas
+  (`VcBranches`, revela su tip en el grafo), los commits de la primera página del Historial con su filtro
+  (`VcHistory`, por mensaje, hash corto o autor) y los archivos con cambios (`VcStatus`, abre Cambios). Solo salen
+  al escribir, como mucho 8 por proveedor y nunca por una subsecuencia suelta.
+- **F-53.9** **Teclas según el sistema** (#280): el componente `Kbd` escribe `⌘⇧K` en macOS y `Ctrl+Shift+K` en
+  Windows/Linux, con las letras en mayúscula y `Esc`, `Enter`/`↩`, `Espacio` escritas igual en toda la app; el
+  lector de pantalla oye los nombres (`Cmd+Shift+K`).
 - **F-53.5** **Guardia de escritura**: los atajos globales no se disparan con el foco en `input`, `textarea`,
   `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
 - **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
@@ -587,6 +670,14 @@ Escenario: Los atajos no interrumpen la escritura
 Escenario: Ayuda de atajos
   Cuando pulso Ctrl/Cmd+/
   Entonces veo la lista de atajos agrupada por secciones
+  Y una sección "Grafo" con sus teclas
+
+Escenario: Buscar una rama desde la paleta
+  Dado un repositorio con la rama "feature/login"
+  Cuando pulso Ctrl/Cmd+K y escribo "login"
+  Entonces la sección "Ramas" muestra "feature/login"
+  Cuando pulso Enter
+  Entonces el Historial selecciona el tip de "feature/login"
 ```
 
 ## F-21 · Índice de contexto del repositorio para asistentes (MCP) — P1
@@ -657,7 +748,8 @@ todo lo externo es un puerto con implementación nula; sin secretos (deny-list a
   y resalta el módulo del archivo que se está indexando; en reposo repite la última indexación. A la derecha, el
   estado, las acciones y las pestañas Actividad (hitos sincronizados con la línea de tiempo), Símbolos, Mapa y MCP.
   Pulsar un símbolo central del grafo abre su detalle. Respeta `prefers-reduced-motion` (grafo completo, sin
-  animación).
+  animación). El dibujo no baja de una escala mínima legible (si no cabe, el lienzo se desplaza) y los controles
+  de zoom van en su propia fila, fuera del dibujo.
 
 ### F-21.5 Servidor MCP: herramientas y recursos del contexto — #135
 
@@ -1173,6 +1265,9 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
   commits va **por delante / por detrás** de su rama remota (`git rev-list --left-right --count HEAD...<upstream>`
   dentro del submódulo; `<upstream>` es `origin/<rama>` u `origin/HEAD` si no hay rama o es `.`). Se calcula con las
   referencias del último fetch del submódulo; si no hay upstream no se muestra.
+- (#278) Cada fila tiene **un único chip de estado**: «En conflicto», «Sin inicializar», «Cambios locales»,
+  «Otro commit», «Por actualizar» (hay commits nuevos en su rama remota) o «Al día». Los contadores a cero se
+  ocultan y el `↓N` no se repite si la fila ya ofrece «Ver N commits nuevos».
 - La lista es **recursiva**: los submódulos anidados aparecen sangrados bajo su padre con la insignia «anidado»
   (`SubmoduleDto.depth`, profundidad según la ruta).
 

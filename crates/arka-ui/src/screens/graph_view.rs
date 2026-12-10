@@ -1,12 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::branch_reveal::{RevealMiss, RevealStep, reveal_miss, reveal_step, should_arm_reveal};
 use arka_contract::{
-    Checkout, CommitDetailDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
+    Checkout, CommitDetailDto, ErrorDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
     GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergeStrategyDto,
     MergesFilter, RefKind, SettingsPatch, SignatureDto, StatusDto, UpdateSettings, VcAuthors,
     VcBranches, VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
 };
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 use crate::binary_diff::commit_sides;
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
@@ -20,15 +22,19 @@ use crate::components::external_tool::ExternalToolButton;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::signature::CommitSignature;
-use crate::components::ui::{Avatar, Dialog, Empty, Splitter};
+use crate::components::ui::{Avatar, Dialog, Empty, ErrorState, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
 use crate::history_filters::{active_filter_count, active_filters_label};
-use crate::i18n::{t, tf, ts};
+use crate::history_layout::{
+    DRAWER_ESCAPE_IGNORE, DetailMode, Panels, drawer_escape_closes, history_layout,
+};
+use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
+use crate::screens::stash_tags::StashCreateDialog;
 use crate::screens::wizards::merge::MergeWizard;
 use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
@@ -535,7 +541,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
         view! {
             <aside class="detail" aria-label=move || t("graph.detail_title")>
                 <section>
-                    <div style="font-size: 15px; font-weight: 600; margin-bottom: 6px">{d.summary.clone()}</div>
+                    <div class="detail-summary">{d.summary.clone()}</div>
                     {(!d.body.is_empty())
                         .then(|| {
                             view! {
@@ -548,7 +554,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         <Avatar name=d.author_name.clone() email=d.author_email.clone() size=28 />
                         <div class="col" style="gap: 0">
                             <strong>{d.author_name.clone()}</strong>
-                            <span class="muted" style="font-size: 12px">
+                            <span class="muted detail-author-meta">
                                 {format!("{} · {}", d.author_email, format_date(&d.author_date))}
                             </span>
                         </div>
@@ -561,7 +567,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         {parent_nav}
                         <span class="grow"></span>
                         <button
-                            class="btn ghost sm commit-ai-trigger"
+                            class="btn ai sm commit-ai-trigger"
                             aria-label=move || t("graph.explain_ai")
                             title=move || t("graph.explain_ai_hint")
                             on:click=move |_| explain.run(())
@@ -724,12 +730,16 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
 #[component]
 pub fn GraphView(
     repo: String,
+    /// Repo base de la pestaña: dueño de la vista activa (`RepoScreen` la lee de aquí aunque
+    /// haya un worktree activo).
+    request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let state = store.repo(&repo);
     let path = StoredValue::new(repo.clone());
+    let base = StoredValue::new(request_repo);
     // #157: columnas del Historial. Se cargan al montar y cada cambio se persiste como patch.
     let columns = RwSignal::new(GraphColumnsDto::default());
     let columns_open = RwSignal::new(false);
@@ -770,12 +780,17 @@ pub fn GraphView(
     let chips = RwSignal::new(Vec::<FilterChipDto>::new());
     let has_more = RwSignal::new(false);
     let loading = RwSignal::new(true);
+    // #268: si la primera página falla se muestra el error, no «sin commits».
+    let load_error = RwSignal::new(None::<ErrorDto>);
     let loading_more = StoredValue::new(false);
     let seq = StoredValue::new(0u64);
     // Ancho máximo de carril de lo ya cargado, actualizado por página (no se re-escanea el
     // historial completo en cada append).
     let max_width = RwSignal::new(1u32);
     let ctx_menu = RwSignal::new(None::<(String, f64, f64)>);
+    // Menú contextual de la fila «Cambios sin commit» y diálogo de stash que abre.
+    let wip_menu = RwSignal::new(None::<(f64, f64)>);
+    let wip_stash_open = RwSignal::new(false);
     // F-02.5 (#173): grafo inmersivo abierto, con el centro del botón de origen.
     let focus_open = RwSignal::new(None::<(f64, f64)>);
     let expand_ref = NodeRef::<leptos::html::Button>::new();
@@ -827,6 +842,37 @@ pub fn GraphView(
         }
         open
     });
+    // #269: reparto del ancho según la ventana y los paneles abiertos (asistente, barra
+    // lateral y detalle). La decisión es pura: `history_layout`.
+    let window_width = || {
+        window()
+            .inner_width()
+            .ok()
+            .and_then(|w| w.as_f64())
+            .unwrap_or(1440.0)
+    };
+    let viewport = RwSignal::new(window_width());
+    let resize = window_event_listener(leptos::ev::resize, move |_| {
+        viewport.try_set(window_width());
+    });
+    on_cleanup(move || resize.remove());
+    let assistant_open = store.assistant_open(&base.get_value());
+    let layout = Memo::new(move |_| {
+        history_layout(&Panels {
+            viewport: viewport.get(),
+            sidebar: store
+                .sidebar_open
+                .get()
+                .then(|| f64::from(store.sidebar_width.get())),
+            assistant: assistant_open
+                .get()
+                .then(|| f64::from(store.assistant_width.get())),
+            detail: panel_open
+                .get()
+                .then(|| f64::from(store.detail_width.get())),
+        })
+    });
+    let detail_drawer = move || layout.with(|l| l.detail == DetailMode::Drawer);
     let wip = Memo::new(move |_| {
         status.with(|status| status.as_ref().map(wip_groups).unwrap_or_default())
     });
@@ -836,7 +882,7 @@ pub fn GraphView(
     let open_changes = Callback::new(move |(file, staged): (String, bool)| {
         let repo = path.get_value();
         store.request_changes_focus(&repo, file, staged);
-        store.set_view(&repo, RepoView::Changes);
+        store.set_view(&base.get_value(), RepoView::Changes);
     });
     Effect::new(move |_| {
         if !has_wip() {
@@ -848,16 +894,9 @@ pub fn GraphView(
     let wip_active = Memo::new(move |_| {
         has_wip() && (wip_selected.get() || state.selected.with(Option::is_none))
     });
-    // #156: un clic en la barra lateral pide revelar el tip de una rama y abrir su detalle.
-    let last_reveal = StoredValue::new(0u32);
-    Effect::new(move |_| {
-        let tick = state.reveal_tick.get();
-        if tick > last_reveal.get_value() {
-            last_reveal.set_value(tick);
-            wip_selected.set(false);
-            panel_open.set(true);
-        }
-    });
+    // #156: revelar una rama sigue pidiendo páginas hasta encontrar su tip (ver más abajo);
+    // si una página falla, se deja de buscar.
+    let reveal_pages = StoredValue::new(None::<u32>);
 
     let load = move |skip: u32, replace: bool| {
         let id = seq.with_value(|n| n + 1);
@@ -876,6 +915,7 @@ pub fn GraphView(
             match r {
                 Ok(page) => {
                     if replace {
+                        load_error.try_set(None);
                         max_width.try_set(page_max_width(&page.rows));
                         rows.try_set(page.rows);
                     } else if !page.rows.is_empty() {
@@ -886,7 +926,16 @@ pub fn GraphView(
                     chips.try_set(page.chips);
                     has_more.try_set(page.has_more);
                 }
-                Err(e) => store.report(&e, &t("graph.load_failed")),
+                Err(e) => {
+                    if replace {
+                        rows.try_set(Vec::new());
+                        has_more.try_set(false);
+                        load_error.try_set(Some(e));
+                    } else {
+                        reveal_pages.try_set_value(None);
+                        store.report(&e, &t("graph.load_failed"));
+                    }
+                }
             }
             if replace {
                 loading.try_set(false);
@@ -941,9 +990,55 @@ pub fn GraphView(
         load(0, true);
     });
 
+    // #156: como GitKraken, revelar una rama no filtra el grafo; si su tip aún no está
+    // cargado se piden más páginas hasta encontrarlo (con un tope para no recorrer todo).
+    // El último tick atendido vive en el store: si el grafo se monta tras el clic (desde
+    // otra vista), la petición sigue pendiente y se atiende aquí.
+    // Un clic en la barra lateral también abre el detalle, solo para peticiones nuevas: al
+    // volver al Historial no se reabre un panel que el usuario cerró.
+    Effect::new(move |_| {
+        let tick = state.reveal_tick.get();
+        let repo = path.get_value();
+        if should_arm_reveal(tick, store.reveal_seen(&repo)) {
+            store.mark_reveal_seen(&repo, tick);
+            reveal_pages.set_value(Some(0));
+            wip_selected.set(false);
+            panel_open.set(true);
+        }
+        let Some(pages) = reveal_pages.get_value() else {
+            return;
+        };
+        let Some(hash) = state.selected.get() else {
+            reveal_pages.set_value(None);
+            return;
+        };
+        let found = rows.with(|r| r.iter().any(|row| row.hash == hash));
+        let busy = loading.get() || loading_more.get_value();
+        match reveal_step(found, busy, has_more.get(), pages) {
+            RevealStep::Wait => {}
+            RevealStep::Stop => {
+                reveal_pages.set_value(None);
+                if !found {
+                    let text = match state.filter.with_untracked(reveal_miss) {
+                        RevealMiss::Filtered => t("graph.reveal_filtered"),
+                        RevealMiss::NotFound => t("graph.reveal_not_found"),
+                    };
+                    store.toast(ToastKind::Info, text, None);
+                }
+            }
+            RevealStep::LoadMore => {
+                reveal_pages.set_value(Some(pages + 1));
+                loading_more.set_value(true);
+                load(rows.with_untracked(|r| r.len() as u32), false);
+            }
+        }
+    });
+
     view! {
         <div
-            class="row graph-layout"
+            class=move || {
+                if detail_drawer() { "row graph-layout detail-drawer" } else { "row graph-layout" }
+            }
             style=move || format!("flex: 1; min-width: 0; align-items: stretch; gap: 0; --detail-w: {}px", store.detail_width.get())
         >
             <div class="graph-wrap">
@@ -959,7 +1054,7 @@ pub fn GraphView(
                     </Show>
                     <span class="muted graph-count">{move || {
                         let more = if has_more.get() { "+" } else { "" };
-                        format!("{}{more}", tf("graph.commits", &[("n", rows.with(Vec::len).to_string())]))
+                        format!("{}{more}", tp("graph.commits_one", "graph.commits_many", rows.with(Vec::len)))
                     }}</span>
                     <div class="graph-actions" role="group" aria-label=move || t("graph.columns_aria")>
                     <button
@@ -995,14 +1090,14 @@ pub fn GraphView(
                             <div
                                 id="history-columns"
                                 role="group"
+                                class="columns-popover"
                                 aria-label=move || t("graph.columns_aria")
-                                style="position: absolute; right: 0; top: calc(100% + 4px); z-index: 51; min-width: 230px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-2); box-shadow: var(--shadow-md); display: flex; flex-direction: column; gap: 8px; text-align: left;"
                             >
-                                <strong style="font-size: 12px">{move || t("graph.columns")}</strong>
-                                <span class="muted" style="font-size: 11px">
+                                <strong class="columns-popover-title">{move || t("graph.columns")}</strong>
+                                <span class="muted columns-popover-hint">
                                     {move || t("graph.column_show")}
                                 </span>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_graph)
@@ -1012,11 +1107,11 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_graph")}</span>
                                 </label>
-                                <div class="col" style="gap: 4px">
-                                    <span class="muted" style="font-size: 11px">
+                                <div class="col columns-group">
+                                    <span class="muted columns-popover-hint">
                                         {move || t("graph.column_author")}
                                     </span>
-                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <label class="row columns-option">
                                         <input
                                             type="radio"
                                             name="graph-author-mode"
@@ -1032,7 +1127,7 @@ pub fn GraphView(
                                         />
                                         <span>{move || t("graph.column_author_avatar_name")}</span>
                                     </label>
-                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <label class="row columns-option">
                                         <input
                                             type="radio"
                                             name="graph-author-mode"
@@ -1048,7 +1143,7 @@ pub fn GraphView(
                                         />
                                         <span>{move || t("graph.column_author_avatar_only")}</span>
                                     </label>
-                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <label class="row columns-option">
                                         <input
                                             type="radio"
                                             name="graph-author-mode"
@@ -1065,7 +1160,7 @@ pub fn GraphView(
                                         <span>{move || t("graph.column_author_hidden")}</span>
                                     </label>
                                 </div>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_date)
@@ -1075,10 +1170,7 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_date")}</span>
                                 </label>
-                                <label
-                                    class="row"
-                                    style="gap: 6px; font-size: 12px; cursor: pointer; padding-left: 18px"
-                                >
+                                <label class="row columns-option nested">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.relative_date)
@@ -1091,7 +1183,7 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_relative_date")}</span>
                                 </label>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_hash)
@@ -1101,7 +1193,7 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_hash")}</span>
                                 </label>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_refs)
@@ -1111,7 +1203,7 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_refs")}</span>
                                 </label>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_badges)
@@ -1133,12 +1225,12 @@ pub fn GraphView(
                                     {move || format!(" {}", t("graph.columns_reset"))}
                                 </button>
                                 <div class="graph-legend">
-                                    <span class="muted" style="font-size: 11px">{move || t("graph.legend")}</span>
-                                    <span class="row" style="gap: 4px"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
-                                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
-                                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
-                                    <span style="color: var(--accent)">{move || t("graph.legend_unpushed")}</span>
-                                    <span style="color: var(--warn)">{move || t("graph.legend_incoming")}</span>
+                                    <span class="muted columns-popover-hint">{move || t("graph.legend")}</span>
+                                    <span class="row graph-legend-item"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
+                                    <span class="row graph-legend-item"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
+                                    <span class="row graph-legend-item"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
+                                    <span class="graph-legend-unpushed">{move || t("graph.legend_unpushed")}</span>
+                                    <span class="graph-legend-incoming">{move || t("graph.legend_incoming")}</span>
                                 </div>
                             </div>
                         </Show>
@@ -1169,7 +1261,10 @@ pub fn GraphView(
                     </div>
                 </FilterBar>
                 // Sin commits (repo recién creado) la fila WIP no tiene grafo donde ir.
-                <Show when=move || has_wip() && !loading.get() && rows.with(Vec::is_empty)>
+                <Show when=move || {
+                    has_wip() && !loading.get() && rows.with(Vec::is_empty)
+                        && load_error.with(Option::is_none)
+                }>
                     <button
                         class="wip-row"
                         type="button"
@@ -1191,6 +1286,19 @@ pub fn GraphView(
                 {move || {
                     if loading.get() {
                         view! { <Empty title=move || t("graph.loading") /> }.into_any()
+                    } else if let Some(error) = load_error.get() {
+                        let retry = move |()| {
+                            loading.set(true);
+                            load(0, true);
+                        };
+                        view! {
+                            <ErrorState
+                                title=move || t("graph.load_failed")
+                                error=error
+                                on_retry=retry
+                            />
+                        }
+                        .into_any()
                     } else if rows.with(Vec::is_empty) {
                         let title = if chips.with(Vec::is_empty) {
                             t("graph.empty_repo")
@@ -1208,6 +1316,7 @@ pub fn GraphView(
                     </p>
                     <CommitGraph
                         saved_scroll=store.history_scroll(&path.get_value())
+                        refs_inline=Signal::derive(move || layout.with(|l| l.refs_inline))
                         signatures=signatures
                         on_visible=on_visible
                         rows=rows
@@ -1232,6 +1341,7 @@ pub fn GraphView(
                         }
                         on_context=move |(h, x, y)| {
                             wip_selected.set(false);
+                            wip_menu.set(None);
                             ctx_menu.set(Some((h, x, y)));
                         }
                         on_ref_drop=move |drop: (DragRef, DropTarget, f64, f64)| {
@@ -1251,6 +1361,11 @@ pub fn GraphView(
                         on_wip=Callback::new(move |()| {
                             wip_selected.set(true);
                             panel_open.set(true);
+                        })
+                        on_wip_context=Callback::new(move |(x, y): (f64, f64)| {
+                            ctx_menu.set(None);
+                            wip_selected.set(true);
+                            wip_menu.set(Some((x, y)));
                         })
                     />
                 </Show>
@@ -1297,7 +1412,14 @@ pub fn GraphView(
                             let export_hash = h.clone();
                             let improve_hash = h.clone();
                             view! {
-                                <div class="ctx-backdrop" on:click=move |_| ctx_menu.set(None)></div>
+                                <div
+                                    class="ctx-backdrop"
+                                    on:click=move |_| ctx_menu.set(None)
+                                    on:contextmenu=move |e: web_sys::MouseEvent| {
+                                        e.prevent_default();
+                                        ctx_menu.set(None);
+                                    }
+                                ></div>
                                 <div
                                     class="ctx-menu"
                                     style=format!("left: {x}px; top: {y}px")
@@ -1430,6 +1552,73 @@ pub fn GraphView(
                         })
                 }}
                 {move || {
+                    wip_menu
+                        .get()
+                        .map(|(x, y)| {
+                            view! {
+                                <div
+                                    class="ctx-backdrop"
+                                    on:click=move |_| wip_menu.set(None)
+                                    on:contextmenu=move |e: web_sys::MouseEvent| {
+                                        e.prevent_default();
+                                        wip_menu.set(None);
+                                    }
+                                ></div>
+                                <div
+                                    class="ctx-menu wip-ctx-menu"
+                                    style=format!("left: {x}px; top: {y}px")
+                                    role="menu"
+                                >
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            wip_selected.set(true);
+                                            panel_open.set(true);
+                                            wip_menu.set(None);
+                                        }
+                                    >
+                                        {move || t("graph.wip_open")}
+                                    </button>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            wip_menu.set(None);
+                                            store.set_view(&base.get_value(), RepoView::Changes);
+                                        }
+                                    >
+                                        {move || t("graph.wip_in_changes")}
+                                    </button>
+                                    <div class="ctx-sep" role="separator"></div>
+                                    <button
+                                        class="ctx-item"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            wip_menu.set(None);
+                                            wip_stash_open.set(true);
+                                        }
+                                    >
+                                        {move || t("graph.wip_stash")}
+                                    </button>
+                                </div>
+                            }
+                        })
+                }}
+                {move || {
+                    wip_stash_open
+                        .get()
+                        .then(|| {
+                            view! {
+                                <StashCreateDialog
+                                    repo=path.get_value()
+                                    on_close=move |()| wip_stash_open.set(false)
+                                    on_done=on_changed
+                                />
+                            }
+                        })
+                }}
+                {move || {
                     drop_menu
                         .get()
                         .map(|(source, target, x, y)| {
@@ -1534,7 +1723,7 @@ pub fn GraphView(
                                     target=target
                                     strategy=strategy
                                     on_close=move |()| merge_job.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1548,7 +1737,7 @@ pub fn GraphView(
                                     repo=path.get_value()
                                     upstream=onto
                                     on_close=move |()| rebase_onto.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1563,7 +1752,7 @@ pub fn GraphView(
                                     hashes=vec![hash]
                                     action=Signal::derive(|| CommitAction::CherryPick)
                                     on_close=move |()| pick_commit.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1578,7 +1767,7 @@ pub fn GraphView(
                                     hashes=vec![hash]
                                     action=Signal::derive(|| CommitAction::Revert)
                                     on_close=move |()| revert_commit.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1592,7 +1781,7 @@ pub fn GraphView(
                                     repo=path.get_value()
                                     good=hash
                                     on_close=move |()| bisect_good.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1620,7 +1809,7 @@ pub fn GraphView(
                                     repo=path.get_value()
                                     target=hash
                                     on_close=move |()| reset_commit.set(None)
-                                    on_done=move |()| store.refresh(&path.get_value())
+                                    on_done=on_changed
                                 />
                             }
                         })
@@ -1663,6 +1852,26 @@ pub fn GraphView(
                 id="repo-detail-panel"
                 class="detail-panel"
                 hidden=move || (!panel_open.get()).then_some("")
+                // #269: el cajón superpuesto se cierra con Escape (vuelve el foco al historial).
+                on:keydown=move |e: web_sys::KeyboardEvent| {
+                    // Un Escape que sale de un diálogo en línea o de un campo (el mensaje del
+                    // commit del panel WIP) no cierra el cajón: perdería lo escrito.
+                    let from_dialog_or_field = e
+                        .target()
+                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                        .and_then(|el| el.closest(DRAWER_ESCAPE_IGNORE).ok().flatten())
+                        .is_some();
+                    let mode = layout.with_untracked(|l| l.detail);
+                    if drawer_escape_closes(&e.key(), e.default_prevented(), mode, from_dialog_or_field) {
+                        e.prevent_default();
+                        panel_open.set(false);
+                        if let Some(el) = document().query_selector(".graph-scroll").ok().flatten()
+                            && let Ok(el) = el.dyn_into::<web_sys::HtmlElement>()
+                        {
+                            let _ = el.focus();
+                        }
+                    }
+                }
             >
                 {move || {
                     if !panel_open.get() {
@@ -1672,6 +1881,7 @@ pub fn GraphView(
                         return view! {
                             <WipPanel
                                 repo=path.get_value()
+                                request_repo=base.get_value()
                                 status=status
                                 on_changed=on_changed
                                 on_open_changes=open_changes

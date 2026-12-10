@@ -6,7 +6,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Wizard};
-use crate::i18n::{t, tf, ts};
+use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::call;
 use crate::store::{Store, ToastKind};
 use crate::util::{spawn, use_async};
@@ -369,7 +369,7 @@ pub fn MergeWizard(
                     } else {
                         view! {
                             <Callout kind="warn">
-                                <strong>{tf("wizard.merge_conflicts_expected", &[("n", p.conflicted_files.len().to_string())])}</strong>
+                                <strong>{tp("wizard.merge_conflicts_expected_one", "wizard.merge_conflicts_expected_many", p.conflicted_files.len())}</strong>
                                 <ul class="conflict-list">
                                     {p.conflicted_files
                                         .iter()

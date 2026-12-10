@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(state_class(CompareStateDto::Diverged), "diverged");
         assert_eq!(
             state_label(CompareStateDto::FastForward),
-            "Fast-forward posible"
+            "Avance rápido posible"
         );
         assert_eq!(state_label(CompareStateDto::Diverged), "Divergidas");
     }

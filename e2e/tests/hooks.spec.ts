@@ -180,6 +180,27 @@ test.describe('F-29 E2E · Hooks de git', () => {
     expect(payloads[1]).toEqual(payloads[0]);
   });
 
+  test('#277 · el panel WIP del Historial usa el mismo formulario de commit que Cambios', async ({ page }) => {
+    await gotoProjects(page, { fixtures: { status: stagedStatus } });
+    await openMainRepo(page);
+    await page.locator('.wip-row').click();
+    const form = page.locator('aside.wip-panel .commit-form');
+    await expect(form).toBeVisible();
+
+    await expect(form.locator('.commit-hooks-notice')).toContainText('pre-commit');
+    await expect(form.locator('.counter')).toHaveText('0/72');
+    await expect(form.getByRole('button', { name: 'Generar con IA' })).toBeEnabled();
+    const submit = form.locator('button.btn.primary');
+    await expect(submit).toBeDisabled();
+    await expect(submit).toContainText('Commit (1)');
+    await expect(form.locator('.commit-form-hint')).toHaveText('Escribe un resumen');
+
+    await form.locator('input.input').first().fill('feat: algo');
+    await expect(form.locator('.counter')).toHaveText('10/72');
+    await expect(submit).toBeEnabled();
+    await expect(form.locator('.commit-form-hint')).toBeEmpty();
+  });
+
   test('un pre-push que falla abre el panel del hook con «Reintentar»', async ({ page }) => {
     await gotoProjects(page, {
       reject: {
@@ -191,7 +212,7 @@ test.describe('F-29 E2E · Hooks de git', () => {
       },
     });
     await openMainRepo(page);
-    await page.locator('button.tool', { hasText: 'Push' }).first().click();
+    await page.locator('button.tool', { hasText: 'Publicar' }).first().click();
     const panel = page.getByRole('dialog');
     await expect(panel).toContainText('El hook pre-push ha fallado');
     await expect(panel.locator('.hook-output-text')).toContainText('tests rotos');

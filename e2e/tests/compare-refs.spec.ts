@@ -99,9 +99,9 @@ test.describe('F-30 E2E · Comparar ramas, tags o commits', () => {
     await openMainRepo(page);
     await openCompare(page);
 
-    await expect(page.locator('.compare-state')).toHaveText('Fast-forward posible');
+    await expect(page.locator('.compare-state')).toHaveText('Avance rápido posible');
     await page.locator('.compare-merge').click();
-    const wizard = page.getByRole('dialog', { name: 'Integrar ramas (merge)' });
+    const wizard = page.getByRole('dialog', { name: 'Fusionar ramas' });
     await expect(wizard).toBeVisible();
     await wizard.getByRole('button', { name: 'Siguiente →' }).click();
     await expect(wizard.getByRole('radio', { checked: true })).toContainText('ff-only');
@@ -115,9 +115,9 @@ test.describe('F-30 E2E · Comparar ramas, tags o commits', () => {
     await openMainRepo(page);
 
     // Menú contextual de la rama remota origin/develop.
-    const remoteGroup = page
-      .locator('.sidebar .side-sub', { hasText: 'origin' })
-      .locator('xpath=..');
+    const remoteGroup = page.locator('.sidebar .remote-group', {
+      has: page.locator('.remote-name', { hasText: /^origin$/ }),
+    });
     await remoteGroup
       .locator('.side-item', { hasText: 'develop' })
       .first()

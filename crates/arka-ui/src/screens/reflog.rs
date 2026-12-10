@@ -12,7 +12,7 @@ use super::repo::NewBranchDialog;
 use super::wizards::recover::RecoverStateWizard;
 use super::wizards::undo::RestoreRefWizard;
 use crate::components::diff_view::DiffView;
-use crate::components::ui::{Callout, Dialog, Empty};
+use crate::components::ui::{Callout, Dialog, Empty, ViewHeader};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
@@ -662,21 +662,22 @@ pub fn RepoReflogView(
 
     view! {
         <div class="reflog-view">
-            <div class="reflog-head">
-                <div class="grow">
-                    <h2 class="reflog-title">{move || t("reflog.title")}</h2>
-                    <div class="muted">{move || t("reflog.subtitle")}</div>
-                </div>
+            <ViewHeader
+                title=move || t("reflog.title")
+                description=Signal::derive(move || Some(t("reflog.subtitle")))
+                icon="history"
+                class="reflog-head"
+            >
                 <button
-                    class="btn"
+                    class="btn reflog-refresh"
                     on:click=move |_| {
                         entries.reload();
                         expiry.reload();
                     }
-                    title=move || t("common.refresh")
                     aria-label=move || t("common.refresh")
                 >
                     <Icon name="refresh" />
+                    {move || t("common.refresh")}
                 </button>
                 <button
                     class="btn primary reflog-recover"
@@ -687,7 +688,7 @@ pub fn RepoReflogView(
                     <Icon name="rotate-ccw" />
                     {move || format!(" {}", t("reflog.recover"))}
                 </button>
-            </div>
+            </ViewHeader>
             {metrics_view}
             {toolbar}
             <div class="reflog-body">

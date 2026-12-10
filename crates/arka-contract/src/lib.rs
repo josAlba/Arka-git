@@ -1877,6 +1877,10 @@ pub struct WorktreeDto {
     pub is_detached: bool,
     /// Archivos con cambios sin commit en ese worktree (indicador ● de F-16.1).
     pub dirty_count: u32,
+    /// No se pudo leer `git status` (F-16.3/F-16.8): `dirty_count` no es fiable y el
+    /// borrado exige forzar.
+    #[serde(default)]
+    pub status_unknown: bool,
     /// La carpeta no existe (p. ej. unidad desmontada, F-16.7): no se borra, se ofrece «Limpiar».
     #[serde(default)]
     pub is_offline: bool,
@@ -1931,6 +1935,9 @@ pub struct WorktreeDeletePreviewDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     pub dirty_files: Vec<FileChangeDto>,
+    /// No se pudo leer `git status`: `dirty_files` puede estar incompleto y hay que forzar.
+    #[serde(default)]
+    pub status_unknown: bool,
     /// La rama está mergeada en el HEAD del worktree principal.
     pub branch_merged: bool,
     pub is_locked: bool,
@@ -2054,6 +2061,29 @@ pub struct RemoveWorktree {
     pub delete_branch: bool,
 }
 message!(RemoveWorktree, "vc.worktree.remove", Command, ());
+
+/// F-16.8: elimina de una vez los worktrees secundarios confirmados (nunca el principal ni
+/// el worktree `repo` desde el que se invoca). `paths` son las rutas que se mostraron en el resumen:
+/// solo se borran esas y únicamente si siguen existiendo. Los bloqueados, los desconectados, los
+/// que no dejan leer su estado y, sin `force`, los que tienen cambios sin commit se omiten;
+/// las ramas se conservan. Emite una línea por worktree para el registro de la UI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveAllWorktrees {
+    pub repo: String,
+    pub paths: Vec<String>,
+    pub force: bool,
+}
+message!(RemoveAllWorktrees, "vc.worktree.removeAll", Command, ());
+
+/// Fases que `RemoveWorktree` emite por streaming (F-16.3), para que la UI diga qué está haciendo:
+/// borrar una carpeta con `vendor/` o `node_modules/` puede tardar minutos.
+pub mod remove_worktree_phase {
+    pub const CHECK: &str = "phase:check";
+    pub const STATUS: &str = "phase:status";
+    pub const MERGED: &str = "phase:merged";
+    pub const REMOVE: &str = "phase:remove";
+    pub const BRANCH: &str = "phase:branch";
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LockWorktree {
@@ -2501,6 +2531,50 @@ pub struct Reset {
     pub kind: ResetKindDto,
 }
 message!(Reset, "vc.reset", Command, OperationOutcomeDto);
+
+/// F-06 (#279): qué cambiaría al hacer `git reset` a un destino, antes de confirmarlo.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetPreviewDto {
+    /// Hash completo al que se resuelve el destino.
+    pub target: String,
+    pub short_target: String,
+    /// Asunto del commit destino.
+    #[serde(default)]
+    pub target_summary: String,
+    /// Hash actual de HEAD.
+    pub head: String,
+    /// Rama actual; `None` con HEAD separado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// El destino ya es HEAD: el reset no mueve la rama.
+    #[serde(default)]
+    pub same_as_head: bool,
+    /// Commits que salen de la rama (en HEAD pero no en el destino).
+    #[serde(default)]
+    pub leaving: Vec<RecoverCommitDto>,
+    #[serde(default)]
+    pub leaving_more: bool,
+    /// Commits que entran en la rama (en el destino pero no en HEAD).
+    #[serde(default)]
+    pub entering: Vec<RecoverCommitDto>,
+    #[serde(default)]
+    pub entering_more: bool,
+    /// Archivos con cambios sin commit (preparados o no); `--hard` los descarta.
+    #[serde(default)]
+    pub uncommitted: Vec<String>,
+    /// Hay un rebase, merge… a medias: no se puede hacer reset.
+    #[serde(default)]
+    pub in_progress: bool,
+}
+
+/// F-06 (#279): vista previa del wizard de reset (no muta nada).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcResetPreview {
+    pub repo: String,
+    pub target: String,
+}
+message!(VcResetPreview, "vc.resetPreview", Query, ResetPreviewDto);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContinueOperation {
@@ -7788,6 +7862,7 @@ mod tests {
             VcWorktreePrunePreview::TYPE,
             CreateWorktree::TYPE,
             RemoveWorktree::TYPE,
+            RemoveAllWorktrees::TYPE,
             LockWorktree::TYPE,
             UnlockWorktree::TYPE,
             PruneWorktrees::TYPE,
@@ -7812,6 +7887,7 @@ mod tests {
             CherryPick::TYPE,
             Revert::TYPE,
             Reset::TYPE,
+            VcResetPreview::TYPE,
             ContinueOperation::TYPE,
             AbortOperation::TYPE,
             SkipOperation::TYPE,
@@ -8418,6 +8494,7 @@ mod tests {
             prunable_reason: None,
             is_detached: false,
             dirty_count: 2,
+            status_unknown: false,
             is_offline: true,
             color: 3,
             color_persisted: true,
