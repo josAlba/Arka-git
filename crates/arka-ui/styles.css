@@ -1518,7 +1518,7 @@ select {
   padding: 6px;
 }
 .panels-group .tool .ico {
-  font-size: 18px;
+  font-size: var(--font-xl);
 }
 .tool {
   display: flex;
@@ -2932,7 +2932,7 @@ select {
   background: var(--bg-2);
   color: var(--fg-0);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-sm);
   cursor: pointer;
   transition: background-color var(--transition), border-color var(--transition);
 }
@@ -2957,7 +2957,7 @@ select {
   border-radius: 999px;
   background: var(--bg-0);
   color: var(--fg-1);
-  font-size: 10px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
 }
 .worktree-switch .caret-icon {
