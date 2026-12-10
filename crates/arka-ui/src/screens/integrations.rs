@@ -7,7 +7,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::a11y::unique_id;
-use crate::components::ui::{Avatar, Callout, Dialog, Field};
+use crate::components::ui::{Avatar, Callout, Dialog, Field, ViewHeader};
 use crate::forges::{
     account_label, allows_custom_host, default_host, kind_label, kind_slug, needs_auth_user,
     token_url,
@@ -147,10 +147,10 @@ pub(crate) fn IntegrationsSection() -> impl IntoView {
 
     view! {
         <div class="col integrations" style="gap: 18px">
-            <div>
-                <h2>{move || t("settings.integrations")}</h2>
-                <p class="muted">{move || t("integrations.intro")}</p>
-            </div>
+            <ViewHeader
+                title=move || t("settings.integrations")
+                description=Signal::derive(move || Some(t("integrations.intro")))
+            />
             {gh_row}
             <div class="forge-grid">{cards}</div>
             <h3>{move || t("integrations.accounts")}</h3>

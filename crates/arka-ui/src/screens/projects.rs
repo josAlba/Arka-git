@@ -1589,7 +1589,7 @@ pub fn Projects() -> impl IntoView {
                         }
                         title=move || t("projects.create_title")
                     >
-                        <span class="icon"><Icon name="sparkle" /></span>
+                        <span class="icon"><Icon name="plus" /></span>
                         {move || t("projects.create")}
                     </button>
                     <button
@@ -1624,7 +1624,7 @@ pub fn Projects() -> impl IntoView {
                             }
                             title=move || t("projects.create_repo_title")
                         >
-                            <span class="icon"><Icon name="sparkle" /></span>
+                            <span class="icon"><Icon name="plus" /></span>
                             {move || t("projects.create_repo")}
                         </button>
                         <button

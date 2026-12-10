@@ -741,21 +741,24 @@ pub fn WipPanel(
                         " " {move || t("changed_files.no_pending")}
                     </p>
                 </Show>
-                <WipSection
-                    title=ts("changed_files.conflict_section")
-                    files=conflicted
-                    filter=Signal::derive(move || filter.get())
-                    collapsed=collapsed
-                    selected=selected
-                    open=open_conflicts
-                    staged=false
-                    conflicted=true
-                    on_open_changes=open_changes
-                    on_context=on_context
-                    on_stage=stage
-                    on_unstage=unstage
-                    on_discard=request_discard
-                />
+                // D11: sin conflictos no se muestra «En conflicto 0».
+                <Show when=move || groups.with(|g| !g.conflicted.is_empty())>
+                    <WipSection
+                        title=ts("changed_files.conflict_section")
+                        files=conflicted
+                        filter=Signal::derive(move || filter.get())
+                        collapsed=collapsed
+                        selected=selected
+                        open=open_conflicts
+                        staged=false
+                        conflicted=true
+                        on_open_changes=open_changes
+                        on_context=on_context
+                        on_stage=stage
+                        on_unstage=unstage
+                        on_discard=request_discard
+                    />
+                </Show>
                 <WipSection
                     title=ts("changed_files.unstaged_section")
                     files=unstaged

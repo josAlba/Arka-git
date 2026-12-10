@@ -639,7 +639,9 @@ fn trusted_key_row(key: TrustedKeyDto) -> impl IntoView {
         key.user_ids.join(", ")
     };
     let meta = [
-        key.validity.clone(),
+        key.validity
+            .as_deref()
+            .map(crate::format::signature_trust_label),
         key.expires.as_deref().map(crate::util::format_date),
     ]
     .into_iter()

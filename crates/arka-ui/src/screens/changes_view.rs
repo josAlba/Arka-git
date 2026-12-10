@@ -21,6 +21,7 @@ use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix}
 use crate::components::external_tool::ExternalToolButton;
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon};
+use crate::entity_status::{IdentityChip, identity_chip};
 use crate::format::{IdentityWarning, identity_warning};
 use crate::format::{file_extension, has_folder};
 use crate::i18n::{t, tf, tp};
@@ -370,10 +371,15 @@ pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
                         let signing = profile.as_ref().and_then(|p| {
                             p.signing_key.as_ref().map(|_| p.signing_format)
                         });
-                        let (state_class, state_label) = match scope {
-                            IdentityScope::Local => ("local", t("changes.identity_local")),
-                            IdentityScope::Global => ("global", t("changes.identity_global")),
-                            IdentityScope::None => ("none", t("changes.identity_none")),
+                        let chip = identity_chip(scope, is_active);
+                        let (state_label, state_title) = match chip {
+                            IdentityChip::Local => (t("changes.identity_local"), None),
+                            IdentityChip::Global => (t("changes.identity_global"), None),
+                            IdentityChip::ActiveGlobal => (
+                                t("settings.profile_active_global"),
+                                Some(t("settings.profile_active_global_hint")),
+                            ),
+                            IdentityChip::None => (t("changes.identity_none"), None),
                         };
                         view! {
                             <Avatar
@@ -385,15 +391,9 @@ pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
                             <div class="identity-chip-main">
                                 <div class="identity-chip-line">
                                     <strong>{name}</strong>
-                                    <span class=format!("identity-state {state_class}")>{state_label}</span>
-                                    {is_active
-                                        .then(|| {
-                                            view! {
-                                                <span class="identity-state global" title=move || t("settings.profile_active_global_hint")>
-                                                    {move || t("settings.profile_active_global")}
-                                                </span>
-                                            }
-                                        })}
+                                    <span class=format!("identity-state {}", chip.class()) title=state_title>
+                                        {state_label}
+                                    </span>
                                     {signing
                                         .map(|f| {
                                             let format = if f == Some(SigningFormat::Gpg) { "GPG" } else { "SSH" };

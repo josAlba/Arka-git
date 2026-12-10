@@ -4618,11 +4618,9 @@ kbd {
 }
 .settings-group > h3 {
   margin: 0;
-  color: var(--fg-1);
-  font-size: var(--font-sm);
+  color: var(--fg-0);
+  font-size: var(--font-md);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .settings-toggle {
   display: flex;
@@ -13101,15 +13099,6 @@ h4.assistant-md-h {
   height: 100%;
   overflow: auto;
 }
-.reflog-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.reflog-title {
-  margin: 0;
-  font-size: var(--font-xl);
-}
 .reflog-list {
   list-style: none;
   margin: 0;
@@ -13390,16 +13379,6 @@ h4.assistant-md-h {
   flex-direction: column;
   gap: var(--space-2);
 }
-.hooks-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.hooks-head h2 {
-  margin: 0;
-  font-size: var(--font-xl);
-}
-.hooks-intro,
 .hooks-empty {
   margin: 0;
   font-size: var(--font-sm);
@@ -13713,20 +13692,6 @@ button.sig-badge:focus-visible {
   height: 100%;
   overflow: auto;
 }
-.compare-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-}
-.compare-heading {
-  flex: 1 1 220px;
-  min-width: 0;
-}
-.compare-title {
-  margin: 0;
-  font-size: var(--font-xl);
-}
 .compare-pickers {
   display: flex;
   flex-wrap: wrap;
@@ -13740,10 +13705,8 @@ button.sig-badge:focus-visible {
   min-width: 180px;
 }
 .compare-picker-label {
-  font-size: var(--font-xs);
-  color: var(--fg-2);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--font-md);
+  color: var(--fg-0);
 }
 .compare-recent {
   display: flex;
@@ -15199,22 +15162,15 @@ button.sig-badge:focus-visible {
   height: 100%;
   overflow: auto;
 }
-.review-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.review-title {
-  margin: 0;
-  font-size: var(--font-xl);
-}
 .review-target {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+/* B8: los campos y «Revisar» se alinean por abajo, como en Comparar. */
+.review-branch-form {
+  align-items: flex-end;
 }
 .review-picker {
   display: flex;
@@ -15888,18 +15844,6 @@ button.sig-badge:focus-visible {
   padding: var(--space-4);
   height: 100%;
   overflow: auto;
-}
-.notes-header {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-.notes-header h2 {
-  margin: 0 0 2px;
-  font-size: var(--font-lg);
-}
-.notes-header p {
-  margin: 0;
 }
 .notes-push-warning {
   align-items: center;

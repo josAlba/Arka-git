@@ -863,7 +863,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                             );
                         }
                     >
-                        <Icon name="sparkle" /> {move || t("memory.gc")}
+                        <Icon name="package" /> {move || t("memory.gc")}
                     </button>
                     <button
                         class="btn sm"

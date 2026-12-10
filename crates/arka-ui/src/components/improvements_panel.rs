@@ -589,7 +589,7 @@ pub fn ImprovementsDialog(
                 view! {
                     <button class="btn ghost" type="button" on:click=move |_| close.run(())>{move || t("common.cancel")}</button>
                     <div class="grow"></div>
-                    <button class="btn primary improve-run" type="button" disabled=!ready on:click=move |_| run()>
+                    <button class="btn ai improve-run" type="button" disabled=!ready on:click=move |_| run()>
                         <Icon name="sparkle" />
                         {format!(" {}", tf("improve.run", &[("tokens", format_tokens(tokens))]))}
                     </button>

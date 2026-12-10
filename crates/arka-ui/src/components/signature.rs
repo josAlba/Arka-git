@@ -5,7 +5,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::format::{group_fingerprint, signature_class, signature_icon};
+use crate::format::{group_fingerprint, signature_class, signature_icon, signature_trust_label};
 use crate::i18n::t;
 use crate::icons::Icon;
 use crate::ipc::call;
@@ -139,7 +139,7 @@ pub fn SignatureDetails(signature: SignatureDto) -> impl IntoView {
                 {sig.signer.clone().map(|v| row(t("signature.signer"), v, false))}
                 {sig.key.clone().map(|v| row(t("signature.key"), v, true))}
                 {fingerprint.map(|v| row(t("signature.fingerprint"), group_fingerprint(&v), true))}
-                {sig.trust.clone().map(|v| row(t("signature.trust"), v, false))}
+                {sig.trust.as_deref().map(|v| row(t("signature.trust"), signature_trust_label(v), false))}
                 {sig.date.clone().map(|v| row(t("signature.date"), format_date(&v), false))}
             </dl>
         </div>

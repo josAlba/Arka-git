@@ -567,7 +567,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         {parent_nav}
                         <span class="grow"></span>
                         <button
-                            class="btn ghost sm commit-ai-trigger"
+                            class="btn ai sm commit-ai-trigger"
                             aria-label=move || t("graph.explain_ai")
                             title=move || t("graph.explain_ai_hint")
                             on:click=move |_| explain.run(())

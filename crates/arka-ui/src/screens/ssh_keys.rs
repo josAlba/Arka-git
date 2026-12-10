@@ -14,7 +14,7 @@ use leptos::prelude::*;
 
 use super::integrations::ForgeLogo;
 use crate::a11y::unique_id;
-use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Wizard};
+use crate::components::ui::{Callout, CommandPreview, Dialog, Field, ViewHeader, Wizard};
 use crate::forges::kind_label;
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
@@ -217,23 +217,24 @@ pub(crate) fn SshKeysSection() -> impl IntoView {
 
     view! {
         <div class="col ssh-keys" style="gap: 18px">
-            <div>
-                <h2>{move || t("settings.ssh_keys_section")}</h2>
-                <p class="muted">{move || t("ssh_keys.intro")}</p>
-            </div>
+            <ViewHeader
+                title=move || t("settings.ssh_keys_section")
+                description=Signal::derive(move || Some(t("ssh_keys.intro")))
+            >
+                <button
+                    class="btn ssh-keys-refresh"
+                    aria-label=move || t("common.refresh")
+                    on:click=move |_| data.reload()
+                >
+                    <Icon name="refresh" />
+                    {move || t("common.refresh")}
+                </button>
+            </ViewHeader>
             {agent_row}
             <div class="row ssh-keys-toolbar">
                 <span class="muted mono grow ellipsis">
                     {move || data.data.get().map(|d| d.directory).unwrap_or_default()}
                 </span>
-                <button
-                    class="btn ghost sm"
-                    aria-label=move || t("common.refresh")
-                    title=move || t("common.refresh")
-                    on:click=move |_| data.reload()
-                >
-                    <Icon name="refresh" />
-                </button>
                 <button class="btn ssh-keys-import" on:click=move |_| importing.set(true)>
                     <Icon name="download" />
                     {move || format!(" {}", t("ssh_keys.import"))}

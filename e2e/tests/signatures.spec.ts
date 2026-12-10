@@ -85,7 +85,7 @@ test.describe('F-31 E2E · Verificación de firmas', () => {
     await expect(keys.first()).toContainText('Ana Pruebas <ana.pruebas@e2e.test>');
     await expect(page.locator('.trusted-keys-section')).toContainText('/home/ana/.ssh/allowed_signers');
 
-    const toggle = page.getByLabel('Mostrar badges de firma en el historial');
+    const toggle = page.getByLabel('Mostrar insignias de firma en el historial');
     await expect(toggle).toBeChecked();
     await toggle.uncheck();
     await expect

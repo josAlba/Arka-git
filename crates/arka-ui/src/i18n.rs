@@ -53,7 +53,7 @@ pub const DICT: &[Entry] = &[
     entry!("common.next", "Siguiente →", "Next →"),
     entry!("common.confirm", "Confirmar", "Confirm"),
     entry!("common.review", "Revisar", "Review"),
-    entry!("common.refresh", "Actualizar", "Refresh"),
+    entry!("common.refresh", "Recargar", "Reload"),
     entry!("common.generate", "Generar", "Generate"),
     entry!("common.stop", "Detener", "Stop"),
     entry!("common.edit", "Editar", "Edit"),
@@ -1872,7 +1872,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.auto_refresh_help",
-        "Actualiza en segundo plano el estado de las tarjetas visibles. No trae cambios de la red.",
+        "Recarga en segundo plano el estado de las tarjetas visibles. No trae cambios de la red.",
         "Refreshes visible cards in the background. It does not run a network fetch."
     ),
     entry!("settings.auto_refresh_off", "Desactivado", "Off"),
@@ -2379,7 +2379,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github.refresh_hint",
-        "Actualizar el estado de GitHub",
+        "Recargar el estado de GitHub",
         "Refresh GitHub status"
     ),
     entry!("github.discussion", "Discusión", "Discussion"),
@@ -3174,7 +3174,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "github_repos.refresh_aria",
-        "Actualizar repositorios",
+        "Recargar repositorios",
         "Refresh repositories"
     ),
     entry!(
@@ -5788,7 +5788,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "memory.refresh",
-        "Actualizar el estado de la memoria",
+        "Recargar el estado de la memoria",
         "Refresh memory status"
     ),
     entry!("memory.loading", "Cargando la memoria…", "Loading memory…"),
@@ -8224,7 +8224,7 @@ pub const DICT: &[Entry] = &[
         "Filtrar comandos por texto",
         "Filter commands by text"
     ),
-    entry!("audit.refresh", "Actualizar auditoría", "Refresh audit"),
+    entry!("audit.refresh", "Recargar auditoría", "Refresh audit"),
     entry!(
         "audit.clear_log",
         "Limpiar registro de auditoría",
@@ -9693,6 +9693,15 @@ pub const DICT: &[Entry] = &[
     entry!("signature.key", "Clave", "Key"),
     entry!("signature.fingerprint", "Huella", "Fingerprint"),
     entry!("signature.trust", "Confianza", "Trust"),
+    entry!("signature.trust_ultimate", "Absoluta", "Ultimate"),
+    entry!("signature.trust_full", "Total", "Full"),
+    entry!("signature.trust_marginal", "Marginal", "Marginal"),
+    entry!("signature.trust_never", "Ninguna", "Never"),
+    entry!("signature.trust_unknown", "Sin definir", "Unknown"),
+    entry!("signature.trust_expired", "Caducada", "Expired"),
+    entry!("signature.trust_revoked", "Revocada", "Revoked"),
+    entry!("signature.trust_invalid", "No válida", "Invalid"),
+    entry!("signature.trust_disabled", "Desactivada", "Disabled"),
     entry!("signature.date", "Fecha de la firma", "Signed on"),
     entry!(
         "signature.tag_title",
@@ -9707,12 +9716,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "settings.signature_badges",
-        "Mostrar badges de firma en el historial",
+        "Mostrar insignias de firma en el historial",
         "Show signature badges in the history"
     ),
     entry!(
         "settings.signature_badges_help",
-        "Verde: firma verificada. Ámbar: firma correcta de una clave no confiable, caducada, revocada o desconocida. Rojo: firma inválida. Sin badge: sin firma.",
+        "Verde: firma verificada. Ámbar: firma correcta de una clave no confiable, caducada, revocada o desconocida. Rojo: firma inválida. Sin insignia: sin firma.",
         "Green: verified signature. Amber: correct signature from an untrusted, expired, revoked or unknown key. Red: invalid signature. No badge: unsigned."
     ),
     entry!(
@@ -9801,6 +9810,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("review.base", "Base", "Base"),
     entry!("review.head", "Rama revisada", "Reviewed branch"),
+    entry!(
+        "review.swap",
+        "Intercambiar base y rama revisada",
+        "Swap base and reviewed branch"
+    ),
     entry!("review.open", "Revisar", "Review"),
     entry!(
         "review.refs_required",
@@ -13741,6 +13755,23 @@ mod tests {
         assert_eq!(en_n(dirty.0, dirty.1, 1), "1 uncommitted change");
         assert_eq!(en_n(ahead.0, ahead.1, 2), "↑2 commits to push");
         assert_eq!(en_n(behind.0, behind.1, 1), "↓1 commit to pull");
+    }
+
+    /// A1: «Actualizar» es solo pull; volver a leer una vista es «Recargar».
+    #[test]
+    fn issue_283_reload_is_not_pull() {
+        assert_eq!(es("common.refresh"), "Recargar");
+        for entry in DICT {
+            if !entry.key.contains("refresh") {
+                continue;
+            }
+            assert!(
+                !entry.es.to_lowercase().contains("actualiz"),
+                "glosario (#283): {} recarga la vista pero dice «{}». «Actualizar» es pull: usa «Recargar»",
+                entry.key,
+                entry.es
+            );
+        }
     }
 
     #[test]

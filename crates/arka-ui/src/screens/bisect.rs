@@ -534,7 +534,7 @@ pub fn BisectPanel(
                                     <Icon name="undo" />
                                     {move || t("bisect.revert")}
                                 </button>
-                                <button class="btn sm" on:click=move |_| ask_assistant(h4.clone())>
+                                <button class="btn ai sm" on:click=move |_| ask_assistant(h4.clone())>
                                     <Icon name="sparkle" />
                                     {move || t("bisect.ask_assistant")}
                                 </button>

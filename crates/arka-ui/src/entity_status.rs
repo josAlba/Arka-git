@@ -4,7 +4,7 @@
 //! Lógica pura: se prueba en nativo y la UI solo traduce cada variante a su texto.
 
 use arka_contract::{
-    GhStatusDto, MemoryPhaseDto, MemoryStatusDto, SubmoduleDto, SubmoduleStateDto,
+    GhStatusDto, IdentityScope, MemoryPhaseDto, MemoryStatusDto, SubmoduleDto, SubmoduleStateDto,
 };
 
 /// Tono del chip; coincide con las variantes de `.health-pill`.
@@ -195,6 +195,72 @@ pub fn gh_gate(status: Option<&GhStatusDto>, failed: bool) -> GhGate {
         Some(s) if !s.installed => GhGate::Missing,
         Some(s) if !s.authenticated => GhGate::SignedOut,
         Some(_) => GhGate::Ready,
+    }
+}
+
+// ─────────────── Hooks (F-29) ───────────────
+
+/// Estado único de un hook en la lista de Hooks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookStatus {
+    /// Sin permiso de ejecución: git lo ignora aunque esté activo.
+    NotExecutable,
+    Active,
+    Disabled,
+}
+
+impl HookStatus {
+    /// Clase del chip (`hook-state …`).
+    pub fn class(self) -> &'static str {
+        match self {
+            HookStatus::NotExecutable => "hook-state warn",
+            HookStatus::Active => "hook-state on",
+            HookStatus::Disabled => "hook-state off",
+        }
+    }
+}
+
+/// D11: un solo chip por hook. No ejecutable > Activo > Desactivado.
+pub fn hook_status(active: bool, executable: bool) -> HookStatus {
+    if !executable {
+        HookStatus::NotExecutable
+    } else if active {
+        HookStatus::Active
+    } else {
+        HookStatus::Disabled
+    }
+}
+
+// ─────────────── Identidad (F-37) ───────────────
+
+/// Chip único de la identidad con la que se hará el commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityChip {
+    Local,
+    Global,
+    /// Identidad global que además es el perfil activo: sustituye a «Global».
+    ActiveGlobal,
+    None,
+}
+
+impl IdentityChip {
+    /// Variante de `.identity-state`.
+    pub fn class(self) -> &'static str {
+        match self {
+            IdentityChip::Local => "local",
+            IdentityChip::Global | IdentityChip::ActiveGlobal => "global",
+            IdentityChip::None => "none",
+        }
+    }
+}
+
+/// D11: «Global» y «Activo (global)» dicen lo mismo; se muestra solo uno.
+pub fn identity_chip(scope: IdentityScope, active_profile: bool) -> IdentityChip {
+    match scope {
+        IdentityScope::Local => IdentityChip::Local,
+        IdentityScope::Global if active_profile => IdentityChip::ActiveGlobal,
+        IdentityScope::Global => IdentityChip::Global,
+        IdentityScope::None => IdentityChip::None,
     }
 }
 
@@ -389,5 +455,36 @@ mod tests {
         assert_eq!(Tone::Ok.pill_class(), "health-pill ok");
         assert_eq!(Tone::Warn.pill_class(), "health-pill warn");
         assert_eq!(Tone::Neutral.pill_class(), "health-pill");
+    }
+
+    #[test]
+    fn d11_hook_muestra_un_unico_chip() {
+        assert_eq!(hook_status(true, false), HookStatus::NotExecutable);
+        assert_eq!(hook_status(false, false), HookStatus::NotExecutable);
+        assert_eq!(hook_status(true, true), HookStatus::Active);
+        assert_eq!(hook_status(false, true), HookStatus::Disabled);
+        assert_eq!(HookStatus::NotExecutable.class(), "hook-state warn");
+        assert_eq!(HookStatus::Active.class(), "hook-state on");
+        assert_eq!(HookStatus::Disabled.class(), "hook-state off");
+    }
+
+    #[test]
+    fn d11_identidad_sin_chips_duplicados() {
+        assert_eq!(
+            identity_chip(IdentityScope::Global, true),
+            IdentityChip::ActiveGlobal
+        );
+        assert_eq!(
+            identity_chip(IdentityScope::Global, false),
+            IdentityChip::Global
+        );
+        assert_eq!(
+            identity_chip(IdentityScope::Local, true),
+            IdentityChip::Local
+        );
+        assert_eq!(identity_chip(IdentityScope::None, true), IdentityChip::None);
+        assert_eq!(IdentityChip::ActiveGlobal.class(), "global");
+        assert_eq!(IdentityChip::Local.class(), "local");
+        assert_eq!(IdentityChip::None.class(), "none");
     }
 }

@@ -85,7 +85,7 @@ test.describe('Salud del repositorio', () => {
     await expect(page.getByRole('button', { name: 'Ejecutar ahora' })).toBeVisible();
   });
 
-  test('Actualizar vuelve a leer la salud y Optimizar abre el wizard', async ({ page }) => {
+  test('Recargar vuelve a leer la salud y Optimizar abre el wizard', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await openHealth(page, healthy);
     await expect(page.locator('.health-head .health-pill.ok')).toHaveText(/Repositorio sano/);

@@ -112,14 +112,20 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
 
 
 ### Cabecera y estado (#276, #278)
-- **Cabecera de vista (`ViewHeader`, #276)**: Salud, GitHub, Memoria, Dependencias, Actividad y las secciones de
-  Ajustes empiezan igual: título, descripción de una línea, un chip de estado opcional y las acciones, con
-  **como mucho una principal** y **un solo «Actualizar»** por vista. Los títulos de sección van en minúscula
-  normal, sin eyebrows en mayúsculas.
+- **Cabecera de vista (`ViewHeader`, #276)**: Salud, GitHub, Memoria, Dependencias, Actividad, Reflog, Hooks,
+  Comparar, Revisión, Notas y las secciones de Ajustes (también Integraciones, Claves SSH y Configuración de git)
+  empiezan igual: título, descripción de una línea, un chip de estado opcional y las acciones, con
+  **como mucho una principal** y **un solo «Recargar»** por vista (`btn` con icono `refresh` y texto). Comparar y
+  Revisión no lo necesitan: su acción es el formulario de refs (base ⇆ comparada, botón `btn primary`). Los títulos
+  de sección y las etiquetas de campo van en minúscula normal (`--font-md`, `--fg-0`), sin eyebrows en mayúsculas.
+- **IA = `sparkle` = `btn ai`**: el icono `sparkle` se reserva a la IA, y todo botón `.btn` que lo lleva usa
+  `btn ai` (o `btn ai sm`). Lo comprueba `crates/arka-ui/tests/ai_buttons.rs`.
 - **Un estado por entidad (#278)**: cada entidad muestra un único chip calculado por una función pura
   (`entity_status`), nunca varias insignias que se contradigan. Lo más urgente manda (p. ej. un submódulo con
   commits nuevos en su rama remota es «Por actualizar», no «Al día»; la memoria indexada sin fecha conocida
-  muestra «—», no «Nunca»). Los contadores a cero se ocultan (`↑0`, cifras vacías). Si una vista depende de una
+  muestra «—», no «Nunca»; un hook es «No ejecutable», «Activo» o «Desactivado», en ese orden de prioridad; la
+  identidad global del perfil activo es «Activo (global)», sin un «Global» aparte). Los contadores a cero se
+  ocultan (`↑0`, cifras vacías, la sección «En conflicto» del panel WIP sin conflictos). Si una vista depende de una
   sesión que falta (GitHub sin `gh auth login`), no muestra pestañas ni contadores: un único `Empty` con la acción.
 
 ## Patrón Wizard
@@ -225,6 +231,9 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   `fast-forward`, `merge`, `branch`, `--hard`), salvo en la lista blanca de claves que muestran el
   comando git literal como comando equivalente (`ISSUE_283_COMMAND_PREVIEWS`); «pull request» y los
   marcadores `{…}` no cuentan.
+- **Recargar no es Actualizar:** volver a leer una vista es «Recargar» (`common.refresh`, «Reload» en inglés);
+  «Actualizar» queda solo para pull. `issue_283_reload_is_not_pull` impide que una clave `*refresh*` diga
+  «Actualizar».
 - **Plurales pendientes de #271 (#283):** `graph.commits`, `audit.count`, `rules.*`, `bisect.*`,
   `wizard.ai_models`, `improve.summary`, `worktrees.dirty_count` y `ssh.changes` también son pares
   `_one`/`_many`.

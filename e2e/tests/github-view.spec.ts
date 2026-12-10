@@ -4,14 +4,14 @@ import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import { ghStatus } from '../helpers/fixtures';
 
 test.describe('#276 / #278 E2E · Vista GitHub', () => {
-  test('con sesión: cabecera común con un solo «Actualizar»', async ({ page }) => {
+  test('con sesión: cabecera común con un solo «Recargar»', async ({ page }) => {
     await gotoProjects(page);
     await openMainRepo(page);
     await openRepoTab(page, 'GitHub');
 
     const view = page.locator('.gh-view');
     await expect(view.locator('.view-header h2')).toHaveText('GitHub');
-    await expect(view.getByRole('button', { name: /^Actualizar$/ })).toHaveCount(1);
+    await expect(view.getByRole('button', { name: /^Recargar$/ })).toHaveCount(1);
     await expect(view.getByRole('tab', { name: /Pull requests/ })).toBeVisible();
   });
 
@@ -29,6 +29,6 @@ test.describe('#276 / #278 E2E · Vista GitHub', () => {
     await expect(view.getByRole('tab')).toHaveCount(0);
     await expect(view.locator('.gh-tab-count')).toHaveCount(0);
     await expect(view.locator('.gh-notif-button')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: /^Actualizar$/ })).toHaveCount(1);
+    await expect(view.getByRole('button', { name: /^Recargar$/ })).toHaveCount(1);
   });
 });

@@ -24,7 +24,7 @@ use crate::components::blob_viewer::BlobSides;
 use crate::components::changed_files::{FilesPanel, FilesToolbar};
 use crate::components::diff_view::DiffView;
 use crate::components::improvements_panel::ImprovementsDialog;
-use crate::components::ui::{Callout, Empty};
+use crate::components::ui::{Callout, Empty, ViewHeader};
 use crate::file_tree::commit_tree_files;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
@@ -342,11 +342,12 @@ pub fn CompareView(
 
     view! {
         <div class="compare-view">
-            <div class="compare-head">
-                <div class="compare-heading">
-                    <h2 class="compare-title">{move || t("compare.title")}</h2>
-                    <div class="muted">{move || t("compare.subtitle")}</div>
-                </div>
+            <ViewHeader
+                title=move || t("compare.title")
+                description=Signal::derive(move || Some(t("compare.subtitle")))
+                icon="swap"
+                class="compare-head"
+            >
                 <form
                     class="compare-pickers"
                     on:submit=move |e| {
@@ -370,46 +371,46 @@ pub fn CompareView(
                         {move || format!(" {}", t("compare.run"))}
                     </button>
                 </form>
-                <datalist id=datalist_id>
+            </ViewHeader>
+            <datalist id=datalist_id>
+                {move || {
+                    suggestions
+                        .get()
+                        .into_iter()
+                        .map(|name| view! { <option value=name></option> })
+                        .collect_view()
+                }}
+            </datalist>
+            <Show when=move || recent.with(|r| !r.is_empty())>
+                <div class="compare-recent" role="group" aria-label=move || t("compare.recent")>
+                    <span class="muted compare-recent-label">
+                        <Icon name="clock" />
+                        {move || format!(" {}", t("compare.recent"))}
+                    </span>
                     {move || {
-                        suggestions
+                        recent
                             .get()
                             .into_iter()
-                            .map(|name| view! { <option value=name></option> })
+                            .map(|(b, c)| {
+                                let label = format!("{b} ↔ {c}");
+                                view! {
+                                    <button
+                                        class="chip compare-recent-item mono"
+                                        type="button"
+                                        on:click=move |_| {
+                                            base.set(b.clone());
+                                            compared.set(c.clone());
+                                            run.run(());
+                                        }
+                                    >
+                                        {label}
+                                    </button>
+                                }
+                            })
                             .collect_view()
                     }}
-                </datalist>
-                <Show when=move || recent.with(|r| !r.is_empty())>
-                    <div class="compare-recent" role="group" aria-label=move || t("compare.recent")>
-                        <span class="muted compare-recent-label">
-                            <Icon name="clock" />
-                            {move || format!(" {}", t("compare.recent"))}
-                        </span>
-                        {move || {
-                            recent
-                                .get()
-                                .into_iter()
-                                .map(|(b, c)| {
-                                    let label = format!("{b} ↔ {c}");
-                                    view! {
-                                        <button
-                                            class="chip compare-recent-item mono"
-                                            type="button"
-                                            on:click=move |_| {
-                                                base.set(b.clone());
-                                                compared.set(c.clone());
-                                                run.run(());
-                                            }
-                                        >
-                                            {label}
-                                        </button>
-                                    }
-                                })
-                                .collect_view()
-                        }}
-                    </div>
-                </Show>
-            </div>
+                </div>
+            </Show>
 
             {move || error.get().map(|message| view! { <Callout kind="danger">{message}</Callout> })}
 
@@ -473,7 +474,7 @@ pub fn CompareView(
                                     {move || format!(" {}", t("compare.create_pr"))}
                                 </button>
                             </Show>
-                            <button class="btn sm compare-assistant" type="button" disabled=identical on:click=ask_assistant>
+                            <button class="btn ai sm compare-assistant" type="button" disabled=identical on:click=ask_assistant>
                                 <Icon name="sparkle" />
                                 {move || format!(" {}", t("compare.ask_assistant"))}
                             </button>

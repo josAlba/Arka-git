@@ -773,7 +773,7 @@ pub fn RepoHealthView(
                     on:click=move |_| optimize_open.set(true)
                     title=move || t("health.optimize_hint_aria")
                 >
-                    <Icon name="sparkle" />
+                    <Icon name="rocket" />
                     {move || t("health.optimize")}
                 </button>
                 {secondary
