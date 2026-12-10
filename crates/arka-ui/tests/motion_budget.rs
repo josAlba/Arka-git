@@ -222,7 +222,8 @@ fn issue_284_loop_whitelist_has_no_stale_entries() {
 
 #[test]
 fn issue_284_spinners_pulse_instead_of_freezing_with_reduced_motion() {
-    let css = strip_comments(CSS);
+    // En Windows el checkout puede traer CRLF: se normaliza antes de buscar el cierre del bloque.
+    let css = strip_comments(&CSS.replace("\r\n", "\n"));
     let block_start = css
         .find("@media (prefers-reduced-motion: reduce)")
         .expect("bloque global");
