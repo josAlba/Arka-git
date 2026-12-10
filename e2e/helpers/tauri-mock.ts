@@ -794,8 +794,15 @@ export async function installTauriMock(
             return null;
           }
           // F-41: mejoras de código con IA.
-          case 'review.improvements.plan':
-            return data.improvementsPlan;
+          case 'review.improvements.plan': {
+            // F-41.2: proveedor y modelo activos (cambian con el selector de modelo).
+            const ai = data.aiSettings as { activeProvider: string | null; providers: Array<Record<string, unknown>> };
+            const active = ai.providers.find((p) => p.kind === ai.activeProvider && p.configured);
+            const plan = data.improvementsPlan as Record<string, unknown>;
+            return active
+              ? { ...plan, provider: active.label, model: active.model ?? active.defaultModel }
+              : plan;
+          }
           case 'review.improvements.analyze':
             return { ...data.improvementsReport, aiDetection: Boolean(payload.detectAi) };
           case 'review.patch.check':

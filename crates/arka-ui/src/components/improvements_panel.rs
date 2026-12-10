@@ -16,6 +16,7 @@ use std::time::Duration;
 use leptos::prelude::*;
 
 use crate::assistant_state::format_elapsed;
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Callout, Dialog, Toggle};
 use crate::i18n::{t, tf, tp, tpf};
 use crate::icons::Icon;
@@ -147,25 +148,30 @@ pub fn ImprovementsDialog(
     let applying = RwSignal::new(false);
     let can_draft = matches!(target.get_value(), ImprovementTargetDto::Range(_));
 
-    spawn(async move {
-        match call(PlanImprovements {
-            repo: repo.get_value(),
-            target: target.get_value(),
-        })
-        .await
-        {
-            Ok(p) => {
-                plan.try_set(Some(p));
+    // F-41.2: estimación; se repite al cambiar de modelo (proveedor, modelo y tokens).
+    let load_plan = move || {
+        spawn(async move {
+            match call(PlanImprovements {
+                repo: repo.get_value(),
+                target: target.get_value(),
+            })
+            .await
+            {
+                Ok(p) => {
+                    plan_error.try_set(None);
+                    plan.try_set(Some(p));
+                }
+                Err(e) if e.code == "ai.not-configured" => {
+                    store.set_ai_wizard(true);
+                    on_close.run(());
+                }
+                Err(e) => {
+                    plan_error.try_set(Some(e.message));
+                }
             }
-            Err(e) if e.code == "ai.not-configured" => {
-                store.set_ai_wizard(true);
-                on_close.run(());
-            }
-            Err(e) => {
-                plan_error.try_set(Some(e.message));
-            }
-        }
-    });
+        });
+    };
+    load_plan();
 
     let run = move || {
         scan.set(StreamScan::default());
@@ -334,7 +340,12 @@ pub fn ImprovementsDialog(
                     <div><dt>{move || t("improve.files")}</dt><dd class="improve-files-count">{p.files.len()}</dd></div>
                     <div><dt>{move || t("improve.lines")}</dt><dd>{p.lines}</dd></div>
                     <div><dt>{move || t("improve.tokens")}</dt><dd class="improve-tokens">{format!("≈ {}", format_tokens(p.tokens))}</dd></div>
-                    <div><dt>{move || t("improve.provider")}</dt><dd class="improve-provider">{format!("{} · {}", p.provider, p.model)}</dd></div>
+                    <div class="improve-model">
+                        <dt>{move || t("improve.provider")}</dt>
+                        <dd class="improve-provider" title=format!("{} · {}", p.provider, p.model)>
+                            <ModelSwitcher on_change=Callback::new(move |()| load_plan()) />
+                        </dd>
+                    </div>
                 </dl>
                 <p class="muted improve-memory">
                     {move || if p.memory { t("improve.memory_on") } else { t("improve.memory_off") }}

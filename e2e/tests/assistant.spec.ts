@@ -46,6 +46,24 @@ async function investigate(page: Page, question: string) {
   await page.getByRole('button', { name: 'Investigar', exact: true }).click();
 }
 
+test.describe('F-12 · cambiar el modelo desde el asistente', () => {
+  test('el selector de la cabecera cambia el modelo sin ir a Ajustes', async ({ page }) => {
+    await openAssistant(page);
+    const head = page.locator('.assistant-head');
+    const chip = head.locator('.model-switch-chip');
+    await expect(chip).toHaveText('OpenRouter · openrouter/free');
+    await chip.click();
+    const pop = head.getByRole('dialog', { name: 'Cambiar modelo de IA' });
+    await pop.getByRole('option', { name: /Claude Opus 5\.5/ }).getByRole('button').click();
+    await expect(chip).toHaveText('OpenRouter · anthropic/claude-opus-5.5');
+    await expect(page.locator('.toast')).toContainText('Modelo cambiado a anthropic/claude-opus-5.5');
+    const configure = (await calls(page)).filter((c) => c.type === 'assistant.configure');
+    expect(configure.map((c) => c.payload)).toEqual([
+      { kind: 'openrouter', model: 'anthropic/claude-opus-5.5', apiKey: null, activate: true },
+    ]);
+  });
+});
+
 test.describe('#224 · indicador vivo mientras el asistente investiga', () => {
   test('muestra el paso actual y el tiempo transcurrido en directo', async ({ page }) => {
     await page.clock.install();

@@ -7166,22 +7166,13 @@ aside.detail[aria-busy="true"] > .detail-head {
   color: var(--fg-2);
 }
 .assistant-provider {
-  display: block;
+  display: flex;
   max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  margin-top: 4px;
+}
+.assistant-provider .model-switch-chip {
   font-size: var(--font-xs);
-  color: var(--accent);
-  text-align: left;
-  cursor: pointer;
-}
-:root[data-theme='light'] .assistant-provider {
-  color: #1d4ed8;
-}
-.assistant-provider:hover,
-.assistant-provider:focus-visible {
-  text-decoration: underline;
+  padding: 2px 8px 2px 6px;
 }
 .assistant-model {
   margin-left: 6px;
@@ -17081,6 +17072,166 @@ button.sig-badge:focus-visible {
   gap: var(--space-2);
   margin: 0;
 }
+/* F-12: selector rápido de modelo (mejoras, asistente…). */
+.model-switch {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.model-switch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 8px 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--fg-0);
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+.model-switch-chip > .icon:first-child {
+  color: var(--accent-2);
+  flex: none;
+}
+.model-switch-chip > .icon:last-child {
+  color: var(--fg-2);
+  flex: none;
+}
+.model-switch-chip:hover:not(:disabled),
+.model-switch-chip[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+.model-switch-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.model-switch-label {
+  min-width: 0;
+}
+.model-switch-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.model-switch-pop {
+  /* Fija (la coloca `switcher_placement`): no la recorta el scroll de diálogos ni paneles. */
+  position: fixed;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(380px, calc(100vw - 32px));
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  box-shadow: var(--shadow-md);
+  animation: fade var(--dur-2) var(--ease-out);
+}
+.model-switch-providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.model-switch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 320px;
+  overflow: auto;
+}
+.model-switch-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.model-switch-item:hover:not(:disabled),
+.model-switch-item:focus-visible {
+  background: var(--bg-hover);
+}
+.model-switch-item.current {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.model-switch-check {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  flex: none;
+  color: var(--accent);
+}
+.model-switch-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.model-switch-name,
+.model-switch-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-switch-name {
+  font-size: var(--font-base);
+}
+.model-switch-id {
+  color: var(--fg-2);
+  font-size: var(--font-xs);
+}
+.model-switch-free {
+  flex: none;
+  color: var(--ok);
+}
+.model-switch-empty {
+  margin: 0;
+  padding: var(--space-3) var(--space-2);
+  font-size: var(--font-sm);
+}
+.model-switch-custom {
+  align-self: flex-start;
+}
+.model-switch-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+  font-size: var(--font-xs);
+}
+.model-switch-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.model-switch-link:hover,
+.model-switch-link:focus-visible {
+  text-decoration: underline;
+}
 /* F-41: análisis en curso — cabecera, barra indeterminada, pasos con iconos y consumo. */
 .improve-running {
   display: flex;
@@ -17341,8 +17492,13 @@ button.sig-badge:focus-visible {
   font-size: var(--font-lg);
   word-break: break-word;
 }
+.improve-estimate .improve-model {
+  grid-column: 1 / -1;
+}
 .improve-estimate .improve-provider {
+  margin-top: 4px;
   font-size: var(--font-base);
+  font-weight: 400;
 }
 .improve-ai-toggle {
   display: flex;
