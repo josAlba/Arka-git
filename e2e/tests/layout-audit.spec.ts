@@ -48,7 +48,7 @@ for (const theme of THEMES) {
         await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
         await expectCleanLayout(page, 'Repositorios');
         await page.locator('.home-nav-list .home-nav-item').first().click();
-        await expect(page.locator('.dash-hero')).toBeVisible();
+        await expect(page.locator('.dash-continue')).toBeVisible();
         await expectCleanLayout(page, 'Inicio');
         await page.getByRole('button', { name: 'Ajustes' }).click();
         const sections = page.locator('.settings nav .side-item');

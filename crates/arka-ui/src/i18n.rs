@@ -233,24 +233,12 @@ pub const DICT: &[Entry] = &[
         "Terminal integrada",
         "Integrated terminal"
     ),
-    entry!(
-        "home.hero_title",
-        "Tus repositorios, con contexto y memoria",
-        "Your repositories, with context and memory"
-    ),
-    entry!(
-        "home.hero_subtitle",
-        "Gestiona, revisa y entiende tu código con IA, MCP y memorias automáticas por proyecto.",
-        "Manage, review and understand your code with AI, MCP and automatic per-project memory."
-    ),
-    entry!("home.feature_memory", "Memoria por repo", "Per-repo memory"),
-    entry!(
-        "home.feature_changes",
-        "Análisis de cambios",
-        "Change analysis"
-    ),
-    entry!("home.feature_review", "Revisión con IA", "AI review"),
-    entry!("home.feature_bugs", "Contexto para bugs", "Bug context"),
+    entry!("home.continue", "Continuar", "Continue"),
+    entry!("home.pending_dirty", "{n} sin commitear", "{n} uncommitted"),
+    entry!("home.pending_ahead", "{n} por publicar", "{n} to push"),
+    entry!("home.pending_behind", "{n} por traer", "{n} to pull"),
+    entry!("home.pending_clean", "Al día", "Up to date"),
+    entry!("home.stats_aria", "Resumen", "Summary"),
     entry!("home.stat_repos", "Repositorios", "Repositories"),
     entry!("home.stat_issues", "Issues abiertas", "Open issues"),
     entry!("home.stat_dirty", "Con cambios", "With changes"),
