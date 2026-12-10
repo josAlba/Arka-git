@@ -20,7 +20,7 @@ use chrono::SecondsFormat;
 
 use super::ports::{
     AiCompletionPort, ChatIdGenerator, CommitContext, CompletionRequest, ConflictContext,
-    ConflictContextSource, RepoTextSource, SecretStore, secret_key,
+    ConflictContextSource, ReasoningEffort, RepoTextSource, SecretStore, secret_key,
 };
 use crate::assistant::domain::{
     AgentAction, AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt,
@@ -129,12 +129,24 @@ impl Completion {
     }
 
     pub async fn run(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
+        self.run_with_effort(prompt, ReasoningEffort::Auto, ctx)
+            .await
+    }
+
+    /// Como `run`, fijando cuánto puede razonar el modelo.
+    pub async fn run_with_effort(
+        &self,
+        prompt: Prompt,
+        effort: ReasoningEffort,
+        ctx: &Ctx,
+    ) -> AppResult<String> {
         let active = self.active().await?;
         let req = CompletionRequest {
             model: active.model,
             system: prompt.system,
             messages: prompt.messages,
             max_tokens: prompt.max_tokens,
+            effort,
         };
         active.port.complete(req, &active.key, ctx).await
     }
@@ -149,6 +161,7 @@ impl Completion {
             system: prompt.system,
             messages: prompt.messages,
             max_tokens: prompt.max_tokens,
+            effort: Default::default(),
         };
         let done = active
             .port
@@ -2146,6 +2159,7 @@ impl Handler<TestConnection> for TestConnectionHandler {
                 content: "ping".into(),
             }],
             max_tokens: 16,
+            effort: Default::default(),
         };
         let start = (self.now)();
         match active

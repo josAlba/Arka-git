@@ -12,6 +12,29 @@ pub struct CompletionRequest {
     pub system: String,
     pub messages: Vec<PromptMessage>,
     pub max_tokens: u32,
+    /// Cuánto puede razonar el modelo antes de responder (los no razonadores lo ignoran).
+    pub effort: ReasoningEffort,
+}
+
+/// Esfuerzo de razonamiento pedido al proveedor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReasoningEffort {
+    /// Según el tamaño de la respuesta: bajo para respuestas cortas, medio para el resto.
+    #[default]
+    Auto,
+    /// Bajo siempre: tareas largas donde importa más que el modelo empiece a responder pronto.
+    Low,
+}
+
+impl ReasoningEffort {
+    /// Nivel para la API (`low` | `medium`) según el límite de tokens de la respuesta.
+    pub fn level(self, max_tokens: u32) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Auto if max_tokens <= 1024 => "low",
+            Self::Auto => "medium",
+        }
+    }
 }
 
 /// Texto generado y el modelo que lo generó según el proveedor (p. ej. el modelo concreto al que enruta

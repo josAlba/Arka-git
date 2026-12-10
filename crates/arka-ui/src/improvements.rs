@@ -2,7 +2,7 @@
 
 use arka_contract::{
     AiCodeEstimateDto, AiLikelihoodDto, ImprovementCategoryDto, ImprovementFindingDto,
-    ImprovementSeverityDto,
+    ImprovementSeverityDto, ImprovementsProgressDto,
 };
 
 /// Severidades en el orden en que se muestran.
@@ -234,8 +234,10 @@ const MAX_KEY: usize = 14;
 pub struct StreamScan {
     buffer: String,
     pos: usize,
-    /// Caracteres recibidos.
+    /// Caracteres de respuesta recibidos.
     pub chars: usize,
+    /// Caracteres de razonamiento (el modelo piensa antes de responder).
+    pub thinking: usize,
     /// Hallazgos empezados (`"severity"` dentro de `findings`).
     pub findings: usize,
     /// Bloques evaluados en `aiLikelihood`.
@@ -270,6 +272,20 @@ fn string_value(rest: &str) -> Option<Option<String>> {
 }
 
 impl StreamScan {
+    /// Aplica un evento del stream (`ImprovementsProgressDto` en JSON); ignora lo que no lo sea.
+    pub fn apply(&mut self, event: &str) {
+        match serde_json::from_str::<ImprovementsProgressDto>(event) {
+            Ok(ImprovementsProgressDto::Text { text }) => self.push(&text),
+            Ok(ImprovementsProgressDto::Thinking { chars }) => self.thinking += chars as usize,
+            Err(_) => {}
+        }
+    }
+
+    /// El modelo razona y aún no ha empezado a responder.
+    pub fn is_thinking(&self) -> bool {
+        self.thinking > 0 && self.chars == 0
+    }
+
     /// Añade un fragmento del stream y actualiza los contadores.
     pub fn push(&mut self, chunk: &str) {
         self.chars += chunk.chars().count();
@@ -359,7 +375,7 @@ pub fn run_steps(scan: &StreamScan, detect_ai: bool) -> Vec<(RunStep, StepState)
 
 /// El proveedor lleva un rato sin responder: se tranquiliza al usuario.
 pub fn slow_start(scan: &StreamScan, elapsed_ms: u64) -> bool {
-    scan.chars == 0 && elapsed_ms >= 15_000
+    scan.chars == 0 && scan.thinking == 0 && elapsed_ms >= 15_000
 }
 
 /// Tokens aproximados de salida: misma regla que la estimación de entrada (~4 caracteres/token).
@@ -616,5 +632,26 @@ mod tests {
         assert_eq!(tokens_per_second(400, 0), None);
         assert_eq!(tokens_per_second(0, 5_000), None);
         assert_eq!(tokens_per_second(400, 2_000), Some(50));
+    }
+
+    #[test]
+    fn f_41_progreso_distingue_razonamiento_de_respuesta() {
+        let mut s = StreamScan::default();
+        s.apply(r#"{"kind":"thinking","chars":120}"#);
+        s.apply(r#"{"kind":"thinking","chars":80}"#);
+        assert_eq!((s.thinking, s.chars), (200, 0));
+        // Razonar es trabajar: no se muestra el aviso de «tarda en empezar».
+        assert!(!slow_start(&s, 60_000));
+        assert!(s.is_thinking());
+        assert_eq!(
+            run_steps(&s, false)[1],
+            (RunStep::Waiting, StepState::Active)
+        );
+        s.apply(r#"{"kind":"text","text":"{\"findings\":[{\"severity\":\"nit\""}"#);
+        assert_eq!(s.findings, 1);
+        assert!(!s.is_thinking());
+        // Fragmentos que no son eventos se ignoran sin romper nada.
+        s.apply("basura");
+        assert_eq!(s.chars, r#"{"findings":[{"severity":"nit""#.chars().count());
     }
 }

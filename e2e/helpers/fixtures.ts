@@ -1895,14 +1895,18 @@ export const fixtures = {
   /** F-41: estimación, informe y resultado de `git apply --check` de las mejoras con IA. */
   improvementsPlan: improvementsPlan as Record<string, unknown>,
   improvementsReport: improvementsReport as Record<string, unknown>,
-  /** F-41: fragmentos JSON que emite el modelo durante el análisis. */
+  /** F-41: eventos (`ImprovementsProgressDto`) que emite el análisis: razonamiento y luego JSON parcial. */
   improveChunks: [
-    '{"findings":[{"category":"errors","severity":"important","path":"src/review.rs",',
-    '"startLine":12,"message":"El resultado de guardar se ignora"},',
-    '{"category":"tests","severity":"minor","path":"src/improve.rs","startLine":40,',
-    '"message":"Falta un test del caso vacío"},{"category":"readability","severity":"nit",',
-    '"path":"src/ui/panel.rs","startLine":8,"message":"Nombre poco descriptivo"}',
-  ] as string[],
+    { kind: 'thinking', chars: 900 },
+    { kind: 'thinking', chars: 700 },
+    ...[
+      '{"findings":[{"category":"errors","severity":"important","path":"src/review.rs",',
+      '"startLine":12,"message":"El resultado de guardar se ignora"},',
+      '{"category":"tests","severity":"minor","path":"src/improve.rs","startLine":40,',
+      '"message":"Falta un test del caso vacío"},{"category":"readability","severity":"nit",',
+      '"path":"src/ui/panel.rs","startLine":8,"message":"Nombre poco descriptivo"}',
+    ].map((text) => ({ kind: 'text', text })),
+  ] as Array<Record<string, unknown>>,
   /** F-41: pausa (ms) entre fragmentos del análisis. */
   improveStepMs: 0,
   /** F-41: deja el análisis en curso (para comprobar o capturar el progreso). */

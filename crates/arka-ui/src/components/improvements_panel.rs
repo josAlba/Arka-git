@@ -179,7 +179,7 @@ pub fn ImprovementsDialog(
                 detect_ai: detect_ai.get_untracked(),
             },
             move |chunk| {
-                scan.try_update(|s| s.push(&chunk));
+                scan.try_update(|s| s.apply(&chunk));
             },
         );
         cancel.set_value(Some(handle));
@@ -386,6 +386,18 @@ pub fn ImprovementsDialog(
                 ),
                 RunStep::Waiting => {
                     let p = [("provider", provider.get_value())];
+                    if s.is_thinking() {
+                        return (
+                            tf("improve.step_thinking", &p),
+                            tf(
+                                "improve.step_thinking_detail",
+                                &[
+                                    ("tokens", format_tokens(output_tokens(s.thinking))),
+                                    ("model", model.get_value()),
+                                ],
+                            ),
+                        );
+                    }
                     let title = if state == StepState::Done {
                         tf("improve.step_answering", &p)
                     } else {
@@ -429,6 +441,7 @@ pub fn ImprovementsDialog(
                 .into_iter()
                 .map(|(step, state)| {
                     let (title, detail) = step_text(step, state);
+                    let thinking = step == RunStep::Waiting && scan.with(StreamScan::is_thinking);
                     view! {
                         <li
                             class=format!("improve-run-step {}", step_class(state))
@@ -437,6 +450,7 @@ pub fn ImprovementsDialog(
                             <span class="improve-run-mark" aria-hidden="true">
                                 {match state {
                                     StepState::Done => view! { <Icon name="check" /> }.into_any(),
+                                    _ if thinking => view! { <Icon name="sparkle" /> }.into_any(),
                                     _ => view! { <Icon name=step_icon(step) /> }.into_any(),
                                 }}
                             </span>
@@ -451,6 +465,7 @@ pub fn ImprovementsDialog(
                 .collect_view()
         };
         let chars = move || scan.with(|s| s.chars);
+        let long_thinking = move || scan.with(StreamScan::is_thinking) && elapsed() >= 30_000;
         view! {
             <div class="improve-running">
                 <div class="improve-run-head">
@@ -470,6 +485,12 @@ pub fn ImprovementsDialog(
                         <span>{move || t("improve.slow")}</span>
                     </p>
                 </Show>
+                <Show when=long_thinking>
+                    <p class="improve-run-slow thinking">
+                        <Icon name="sparkle" />
+                        <span>{move || t("improve.thinking_long")}</span>
+                    </p>
+                </Show>
                 <section class="improve-usage" aria-label=move || t("improve.usage")>
                     <dl class="improve-usage-grid">
                         <div>
@@ -481,8 +502,15 @@ pub fn ImprovementsDialog(
                             <dd class="improve-usage-output">{move || format!("≈ {}", format_tokens(output_tokens(chars())))}</dd>
                         </div>
                         <div>
+                            <dt><Icon name="sparkle" />{move || format!(" {}", t("improve.usage_thinking"))}</dt>
+                            <dd class="improve-usage-thinking">{move || format!("≈ {}", format_tokens(output_tokens(scan.with(|s| s.thinking))))}</dd>
+                        </div>
+                        <div>
                             <dt><Icon name="layers" />{move || format!(" {}", t("improve.usage_total"))}</dt>
-                            <dd class="improve-usage-total">{move || format!("≈ {}", format_tokens(input + output_tokens(chars())))}</dd>
+                            <dd class="improve-usage-total">{move || format!(
+                                "≈ {}",
+                                format_tokens(input + output_tokens(chars()) + output_tokens(scan.with(|s| s.thinking))),
+                            )}</dd>
                         </div>
                         <div>
                             <dt><Icon name="rocket" />{move || format!(" {}", t("improve.usage_speed"))}</dt>

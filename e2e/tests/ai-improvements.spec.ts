@@ -131,8 +131,27 @@ test.describe('F-41 E2E · Mejoras de código con IA', () => {
     await expect(dialog.locator('.improve-usage-input')).toHaveText('≈ 2.5k');
     await expect(dialog.locator('.improve-usage-output')).not.toHaveText('≈ 0');
     await expect(dialog.locator('.improve-usage-elapsed')).toHaveText(/\d+ s/);
+    // 1.600 caracteres de razonamiento ≈ 400 tokens.
+    await expect(dialog.locator('.improve-usage-thinking')).toHaveText('≈ 400');
 
     await dialog.getByRole('button', { name: 'Cancelar análisis' }).click();
+  });
+
+  test('F-41.3 mientras el modelo solo razona lo dice en vez de parecer parado', async ({ page }) => {
+    await gotoProjects(page, {
+      fixtures: { improveHold: true, improveChunks: [{ kind: 'thinking', chars: 2000 }] },
+    });
+    await openMainRepo(page);
+    const dialog = await openFromHistory(page);
+    await dialog.getByRole('button', { name: /^Analizar/ }).click();
+
+    const waiting = dialog.locator('.improve-run-step').nth(1);
+    await expect(waiting).toHaveClass(/active/);
+    await expect(waiting).toContainText('OpenRouter está razonando');
+    await expect(waiting).toContainText('≈ 500 tokens de razonamiento');
+    await expect(dialog.locator('.improve-usage-thinking')).toHaveText('≈ 500');
+    // Razonar es trabajar: no aparece el aviso de «tarda en empezar».
+    await expect(dialog.locator('.improve-run-slow')).toHaveCount(0);
   });
 
   /**

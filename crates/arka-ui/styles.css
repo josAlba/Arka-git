@@ -17261,6 +17261,13 @@ button.sig-badge:focus-visible {
   color: var(--warn);
   flex: none;
 }
+.improve-run-slow.thinking {
+  background: color-mix(in srgb, var(--accent-2) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent-2) 35%, transparent);
+}
+.improve-run-slow.thinking .icon {
+  color: var(--accent-2);
+}
 .improve-usage {
   display: flex;
   flex-direction: column;

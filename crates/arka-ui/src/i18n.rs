@@ -13026,6 +13026,22 @@ pub const DICT: &[Entry] = &[
         "{provider} is answering"
     ),
     entry!(
+        "improve.step_thinking",
+        "{provider} está razonando",
+        "{provider} is reasoning"
+    ),
+    entry!(
+        "improve.step_thinking_detail",
+        "≈ {tokens} tokens de razonamiento · {model}",
+        "≈ {tokens} reasoning tokens · {model}"
+    ),
+    entry!("improve.usage_thinking", "Razonamiento", "Reasoning"),
+    entry!(
+        "improve.thinking_long",
+        "El modelo está pensando antes de responder. Si en 4 min no empieza, el análisis se corta solo y te lo indicamos.",
+        "The model is thinking before answering. If it has not started within 4 min, the analysis stops on its own and we let you know."
+    ),
+    entry!(
         "improve.step_findings",
         "Buscando mejoras",
         "Looking for improvements"

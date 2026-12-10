@@ -614,9 +614,58 @@ pub fn merge_estimates(
     out
 }
 
+/// F-41.3: segundos que el modelo puede razonar sin empezar a responder.
+pub const IMPROVEMENTS_THINKING_LIMIT_SECS: i64 = 4 * 60;
+/// F-41.3: duración máxima del análisis.
+pub const IMPROVEMENTS_TOTAL_LIMIT_SECS: i64 = 12 * 60;
+
+/// F-41.3: error si el análisis se ha pasado de tiempo (`answered` = ya llegó texto de respuesta).
+pub fn improvements_overdue(elapsed_secs: i64, answered: bool) -> Option<DomainError> {
+    if elapsed_secs >= IMPROVEMENTS_TOTAL_LIMIT_SECS {
+        return Some(DomainError::new(
+            "ai.timeout",
+            format!(
+                "El análisis superó {} min sin terminar. Prueba con un modelo más rápido o con un \
+                 cambio más pequeño.",
+                IMPROVEMENTS_TOTAL_LIMIT_SECS / 60
+            ),
+        ));
+    }
+    if !answered && elapsed_secs >= IMPROVEMENTS_THINKING_LIMIT_SECS {
+        return Some(DomainError::new(
+            "ai.thinking-timeout",
+            format!(
+                "El modelo lleva {} min razonando sin empezar a responder. Prueba con un modelo \
+                 más rápido (mejor sin razonamiento) o con un cambio más pequeño.",
+                IMPROVEMENTS_THINKING_LIMIT_SECS / 60
+            ),
+        ));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_41_3_corta_si_el_modelo_solo_razona_demasiado_tiempo() {
+        assert_eq!(
+            improvements_overdue(IMPROVEMENTS_THINKING_LIMIT_SECS - 1, false),
+            None
+        );
+        let e = improvements_overdue(IMPROVEMENTS_THINKING_LIMIT_SECS, false).unwrap();
+        assert_eq!(e.code, "ai.thinking-timeout");
+        assert!(e.message.contains("4 min"), "{}", e.message);
+        // Si ya responde, razonar antes no cuenta: solo el límite total.
+        assert_eq!(
+            improvements_overdue(IMPROVEMENTS_THINKING_LIMIT_SECS, true),
+            None
+        );
+        let e = improvements_overdue(IMPROVEMENTS_TOTAL_LIMIT_SECS, true).unwrap();
+        assert_eq!(e.code, "ai.timeout");
+        assert!(e.message.contains("12 min"), "{}", e.message);
+    }
 
     fn known() -> Vec<String> {
         vec!["src/a.rs".into(), "web/app.ts".into()]
