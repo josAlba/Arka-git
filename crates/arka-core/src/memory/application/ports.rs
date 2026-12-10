@@ -156,3 +156,84 @@ pub trait ContextFacade: Send + Sync {
         topic: &str,
     ) -> AppResult<arka_contract::DecisionExplanationDto>;
 }
+
+// ───────────── F-21.33: revisión de commits con IA (ADR-0012) ─────────────
+
+pub use crate::memory::domain::commit_review::{CommitInfo, ReviewSettings};
+
+/// Lectura del historial para la revisión. Nunca escribe en el repositorio.
+#[async_trait]
+pub trait CommitLog: Send + Sync {
+    /// Rama principal (`origin/HEAD`, o `main`/`master`/`trunk` si existen).
+    async fn main_branch(&self, repo: &str) -> AppResult<Option<String>>;
+    /// Commits de `rev` por primer padre, del más reciente al más antiguo, con rutas y estadística
+    /// respecto al primer padre.
+    async fn first_parent(&self, repo: &str, rev: &str, limit: u32) -> AppResult<Vec<CommitInfo>>;
+    /// Commits concretos (para reintentos).
+    async fn commits(&self, repo: &str, shas: &[String]) -> AppResult<Vec<CommitInfo>>;
+    /// Diff del commit respecto a su primer padre, leyendo como mucho `max_bytes`.
+    async fn diff(&self, repo: &str, sha: &str, max_bytes: usize) -> AppResult<String>;
+}
+
+/// Notas y ajustes de la revisión, guardados en el índice del repositorio.
+#[async_trait]
+pub trait CommitInsightStore: Send + Sync {
+    async fn review_settings(&self, repo: &str) -> AppResult<ReviewSettings>;
+    async fn save_review_settings(&self, repo: &str, settings: &ReviewSettings) -> AppResult<()>;
+    async fn reviewed_shas(&self, repo: &str) -> AppResult<std::collections::BTreeSet<String>>;
+    async fn save_insight(
+        &self,
+        repo: &str,
+        insight: &arka_contract::CommitInsightDto,
+    ) -> AppResult<()>;
+    /// Notas de la más reciente a la más antigua; `path` filtra por prefijo de ruta tocada.
+    async fn insights(
+        &self,
+        repo: &str,
+        limit: u32,
+        path: Option<&str>,
+    ) -> AppResult<Vec<arka_contract::CommitInsightDto>>;
+}
+
+/// Modelo de IA que redacta las notas (el composition root lo cablea al proveedor activo).
+#[async_trait]
+pub trait InsightModel: Send + Sync {
+    /// Proveedor y modelo activos, o `None` si no hay IA configurada.
+    async fn describe(&self) -> Option<(String, String)>;
+    async fn language(&self) -> arka_contract::Language;
+    /// Texto y modelo que respondió.
+    async fn complete(
+        &self,
+        prompt: crate::assistant::domain::Prompt,
+        ctx: &Ctx,
+    ) -> AppResult<(String, String)>;
+}
+
+/// Progreso de la cola de revisión de un repositorio.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewProgress {
+    pub running: bool,
+    pub done: u32,
+    pub total: u32,
+    pub current: Option<String>,
+    pub failures: Vec<arka_contract::CommitReviewFailureDto>,
+    pub message: Option<String>,
+}
+
+/// Qué se pide a la cola.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewJob {
+    /// Commits nuevos de HEAD (revisión automática).
+    Auto,
+    /// Historial de la rama principal.
+    Backfill { limit: u32 },
+    /// Commits concretos (reintento).
+    Shas(Vec<String>),
+}
+
+/// Cola en segundo plano, cancelable (adaptador en `arka-infra`).
+pub trait BackgroundCommitReviewer: Send + Sync {
+    fn enqueue(&self, repo: &str, job: ReviewJob) -> AppResult<()>;
+    fn cancel(&self, repo: &str) -> AppResult<()>;
+    fn progress(&self, repo: &str) -> Option<ReviewProgress>;
+}

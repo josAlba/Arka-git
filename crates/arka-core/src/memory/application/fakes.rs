@@ -383,3 +383,172 @@ impl ContextFacade for FakeFacade {
         })
     }
 }
+
+// ───────────── F-21.33: dobles de la revisión de commits ─────────────
+
+use super::ports::{
+    BackgroundCommitReviewer, CommitInfo, CommitInsightStore, CommitLog, InsightModel, ReviewJob,
+    ReviewProgress, ReviewSettings,
+};
+
+/// Historial fijo: `commits` del más reciente al más antiguo y el mismo diff para todos.
+#[derive(Default)]
+pub struct FakeCommitLog {
+    pub main: Option<String>,
+    pub commits: Vec<CommitInfo>,
+    pub diff: String,
+}
+
+#[async_trait]
+impl CommitLog for FakeCommitLog {
+    async fn main_branch(&self, _repo: &str) -> AppResult<Option<String>> {
+        Ok(self.main.clone())
+    }
+    async fn first_parent(
+        &self,
+        _repo: &str,
+        _rev: &str,
+        limit: u32,
+    ) -> AppResult<Vec<CommitInfo>> {
+        Ok(self.commits.iter().take(limit as usize).cloned().collect())
+    }
+    async fn commits(&self, _repo: &str, shas: &[String]) -> AppResult<Vec<CommitInfo>> {
+        Ok(self
+            .commits
+            .iter()
+            .filter(|c| shas.contains(&c.sha))
+            .cloned()
+            .collect())
+    }
+    async fn diff(&self, _repo: &str, _sha: &str, max_bytes: usize) -> AppResult<String> {
+        Ok(self.diff.chars().take(max_bytes).collect())
+    }
+}
+
+#[derive(Default)]
+pub struct InMemoryInsightStore {
+    pub settings: Mutex<HashMap<String, ReviewSettings>>,
+    pub notes: Mutex<HashMap<String, Vec<arka_contract::CommitInsightDto>>>,
+}
+
+#[async_trait]
+impl CommitInsightStore for InMemoryInsightStore {
+    async fn review_settings(&self, repo: &str) -> AppResult<ReviewSettings> {
+        Ok(self
+            .settings
+            .lock()
+            .unwrap()
+            .get(repo)
+            .cloned()
+            .unwrap_or_default())
+    }
+    async fn save_review_settings(&self, repo: &str, settings: &ReviewSettings) -> AppResult<()> {
+        self.settings
+            .lock()
+            .unwrap()
+            .insert(repo.into(), settings.clone());
+        Ok(())
+    }
+    async fn reviewed_shas(&self, repo: &str) -> AppResult<std::collections::BTreeSet<String>> {
+        Ok(self
+            .notes
+            .lock()
+            .unwrap()
+            .get(repo)
+            .map(|n| n.iter().map(|i| i.sha.clone()).collect())
+            .unwrap_or_default())
+    }
+    async fn save_insight(
+        &self,
+        repo: &str,
+        insight: &arka_contract::CommitInsightDto,
+    ) -> AppResult<()> {
+        let mut notes = self.notes.lock().unwrap();
+        let list = notes.entry(repo.into()).or_default();
+        list.retain(|n| n.sha != insight.sha);
+        list.push(insight.clone());
+        Ok(())
+    }
+    async fn insights(
+        &self,
+        repo: &str,
+        limit: u32,
+        path: Option<&str>,
+    ) -> AppResult<Vec<arka_contract::CommitInsightDto>> {
+        let mut list: Vec<_> = self
+            .notes
+            .lock()
+            .unwrap()
+            .get(repo)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| path.is_none_or(|p| n.paths.iter().any(|x| x.starts_with(p))))
+            .collect();
+        list.sort_by(|a, b| {
+            b.date
+                .cmp(&a.date)
+                .then_with(|| b.reviewed_at.cmp(&a.reviewed_at))
+        });
+        list.truncate(limit as usize);
+        Ok(list)
+    }
+}
+
+/// Modelo con respuesta fija que guarda los prompts recibidos.
+pub struct FakeInsightModel {
+    pub configured: bool,
+    pub reply: String,
+    pub prompts: Mutex<Vec<crate::assistant::domain::Prompt>>,
+}
+
+impl FakeInsightModel {
+    pub fn new(configured: bool, reply: &str) -> Self {
+        Self {
+            configured,
+            reply: reply.into(),
+            prompts: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+#[async_trait]
+impl InsightModel for FakeInsightModel {
+    async fn describe(&self) -> Option<(String, String)> {
+        self.configured
+            .then(|| ("Fake".to_string(), "fake-model".to_string()))
+    }
+    async fn language(&self) -> arka_contract::Language {
+        arka_contract::Language::Es
+    }
+    async fn complete(
+        &self,
+        prompt: crate::assistant::domain::Prompt,
+        _ctx: &Ctx,
+    ) -> AppResult<(String, String)> {
+        self.prompts.lock().unwrap().push(prompt);
+        Ok((self.reply.clone(), "fake-model".into()))
+    }
+}
+
+/// Cola que solo anota lo que se le pide.
+#[derive(Default)]
+pub struct ManualReviewer {
+    pub jobs: Mutex<Vec<(String, ReviewJob)>>,
+    pub cancelled: Mutex<Vec<String>>,
+    pub progress: Mutex<HashMap<String, ReviewProgress>>,
+}
+
+impl BackgroundCommitReviewer for ManualReviewer {
+    fn enqueue(&self, repo: &str, job: ReviewJob) -> AppResult<()> {
+        self.jobs.lock().unwrap().push((repo.into(), job));
+        Ok(())
+    }
+    fn cancel(&self, repo: &str) -> AppResult<()> {
+        self.cancelled.lock().unwrap().push(repo.into());
+        Ok(())
+    }
+    fn progress(&self, repo: &str) -> Option<ReviewProgress> {
+        self.progress.lock().unwrap().get(repo).cloned()
+    }
+}

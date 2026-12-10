@@ -5955,8 +5955,8 @@ pub const DICT: &[Entry] = &[
     entry!("memory.repo_map", "Mapa del repositorio", "Repository map"),
     entry!(
         "memory.repo_map_hint",
-        "Resumen para orientar al asistente sin leer archivos.",
-        "Summary to orient the assistant without reading files."
+        "Lo que el asistente recibe primero: símbolos centrales, puntos de entrada, tests y lo que no existe.",
+        "What the assistant gets first: central symbols, entry points, tests and what does not exist."
     ),
     entry!(
         "memory.repo_map_empty",
@@ -5968,7 +5968,6 @@ pub const DICT: &[Entry] = &[
         "No se pudo cargar el mapa del repositorio",
         "Could not load the repository map"
     ),
-    entry!("memory.modules", "Módulos", "Modules"),
     entry!(
         "memory.central_symbols",
         "Símbolos centrales",
@@ -5991,7 +5990,6 @@ pub const DICT: &[Entry] = &[
         "Mapa truncado por presupuesto.",
         "Map truncated by budget."
     ),
-    entry!("memory.no_modules", "Sin módulos.", "No modules."),
     entry!(
         "memory.no_central",
         "Sin símbolos centrales.",
@@ -6220,62 +6218,11 @@ pub const DICT: &[Entry] = &[
         "The client will no longer be able to query the index until authorized again."
     ),
     // Escenario animado de la memoria.
-    entry!("memory.lane.orchestrate", "Orquestar", "Orchestrate"),
-    entry!("memory.lane.scan", "Escanear", "Scan"),
-    entry!("memory.lane.extract", "Extraer", "Extract"),
-    entry!("memory.lane.link", "Enlazar", "Link"),
-    entry!("memory.lane.test", "Tests", "Tests"),
-    entry!("memory.lane.persist", "Publicar", "Publish"),
-    entry!("memory.kind.root", "Repositorio", "Repository"),
-    entry!("memory.kind.module", "Módulo", "Module"),
-    entry!("memory.kind.symbol", "Símbolo", "Symbol"),
-    entry!("memory.kind.hub", "Símbolo central", "Central symbol"),
-    entry!("memory.kind.test", "Test", "Test"),
-    entry!("memory.kind.store", "Instantánea", "Snapshot"),
-    entry!("memory.kind.mcp", "Servidor MCP", "MCP server"),
     entry!(
         "memory.stage_title",
-        "Grafo animado de la indexación",
-        "Animated indexing graph"
+        "Mapa e historia de la memoria",
+        "Memory map and history"
     ),
-    entry!(
-        "memory.stage_counters",
-        "{active} activos · {done} hechos · {edges} aristas",
-        "{active} active · {done} done · {edges} edges"
-    ),
-    entry!(
-        "memory.play_replay",
-        "Reproducir indexación",
-        "Play indexing"
-    ),
-    entry!(
-        "memory.pause_replay",
-        "Pausar reproducción",
-        "Pause playback"
-    ),
-    entry!(
-        "memory.restart_replay",
-        "Repetir desde el principio",
-        "Replay from the start"
-    ),
-    entry!(
-        "memory.timeline",
-        "Línea de tiempo de la indexación",
-        "Indexing timeline"
-    ),
-    entry!(
-        "memory.speed",
-        "Velocidad de reproducción",
-        "Playback speed"
-    ),
-    entry!("memory.live", "En directo", "Live"),
-    entry!("memory.entering", "Indexando", "Indexing"),
-    entry!(
-        "memory.replaying",
-        "reproducción de la última indexación",
-        "replay of the last indexing run"
-    ),
-    entry!("memory.stage_done", "Índice completo", "Index complete"),
     entry!(
         "memory.graph_empty",
         "Todavía no hay nada indexado",
@@ -6287,7 +6234,7 @@ pub const DICT: &[Entry] = &[
         "Index the repository to see its modules, central symbols, entry points and tests."
     ),
     entry!("memory.index_now", "Indexar ahora", "Index now"),
-    entry!("memory.zoom", "Zoom del grafo", "Graph zoom"),
+    entry!("memory.zoom", "Zoom del mapa", "Map zoom"),
     entry!("memory.zoom_in", "Acercar", "Zoom in"),
     entry!("memory.zoom_out", "Alejar", "Zoom out"),
     entry!(
@@ -6295,38 +6242,11 @@ pub const DICT: &[Entry] = &[
         "Encajar todo el grafo (doble clic)",
         "Fit the whole graph (double-click)"
     ),
-    entry!("memory.expand", "Ver en grande", "View full screen"),
-    entry!(
-        "memory.collapse",
-        "Salir de pantalla completa (Esc)",
-        "Exit full screen (Esc)"
-    ),
     entry!("memory.graph_indexing", "Indexando…", "Indexing…"),
     entry!(
         "memory.graph_indexing_hint",
-        "El grafo aparecerá con lo que de verdad se haya indexado en cuanto termine.",
-        "The graph will show what was actually indexed as soon as it finishes."
-    ),
-    entry!(
-        "memory.graph_loading",
-        "Cargando el mapa del repositorio…",
-        "Loading the repository map…"
-    ),
-    entry!(
-        "memory.graph_loading_hint",
-        "El índice existe; falta leer su repo map para dibujarlo.",
-        "The index exists; its repo map is still being read."
-    ),
-    entry!(
-        "memory.stage_hint",
-        "Pulsa reproducir para ver cómo se construyó, un símbolo para ver su detalle o un módulo para verlo en el mapa.",
-        "Press play to see how it was built, click a symbol for its details or a module to see it in the map."
-    ),
-    entry!("memory.feed_of", "de {n} hitos", "of {n} milestones"),
-    entry!(
-        "memory.feed_waiting",
-        "Esperando a que empiece la indexación…",
-        "Waiting for indexing to start…"
+        "El mapa aparecerá con lo que de verdad se haya indexado en cuanto termine.",
+        "The map will show what was actually indexed as soon as it finishes."
     ),
     entry!("memory.actions", "Acciones", "Actions"),
     entry!(
@@ -6336,7 +6256,6 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("memory.tab_activity", "Actividad", "Activity"),
     entry!("memory.tab_symbols", "Símbolos", "Symbols"),
-    entry!("memory.tab_map", "Mapa", "Map"),
     entry!("memory.tab_mcp", "MCP", "MCP"),
     entry!("memory.mcp_revoked", "Cliente revocado", "Client revoked"),
     entry!(
@@ -6348,6 +6267,363 @@ pub const DICT: &[Entry] = &[
         "memory.mcp_load_failed",
         "No se pudo leer el estado del servidor MCP: ",
         "Could not read the MCP server status: "
+    ),
+    entry!("memory.tab_commits", "Commits", "Commits"),
+    entry!("memory.views", "Vistas de la memoria", "Memory views"),
+    entry!("memory.view_map", "Mapa", "Map"),
+    entry!("memory.view_history", "Historia", "History"),
+    entry!(
+        "memory.progress_title",
+        "Progreso de la indexación",
+        "Indexing progress"
+    ),
+    entry!("memory.step.scan", "Escanear", "Scan"),
+    entry!("memory.step.extract", "Extraer", "Extract"),
+    entry!("memory.step.link", "Enlazar", "Link"),
+    entry!("memory.step.persist", "Publicar", "Publish"),
+    entry!("memory.health.good", "Sana", "Healthy"),
+    entry!("memory.health.fair", "Aceptable", "Fair"),
+    entry!("memory.health.weak", "Floja", "Weak"),
+    entry!("memory.health.risky", "En riesgo", "At risk"),
+    entry!("memory.health.unknown", "Sin datos", "No data"),
+    entry!("memory.map.title", "Mapa de módulos", "Module map"),
+    entry!("memory.map.filter", "Filtrar módulos", "Filter modules"),
+    entry!("memory.map.filter_all", "Todos", "All"),
+    entry!("memory.map.filter_risks", "Con riesgos", "With risks"),
+    entry!("memory.map.filter_untested", "Sin tests", "Without tests"),
+    entry!("memory.map.legend", "Leyenda del mapa", "Map legend"),
+    entry!(
+        "memory.map.legend_size",
+        "Tamaño = símbolos · color = salud",
+        "Size = symbols · colour = health"
+    ),
+    entry!("memory.map.legend_out", "Depende de", "Depends on"),
+    entry!("memory.map.legend_in", "Lo usan", "Used by"),
+    entry!(
+        "memory.map.module_aria",
+        "{name} ({group}): {symbols} símbolos, {tests} tests, {health}",
+        "{name} ({group}): {symbols} symbols, {tests} tests, {health}"
+    ),
+    entry!("memory.map.modules_one", "{n} módulo", "{n} module"),
+    entry!("memory.map.modules_many", "{n} módulos", "{n} modules"),
+    entry!(
+        "memory.map.omitted",
+        "{n} omitidos por tamaño",
+        "{n} left out for size"
+    ),
+    entry!("memory.map.symbols_one", "{n} símbolo", "{n} symbol"),
+    entry!("memory.map.symbols_many", "{n} símbolos", "{n} symbols"),
+    entry!(
+        "memory.map.detail_hint",
+        "Pulsa un módulo para ver sus archivos, símbolos centrales, tests y las notas de los commits que lo tocan. Al pasar por encima se ven sus dependencias.",
+        "Select a module to see its files, central symbols, tests and the notes of the commits that touch it. Hover it to see its dependencies."
+    ),
+    entry!("memory.map.untested", "Sin test", "Untested"),
+    entry!("memory.map.ambiguous", "Ambiguas", "Ambiguous"),
+    entry!("memory.map.risks", "Riesgos", "Risks"),
+    entry!("memory.map.last_change", "Último cambio", "Last change"),
+    entry!(
+        "memory.map.symbol_hint",
+        "Buscar este símbolo",
+        "Search this symbol"
+    ),
+    entry!("memory.map.depends_on", "Depende de", "Depends on"),
+    entry!("memory.map.used_by", "Lo usan", "Used by"),
+    entry!("memory.map.notes", "Notas de commits", "Commit notes"),
+    entry!(
+        "memory.map.no_notes",
+        "Ningún commit revisado toca este módulo.",
+        "No reviewed commit touches this module."
+    ),
+    entry!(
+        "memory.map.empty",
+        "Sin módulos en el índice",
+        "No modules in the index"
+    ),
+    entry!(
+        "memory.map.empty_hint",
+        "El índice no tiene código que agrupar en módulos (de momento solo se extrae Rust).",
+        "The index has no code to group into modules (only Rust is extracted for now)."
+    ),
+    entry!(
+        "memory.history.title",
+        "Historia de la rama principal",
+        "Main branch history"
+    ),
+    entry!(
+        "memory.history.failed",
+        "No se pudo cargar la historia.",
+        "Could not load the history."
+    ),
+    entry!(
+        "memory.history.empty",
+        "Todavía no hay commits en la rama principal.",
+        "There are no commits on the main branch yet."
+    ),
+    entry!("memory.history.commits_one", "{n} commit", "{n} commit"),
+    entry!("memory.history.commits_many", "{n} commits", "{n} commits"),
+    entry!(
+        "memory.history.noted_one",
+        "{n} con nota",
+        "{n} with a note"
+    ),
+    entry!(
+        "memory.history.noted_many",
+        "{n} con nota",
+        "{n} with a note"
+    ),
+    entry!("memory.history.merge", "Fusión", "Merge"),
+    entry!("memory.history.direct", "Directo", "Direct"),
+    entry!(
+        "memory.history.no_note",
+        "Sin nota de la IA.",
+        "No AI note."
+    ),
+    entry!(
+        "memory.history.review_one",
+        "Revisar con IA",
+        "Review with AI"
+    ),
+    entry!(
+        "memory.history.open_module",
+        "Ver en el mapa",
+        "Show on the map"
+    ),
+    entry!("memory.history.more", "Cargar más", "Load more"),
+    entry!("memory.note.intent", "Para qué:", "Why:"),
+    entry!("memory.note.decisions", "Decisiones", "Decisions"),
+    entry!("memory.note.risks", "Riesgos", "Risks"),
+    entry!(
+        "memory.note.inferred_hint",
+        "Lectura de la IA, no un hecho documentado",
+        "AI reading, not a documented fact"
+    ),
+    entry!("memory.note.truncated", "Diff recortado", "Diff truncated"),
+    entry!(
+        "memory.note.truncated_hint",
+        "El diff se recortó al presupuesto: la nota puede estar incompleta",
+        "The diff was cut to the budget: the note may be incomplete"
+    ),
+    entry!("memory.note.partial", "Resumen", "Summary only"),
+    entry!(
+        "memory.note.partial_hint",
+        "Commit enorme: se revisó solo el mensaje, la estadística y los archivos",
+        "Huge commit: only the message, stats and file list were reviewed"
+    ),
+    entry!(
+        "memory.review.subtitle",
+        "La IA lee cada commit y guarda qué cambia, para qué, las decisiones y los riesgos.",
+        "The AI reads each commit and stores what changes, why, the decisions and the risks."
+    ),
+    entry!(
+        "memory.review.load_failed",
+        "No se pudo cargar la revisión de commits.",
+        "Could not load the commit review."
+    ),
+    entry!(
+        "memory.review.no_ai",
+        "La IA no está configurada.",
+        "AI is not configured."
+    ),
+    entry!(
+        "memory.review.no_ai_hint",
+        "Sin IA no se revisa ningún commit.",
+        "Without AI no commit is reviewed."
+    ),
+    entry!("memory.review.configure_ai", "Configurar IA", "Set up AI"),
+    entry!(
+        "memory.review.auto",
+        "Revisar automáticamente los commits nuevos",
+        "Automatically review new commits"
+    ),
+    entry!(
+        "memory.review.auto_hint",
+        "Desactivada. Al activarla solo se revisan los commits nuevos desde ese momento, nunca el historial.",
+        "Off. When on, only commits made from then on are reviewed, never the history."
+    ),
+    entry!(
+        "memory.review.auto_since",
+        "Desde el {date}: solo commits nuevos.",
+        "Since {date}: new commits only."
+    ),
+    entry!(
+        "memory.review.auto_on",
+        "Revisión automática activada",
+        "Automatic review on"
+    ),
+    entry!(
+        "memory.review.auto_off",
+        "Revisión automática desactivada",
+        "Automatic review off"
+    ),
+    entry!(
+        "memory.review.save_failed",
+        "No se pudo guardar la revisión de commits",
+        "Could not save the commit review"
+    ),
+    entry!("memory.review.today", "Hoy", "Today"),
+    entry!(
+        "memory.review.usage",
+        "{used} de {limit}",
+        "{used} of {limit}"
+    ),
+    entry!(
+        "memory.review.daily_limit",
+        "Tope diario de la revisión automática",
+        "Daily limit for automatic review"
+    ),
+    entry!("memory.review.main_branch", "Rama principal", "Main branch"),
+    entry!("memory.review.notes", "Notas guardadas", "Stored notes"),
+    entry!(
+        "memory.review.progress",
+        "Revisando {done} de {total}",
+        "Reviewing {done} of {total}"
+    ),
+    entry!(
+        "memory.review.progress_label",
+        "Progreso de la revisión",
+        "Review progress"
+    ),
+    entry!(
+        "memory.review.cancelled",
+        "Revisión cancelada",
+        "Review cancelled"
+    ),
+    entry!(
+        "memory.review.cancel_failed",
+        "No se pudo cancelar la revisión",
+        "Could not cancel the review"
+    ),
+    entry!(
+        "memory.review.failures_one",
+        "{n} commit sin revisar",
+        "{n} commit not reviewed"
+    ),
+    entry!(
+        "memory.review.failures_many",
+        "{n} commits sin revisar",
+        "{n} commits not reviewed"
+    ),
+    entry!("memory.review.retry_all", "Reintentar todos", "Retry all"),
+    entry!(
+        "memory.review.open",
+        "Revisar historial de la rama principal",
+        "Review main branch history"
+    ),
+    entry!(
+        "memory.review.open_hint",
+        "Elige cuántos commits y mira el coste antes de empezar.",
+        "Choose how many commits and see the cost before starting."
+    ),
+    entry!("memory.review.latest", "Últimas notas", "Latest notes"),
+    entry!(
+        "memory.review.no_notes",
+        "Todavía no hay notas de commits.",
+        "There are no commit notes yet."
+    ),
+    entry!(
+        "memory.review.started",
+        "Revisión en marcha",
+        "Review started"
+    ),
+    entry!(
+        "memory.review.started_one",
+        "Revisando {n} commit en segundo plano",
+        "Reviewing {n} commit in the background"
+    ),
+    entry!(
+        "memory.review.started_many",
+        "Revisando {n} commits en segundo plano",
+        "Reviewing {n} commits in the background"
+    ),
+    entry!(
+        "memory.review.failed",
+        "No se pudo revisar con IA",
+        "Could not review with AI"
+    ),
+    entry!(
+        "memory.review.title",
+        "Revisar historial de la rama principal",
+        "Review main branch history"
+    ),
+    entry!("memory.review.step_scope", "Alcance", "Scope"),
+    entry!("memory.review.step_summary", "Resumen", "Summary"),
+    entry!(
+        "memory.review.scope_hint",
+        "Se revisan los commits más recientes de {branch} siguiendo el primer padre (cada fusión cuenta como uno) y se saltan los que ya tienen nota.",
+        "The most recent commits of {branch} are reviewed following the first parent (each merge counts as one), skipping those that already have a note."
+    ),
+    entry!(
+        "memory.review.limit",
+        "Número de commits (1–500)",
+        "Number of commits (1–500)"
+    ),
+    entry!(
+        "memory.review.limit_nan",
+        "Escribe un número entero.",
+        "Type a whole number."
+    ),
+    entry!(
+        "memory.review.limit_small",
+        "Al menos 1 commit.",
+        "At least 1 commit."
+    ),
+    entry!(
+        "memory.review.limit_large",
+        "Como mucho 500 commits.",
+        "At most 500 commits."
+    ),
+    entry!(
+        "memory.review.cost_hint",
+        "En el siguiente paso verás cuántos commits entran y una estimación de bytes y tokens antes de confirmar.",
+        "In the next step you will see how many commits are included and an estimate of bytes and tokens before confirming."
+    ),
+    entry!(
+        "memory.review.nothing",
+        "No hay nada que revisar: esos commits ya tienen nota.",
+        "Nothing to review: those commits already have a note."
+    ),
+    entry!(
+        "memory.review.summary_one",
+        "Se revisará {n} commit con IA.",
+        "{n} commit will be reviewed with AI."
+    ),
+    entry!(
+        "memory.review.summary_many",
+        "Se revisarán {n} commits con IA.",
+        "{n} commits will be reviewed with AI."
+    ),
+    entry!(
+        "memory.review.to_review",
+        "Commits a revisar",
+        "Commits to review"
+    ),
+    entry!(
+        "memory.review.already",
+        "Ya tenían nota",
+        "Already had a note"
+    ),
+    entry!("memory.review.estimate", "Estimación", "Estimate"),
+    entry!(
+        "memory.review.provider",
+        "Proveedor y modelo",
+        "Provider and model"
+    ),
+    entry!("memory.review.and_more", "y {n} más…", "and {n} more…"),
+    entry!(
+        "memory.review.privacy",
+        "El diff de cada commit sale del equipo hacia el proveedor de IA: sin los archivos sensibles y con los secretos redactados.",
+        "Each commit's diff leaves this computer for the AI provider: without sensitive files and with secrets redacted."
+    ),
+    entry!(
+        "memory.review.confirm_one",
+        "Revisar {n} commit",
+        "Review {n} commit"
+    ),
+    entry!(
+        "memory.review.confirm_many",
+        "Revisar {n} commits",
+        "Review {n} commits"
     ),
     // ─────────── Worktrees y stashes ───────────
     entry!("worktrees.color", "Color del worktree", "Worktree color"),
