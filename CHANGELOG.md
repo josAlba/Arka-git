@@ -4,6 +4,69 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-10
+
+### Añadido
+
+- **Errores que enseñan** (#268): si el Historial, Salud o una tarjeta no pueden cargar, muestran qué falló, la causa
+  y la acción sugerida, con «Reintentar» y el detalle técnico plegado; nunca se confunden con un estado vacío. Los
+  toasts de error se quedan hasta cerrarlos y todos tienen botón «Cerrar aviso».
+- **Paleta de comandos ampliada** (#280): busca ramas, commits y archivos cambiados del worktree activo, además de
+  vistas y acciones. Atajos de red (`Mod+Shift+F/L/P` para traer, actualizar y publicar) con las mismas reglas que la
+  barra: publicar crea el upstream si falta y sin remoto o upstream se explica con un aviso.
+- **Ver antes de hacer en el reset** (#279): el wizard de reset muestra los commits y archivos afectados y el comando
+  equivalente antes de confirmar; «Hard» se etiqueta «Descartar cambios y hacer reset».
+- **Selector de worktrees en la barra del repositorio** (#281): sustituye a la barra de worktrees; muestra el
+  worktree activo y abre un panel con terminal, color, bloqueo, borrado y «Limpiar huérfanos».
+- **Borrar todos los worktrees desde Salud** (F-16.8, #300) con la fase y el tiempo de cada borrado (#298).
+- **Inicio como herramienta** (#275): sección «Continuar» con los últimos repositorios y lo que tienen pendiente,
+  estadísticas en una fila y un primer arranque con Abrir, Clonar y Escanear.
+- **Menú contextual propio** en el grafo y en la fila de cambios sin commit (#287), y autocompletado de ramas en
+  «Revisar» (#293).
+
+### Cambiado
+
+- **Un solo sistema de diseño** (#273, #274, #276, #285): todas las vistas y secciones de Ajustes empiezan con la
+  misma cabecera (`ViewHeader`) y un solo «Recargar»; colores semánticos únicos (sin paleta paralela en Inicio),
+  contraste AA en los dos temas, escala tipográfica con tokens (mínimo 11 px) y estados marcados con borde o tinte en
+  lugar de franjas laterales. Las acciones de IA comparten el mismo botón.
+- **Un estado por entidad** (#278): submódulos, memoria, hooks e identidad muestran un único chip coherente; los
+  contadores a cero se ocultan y GitHub sin sesión muestra solo cómo conectarse.
+- **Glosario de verbos git** (#283): la interfaz en español usa Traer (fetch), Actualizar (pull), Publicar (push),
+  Cambiar a, Fusionar y «asistente paso a paso»; «Recargar» vuelve a leer una vista. El comando literal solo aparece
+  en la vista previa. Los recuentos concuerdan en singular y plural (#271).
+- **Barras más ligeras** (#281): vistas principales Historial · Cambios · GitHub · Salud y el resto en
+  «Herramientas»; barra de herramientas agrupada (Deshacer · Sincronizar · Rama · Stash · Integrar · Paneles) y cada
+  remoto una sola vez en la barra lateral.
+- **Ajustes agrupados** (#286): General se divide en Apariencia, Herramientas, Comportamiento y Privacidad; los
+  interruptores son `switch` accesibles y el tema es un control segmentado.
+- **Historial con paneles abiertos** (#269): con el asistente abierto el detalle del commit pasa a un cajón; el
+  mensaje conserva al menos 240 px ocultando primero autor, hash y fecha, y las ramas van en chips por debajo de
+  1366 px.
+- **Un único formulario de commit** (`CommitForm`, #277) en Cambios y en el panel del Historial; en ventanas bajas la
+  lista de archivos y el formulario tienen scroll propio y no se tapan.
+- Tarjetas de Repositorios con acciones en un menú «⋯» y estado vacío propio (#282); tags de la barra lateral con
+  nombre visible y accesibles con teclado (#270); animaciones dentro del presupuesto del spec (#284).
+
+### Corregido
+
+- Escape dentro del cajón del detalle ya no lo cierra mientras se escribe el commit o hay un diálogo abierto.
+- Redimensionar columnas del historial ya no corta el arrastre ni pierde el foco.
+- El selector de worktrees devuelve el foco al elegir, bloquear o borrar.
+- Vista, refresco y «revelar» del grafo con un worktree activo; un fetch sin novedades no recarga la vista (#291);
+  el clic en una rama la revela sin filtrar el grafo (#294); los menús de la barra se cierran al pulsar fuera (#292).
+- Wizard de stash que no se cerraba y stash aplicado por commit en lugar de por índice (#296).
+- Pestaña GitHub deshabilitada si el repositorio no tiene remotos (#295); nombre de directorios no rastreados con
+  barra final (#289).
+- Tareas sugeridas sin chip de IA falso y pull/push con vista previa (#272).
+- Worktrees cuyo estado no se puede leer ofrecen forzar el borrado (F-16.3).
+- El asistente revisa los cambios pendientes en vivo y genera el mensaje de commit con modelos razonadores (#299);
+  límite de tokens correcto en OpenAI.
+
+### Seguridad
+
+- Los diffs de cambios pendientes que se envían a la IA filtran secretos y el contexto de `git status` está acotado.
+
 ## [0.14.0] - 2026-12-09
 
 ### Añadido
