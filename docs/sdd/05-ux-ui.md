@@ -49,7 +49,7 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
 `Button` (primary/secondary/danger/ghost) · `Wizard` + `WizardStep` · `Field` (label, ayuda, error inline) ·
 `TextInput` · `Select` · `Toggle` · `Chip` · `Badge` · `Tabs` · `Dialog` · `Toast` · `EmptyState` · `Spinner` ·
 `Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel` ·
-`ErrorState` · `CommitForm`.
+`ErrorState` · `CommitForm` · `ViewHeader`.
 
 ### Errores que enseñan (#268)
 - **`ErrorState`**: cuando una vista o tarjeta no puede cargar, muestra qué no se pudo hacer, la explicación
@@ -67,6 +67,18 @@ Ajustes: General · Git · IA · GitHub · Terminal · Apariencia
   el texto pasa a solo lectores de pantalla: queda el icono, el nombre accesible sigue siendo «Generar con IA»
   y el `title` explica la acción o por qué está deshabilitado. El botón Commit deshabilitado enlaza con
   `aria-describedby` la pista que explica el motivo.
+
+
+### Cabecera y estado (#276, #278)
+- **Cabecera de vista (`ViewHeader`, #276)**: Salud, GitHub, Memoria, Dependencias, Actividad y las secciones de
+  Ajustes empiezan igual: título, descripción de una línea, un chip de estado opcional y las acciones, con
+  **como mucho una principal** y **un solo «Actualizar»** por vista. Los títulos de sección van en minúscula
+  normal, sin eyebrows en mayúsculas.
+- **Un estado por entidad (#278)**: cada entidad muestra un único chip calculado por una función pura
+  (`entity_status`), nunca varias insignias que se contradigan. Lo más urgente manda (p. ej. un submódulo con
+  commits nuevos en su rama remota es «Por actualizar», no «Al día»; la memoria indexada sin fecha conocida
+  muestra «—», no «Nunca»). Los contadores a cero se ocultan (`↑0`, cifras vacías). Si una vista depende de una
+  sesión que falta (GitHub sin `gh auth login`), no muestra pestañas ni contadores: un único `Empty` con la acción.
 
 ## Patrón Wizard
 ```

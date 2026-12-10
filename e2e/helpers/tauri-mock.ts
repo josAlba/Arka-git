@@ -398,7 +398,8 @@ export async function installTauriMock(
               edges: 2100,
               tests: 64,
               sizeBytes: 1048576,
-              lastIndexedAt: null,
+              // #278: con índice hay fecha; si no, «Nunca» contradecía al chip «Al día».
+              lastIndexedAt: ready ? '2026-12-08T09:30:00+01:00' : null,
               mcpEnabled: true,
               mcpPort: 47615,
               ...(data.memoryStatus as Record<string, unknown>),

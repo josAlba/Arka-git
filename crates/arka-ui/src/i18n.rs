@@ -2361,9 +2361,9 @@ pub const DICT: &[Entry] = &[
     entry!("github.new_pr", "Nueva PR", "New PR"),
     entry!("github.new_issue", "Nueva issue", "New issue"),
     entry!(
-        "github.activate_when_ready",
-        "GitHub se activa cuando gh esté listo",
-        "GitHub enables once gh is ready"
+        "github.status_failed",
+        "No se pudo comprobar GitHub CLI",
+        "Could not check GitHub CLI"
     ),
     entry!(
         "github.session_note",
@@ -5750,11 +5750,6 @@ pub const DICT: &[Entry] = &[
     entry!("memory.stale", "Desactualizado", "Stale"),
     entry!("memory.up_to_date", "Al día", "Up to date"),
     entry!("memory.dirty", "Cambios sin indexar", "Unindexed changes"),
-    entry!(
-        "memory.clean",
-        "Sin cambios pendientes",
-        "No pending changes"
-    ),
     entry!("memory.files", "Archivos", "Files"),
     entry!("memory.symbols", "Símbolos", "Symbols"),
     entry!("memory.edges", "Aristas", "Edges"),
@@ -5762,6 +5757,7 @@ pub const DICT: &[Entry] = &[
     entry!("memory.size", "Tamaño", "Size"),
     entry!("memory.last_indexed", "Última indexación", "Last indexed"),
     entry!("memory.never", "Nunca", "Never"),
+    entry!("memory.not_indexed", "Sin indexar", "Not indexed"),
     entry!("memory.create", "Crear memoria", "Create memory"),
     entry!("memory.reindex", "Reindexar", "Reindex"),
     entry!("memory.pause", "Pausar", "Pause"),
@@ -8717,7 +8713,11 @@ pub const DICT: &[Entry] = &[
         "Not initialized"
     ),
     entry!("submodules.state_up_to_date", "Al día", "Up to date"),
-    entry!("submodules.state_modified", "Con cambios", "Modified"),
+    entry!(
+        "submodules.state_update_available",
+        "Por actualizar",
+        "Update available"
+    ),
     entry!(
         "submodules.state_commit_differs",
         "Otro commit",
@@ -10721,7 +10721,7 @@ pub const DICT: &[Entry] = &[
     entry!("submodules.add_short", "Añadir submódulo", "Add submodule"),
     entry!("submodules.open_short", "Abrir en Arka", "Open in Arka"),
     entry!("submodules.more", "Más acciones", "More actions"),
-    entry!("submodules.dirty", "cambios locales", "local changes"),
+    entry!("submodules.dirty", "Cambios locales", "Local changes"),
     entry!(
         "submodules.dirty_hint",
         "Hay archivos modificados o sin seguimiento dentro del submódulo",

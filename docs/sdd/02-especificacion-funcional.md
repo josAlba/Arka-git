@@ -405,7 +405,8 @@ Escenario: Generar commit sin proveedor configurado
 ## F-13 · GitHub (vía `gh`) — P1
 Ver [07](07-integracion-github.md).
 - **F-13.1** Detectar `gh` y estado de autenticación; guía si falta. Centro de notificaciones:
-  hilos sin leer, badge y acciones para abrir o marcar como leídas.
+  hilos sin leer, badge y acciones para abrir o marcar como leídas. (#278) Sin `gh` o sin sesión, la vista no muestra
+  pestañas ni contadores: un único estado vacío con la acción para continuar.
 - **F-13.2** Listar PRs abiertas (estado de checks, revisores, rama) y ver detalle.
 - **F-13.3** Crear PR (wizard): base → head → título/descripción (✨ IA) → draft/reviewers/labels → crear.
 - **F-13.4** Checkout de una PR (`gh pr checkout`).
@@ -1253,6 +1254,9 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
   commits va **por delante / por detrás** de su rama remota (`git rev-list --left-right --count HEAD...<upstream>`
   dentro del submódulo; `<upstream>` es `origin/<rama>` u `origin/HEAD` si no hay rama o es `.`). Se calcula con las
   referencias del último fetch del submódulo; si no hay upstream no se muestra.
+- (#278) Cada fila tiene **un único chip de estado**: «En conflicto», «Sin inicializar», «Cambios locales»,
+  «Otro commit», «Por actualizar» (hay commits nuevos en su rama remota) o «Al día». Los contadores a cero se
+  ocultan y el `↓N` no se repite si la fila ya ofrece «Ver N commits nuevos».
 - La lista es **recursiva**: los submódulos anidados aparecen sangrados bajo su padre con la insignia «anidado»
   (`SubmoduleDto.depth`, profundidad según la ruta).
 

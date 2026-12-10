@@ -14,7 +14,7 @@ use super::ssh_keys::SshKeysSection;
 use super::updates_card::UpdatesCard;
 use crate::ai_setup::card_actions;
 use crate::autofetch::AUTO_FETCH_OPTIONS;
-use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle};
+use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle, ViewHeader};
 use crate::format::{email_looks_valid, lane_color};
 use crate::i18n::{set_language, t, tf};
 use crate::icons::Icon;
@@ -84,7 +84,7 @@ fn General() -> impl IntoView {
         let close_behavior = d.close_behavior;
         Some(view! {
             <div class="col" style="gap: 18px">
-                <h2>{move || t("settings.general")}</h2>
+                <ViewHeader title=move || t("settings.general") />
                 <Field label=move || t("settings.theme")>
                     <select
                         class="select"
@@ -430,7 +430,7 @@ fn TerminalSection() -> impl IntoView {
         let app = d.terminal_app.clone().unwrap_or_default();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <h2>{move || t("settings.terminal")}</h2>
+                <ViewHeader title=move || t("settings.terminal") />
                 <p class="muted" style="margin: 0">
                     {move || t("settings.terminal_intro")}
                     <kbd>"Ctrl/Cmd+J"</kbd>
@@ -593,8 +593,10 @@ fn SignaturesSection() -> impl IntoView {
         let home = d.gnupg_home.clone().unwrap_or_default();
         Some(view! {
             <div class="col settings-signatures" style="gap: 18px">
-                <h2>{move || t("settings.signatures")}</h2>
-                <p class="muted" style="margin: 0">{move || t("settings.signatures_intro")}</p>
+                <ViewHeader
+                    title=move || t("settings.signatures")
+                    description=Signal::derive(move || Some(t("settings.signatures_intro")))
+                />
                 <Toggle
                     checked=d.signature_badges
                     on_change=move |enabled| {
@@ -772,15 +774,14 @@ fn AiSection() -> impl IntoView {
         let lang = d.language;
         Some(view! {
             <div class="col" style="gap: 18px">
-                <div class="row">
-                    <h2 class="grow">{move || t("settings.ai_title")}</h2>
+                <ViewHeader title=move || t("settings.ai_title")>
                     <button class="btn ai" on:click=move |_| store.set_ai_wizard(true)>
                         <span class="icon sparkle">
                             <Icon name="sparkle" />
                         </span>
                         {move || format!(" {}", t("settings.ai_connect"))}
                     </button>
-                </div>
+                </ViewHeader>
                 {providers}
                 <Field label=move || t("settings.ai_language")>
                     <select
@@ -1605,12 +1606,11 @@ fn Profiles() -> impl IntoView {
         let empty = d.profiles.is_empty();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <div class="row">
-                    <h2 class="grow">{move || t("settings.profiles_title")}</h2>
+                <ViewHeader title=move || t("settings.profiles_title")>
                     <button class="btn primary" on:click=move |_| editing.set(Some(empty_profile()))>
                         {move || format!("+ {}", t("settings.profile_new"))}
                     </button>
-                </div>
+                </ViewHeader>
                 <p class="muted" style="margin: 0">
                     {move || t("settings.profiles_intro")}
                 </p>
@@ -1692,8 +1692,10 @@ fn AdvancedSection() -> impl IntoView {
     let wizard = RwSignal::new(false);
     view! {
         <div class="col settings-advanced" style="gap: 18px">
-            <h2>{move || t("settings.advanced")}</h2>
-            <p class="muted" style="margin: 0">{move || t("settings.advanced_intro")}</p>
+            <ViewHeader
+                title=move || t("settings.advanced")
+                description=Signal::derive(move || Some(t("settings.advanced_intro")))
+            />
             <section class="settings-card reflog-expire-card" aria-labelledby="reflog-expire-title">
                 <h3 id="reflog-expire-title">{move || t("reflog.expire_title")}</h3>
                 <p class="muted">{move || t("reflog.expire_intro")}</p>

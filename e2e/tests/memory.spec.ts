@@ -149,6 +149,7 @@ test.describe('Memoria del repositorio', () => {
           symbols: 0,
           edges: 0,
           tests: 0,
+          sizeBytes: 0,
           indexedRev: null,
           lastIndexedAt: null,
           stale: true,
@@ -163,20 +164,31 @@ test.describe('Memoria del repositorio', () => {
     await expect(page.locator('.mg-empty')).toContainText('Todavía no hay nada indexado');
     await expect(page.getByText('Índice completo')).toHaveCount(0);
     await expect(page.locator('.mg-empty').getByRole('button', { name: /Indexar ahora/ })).toBeVisible();
+    // #278: un único estado, coherente con «Última indexación», y sin cifras a cero.
+    await expect(page.locator('.memory-head .health-pill')).toHaveText('Sin indexar');
+    await expect(page.locator('.memory-status')).toContainText('Nunca');
+    await expect(page.locator('.memory-figures')).toHaveCount(0);
   });
 
-  test('la cabecera del estado no desborda con «Desactualizado» y «Cambios sin indexar»', async ({ page }) => {
+  test('#278 un único chip de estado: «Desactualizado» manda sobre «Cambios sin indexar»', async ({ page }) => {
     await page.setViewportSize({ width: 1180, height: 900 });
     await openMemory(page, { fixtures: { memoryStatus: { stale: true, dirty: true } } });
+    const head = page.locator('.memory-head');
+    await expect(head.locator('.health-pill')).toHaveCount(1);
+    await expect(head.locator('.health-pill.warn')).toHaveText('Desactualizado');
     const card = page.locator('.memory-status');
-    await expect(card.locator('.health-pill.warn')).toHaveCount(2);
+    await expect(card.locator('.health-pill')).toHaveCount(0);
     const overflow = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    for (const pill of await card.locator('.health-pill').all()) {
-      const pillBox = (await pill.boundingBox())!;
-      const cardBox = (await card.boundingBox())!;
-      expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
-    }
+  });
+
+  test('#278 al día: un solo estado y una fecha de última indexación', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await openMemory(page);
+    await expect(page.locator('.memory-head .health-pill.ok')).toHaveText('Al día');
+    await expect(page.locator('.memory-status')).not.toContainText('Nunca');
+    await expect(page.locator('.memory-status')).not.toContainText('En reposo');
+    await expect(page.locator('.memory-view').getByText('Sin cambios pendientes')).toHaveCount(0);
   });
 
   test('en directo sigue al indexador y marca el módulo en el que entra', async ({ page }) => {

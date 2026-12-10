@@ -17,7 +17,7 @@ use super::home::CountUp;
 use super::sparse::RepoSparseSection;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::remove_all_worktrees::RemoveAllWorktreesWizard;
-use crate::components::ui::{Callout, CommandPreview, Dialog, ErrorState};
+use crate::components::ui::{Callout, CommandPreview, Dialog, ErrorState, ViewHeader};
 use crate::format::format_size;
 use crate::health_dashboard::{
     self as hd, ChartBox, CheckKind, CheckState, HealthInput, HealthLevel, MaintenanceFrequency,
@@ -1104,43 +1104,37 @@ pub fn RepoHealthView(
 
     view! {
         <div class="health-view" class:refreshing=refreshing>
-            <header class="health-head">
-                <div class="health-title">
-                    <span class="health-title-icon" aria-hidden="true">
-                        <Icon name="health" />
+            <ViewHeader
+                title=move || t("health.title")
+                description=Signal::derive(move || Some(t("health.subtitle")))
+                icon="health"
+                class="health-head"
+                status=move || {
+                    summary
+                        .get()
+                        .map(|(_, level, _, _)| {
+                            let icon = if level == HealthLevel::Healthy { "check" } else { "warn" };
+                            view! {
+                                <span class=format!("health-pill {}", level.class()) role="status">
+                                    <Icon name=icon />
+                                    {level_label(level)}
+                                </span>
+                            }
+                        })
+                }
+            >
+                <button
+                    class="btn"
+                    disabled=move || running.get()
+                    on:click=move |_| reload()
+                    aria-label=move || t("health.refresh")
+                >
+                    <span class="health-refresh-icon" class:spin=move || health.loading.get()>
+                        <Icon name="refresh" />
                     </span>
-                    <div>
-                        <h2>{move || t("health.title")}</h2>
-                        <p class="muted">{move || t("health.subtitle")}</p>
-                    </div>
-                </div>
-                <div class="health-actions">
-                    {move || {
-                        summary
-                            .get()
-                            .map(|(_, level, _, _)| {
-                                let icon = if level == HealthLevel::Healthy { "check" } else { "warn" };
-                                view! {
-                                    <span class=format!("health-pill {}", level.class()) role="status">
-                                        <Icon name=icon />
-                                        {level_label(level)}
-                                    </span>
-                                }
-                            })
-                    }}
-                    <button
-                        class="btn"
-                        disabled=move || running.get()
-                        on:click=move |_| reload()
-                        aria-label=move || t("health.refresh")
-                    >
-                        <span class="health-refresh-icon" class:spin=move || health.loading.get()>
-                            <Icon name="refresh" />
-                        </span>
-                        {move || t("common.refresh")}
-                    </button>
-                </div>
-            </header>
+                    {move || t("common.refresh")}
+                </button>
+            </ViewHeader>
 
             {move || {
                 health
