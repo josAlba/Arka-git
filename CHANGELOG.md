@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-10
+
 ### Añadido
 
 - **La IA revisa los commits y lo guarda en la Memoria** (F-21.33, ADR-0012): por cada commit o merge deja una nota
@@ -19,6 +21,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
     tests, riesgos de la IA y aristas ambiguas). Muestra las dependencias entre módulos y, al pulsar uno, su detalle.
   - **Historia**: línea de tiempo de la rama principal con la nota de la IA de cada commit y los módulos que toca.
   - La indexación pasa a una barra de progreso.
+
+### Corregido
+
+- Las ramas de la barra lateral se usan con teclado y tienen un nombre accesible que empieza por el texto visible.
+- Al elegir el color de un worktree el foco vuelve a su botón.
+- En el grafo, a 1024 px el resumen de la fila de cambios sin commit ya no queda aplastado.
+- Los campos numéricos del asistente de revisión de commits tienen la etiqueta asociada.
 
 ## [0.15.0] - 2026-12-10
 
