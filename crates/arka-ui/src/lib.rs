@@ -31,6 +31,7 @@ pub mod graph_interaction;
 pub mod gravatar;
 pub mod health_dashboard;
 pub mod history_filters;
+pub mod history_layout;
 pub mod i18n;
 pub mod improvements;
 pub mod markdown;

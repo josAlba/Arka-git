@@ -2312,7 +2312,7 @@ select {
 .health-finding code,
 .health-finding .mono {
   flex: none;
-  max-width: 45%;
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -10823,7 +10823,55 @@ h4.assistant-md-h {
 }
 .graph-columns-header > .graph-col.grow,
 .graph-row .summary {
-  min-width: 140px;
+  /* #269: mínimo del mensaje (`MESSAGE_MIN` en history_layout.rs); las columnas de
+     metadatos ceden antes (autor, hash y fecha). */
+  min-width: 240px;
+}
+
+/* #269: cabecera del grafo con icono (o nada si no cabe), nunca «GRA…» cortado. */
+.graph-col-icon {
+  display: grid;
+  place-items: center;
+  color: var(--fg-2);
+}
+.graph-col-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* #269: por debajo de 1366 px, «Rama / Tag» va como chips al inicio del mensaje. */
+.graph-refs-cell.inline {
+  position: static;
+  flex: 0 1 auto;
+  max-width: 160px;
+  padding: 0 6px 0 8px;
+  z-index: auto;
+}
+.graph-refs-cell.inline .ref {
+  max-width: 120px;
+}
+.graph-refs-cell.inline + .summary {
+  min-width: 120px;
+}
+
+/* #269: con el asistente abierto y poco ancho, el detalle es un cajón superpuesto a la
+   derecha del historial (la decisión la toma `history_layout`). */
+.graph-layout.detail-drawer > .detail-panel > .detail,
+.graph-layout.detail-drawer > .detail-panel > aside {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  width: min(var(--detail-w, 420px), 92%);
+  box-shadow: var(--shadow-md);
+}
+.graph-layout.detail-drawer > .detail-splitter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: min(var(--detail-w, 420px), 92%);
+  z-index: 6;
 }
 
 /* Fila WIP dentro del grafo: misma rejilla que las filas de commit (refs · grafo · mensaje). */

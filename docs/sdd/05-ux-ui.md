@@ -50,6 +50,13 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   el zoom, el paneo y los centrados).
 - **Paneles redimensionables (#173)**: separador fino que se resalta con el acento al pasar, al arrastrar o con
   foco; sin «pastillas» ni fondos.
+- **Historial con paneles abiertos (#269)**: la decisión es pura (`history_layout.rs`) y depende del ancho de la
+  ventana y de los paneles abiertos. Prioridad: el asistente manda; si con él abierto el historial acoplado se
+  quedaría por debajo de 560 px, el detalle del commit pasa a un **cajón superpuesto** a la derecha (se cierra con
+  `Escape` o con su botón; la barra lateral no cambia). El mensaje conserva al menos 240 px: antes ceden las
+  columnas de metadatos (autor, luego hash, luego fecha). Por debajo de 1366 px la columna «Rama / Tag» pasa a
+  chips al inicio del mensaje (se siguen pudiendo arrastrar). La cabecera del grafo muestra un icono, o nada si
+  no cabe entero.
 
 ## Componentes base
 `Button` (primary/secondary/danger/ghost) · `Wizard` + `WizardStep` · `Field` (label, ayuda, error inline) ·
