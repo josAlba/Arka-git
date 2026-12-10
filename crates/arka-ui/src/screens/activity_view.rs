@@ -141,7 +141,7 @@ pub fn ActivityView(repo: String) -> impl IntoView {
                 <div style="overflow-x: auto; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-1)">
                     <Heatmap weeks=d.weeks.clone() on_day=open_day />
                     <div class="row" style="justify-content: space-between; margin-top: 8px">
-                        <span class="muted" style="font-size: 12px">
+                        <span class="muted text-sm">
                             {move || t("activity.hint")}
                         </span>
                         <HeatLegend />

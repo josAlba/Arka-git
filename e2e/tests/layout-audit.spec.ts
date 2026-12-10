@@ -108,6 +108,36 @@ for (const theme of THEMES) {
 }
 
 /**
+ * C2 (revisión final): a 1024×700 (la ventana admite hasta 640 px de alto) el panel WIP del
+ * Historial muestra la fila «Sin preparar · Descartar · Preparar» entera: la lista de archivos
+ * tiene scroll propio y el formulario de commit queda debajo, sin superponerse.
+ */
+for (const theme of THEMES) {
+  test(`C2 panel WIP a 1024×700 · tema ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
+    await openMainRepo(page);
+    await page.locator('.wip-row').click();
+    const panel = page.locator('aside.wip-panel');
+    await expect(panel).toBeVisible();
+
+    const files = (await panel.locator('.wip-files').boundingBox())!;
+    const form = (await panel.locator('.commit-form').boundingBox())!;
+    const box = (await panel.boundingBox())!;
+    expect(files.height).toBeGreaterThanOrEqual(120);
+    expect(files.y + files.height).toBeLessThanOrEqual(form.y + 0.5);
+    expect(form.y + form.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
+
+    const head = panel.locator('.wip-section-head').first();
+    await expect(head).toBeVisible();
+    const row = (await head.boundingBox())!;
+    expect(row.y + row.height).toBeLessThanOrEqual(form.y + 0.5);
+    await expectCleanLayout(page, 'Panel WIP 1024×700', 'aside.wip-panel');
+  });
+}
+
+/**
  * #269: con el detalle y el asistente abiertos el historial sigue siendo usable. El detalle
  * pasa a un cajón superpuesto, el mensaje conserva 240 px, «Rama / Tag» va en chips por
  * debajo de 1366 px y la cabecera del grafo no muestra «GRA…» cortado.

@@ -1379,7 +1379,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         .with(|s| {
                             let s = s.as_ref()?;
                             Some(match &s.upstream {
-                                Some(u) => view! { <span class="muted" style="font-size: 12px" title=u.clone()><Icon name="swap" /> " " {u.clone()}</span> }.into_any(),
+                                Some(u) => view! { <span class="muted text-sm" title=u.clone()><Icon name="swap" /> " " {u.clone()}</span> }.into_any(),
                                 None if s.branch.is_some() => {
                                     view! { <span class="badge" title=move || t("repo.branch_unpublished")><Icon name="computer" /> " " {move || t("projects.card_local_only")}</span> }.into_any()
                                 }

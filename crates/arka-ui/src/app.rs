@@ -297,7 +297,7 @@ pub fn App() -> impl IntoView {
                     <span class="icon folder">
                         <Icon name="folder" />
                     </span>
-                    {move || t("app.projects")}
+                    {move || t("app.home")}
                 </button>
                 <For
                     each=move || store.open_repos.get()

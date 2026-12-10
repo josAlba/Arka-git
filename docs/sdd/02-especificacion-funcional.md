@@ -563,10 +563,10 @@ vistazo dónde tengo trabajo pendiente y saltar a él.
   es F-08.1 y no se aplica a las tarjetas.
 - **F-19.6** "Escanear carpeta…": busca repos git en una carpeta (profundidad configurable) y permite añadirlos en bloque.
 - **F-19.7** El estado de las tarjetas se calcula de forma perezosa (solo tarjetas visibles) y en paralelo limitado (máx. 4 procesos git).
-- **F-19.8** **Inicio (dashboard)**: pantalla de arranque con barra lateral (Inicio, Repositorios, Pull Requests,
+- **F-19.8** **Inicio (dashboard)**: pantalla de arranque (su pestaña de la barra de título también se llama «Inicio») con barra lateral (Inicio, Repositorios, Pull Requests,
   Issues, Asistente IA, favoritos, estado del MCP y modelo de IA). Es una herramienta, no una landing (#275): abre
-  con «Continuar», los 4 últimos repositorios abiertos con su rama y lo pendiente (sin commitear, por traer, por
-  publicar o «Al día»); debajo, las estadísticas en una sola fila (repos, PRs, issues, con cambios, en revisión),
+  con «Continuar», los 4 últimos repositorios abiertos con su rama y lo pendiente («N cambios sin commit»,
+  «↓N commits por integrar», «↑N commits por publicar» o «Al día», con singular y plural); debajo, las estadísticas en una sola fila (repos, PRs, issues, con cambios, en revisión),
   tabla de repositorios con filtros (la rama tiene al menos 120 px y la actividad es un sparkline de 64 px)
   (todos, favoritos, con cambios, inactivos ≥ 30 días sin commits) y menú de acciones, actividad reciente, PRs,
   tareas sugeridas a partir del estado real (revisar PR, pull, commit, push, indexar memoria) y cobertura de memoria.
@@ -745,7 +745,8 @@ todo lo externo es un puerto con implementación nula; sin secretos (deny-list a
   y resalta el módulo del archivo que se está indexando; en reposo repite la última indexación. A la derecha, el
   estado, las acciones y las pestañas Actividad (hitos sincronizados con la línea de tiempo), Símbolos, Mapa y MCP.
   Pulsar un símbolo central del grafo abre su detalle. Respeta `prefers-reduced-motion` (grafo completo, sin
-  animación).
+  animación). El dibujo no baja de una escala mínima legible (si no cabe, el lienzo se desplaza) y los controles
+  de zoom van en su propia fila, fuera del dibujo.
 
 ### F-21.5 Servidor MCP: herramientas y recursos del contexto — #135
 

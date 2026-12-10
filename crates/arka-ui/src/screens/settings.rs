@@ -1697,7 +1697,7 @@ fn Profiles() -> impl IntoView {
                         .is_empty()
                         .then(|| {
                             view! {
-                                <div class="muted" style="font-size: 12px; padding: 2px 2px 4px">
+                                <div class="muted text-sm" style="padding: 2px 2px 4px">
                                     {move || t("settings.rules_empty")}
                                 </div>
                             }

@@ -288,3 +288,102 @@ fn issue_275_branch_column_wins_over_the_sparkline() {
     assert!(body.contains("minmax(120px,"), "rama con minmax(120px, …)");
     assert!(body.contains(" 64px "), "sparkline de 64 px");
 }
+
+/// Revisión final: en oscuro `--fg-1` (secundario) y `--fg-2` (apagado) deben distinguirse.
+#[test]
+fn final_review_fg_1_and_fg_2_are_distinct_in_both_themes() {
+    for light in [false, true] {
+        let map = tokens(CSS, light);
+        let a = hex(&map["--fg-1"]).expect("--fg-1");
+        let b = hex(&map["--fg-2"]).expect("--fg-2");
+        let ratio = contrast(a, b);
+        assert!(
+            ratio >= 1.25,
+            "--fg-1 y --fg-2 casi iguales (claro = {light}): {ratio:.2}:1"
+        );
+    }
+}
+
+/// Revisión final: un primario deshabilitado en claro usa superficie neutra y `--fg-2` opaco.
+#[test]
+fn final_review_light_disabled_primary_is_legible() {
+    let body = rules(CSS)
+        .into_iter()
+        .find(|(s, _)| s == ":root[data-theme='light'] .btn.primary:disabled")
+        .map(|(_, b)| b)
+        .expect("regla del primario deshabilitado en claro");
+    let decl = declarations(&body);
+    let has = |p: &str, v: &str| decl.iter().any(|(dp, dv)| dp == p && dv == v);
+    assert!(has("background", "var(--bg-3)"), "fondo --bg-3");
+    assert!(has("color", "var(--fg-2)"), "texto --fg-2");
+    assert!(has("opacity", "1"), "sin opacidad reducida");
+}
+
+/// Ficheros que aún tienen `font-size` en px en línea.
+// TODO(final-review): lo limpia fix/review-historial-paleta
+const INLINE_FONT_PX_WHITELIST: &[&str] = &["graph_view.rs", "commit_graph.rs"];
+
+/// `font-size: Npx` literales en los estilos en línea de un fuente Rust.
+fn inline_font_px(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (n, line) in source.lines().enumerate() {
+        let mut rest = line;
+        while let Some(pos) = rest.find("font-size:") {
+            let after = rest[pos + "font-size:".len()..].trim_start();
+            let digits = after
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .count();
+            if digits > 0 && after[digits..].starts_with("px") {
+                out.push(format!("{}: {}", n + 1, line.trim()));
+            }
+            rest = &rest[pos + 1..];
+        }
+    }
+    out
+}
+
+fn rust_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("leer src") {
+        let path = entry.expect("entrada").path();
+        if path.is_dir() {
+            rust_sources(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn c14_inline_font_sizes_use_the_token_scale() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_sources(&src, &mut files);
+    let mut found = Vec::new();
+    for file in files {
+        let name = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if INLINE_FONT_PX_WHITELIST.contains(&name) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).expect("leer fuente");
+        for v in inline_font_px(&text) {
+            found.push(format!("{}:{v}", file.display()));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "font-size en px en estilos en línea: usa una clase con tokens --font-*:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn c14_inline_checker_rejects_px_and_allows_tokens() {
+    let bad = r#"<span style="font-size: 12px">a</span> <p style="margin: 0;font-size:11.5px">"#;
+    assert_eq!(inline_font_px(bad).len(), 2);
+    let good = r#"<span style="font-size: var(--font-xs)"> format!("font-size: {}px", n)"#;
+    assert!(inline_font_px(good).is_empty());
+}

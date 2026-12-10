@@ -26,7 +26,7 @@ use crate::dashboard::{
     SuggestionAction, TasksEmpty,
 };
 use crate::format::{basename, hash_color, parent_dir};
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::project_cards::{HeaderAction, empty_actions};
@@ -661,9 +661,9 @@ fn ContinueItem(repo: RecentRepositoryDto) -> impl IntoView {
                             return badge("ok", t("home.pending_clean")).into_any();
                         }
                         view! {
-                            {(pending.dirty > 0).then(|| badge("warn", tf("home.pending_dirty", &[("n", pending.dirty.to_string())])))}
-                            {(pending.behind > 0).then(|| badge("accent", tf("home.pending_behind", &[("n", pending.behind.to_string())])))}
-                            {(pending.ahead > 0).then(|| badge("accent", tf("home.pending_ahead", &[("n", pending.ahead.to_string())])))}
+                            {(pending.dirty > 0).then(|| badge("warn", tp("home.pending_dirty_one", "home.pending_dirty_many", pending.dirty as usize)))}
+                            {(pending.behind > 0).then(|| badge("accent", tp("home.pending_behind_one", "home.pending_behind_many", pending.behind as usize)))}
+                            {(pending.ahead > 0).then(|| badge("accent", tp("home.pending_ahead_one", "home.pending_ahead_many", pending.ahead as usize)))}
                         }
                             .into_any()
                     }}

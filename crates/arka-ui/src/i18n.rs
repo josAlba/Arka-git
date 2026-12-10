@@ -79,7 +79,7 @@ pub const DICT: &[Entry] = &[
         "Skip to main content"
     ),
     entry!("app.tabs", "Pestañas", "Tabs"),
-    entry!("app.projects", "Proyectos", "Projects"),
+    entry!("app.home", "Inicio", "Home"),
     entry!("app.close_tab", "Cerrar pestaña", "Close tab"),
     entry!("app.notifications", "Notificaciones", "Notifications"),
     entry!(
@@ -234,9 +234,36 @@ pub const DICT: &[Entry] = &[
         "Integrated terminal"
     ),
     entry!("home.continue", "Continuar", "Continue"),
-    entry!("home.pending_dirty", "sin commit: {n}", "{n} uncommitted"),
-    entry!("home.pending_ahead", "{n} por publicar", "{n} to push"),
-    entry!("home.pending_behind", "{n} por traer", "{n} to pull"),
+    entry!(
+        "home.pending_dirty_one",
+        "{n} cambio sin commit",
+        "{n} uncommitted change"
+    ),
+    entry!(
+        "home.pending_dirty_many",
+        "{n} cambios sin commit",
+        "{n} uncommitted changes"
+    ),
+    entry!(
+        "home.pending_ahead_one",
+        "↑{n} commit por publicar",
+        "↑{n} commit to push"
+    ),
+    entry!(
+        "home.pending_ahead_many",
+        "↑{n} commits por publicar",
+        "↑{n} commits to push"
+    ),
+    entry!(
+        "home.pending_behind_one",
+        "↓{n} commit por integrar",
+        "↓{n} commit to pull"
+    ),
+    entry!(
+        "home.pending_behind_many",
+        "↓{n} commits por integrar",
+        "↓{n} commits to pull"
+    ),
     entry!("home.pending_clean", "Al día", "Up to date"),
     entry!("home.stats_aria", "Resumen", "Summary"),
     entry!("home.stat_repos", "Repositorios", "Repositories"),
@@ -1522,6 +1549,12 @@ pub const DICT: &[Entry] = &[
     entry!("changes.open_all", "Abrir todo", "Open all"),
     entry!("changes.stage_all", "Preparar todo", "Stage all"),
     entry!("changes.unstage_all", "Quitar todo", "Unstage all"),
+    entry!("changes.discard_all", "Descartar todo", "Discard all"),
+    entry!(
+        "changes.discard_file",
+        "Descartar cambios",
+        "Discard changes"
+    ),
     entry!(
         "changes.conflicts_hint",
         "Puedes resolverlos a mano o pedir propuestas a la IA.",
@@ -13460,8 +13493,8 @@ mod tests {
     #[test]
     fn spanish_is_the_default_language() {
         assert_eq!(locale(Language::Es), "es");
-        assert_eq!(translate(Language::Es, "app.projects"), "Proyectos");
-        assert_eq!(translate(Language::En, "app.projects"), "Projects");
+        assert_eq!(translate(Language::Es, "app.home"), "Inicio");
+        assert_eq!(translate(Language::En, "app.home"), "Home");
         assert_eq!(translate(Language::Es, "projects.title"), "Repositorios");
         assert_eq!(translate(Language::Es, "app.settings"), "Ajustes");
     }
@@ -13680,6 +13713,28 @@ mod tests {
             "Descartar cambios y hacer reset"
         );
         assert!(es("home.task_commit").starts_with("Hacer commit"));
+    }
+
+    /// A12: la pestaña de Inicio se llama como la navegación y los pendientes de Inicio usan
+    /// el mismo formato que las tarjetas de Repositorios, con singular y plural.
+    #[test]
+    fn a12_home_tab_and_pending_badges_are_consistent() {
+        assert_eq!(es("app.home"), es("home.nav_dashboard"));
+        assert_eq!(en("app.home"), en("home.nav_dashboard"));
+        let es_n = |one: &str, many: &str, n| tp_lang(Language::Es, one, many, n);
+        let en_n = |one: &str, many: &str, n| tp_lang(Language::En, one, many, n);
+        let dirty = ("home.pending_dirty_one", "home.pending_dirty_many");
+        let ahead = ("home.pending_ahead_one", "home.pending_ahead_many");
+        let behind = ("home.pending_behind_one", "home.pending_behind_many");
+        assert_eq!(es_n(dirty.0, dirty.1, 1), "1 cambio sin commit");
+        assert_eq!(es_n(dirty.0, dirty.1, 2), "2 cambios sin commit");
+        assert_eq!(es_n(ahead.0, ahead.1, 1), "↑1 commit por publicar");
+        assert_eq!(es_n(ahead.0, ahead.1, 3), "↑3 commits por publicar");
+        assert_eq!(es_n(behind.0, behind.1, 1), "↓1 commit por integrar");
+        assert_eq!(es_n(behind.0, behind.1, 4), "↓4 commits por integrar");
+        assert_eq!(en_n(dirty.0, dirty.1, 1), "1 uncommitted change");
+        assert_eq!(en_n(ahead.0, ahead.1, 2), "↑2 commits to push");
+        assert_eq!(en_n(behind.0, behind.1, 1), "↓1 commit to pull");
     }
 
     #[test]

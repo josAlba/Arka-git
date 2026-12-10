@@ -700,52 +700,55 @@ pub fn MemoryStage(
                         }}
                     </button>
                 </div>
-                <svg
-                    class=move || { if viewport.get().zoom > 1.0 { "mg-svg zoomed" } else { "mg-svg" } }
-                    viewBox=move || viewport.get().view_box()
-                    preserveAspectRatio="xMidYMid meet"
-                    role="img"
-                    aria-label=move || t("memory.stage_title")
-                    on:wheel=move |e: web_sys::WheelEvent| {
-                        let Some((fx, fy)) = canvas_fraction(&e, viewport.get_untracked()) else {
-                            return;
-                        };
-                        e.prevent_default();
-                        let factor = (-e.delta_y() * 0.0015).exp();
-                        viewport.update(|v| *v = v.zoom_at(factor, fx, fy));
-                    }
-                    on:pointerdown=move |e: web_sys::PointerEvent| {
-                        if e.button() == 0 {
-                            drag.set_value(Some((f64::from(e.client_x()), f64::from(e.client_y()))));
+                // C15: el dibujo tiene una escala mínima y se desplaza; los controles quedan fuera.
+                <div class="mg-scroll">
+                    <svg
+                        class=move || { if viewport.get().zoom > 1.0 { "mg-svg zoomed" } else { "mg-svg" } }
+                        viewBox=move || viewport.get().view_box()
+                        preserveAspectRatio="xMidYMid meet"
+                        role="img"
+                        aria-label=move || t("memory.stage_title")
+                        on:wheel=move |e: web_sys::WheelEvent| {
+                            let Some((fx, fy)) = canvas_fraction(&e, viewport.get_untracked()) else {
+                                return;
+                            };
+                            e.prevent_default();
+                            let factor = (-e.delta_y() * 0.0015).exp();
+                            viewport.update(|v| *v = v.zoom_at(factor, fx, fy));
+                        }
+                        on:pointerdown=move |e: web_sys::PointerEvent| {
+                            if e.button() == 0 {
+                                drag.set_value(Some((f64::from(e.client_x()), f64::from(e.client_y()))));
+                                dragged.set_value(false);
+                            }
+                        }
+                        on:pointermove=move |e: web_sys::PointerEvent| {
+                            let Some((lx, ly)) = drag.get_value() else {
+                                return;
+                            };
+                            let (cx, cy) = (f64::from(e.client_x()), f64::from(e.client_y()));
+                            if !dragged.get_value() && (cx - lx).hypot(cy - ly) < 4.0 {
+                                return;
+                            }
+                            dragged.set_value(true);
+                            if let Some((w, h)) = content_size(&e, viewport.get_untracked()) {
+                                viewport.update(|v| *v = v.pan_by((cx - lx) / w, (cy - ly) / h));
+                            }
+                            drag.set_value(Some((cx, cy)));
+                        }
+                        on:pointerup=move |_| drag.set_value(None)
+                        on:pointerleave=move |_| {
+                            drag.set_value(None);
                             dragged.set_value(false);
                         }
-                    }
-                    on:pointermove=move |e: web_sys::PointerEvent| {
-                        let Some((lx, ly)) = drag.get_value() else {
-                            return;
-                        };
-                        let (cx, cy) = (f64::from(e.client_x()), f64::from(e.client_y()));
-                        if !dragged.get_value() && (cx - lx).hypot(cy - ly) < 4.0 {
-                            return;
-                        }
-                        dragged.set_value(true);
-                        if let Some((w, h)) = content_size(&e, viewport.get_untracked()) {
-                            viewport.update(|v| *v = v.pan_by((cx - lx) / w, (cy - ly) / h));
-                        }
-                        drag.set_value(Some((cx, cy)));
-                    }
-                    on:pointerup=move |_| drag.set_value(None)
-                    on:pointerleave=move |_| {
-                        drag.set_value(None);
-                        dragged.set_value(false);
-                    }
-                    on:dblclick=move |_| viewport.set(Viewport::default())
-                >
-                    <g class="mg-lanes">{lanes}</g>
-                    <g class="mg-links">{links}</g>
-                    <g class="mg-exits">{exit}</g>
-                    <g class="mg-nodes">{nodes}</g>
-                </svg>
+                        on:dblclick=move |_| viewport.set(Viewport::default())
+                    >
+                        <g class="mg-lanes">{lanes}</g>
+                        <g class="mg-links">{links}</g>
+                        <g class="mg-exits">{exit}</g>
+                        <g class="mg-nodes">{nodes}</g>
+                    </svg>
+                </div>
             </div>
 
             <div class="mg-legend">

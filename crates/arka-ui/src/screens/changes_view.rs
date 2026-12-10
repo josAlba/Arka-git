@@ -149,9 +149,14 @@ fn FileList(
                     {on_discard
                         .map(|d| {
                             view! {
-                                <button class="btn ghost sm" title="Descartar todos" on:click=move |_| d.run(all())>
+                                <button
+                                    class="btn ghost sm"
+                                    title=move || t("changes.discard_all")
+                                    aria-label=move || t("changes.discard_all")
+                                    on:click=move |_| d.run(all())
+                                >
                                     <span class="icon">
-                                        <Icon name="swap" />
+                                        <Icon name="trash" />
                                     </span>
                                 </button>
                             }
@@ -164,7 +169,7 @@ fn FileList(
         </div>
         <div class="list">
             <Show when=move || files.with(Vec::is_empty)>
-                <div class="muted" style="padding: 10px; font-size: 12px">
+                <div class="muted text-sm" style="padding: 10px">
                     {if staged { t("changes.nothing_staged") } else { t("changes.no_unstaged") }}
                 </div>
             </Show>
@@ -199,7 +204,7 @@ fn FileList(
                             }
                         >
                             <StatusIcon status=st />
-                            <span class="grow ellipsis mono" style="font-size: 12px" title=f.path.clone()>
+                            <span class="grow ellipsis mono text-sm" title=f.path.clone()>
                                 {f.path.clone()}
                             </span>
                             {move || lfs_paths.with(|l| l.contains(&lfs_path)).then(|| view! {
@@ -258,14 +263,15 @@ fn FileList(
                                     view! {
                                         <button
                                             class="btn ghost sm"
-                                            title="Descartar cambios"
+                                            title=move || t("changes.discard_file")
+                                            aria-label=move || t("changes.discard_file")
                                             on:click=move |e| {
                                                 e.stop_propagation();
                                                 d.run(vec![p3.clone()]);
                                             }
                                         >
                                             <span class="icon">
-                                                <Icon name="swap" />
+                                                <Icon name="trash" />
                                             </span>
                                         </button>
                                     }
@@ -1392,7 +1398,7 @@ pub fn ChangesView(
                                     <div class="callout danger">
                                         {move || t("changes.discard_warning")}
                                     </div>
-                                    <ul class="summary-list mono" style="font-size: 12px">
+                                    <ul class="summary-list mono text-sm">
                                         {shown}
                                         {more}
                                     </ul>

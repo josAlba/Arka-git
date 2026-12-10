@@ -671,7 +671,7 @@ pub fn WipPanel(
                     <span class="wip-head-icon" aria-hidden="true"><Icon name="pencil" /></span>
                     <div class="col" style="gap: 2px">
                         <strong>{move || t("changed_files.pending_title")}</strong>
-                        <span class="muted" style="font-size: 12px">
+                        <span class="muted text-sm">
                             <Icon name="branch" /> " " {branch}
                         </span>
                     </div>
@@ -733,72 +733,75 @@ pub fn WipPanel(
                     </div>
                 </Show>
             </div>
-            <Show when=move || groups.with(|groups| groups.is_empty())>
-                <p class="files-empty muted" role="status">
-                    <span class="icon" aria-hidden="true"><Icon name="check" /></span>
-                    " " {move || t("changed_files.no_pending")}
-                </p>
-            </Show>
-            <WipSection
-                title=ts("changed_files.conflict_section")
-                files=conflicted
-                filter=Signal::derive(move || filter.get())
-                collapsed=collapsed
-                selected=selected
-                open=open_conflicts
-                staged=false
-                conflicted=true
-                on_open_changes=open_changes
-                on_context=on_context
-                on_stage=stage
-                on_unstage=unstage
-                on_discard=request_discard
-            />
-            <WipSection
-                title=ts("changed_files.unstaged_section")
-                files=unstaged
-                filter=Signal::derive(move || filter.get())
-                collapsed=collapsed
-                selected=selected
-                open=open_unstaged
-                staged=false
-                conflicted=false
-                on_open_changes=open_changes
-                on_context=on_context
-                on_stage=stage
-                on_unstage=unstage
-                on_discard=request_discard
-            />
-            <WipSection
-                title=ts("changed_files.untracked_section")
-                files=untracked
-                filter=Signal::derive(move || filter.get())
-                collapsed=collapsed
-                selected=selected
-                open=open_untracked
-                staged=false
-                conflicted=false
-                on_open_changes=open_changes
-                on_context=on_context
-                on_stage=stage
-                on_unstage=unstage
-                on_discard=request_discard
-            />
-            <WipSection
-                title=ts("changed_files.staged_section")
-                files=staged
-                filter=Signal::derive(move || filter.get())
-                collapsed=collapsed
-                selected=selected
-                open=open_staged
-                staged=true
-                conflicted=false
-                on_open_changes=open_changes
-                on_context=on_context
-                on_stage=stage
-                on_unstage=unstage
-                on_discard=request_discard
-            />
+            // C2: los archivos tienen scroll propio; el formulario de commit no los tapa.
+            <div class="wip-files">
+                <Show when=move || groups.with(|groups| groups.is_empty())>
+                    <p class="files-empty muted" role="status">
+                        <span class="icon" aria-hidden="true"><Icon name="check" /></span>
+                        " " {move || t("changed_files.no_pending")}
+                    </p>
+                </Show>
+                <WipSection
+                    title=ts("changed_files.conflict_section")
+                    files=conflicted
+                    filter=Signal::derive(move || filter.get())
+                    collapsed=collapsed
+                    selected=selected
+                    open=open_conflicts
+                    staged=false
+                    conflicted=true
+                    on_open_changes=open_changes
+                    on_context=on_context
+                    on_stage=stage
+                    on_unstage=unstage
+                    on_discard=request_discard
+                />
+                <WipSection
+                    title=ts("changed_files.unstaged_section")
+                    files=unstaged
+                    filter=Signal::derive(move || filter.get())
+                    collapsed=collapsed
+                    selected=selected
+                    open=open_unstaged
+                    staged=false
+                    conflicted=false
+                    on_open_changes=open_changes
+                    on_context=on_context
+                    on_stage=stage
+                    on_unstage=unstage
+                    on_discard=request_discard
+                />
+                <WipSection
+                    title=ts("changed_files.untracked_section")
+                    files=untracked
+                    filter=Signal::derive(move || filter.get())
+                    collapsed=collapsed
+                    selected=selected
+                    open=open_untracked
+                    staged=false
+                    conflicted=false
+                    on_open_changes=open_changes
+                    on_context=on_context
+                    on_stage=stage
+                    on_unstage=unstage
+                    on_discard=request_discard
+                />
+                <WipSection
+                    title=ts("changed_files.staged_section")
+                    files=staged
+                    filter=Signal::derive(move || filter.get())
+                    collapsed=collapsed
+                    selected=selected
+                    open=open_staged
+                    staged=true
+                    conflicted=false
+                    on_open_changes=open_changes
+                    on_context=on_context
+                    on_stage=stage
+                    on_unstage=unstage
+                    on_discard=request_discard
+                />
+            </div>
             <CommitForm
                 repo=path.get_value()
                 tab=request_repo.get_value()
@@ -928,7 +931,7 @@ pub fn WipPanel(
                                 <div class="callout danger">
                                     {move || t("changed_files.discard_warning")}
                                 </div>
-                                <ul class="summary-list mono" style="font-size: 12px">
+                                <ul class="summary-list mono text-sm">
                                     {shown}
                                     {more}
                                 </ul>

@@ -260,7 +260,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                                     on:click=move |_| model.set(id.clone())
                                 >
                                     <span class="grow ellipsis">{m.name.clone()}</span>
-                                    <span class="muted mono" style="font-size: 11px">
+                                    <span class="muted mono text-xs">
                                         {m.id.clone()}
                                     </span>
                                 </div>

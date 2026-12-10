@@ -33,7 +33,11 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   `--bg-0..2` y `--on-*` sobre su color) llegan a AA (4,5:1) en los dos temas; los placeholders usan `--fg-2`.
 - **Escala tipográfica (#273)**: `--font-xs` 11 px (mínimo), `--font-sm` 12, `--font-base` 13, `--font-md` 14,
   `--font-lg` 15, `--font-xl` 18, `--font-2xl` 22 y `--font-display` 28 (cifras grandes). `styles.css` no usa
-  `font-size` en px sueltos. Lo comprueba `crates/arka-ui/tests/design_tokens.rs`.
+  `font-size` en px sueltos, y los componentes (`src/**/*.rs`) tampoco los ponen en `style=`: usan clases
+  (`.text-xs`, `.text-sm` u otras propias con tokens). Lo comprueba `crates/arka-ui/tests/design_tokens.rs`.
+- **Jerarquía de texto**: `--fg-1` (secundario) se distingue de `--fg-2` (apagado) en los dos temas. En claro,
+  un `.btn.primary` deshabilitado usa `--bg-3` con `--fg-2`, sin opacidad reducida.
+- **Márgenes de vista**: las vistas de herramientas (Actividad, Salud, …) usan `--space-4` de margen lateral.
 - **Paleta de carriles/worktrees** (8): `#7aa2f7 #9ece6a #e0af68 #f7768e #bb9af7 #2ac3de #ff9e64 #73daca`.
   F-16.6 expone el índice en `WorktreeDto.color` (0–7) y el helper `worktree_color(index)`; las terminales de
   F-18 deben usar el mismo color de su worktree para pestañas, borde e indicadores.
@@ -141,6 +145,8 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   con el árbol de carpetas (`role="tree"`, `aria-level`, `aria-expanded`) y foco visible. `↑/↓` recorren los
   archivos, `←/→` pliegan o despliegan carpetas, `Enter` abre el diff y `Space` prepara o quita el archivo.
   En ancho reducido el panel se pliega con el botón «Panel» y, por debajo de 760 px, se superpone al grafo.
+  En el panel WIP la lista de archivos (`.wip-files`, mínimo 120 px) tiene scroll propio y el `CommitForm`
+  va debajo sin superponerse: a 1024×700 la fila «Sin preparar · Descartar · Preparar» se ve entera.
 - Enlace «Saltar al contenido» como primer foco; los diálogos atrapan `Tab`/`Shift+Tab`, enfocan su primer
   control y devuelven el foco al cerrar. Los errores de formulario se anuncian (`role="alert"`).
 - El grafo es un `listbox` virtualizado con `aria-activedescendant`, `Home`/`End` y texto alternativo para lectores.

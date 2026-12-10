@@ -322,7 +322,7 @@ fn commit_row(d: CommitDetailDto) -> impl IntoView {
                 <strong class="grow ellipsis">{d.summary.clone()}</strong>
                 <span class="muted">{d.author_name.clone()}</span>
             </div>
-            <div class="muted" style="font-size: 12px">
+            <div class="muted text-sm">
                 {tp("wizard.pick_files_one", "wizard.pick_files_many", d.files.len())} {crate::util::format_date(&d.author_date)}
             </div>
         </div>
