@@ -11181,7 +11181,9 @@ h4.assistant-md-h {
 
 /* Formulario de commit al pie del panel WIP (como la columna derecha de un cliente de escritorio). */
 .wip-panel .wip-commit {
-  flex: none;
+  /* C2: encoge con scroll propio antes que salirse del panel en ventanas bajas. */
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: 60%;
   overflow: auto;
   display: flex;
