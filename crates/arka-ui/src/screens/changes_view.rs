@@ -20,6 +20,7 @@ use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::external_tool::ExternalToolButton;
 use crate::components::file_history::{BlamePanel, FileHistoryPanel};
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon};
 use crate::entity_status::{IdentityChip, identity_chip};
 use crate::format::{IdentityWarning, identity_warning};
@@ -915,6 +916,10 @@ pub fn ChangesView(
                                                 {move || t("changes.conflicts_hint")}
                                             </div>
                                         </div>
+                                        <ModelSwitcher
+                                            compact=true
+                                            disabled=Signal::derive(move || resolve_all_running.get())
+                                        />
                                         <button
                                             class="btn ai sm"
                                             on:click=move |_| resolve_all()

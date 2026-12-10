@@ -7,6 +7,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Callout, CommandPreview, Field, Toggle, Wizard};
 use crate::format::format_size;
 use crate::i18n::{t, tf, tp, ts};
@@ -549,7 +550,9 @@ pub fn ReviewWizard(ctx: MemoryCtx) -> impl IntoView {
                             </div>
                             <div class="health-stat">
                                 <span class="muted">{move || t("memory.review.provider")}</span>
-                                <span class="mono ellipsis">{provider}</span>
+                                <span class="mc-plan-model" title=provider>
+                                    <ModelSwitcher on_change=Callback::new(move |()| load_plan()) />
+                                </span>
                             </div>
                         </div>
                         {(n > 0)

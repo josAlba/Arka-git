@@ -14,6 +14,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{
     Avatar, Callout, CommandPreview, Dialog, Empty, Field, Toggle, ViewHeader, Wizard,
 };
@@ -737,6 +738,9 @@ pub(crate) fn CreatePullRequestWizard(
                             <strong>{move || t("github.pr_ai_title")}</strong>
                             <div class="muted">
                                 {move || t("github.pr_ai_hint")}
+                            </div>
+                            <div class="pr-ai-model">
+                                <ModelSwitcher disabled=Signal::derive(move || ai_running.get()) />
                             </div>
                         </div>
                         {move || {

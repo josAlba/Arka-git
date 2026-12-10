@@ -16,6 +16,17 @@ use crate::ipc::call;
 use crate::store::Store;
 use crate::util::spawn;
 
+/// Evento de ventana con el que los selectores abiertos se enteran de un cambio de modelo.
+const MODEL_CHANGED: &str = "arka-ai-model-changed";
+
+fn announce_model_changed() {
+    if let Some(win) = web_sys::window()
+        && let Ok(event) = web_sys::Event::new(MODEL_CHANGED)
+    {
+        let _ = win.dispatch_event(&event);
+    }
+}
+
 #[component]
 pub fn ModelSwitcher(
     /// Tras cambiar de proveedor o modelo (para recalcular estimaciones, etiquetas…).
@@ -24,6 +35,9 @@ pub fn ModelSwitcher(
     /// Desactiva el cambio (p. ej. con un análisis en curso).
     #[prop(optional, into)]
     disabled: Signal<bool>,
+    /// Para barras estrechas: solo el modelo (el proveedor va en el tooltip) y oculto sin IA.
+    #[prop(optional)]
+    compact: bool,
 ) -> impl IntoView {
     let store = Store::get();
     let providers = RwSignal::new(Vec::<SwitchableProvider>::new());
@@ -74,6 +88,15 @@ pub fn ModelSwitcher(
         });
     };
     reload();
+
+    // Si otro selector cambia el modelo, este se pone al día (y avisa a quien lo use).
+    let sync = window_event_listener_untyped(MODEL_CHANGED, move |_| {
+        reload();
+        if let Some(cb) = on_change {
+            cb.run(());
+        }
+    });
+    on_cleanup(move || sync.remove());
 
     let load_models = move |k: AiProviderKind| {
         loading.set(true);
@@ -129,21 +152,26 @@ pub fn ModelSwitcher(
                 Ok(()) => {
                     open.try_set(false);
                     store.success(tf("model_switch.changed", &[("model", model)]), None);
-                    reload();
-                    if let Some(cb) = on_change {
-                        cb.run(());
-                    }
+                    // Todos los selectores (este incluido) recargan y avisan a su pantalla.
+                    announce_model_changed();
                 }
                 Err(e) => store.report(&e, &t("model_switch.failed")),
             }
         });
     };
 
-    let chip_label = move || {
+    let full_label = move || {
         active().map_or_else(
             || t("model_switch.none"),
             |p| format!("{} · {}", p.label, p.model),
         )
+    };
+    let chip_label = move || {
+        if compact {
+            active().map_or_else(|| t("model_switch.none"), |p| p.model)
+        } else {
+            full_label()
+        }
     };
 
     let list = move || {
@@ -197,7 +225,8 @@ pub fn ModelSwitcher(
 
     view! {
         <div
-            class="model-switch"
+            class=if compact { "model-switch compact" } else { "model-switch" }
+            hidden=move || compact && providers.with(Vec::is_empty)
             on:keydown=move |e| {
                 if e.key() == "Escape" && open.get_untracked() {
                     e.stop_propagation();
@@ -211,7 +240,7 @@ pub fn ModelSwitcher(
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded=move || open.get().to_string()
-                title=move || t("model_switch.title")
+                title=move || format!("{} · {}", t("model_switch.title"), full_label())
                 disabled=move || disabled.get()
                 on:click=toggle
             >

@@ -17117,6 +17117,16 @@ button.sig-badge:focus-visible {
 .model-switch-label {
   min-width: 0;
 }
+.model-switch.compact {
+  max-width: 220px;
+}
+.model-switch.compact .model-switch-chip {
+  padding: 2px 8px 2px 6px;
+  font-size: var(--font-xs);
+}
+.model-switch[hidden] {
+  display: none;
+}
 .model-switch-backdrop {
   position: fixed;
   inset: 0;
@@ -18083,4 +18093,12 @@ button.sig-badge:focus-visible {
 /* #276: las cifras de Memoria bajan de la cabecera a una fila compacta. */
 .memory-view > .memory-figures .memory-figure {
   align-items: flex-start;
+}
+
+/* F-12: selector de modelo en el bloque de IA de la PR y en el plan de revisión de la memoria. */
+.pr-ai-model,
+.mc-plan-model {
+  display: flex;
+  min-width: 0;
+  margin-top: 4px;
 }
