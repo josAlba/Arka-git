@@ -274,11 +274,6 @@ pub const DICT: &[Entry] = &[
         "All caught up. Nice work!"
     ),
     entry!(
-        "home.tasks_no_repos",
-        "Añade un repositorio",
-        "Add a repository"
-    ),
-    entry!(
         "home.task_review_pr",
         "Revisar PR #{n} ({repo})",
         "Review PR #{n} ({repo})"
@@ -962,6 +957,36 @@ pub const DICT: &[Entry] = &[
         "repo.stash_empty",
         "No hay cambios que guardar en el stash",
         "There are no changes to stash"
+    ),
+    entry!(
+        "repo.sync_no_remote",
+        "Este repositorio no tiene remotos",
+        "This repository has no remotes"
+    ),
+    entry!(
+        "repo.sync_no_remote_hint",
+        "Añade un remoto (p. ej. «origin») desde la barra lateral para traer, actualizar o publicar.",
+        "Add a remote (e.g. \"origin\") from the sidebar to fetch, pull or push."
+    ),
+    entry!(
+        "repo.sync_detached",
+        "HEAD desacoplado: no hay rama que sincronizar",
+        "Detached HEAD: there is no branch to sync"
+    ),
+    entry!(
+        "repo.sync_detached_hint",
+        "Cambia a una rama o crea una desde este commit y vuelve a intentarlo.",
+        "Switch to a branch or create one from this commit and try again."
+    ),
+    entry!(
+        "repo.sync_no_upstream",
+        "La rama no sigue a ninguna rama remota",
+        "The branch does not track any remote branch"
+    ),
+    entry!(
+        "repo.sync_no_upstream_hint",
+        "Publícala primero con «Publicar»; después podrás actualizarla.",
+        "Push it first with “Push”; then you can pull it."
     ),
     entry!(
         "repo.stash_pop_empty",
@@ -3066,8 +3091,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "graph.column_width_aria",
-        "Ancho de la columna {name}",
-        "Width of the {name} column"
+        "Ancho de la columna {column}",
+        "Width of the {column} column"
     ),
     entry!(
         "graph.column_reset_hint",
@@ -13863,6 +13888,154 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Cada marcador que pasa una llamada literal `tf("clave", &[("x", …)])` aparece como
+    /// `{x}` en los dos idiomas de la clave (si no, el texto sale sin sustituir).
+    #[test]
+    fn tf_placeholders_match_the_dictionary() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut calls = Vec::new();
+        visit_tf_calls(&root, &mut calls);
+        assert!(!calls.is_empty(), "no se encontró ninguna llamada a tf");
+        for (file, key, names) in calls {
+            let Some(entry) = entry(&key) else {
+                continue;
+            };
+            for name in names {
+                let marker = format!("{{{name}}}");
+                assert!(
+                    entry.es.contains(&marker) && entry.en.contains(&marker),
+                    "{file}: tf(\"{key}\") pasa «{name}», pero el texto no tiene {marker}"
+                );
+            }
+        }
+    }
+
+    fn visit_tf_calls(path: &Path, calls: &mut Vec<(String, String, Vec<String>)>) {
+        let Ok(entries) = fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                visit_tf_calls(&path, calls);
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && path.file_name().is_some_and(|name| name != "i18n.rs")
+            {
+                let source = fs::read_to_string(&path).unwrap();
+                for (key, names) in tf_calls(&source) {
+                    calls.push((path.display().to_string(), key, names));
+                }
+            }
+        }
+    }
+
+    /// Salta un literal de cadena que empieza en `start` (`"`); devuelve el índice tras él.
+    fn skip_string(bytes: &[u8], start: usize) -> usize {
+        let mut i = start + 1;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\\' => i += 2,
+                b'"' => return i + 1,
+                _ => i += 1,
+            }
+        }
+        i
+    }
+
+    fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    }
+
+    /// Llamadas `tf("clave", &[("a", …), ("b", …)])` con clave y marcadores literales.
+    fn tf_calls(source: &str) -> Vec<(String, Vec<String>)> {
+        let bytes = source.as_bytes();
+        let mut found = Vec::new();
+        let mut offset = 0;
+        while let Some(pos) = source[offset..].find("tf(") {
+            let at = offset + pos;
+            offset = at + 3;
+            let boundary = source[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            if !boundary {
+                continue;
+            }
+            let mut i = skip_ws(bytes, at + 3);
+            if bytes.get(i) != Some(&b'"') {
+                continue;
+            }
+            let key_end = skip_string(bytes, i);
+            let key = source[i + 1..key_end - 1].to_string();
+            i = skip_ws(bytes, key_end);
+            if bytes.get(i) != Some(&b',') {
+                continue;
+            }
+            i = skip_ws(bytes, i + 1);
+            if !source[i..].starts_with("&[") {
+                continue;
+            }
+            i += 2;
+            let mut names = Vec::new();
+            loop {
+                i = skip_ws(bytes, i);
+                if bytes.get(i) != Some(&b'(') {
+                    break;
+                }
+                i = skip_ws(bytes, i + 1);
+                if bytes.get(i) != Some(&b'"') {
+                    break;
+                }
+                let name_end = skip_string(bytes, i);
+                names.push(source[i + 1..name_end - 1].to_string());
+                // Hasta el `)` que cierra la tupla, saltando cadenas y anidamientos.
+                let mut depth = 1;
+                i = name_end;
+                while i < bytes.len() && depth > 0 {
+                    match bytes[i] {
+                        b'"' => {
+                            i = skip_string(bytes, i);
+                            continue;
+                        }
+                        b'(' | b'[' | b'{' => depth += 1,
+                        b')' | b']' | b'}' => depth -= 1,
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                i = skip_ws(bytes, i);
+                if bytes.get(i) == Some(&b',') {
+                    i += 1;
+                }
+            }
+            found.push((key, names));
+        }
+        found
+    }
+
+    #[test]
+    fn tf_call_parser_reads_literal_placeholders() {
+        let src = r#"let a = tf("x.y", &[("column", t("z")), ("n", format!("{}", 1))]);
+            let b = tf(
+                "x.z",
+                &[("name", name.clone())],
+            );
+            let c = tf(key, &[("n", n)]);"#;
+        assert_eq!(
+            tf_calls(src),
+            vec![
+                (
+                    "x.y".to_string(),
+                    vec!["column".to_string(), "n".to_string()]
+                ),
+                ("x.z".to_string(), vec!["name".to_string()]),
+            ]
+        );
     }
 
     #[test]

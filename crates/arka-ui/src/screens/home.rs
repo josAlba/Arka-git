@@ -979,14 +979,6 @@ fn Dashboard(
                             let repos = data.recents.data.with(|r| r.as_ref().map(Vec::len));
                             return match dashboard::tasks_empty(repos) {
                                 TasksEmpty::Loading => view! { <div class="dash-skeleton block"></div> }.into_any(),
-                                TasksEmpty::NoRepos => view! {
-                                    <p class="dash-muted-block">
-                                        <button class="dash-link" on:click=move |_| on_open.run(())>
-                                            <Icon name="plus" /> {move || t("home.tasks_no_repos")}
-                                        </button>
-                                    </p>
-                                }
-                                    .into_any(),
                                 TasksEmpty::AllDone => view! { <p class="dash-muted-block">{move || t("home.tasks_empty")}</p> }.into_any(),
                             };
                         }

@@ -285,17 +285,16 @@ pub enum SuggestionAction {
 pub enum TasksEmpty {
     /// Aún se cargan los repositorios.
     Loading,
-    /// No hay repositorios: «Añade un repositorio».
-    NoRepos,
-    /// Hay repositorios y no queda nada pendiente.
+    /// No queda nada pendiente.
     AllDone,
 }
 
 /// `repo_count` es `None` mientras se cargan los repositorios recientes.
+///
+/// Con 0 repositorios Inicio muestra la bienvenida ([`is_first_run`]), no este panel.
 pub fn tasks_empty(repo_count: Option<usize>) -> TasksEmpty {
     match repo_count {
         None => TasksEmpty::Loading,
-        Some(0) => TasksEmpty::NoRepos,
         Some(_) => TasksEmpty::AllDone,
     }
 }
@@ -748,8 +747,9 @@ mod tests {
     }
 
     #[test]
-    fn issue_272_empty_tasks_ask_to_add_a_repository() {
-        assert_eq!(tasks_empty(Some(0)), TasksEmpty::NoRepos);
+    fn issue_272_empty_tasks_wait_for_the_repositories() {
+        // Sin repositorios no se llega al panel: Inicio enseña la bienvenida.
+        assert!(is_first_run(Some(0)));
         assert_eq!(tasks_empty(None), TasksEmpty::Loading);
         assert_eq!(tasks_empty(Some(3)), TasksEmpty::AllDone);
     }

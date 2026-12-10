@@ -134,6 +134,25 @@ pub fn graph_header_icon(graph_width: f64) -> bool {
     graph_width >= GRAPH_HEADER_ICON_MIN
 }
 
+/// Elementos dentro del cajón cuyo `Escape` no debe cerrarlo: diálogos pintados en línea
+/// (escuchan en `window`, así que el cajón vería el evento antes) y campos de texto (perder el
+/// mensaje de un commit a medio escribir no es aceptable).
+pub const DRAWER_ESCAPE_IGNORE: &str =
+    ".overlay, [role=dialog], input, textarea, select, [contenteditable]";
+
+/// ¿Un `keydown` que llega al cajón del detalle debe cerrarlo?
+///
+/// Solo `Escape`, solo si nadie lo ha consumido, solo en modo cajón y nunca si sale de un
+/// diálogo o de un campo editable ([`DRAWER_ESCAPE_IGNORE`]).
+pub fn drawer_escape_closes(
+    key: &str,
+    default_prevented: bool,
+    mode: DetailMode,
+    from_dialog_or_field: bool,
+) -> bool {
+    key == "Escape" && !default_prevented && mode == DetailMode::Drawer && !from_dialog_or_field
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,5 +259,50 @@ mod tests {
         assert!(graph_header_icon(GRAPH_HEADER_ICON_MIN));
         assert!(!graph_header_icon(20.0));
         assert!(!graph_header_icon(0.0));
+    }
+
+    #[test]
+    fn issue_269_escape_cierra_el_cajon_solo_fuera_de_dialogos_y_campos() {
+        assert!(drawer_escape_closes(
+            "Escape",
+            false,
+            DetailMode::Drawer,
+            false
+        ));
+        // Escribiendo el mensaje del commit o dentro de un diálogo en línea: no se cierra.
+        assert!(!drawer_escape_closes(
+            "Escape",
+            false,
+            DetailMode::Drawer,
+            true
+        ));
+        assert!(!drawer_escape_closes(
+            "Escape",
+            true,
+            DetailMode::Drawer,
+            false
+        ));
+        assert!(!drawer_escape_closes(
+            "Escape",
+            false,
+            DetailMode::Docked,
+            false
+        ));
+        assert!(!drawer_escape_closes(
+            "Enter",
+            false,
+            DetailMode::Drawer,
+            false
+        ));
+        for sel in [
+            ".overlay",
+            "[role=dialog]",
+            "input",
+            "textarea",
+            "select",
+            "[contenteditable]",
+        ] {
+            assert!(DRAWER_ESCAPE_IGNORE.contains(sel), "{sel}");
+        }
     }
 }

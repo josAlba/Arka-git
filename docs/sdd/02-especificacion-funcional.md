@@ -630,7 +630,9 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   operaciones destructivas conservan sus confirmaciones y wizards.
 - **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
   `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas, `Ctrl/Cmd+,` ajustes y (#280)
-  `Ctrl/Cmd+Shift+F` fetch, `Ctrl/Cmd+Shift+L` pull y `Ctrl/Cmd+Shift+P` push del repositorio activo. La ayuda se
+  `Ctrl/Cmd+Shift+F` fetch, `Ctrl/Cmd+Shift+L` pull y `Ctrl/Cmd+Shift+P` push del repositorio activo, con las
+  mismas reglas que los botones de la barra (sin rama remota, push publica la rama; sin remoto, con HEAD
+  desacoplado o, en pull, sin rama remota, un aviso explica por qué no se hace nada). La ayuda se
   pinta desde el mismo registro que resuelve los eventos y añade la sección **Grafo** con `G` y las teclas que
   solo actúan con el foco en el grafo (`↑/↓`, `Home/End`, `Enter/Espacio`, `←/→`, `Tab/Shift+Tab`, `+/-`, `0`,
   `F`, `Ctrl/Cmd+F`, `Esc`).

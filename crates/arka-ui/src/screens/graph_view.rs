@@ -26,7 +26,9 @@ use crate::components::ui::{Avatar, Dialog, Empty, ErrorState, Splitter};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
 use crate::history_filters::{active_filter_count, active_filters_label};
-use crate::history_layout::{DetailMode, Panels, history_layout};
+use crate::history_layout::{
+    DRAWER_ESCAPE_IGNORE, DetailMode, Panels, drawer_escape_closes, history_layout,
+};
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
@@ -539,7 +541,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
         view! {
             <aside class="detail" aria-label=move || t("graph.detail_title")>
                 <section>
-                    <div style="font-size: 15px; font-weight: 600; margin-bottom: 6px">{d.summary.clone()}</div>
+                    <div class="detail-summary">{d.summary.clone()}</div>
                     {(!d.body.is_empty())
                         .then(|| {
                             view! {
@@ -552,7 +554,7 @@ fn CommitDetail(repo: String, #[prop(into)] hash: Signal<String>) -> impl IntoVi
                         <Avatar name=d.author_name.clone() email=d.author_email.clone() size=28 />
                         <div class="col" style="gap: 0">
                             <strong>{d.author_name.clone()}</strong>
-                            <span class="muted" style="font-size: 12px">
+                            <span class="muted detail-author-meta">
                                 {format!("{} · {}", d.author_email, format_date(&d.author_date))}
                             </span>
                         </div>
@@ -1088,14 +1090,14 @@ pub fn GraphView(
                             <div
                                 id="history-columns"
                                 role="group"
+                                class="columns-popover"
                                 aria-label=move || t("graph.columns_aria")
-                                style="position: absolute; right: 0; top: calc(100% + 4px); z-index: 51; min-width: 230px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-2); box-shadow: var(--shadow-md); display: flex; flex-direction: column; gap: 8px; text-align: left;"
                             >
-                                <strong style="font-size: 12px">{move || t("graph.columns")}</strong>
-                                <span class="muted" style="font-size: 11px">
+                                <strong class="columns-popover-title">{move || t("graph.columns")}</strong>
+                                <span class="muted columns-popover-hint">
                                     {move || t("graph.column_show")}
                                 </span>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_graph)
@@ -1105,11 +1107,11 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_graph")}</span>
                                 </label>
-                                <div class="col" style="gap: 4px">
-                                    <span class="muted" style="font-size: 11px">
+                                <div class="col columns-group">
+                                    <span class="muted columns-popover-hint">
                                         {move || t("graph.column_author")}
                                     </span>
-                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <label class="row columns-option">
                                         <input
                                             type="radio"
                                             name="graph-author-mode"
@@ -1125,7 +1127,7 @@ pub fn GraphView(
                                         />
                                         <span>{move || t("graph.column_author_avatar_name")}</span>
                                     </label>
-                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <label class="row columns-option">
                                         <input
                                             type="radio"
                                             name="graph-author-mode"
@@ -1141,7 +1143,7 @@ pub fn GraphView(
                                         />
                                         <span>{move || t("graph.column_author_avatar_only")}</span>
                                     </label>
-                                    <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                    <label class="row columns-option">
                                         <input
                                             type="radio"
                                             name="graph-author-mode"
@@ -1158,7 +1160,7 @@ pub fn GraphView(
                                         <span>{move || t("graph.column_author_hidden")}</span>
                                     </label>
                                 </div>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_date)
@@ -1168,10 +1170,7 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_date")}</span>
                                 </label>
-                                <label
-                                    class="row"
-                                    style="gap: 6px; font-size: 12px; cursor: pointer; padding-left: 18px"
-                                >
+                                <label class="row columns-option nested">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.relative_date)
@@ -1184,7 +1183,7 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_relative_date")}</span>
                                 </label>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_hash)
@@ -1194,7 +1193,7 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_hash")}</span>
                                 </label>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_refs)
@@ -1204,7 +1203,7 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_refs")}</span>
                                 </label>
-                                <label class="row" style="gap: 6px; font-size: 12px; cursor: pointer">
+                                <label class="row columns-option">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || columns.with(|c| c.show_badges)
@@ -1226,12 +1225,12 @@ pub fn GraphView(
                                     {move || format!(" {}", t("graph.columns_reset"))}
                                 </button>
                                 <div class="graph-legend">
-                                    <span class="muted" style="font-size: 11px">{move || t("graph.legend")}</span>
-                                    <span class="row" style="gap: 4px"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
-                                    <span class="row" style="gap: 4px"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
-                                    <span class="row" style="gap: 4px"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
-                                    <span style="color: var(--accent)">{move || t("graph.legend_unpushed")}</span>
-                                    <span style="color: var(--warn)">{move || t("graph.legend_incoming")}</span>
+                                    <span class="muted columns-popover-hint">{move || t("graph.legend")}</span>
+                                    <span class="row graph-legend-item"><Icon name="computer" /> " " {move || t("graph.legend_local")}</span>
+                                    <span class="row graph-legend-item"><Icon name="cloud" /> " " {move || t("graph.legend_remote")}</span>
+                                    <span class="row graph-legend-item"><Icon name="computer" /><Icon name="cloud" /> " " {move || t("graph.legend_synced")}</span>
+                                    <span class="graph-legend-unpushed">{move || t("graph.legend_unpushed")}</span>
+                                    <span class="graph-legend-incoming">{move || t("graph.legend_incoming")}</span>
                                 </div>
                             </div>
                         </Show>
@@ -1855,7 +1854,15 @@ pub fn GraphView(
                 hidden=move || (!panel_open.get()).then_some("")
                 // #269: el cajón superpuesto se cierra con Escape (vuelve el foco al historial).
                 on:keydown=move |e: web_sys::KeyboardEvent| {
-                    if e.key() == "Escape" && !e.default_prevented() && detail_drawer() {
+                    // Un Escape que sale de un diálogo en línea o de un campo (el mensaje del
+                    // commit del panel WIP) no cierra el cajón: perdería lo escrito.
+                    let from_dialog_or_field = e
+                        .target()
+                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                        .and_then(|el| el.closest(DRAWER_ESCAPE_IGNORE).ok().flatten())
+                        .is_some();
+                    let mode = layout.with_untracked(|l| l.detail);
+                    if drawer_escape_closes(&e.key(), e.default_prevented(), mode, from_dialog_or_field) {
                         e.prevent_default();
                         panel_open.set(false);
                         if let Some(el) = document().query_selector(".graph-scroll").ok().flatten()

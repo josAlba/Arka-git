@@ -4,8 +4,6 @@
 //!
 //! - **Vistas**: orden de las pestañas, con cuatro principales (Historial · Cambios ·
 //!   GitHub · Salud) y el resto en el menú «Herramientas».
-//! - **Barra de herramientas**: grupos de acciones (Sincronizar · Rama · Stash · Integrar ·
-//!   Paneles) en lugar de una fila de doce botones sueltos.
 //! - **Remotos de la barra lateral**: cada remoto aparece una sola vez, con sus ramas
 //!   debajo de su configuración (antes «origin» salía dos veces).
 //! - **Worktrees**: qué worktree está activo para el selector de la barra del repositorio.
@@ -31,66 +29,6 @@ pub const VIEW_ORDER: [RepoView; 12] = [
 
 /// Número de vistas principales (siempre a la vista si caben).
 pub const PRIMARY_VIEWS: usize = 4;
-
-/// Las vistas principales: Historial, Cambios, GitHub y Salud.
-pub fn primary_views() -> &'static [RepoView] {
-    &VIEW_ORDER[..PRIMARY_VIEWS]
-}
-
-/// Las vistas que van al menú «Herramientas».
-pub fn tool_views() -> &'static [RepoView] {
-    &VIEW_ORDER[PRIMARY_VIEWS..]
-}
-
-/// Grupo de acciones de la barra de herramientas del repositorio.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolbarGroup {
-    /// Traer, Actualizar y Publicar.
-    Sync,
-    /// Nueva rama.
-    Branch,
-    /// Guardar en el stash y recuperar el último.
-    Stash,
-    /// Fusión, rebase, reset y parches.
-    Integrate,
-    /// Asistente, Auditoría, Terminal y carpeta.
-    Panels,
-}
-
-/// Orden de los grupos en la barra, de izquierda a derecha.
-pub const TOOLBAR_GROUPS: [ToolbarGroup; 5] = [
-    ToolbarGroup::Sync,
-    ToolbarGroup::Branch,
-    ToolbarGroup::Stash,
-    ToolbarGroup::Integrate,
-    ToolbarGroup::Panels,
-];
-
-impl ToolbarGroup {
-    /// Controles de primer nivel que ocupa el grupo en la barra (un botón dividido cuenta
-    /// como uno). Los paneles son iconos sin texto, así que pesan menos que un botón.
-    pub fn controls(self) -> usize {
-        match self {
-            ToolbarGroup::Sync => 3,
-            ToolbarGroup::Branch | ToolbarGroup::Stash | ToolbarGroup::Integrate => 1,
-            ToolbarGroup::Panels => 4,
-        }
-    }
-
-    /// Si el grupo muestra iconos sin etiqueta visible (con nombre accesible y tooltip).
-    pub fn icon_only(self) -> bool {
-        matches!(self, ToolbarGroup::Panels)
-    }
-}
-
-/// Botones con texto visible en la barra (los grupos de solo iconos no cuentan).
-pub fn labelled_toolbar_controls() -> usize {
-    TOOLBAR_GROUPS
-        .iter()
-        .filter(|g| !g.icon_only())
-        .map(|g| g.controls())
-        .sum()
-}
 
 /// Ramas remotas agrupadas por remoto: un grupo por nombre, sin repetir.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,9 +95,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn issue_281_las_vistas_principales_son_historial_cambios_github_y_salud() {
+    fn issue_281_las_pestanas_principales_van_primero_y_ninguna_se_repite() {
         assert_eq!(
-            primary_views(),
+            &VIEW_ORDER[..PRIMARY_VIEWS],
             &[
                 RepoView::Graph,
                 RepoView::Changes,
@@ -167,39 +105,12 @@ mod tests {
                 RepoView::Health
             ]
         );
-    }
-
-    #[test]
-    fn issue_281_el_resto_de_vistas_va_a_herramientas_sin_repetir_ninguna() {
-        let tools = tool_views();
-        assert_eq!(tools.len(), VIEW_ORDER.len() - PRIMARY_VIEWS);
-        assert!(tools.contains(&RepoView::Activity));
-        assert!(tools.contains(&RepoView::Notes));
         for (i, v) in VIEW_ORDER.iter().enumerate() {
             assert!(
                 !VIEW_ORDER[i + 1..].contains(v),
                 "{v:?} aparece dos veces en las pestañas"
             );
         }
-    }
-
-    #[test]
-    fn issue_281_la_barra_de_herramientas_agrupa_las_acciones() {
-        assert_eq!(
-            TOOLBAR_GROUPS,
-            [
-                ToolbarGroup::Sync,
-                ToolbarGroup::Branch,
-                ToolbarGroup::Stash,
-                ToolbarGroup::Integrate,
-                ToolbarGroup::Panels,
-            ]
-        );
-        // Antes había doce botones con texto; ahora seis (Traer, Actualizar, Publicar,
-        // Rama, Stash e Integrar) y los paneles son iconos.
-        assert_eq!(labelled_toolbar_controls(), 6);
-        assert!(ToolbarGroup::Panels.icon_only());
-        assert!(!ToolbarGroup::Sync.icon_only());
     }
 
     #[test]

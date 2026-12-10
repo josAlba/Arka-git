@@ -65,8 +65,10 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
 - **Historial con paneles abiertos (#269)**: la decisión es pura (`history_layout.rs`) y depende del ancho de la
   ventana y de los paneles abiertos. Prioridad: el asistente manda; si con él abierto el historial acoplado se
   quedaría por debajo de 560 px, el detalle del commit pasa a un **cajón superpuesto** a la derecha (se cierra con
-  `Escape` o con su botón; la barra lateral no cambia). El mensaje conserva al menos 240 px: antes ceden las
-  columnas de metadatos (autor, luego hash, luego fecha). Por debajo de 1366 px la columna «Rama / Tag» pasa a
+  `Escape` o con su botón; la barra lateral no cambia). Un `Escape` que sale de un campo de texto (el mensaje del
+  commit) o de un diálogo pintado dentro del cajón no lo cierra. El mensaje conserva al menos 240 px: antes ceden
+  las columnas de metadatos (autor, luego hash, luego fecha); en la cabecera se ocultan sin recrearse, así que un
+  separador que se está arrastrando no pierde el puntero ni el foco. Por debajo de 1366 px la columna «Rama / Tag» pasa a
   chips al inicio del mensaje (se siguen pudiendo arrastrar). La cabecera del grafo muestra un icono, o nada si
   no cabe entero.
 
@@ -160,7 +162,9 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   hash/autor o el estado como texto secundario) solo aparecen al escribir y como mucho 8 por sección.
 - Registro central de atajos: `Ctrl/Cmd+K`, `Ctrl/Cmd+/` (ayuda), `Ctrl/Cmd+J` (terminal), `Ctrl/Cmd+I`
   (asistente), `Ctrl/Cmd+Enter` (commit), `Ctrl/Cmd+1..5` (vistas), `Ctrl/Cmd+,` (ajustes) y, desde #280,
-  `Ctrl/Cmd+Shift+F` (fetch), `Ctrl/Cmd+Shift+L` (pull) y `Ctrl/Cmd+Shift+P` (push). Se descartan `Ctrl+Shift+U`
+  `Ctrl/Cmd+Shift+F` (fetch), `Ctrl/Cmd+Shift+L` (pull) y `Ctrl/Cmd+Shift+P` (push). Los atajos y la paleta
+  siguen las reglas de la barra (`sync_rules.rs`): sin rama remota, publicar hace `push --set-upstream`; sin
+  remoto, con HEAD desacoplado o (al actualizar) sin rama remota se explica el motivo con un aviso. Se descartan `Ctrl+Shift+U`
   (IBus lo reserva en Linux) y las flechas (las usa el grafo); `Ctrl/Cmd+F` sigue siendo la búsqueda del grafo
   inmersivo, que ignora la variante con Shift.
 - `Kbd` (`components/kbd.rs`) pinta cualquier combinación: símbolos nativos en macOS (`⌘⇧K`, `↩`, `⇥`) y

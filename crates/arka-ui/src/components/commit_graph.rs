@@ -110,6 +110,14 @@ fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
     }
 }
 
+/// Columnas de metadatos de la cabecera (para marcar la última visible).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MetaColumn {
+    Author,
+    Date,
+    Hash,
+}
+
 /// #157: separador arrastrable de una columna.
 ///
 /// Un `div` con captura de puntero permite arrastrar en horizontal; las flechas del
@@ -721,21 +729,34 @@ pub fn CommitGraph(
     };
 
     // #157: cabecera fija, fuera del scroller, con los mismos anchos que las filas.
-    // Su estructura solo depende de qué columnas se ven: los anchos son estilos reactivos,
-    // así el separador que se está arrastrando no se vuelve a crear (y no pierde la
-    // captura del puntero) en cada cambio de ancho.
+    // Su estructura solo depende de las columnas que eligió el usuario: los anchos son
+    // estilos reactivos y las columnas que quita el ajuste (#269, `meta`) se ocultan con
+    // `hidden`. Así el separador que se está arrastrando (o que tiene el foco) no se vuelve
+    // a crear en cada `pointermove`, aunque el ajuste esconda otra columna por el camino.
     let visibility = Memo::new(move |_| {
-        let m = meta.get();
         columns.with(|c| {
             (
                 c.show_graph,
-                m.author,
-                m.date,
-                m.hash,
+                author_column_visible(c.author_mode),
+                c.show_date,
+                c.show_hash,
                 c.show_refs && !refs_inline.get(),
             )
         })
     });
+    // Última columna de metadatos visible: su separador no sobresale por la derecha.
+    let last_meta = move || {
+        let m = meta.get();
+        if m.hash {
+            Some(MetaColumn::Hash)
+        } else if m.date {
+            Some(MetaColumn::Date)
+        } else if m.author {
+            Some(MetaColumn::Author)
+        } else {
+            None
+        }
+    };
     let header = move || {
         let (show_graph, show_author, show_date, show_hash, show_refs) = visibility.get();
         view! {
@@ -791,6 +812,8 @@ pub fn CommitGraph(
                 {show_author.then(|| view! {
                     <div
                         class="graph-col"
+                        class:trailing=move || last_meta() == Some(MetaColumn::Author)
+                        hidden=move || (!meta.get().author).then_some("")
                         style=move || format!("width: {}px; padding-left: 7px", columns.with(|c| c.author_width))
                     >
                         <span class="graph-col-label">{move || t("graph.column_author")}</span>
@@ -807,6 +830,8 @@ pub fn CommitGraph(
                 {show_date.then(|| view! {
                     <div
                         class="graph-col end"
+                        class:trailing=move || last_meta() == Some(MetaColumn::Date)
+                        hidden=move || (!meta.get().date).then_some("")
                         style=move || format!("width: {}px; padding-left: 7px", columns.with(|c| c.date_width))
                     >
                         <span class="graph-col-label">{move || t("graph.column_date")}</span>
@@ -823,6 +848,8 @@ pub fn CommitGraph(
                 {show_hash.then(|| view! {
                     <div
                         class="graph-col"
+                        class:trailing=move || last_meta() == Some(MetaColumn::Hash)
+                        hidden=move || (!meta.get().hash).then_some("")
                         style=move || format!("width: {}px; padding-left: 7px", columns.with(|c| c.hash_width))
                     >
                         <span class="graph-col-label">{move || t("graph.column_hash")}</span>

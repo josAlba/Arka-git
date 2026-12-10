@@ -49,6 +49,7 @@ use crate::repo_bars::{group_remote_branches, remote_branch_label};
 use crate::review::branch_target;
 use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
+use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
 use crate::util::{spawn, use_async};
 
 #[component]
@@ -1184,9 +1185,41 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         };
         palette_command.set(None);
         match command {
-            RepoCommand::Fetch => remote_op(RemoteOp::Fetch),
-            RepoCommand::Pull => remote_op(RemoteOp::Pull),
-            RepoCommand::Push => remote_op(RemoteOp::Push),
+            // #280: atajos y paleta siguen las mismas reglas que los botones de la barra.
+            RepoCommand::Fetch | RepoCommand::Pull | RepoCommand::Push => {
+                let request = match command {
+                    RepoCommand::Fetch => SyncRequest::Fetch,
+                    RepoCommand::Pull => SyncRequest::Pull,
+                    _ => SyncRequest::Push,
+                };
+                // Mientras cargan el estado o las ramas no se decide nada (la barra tampoco).
+                let Some((on_branch, has_upstream)) = status.data.with_untracked(|s| {
+                    s.as_ref()
+                        .map(|s| (s.branch.is_some(), s.upstream.is_some()))
+                }) else {
+                    return;
+                };
+                let Some(has_remote) = branches
+                    .data
+                    .with_untracked(|b| b.as_ref().map(|b| !b.remotes.is_empty()))
+                else {
+                    return;
+                };
+                let state = SyncState {
+                    has_remote,
+                    on_branch,
+                    has_upstream,
+                };
+                match decide_sync(request, state) {
+                    SyncDecision::Fetch => remote_op(RemoteOp::Fetch),
+                    SyncDecision::Pull => remote_op(RemoteOp::Pull),
+                    SyncDecision::Push => remote_op(RemoteOp::Push),
+                    SyncDecision::Publish => remote_op(RemoteOp::Publish),
+                    SyncDecision::Blocked(block) => {
+                        store.toast(ToastKind::Info, block.title(), Some(block.hint()));
+                    }
+                }
+            }
             RepoCommand::NewBranch => {
                 let from = status
                     .data

@@ -3847,8 +3847,13 @@ kbd {
   top: 2px;
   bottom: 2px;
 }
-.graph-col:last-child .graph-column-resizer {
+.graph-col:last-child .graph-column-resizer,
+.graph-col.trailing .graph-column-resizer {
   right: 0;
+}
+/* #269: columnas que quita el ajuste de ancho; el nodo sigue montado (no pierde el arrastre). */
+.graph-col[hidden] {
+  display: none;
 }
 .graph-node-ring {
   transform-box: fill-box;
@@ -3995,6 +4000,14 @@ kbd {
 .detail section {
   padding: 14px 16px;
   border-bottom: 1px solid var(--border);
+}
+.detail-summary {
+  font-size: var(--font-lg);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.detail-author-meta {
+  font-size: var(--font-sm);
 }
 .file-row {
   display: flex;
@@ -10899,6 +10912,49 @@ h4.assistant-md-h {
 .btn.graph-action .icon svg {
   width: 14px;
   height: 14px;
+}
+/* «Columnas» del historial: popover anclado bajo su botón. */
+.columns-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 51;
+  min-width: 230px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.columns-popover-title {
+  font-size: var(--font-sm);
+}
+.columns-popover-hint {
+  font-size: var(--font-xs);
+}
+.columns-group {
+  gap: 4px;
+}
+.columns-option {
+  gap: 6px;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+.columns-option.nested {
+  padding-left: 18px;
+}
+.graph-legend-item {
+  gap: 4px;
+}
+.graph-legend-unpushed {
+  color: var(--accent);
+}
+.graph-legend-incoming {
+  color: var(--warn);
 }
 .graph-legend {
   display: flex;

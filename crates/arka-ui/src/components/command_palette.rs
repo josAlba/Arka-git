@@ -164,23 +164,36 @@ fn execute_command(store: Store, spec: CommandSpec) {
 }
 
 /// #280: lleva a la rama, al commit o al archivo elegido con las acciones ya existentes.
+///
+/// La vista y la pestaña van con la ruta de la pestaña; el filtro, la selección y el foco de
+/// Cambios, con el worktree activo, que es donde escuchan `GraphView` y `ChangesView`.
 fn open_target(store: Store, repo: &str, goal: CommandTarget) {
+    let wt = active_worktree(store, repo);
     store.set_active(Active::Repo(repo.to_string()));
     match goal {
         CommandTarget::Branch { name, head } => {
-            store.unfilter_branch(repo, &name);
+            store.unfilter_branch(&wt, &name);
             store.set_view(repo, RepoView::Graph);
-            store.reveal_commit(repo, head);
+            store.reveal_commit(&wt, head);
         }
         CommandTarget::Commit { hash } => {
             store.set_view(repo, RepoView::Graph);
-            store.reveal_commit(repo, hash);
+            store.reveal_commit(&wt, hash);
         }
         CommandTarget::File { path, staged } => {
             store.set_view(repo, RepoView::Changes);
-            store.request_changes_focus(repo, path, staged);
+            store.request_changes_focus(&wt, path, staged);
         }
     }
+}
+
+/// Worktree activo de la pestaña `repo` (la propia ruta si no hay ninguno elegido).
+fn active_worktree(store: Store, repo: &str) -> String {
+    store
+        .repo(repo)
+        .worktree
+        .get_untracked()
+        .unwrap_or_else(|| repo.to_string())
 }
 
 fn require_repo(store: Store, repo: Option<String>) -> Option<String> {
@@ -315,24 +328,21 @@ pub fn CommandPalette() -> impl IntoView {
                 .map(|spec| spec.with_repo(repo))
                 .collect::<Vec<_>>()
         };
-        let status_repo = repo.clone();
+        // Las consultas van contra el worktree activo (lo que se ve en Historial y Cambios); los
+        // comandos se etiquetan con la pestaña, y `open_target` vuelve a resolver el worktree.
+        let wt = active_worktree(store, &repo);
+        let (status_repo, status_wt) = (repo.clone(), wt.clone());
         spawn(async move {
-            if let Ok(status) = call(VcStatus {
-                repo: status_repo.clone(),
-            })
-            .await
+            if let Ok(status) = call(VcStatus { repo: status_wt }).await
                 && fresh()
             {
                 staged.try_set(!status.staged.is_empty());
                 file_items.try_set(with_repo(commands::file_commands(&status), &status_repo));
             }
         });
-        let branches_repo = repo.clone();
+        let (branches_repo, branches_wt) = (repo.clone(), wt.clone());
         spawn(async move {
-            if let Ok(branches) = call(VcBranches {
-                repo: branches_repo.clone(),
-            })
-            .await
+            if let Ok(branches) = call(VcBranches { repo: branches_wt }).await
                 && fresh()
             {
                 let mut all = branches.local;
@@ -340,10 +350,10 @@ pub fn CommandPalette() -> impl IntoView {
                 branch_items.try_set(with_repo(commands::branch_commands(&all), &branches_repo));
             }
         });
-        let filter = store.repo(&repo).filter.get_untracked();
+        let filter = store.repo(&wt).filter.get_untracked();
         spawn(async move {
             if let Ok(page) = call(VcHistory {
-                repo: repo.clone(),
+                repo: wt,
                 filter,
                 skip: 0,
                 limit: PALETTE_COMMITS,
