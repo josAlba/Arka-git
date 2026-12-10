@@ -32,7 +32,8 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await expect(rows).toHaveCount(submodules.length);
     await expect(rows.first()).toContainText('vendor/lib');
     await expect(rows.first()).toContainText('https://github.com/arka/lib.git');
-    await expect(rows.first().locator('.submodule-state')).toHaveText('Al día');
+    // #278: con commits nuevos en su rama remota ya no dice «Al día».
+    await expect(rows.first().locator('.submodule-state')).toHaveText('Por actualizar');
     await expect(rows.nth(1).locator('.submodule-state')).toHaveText('Sin inicializar');
     // Un submódulo sin inicializar no se puede abrir como repositorio.
     await expect(
@@ -116,7 +117,9 @@ test.describe('F-26 E2E · Submódulos y Git LFS', () => {
     await openRepoTab(page, 'Dependencias');
     const lib = page.locator('.submodule-row[aria-label="vendor/lib"]');
     await expect(lib.locator('.submodule-branch')).toContainText('main');
-    await expect(lib.locator('.submodule-tracking')).toHaveText('↑0 ↓2');
+    // #278: sin ceros y sin repetir el ↓ que ya cuenta «Ver 2 commits nuevos».
+    await expect(lib.locator('.submodule-tracking')).toHaveCount(0);
+    await expect(lib.getByRole('button', { name: 'Ver 2 commits nuevos' })).toBeVisible();
     await expect(lib.locator('.submodule-nested')).toHaveCount(0);
     const nested = page.locator('.submodule-row[aria-label="vendor/lib/deps/core"]');
     await expect(nested.locator('.submodule-nested')).toHaveText('anidado');

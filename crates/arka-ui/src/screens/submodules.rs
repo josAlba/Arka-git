@@ -11,11 +11,12 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::components::ui::{Callout, Empty};
+use crate::components::ui::{Callout, Empty, ViewHeader};
 use crate::dependencies::{
     LfsObjectState, SubmoduleNode, category_class, lfs_missing, lfs_object_state, lfs_segments,
     relative_path, short_oid, status_tone, submodule_tree, summary,
 };
+use crate::entity_status::{SubmoduleStatus, submodule_status, tracking_label};
 use crate::format::{basename, format_size, join_target};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
@@ -40,31 +41,26 @@ enum DepsDialog {
     },
 }
 
-/// F-26.3: texto `↑a ↓b` frente a la rama remota (vacío si no se conoce).
-fn tracking_label(s: &SubmoduleDto) -> Option<String> {
-    match (s.ahead, s.behind) {
-        (Some(a), Some(b)) => Some(format!("↑{a} ↓{b}")),
-        _ => None,
+/// #278: texto del único chip de estado de la fila.
+fn status_label(status: SubmoduleStatus) -> String {
+    match status {
+        SubmoduleStatus::Conflict => t("submodules.state_conflict"),
+        SubmoduleStatus::Uninitialized => t("submodules.state_uninitialized"),
+        SubmoduleStatus::LocalChanges => t("submodules.dirty"),
+        SubmoduleStatus::CommitDiffers => t("submodules.state_commit_differs"),
+        SubmoduleStatus::UpdateAvailable => t("submodules.state_update_available"),
+        SubmoduleStatus::UpToDate => t("submodules.state_up_to_date"),
     }
 }
 
-pub fn state_label(state: SubmoduleStateDto) -> String {
-    match state {
-        SubmoduleStateDto::Uninitialized => t("submodules.state_uninitialized"),
-        SubmoduleStateDto::UpToDate => t("submodules.state_up_to_date"),
-        SubmoduleStateDto::Modified => t("submodules.state_modified"),
-        SubmoduleStateDto::CommitDiffers => t("submodules.state_commit_differs"),
-        SubmoduleStateDto::Conflict => t("submodules.state_conflict"),
-    }
-}
-
-fn state_class(state: SubmoduleStateDto) -> &'static str {
-    match state {
-        SubmoduleStateDto::Uninitialized => "submodule-state uninitialized",
-        SubmoduleStateDto::UpToDate => "submodule-state ok",
-        SubmoduleStateDto::Modified => "submodule-state modified",
-        SubmoduleStateDto::CommitDiffers => "submodule-state differs",
-        SubmoduleStateDto::Conflict => "submodule-state conflict",
+fn status_class(status: SubmoduleStatus) -> &'static str {
+    match status {
+        SubmoduleStatus::Uninitialized => "submodule-state uninitialized",
+        SubmoduleStatus::UpToDate => "submodule-state ok",
+        SubmoduleStatus::LocalChanges => "submodule-state modified submodule-dirty",
+        SubmoduleStatus::CommitDiffers => "submodule-state differs",
+        SubmoduleStatus::UpdateAvailable => "submodule-state behind",
+        SubmoduleStatus::Conflict => "submodule-state conflict",
     }
 }
 
@@ -361,7 +357,7 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                             <strong class="mono ellipsis">{relative_path(&s.path, parent).to_string()}</strong>
                             <span class="mono muted">{short(&s.expected_commit)}</span>
                         </div>
-                        <span class="sr-only">{state_label(s.state)}</span>
+                        <span class="sr-only">{status_label(submodule_status(s))}</span>
                     </div>
                     {has_children.then(|| view! { <ul class="deps-children">{children}</ul> })}
                 </li>
@@ -419,8 +415,10 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                         let p_menu_open = s.path.clone();
                         let initialized = s.state != SubmoduleStateDto::Uninitialized;
                         let indent = format!("padding-left: calc(var(--space-3) + {}px)", s.depth * 20);
-                        let tracking = tracking_label(s);
                         let behind = s.behind.unwrap_or(0);
+                        let compare = behind > 0 && initialized;
+                        let tracking = tracking_label(s, compare);
+                        let status = submodule_status(s);
                         let differs = s.current_commit.is_some() && s.current_commit != s.expected_commit;
                         let p_menu_open = StoredValue::new(p_menu_open);
                         let menu_open = move || p_menu_open.with_value(|p| menu.get().as_deref() == Some(p.as_str()));
@@ -456,12 +454,12 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                                 </td>
                                 <td class="submodule-status">
                                     <span class=format!("deps-dot {}", status_tone(s)) aria-hidden="true"></span>
-                                    <span class=state_class(s.state)>{state_label(s.state)}</span>
-                                    {s.dirty.then(|| view! {
-                                        <span class="badge warn submodule-dirty" title=move || t("submodules.dirty_hint")>
-                                            {move || t("submodules.dirty")}
-                                        </span>
-                                    })}
+                                    <span
+                                        class=status_class(status)
+                                        title=(status == SubmoduleStatus::LocalChanges).then(|| t("submodules.dirty_hint"))
+                                    >
+                                        {status_label(status)}
+                                    </span>
                                     {tracking
                                         .map(|label| {
                                             view! {
@@ -470,7 +468,7 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                                                 </span>
                                             }
                                         })}
-                                    {(behind > 0 && initialized).then(|| view! {
+                                    {compare.then(|| view! {
                                         <button
                                             class="btn link sm submodule-compare"
                                             on:click=move |_| dialog.set(Some(DepsDialog::Remote(p_compare.clone())))
@@ -944,11 +942,13 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
 
     view! {
         <div class="submodules-view deps-view">
-            <div class="deps-head">
-                <div class="grow">
-                    <h2 id="submodules-title">{move || t("deps.title")}</h2>
-                    <div class="muted">{move || t("deps.subtitle")}</div>
-                </div>
+            <ViewHeader
+                title=move || t("deps.title")
+                description=Signal::derive(move || Some(t("deps.subtitle")))
+                icon="package"
+                class="deps-head"
+                title_id="submodules-title"
+            >
                 <button
                     class="btn submodules-add"
                     disabled=move || busy.get()
@@ -965,7 +965,7 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
                     <Icon name="download" />
                     {move || format!(" {}", t("submodules.update_all"))}
                 </button>
-            </div>
+            </ViewHeader>
             <Show when=move || busy.get() && !progress.get().is_empty()>
                 <div class="muted mono submodules-progress" role="status">{move || progress.get()}</div>
             </Show>

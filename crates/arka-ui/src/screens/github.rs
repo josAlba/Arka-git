@@ -15,8 +15,9 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{
-    Avatar, Callout, CommandPreview, Dialog, Empty, Field, Toggle, Wizard,
+    Avatar, Callout, CommandPreview, Dialog, Empty, Field, Toggle, ViewHeader, Wizard,
 };
+use crate::entity_status::{GhGate, gh_gate};
 use crate::format::{basename, branch_name_problem, issue_branch_name};
 use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
@@ -237,6 +238,9 @@ pub(crate) fn GhStatusCard(
     #[prop(into)] status: Signal<Option<GhStatusDto>>,
     #[prop(into)] error: Signal<Option<String>>,
     #[prop(into)] on_retry: Callback<()>,
+    /// #276: la vista que ya tiene «Actualizar» en su cabecera no repite el botón.
+    #[prop(optional)]
+    hide_refresh: bool,
 ) -> impl IntoView {
     let store = Store::get();
     view! {
@@ -338,13 +342,86 @@ pub(crate) fn GhStatusCard(
                         "gh " {s.version.clone().unwrap_or_else(|| t("github.installed"))}
                     </span>
                     <div class="grow"></div>
-                    <button class="btn ghost sm" on:click=move |_| on_retry.run(()) title=move || t("github.refresh_title")>
-                        <Icon name="refresh" /> " " {move || t("common.refresh")}
-                    </button>
+                    {(!hide_refresh)
+                        .then(|| {
+                            view! {
+                                <button
+                                    class="btn ghost sm"
+                                    on:click=move |_| on_retry.run(())
+                                    title=move || t("github.refresh_title")
+                                >
+                                    <Icon name="refresh" /> " " {move || t("common.refresh")}
+                                </button>
+                            }
+                        })}
                 </div>
             }
                 .into_any()
         }}
+    }
+}
+
+/// #278: GitHub sin `gh` listo: un único estado vacío con la acción para continuar.
+#[component]
+fn GhBlocked(
+    gate: GhGate,
+    detail: Option<String>,
+    #[prop(into)] on_retry: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let (title, icon, hint) = match gate {
+        GhGate::Missing => (t("github.missing_title"), "cloud", t("github.missing_hint")),
+        GhGate::Failed => (t("github.status_failed"), "warn", String::new()),
+        _ => (
+            t("github.no_session_title"),
+            "key",
+            t("github.no_session_hint"),
+        ),
+    };
+    let hint = detail.filter(|d| !d.is_empty()).unwrap_or(hint);
+    let recheck = move || {
+        view! {
+            <button class="btn" on:click=move |_| on_retry.run(())>
+                <Icon name="refresh" /> " " {move || t("github.recheck")}
+            </button>
+        }
+    };
+    let actions = match gate {
+        GhGate::Missing => view! {
+            <div class="row gh-blocked-actions">
+                <button class="btn primary" on:click=move |_| open_url("https://cli.github.com".into())>
+                    <Icon name="download" /> " " {move || t("github.install")}
+                </button>
+                {recheck()}
+            </div>
+        }
+        .into_any(),
+        GhGate::SignedOut => view! {
+            <CommandPreview>"gh auth login"</CommandPreview>
+            <div class="row gh-blocked-actions">
+                <button
+                    class="btn primary"
+                    on:click=move |_| {
+                        copy_to_clipboard("gh auth login");
+                        store.success(t("github.command_copied"), Some(t("github.paste_terminal")));
+                    }
+                >
+                    <Icon name="note" /> " " {move || t("github.copy_command")}
+                </button>
+                {recheck()}
+            </div>
+        }
+        .into_any(),
+        _ => recheck().into_any(),
+    };
+    view! {
+        <div class="gh-placeholder gh-blocked">
+            <Empty title=title icon=icon>
+                {(!hint.is_empty()).then(|| view! { <p class="muted">{hint}</p> })}
+                {actions}
+                <p class="muted gh-session-note">{move || t("github.session_note")}</p>
+            </Empty>
+        </div>
     }
 }
 
@@ -1418,11 +1495,12 @@ pub fn GitHubView(
         tick.update(|t| *t += 1);
         on_changed.run(());
     };
-    let ready = move || {
-        status
-            .data
-            .with(|s| s.as_ref().is_some_and(|s| s.installed && s.authenticated))
-    };
+    // Memo: la tarjeta de estado solo se rehace cuando cambia la puerta, no en cada recarga.
+    let gate = Memo::new(move |_| {
+        let failed = status.error.with(Option::is_some);
+        status.data.with(|s| gh_gate(s.as_ref(), failed))
+    });
+    let ready = move || gate.get().shows_workspace();
     let user = move || current_user(&status.data.get());
 
     Effect::new(move |_| {
@@ -1646,15 +1724,12 @@ pub fn GitHubView(
 
     view! {
         <section class="gh-view" aria-label=move || t("github.title")>
-            <header class="gh-header">
-                <div class="gh-title">
-                    <span class="gh-logo"><Icon name="pull-request" /></span>
-                    <div>
-                        <h2>{move || t("github.title")}</h2>
-                        <span class="muted">{basename(&path.get_value()).to_string()}</span>
-                    </div>
-                </div>
-                <div class="grow"></div>
+            <ViewHeader
+                title=move || t("github.title")
+                description=basename(&path.get_value()).to_string()
+                icon="pull-request"
+                class="gh-header"
+            >
                 {move || {
                     ready()
                         .then(|| {
@@ -1711,32 +1786,34 @@ pub fn GitHubView(
                             }
                         })
                 }}
-            </header>
+            </ViewHeader>
 
-            <GhStatusCard
-                status=Signal::derive(move || status.data.get())
-                error=Signal::derive(move || status.error.get().map(|e| e.message))
-                on_retry=Callback::new(move |()| refresh())
-            />
-
-            {move || {
-                (!ready())
-                    .then(|| {
-                        view! {
-                            <div class="gh-placeholder">
-                                <Empty
-                                    title=move || t("github.activate_when_ready")
-                                    icon="cloud"
-                                >
-                                    <p class="muted">
-                                        {move || t("github.session_note")}
-                                    </p>
-                                </Empty>
-                            </div>
-                        }
-                    })
+            // #278: sin gh listo, un único estado vacío (sin pestañas ni contadores).
+            {move || match gate.get() {
+                GhGate::Checking | GhGate::Ready => view! {
+                    <GhStatusCard
+                        status=Signal::derive(move || status.data.get())
+                        error=Signal::derive(move || status.error.get().map(|e| e.message))
+                        on_retry=Callback::new(move |()| refresh())
+                        hide_refresh=true
+                    />
+                }
+                .into_any(),
+                blocked => view! {
+                    <GhBlocked
+                        gate=blocked
+                        detail=status
+                            .error
+                            .get()
+                            .map(|e| e.message)
+                            .or_else(|| status.data.get().and_then(|s| s.detail))
+                        on_retry=Callback::new(move |()| refresh())
+                    />
+                }
+                .into_any(),
             }}
 
+            <Show when=ready>
             <div class="gh-tabs" role="tablist" aria-label=move || t("github.sections")>
                 <button
                     role="tab"
@@ -1782,6 +1859,7 @@ pub fn GitHubView(
                     />
                 </label>
             </div>
+            </Show>
 
             {move || {
                 (tab.get() == GhTab::PullRequests && ready())

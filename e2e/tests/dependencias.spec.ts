@@ -41,7 +41,9 @@ test.describe('F-26 E2E · Dependencias (#229)', () => {
     await expect(graph.locator('.deps-node .deps-node')).toContainText('deps/core');
 
     const lib = page.locator('.submodule-row[aria-label="vendor/lib"]');
-    await expect(lib.locator('.submodule-dirty')).toHaveText('cambios locales');
+    // #278: un único chip por submódulo; los cambios locales mandan sobre «↓2».
+    await expect(lib.locator('.submodule-state')).toHaveCount(1);
+    await expect(lib.locator('.submodule-state.submodule-dirty')).toHaveText('Cambios locales');
     await expect(lib.locator('.deps-dot')).toHaveClass(/warn/);
     await expect(lib.getByRole('button', { name: 'Abrir el submódulo como repositorio' })).toBeEnabled();
   });

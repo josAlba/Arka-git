@@ -8,11 +8,14 @@ use arka_contract::{
     MemoryConsumers, MemoryDelete, MemoryDeletePreview, MemoryDeletePreviewDto, MemoryDoctor,
     MemoryDoctorDto, MemoryEval, MemoryGc, MemoryIndexNow, MemoryPause, MemoryPhaseDto,
     MemoryRepoMap, MemoryResume, MemorySearch, MemorySearchDto, MemorySetEnabled, MemoryStatus,
-    MemorySymbol, MemorySymbolDto, Message, RepoMapSymbolDto,
+    MemoryStatusDto, MemorySymbol, MemorySymbolDto, Message, RepoMapSymbolDto,
 };
 use leptos::prelude::*;
 
-use crate::components::ui::{Callout, Dialog, Field, Wizard};
+use crate::components::ui::{Callout, Dialog, Field, ViewHeader, Wizard};
+use crate::entity_status::{
+    Freshness, LastIndexed, MemoryState, Tone, freshness, last_indexed, memory_state,
+};
 use crate::format::format_size;
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
@@ -118,6 +121,43 @@ fn severity_class(severity: DoctorSeverityDto) -> &'static str {
 fn short_rev(rev: Option<String>) -> String {
     rev.map(|r| r.chars().take(10).collect())
         .unwrap_or_else(|| "—".into())
+}
+
+/// #278: chip de frescura del índice (estado y repo map comparten el mismo texto).
+fn freshness_chip(f: Freshness) -> impl IntoView {
+    let label = match f {
+        Freshness::Stale => t("memory.stale"),
+        Freshness::Unindexed => t("memory.dirty"),
+        Freshness::UpToDate => t("memory.up_to_date"),
+    };
+    let tone = match f {
+        Freshness::UpToDate => Tone::Ok,
+        _ => Tone::Warn,
+    };
+    view! { <span class=tone.pill_class() role="status">{label}</span> }
+}
+
+/// #278: único chip de estado de la memoria del repositorio.
+fn memory_chip(s: &MemoryStatusDto) -> AnyView {
+    let state = memory_state(s);
+    let label = match state {
+        MemoryState::Indexed(f) => return freshness_chip(f).into_any(),
+        MemoryState::Disabled => t("memory.phase.disabled"),
+        MemoryState::Error => t("memory.phase.error"),
+        MemoryState::Indexing => phase_label(s.phase),
+        MemoryState::Paused => t("memory.phase.paused"),
+        MemoryState::NotIndexed => t("memory.not_indexed"),
+    };
+    view! { <span class=state.tone().pill_class() role="status">{label}</span> }.into_any()
+}
+
+/// «Última indexación» coherente con el índice (#278).
+fn last_indexed_label(s: &MemoryStatusDto) -> String {
+    match last_indexed(s) {
+        LastIndexed::At(at) => format_date(at),
+        LastIndexed::Unknown => "—".into(),
+        LastIndexed::Never => t("memory.never"),
+    }
 }
 
 fn symbol_section(title: String, empty: String, items: Vec<RepoMapSymbolDto>) -> AnyView {
@@ -564,48 +604,37 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
     let revoke = RwSignal::new(None::<String>);
     let revoke_close = Callback::new(move |()| revoke.set(None));
 
-    // Cifras grandes de la cabecera (como el resumen de un escaneo).
+    // Cifras del índice bajo la cabecera (#276); el estado va en el chip y los ceros se
+    // ocultan (#278).
     let summary = move || {
         let s = status.data.get()?;
-        let phase_class = match s.phase {
-            MemoryPhaseDto::Error => "memory-figure phase danger",
-            MemoryPhaseDto::Paused | MemoryPhaseDto::Disabled => "memory-figure phase warn",
-            _ if s.running => "memory-figure phase live",
-            _ => "memory-figure phase",
+        let figure = |n: u64, label: String| {
+            (n > 0).then(|| {
+                view! {
+                    <div class="memory-figure">
+                        <strong>{n}</strong>
+                        <span>{label}</span>
+                    </div>
+                }
+            })
         };
-        Some(view! {
-            <div class="memory-figures">
-                <div class=phase_class>
-                    <strong>{phase_label(s.phase)}</strong>
-                    <span>
-                        {s.last_indexed_at
-                            .as_deref()
-                            .map(format_date)
-                            .unwrap_or_else(|| t("memory.never"))}
-                    </span>
-                </div>
-                <div class="memory-figure">
-                    <strong>{s.files}</strong>
-                    <span>{move || t("memory.files")}</span>
-                </div>
-                <div class="memory-figure">
-                    <strong>{s.symbols}</strong>
-                    <span>{move || t("memory.symbols")}</span>
-                </div>
-                <div class="memory-figure">
-                    <strong>{s.edges}</strong>
-                    <span>{move || t("memory.edges")}</span>
-                </div>
-                <div class="memory-figure">
-                    <strong>{s.tests}</strong>
-                    <span>{move || t("memory.tests")}</span>
-                </div>
-                <div class="memory-figure">
-                    <strong>{format_size(s.size_bytes)}</strong>
-                    <span>{move || t("memory.size")}</span>
-                </div>
-            </div>
-        })
+        let figures = view! {
+            {figure(s.files, t("memory.files"))}
+            {figure(s.symbols, t("memory.symbols"))}
+            {figure(s.edges, t("memory.edges"))}
+            {figure(s.tests, t("memory.tests"))}
+            {(s.size_bytes > 0)
+                .then(|| {
+                    view! {
+                        <div class="memory-figure">
+                            <strong>{format_size(s.size_bytes)}</strong>
+                            <span>{move || t("memory.size")}</span>
+                        </div>
+                    }
+                })}
+        };
+        (s.files > 0 || s.symbols > 0 || s.edges > 0 || s.tests > 0 || s.size_bytes > 0)
+            .then(|| view! { <div class="memory-figures">{figures}</div> })
     };
 
     let status_card = move || {
@@ -644,26 +673,21 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     <h3>
                         <Icon name="memory" /> {move || t("memory.status")}
                     </h3>
-                    <div class="grow"></div>
-                    <span class=if s.stale { "health-pill warn" } else { "health-pill ok" }>
-                        {if s.stale {
-                            t("memory.stale")
-                        } else {
-                            t("memory.up_to_date")
-                        }}
-                    </span>
-                    <span class=if s.dirty { "health-pill warn" } else { "health-pill" }>
-                        {if s.dirty { t("memory.dirty") } else { t("memory.clean") }}
-                    </span>
                 </div>
 
-                <div class="health-stat">
-                    <span class="muted">{move || t("memory.phase")}</span>
-                    <span>
-                        {phase_label(s.phase)} " · "
-                        {tf("memory.progress", &[("n", progress.to_string())])}
-                    </span>
-                </div>
+                // #278: la fase solo aporta mientras hay trabajo; en reposo manda el chip.
+                {(s.running || paused)
+                    .then(|| {
+                        view! {
+                            <div class="health-stat">
+                                <span class="muted">{move || t("memory.phase")}</span>
+                                <span>
+                                    {phase_label(s.phase)} " · "
+                                    {tf("memory.progress", &[("n", progress.to_string())])}
+                                </span>
+                            </div>
+                        }
+                    })}
                 <div
                     class=if s.running { "memory-progress live" } else { "memory-progress" }
                     role="progressbar"
@@ -695,12 +719,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     </div>
                     <div class="health-stat">
                         <span class="muted">{move || t("memory.last_indexed")}</span>
-                        <span>
-                            {s.last_indexed_at
-                                .as_deref()
-                                .map(format_date)
-                                .unwrap_or_else(|| t("memory.never"))}
-                        </span>
+                        <span>{last_indexed_label(&s)}</span>
                     </div>
                 </div>
 
@@ -1143,16 +1162,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         };
         view! {
             <div class="health-actions">
-                <span class=if map.stale { "health-pill warn" } else { "health-pill ok" }>
-                    {if map.stale {
-                        t("memory.stale")
-                    } else {
-                        t("memory.up_to_date")
-                    }}
-                </span>
-                <span class=if map.dirty { "health-pill warn" } else { "health-pill" }>
-                    {if map.dirty { t("memory.dirty") } else { t("memory.clean") }}
-                </span>
+                {freshness_chip(freshness(map.stale, map.dirty))}
                 <span class="health-pill">
                     {tf(
                         "memory.used_budget",
@@ -1594,16 +1604,15 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
 
     view! {
         <div class="health-view memory-view">
-            <div class="memory-head">
-                <div class="memory-title">
-                    <h2>
-                        <Icon name="memory" /> {move || t("memory.title")}
-                    </h2>
-                    <p class="muted">{move || t("memory.subtitle")}</p>
-                </div>
-                {summary}
+            <ViewHeader
+                title=move || t("memory.title")
+                description=Signal::derive(move || Some(t("memory.subtitle")))
+                icon="memory"
+                class="memory-head"
+                status=move || status.data.get().map(|s| memory_chip(&s))
+            >
                 <button
-                    class="btn sm"
+                    class="btn"
                     on:click=move |_| {
                         status.reload();
                         repo_map.reload();
@@ -1613,7 +1622,8 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                 >
                     <Icon name="refresh" /> {move || t("common.refresh")}
                 </button>
-            </div>
+            </ViewHeader>
+            {summary}
 
             <div class="memory-body">
                 <MemoryStage

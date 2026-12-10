@@ -577,3 +577,56 @@ pub fn Splitter(
         ></div>
     }
 }
+
+/// #276: cabecera común de las vistas de un repositorio (docs/sdd/05).
+///
+/// Título, descripción de una línea, un chip de estado opcional y las acciones (`children`).
+/// Regla: como mucho una acción principal (`btn primary`) y un solo «Actualizar» por vista.
+#[component]
+pub fn ViewHeader(
+    #[prop(into)] title: Signal<String>,
+    #[prop(optional, into)] description: MaybeProp<String>,
+    /// Icono del título (tile con el color de acento).
+    #[prop(optional)]
+    icon: Option<&'static str>,
+    /// Clase extra para los selectores propios de la vista (`health-head`, `deps-head`…).
+    #[prop(optional)]
+    class: Option<&'static str>,
+    #[prop(optional, into)] title_id: Option<String>,
+    /// Chip de estado (`.health-pill`), uno por entidad.
+    #[prop(optional, into)]
+    status: Option<ViewFn>,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    let class = match class {
+        Some(extra) => format!("view-header {extra}"),
+        None => "view-header".to_string(),
+    };
+    view! {
+        <header class=class>
+            <div class="view-header-title">
+                {icon.map(|name| {
+                    view! {
+                        <span class="view-header-icon" aria-hidden="true">
+                            <Icon name=name />
+                        </span>
+                    }
+                })}
+                <div class="view-header-text">
+                    <h2 id=title_id>{move || title.get()}</h2>
+                    {move || {
+                        description
+                            .get()
+                            .filter(|d| !d.is_empty())
+                            .map(|d| view! { <p class="view-header-desc muted">{d}</p> })
+                    }}
+                </div>
+            </div>
+            <div class="view-header-side">
+                // Reactivo: el chip cambia cuando llegan los datos de la vista.
+                {status.map(|s| view! { <div class="view-header-status">{move || s.run()}</div> })}
+                {children.map(|c| view! { <div class="view-header-actions">{c()}</div> })}
+            </div>
+        </header>
+    }
+}
