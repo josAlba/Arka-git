@@ -19,6 +19,8 @@ pub type Progress = Arc<dyn Fn(String) + Send + Sync>;
 pub struct Ctx {
     pub sink: Option<Progress>,
     pub cancelled: Arc<AtomicBool>,
+    /// Razonamiento del modelo (nunca forma parte del texto): solo para mostrar que sigue trabajando.
+    pub thinking: Option<Progress>,
 }
 
 impl Ctx {
@@ -26,6 +28,18 @@ impl Ctx {
         Self {
             sink: Some(sink),
             cancelled: Arc::default(),
+            thinking: None,
+        }
+    }
+    /// Añade el canal de razonamiento.
+    pub fn with_thinking(mut self, thinking: Progress) -> Self {
+        self.thinking = Some(thinking);
+        self
+    }
+    /// Fragmento de razonamiento del modelo (no visible como respuesta).
+    pub fn emit_thinking(&self, chunk: impl Into<String>) {
+        if let Some(s) = &self.thinking {
+            s(chunk.into());
         }
     }
     pub fn emit(&self, chunk: impl Into<String>) {
@@ -45,6 +59,7 @@ impl Ctx {
         Self {
             sink: None,
             cancelled: self.cancelled.clone(),
+            thinking: None,
         }
     }
 }
@@ -194,6 +209,23 @@ mod tests {
                 warnings: vec![],
             })
         }
+    }
+
+    #[test]
+    fn el_razonamiento_va_por_su_canal_y_nunca_al_texto() {
+        let text = Arc::new(Mutex::new(Vec::<String>::new()));
+        let thinking = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (t, th) = (text.clone(), thinking.clone());
+        let ctx = Ctx::with_sink(Arc::new(move |c| t.lock().unwrap().push(c)))
+            .with_thinking(Arc::new(move |c| th.lock().unwrap().push(c)));
+        ctx.emit("hola");
+        ctx.emit_thinking("pienso");
+        assert_eq!(*text.lock().unwrap(), vec!["hola"]);
+        assert_eq!(*thinking.lock().unwrap(), vec!["pienso"]);
+        // Sin canal de razonamiento no pasa nada; `silent` tampoco lo conserva.
+        Ctx::default().emit_thinking("nada");
+        ctx.silent().emit_thinking("nada");
+        assert_eq!(thinking.lock().unwrap().len(), 1);
     }
 
     #[test]

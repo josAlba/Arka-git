@@ -158,6 +158,21 @@ sobre otra fila del Historial.
 - **WIP:** el nodo de «Cambios sin commit» se pinta en la x exacta del carril de HEAD y su línea discontinua
   continúa hasta el nodo de HEAD aunque quede por debajo del tramo visible.
 
+### F-02.7 Acciones de rama, descarte y tamaño del grafo
+- **Cambiar a la rama:** el menú contextual de un commit del Historial empieza con «Cambiar a la rama X» por cada
+  rama local de esa fila que no es la actual y por cada remota sin local (al cambiar se crea la local que la
+  sigue). «Cambiar a este commit» sigue dejando HEAD separado.
+- **Barra lateral:** el menú contextual de una rama ofrece «Cambiar a esta rama» (si no es la actual) y, en las
+  locales que no son la actual, «Borrar rama…» en rojo, que abre el wizard de borrado con confirmación.
+- **Sin selección de texto:** el grafo, las filas de rama de la barra lateral y los menús contextuales no
+  seleccionan texto al pulsar con el botón derecho ni al arrastrar una rama.
+- **Descartar cambios:** el menú de la fila «Cambios sin commit» incluye «Descartar cambios…» en rojo. Abre una
+  confirmación con la lista de archivos y los comandos (`git reset` de lo preparado, `git checkout` y `git clean`
+  de lo nuevo). Los archivos en conflicto no se tocan; si solo hay conflictos, no se puede confirmar.
+- **Tamaño del grafo:** el menú Columnas tiene «Tamaño del grafo» con − / + del 60 % al 160 % en pasos de 20
+  (`graphColumns.graphScale`, 100 por defecto). Escala la separación entre carriles, los nodos, el anillo de
+  selección y los avatares; la altura de fila no cambia y ningún nodo se sale de su fila.
+
 ### F-02.5 Grafo inmersivo estilo metro (#173)
 Vista de exploración en un modal, sin sustituir el Historial.
 - **Entrada:** botón «Expandir grafo» en el Historial, atajo `G` con el Historial visible y comando de la paleta

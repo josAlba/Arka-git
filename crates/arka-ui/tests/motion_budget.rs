@@ -33,6 +33,7 @@ const LOOP_WHITELIST: &[&str] = &[
     "dash-shimmer",
     "dash-skeleton",
     "clone-shimmer",
+    "improve-orb",
 ];
 
 fn strip_comments(css: &str) -> String {

@@ -293,7 +293,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         review_git.clone(),
     )
     .with_source(text_source.clone())
-    .with_memory(memory_service.clone());
+    .with_memory(memory_service.clone())
+    .with_clock(clock.clone());
     let f41_patches = review_git.clone();
 
     Bus::new()

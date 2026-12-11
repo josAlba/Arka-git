@@ -794,8 +794,15 @@ export async function installTauriMock(
             return null;
           }
           // F-41: mejoras de código con IA.
-          case 'review.improvements.plan':
-            return data.improvementsPlan;
+          case 'review.improvements.plan': {
+            // F-41.2: proveedor y modelo activos (cambian con el selector de modelo).
+            const ai = data.aiSettings as { activeProvider: string | null; providers: Array<Record<string, unknown>> };
+            const active = ai.providers.find((p) => p.kind === ai.activeProvider && p.configured);
+            const plan = data.improvementsPlan as Record<string, unknown>;
+            return active
+              ? { ...plan, provider: active.label, model: active.model ?? active.defaultModel }
+              : plan;
+          }
           case 'review.improvements.analyze':
             return { ...data.improvementsReport, aiDetection: Boolean(payload.detectAi) };
           case 'review.patch.check':
@@ -1142,6 +1149,13 @@ export async function installTauriMock(
             }
             if (data.agentHold) await new Promise(() => undefined);
             if (data.agentStepMs) await new Promise((r) => setTimeout(r, data.agentStepMs));
+          } else if (type === 'review.improvements.analyze') {
+            // F-41: el modelo responde JSON por fragmentos; la UI deduce los pasos de él.
+            for (const event of data.improveChunks as unknown[]) {
+              if (data.improveStepMs) await new Promise((r) => setTimeout(r, data.improveStepMs));
+              channel.onmessage(JSON.stringify(event));
+            }
+            if (data.improveHold) await new Promise(() => undefined);
           } else if (type === 'assistant.chat') {
             for (const word of String(data.chatReply).split(' ')) channel.onmessage(`${word} `);
           } else {

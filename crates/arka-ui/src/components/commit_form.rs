@@ -21,6 +21,7 @@ use leptos::prelude::*;
 use crate::commit_form::{
     CommitState, ai_hint, commit_block, commit_label, is_submit_shortcut, summary_counter,
 };
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::Toggle;
 use crate::format::commit_form_hooks;
 use crate::i18n::{t, tf};
@@ -289,6 +290,7 @@ pub fn CommitForm(
                             .into_any()
                     }
                 }}
+                <ModelSwitcher compact=true disabled=Signal::derive(move || ai_running.get()) />
                 <div class="grow"></div>
                 <button
                     class="btn primary commit-form-submit"

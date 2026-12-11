@@ -77,7 +77,7 @@ impl AnthropicProvider {
             "messages": req.messages.iter().map(|m| json!({"role": role(m.role), "content": m.content})).collect::<Vec<_>>(),
             "stream": true,
             "thinking": {"type": "adaptive"},
-            "output_config": {"effort": if req.max_tokens <= 1024 { "low" } else { "medium" }},
+            "output_config": {"effort": req.effort.level(req.max_tokens)},
         });
         if Self::uses_fallback(&req.model) {
             body["fallbacks"] = json!("default");
@@ -143,13 +143,25 @@ impl AiCompletionPort for AnthropicProvider {
             };
             match event.get("type").and_then(Value::as_str) {
                 Some("content_block_delta") => {
-                    // solo texto: `thinking_delta` y `signature_delta` no se muestran
-                    if event.pointer("/delta/type").and_then(Value::as_str) == Some("text_delta")
-                        && let Some(t) = event.pointer("/delta/text").and_then(Value::as_str)
-                        && !t.is_empty()
-                    {
-                        text.push_str(t);
-                        ctx.emit(t);
+                    // solo texto como respuesta; el `thinking_delta` va por su canal (progreso)
+                    match event.pointer("/delta/type").and_then(Value::as_str) {
+                        Some("text_delta") => {
+                            if let Some(t) = event.pointer("/delta/text").and_then(Value::as_str)
+                                && !t.is_empty()
+                            {
+                                text.push_str(t);
+                                ctx.emit(t);
+                            }
+                        }
+                        Some("thinking_delta") => {
+                            if let Some(t) =
+                                event.pointer("/delta/thinking").and_then(Value::as_str)
+                                && !t.is_empty()
+                            {
+                                ctx.emit_thinking(t);
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 Some("message_start") => {
@@ -249,6 +261,7 @@ mod tests {
     use super::*;
     use arka_contract::ChatRole;
     use arka_core::assistant::application::ports::PromptMessage;
+    use arka_core::assistant::application::ports::ReasoningEffort;
 
     fn req(model: &str, max_tokens: u32) -> CompletionRequest {
         CompletionRequest {
@@ -259,6 +272,7 @@ mod tests {
                 content: "hola".into(),
             }],
             max_tokens,
+            effort: Default::default(),
         }
     }
 
@@ -274,5 +288,15 @@ mod tests {
         assert_eq!(b["max_tokens"], 16384);
         assert_eq!(b["output_config"], json!({"effort": "medium"}));
         assert_eq!(b["fallbacks"], "default");
+    }
+
+    #[test]
+    fn f_41_esfuerzo_bajo_aunque_la_respuesta_sea_larga() {
+        let mut r = req("claude-opus-4-8", 6000);
+        r.effort = ReasoningEffort::Low;
+        assert_eq!(
+            AnthropicProvider::body(&r)["output_config"],
+            json!({"effort": "low"})
+        );
     }
 }

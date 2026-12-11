@@ -265,6 +265,36 @@ test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
     );
   });
 
+  test('la X del detalle lo cierra con el asistente abierto y otra fila lo reabre', async ({
+    page,
+  }) => {
+    await page.keyboard.press('Control+I');
+    await expect(page.locator('.assistant-panel')).toBeVisible();
+    const rows = page.locator('.graph-row:not(.wip-row)');
+    await rows.first().click({ position: { x: 12, y: 15 } });
+    await expect(page.locator('#repo-detail-panel aside.detail')).toBeVisible();
+
+    await page
+      .locator('#repo-detail-panel')
+      .getByRole('button', { name: 'Cerrar el panel de detalle' })
+      .click();
+    await expect(page.locator('#repo-detail-panel')).toBeHidden();
+    await expect(page.locator('.assistant-panel')).toBeVisible();
+
+    await rows.nth(1).click({ position: { x: 12, y: 15 } });
+    await expect(page.locator('#repo-detail-panel')).toBeVisible();
+  });
+
+  test('la X del panel de cambios pendientes lo cierra', async ({ page }) => {
+    await page.locator('.wip-row').click();
+    const panel = page.locator('aside.wip-panel');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: 'Cerrar el panel de detalle' }).click();
+    await expect(page.locator('#repo-detail-panel')).toBeHidden();
+    await page.locator('.wip-row').click();
+    await expect(panel).toBeVisible();
+  });
+
   test('las flechas navegan sin reabrir el panel y Enter lo abre', async ({
     page,
   }) => {

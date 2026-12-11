@@ -27,6 +27,7 @@ use crate::chat::{
     commit_proposal, composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
     pull_request_proposal,
 };
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
 use crate::format::basename;
 use crate::i18n::{t, tf, tp};
@@ -1142,12 +1143,8 @@ pub fn AssistantPanel(
         }
     });
 
-    // F-12.7: al abrir, comprobar si la IA está lista y refrescar el historial del repo.
-    Effect::new(move |_| {
-        if !open.get() {
-            return;
-        }
-        let repo = repo_sv.get_value();
+    // F-12.7: si la IA está lista, con qué proveedor y modelo (también tras cambiarlo aquí).
+    let refresh_ai = move || {
         spawn(async move {
             if let Ok(settings) = call(AiSettings).await {
                 let active = settings
@@ -1161,6 +1158,17 @@ pub fn AssistantPanel(
                 ai_ready.try_set(Some(ready));
                 provider_label.try_set(active_provider_label(&settings));
             }
+        });
+    };
+
+    // F-12.7: al abrir, comprobar si la IA está lista y refrescar el historial del repo.
+    Effect::new(move |_| {
+        if !open.get() {
+            return;
+        }
+        let repo = repo_sv.get_value();
+        refresh_ai();
+        spawn(async move {
             if let Ok(list) = call(ChatHistoryList { repo }).await {
                 history.try_set(list);
             }
@@ -1754,23 +1762,14 @@ pub fn AssistantPanel(
                 <div class="grow">
                     <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
                     <div class="assistant-head-sub ellipsis">{repo_label.clone()}</div>
-                    {move || {
-                        provider_label
-                            .get()
-                            .map(|label| {
-                                view! {
-                                    <button
-                                        class="assistant-provider ellipsis"
-                                        title=move || t("assistant.provider_settings")
-                                        on:click=move |_| store.open_settings("ai")
-                                    >
-                                        <Icon name="sparkle" />
-                                        " "
-                                        {label}
-                                    </button>
-                                }
-                            })
-                    }}
+                    <Show when=move || provider_label.with(Option::is_some)>
+                        <div class="assistant-provider">
+                            <ModelSwitcher
+                                on_change=Callback::new(move |()| refresh_ai())
+                                disabled=Signal::derive(move || live.with(Option::is_some))
+                            />
+                        </div>
+                    </Show>
                 </div>
                 <Show when=move || !messages.with(Vec::is_empty)>
                     <button

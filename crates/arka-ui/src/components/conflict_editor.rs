@@ -12,6 +12,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::Callout;
 use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::{Cancel, call, stream};
@@ -514,6 +515,12 @@ pub fn ConflictEditor(
                     }}
                 </span>
                 <div class="grow"></div>
+                <Show when=move || ai_available.get()>
+                    <ModelSwitcher
+                        compact=true
+                        disabled=Signal::derive(move || ai_running.get() || saving.get())
+                    />
+                </Show>
                 {move || {
                     ai_available
                         .get()

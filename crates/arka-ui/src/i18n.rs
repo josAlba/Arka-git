@@ -965,6 +965,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("repo.branch_delete", "Borrar rama", "Delete branch"),
     entry!(
+        "repo.branch_delete_ellipsis",
+        "Borrar rama…",
+        "Delete branch…"
+    ),
+    entry!(
+        "repo.checkout_branch",
+        "Cambiar a esta rama",
+        "Check out this branch"
+    ),
+    entry!(
         "repo.branch_deleted",
         "Rama {name} borrada",
         "Branch {name} deleted"
@@ -1349,6 +1359,11 @@ pub const DICT: &[Entry] = &[
         "Hide the files panel"
     ),
     entry!(
+        "graph.panel_close",
+        "Cerrar el panel de detalle",
+        "Close the detail panel"
+    ),
+    entry!(
         "graph.panel_show",
         "Mostrar el panel de archivos",
         "Show the files panel"
@@ -1382,6 +1397,31 @@ pub const DICT: &[Entry] = &[
         "Open in the Changes view"
     ),
     entry!("graph.wip_stash", "Guardar en stash…", "Save to stash…"),
+    entry!(
+        "graph.wip_discard",
+        "Descartar cambios…",
+        "Discard changes…"
+    ),
+    entry!(
+        "graph.wip_discard_title",
+        "¿Descartar todos los cambios?",
+        "Discard all changes?"
+    ),
+    entry!(
+        "graph.wip_discard_warning",
+        "Se pierden los cambios preparados y sin preparar, y se borran los archivos nuevos. No se puede deshacer.",
+        "Staged and unstaged changes are lost and new files are deleted. This cannot be undone."
+    ),
+    entry!(
+        "graph.wip_discard_conflicts",
+        "Los archivos en conflicto ({n}) no se tocan: resuélvelos o aborta la operación.",
+        "Conflicted files ({n}) are left untouched: resolve them or abort the operation."
+    ),
+    entry!(
+        "graph.wip_discard_only_conflicts",
+        "Solo hay archivos en conflicto: resuélvelos o aborta la operación.",
+        "There are only conflicted files: resolve them or abort the operation."
+    ),
     entry!("graph.parent", "Ir al commit padre", "Go to parent commit"),
     entry!(
         "graph.compare_parent",
@@ -2865,6 +2905,11 @@ pub const DICT: &[Entry] = &[
         "Cambiar a este commit",
         "Checkout this commit"
     ),
+    entry!(
+        "graph.checkout_branch",
+        "Cambiar a la rama {branch}",
+        "Check out {branch}"
+    ),
     entry!("graph.copy_sha", "Copy commit sha", "Copy commit sha"),
     entry!(
         "graph.view_detail",
@@ -3121,6 +3166,9 @@ pub const DICT: &[Entry] = &[
         "Insignias de estado",
         "Status badges"
     ),
+    entry!("graph.scale", "Tamaño del grafo", "Graph size"),
+    entry!("graph.scale_down", "Grafo más pequeño", "Smaller graph"),
+    entry!("graph.scale_up", "Grafo más grande", "Larger graph"),
     entry!(
         "graph.columns_reset",
         "Restablecer columnas",
@@ -5089,11 +5137,6 @@ pub const DICT: &[Entry] = &[
     // ─────────── Asistente ───────────
     entry!("assistant.title", "Asistente de IA", "AI assistant"),
     entry!("assistant.panel_title", "Asistente", "Assistant"),
-    entry!(
-        "assistant.provider_settings",
-        "Proveedor y modelo de IA en uso · abrir Ajustes → IA",
-        "AI provider and model in use · open Settings → AI"
-    ),
     entry!(
         "assistant.answered_by",
         "Respuesta generada por {model}",
@@ -12995,6 +13038,146 @@ pub const DICT: &[Entry] = &[
         "{n} characters received"
     ),
     entry!("improve.cancel", "Cancelar análisis", "Cancel analysis"),
+    entry!(
+        "model_switch.title",
+        "Cambiar modelo de IA",
+        "Change AI model"
+    ),
+    entry!("model_switch.none", "Conectar IA", "Connect AI"),
+    entry!("model_switch.provider", "Proveedor", "Provider"),
+    entry!(
+        "model_switch.search",
+        "Buscar modelo o escribir su id",
+        "Search a model or type its id"
+    ),
+    entry!("model_switch.models", "Modelos", "Models"),
+    entry!(
+        "model_switch.loading",
+        "Cargando modelos…",
+        "Loading models…"
+    ),
+    entry!(
+        "model_switch.no_match",
+        "Ningún modelo coincide.",
+        "No model matches."
+    ),
+    entry!("model_switch.free", "Gratis", "Free"),
+    entry!("model_switch.use_custom", "Usar «{model}»", "Use “{model}”"),
+    entry!(
+        "model_switch.global",
+        "Se usa en toda la app.",
+        "Used across the app."
+    ),
+    entry!("model_switch.settings", "Ajustes de IA…", "AI settings…"),
+    entry!(
+        "model_switch.changed",
+        "Modelo cambiado a {model}",
+        "Model changed to {model}"
+    ),
+    entry!(
+        "model_switch.failed",
+        "No se pudo cambiar el modelo",
+        "Could not change the model"
+    ),
+    entry!(
+        "improve.step_prepared",
+        "Cambio preparado",
+        "Change prepared"
+    ),
+    entry!(
+        "improve.step_prepared_one",
+        "{n} archivo · ≈ {tokens} tokens de entrada",
+        "{n} file · ≈ {tokens} input tokens"
+    ),
+    entry!(
+        "improve.step_prepared_many",
+        "{n} archivos · ≈ {tokens} tokens de entrada",
+        "{n} files · ≈ {tokens} input tokens"
+    ),
+    entry!(
+        "improve.step_waiting",
+        "Esperando respuesta de {provider}",
+        "Waiting for {provider} to answer"
+    ),
+    entry!(
+        "improve.step_answering",
+        "{provider} está respondiendo",
+        "{provider} is answering"
+    ),
+    entry!(
+        "improve.step_thinking",
+        "{provider} está razonando",
+        "{provider} is reasoning"
+    ),
+    entry!(
+        "improve.step_thinking_detail",
+        "≈ {tokens} tokens de razonamiento · {model}",
+        "≈ {tokens} reasoning tokens · {model}"
+    ),
+    entry!("improve.usage_thinking", "Razonamiento", "Reasoning"),
+    entry!(
+        "improve.thinking_long",
+        "El modelo está pensando antes de responder. Si en 4 min no empieza, el análisis se corta solo y te lo indicamos.",
+        "The model is thinking before answering. If it has not started within 4 min, the analysis stops on its own and we let you know."
+    ),
+    entry!(
+        "improve.step_findings",
+        "Buscando mejoras",
+        "Looking for improvements"
+    ),
+    entry!(
+        "improve.step_findings_reading",
+        "Leyendo el diff…",
+        "Reading the diff…"
+    ),
+    entry!(
+        "improve.step_findings_one",
+        "{n} mejora detectada",
+        "{n} improvement found"
+    ),
+    entry!(
+        "improve.step_findings_many",
+        "{n} mejoras detectadas",
+        "{n} improvements found"
+    ),
+    entry!("improve.step_file", "revisando {path}", "reviewing {path}"),
+    entry!(
+        "improve.step_ai",
+        "Estimando código generado por IA",
+        "Estimating AI-generated code"
+    ),
+    entry!(
+        "improve.step_ai_pending",
+        "Al terminar las mejoras",
+        "After the improvements"
+    ),
+    entry!(
+        "improve.step_ai_one",
+        "{n} bloque evaluado",
+        "{n} block evaluated"
+    ),
+    entry!(
+        "improve.step_ai_many",
+        "{n} bloques evaluados",
+        "{n} blocks evaluated"
+    ),
+    entry!("improve.usage", "Consumo estimado", "Estimated usage"),
+    entry!("improve.usage_input", "Entrada", "Input"),
+    entry!("improve.usage_output", "Salida", "Output"),
+    entry!("improve.usage_total", "Total", "Total"),
+    entry!("improve.usage_speed", "Velocidad", "Speed"),
+    entry!("improve.usage_elapsed", "Tiempo", "Time"),
+    entry!("improve.usage_speed_value", "{n} tok/s", "{n} tok/s"),
+    entry!(
+        "improve.usage_note",
+        "Aproximado (~4 caracteres por token).",
+        "Approximate (~4 characters per token)."
+    ),
+    entry!(
+        "improve.slow",
+        "Algunos modelos tardan en empezar a responder. Sigue trabajando; puedes cancelar cuando quieras.",
+        "Some models take a while to start answering. It is still working; you can cancel at any time."
+    ),
     entry!(
         "improve.failed",
         "No se pudo analizar el cambio",

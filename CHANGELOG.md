@@ -4,6 +4,32 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-11
+
+### Añadido
+
+- **Selector de modelo de IA junto a cada acción** (F-12): un chip «Proveedor · modelo» abre un buscador con pestañas
+  por proveedor, insignia «Gratis» e id escrito a mano; cambia el modelo activo sin tocar la clave. Está en Mejoras con
+  IA, el asistente, Generar PR, la revisión de historial de Memoria y, en versión compacta, en el formulario de commit,
+  Explicar commit, Revisión de código, el editor de conflictos y «Resolver todos con IA». Todos se sincronizan.
+- **Progreso del análisis de mejoras** (F-41.3): pasos con iconos (cambio preparado, proveedor razonando o
+  respondiendo, mejoras detectadas con el archivo en revisión, estimación de código IA) y consumo estimado de tokens:
+  entrada, salida, razonamiento, total, velocidad y tiempo.
+- **Ramas desde el menú** (F-02.7): «Cambiar a la rama X» en el menú de un commit y «Cambiar a esta rama» / «Borrar
+  rama…» en la barra lateral.
+- **Descartar cambios…** en la fila «Cambios sin commit», con confirmación, lista de archivos y comandos; los
+  conflictos no se tocan.
+- **Tamaño del grafo** (60–160 %) en el menú Columnas, persistido.
+
+### Corregido
+
+- **El análisis de mejoras ya no se queda colgado**: con modelos razonadores el razonamiento se muestra como progreso
+  (nunca como texto), se pide esfuerzo bajo y el análisis se corta con un error claro a los 4 min razonando sin
+  responder o a los 12 min en total.
+- **El panel de detalle del Historial se puede cerrar desde su cabecera**: los «Cambios pendientes» de la fila WIP
+  y el detalle de un commit tienen una X («Cerrar el panel de detalle»). Con el asistente abierto ya no deja el grafo
+  estrecho sin salida; la selección se conserva y otra fila (o Enter) lo vuelve a abrir.
+
 ## [0.16.0] - 2026-12-10
 
 ### Añadido
