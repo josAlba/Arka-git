@@ -23,6 +23,7 @@ use crate::components::diff_view::DiffView;
 use crate::components::external_tool::ExternalToolButton;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::signature::CommitSignature;
 use crate::components::ui::{
     Avatar, CommandPreview, Dialog, Empty, ErrorState, PanelClose, Splitter,
@@ -589,6 +590,7 @@ fn CommitDetail(
                         </button>
                         {parent_nav}
                         <span class="grow"></span>
+                        <ModelSwitcher compact=true disabled=Signal::derive(move || explaining.get()) />
                         <button
                             class="btn ai sm commit-ai-trigger"
                             aria-label=move || t("graph.explain_ai")

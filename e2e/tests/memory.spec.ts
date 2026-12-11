@@ -99,7 +99,29 @@ test.describe('Memoria del repositorio', () => {
 
   test('la pestaña Commits activa la revisión y el asistente estima el coste antes de confirmar', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
-    await openMemory(page);
+    // Anthropic activo, como dice el plan de revisión (el selector de modelo muestra los ajustes reales).
+    await openMemory(page, {
+      fixtures: {
+        aiSettings: {
+          activeProvider: 'anthropic',
+          providers: [
+            {
+              kind: 'anthropic',
+              label: 'Anthropic',
+              recommended: false,
+              defaultModel: 'claude-sonnet-5-5',
+              keyUrl: 'https://anthropic.example/keys',
+              keyPrefix: 'sk-ant-',
+              description: 'Anthropic',
+              configured: true,
+              model: 'claude-sonnet-5-5',
+            },
+          ],
+          language: 'es',
+          conventionalCommits: true,
+        },
+      },
+    });
     await page.locator('.memory-aside').getByRole('tab', { name: /Commits/ }).click();
     await expect(page.locator('.memory-aside')).toContainText('3 de 30');
     await expect(page.locator('.memory-aside')).toContainText('main');
@@ -109,7 +131,7 @@ test.describe('Memoria del repositorio', () => {
     await dialog.getByLabel(/Número de commits/).fill('20');
     await dialog.getByRole('button', { name: /Siguiente|Continuar/ }).click();
     await expect(dialog).toContainText('Ya tenían nota');
-    await expect(dialog).toContainText('claude-sonnet-5-5');
+    await expect(dialog.locator('.mc-plan-model .model-switch-chip')).toHaveText('Anthropic · claude-sonnet-5-5');
     await dialog.getByRole('button', { name: /Revisar 2 commits/ }).click();
     const sent = await sentMessages(page, 'memory.reviewCommits');
     // Historial completo: sin `shas` (el contrato omite la lista vacía).

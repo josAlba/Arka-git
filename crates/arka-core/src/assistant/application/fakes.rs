@@ -74,6 +74,8 @@ pub struct FakeAi {
     pub reported_model: Option<String>,
     /// Respuestas sucesivas (p. ej. los pasos del agente); agotadas, se usa `reply`.
     pub script: Mutex<std::collections::VecDeque<String>>,
+    /// Razonamiento que emite antes de responder (se detiene si se cancela).
+    pub thinking: Vec<String>,
 }
 
 impl FakeAi {
@@ -89,6 +91,7 @@ impl FakeAi {
             requests: Mutex::default(),
             reported_model: None,
             script: Mutex::default(),
+            thinking: Vec::new(),
         }
     }
     /// Contesta primero con `replies` (en orden) y después con `reply`.
@@ -126,6 +129,15 @@ impl AiCompletionPort for FakeAi {
             .lock()
             .unwrap()
             .push((req, api_key.to_string()));
+        for piece in &self.thinking {
+            if ctx.is_cancelled() {
+                return Err(DomainError::new("ai.cancelled", "Cancelado"));
+            }
+            ctx.emit_thinking(piece.clone());
+        }
+        if ctx.is_cancelled() {
+            return Err(DomainError::new("ai.cancelled", "Cancelado"));
+        }
         if let Some(next) = self.script.lock().unwrap().pop_front() {
             ctx.emit(next.clone());
             return Ok(next);

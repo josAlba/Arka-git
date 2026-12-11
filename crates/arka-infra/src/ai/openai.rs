@@ -110,12 +110,7 @@ impl OpenAiCompatibleProvider {
             };
         if self.kind == AiProviderKind::Openrouter {
             // Parámetro unificado de OpenRouter; los modelos sin razonamiento lo ignoran.
-            let effort = if req.max_tokens <= 1024 {
-                "low"
-            } else {
-                "medium"
-            };
-            body["reasoning"] = json!({"effort": effort});
+            body["reasoning"] = json!({"effort": req.effort.level(req.max_tokens)});
         }
         body
     }
@@ -180,6 +175,8 @@ fn embedded_error(holder: &Value, provider: &str) -> DomainError {
 pub(crate) struct ChatStream {
     text: String,
     reasoning: bool,
+    /// Razonamiento del último evento, pendiente de emitir por su canal.
+    reasoning_piece: Option<String>,
     finish: Option<String>,
     /// Modelo que informa cada fragmento (`model`): el concreto si el modelo pedido es un router.
     model: Option<String>,
@@ -205,6 +202,11 @@ impl ChatStream {
         }
         let delta = choice.get("delta").unwrap_or(&Value::Null);
         self.reasoning |= has_reasoning(delta);
+        self.reasoning_piece = ["reasoning", "reasoning_content"]
+            .iter()
+            .filter_map(|k| delta.get(*k).and_then(Value::as_str))
+            .find(|s| !s.is_empty())
+            .map(str::to_string);
         let piece = delta.get("content").and_then(content_text);
         if let Some(p) = &piece {
             self.text.push_str(p);
@@ -216,6 +218,11 @@ impl ChatStream {
             self.finish = Some(f.to_string());
         }
         Ok(piece)
+    }
+
+    /// Razonamiento del último evento (una sola vez).
+    pub(crate) fn take_reasoning(&mut self) -> Option<String> {
+        self.reasoning_piece.take()
     }
 
     pub(crate) fn model(&self) -> Option<&str> {
@@ -295,6 +302,9 @@ impl AiCompletionPort for OpenAiCompatibleProvider {
             if let Some(piece) = stream.push(&chunk, self.label)? {
                 ctx.emit(&piece);
             }
+            if let Some(thinking) = stream.take_reasoning() {
+                ctx.emit_thinking(thinking);
+            }
             Ok(false)
         })
         .await?;
@@ -343,6 +353,7 @@ impl AiCompletionPort for OpenAiCompatibleProvider {
 
 #[cfg(test)]
 mod tests {
+    use arka_core::assistant::application::ports::ReasoningEffort;
     use serde_json::json;
 
     use super::*;
@@ -495,6 +506,7 @@ mod tests {
             system: "s".into(),
             messages: Vec::new(),
             max_tokens: 16,
+            effort: Default::default(),
         };
         let or = OpenAiCompatibleProvider::openrouter().body(&req);
         assert_eq!(or["max_tokens"], 8000);
@@ -514,6 +526,7 @@ mod tests {
                 system: "s".into(),
                 messages: Vec::new(),
                 max_tokens,
+                effort: Default::default(),
             })["max_completion_tokens"]
                 .clone()
         };
@@ -548,6 +561,7 @@ mod tests {
             system: "s".into(),
             messages: Vec::new(),
             max_tokens,
+            effort: Default::default(),
         };
         // Mensaje de commit (1024): el razonador no puede agotar el presupuesto pensando.
         let short = OpenAiCompatibleProvider::openrouter().body(&req(1024));
@@ -556,5 +570,34 @@ mod tests {
         let chat = OpenAiCompatibleProvider::openrouter().body(&req(8192));
         assert_eq!(chat["max_tokens"], 32768);
         assert_eq!(chat["reasoning"]["effort"], "medium");
+    }
+
+    #[test]
+    fn f_41_esfuerzo_bajo_aunque_la_respuesta_sea_larga() {
+        let req = CompletionRequest {
+            model: "openrouter/free".into(),
+            system: "s".into(),
+            messages: Vec::new(),
+            max_tokens: 6000,
+            effort: ReasoningEffort::Low,
+        };
+        let body = OpenAiCompatibleProvider::openrouter().body(&req);
+        assert_eq!(body["reasoning"]["effort"], "low");
+    }
+
+    #[test]
+    fn f_41_el_razonamiento_se_puede_leer_aparte_del_texto() {
+        let mut s = ChatStream::default();
+        let piece = s
+            .push(&delta(json!({"content": "", "reasoning": "Pienso"})), "X")
+            .unwrap();
+        assert_eq!(piece, None);
+        assert_eq!(s.take_reasoning().as_deref(), Some("Pienso"));
+        assert_eq!(s.take_reasoning(), None);
+        s.push(&delta(json!({"reasoning_content": "más"})), "X")
+            .unwrap();
+        assert_eq!(s.take_reasoning().as_deref(), Some("más"));
+        s.push(&delta(json!({"content": "ok"})), "X").unwrap();
+        assert_eq!(s.take_reasoning(), None);
     }
 }

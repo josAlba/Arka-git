@@ -17,6 +17,7 @@ pub mod heatmap;
 pub mod hook_output;
 pub mod improvements_panel;
 pub mod kbd;
+pub mod model_switcher;
 pub mod remote_explorer;
 pub mod shortcut_help;
 pub mod signature;

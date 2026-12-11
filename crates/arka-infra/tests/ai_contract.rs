@@ -163,10 +163,14 @@ impl Dialect {
     fn text_stream(self, parts: &[&str], end: &str) -> String {
         match self {
             Dialect::OpenAi => {
-                let mut ev: Vec<Value> = parts
+                // razonamiento previo (OpenRouter): nunca forma parte del texto
+                let mut ev: Vec<Value> = Vec::new();
+                if !parts.is_empty() {
+                    ev.push(json!({"model": SERVED_MODEL, "choices": [{"delta": {"content": "", "reasoning": "pienso…"}, "finish_reason": null}]}));
+                }
+                ev.extend(parts
                     .iter()
-                    .map(|p| json!({"model": SERVED_MODEL, "choices": [{"delta": {"content": p}, "finish_reason": null}]}))
-                    .collect();
+                    .map(|p| json!({"model": SERVED_MODEL, "choices": [{"delta": {"content": p}, "finish_reason": null}]})));
                 ev.push(json!({"choices": [{"delta": {}, "finish_reason": end}]}));
                 // comentario de keep-alive de OpenRouter: debe ignorarse
                 format!(": OPENROUTER PROCESSING\n\n{}data: [DONE]\n\n", sse(&ev))
@@ -283,6 +287,7 @@ fn request(model: &str, max_tokens: u32) -> CompletionRequest {
             },
         ],
         max_tokens,
+        effort: Default::default(),
     }
 }
 
@@ -316,6 +321,19 @@ async fn ai_completion_contract(name: &str, kind: AiProviderKind, dialect: Diale
         vec!["Hola", " mundo"],
         "{name}: no emite thinking ni metadatos"
     );
+
+    // F-41: el razonamiento va por su propio canal (para mostrar progreso), nunca como texto
+    let srv = server(dialect, Mode::Ok).await;
+    let thinking = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (ctx, chunks) = collecting_ctx();
+    let th = thinking.clone();
+    let ctx = ctx.with_thinking(Arc::new(move |c| th.lock().unwrap().push(c)));
+    make(&srv.base)
+        .complete(request("m", 100), "key", &ctx)
+        .await
+        .expect(name);
+    assert_eq!(*thinking.lock().unwrap(), vec!["pienso…"], "{name}");
+    assert_eq!(*chunks.lock().unwrap(), vec!["Hola", " mundo"], "{name}");
 
     // #222: informa del modelo que respondió
     let srv = server(dialect, Mode::Ok).await;

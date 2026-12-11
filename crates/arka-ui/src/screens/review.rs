@@ -14,6 +14,7 @@ use leptos::prelude::*;
 
 use crate::compare::{default_base, default_compared, ref_suggestions};
 use crate::components::improvements_panel::ImprovementsDialog;
+use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Callout, CommandPreview, Empty, ViewHeader, Wizard};
 use crate::diff::{DiffKind, parse_unified_diff};
 use crate::i18n::{t, tf, ts};
@@ -951,6 +952,7 @@ pub fn ReviewView(
                         {filter_button(ReviewFilter::Reviewed, || t("review.filter_reviewed"), "reviewed")}
                     </div>
                     <span class="grow"></span>
+                    <ModelSwitcher compact=true disabled=Signal::derive(move || ai_busy.get()) />
                     <button
                         class="btn ai sm review-ai"
                         type="button"

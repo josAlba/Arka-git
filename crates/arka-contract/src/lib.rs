@@ -7907,6 +7907,16 @@ message!(
     ImprovementsReportDto
 );
 
+/// F-41.3: progreso de `review.improvements.analyze` por `dispatch_stream`; cada fragmento es este JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ImprovementsProgressDto {
+    /// Texto de la respuesta (JSON parcial con los hallazgos).
+    Text { text: String },
+    /// El modelo razona antes de responder: caracteres de este fragmento de razonamiento.
+    Thinking { chars: u32 },
+}
+
 /// F-41.4: resultado de `git apply --check` sobre el working tree.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

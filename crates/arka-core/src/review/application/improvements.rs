@@ -3,11 +3,13 @@
 //! Reutiliza la resolución de rangos de F-33, el proveedor de IA de F-12 (`Completion`) y la memoria
 //! del repositorio de F-21/F-22 como contexto opcional.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use arka_contract::{
     AnalyzeImprovements, ApplySuggestedPatch, ChatRole, CheckSuggestedPatch, ImprovementTargetDto,
-    ImprovementsPlanDto, ImprovementsReportDto, PlanImprovements, SuggestedPatchCheckDto,
+    ImprovementsPlanDto, ImprovementsProgressDto, ImprovementsReportDto, PlanImprovements,
+    SuggestedPatchCheckDto,
 };
 use async_trait::async_trait;
 
@@ -15,16 +17,19 @@ use super::handlers::{explain_unknown, resolve_range};
 use super::ports::{ReviewGitReader, SuggestedPatchGateway};
 use crate::assistant::application::Completion;
 use crate::assistant::application::chat_memory_attachment;
-use crate::assistant::application::ports::{Prompt, PromptMessage, RepoTextSource};
+use crate::assistant::application::ports::{
+    Prompt, PromptMessage, ReasoningEffort, RepoTextSource,
+};
 use crate::assistant::domain::estimate_tokens;
 use crate::memory::application::ports::ContextFacade;
 use crate::memory::domain::redaction::SecretsPolicy;
 use crate::review::domain::{
     BudgetedDiff, MAX_CONTEXT_CHARS, MAX_IMPROVEMENTS_DIFF_CHARS, ReviewTarget,
-    ai_metadata_signals, budget_diff, clip_context, improvements_system_prompt,
-    improvements_user_prompt, merge_estimates, parse_improvements, validate_patch,
+    ai_metadata_signals, budget_diff, clip_context, improvements_overdue,
+    improvements_system_prompt, improvements_user_prompt, merge_estimates, parse_improvements,
+    validate_patch,
 };
-use crate::shared::{AppResult, Ctx, DomainError, Handler, fail};
+use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler, Progress, fail};
 use crate::version_control::application::ports::RefCompareGateway;
 
 /// Tokens de respuesta del análisis.
@@ -50,6 +55,8 @@ pub struct ImprovementsService {
     git: Arc<dyn ReviewGitReader>,
     source: Option<Arc<dyn RepoTextSource>>,
     memory: Option<Arc<dyn ContextFacade>>,
+    /// F-41.3: mide el análisis para cortarlo si el modelo no termina (sin reloj, no hay plazo).
+    clock: Option<Arc<dyn Clock>>,
 }
 
 impl ImprovementsService {
@@ -64,7 +71,14 @@ impl ImprovementsService {
             git,
             source: None,
             memory: None,
+            clock: None,
         }
+    }
+
+    /// F-41.3: reloj para el plazo del análisis.
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = Some(clock);
+        self
     }
 
     /// F-41.2: convenciones del repositorio (CLAUDE.md, AGENTS.md o CONTRIBUTING.md).
@@ -235,6 +249,71 @@ fn cancelled() -> DomainError {
     DomainError::new("ai.cancelled", "Análisis cancelado")
 }
 
+/// F-41.3: vigila el análisis en curso. Cada fragmento (texto o razonamiento) se reenvía como
+/// `ImprovementsProgressDto` y comprueba el plazo; si se pasa, cancela y guarda el motivo.
+struct Watch {
+    clock: Option<Arc<dyn Clock>>,
+    started: Option<chrono::DateTime<chrono::Utc>>,
+    answered: AtomicBool,
+    expired: Mutex<Option<DomainError>>,
+}
+
+impl Watch {
+    fn new(clock: Option<Arc<dyn Clock>>) -> Arc<Self> {
+        let started = clock.as_ref().map(|c| c.now());
+        Arc::new(Self {
+            clock,
+            started,
+            answered: AtomicBool::new(false),
+            expired: Mutex::new(None),
+        })
+    }
+
+    fn check(&self, ctx: &Ctx) {
+        let (Some(clock), Some(started)) = (&self.clock, self.started) else {
+            return;
+        };
+        let elapsed = (clock.now() - started).num_seconds();
+        if let Some(e) = improvements_overdue(elapsed, self.answered.load(Ordering::SeqCst)) {
+            let mut expired = self.expired.lock().unwrap_or_else(|p| p.into_inner());
+            if expired.is_none() {
+                *expired = Some(e);
+                ctx.cancel();
+            }
+        }
+    }
+
+    fn expired(&self) -> Option<DomainError> {
+        self.expired
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+    }
+
+    /// Contexto para el modelo: misma cancelación, eventos JSON hacia `outer`.
+    fn ctx(self: &Arc<Self>, outer: &Ctx) -> Ctx {
+        let emit =
+            |event: ImprovementsProgressDto| serde_json::to_string(&event).unwrap_or_default();
+        let (watch, out) = (self.clone(), outer.clone());
+        let sink: Progress = Arc::new(move |text: String| {
+            watch.answered.store(true, Ordering::SeqCst);
+            out.emit(emit(ImprovementsProgressDto::Text { text }));
+            watch.check(&out);
+        });
+        let (watch, out) = (self.clone(), outer.clone());
+        let thinking: Progress = Arc::new(move |piece: String| {
+            let chars = u32::try_from(piece.chars().count()).unwrap_or(u32::MAX);
+            out.emit(emit(ImprovementsProgressDto::Thinking { chars }));
+            watch.check(&out);
+        });
+        Ctx {
+            sink: Some(sink),
+            cancelled: outer.cancelled.clone(),
+            thinking: Some(thinking),
+        }
+    }
+}
+
 #[async_trait]
 impl Handler<AnalyzeImprovements> for AnalyzeImprovementsHandler {
     async fn handle(&self, p: AnalyzeImprovements, ctx: &Ctx) -> AppResult<ImprovementsReportDto> {
@@ -255,7 +334,16 @@ impl Handler<AnalyzeImprovements> for AnalyzeImprovementsHandler {
             return Err(cancelled());
         }
         let prompt = self.service.prompt(&prepared, p.detect_ai).await?;
-        let raw = self.service.completion.run(prompt, ctx).await?;
+        let watch = Watch::new(self.service.clock.clone());
+        let result = self
+            .service
+            .completion
+            .run_with_effort(prompt, ReasoningEffort::Low, &watch.ctx(ctx))
+            .await;
+        if let Some(e) = watch.expired() {
+            return Err(e);
+        }
+        let raw = result?;
         if ctx.is_cancelled() {
             return Err(cancelled());
         }
@@ -344,7 +432,14 @@ mod tests {
     use crate::memory::application::fakes::FakeFacade;
     use crate::review::application::fakes::{FakePatches, FakeReviewGit};
     use crate::shared::InMemoryDocumentStore;
-    use crate::shared::testing::{run, run_with};
+    use std::sync::Mutex;
+
+    use arka_contract::ImprovementsProgressDto;
+    use chrono::{DateTime, Utc};
+
+    use crate::assistant::application::ports::ReasoningEffort;
+    use crate::shared::testing::{capturing_ctx, run, run_with};
+    use crate::shared::{Clock, FixedClock};
     use crate::version_control::application::fakes::FakeCompare;
 
     const MB: &str = "1111111111111111111111111111111111111111";
@@ -474,6 +569,88 @@ mod tests {
         assert!(!req.messages[0].content.contains("a/.env"));
         assert!(s.git.calls().contains(&format!("commit:{}", hash('d'))));
         assert!(s.git.calls().contains(&format!("messages:..{}", hash('d'))));
+    }
+
+    /// Reloj que avanza `step` segundos en cada lectura.
+    struct SteppingClock(Mutex<DateTime<Utc>>, i64);
+
+    impl Clock for SteppingClock {
+        fn now(&self) -> DateTime<Utc> {
+            let mut t = self.0.lock().unwrap();
+            *t += chrono::Duration::seconds(self.1);
+            *t
+        }
+    }
+
+    fn stepping(step: i64) -> Arc<dyn Clock> {
+        Arc::new(SteppingClock(
+            Mutex::new(FixedClock::at("2026-12-10T10:00:00Z").0),
+            step,
+        ))
+    }
+
+    fn analyze_streaming(
+        s: &Setup,
+        detect_ai: bool,
+    ) -> (
+        AppResult<ImprovementsReportDto>,
+        Vec<ImprovementsProgressDto>,
+    ) {
+        let (ctx, chunks) = capturing_ctx();
+        let r = run_with(
+            &AnalyzeImprovementsHandler::new(s.service.clone()),
+            AnalyzeImprovements {
+                repo: "/r".into(),
+                target: commit_target(),
+                detect_ai,
+            },
+            &ctx,
+        );
+        let events = chunks
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|c| serde_json::from_str(c).expect("cada fragmento es un evento JSON"))
+            .collect();
+        (r, events)
+    }
+
+    #[test]
+    fn f_41_3_emite_razonamiento_y_texto_como_eventos_y_pide_esfuerzo_bajo() {
+        let mut ai = FakeAi::new(Ok(VALID.into()));
+        ai.thinking = vec!["Pien".into(), "so…".into()];
+        let mut s = setup(ai, true, commit_git(&["src/a.rs"], &[]));
+        s.service = s.service.clone().with_clock(stepping(1));
+        let (r, events) = analyze_streaming(&s, true);
+        assert_eq!(r.unwrap().findings.len(), 1);
+        assert_eq!(
+            events[..2],
+            [
+                ImprovementsProgressDto::Thinking { chars: 4 },
+                ImprovementsProgressDto::Thinking { chars: 3 },
+            ]
+        );
+        let text: String = events[2..]
+            .iter()
+            .map(|e| match e {
+                ImprovementsProgressDto::Text { text } => text.as_str(),
+                other => panic!("solo texto tras razonar: {other:?}"),
+            })
+            .collect();
+        assert_eq!(text.trim_end(), VALID);
+        assert_eq!(s.ai.requests()[0].0.effort, ReasoningEffort::Low);
+    }
+
+    #[test]
+    fn f_41_3_corta_con_error_claro_si_solo_razona_minutos() {
+        let mut ai = FakeAi::new(Ok(VALID.into()));
+        ai.thinking = vec!["x".into(); 20];
+        let mut s = setup(ai, true, commit_git(&["src/a.rs"], &[]));
+        // Cada fragmento de razonamiento «tarda» un minuto.
+        s.service = s.service.clone().with_clock(stepping(60));
+        let (r, events) = analyze_streaming(&s, false);
+        assert_eq!(r.unwrap_err().code, "ai.thinking-timeout");
+        assert!(events.len() < 20, "deja de leer al cortar");
     }
 
     #[test]

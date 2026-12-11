@@ -13,8 +13,9 @@ pub use ai::{
 };
 pub use book::{DraftComment, DraftInput, MAX_COMMENT_LEN, ReviewBook, ReviewRecord};
 pub use improvements::{
-    BudgetedDiff, MAX_CONTEXT_CHARS, MAX_IMPROVEMENTS_DIFF_CHARS, ParsedImprovements,
-    ai_metadata_signals, budget_diff, clip_context, improvements_system_prompt,
+    BudgetedDiff, IMPROVEMENTS_THINKING_LIMIT_SECS, IMPROVEMENTS_TOTAL_LIMIT_SECS,
+    MAX_CONTEXT_CHARS, MAX_IMPROVEMENTS_DIFF_CHARS, ParsedImprovements, ai_metadata_signals,
+    budget_diff, clip_context, improvements_overdue, improvements_system_prompt,
     improvements_user_prompt, merge_estimates, normalize_patch, parse_improvements, patch_paths,
     validate_patch,
 };
