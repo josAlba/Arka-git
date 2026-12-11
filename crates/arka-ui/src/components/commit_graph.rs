@@ -14,6 +14,7 @@ use super::ui::Avatar;
 use crate::branch_drop::{DragRef, DropTarget, drop_options};
 use crate::branch_reveal::restore_saved_scroll;
 use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
+use crate::graph_scale::{avatar_size, lane_x, lanes_width, node_size, scale_factor};
 use crate::gravatar::{
     avatar_cache_key, graph_node_avatar_size, graph_node_avatar_visible, gravatar_url,
 };
@@ -24,8 +25,6 @@ use crate::store::Store;
 use crate::util::{format_date, locale_string, relative_time};
 
 const ROW: f64 = 30.0;
-const LANE: f64 = 16.0;
-const PAD: f64 = 12.0;
 const OVERSCAN: usize = 12;
 /// Filas antes del final en las que se pide la página siguiente (prefetch suave).
 const PREFETCH_ROWS: f64 = 30.0;
@@ -52,8 +51,8 @@ fn author_column_visible(mode: GraphAuthorModeDto) -> bool {
     mode != GraphAuthorModeDto::Hidden
 }
 
-fn x(lane: u32) -> f64 {
-    PAD + f64::from(lane) * LANE
+fn x(lane: u32, scale: f64) -> f64 {
+    lane_x(lane, scale)
 }
 
 fn edge_color(e: &GraphEdgeDto) -> String {
@@ -64,18 +63,18 @@ fn edge_color(e: &GraphEdgeDto) -> String {
     }))
 }
 
-fn edge_path(e: &GraphEdgeDto, y1: f64, y2: f64) -> String {
+fn edge_path(e: &GraphEdgeDto, y1: f64, y2: f64, s: f64) -> String {
     if e.from == e.to {
-        format!("M{} {y1} L{} {y2}", x(e.from), x(e.to))
+        format!("M{} {y1} L{} {y2}", x(e.from, s), x(e.to, s))
     } else {
         format!(
             "M{} {y1} C{} {}, {} {}, {} {y2}",
-            x(e.from),
-            x(e.from),
+            x(e.from, s),
+            x(e.from, s),
             y1 + ROW * 0.6,
-            x(e.to),
+            x(e.to, s),
             y2 - ROW * 0.6,
-            x(e.to)
+            x(e.to, s)
         )
     }
 }
@@ -344,7 +343,9 @@ pub fn CommitGraph(
     });
 
     // O(1) por página: la vista acumula el ancho máximo, no se re-escanea el historial.
-    let auto_graph_width = Memo::new(move |_| PAD * 2.0 + f64::from(max_width.get().max(1)) * LANE);
+    // F-02.7: tamaño del grafo elegido en el menú Columnas.
+    let scale = Memo::new(move |_| columns.with(|c| scale_factor(c.graph_scale)));
+    let auto_graph_width = Memo::new(move |_| lanes_width(max_width.get(), scale.get()));
     let graph_width = Memo::new(move |_| {
         let columns = columns.get();
         graph_column_width(
@@ -577,6 +578,8 @@ pub fn CommitGraph(
         }
         let (first, last) = range.get();
         let gw = graph_width.get();
+        let s = scale.get();
+        let stroke_w = format!("{:.2}", 2.0 * s.max(0.75));
         rows.with(|rows| {
             let visible = &rows[first..last];
             let mut edges = Vec::new();
@@ -586,7 +589,7 @@ pub fn CommitGraph(
                 let opacity = if r.remote_only { "0.5" } else { "1" };
                 for e in &r.edges {
                     edges.push(view! {
-                        <path d=edge_path(e, y1, y2) stroke=edge_color(e) stroke-width="2" fill="none" opacity=opacity />
+                        <path d=edge_path(e, y1, y2, s) stroke=edge_color(e) stroke-width=stroke_w.clone() fill="none" opacity=opacity />
                     });
                 }
             }
@@ -596,7 +599,7 @@ pub fn CommitGraph(
                 && let Some((idx, lane, color)) = head.get()
                 && let Some(y_end) = wip_connector_end(idx, first, last, ROW)
             {
-                let cx = x(lane);
+                let cx = x(lane, s);
                 wip_line = Some(view! {
                     <path
                         d=format!("M{cx} 0 L{cx} {y_end}")
@@ -613,7 +616,7 @@ pub fn CommitGraph(
                 let y1 = y2 - ROW;
                 for e in &rows[first - 1].edges {
                     edges.push(view! {
-                        <path d=edge_path(e, y1, y2) stroke=edge_color(e) stroke-width="2" fill="none" opacity="1" />
+                        <path d=edge_path(e, y1, y2, s) stroke=edge_color(e) stroke-width=stroke_w.clone() fill="none" opacity="1" />
                     });
                 }
             }
@@ -623,13 +626,13 @@ pub fn CommitGraph(
                 .map(|(i, r)| {
                     let cy = i as f64 * ROW + ROW / 2.0;
                     let color = lane_color(i64::from(r.color));
-                    let cx = x(r.lane);
+                    let cx = x(r.lane, s);
                     if r.unpushed {
                         view! {
                             <circle
                                 cx=cx
                                 cy=cy
-                                r="6"
+                                r=node_size(6.0, s, ROW)
                                 fill="var(--bg-0)"
                                 stroke=color
                                 stroke-width="2.5"
@@ -639,7 +642,7 @@ pub fn CommitGraph(
                         }
                         .into_any()
                     } else {
-                        let radius = if r.parents.len() > 1 { "4" } else { "6" };
+                        let radius = node_size(if r.parents.len() > 1 { 4.0 } else { 6.0 }, s, ROW);
                         let opacity = if r.remote_only { "0.55" } else { "1" };
                         view! {
                             <circle
@@ -671,7 +674,7 @@ pub fn CommitGraph(
                                     class="graph-ref-connector"
                                     x1="0"
                                     y1=cy
-                                    x2=x(r.lane)
+                                    x2=x(r.lane, s)
                                     y2=cy
                                     stroke=lane_color(i64::from(r.color))
                                 />
@@ -687,9 +690,9 @@ pub fn CommitGraph(
                         view! {
                             <circle
                                 class="graph-node-ring"
-                                cx=x(r.lane)
+                                cx=x(r.lane, s)
                                 cy=i as f64 * ROW + ROW / 2.0
-                                r="9.5"
+                                r=node_size(9.5, s, ROW)
                                 fill="none"
                                 stroke=lane_color(i64::from(r.color))
                                 stroke-width="2"
@@ -872,7 +875,8 @@ pub fn CommitGraph(
         let show_graph = columns.with(|c| c.show_graph);
         let (lane, color) = head.get().map_or((0, 0), |(_, lane, color)| (lane, color));
         let stroke = lane_color(color);
-        let cx = x(lane);
+        let s = scale.get();
+        let cx = x(lane, s);
         Some(view! {
             <button
                 class="wip-row graph-wip-row"
@@ -897,7 +901,7 @@ pub fn CommitGraph(
                     {show_graph.then(|| view! {
                         <svg width=move || graph_width.get() height=ROW aria-hidden="true">
                             <path
-                                d=format!("M{cx} {} L{cx} {ROW}", ROW / 2.0 + 7.0)
+                                d=format!("M{cx} {} L{cx} {ROW}", ROW / 2.0 + node_size(7.0, s, ROW))
                                 stroke=stroke.clone()
                                 stroke-width="2"
                                 stroke-dasharray="4 3"
@@ -906,7 +910,7 @@ pub fn CommitGraph(
                             <circle
                                 cx=cx
                                 cy=ROW / 2.0
-                                r="7"
+                                r=node_size(7.0, s, ROW)
                                 fill="var(--bg-0)"
                                 stroke=stroke.clone()
                                 stroke-width="2"
@@ -1005,9 +1009,8 @@ pub fn CommitGraph(
                             // #162: foto de Gravatar dentro del nodo. El SVG pinta el círculo de
                             // fallback; la imagen solo se superpone cuando el ajuste está activo,
                             // el email es válido y la carga funciona.
-                            let avatar_size = graph_node_avatar_size(r.parents.len());
-                            let avatar_left = x(r.lane) - f64::from(avatar_size) / 2.0;
-                            let avatar_top = ROW / 2.0 - f64::from(avatar_size) / 2.0;
+                            let avatar_base = graph_node_avatar_size(r.parents.len());
+                            let avatar_lane = r.lane;
                             let avatar_email = r.author_email.clone();
                             let avatar_key = avatar_cache_key(&avatar_email);
                             let avatar_color = color.clone();
@@ -1033,8 +1036,12 @@ pub fn CommitGraph(
                                 }) {
                                     return None;
                                 }
+                                let s = scale.get();
+                                let avatar_size = avatar_size(avatar_base, s, ROW);
+                                let half = f64::from(avatar_size) / 2.0;
+                                let avatar_top = ROW / 2.0 - half;
                                 let url = gravatar_url(&avatar_email, avatar_size)?;
-                                let avatar_left = avatar_left + refs_width.get();
+                                let avatar_left = x(avatar_lane, s) - half + refs_width.get();
                                 let cache_key = avatar_key.clone();
                                 let opacity = if remote_only { "opacity: 0.55;" } else { "" };
                                 Some(

@@ -32,6 +32,7 @@ use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
 use super::wizards::undo::UndoWizard;
 use crate::autofetch::{self, Blockers};
+use crate::branch_checkout::can_switch_to;
 use crate::branch_row::branch_row_label;
 use crate::compare::default_base;
 use crate::components::archive_wizard::ArchiveWizard;
@@ -717,6 +718,47 @@ fn Sidebar(
                         let target = name.clone();
                         let review_head = name.clone();
                         let archive_name = name.clone();
+                        // F-02.7: cambiar a la rama (si no es la actual) y borrarla (solo locales
+                        // que no son la actual; el wizard pide confirmación).
+                        let (current_branch, local_branch) = branches.with_untracked(|b| {
+                            let Some(b) = b.as_ref() else { return (None, None) };
+                            let current = b.local.iter().find(|l| l.is_current).map(|l| l.short_name.clone());
+                            let local = b.local.iter().find(|l| l.short_name == name).cloned();
+                            (current, local)
+                        });
+                        let switch_item = can_switch_to(&name, current_branch.as_deref()).then(|| {
+                            let reference = name.clone();
+                            view! {
+                                <button
+                                    class="ctx-item side-checkout"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        branch_menu.set(None);
+                                        checkout(reference.clone());
+                                    }
+                                >
+                                    <Icon name="branch" />
+                                    {move || format!(" {}", t("repo.checkout_branch"))}
+                                </button>
+                                <div class="ctx-sep" role="separator"></div>
+                            }
+                        });
+                        let delete_item = local_branch.filter(|b| !b.is_current).map(|branch| {
+                            view! {
+                                <div class="ctx-sep" role="separator"></div>
+                                <button
+                                    class="ctx-item danger side-delete"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        branch_menu.set(None);
+                                        del.set(Some(branch.clone()));
+                                    }
+                                >
+                                    <Icon name="close" />
+                                    {move || format!(" {}", t("repo.branch_delete_ellipsis"))}
+                                </button>
+                            }
+                        });
                         view! {
                             <div class="ctx-backdrop" on:click=move |_| branch_menu.set(None)></div>
                             <div
@@ -725,6 +767,7 @@ fn Sidebar(
                                 role="menu"
                                 aria-label=tf("repo.compare_with_aria", &[("name", name)])
                             >
+                                {switch_item}
                                 <button
                                     class="ctx-item side-compare"
                                     role="menuitem"
@@ -763,6 +806,7 @@ fn Sidebar(
                                     <Icon name="download" />
                                     {move || format!(" {}", t("archive.menu"))}
                                 </button>
+                                {delete_item}
                             </div>
                         }
                     })

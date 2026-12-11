@@ -283,6 +283,18 @@ pub struct GraphColumnsDto {
     pub show_refs: bool,
     #[serde(default = "default_true")]
     pub show_badges: bool,
+    /// F-02.7: tamaño del grafo en % (carriles, nodos y avatares); `100` = el normal.
+    #[serde(default = "default_graph_scale")]
+    pub graph_scale: u32,
+}
+
+/// F-02.7: límites y paso del tamaño del grafo (en %).
+pub const GRAPH_SCALE_MIN: u32 = 60;
+pub const GRAPH_SCALE_MAX: u32 = 160;
+pub const GRAPH_SCALE_STEP: u32 = 20;
+
+fn default_graph_scale() -> u32 {
+    100
 }
 
 fn default_author_width() -> u32 {
@@ -313,6 +325,7 @@ impl Default for GraphColumnsDto {
             show_hash: true,
             show_refs: true,
             show_badges: true,
+            graph_scale: default_graph_scale(),
         }
     }
 }
@@ -325,6 +338,7 @@ impl GraphColumnsDto {
         self.hash_width = self.hash_width.clamp(48, 140);
         self.refs_width = self.refs_width.clamp(80, 360);
         self.graph_width = self.graph_width.min(600);
+        self.graph_scale = self.graph_scale.clamp(GRAPH_SCALE_MIN, GRAPH_SCALE_MAX);
         self
     }
 }
@@ -8844,6 +8858,25 @@ mod tests {
     }
 
     #[test]
+    fn f_02_7_el_tamano_del_grafo_es_compatible_y_acotado() {
+        let old: GraphColumnsDto = serde_json::from_str(r#"{"authorWidth":100}"#).unwrap();
+        assert_eq!(old.graph_scale, 100);
+        assert_eq!(GraphColumnsDto::default().graph_scale, 100);
+        let tiny = GraphColumnsDto {
+            graph_scale: 10,
+            ..Default::default()
+        };
+        assert_eq!(tiny.sanitized().graph_scale, GRAPH_SCALE_MIN);
+        let huge = GraphColumnsDto {
+            graph_scale: 900,
+            ..Default::default()
+        };
+        assert_eq!(huge.sanitized().graph_scale, GRAPH_SCALE_MAX);
+        let json = serde_json::to_value(GraphColumnsDto::default()).unwrap();
+        assert_eq!(json["graphScale"], serde_json::json!(100));
+    }
+
+    #[test]
     fn f_02_5_la_columna_rama_tag_es_compatible_y_acotada() {
         let old: GraphColumnsDto = serde_json::from_str(r#"{"authorWidth":100}"#).unwrap();
         assert_eq!(old.refs_width, 170);
@@ -9032,7 +9065,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&AppSettingsDto::default()).unwrap(),
-            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true,"signatureBadges":true,"checkUpdatesOnStart":true,"closeBehavior":"background","launchAtLogin":false}"#
+            r#"{"theme":"dark","language":"es","gitPath":"git","ghPath":"gh","pullMode":"merge","worktreesBaseDir":null,"autoRefreshMinutes":10,"autoFetchMinutes":5,"gravatarEnabled":true,"graphColumns":{"graphWidth":0,"authorWidth":120,"dateWidth":96,"hashWidth":60,"refsWidth":170,"showGraph":true,"authorMode":"avatarName","showDate":true,"relativeDate":true,"showHash":true,"showRefs":true,"showBadges":true,"graphScale":100},"graphFocus":{"layout":"metro","focus":"dimmed","labels":"full","avatars":true,"minimap":true},"notificationsEnabled":true,"signatureBadges":true,"checkUpdatesOnStart":true,"closeBehavior":"background","launchAtLogin":false}"#
         );
 
         let patch: SettingsPatch =

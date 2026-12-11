@@ -2,15 +2,17 @@ use std::collections::{HashMap, HashSet};
 
 use crate::branch_reveal::{RevealMiss, RevealStep, reveal_miss, reveal_step, should_arm_reveal};
 use arka_contract::{
-    Checkout, CommitDetailDto, ErrorDto, ExplainCommit, FilterChipDto, FilterKey, GetSettings,
-    GraphAuthorModeDto, GraphColumnsDto, GraphRowDto, HistoryFilterDto, MergeStrategyDto,
-    MergesFilter, RefKind, SettingsPatch, SignatureDto, StatusDto, UpdateSettings, VcAuthors,
-    VcBranches, VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
+    Checkout, CommitDetailDto, Discard, ErrorDto, ExplainCommit, FilterChipDto, FilterKey,
+    GRAPH_SCALE_MAX, GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto,
+    GraphRowDto, HistoryFilterDto, MergeStrategyDto, MergesFilter, RefKind, SettingsPatch,
+    SignatureDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches, VcCommitDetail,
+    VcCommitFileDiff, VcCommitSignatures, VcHistory,
 };
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::binary_diff::commit_sides;
+use crate::branch_checkout::{checkout_targets, discard_plan};
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::blob_viewer::BlobSides;
@@ -22,7 +24,9 @@ use crate::components::external_tool::ExternalToolButton;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::signature::CommitSignature;
-use crate::components::ui::{Avatar, Dialog, Empty, ErrorState, PanelClose, Splitter};
+use crate::components::ui::{
+    Avatar, CommandPreview, Dialog, Empty, ErrorState, PanelClose, Splitter,
+};
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
 use crate::history_filters::{active_filter_count, active_filters_label};
@@ -790,6 +794,11 @@ pub fn GraphView(
         *field(&mut next) = value;
         save_columns.run(next);
     };
+    let set_scale = move |grow: bool| {
+        let mut next = columns.get_untracked();
+        next.graph_scale = crate::graph_scale::step(next.graph_scale, grow);
+        save_columns.run(next);
+    };
     let set_author_mode = move |mode: GraphAuthorModeDto| {
         let mut next = columns.get_untracked();
         next.author_mode = mode;
@@ -810,6 +819,9 @@ pub fn GraphView(
     // Menú contextual de la fila «Cambios sin commit» y diálogo de stash que abre.
     let wip_menu = RwSignal::new(None::<(f64, f64)>);
     let wip_stash_open = RwSignal::new(false);
+    // F-02.7: «Descartar cambios…» de la fila WIP abre una confirmación con el resumen.
+    let wip_discard = RwSignal::new(None::<crate::branch_checkout::DiscardPlan>);
+    let discard_busy = RwSignal::new(false);
     // F-02.5 (#173): grafo inmersivo abierto, con el centro del botón de origen.
     let focus_open = RwSignal::new(None::<(f64, f64)>);
     let expand_ref = NodeRef::<leptos::html::Button>::new();
@@ -835,6 +847,24 @@ pub fn GraphView(
             open_focus();
         }
     });
+    // F-02.7: «Cambiar a la rama X» desde el menú contextual de un commit.
+    let checkout_branch = move |reference: String| {
+        let repo = path.get_value();
+        spawn(async move {
+            match call(Checkout {
+                repo: repo.clone(),
+                reference: reference.clone(),
+            })
+            .await
+            {
+                Ok(()) => {
+                    store.success(tf("repo.switched", &[("ref", reference)]), None);
+                    store.refresh(&repo);
+                }
+                Err(e) => store.report(&e, &tf("repo.switch_failed", &[("ref", reference)])),
+            }
+        });
+    };
     let pick_commit = RwSignal::new(None::<String>);
     // F-36.1: «Exportar como parche…» (commit y rama local que apunta a él, si la hay).
     let export_commit = RwSignal::new(None::<(String, Option<String>)>);
@@ -1242,6 +1272,33 @@ pub fn GraphView(
                                     />
                                     <span>{move || t("graph.column_badges")}</span>
                                 </label>
+                                // F-02.7: tamaño del grafo (carriles, nodos y avatares).
+                                <div class="row columns-option graph-scale">
+                                    <span class="grow">{move || t("graph.scale")}</span>
+                                    <button
+                                        class="btn ghost sm graph-scale-down"
+                                        type="button"
+                                        aria-label=move || t("graph.scale_down")
+                                        title=move || t("graph.scale_down")
+                                        disabled=move || columns.with(|c| c.graph_scale <= GRAPH_SCALE_MIN)
+                                        on:click=move |_| set_scale(false)
+                                    >
+                                        "−"
+                                    </button>
+                                    <span class="graph-scale-value" aria-live="polite">
+                                        {move || format!("{} %", columns.with(|c| c.graph_scale))}
+                                    </span>
+                                    <button
+                                        class="btn ghost sm graph-scale-up"
+                                        type="button"
+                                        aria-label=move || t("graph.scale_up")
+                                        title=move || t("graph.scale_up")
+                                        disabled=move || columns.with(|c| c.graph_scale >= GRAPH_SCALE_MAX)
+                                        on:click=move |_| set_scale(true)
+                                    >
+                                        "+"
+                                    </button>
+                                </div>
                                 <button
                                     class="btn ghost sm"
                                     type="button"
@@ -1440,6 +1497,32 @@ pub fn GraphView(
                             let archive_hash = h.clone();
                             let export_hash = h.clone();
                             let improve_hash = h.clone();
+                            // F-02.7: las ramas del commit a las que se puede cambiar.
+                            let branch_items = rows
+                                .with_untracked(|rows| {
+                                    rows.iter()
+                                        .find(|r| r.hash == h)
+                                        .map(|r| checkout_targets(&r.refs))
+                                })
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|branch| {
+                                    let label = branch.clone();
+                                    view! {
+                                        <button
+                                            class="ctx-item graph-checkout-branch"
+                                            role="menuitem"
+                                            on:click=move |_| {
+                                                ctx_menu.set(None);
+                                                checkout_branch(branch.clone());
+                                            }
+                                        >
+                                            <Icon name="branch" />
+                                            {format!(" {}", tf("graph.checkout_branch", &[("branch", label)]))}
+                                        </button>
+                                    }
+                                })
+                                .collect_view();
                             view! {
                                 <div
                                     class="ctx-backdrop"
@@ -1454,6 +1537,7 @@ pub fn GraphView(
                                     style=format!("left: {x}px; top: {y}px")
                                     role="menu"
                                 >
+                                    {branch_items}
                                     <button
                                         class="ctx-item"
                                         role="menuitem"
@@ -1630,7 +1714,105 @@ pub fn GraphView(
                                     >
                                         {move || t("graph.wip_stash")}
                                     </button>
+                                    <button
+                                        class="ctx-item danger graph-wip-discard"
+                                        role="menuitem"
+                                        on:click=move |_| {
+                                            wip_menu.set(None);
+                                            let plan = status.with_untracked(|s| s.as_ref().map(discard_plan));
+                                            wip_discard.set(plan);
+                                        }
+                                    >
+                                        {move || t("graph.wip_discard")}
+                                    </button>
                                 </div>
+                            }
+                        })
+                }}
+                {move || {
+                    wip_discard
+                        .get()
+                        .map(|plan| {
+                            let count = plan.discard.len();
+                            let shown = plan
+                                .discard
+                                .iter()
+                                .take(12)
+                                .map(|file| view! { <li>{file.clone()}</li> })
+                                .collect_view();
+                            let more = (count > 12).then(|| {
+                                view! { <li>{tf("changed_files.more", &[("n", (count - 12).to_string())])}</li> }
+                            });
+                            let conflicts = plan.conflicted;
+                            let only_conflicts = plan.is_empty();
+                            let confirm = move |_| {
+                                let Some(plan) = wip_discard.get_untracked() else { return };
+                                if plan.is_empty() || discard_busy.get_untracked() {
+                                    return;
+                                }
+                                discard_busy.set(true);
+                                let repo = path.get_value();
+                                spawn(async move {
+                                    let unstaged = if plan.unstage.is_empty() {
+                                        Ok(())
+                                    } else {
+                                        call(Unstage { repo: repo.clone(), paths: plan.unstage }).await
+                                    };
+                                    let result = match unstaged {
+                                        Ok(()) => call(Discard { repo: repo.clone(), paths: plan.discard }).await,
+                                        Err(e) => Err(e),
+                                    };
+                                    match result {
+                                        Ok(()) => {
+                                            store.success(t("changes.discard_done"), None);
+                                            wip_discard.try_set(None);
+                                            store.refresh(&repo);
+                                            on_changed.run(());
+                                        }
+                                        Err(e) => store.report(&e, &t("changed_files.discard_failed")),
+                                    }
+                                    discard_busy.try_set(false);
+                                });
+                            };
+                            view! {
+                                <Dialog
+                                    title=move || t("graph.wip_discard_title")
+                                    on_close=move |()| wip_discard.set(None)
+                                    footer=Box::new(move || {
+                                        view! {
+                                            <button class="btn ghost" on:click=move |_| wip_discard.set(None)>
+                                                {move || t("common.cancel")}
+                                            </button>
+                                            <button
+                                                class="btn danger solid graph-wip-discard-confirm"
+                                                disabled=move || only_conflicts || discard_busy.get()
+                                                on:click=confirm
+                                            >
+                                                {tp("changed_files.discard_count_one", "changed_files.discard_count_many", count)}
+                                            </button>
+                                        }
+                                            .into_any()
+                                    })
+                                >
+                                    <div class="callout danger">
+                                        {move || {
+                                            if only_conflicts {
+                                                t("graph.wip_discard_only_conflicts")
+                                            } else {
+                                                t("graph.wip_discard_warning")
+                                            }
+                                        }}
+                                    </div>
+                                    {(conflicts > 0 && !only_conflicts).then(|| view! {
+                                        <p class="muted text-sm">
+                                            {tf("graph.wip_discard_conflicts", &[("n", conflicts.to_string())])}
+                                        </p>
+                                    })}
+                                    <ul class="summary-list mono text-sm">{shown} {more}</ul>
+                                    <CommandPreview>
+                                        "git reset -q HEAD -- <preparados>\ngit checkout -- <archivos>\ngit clean -f -d -- <archivos nuevos>"
+                                    </CommandPreview>
+                                </Dialog>
                             }
                         })
                 }}
