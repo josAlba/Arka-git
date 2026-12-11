@@ -1464,8 +1464,15 @@ select {
   border-color: var(--accent);
   outline: none;
 }
+/* El icono anidado (`.icon` dentro de `.icon`) mide 1em: se fija a 14 px para que el svg no
+   desborde su caja y quede centrado en el círculo. */
 .sidebar-edge-toggle .icon {
   display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  vertical-align: 0;
 }
 .sidebar-edge-toggle svg {
   width: 14px;
@@ -2642,6 +2649,13 @@ select {
 .side-sub .icon {
   width: 13px;
   height: 13px;
+}
+/* F-02.7: clic derecho o arrastrar sobre ramas, menús y filas no selecciona texto. */
+.side-item,
+.branch-row,
+.ctx-menu {
+  user-select: none;
+  -webkit-user-select: none;
 }
 .side-item {
   display: flex;
@@ -11212,6 +11226,21 @@ button.mm-chip:hover {
 .columns-option.nested {
   padding-left: 18px;
 }
+/* F-02.7: «Tamaño del grafo» con − / + y el porcentaje. */
+.columns-option.graph-scale {
+  align-items: center;
+  cursor: default;
+}
+.graph-scale .btn {
+  min-width: 24px;
+  justify-content: center;
+}
+.graph-scale-value {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-1);
+}
 .graph-legend-item {
   gap: 4px;
 }
@@ -11298,6 +11327,10 @@ button.mm-chip:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* F-02.7: el grafo es una superficie de la app: el clic derecho y arrastrar una rama no
+     seleccionan texto (el SHA y el mensaje se copian desde el menú y el detalle). */
+  user-select: none;
+  -webkit-user-select: none;
 }
 .graph-columns-header > .graph-col.grow,
 .graph-row .summary {
