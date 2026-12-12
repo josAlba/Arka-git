@@ -7,6 +7,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use arka_core::memory::application::ports::{BackgroundIndexer, MemoryStore, RepoSource};
 use arka_core::memory::domain::redaction::SecretsPolicy;
@@ -16,9 +17,102 @@ use arka_core::memory::domain::types::{
 };
 use arka_core::shared::{AppResult, DomainError};
 
+/// Estado de indexación de un repositorio.
+///
+/// Nunca hay dos ejecuciones a la vez: `active` marca que un hilo está indexando y `cancel`
+/// pertenece a esa ejecución; una petición durante la ejecución se encola en `rerun`.
 struct Job {
     progress: JobProgress,
     cancel: Arc<AtomicBool>,
+    active: bool,
+    rerun: bool,
+}
+
+impl Job {
+    fn new(repo: &str) -> Self {
+        Self {
+            progress: starting(repo),
+            cancel: Arc::new(AtomicBool::new(false)),
+            active: false,
+            rerun: false,
+        }
+    }
+
+    /// Prepara una ejecución nueva con su propio flag de cancelación: la pausa de una
+    /// ejecución anterior no se pierde ni se hereda.
+    fn begin(&mut self, repo: &str) {
+        self.cancel = Arc::new(AtomicBool::new(false));
+        self.active = true;
+        self.rerun = false;
+        self.progress = starting(repo);
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+}
+
+fn starting(repo: &str) -> JobProgress {
+    JobProgress {
+        repo: repo.into(),
+        running: true,
+        phase: "scanning".into(),
+        progress: Some(1),
+        message: Some("Preparando indexación".into()),
+    }
+}
+
+/// Quién pide indexar: el usuario (arrancar/reanudar) o el vigía de archivos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    User,
+    Watcher,
+}
+
+/// Silencio que espera el vigía antes de reindexar.
+const WATCH_QUIET: Duration = Duration::from_millis(800);
+/// Espera máxima del vigía sin eventos pendientes.
+const WATCH_IDLE: Duration = Duration::from_secs(2);
+
+/// F-21.3: debounce real. Dispara una vez cuando han pasado `quiet` sin eventos.
+#[derive(Debug, Clone)]
+struct Debouncer {
+    quiet: Duration,
+    last_event: Option<Instant>,
+}
+
+impl Debouncer {
+    fn new(quiet: Duration) -> Self {
+        Self {
+            quiet,
+            last_event: None,
+        }
+    }
+
+    fn event(&mut self, now: Instant) {
+        self.last_event = Some(now);
+    }
+
+    /// `true` una sola vez por ráfaga, cuando el silencio ya dura `quiet`.
+    fn due(&mut self, now: Instant) -> bool {
+        match self.last_event {
+            Some(last) if now.saturating_duration_since(last) >= self.quiet => {
+                self.last_event = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Cuánto esperar al siguiente evento antes de volver a comprobar.
+    fn wait(&self, now: Instant) -> Duration {
+        match self.last_event {
+            Some(last) => self
+                .quiet
+                .saturating_sub(now.saturating_duration_since(last)),
+            None => WATCH_IDLE,
+        }
+    }
 }
 
 /// F-21.33: aviso tras publicar una instantánea (p. ej. para revisar commits nuevos).
@@ -66,6 +160,20 @@ impl MemoryIndexer {
         }
     }
 
+    /// Reindexado pedido por un cambio en disco: se encola si ya hay uno en curso.
+    pub fn reindex_on_change(&self, repo: &str) {
+        self.handle().request(repo, Trigger::Watcher);
+    }
+
+    /// Hay un hilo indexando este repositorio (aunque esté terminando tras una pausa).
+    pub fn busy(&self, repo: &str) -> bool {
+        self.jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(repo)
+            .is_some_and(|j| j.active)
+    }
+
     /// Arranca un vigía con debounce que reindexa al cambiar archivos.
     fn watch_impl(&self, repo: &str) -> AppResult<()> {
         use notify::Watcher;
@@ -93,20 +201,15 @@ impl MemoryIndexer {
         let handle = self.handle();
         std::thread::spawn(move || {
             let _watcher = watcher;
-            let mut last = std::time::Instant::now();
+            let mut debounce = Debouncer::new(WATCH_QUIET);
             loop {
-                match rx.recv_timeout(std::time::Duration::from_secs(2)) {
-                    Ok(_) => {
-                        if last.elapsed() >= std::time::Duration::from_millis(800) {
-                            last = std::time::Instant::now();
-                            let handle = handle.clone();
-                            let repo = repo.clone();
-                            // Una reindexación por cambio, sin bloquear al vigía.
-                            std::thread::spawn(move || handle.run(repo));
-                        }
-                    }
+                match rx.recv_timeout(debounce.wait(Instant::now())) {
+                    Ok(_) => debounce.event(Instant::now()),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+                if debounce.due(Instant::now()) {
+                    handle.request(&repo, Trigger::Watcher);
                 }
             }
         });
@@ -186,28 +289,7 @@ fn add_negative_facts(nodes: &[Node], edges: &[Edge], gaps: &mut Vec<Gap>) {
 
 impl BackgroundIndexer for MemoryIndexer {
     fn start(&self, repo: &str, _incremental: bool) -> AppResult<()> {
-        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        if jobs.get(repo).is_some_and(|j| j.progress.running) {
-            return Ok(());
-        }
-        let cancel = Arc::new(AtomicBool::new(false));
-        jobs.insert(
-            repo.into(),
-            Job {
-                progress: JobProgress {
-                    repo: repo.into(),
-                    running: true,
-                    phase: "scanning".into(),
-                    progress: Some(1),
-                    message: Some("Preparando indexación".into()),
-                },
-                cancel,
-            },
-        );
-        drop(jobs);
-        let repo = repo.to_string();
-        let indexer = self.handle();
-        std::thread::spawn(move || indexer.run(repo));
+        self.handle().request(repo, Trigger::User);
         Ok(())
     }
 
@@ -215,6 +297,7 @@ impl BackgroundIndexer for MemoryIndexer {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(job) = jobs.get_mut(repo) {
             job.cancel.store(true, Ordering::SeqCst);
+            job.rerun = false;
             job.progress.phase = "paused".into();
             job.progress.running = false;
             job.progress.message = Some("Pausada".into());
@@ -230,6 +313,7 @@ impl BackgroundIndexer for MemoryIndexer {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(job) = jobs.get_mut(repo) {
             job.cancel.store(true, Ordering::SeqCst);
+            job.rerun = false;
         }
         Ok(())
     }
@@ -262,9 +346,54 @@ struct IndexerHandle {
 }
 
 impl IndexerHandle {
+    /// Arranca una ejecución, o la encola si ya hay una en curso para el repositorio.
+    fn request(&self, repo: &str, trigger: Trigger) {
+        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        let job = jobs
+            .entry(repo.to_string())
+            .or_insert_with(|| Job::new(repo));
+        if job.active {
+            match trigger {
+                // Reanudar mientras la ejecución pausada termina: se repite al acabar.
+                Trigger::User if job.cancelled() => {
+                    job.rerun = true;
+                    job.progress = starting(repo);
+                }
+                Trigger::User => {}
+                Trigger::Watcher => job.rerun |= !job.cancelled(),
+            }
+            return;
+        }
+        if trigger == Trigger::Watcher && job.progress.phase == "paused" {
+            return;
+        }
+        job.begin(repo);
+        drop(jobs);
+        let handle = self.clone();
+        let repo = repo.to_string();
+        std::thread::spawn(move || handle.run_queue(repo));
+    }
+
+    /// Ejecuta y repite mientras haya peticiones encoladas; libera el repo al terminar.
+    fn run_queue(&self, repo: String) {
+        loop {
+            self.run(repo.clone());
+            let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(job) = jobs.get_mut(&repo) else {
+                return;
+            };
+            if !job.rerun {
+                job.active = false;
+                return;
+            }
+            job.begin(&repo);
+        }
+    }
+
     fn update(&self, repo: &str, phase: &str, progress: u8, message: Option<String>) {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(job) = jobs.get_mut(repo) {
+        // Una ejecución pausada no vuelve a marcar el job como en marcha.
+        if let Some(job) = jobs.get_mut(repo).filter(|j| !j.cancelled()) {
             job.progress.phase = phase.into();
             job.progress.progress = Some(progress.min(100));
             job.progress.message = message;
@@ -282,6 +411,7 @@ impl IndexerHandle {
         }
     }
 
+    /// Flag de la ejecución en curso: como no hay dos a la vez, es siempre el de este hilo.
     fn cancelled(&self, repo: &str) -> bool {
         self.jobs
             .lock()
@@ -448,6 +578,146 @@ mod tests {
         git(dir.path(), &["add", "."]);
         git(dir.path(), &["commit", "-qm", "inicio"]);
         dir
+    }
+
+    /// Fuente lenta que cuenta ejecuciones y cuántas se solapan.
+    #[derive(Default)]
+    struct SlowSource {
+        runs: std::sync::atomic::AtomicUsize,
+        inside: std::sync::atomic::AtomicUsize,
+        max_inside: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl RepoSource for SlowSource {
+        async fn head_rev(&self, _repo: &str) -> AppResult<String> {
+            Ok("r1".into())
+        }
+        async fn branch(&self, _repo: &str) -> AppResult<String> {
+            Ok("main".into())
+        }
+        async fn is_dirty(&self, _repo: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+        async fn is_shallow(&self, _repo: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+        async fn list_files(
+            &self,
+            _repo: &str,
+        ) -> AppResult<Vec<arka_core::memory::application::ports::SourceFile>> {
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            let now = self.inside.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_inside.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            self.inside.fetch_sub(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }
+        async fn read_text(&self, _repo: &str, path: &str) -> AppResult<String> {
+            Err(DomainError::new("memory.not-found", path))
+        }
+        async fn changed_paths(&self, _repo: &str, _staged: bool) -> AppResult<Vec<String>> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn slow_indexer() -> (
+        Arc<MemoryIndexer>,
+        Arc<SlowSource>,
+        Arc<arka_core::memory::application::fakes::InMemoryMemoryStore>,
+    ) {
+        let store = Arc::new(arka_core::memory::application::fakes::InMemoryMemoryStore::default());
+        let source = Arc::new(SlowSource::default());
+        let indexer = Arc::new(MemoryIndexer::new(
+            store.clone(),
+            source.clone(),
+            "/home/ana",
+        ));
+        (indexer, source, store)
+    }
+
+    async fn until(mut done: impl FnMut() -> bool) {
+        for _ in 0..400 {
+            if done() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("la condición no se cumplió a tiempo");
+    }
+
+    #[tokio::test]
+    async fn f_21_3_pausar_y_reanudar_no_solapa_y_cancela_la_ejecucion_en_curso() {
+        let (indexer, source, store) = slow_indexer();
+        indexer.start("/repo", true).unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 1).await;
+        indexer.pause("/repo").unwrap();
+        // Reanudar mientras la ejecución pausada aún termina: se encola, no se solapa.
+        indexer.resume("/repo").unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 2).await;
+        // La segunda pausa cancela la ejecución reanudada, no la anterior.
+        indexer.pause("/repo").unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        assert_eq!(source.max_inside.load(Ordering::SeqCst), 1);
+        assert_eq!(source.runs.load(Ordering::SeqCst), 2);
+        assert!(
+            store.snapshots.lock().unwrap().is_empty(),
+            "ninguna ejecución publicó"
+        );
+        assert_eq!(indexer.progress("/repo").unwrap().phase, "paused");
+    }
+
+    #[test]
+    fn f_21_3_una_rafaga_de_eventos_dispara_un_unico_reindexado_tras_el_silencio() {
+        let quiet = std::time::Duration::from_millis(500);
+        let mut debounce = Debouncer::new(quiet);
+        let t0 = std::time::Instant::now();
+        let mut fired = 0;
+        for i in 0..20u64 {
+            let now = t0 + std::time::Duration::from_millis(i * 100);
+            debounce.event(now);
+            fired += debounce.due(now) as u32;
+        }
+        let last = t0 + std::time::Duration::from_millis(1_900);
+        assert_eq!(fired, 0, "durante la ráfaga no se dispara");
+        assert!(!debounce.due(last + quiet / 2));
+        assert_eq!(debounce.wait(last + quiet / 2), quiet / 2);
+        assert!(debounce.due(last + quiet), "estado final tras el silencio");
+        assert!(
+            !debounce.due(last + quiet * 3),
+            "un único disparo por ráfaga"
+        );
+    }
+
+    #[tokio::test]
+    async fn f_21_3_los_cambios_durante_un_indexado_se_encolan_para_despues() {
+        let (indexer, source, store) = slow_indexer();
+        indexer.start("/repo", true).unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 1).await;
+        for _ in 0..20 {
+            indexer.reindex_on_change("/repo");
+        }
+        until(|| !indexer.busy("/repo") && source.runs.load(Ordering::SeqCst) >= 2).await;
+        assert_eq!(
+            source.runs.load(Ordering::SeqCst),
+            2,
+            "uno en curso + uno al terminar"
+        );
+        assert_eq!(source.max_inside.load(Ordering::SeqCst), 1);
+        assert!(store.snapshots.lock().unwrap().contains_key("/repo"));
+    }
+
+    #[tokio::test]
+    async fn f_21_3_el_vigia_respeta_una_pausa() {
+        let (indexer, source, _store) = slow_indexer();
+        indexer.start("/repo", true).unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 1).await;
+        indexer.pause("/repo").unwrap();
+        until(|| !indexer.busy("/repo")).await;
+        indexer.reindex_on_change("/repo");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(source.runs.load(Ordering::SeqCst), 1);
+        assert_eq!(indexer.progress("/repo").unwrap().phase, "paused");
     }
 
     #[tokio::test]
