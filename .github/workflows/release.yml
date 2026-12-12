@@ -171,18 +171,12 @@ jobs:
         # Sin firma, Apple Silicon muestra «está dañado» al abrir la app (ver 0.2.1).
         if: matrix.platform == 'mac'
         shell: bash
+        env:
+          ARKA_NOTARIZE: ${{ (secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '') && '1' || '0' }}
         run: |
           set -euo pipefail
           for target in ${{ matrix.targets }}; do
-            APP="target/$target/release/bundle/macos/Arka Git.app"
-            codesign --verify --deep --strict --verbose=2 "$APP"
-            INFO="$(codesign -dv "$APP" 2>&1)"
-            grep -E "^(Signature=|Authority=|TeamIdentifier=)" <<<"$INFO"
-            if [[ "$ARKA_MAC_SIGN" == 1 ]]; then
-              grep -q "^Authority=Developer ID Application" <<<"$INFO"
-              # Notarizada y grapada por Tauri si había credenciales de Apple.
-              xcrun stapler validate "$APP" || echo "::warning title=Notarización::$target sin ticket grapado (¿faltan APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID?)"
-            fi
+            bash scripts/release/macos-verify-app.sh "target/$target/release/bundle/macos/Arka Git.app"
           done
       - name: Limpiar, firmar y notarizar la DMG (macOS)
         # Tauri deja .VolumeIcon.icns dentro del volumen; se elimina para que no aparezca en Finder.
