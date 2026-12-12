@@ -89,6 +89,7 @@ fn main() {
             terminal::terminal_open,
             terminal::terminal_open_ssh,
             terminal::terminal_write,
+            terminal::terminal_ack,
             terminal::terminal_resize,
             terminal::terminal_close
         ])

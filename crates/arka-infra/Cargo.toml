@@ -28,6 +28,10 @@ walkdir.workspace = true
 notify.workspace = true
 socket2.workspace = true
 
+# F-18: cerrar una terminal mata los grupos de procesos del PTY (#331), sin `unsafe`.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.29", default-features = false, features = ["signal"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "net"] }

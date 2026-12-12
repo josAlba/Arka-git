@@ -7,6 +7,9 @@
  *   No hay closures globales ni callbacks de Rust dentro de JS.
  * - Lee los colores del tema de las CSS vars para que la terminal siga a `data-theme`.
  * - Guarda en búfer los datos que lleguen antes de que el contenedor esté montado.
+ * - Control de flujo (#331): cada lote se escribe con `term.write(data, cb)` y, cuando xterm lo ha
+ *   procesado, se emite `arka-term-ack` en `window` con los bytes UTF-8 del lote para que Rust
+ *   siga leyendo el PTY. Los lotes descartados se acusan en el acto.
  *
  * Compatible con la CSP de Tauri (script-src 'self'): este fichero se carga desde `dist/` y no usa
  * `eval` ni `new Function`.
@@ -66,6 +69,19 @@
     var addon = window.FitAddon;
     if (!addon) return null;
     return addon.FitAddon || addon;
+  }
+
+  function ack(id, bytes) {
+    if (!bytes) return;
+    window.dispatchEvent(
+      new CustomEvent('arka-term-ack', { detail: { id: id, bytes: bytes } })
+    );
+  }
+
+  function writeAcked(term, id, chunk) {
+    term.write(chunk.data, function () {
+      ack(id, chunk.bytes);
+    });
   }
 
   function emitResize(id, el, term) {
@@ -149,7 +165,7 @@
 
     var pending = buffers.get(id) || [];
     buffers.delete(id);
-    for (var i = 0; i < pending.length; i++) term.write(pending[i]);
+    for (var i = 0; i < pending.length; i++) writeAcked(term, id, pending[i]);
 
     setTimeout(function () {
       resizeNow();
@@ -158,14 +174,20 @@
     return true;
   };
 
-  api.write = function (id, data) {
+  /* `bytes`: longitud UTF-8 del lote, la unidad que cuenta Rust en el control de flujo. */
+  api.write = function (id, data, bytes) {
+    var chunk = { data: data, bytes: bytes || 0 };
     var entry = terms.get(id);
     if (entry) {
-      entry.term.write(data);
+      writeAcked(entry.term, id, chunk);
       return;
     }
     var pending = buffers.get(id) || [];
-    if (pending.length < 400) pending.push(data);
+    if (pending.length < 400) {
+      pending.push(chunk);
+    } else {
+      ack(id, chunk.bytes);
+    }
     buffers.set(id, pending);
   };
 
@@ -197,6 +219,8 @@
       delete entry.el._arkaTerm;
       delete entry.el._arkaFit;
     }
+    var pending = buffers.get(id) || [];
+    for (var i = 0; i < pending.length; i++) ack(id, pending[i].bytes);
     buffers.delete(id);
   };
 
