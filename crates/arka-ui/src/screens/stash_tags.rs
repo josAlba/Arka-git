@@ -1055,7 +1055,7 @@ pub fn TagsSection(
             return;
         }
         checking.set(true);
-        let repo = path.get_value();
+        let repo = path.get_untracked();
         spawn(async move {
             match call(VcTags { repo, remote: true }).await {
                 Ok(list) => {
