@@ -2258,6 +2258,15 @@ pub struct StopMaintenance {
 }
 message!(StopMaintenance, "vc.maintenanceStop", Command, ());
 
+/// #329: borra un `index.lock` huérfano (p. ej. tras cancelar una operación) solo si no hay
+/// ningún git vivo en el repositorio; si lo hay, falla con `git.lock-in-use`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearStaleLock {
+    pub repo: String,
+}
+message!(ClearStaleLock, "vc.clearStaleLock", Command, ());
+
 // ───────────────────────────── Integración de ramas (F-06) ─────────────────────────────
 
 /// Estrategia de merge que el usuario elige en el wizard (F-06).
@@ -8180,6 +8189,7 @@ mod tests {
             RunMaintenance::TYPE,
             StartMaintenance::TYPE,
             StopMaintenance::TYPE,
+            ClearStaleLock::TYPE,
             VcMergePreview::TYPE,
             Merge::TYPE,
             VcRebasePreview::TYPE,

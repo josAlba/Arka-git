@@ -816,6 +816,15 @@ impl RepositoryMaintenance for FakeMaintenance {
             .push(format!("maintenanceStop:{repo}"));
         Ok(())
     }
+
+    async fn clear_stale_lock(&self, repo: &str) -> AppResult<bool> {
+        self.check()?;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("clearStaleLock:{repo}"));
+        Ok(true)
+    }
 }
 
 /// F-07: archivos en conflicto en memoria y registro de escrituras/`git add`.
