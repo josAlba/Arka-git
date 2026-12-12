@@ -99,13 +99,15 @@ impl MemoryService {
     pub async fn status(&self, repo: &str, _ctx: &Ctx) -> AppResult<MemoryStatusDto> {
         let meta = self.store.meta(repo).await?;
         let head = self.source.head_rev(repo).await.ok();
-        let dirty = self.source.is_dirty(repo).await.unwrap_or(false);
-        let job = self
-            .indexer
-            .progress(repo)
-            .or(self.store.job(repo).await.ok().flatten());
-        let mcp = self.mcp.status();
+        let job = match self.indexer.progress(repo) {
+            Some(job) => Some(job),
+            None => self.store.job(repo).await.ok().flatten(),
+        };
         let running = job.as_ref().map(|j| j.running).unwrap_or(false);
+        // Con el job en marcha basta el progreso en memoria: `git status` recorre todo el
+        // working tree y el sondeo de la UI lo lanzaría varias veces por segundo.
+        let dirty = !running && self.source.is_dirty(repo).await.unwrap_or(false);
+        let mcp = self.mcp.status();
         let phase = if !meta.enabled {
             MemoryPhaseDto::Disabled
         } else if running {
@@ -875,6 +877,15 @@ mod tests {
     }
 
     fn plain_service() -> MemoryService {
+        let (service, _, _) = service_parts();
+        service
+    }
+
+    fn service_parts() -> (
+        MemoryService,
+        Arc<crate::memory::application::fakes::InMemorySource>,
+        Arc<crate::memory::application::fakes::ManualIndexer>,
+    ) {
         use crate::memory::application::fakes::{
             FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher, NullHistory,
         };
@@ -940,16 +951,19 @@ mod tests {
             head: "r2".into(),
             dirty: true,
             files,
+            ..Default::default()
         });
-        MemoryService::new(
+        let indexer = Arc::new(ManualIndexer::default());
+        let service = MemoryService::new(
             store,
-            source,
+            source.clone(),
             Arc::new(NullHistory),
             Arc::new(NullEnricher),
-            Arc::new(ManualIndexer::default()),
+            indexer.clone(),
             Arc::new(FakeMcp::default()),
             "/home/ana".into(),
-        )
+        );
+        (service, source, indexer)
     }
 
     fn insight_store() -> Arc<crate::memory::application::fakes::InMemoryInsightStore> {
@@ -1030,6 +1044,35 @@ mod tests {
         assert_eq!(status.head_rev.as_deref(), Some("r2"));
         assert!(status.stale && status.dirty);
         assert_eq!(status.symbols, 2);
+    }
+
+    #[test]
+    fn f_21_4_con_el_job_en_marcha_el_estado_no_lanza_git_status() {
+        let (service, source, indexer) = service_parts();
+        indexer.start("/repo/arka", true).unwrap();
+        let status =
+            futures::executor::block_on(service.status("/repo/arka", &Ctx::default())).unwrap();
+        assert!(status.running);
+        assert_eq!(status.phase, MemoryPhaseDto::Scanning);
+        assert_eq!(
+            source
+                .dirty_checks
+                .load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "durante la indexación el estado usa el progreso en memoria"
+        );
+    }
+
+    #[test]
+    fn f_21_4_en_reposo_el_estado_si_comprueba_cambios_locales() {
+        let (service, source, _) = service_parts();
+        futures::executor::block_on(service.status("/repo/arka", &Ctx::default())).unwrap();
+        assert_eq!(
+            source
+                .dirty_checks
+                .load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
     }
 
     #[test]

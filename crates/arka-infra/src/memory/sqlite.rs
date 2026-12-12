@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arka_core::memory::application::handlers::SCHEMA_VERSION;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use arka_contract::CommitInsightDto;
 use arka_core::memory::application::ports::{
@@ -165,6 +165,41 @@ fn repo_identity(repo: &Path) -> (String, PathBuf) {
     )
 }
 
+/// Abre una base de índice. En los tests registra cada sentencia para acotar las consultas.
+fn open_db(path: &Path) -> AppResult<Connection> {
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut conn = Connection::open(path).map_err(|e| db_err("abrir índice", e))?;
+    #[cfg(test)]
+    conn.trace(Some(query_trace::record));
+    Ok(conn)
+}
+
+/// #327: contador por hilo de las `SELECT` ejecutadas (solo en tests).
+#[cfg(test)]
+mod query_trace {
+    use std::cell::Cell;
+
+    thread_local! {
+        static SELECTS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Cuenta las `SELECT` de Arka; ignora las internas de FTS5 sobre sus tablas sombra.
+    pub fn record(sql: &str) {
+        let head = sql.trim_start().get(..6).unwrap_or_default();
+        if head.eq_ignore_ascii_case("select") && !sql.contains("'main'.") {
+            SELECTS.with(|c| c.set(c.get() + 1));
+        }
+    }
+
+    pub fn reset() {
+        SELECTS.with(|c| c.set(0));
+    }
+
+    pub fn selects() -> usize {
+        SELECTS.with(Cell::get)
+    }
+}
+
 fn worktree_id(root: &Path) -> String {
     hash_hex(&root.to_string_lossy())[..24].to_string()
 }
@@ -174,6 +209,8 @@ pub struct SqliteMemoryStore {
     data_dir: PathBuf,
     home: String,
     registry: Mutex<Connection>,
+    /// #327: `meta` por ruta; se invalida al publicar, activar/desactivar, compactar o borrar.
+    meta_cache: Mutex<HashMap<String, IndexMeta>>,
 }
 
 impl SqliteMemoryStore {
@@ -213,12 +250,36 @@ impl SqliteMemoryStore {
             data_dir,
             home: home.into(),
             registry: Mutex::new(registry),
+            meta_cache: Mutex::new(HashMap::new()),
         };
         Ok(store)
     }
 
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    fn cached_meta(&self, repo: &str) -> Option<IndexMeta> {
+        self.meta_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(repo)
+            .cloned()
+    }
+
+    fn cache_meta(&self, repo: &str, meta: &IndexMeta) {
+        self.meta_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(repo.to_string(), meta.clone());
+    }
+
+    /// Los worktrees comparten base y registro: cualquier escritura invalida toda la caché.
+    fn invalidate_meta(&self) {
+        self.meta_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     fn registry_lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -280,7 +341,7 @@ impl SqliteMemoryStore {
             fs::create_dir_all(parent).map_err(|e| io_err("crear carpeta del índice", e))?;
             restrict(parent, 0o700);
         }
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = open_db(&path)?;
         restrict(&path, 0o600);
         conn.busy_timeout(Duration::from_millis(5_000))
             .map_err(|e| db_err("busy_timeout", e))?;
@@ -572,51 +633,114 @@ impl SqliteMemoryStore {
         }))
     }
 
-    fn counts(conn: &Connection, wt: &str) -> (u64, u64, u64, u64, u64) {
-        let nodes: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM nodes WHERE worktree_id=?1",
-                params![wt],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let symbols: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM nodes WHERE worktree_id=?1 AND kind NOT IN ('module','file','repository')",
-                params![wt],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let edges: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM edges WHERE worktree_id=?1",
-                params![wt],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let tests: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM nodes WHERE worktree_id=?1 AND kind='test'",
-                params![wt],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let gaps: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM gaps WHERE worktree_id=?1",
-                params![wt],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let _ = nodes;
-        (
-            symbols.max(0) as u64,
-            edges.max(0) as u64,
-            tests.max(0) as u64,
-            gaps.max(0) as u64,
-            nodes.max(0) as u64,
+    /// #327: revisión publicada y recuentos del worktree en un único `SELECT`.
+    fn index_stats(conn: &Connection, wt: &str) -> AppResult<IndexStats> {
+        conn.query_row(
+            "SELECT m.value, r.dirty, r.indexed_at, n.symbols, n.tests,
+                    (SELECT COUNT(*) FROM edges WHERE worktree_id=?1),
+                    (SELECT COUNT(*) FROM gaps WHERE worktree_id=?1),
+                    (SELECT COUNT(*) FROM files WHERE worktree_id=?1)
+             FROM (SELECT COALESCE(SUM(CASE WHEN kind NOT IN ('module','file','repository') THEN 1 ELSE 0 END), 0) AS symbols,
+                          COALESCE(SUM(CASE WHEN kind='test' THEN 1 ELSE 0 END), 0) AS tests
+                   FROM nodes WHERE worktree_id=?1) n
+             LEFT JOIN meta m ON m.key=?2
+             LEFT JOIN revisions r ON r.rev=m.value AND r.worktree_id=?1",
+            params![wt, format!("indexed_rev:{wt}")],
+            |r| {
+                let count = |i: usize| r.get::<_, i64>(i).map(|v| v.max(0) as u64);
+                Ok(IndexStats {
+                    indexed_rev: r.get(0)?,
+                    dirty: r.get::<_, Option<i64>>(1)?.is_some_and(|v| v != 0),
+                    last_indexed_at: r.get(2)?,
+                    symbols: count(3)?,
+                    tests: count(4)?,
+                    edges: count(5)?,
+                    gaps: count(6)?,
+                    files: count(7)?,
+                })
+            },
         )
+        .map_err(|e| db_err("leer estado del índice", e))
     }
+
+    /// #327: consumidores y tests de una página de resultados en una sola consulta agregada.
+    fn edge_counts(
+        conn: &Connection,
+        wt: &str,
+        nodes: &[Node],
+    ) -> AppResult<HashMap<String, (u64, u64)>> {
+        if nodes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = serde_json::to_string(&nodes.iter().map(|n| &n.id).collect::<Vec<_>>())
+            .map_err(|e| db_err("serializar ids", e))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT dst,
+                        SUM(CASE WHEN kind IN ('calls','uses') THEN 1 ELSE 0 END),
+                        SUM(CASE WHEN kind='tests' THEN 1 ELSE 0 END)
+                 FROM edges
+                 WHERE worktree_id=?1 AND dst IN (SELECT value FROM json_each(?2))
+                 GROUP BY dst",
+            )
+            .map_err(|e| db_err("preparar recuentos", e))?;
+        let rows = stmt
+            .query_map(params![wt, ids], |r| {
+                let consumers: i64 = r.get(1)?;
+                let tests: i64 = r.get(2)?;
+                Ok((
+                    r.get::<_, String>(0)?,
+                    (consumers.max(0) as u64, tests.max(0) as u64),
+                ))
+            })
+            .map_err(|e| db_err("recontar aristas", e))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    fn load_meta(&self, repo: &str) -> AppResult<IndexMeta> {
+        let id = self.repo_id(repo)?;
+        let wt = worktree_id(&self.root(repo));
+        let enabled = self.enabled(&id);
+        let path = self.index_path(&id);
+        if !path.exists() {
+            return Ok(IndexMeta {
+                repo_id: id,
+                enabled,
+                schema_version: 0,
+                ..Default::default()
+            });
+        }
+        let conn = open_db(&path)?;
+        Self::migrate(&conn)?;
+        let stats = Self::index_stats(&conn, &wt)?;
+        Ok(IndexMeta {
+            repo_id: id,
+            enabled,
+            indexed_rev: stats.indexed_rev,
+            head_rev: None,
+            dirty: stats.dirty,
+            files: stats.files,
+            symbols: stats.symbols,
+            edges: stats.edges,
+            tests: stats.tests,
+            gaps: stats.gaps,
+            size_bytes: Self::file_size(&path),
+            last_indexed_at: stats.last_indexed_at,
+            schema_version: SCHEMA_VERSION,
+        })
+    }
+}
+
+/// Recuentos de un worktree leídos de una vez.
+struct IndexStats {
+    indexed_rev: Option<String>,
+    dirty: bool,
+    last_indexed_at: Option<String>,
+    symbols: u64,
+    tests: u64,
+    edges: u64,
+    gaps: u64,
+    files: u64,
 }
 
 fn parse_confidence(s: &str) -> Confidence {
@@ -671,73 +795,12 @@ fn edge_kind_from(s: &str) -> EdgeKind {
 #[async_trait]
 impl MemoryStore for SqliteMemoryStore {
     async fn meta(&self, repo: &str) -> AppResult<IndexMeta> {
-        let id = self.repo_id(repo)?;
-        let root = self.root(repo);
-        let wt = worktree_id(&root);
-        let enabled = self.enabled(&id);
-        let path = self.index_path(&id);
-        if !path.exists() {
-            return Ok(IndexMeta {
-                repo_id: id,
-                enabled,
-                schema_version: 0,
-                ..Default::default()
-            });
+        if let Some(meta) = self.cached_meta(repo) {
+            return Ok(meta);
         }
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
-        Self::migrate(&conn)?;
-        let indexed_rev = conn
-            .query_row(
-                "SELECT value FROM meta WHERE key=?1",
-                params![format!("indexed_rev:{wt}")],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(|e| db_err("leer rev", e))?;
-        let (symbols, edges, tests, gaps, _nodes) = Self::counts(&conn, &wt);
-        let dirty = conn
-            .query_row(
-                "SELECT dirty FROM revisions WHERE rev=?1 AND worktree_id=?2",
-                params![indexed_rev.clone().unwrap_or_default(), wt],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(|e| db_err("leer dirty", e))?
-            .map(|v| v != 0)
-            .unwrap_or(false);
-        let last_indexed_at = conn
-            .query_row(
-                "SELECT indexed_at FROM revisions WHERE rev=?1 AND worktree_id=?2",
-                params![indexed_rev.clone().unwrap_or_default(), wt],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(|e| db_err("leer fecha", e))?;
-        let files: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM files WHERE worktree_id=?1",
-                params![wt],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let schema_version: i64 = conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))
-            .unwrap_or(0);
-        Ok(IndexMeta {
-            repo_id: id,
-            enabled,
-            indexed_rev,
-            head_rev: None,
-            dirty,
-            files: files.max(0) as u64,
-            symbols,
-            edges,
-            tests,
-            gaps,
-            size_bytes: Self::file_size(&path),
-            last_indexed_at,
-            schema_version,
-        })
+        let meta = self.load_meta(repo)?;
+        self.cache_meta(repo, &meta);
+        Ok(meta)
     }
 
     async fn save_snapshot(&self, repo: &str, snapshot: &Snapshot) -> AppResult<()> {
@@ -843,6 +906,7 @@ impl MemoryStore for SqliteMemoryStore {
         )
         .map_err(|e| db_err("guardar meta", e))?;
         tx.commit().map_err(|e| db_err("commit", e))?;
+        self.invalidate_meta();
         let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
         Ok(())
     }
@@ -855,7 +919,7 @@ impl MemoryStore for SqliteMemoryStore {
         }
         let root = self.root(repo);
         let wt = worktree_id(&root);
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = open_db(&path)?;
         Self::load_snapshot_from(&conn, &id, &wt, rev)
     }
 
@@ -872,7 +936,7 @@ impl MemoryStore for SqliteMemoryStore {
             return Ok(SearchPage::default());
         }
         let wt = worktree_id(&self.root(repo));
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = open_db(&path)?;
         let offset: u32 = cursor
             .and_then(|c| c.trim_start_matches("offset:").parse().ok())
             .unwrap_or(0);
@@ -948,27 +1012,15 @@ impl MemoryStore for SqliteMemoryStore {
             .map_err(|e| db_err("buscar", e))?
             .filter_map(Result::ok)
             .collect::<Vec<_>>();
+        let counts = Self::edge_counts(&conn, &wt, &nodes)?;
         let hits = nodes
             .into_iter()
             .map(|node| {
-                let consumers: i64 = conn
-                    .query_row(
-                        "SELECT COUNT(*) FROM edges WHERE dst=?1 AND worktree_id=?2 AND kind IN ('calls','uses')",
-                        params![node.id, wt],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(0);
-                let tests: i64 = conn
-                    .query_row(
-                        "SELECT COUNT(*) FROM edges WHERE dst=?1 AND worktree_id=?2 AND kind='tests'",
-                        params![node.id, wt],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(0);
+                let (consumers, tests) = counts.get(&node.id).copied().unwrap_or_default();
                 SymbolHit {
                     node,
-                    consumers: consumers.max(0) as u64,
-                    tests: tests.max(0) as u64,
+                    consumers,
+                    tests,
                 }
             })
             .collect::<Vec<_>>();
@@ -986,7 +1038,7 @@ impl MemoryStore for SqliteMemoryStore {
         if !path.exists() {
             return Ok(None);
         }
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = open_db(&path)?;
         let wt = worktree_id(&self.root(repo));
         conn.query_row(
             "SELECT id,kind,label,path,start_line,end_line,rev,module,confidence,token_estimate,attrs_json
@@ -1035,6 +1087,7 @@ impl MemoryStore for SqliteMemoryStore {
                 .map_err(|e| db_err("marcar desactivado", e))?;
             }
         }
+        self.invalidate_meta();
         self.meta(repo).await
     }
 
@@ -1053,6 +1106,7 @@ impl MemoryStore for SqliteMemoryStore {
     }
 
     async fn delete(&self, repo: &str) -> AppResult<()> {
+        self.invalidate_meta();
         let id = self.repo_id(repo)?;
         let path = self.index_path(&id);
         for p in [
@@ -1082,6 +1136,8 @@ impl MemoryStore for SqliteMemoryStore {
             .map_err(|e| db_err("quitar registro", e))?;
         conn.execute("DELETE FROM jobs WHERE repo_id=?1", params![id])
             .map_err(|e| db_err("quitar job", e))?;
+        drop(conn);
+        self.invalidate_meta();
         Ok(())
     }
 
@@ -1089,11 +1145,12 @@ impl MemoryStore for SqliteMemoryStore {
         let id = self.repo_id(repo)?;
         let path = self.index_path(&id);
         if path.exists() {
-            let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+            let conn = open_db(&path)?;
             Self::migrate(&conn)?;
             let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
             let _ = conn.execute_batch("VACUUM;");
         }
+        self.invalidate_meta();
         self.meta(repo).await
     }
 
@@ -1114,7 +1171,7 @@ impl MemoryStore for SqliteMemoryStore {
                 ..Default::default()
             });
         }
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = open_db(&path)?;
         let schema_version: Option<i64> = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .ok();
@@ -1481,6 +1538,95 @@ mod tests {
         assert_eq!(page.total, 1);
         assert_eq!(page.hits[0].node.label, "foo");
         assert_eq!(page.hits[0].consumers, 1);
+    }
+
+    /// Snapshot con `n` símbolos `foo_i`, cada uno con un consumidor y un test.
+    fn wide_snapshot(rev: &str, n: usize) -> Snapshot {
+        let mut snap = snapshot(rev);
+        snap.nodes.clear();
+        snap.edges.clear();
+        for i in 0..n {
+            let id = format!("function:src/a.rs:{i}:foo_{i}");
+            snap.nodes.push(Node {
+                id: id.clone(),
+                kind: NodeKind::Function,
+                label: format!("foo_{i}"),
+                path: "src/a.rs".into(),
+                start_line: i as u32,
+                end_line: i as u32,
+                rev: rev.into(),
+                module: "src".into(),
+                confidence: Confidence::Extracted,
+                token_estimate: 5,
+                attrs: Default::default(),
+            });
+            for (src, kind) in [("caller", EdgeKind::Calls), ("test_foo", EdgeKind::Tests)] {
+                snap.edges.push(Edge {
+                    src: format!("function:src/a.rs:0:{src}_{i}"),
+                    dst: id.clone(),
+                    kind,
+                    confidence: Confidence::Inferred,
+                    weight: 1,
+                });
+            }
+        }
+        snap
+    }
+
+    #[tokio::test]
+    async fn f_21_4_meta_usa_un_solo_select_y_se_cachea_hasta_publicar() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        store.save_snapshot(&path, &snapshot("r1")).await.unwrap();
+
+        query_trace::reset();
+        let meta = store.meta(&path).await.unwrap();
+        assert_eq!(meta.indexed_rev.as_deref(), Some("r1"));
+        assert_eq!(
+            (meta.symbols, meta.edges, meta.gaps, meta.files),
+            (1, 1, 1, 1)
+        );
+        assert_eq!(query_trace::selects(), 1, "un único SELECT agregado");
+
+        query_trace::reset();
+        assert_eq!(store.meta(&path).await.unwrap(), meta);
+        assert_eq!(
+            query_trace::selects(),
+            0,
+            "la segunda lectura sale de la caché"
+        );
+
+        store
+            .save_snapshot(&path, &wide_snapshot("r2", 3))
+            .await
+            .unwrap();
+        let fresh = store.meta(&path).await.unwrap();
+        assert_eq!(fresh.indexed_rev.as_deref(), Some("r2"));
+        assert_eq!((fresh.symbols, fresh.tests, fresh.edges), (3, 0, 6));
+        assert!(!store.set_enabled(&path, false).await.unwrap().enabled);
+        assert!(!store.meta(&path).await.unwrap().enabled);
+    }
+
+    #[tokio::test]
+    async fn f_21_4_search_resuelve_consumidores_y_tests_en_una_consulta() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        store
+            .save_snapshot(&path, &wide_snapshot("r1", 60))
+            .await
+            .unwrap();
+        query_trace::reset();
+        let page = store.search(&path, "foo", 50, None).await.unwrap();
+        assert_eq!(page.hits.len(), 50);
+        assert_eq!(page.total, 60);
+        assert!(page.hits.iter().all(|h| h.consumers == 1 && h.tests == 1));
+        assert!(
+            query_trace::selects() <= 3,
+            "total + página + agregado, no N+1: {}",
+            query_trace::selects()
+        );
     }
 
     #[tokio::test]
