@@ -447,6 +447,7 @@ fn bus() -> Bus {
         .register::<VcStashDiff, _>(vc::StashDiffQueryHandler::new(stashes.clone()))
         .register::<StashApply, _>(vc::StashApplyHandler::new(stashes.clone()))
         .register::<StashDrop, _>(vc::StashDropHandler::new(stashes.clone()))
+        .register::<arka_contract::VcPublishedTags, _>(vc::PublishedTagsQueryHandler(tags.clone()))
         .register::<VcTags, _>(vc::TagsQueryHandler::new(tags.clone()))
         .register::<CreateTag, _>(vc::CreateTagHandler::new(tags.clone()))
         .register::<DeleteTag, _>(vc::DeleteTagHandler::new(tags.clone()))
@@ -817,7 +818,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 304 - app_only.len());
+    assert_eq!(registered.len(), 305 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

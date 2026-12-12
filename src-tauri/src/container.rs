@@ -418,6 +418,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcStashDiff, _>(vc::StashDiffQueryHandler::new(stashes.clone()))
         .register::<StashApply, _>(vc::StashApplyHandler::new(stashes.clone()))
         .register::<StashDrop, _>(vc::StashDropHandler::new(stashes.clone()))
+        .register::<arka_contract::VcPublishedTags, _>(vc::PublishedTagsQueryHandler(tags.clone()))
         .register::<VcTags, _>(vc::TagsQueryHandler::new(tags.clone()))
         .register::<CreateTag, _>(vc::CreateTagHandler::new(tags.clone()))
         .register::<DeleteTag, _>(vc::DeleteTagHandler::new(tags.clone()))

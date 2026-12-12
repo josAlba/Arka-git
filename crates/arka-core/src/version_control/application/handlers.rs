@@ -1079,6 +1079,19 @@ impl Handler<VcTags> for TagsQueryHandler {
     }
 }
 
+pub struct PublishedTagsQueryHandler(pub Arc<dyn TagGateway>);
+
+#[async_trait]
+impl Handler<arka_contract::VcPublishedTags> for PublishedTagsQueryHandler {
+    async fn handle(
+        &self,
+        p: arka_contract::VcPublishedTags,
+        _ctx: &Ctx,
+    ) -> AppResult<Vec<String>> {
+        self.0.published_names(&p.repo).await
+    }
+}
+
 /// F-10: crea un tag ligero o anotado.
 pub struct CreateTagHandler {
     tags: Arc<dyn TagGateway>,
