@@ -38,7 +38,8 @@ use arka_infra::forge::{ForgeCredentialSource, HttpForgeApi};
 use arka_infra::git_history::GitHistorySource;
 use arka_infra::mcp::McpServer;
 use arka_infra::memory::{
-    CommitReviewWorker, GitCommitLog, MemoryIndexer, MemoryRepoSource, SqliteMemoryStore,
+    BlockingMemoryStore, CommitReviewWorker, GitCommitLog, MemoryIndexer, MemoryRepoSource,
+    SqliteMemoryStore,
 };
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBlobs,
@@ -240,10 +241,11 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_default();
-    let memory_store = Arc::new(
+    // #327: rusqlite es síncrono; cada consulta va al pool bloqueante y no a los workers async.
+    let memory_store = Arc::new(BlockingMemoryStore::new(Arc::new(
         SqliteMemoryStore::new(data_dir, home.clone())
             .expect("no se pudo abrir el registro de memoria"),
-    );
+    )));
     let memory_source = Arc::new(MemoryRepoSource::new(git.clone(), home.clone()));
     let memory_indexer = Arc::new(MemoryIndexer::new(
         memory_store.clone(),

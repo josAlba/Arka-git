@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arka_contract::{ContextBundleDto, MemoryDoctorDto, SymbolEvolutionDto};
 use arka_contract::{
@@ -164,6 +165,8 @@ pub struct InMemorySource {
     pub head: String,
     pub dirty: bool,
     pub files: HashMap<String, String>,
+    /// Veces que se pidió `is_dirty` (equivale a un `git status` completo).
+    pub dirty_checks: AtomicUsize,
 }
 
 #[async_trait]
@@ -175,6 +178,7 @@ impl RepoSource for InMemorySource {
         Ok("main".into())
     }
     async fn is_dirty(&self, _repo: &str) -> AppResult<bool> {
+        self.dirty_checks.fetch_add(1, Ordering::SeqCst);
         Ok(self.dirty)
     }
     async fn is_shallow(&self, _repo: &str) -> AppResult<bool> {
