@@ -40,14 +40,17 @@ pub struct Attachment {
 }
 
 /// Bloque exacto que se enviará para un adjunto (condensado y con presupuesto).
+/// F-21.30: nunca cae al contenido original si se omitieron archivos (sensibles, lockfiles o
+/// binarios); en su lugar indica qué archivos se omitieron.
 pub fn attachment_block(a: &Attachment) -> String {
-    let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS).text;
-    let body = if condensed.is_empty() {
+    let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS);
+    let body = if condensed.text.is_empty() && condensed.omitted_files.is_empty() {
         a.content.as_str()
     } else {
-        condensed.as_str()
+        condensed.text.as_str()
     };
-    format!("### {}\n\n{body}", a.label)
+    let omitted = omitted_note(&condensed.omitted_files);
+    format!("### {}\n\n{body}{omitted}", a.label)
 }
 
 /// Estimación estable para avisar antes de enviar: ~4 caracteres por token.
@@ -911,6 +914,34 @@ mod tests {
         assert_eq!(estimate_tokens(1), 1);
         assert_eq!(estimate_tokens(4), 1);
         assert_eq!(estimate_tokens(5), 2);
+    }
+
+    #[test]
+    fn f_21_30_un_adjunto_solo_con_archivos_sensibles_no_expone_su_contenido() {
+        let a = Attachment {
+            label: "Cambios staged".into(),
+            content: "diff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n@@ -0,0 +1 @@\n+DB_PASSWORD=supersecreto\n".into(),
+        };
+        let block = attachment_block(&a);
+        assert!(block.starts_with("### Cambios staged\n\n"));
+        assert!(!block.contains("supersecreto"));
+        assert!(!block.contains("DB_PASSWORD"));
+        assert!(block.contains("Omitted files: .env"));
+    }
+
+    #[test]
+    fn f_21_30_el_adjunto_indica_los_archivos_sensibles_omitidos() {
+        let content = format!(
+            "{}\ndiff --git a/id_rsa b/id_rsa\n+clave\n",
+            diff("a.ts", 2)
+        );
+        let block = attachment_block(&Attachment {
+            label: "Cambios".into(),
+            content,
+        });
+        assert!(block.contains("+línea 1"));
+        assert!(!block.contains("+clave"));
+        assert!(block.contains("Omitted files: id_rsa"));
     }
 
     #[test]
