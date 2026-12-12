@@ -13,7 +13,7 @@ use async_trait::async_trait;
 
 use super::ports::{BranchGateway, WorkingTreeGateway, WorktreeGateway};
 use crate::settings::application::SettingsStore;
-use crate::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler, fail};
+use crate::shared::{AppResult, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail};
 use crate::version_control::domain::{
     BranchName, Worktree, WorktreeColors, WorktreeLocations, WorktreePathState, WorktreeSet,
     effective_base, ensure_destination, normalize_base, suggest_path_with_base, validate_base_dir,
@@ -157,11 +157,16 @@ impl Handler<EnsureWorktreeColors> for EnsureWorktreeColorsHandler {
     async fn handle(&self, p: EnsureWorktreeColors, _ctx: &Ctx) -> AppResult<()> {
         let items = self.worktrees.list(&p.repo).await?;
         let paths: Vec<String> = items.iter().map(|w| w.path.clone()).collect();
-        let mut colors = self.colors.load().await?;
-        if colors.assign_defaults(&paths) {
-            self.colors.save(&colors).await?;
+        // Comprobación previa sin escribir: lo habitual es que no haya nada que asignar.
+        if !self.colors.load().await?.assign_defaults(&paths) {
+            return Ok(());
         }
-        Ok(())
+        self.colors
+            .modify(|colors| {
+                colors.assign_defaults(&paths);
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -183,9 +188,12 @@ impl Handler<SetWorktreeColor> for SetWorktreeColorHandler {
         let path = validate_worktree_path(&p.path)?.to_string();
         let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
         set.require(&path)?;
-        let mut colors = self.colors.load().await?;
-        colors.set(&path, i64::from(p.color));
-        self.colors.save(&colors).await
+        self.colors
+            .modify(|colors| {
+                colors.set(&path, i64::from(p.color));
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -239,15 +247,15 @@ impl Handler<SetWorktreeRepoBase> for SetWorktreeRepoBaseHandler {
             );
         }
         let base = validate_base_dir(p.base_dir.as_deref())?;
-        let mut locations = self.locations.load().await?;
-        let changed = match base {
-            Some(base) => locations.set(repo, &base),
-            None => locations.clear(repo),
-        };
-        if changed {
-            self.locations.save(&locations).await?;
-        }
-        Ok(())
+        self.locations
+            .modify(|locations| {
+                match base {
+                    Some(base) => locations.set(repo, &base),
+                    None => locations.clear(repo),
+                };
+                Ok(())
+            })
+            .await
     }
 }
 

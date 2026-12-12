@@ -12,7 +12,7 @@ use async_trait::async_trait;
 
 use super::handlers::repo_size_dto;
 use super::ports::{RepositoryMaintenance, WorktreeGateway, progress_of};
-use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler};
 use crate::version_control::domain::{
     FsckFinding, FsckFindingKind, FsckReport, MaintenanceStatus, RemoteName, RepositorySizeHistory,
     SIZE_HISTORY_RETENTION_DAYS, SizeSample, StaleRemoteBranch, WorktreeSet,
@@ -135,17 +135,18 @@ impl RecordRepoSizeSampleHandler {
 impl Handler<RecordRepoSizeSample> for RecordRepoSizeSampleHandler {
     async fn handle(&self, p: RecordRepoSizeSample, _ctx: &Ctx) -> AppResult<()> {
         let size = self.maintenance.size(&p.repo).await?;
-        let mut history = self.store.load().await?;
-        history.record(
-            &p.repo,
-            SizeSample {
-                day: self.clock.now().date_naive().format("%Y-%m-%d").to_string(),
-                total_bytes: size.total_bytes(),
-                loose_bytes: size.loose_size_kib.saturating_mul(1024),
-                pack_bytes: size.pack_size_kib.saturating_mul(1024),
-            },
-        );
-        self.store.save(&history).await
+        let sample = SizeSample {
+            day: self.clock.now().date_naive().format("%Y-%m-%d").to_string(),
+            total_bytes: size.total_bytes(),
+            loose_bytes: size.loose_size_kib.saturating_mul(1024),
+            pack_bytes: size.pack_size_kib.saturating_mul(1024),
+        };
+        self.store
+            .modify(|history| {
+                history.record(&p.repo, sample);
+                Ok(())
+            })
+            .await
     }
 }
 

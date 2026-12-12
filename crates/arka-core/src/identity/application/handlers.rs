@@ -14,7 +14,7 @@ use super::ports::{GitIdentity, IdGenerator, IdentityConfigGateway};
 use crate::identity::domain::{
     IdentityProfile, IdentityProfiles, ProfilesSnapshot, stable_profile_color,
 };
-use crate::shared::{AppResult, Ctx, DocumentStore, Handler, fail};
+use crate::shared::{AppResult, Ctx, DocumentStore, DocumentStoreExt, Handler, fail};
 
 /// Persistencia de perfiles y reglas.
 pub type ProfilesStore = dyn DocumentStore<ProfilesSnapshot>;
@@ -23,8 +23,18 @@ async fn load(store: &ProfilesStore) -> AppResult<IdentityProfiles> {
     Ok(IdentityProfiles::from_snapshot(store.load().await?))
 }
 
-async fn persist(store: &ProfilesStore, profiles: &IdentityProfiles) -> AppResult<()> {
-    store.save(&profiles.to_snapshot()).await
+/// `load → f → save` atómico (#321): `f` devuelve los perfiles nuevos y un resultado.
+async fn mutate<R: Send>(
+    store: &ProfilesStore,
+    f: impl FnOnce(IdentityProfiles) -> AppResult<(IdentityProfiles, R)> + Send,
+) -> AppResult<R> {
+    store
+        .modify(|snapshot| {
+            let (next, out) = f(IdentityProfiles::from_snapshot(snapshot.clone()))?;
+            *snapshot = next.to_snapshot();
+            Ok(out)
+        })
+        .await
 }
 
 fn unknown_profile<T>() -> AppResult<T> {
@@ -235,8 +245,10 @@ impl Handler<SaveProfile> for SaveProfileHandler {
             id: id.clone(),
             ..p.profile
         })?;
-        let next = load(self.store.as_ref()).await?.save(profile)?;
-        persist(self.store.as_ref(), &next).await?;
+        mutate(self.store.as_ref(), |profiles| {
+            Ok((profiles.save(profile)?, ()))
+        })
+        .await?;
         Ok(IdDto { id })
     }
 }
@@ -255,8 +267,10 @@ impl DeleteProfileHandler {
 #[async_trait]
 impl Handler<DeleteProfile> for DeleteProfileHandler {
     async fn handle(&self, p: DeleteProfile, _ctx: &Ctx) -> AppResult<()> {
-        let next = load(self.store.as_ref()).await?.remove(&p.id);
-        persist(self.store.as_ref(), &next).await
+        mutate(self.store.as_ref(), |profiles| {
+            Ok((profiles.remove(&p.id), ()))
+        })
+        .await
     }
 }
 
@@ -274,19 +288,21 @@ impl SaveRuleHandler {
 #[async_trait]
 impl Handler<SaveRule> for SaveRuleHandler {
     async fn handle(&self, p: SaveRule, _ctx: &Ctx) -> AppResult<()> {
-        let profiles = load(self.store.as_ref()).await?;
-        if profiles.get(&p.rule.profile_id).is_none() {
-            return unknown_profile();
-        }
-        let pattern = p.rule.pattern.trim();
-        if pattern.is_empty() {
-            return fail("identity.empty-pattern", "Escribe un patrón");
-        }
-        let next = profiles.add_rule(ProfileRuleDto {
-            pattern: pattern.to_string(),
-            ..p.rule
-        });
-        persist(self.store.as_ref(), &next).await
+        mutate(self.store.as_ref(), |profiles| {
+            if profiles.get(&p.rule.profile_id).is_none() {
+                return unknown_profile();
+            }
+            let pattern = p.rule.pattern.trim();
+            if pattern.is_empty() {
+                return fail("identity.empty-pattern", "Escribe un patrón");
+            }
+            let next = profiles.add_rule(ProfileRuleDto {
+                pattern: pattern.to_string(),
+                ..p.rule.clone()
+            });
+            Ok((next, ()))
+        })
+        .await
     }
 }
 
@@ -304,10 +320,10 @@ impl DeleteRuleHandler {
 #[async_trait]
 impl Handler<DeleteRule> for DeleteRuleHandler {
     async fn handle(&self, p: DeleteRule, _ctx: &Ctx) -> AppResult<()> {
-        let next = load(self.store.as_ref())
-            .await?
-            .remove_rule(p.kind, &p.pattern);
-        persist(self.store.as_ref(), &next).await
+        mutate(self.store.as_ref(), |profiles| {
+            Ok((profiles.remove_rule(p.kind, &p.pattern), ()))
+        })
+        .await
     }
 }
 
@@ -407,7 +423,10 @@ impl Handler<ImportGlobalIdentity> for ImportGlobalIdentityHandler {
         }
         // Con perfiles propios no se importa; la marca evita reimportar si luego los borra.
         if !profiles.list().is_empty() {
-            persist(self.store.as_ref(), &profiles.mark_imported()).await?;
+            mutate(self.store.as_ref(), |current| {
+                Ok((current.mark_imported(), ()))
+            })
+            .await?;
             return Ok(None);
         }
         let global = self.git.read_global().await?;
@@ -425,9 +444,19 @@ impl Handler<ImportGlobalIdentity> for ImportGlobalIdentityHandler {
             sign_by_default: false,
             color: stable_profile_color(&email),
         })?;
-        let next = profiles.save(profile)?.mark_imported();
-        persist(self.store.as_ref(), &next).await?;
-        Ok(next.list().into_iter().find(|p| p.id == id))
+        // Se revalida bajo el lock: otro comando pudo importar o crear perfiles mientras se leía git.
+        mutate(self.store.as_ref(), |current| {
+            if current.imported_global() {
+                return Ok((current, None));
+            }
+            if !current.list().is_empty() {
+                return Ok((current.mark_imported(), None));
+            }
+            let next = current.save(profile)?.mark_imported();
+            let created = next.list().into_iter().find(|p| p.id == id);
+            Ok((next, created))
+        })
+        .await
     }
 }
 
@@ -451,8 +480,10 @@ impl Handler<SetGlobalProfile> for SetGlobalProfileHandler {
             return unknown_profile();
         };
         self.git.write_global(profile.props()).await?;
-        let next = profiles.set_active(&p.profile_id)?;
-        persist(self.store.as_ref(), &next).await?;
+        mutate(self.store.as_ref(), |current| {
+            Ok((current.set_active(&p.profile_id)?, ()))
+        })
+        .await?;
         Ok(ActiveProfileDto {
             active_profile_id: Some(p.profile_id),
         })
@@ -489,53 +520,55 @@ impl Handler<SyncGlobalIdentity> for SyncGlobalIdentityHandler {
                 "No hay una identidad global configurada en git",
             );
         };
-        let profiles = load(self.store.as_ref()).await?;
-        let list = profiles.list();
-        let existing = list
-            .iter()
-            .find(|p| p.email.eq_ignore_ascii_case(&email))
-            .or_else(|| {
-                list.iter()
-                    .find(|p| p.user_name.eq_ignore_ascii_case(&user_name))
-            });
-        let (id, label, color, created, updated) = match existing {
-            Some(p) => {
-                let updated = p.user_name != user_name
-                    || !p.email.eq_ignore_ascii_case(&email)
-                    || p.signing_key != global.signing_key
-                    || p.signing_format != global.signing_format
-                    || p.sign_by_default != global.sign_by_default;
-                (p.id.clone(), p.label.clone(), p.color, false, updated)
-            }
-            None => (
-                self.ids.next_id(),
-                unique_label(&list, "Global"),
-                stable_profile_color(&email),
-                true,
-                false,
-            ),
-        };
-        let profile = IdentityProfile::new(IdentityProfileDto {
-            id: id.clone(),
-            label,
-            user_name,
-            email,
-            signing_key: non_empty(global.signing_key),
-            signing_format: global.signing_format,
-            sign_by_default: global.sign_by_default,
-            color,
-        })?;
-        let next = profiles.save(profile)?.set_active(&id)?;
-        persist(self.store.as_ref(), &next).await?;
-        let saved = next.get(&id).map(|p| p.props().clone()).ok_or_else(|| {
-            crate::shared::DomainError::new("identity.unknown-profile", "El perfil no existe")
-        })?;
-        Ok(SyncGlobalResultDto {
-            profile: saved,
-            created,
-            updated,
-            active_profile_id: id,
+        mutate(self.store.as_ref(), |profiles| {
+            let list = profiles.list();
+            let existing = list
+                .iter()
+                .find(|p| p.email.eq_ignore_ascii_case(&email))
+                .or_else(|| {
+                    list.iter()
+                        .find(|p| p.user_name.eq_ignore_ascii_case(&user_name))
+                });
+            let (id, label, color, created, updated) = match existing {
+                Some(p) => {
+                    let updated = p.user_name != user_name
+                        || !p.email.eq_ignore_ascii_case(&email)
+                        || p.signing_key != global.signing_key
+                        || p.signing_format != global.signing_format
+                        || p.sign_by_default != global.sign_by_default;
+                    (p.id.clone(), p.label.clone(), p.color, false, updated)
+                }
+                None => (
+                    self.ids.next_id(),
+                    unique_label(&list, "Global"),
+                    stable_profile_color(&email),
+                    true,
+                    false,
+                ),
+            };
+            let profile = IdentityProfile::new(IdentityProfileDto {
+                id: id.clone(),
+                label,
+                user_name,
+                email,
+                signing_key: non_empty(global.signing_key),
+                signing_format: global.signing_format,
+                sign_by_default: global.sign_by_default,
+                color,
+            })?;
+            let next = profiles.save(profile)?.set_active(&id)?;
+            let saved = next.get(&id).map(|p| p.props().clone()).ok_or_else(|| {
+                crate::shared::DomainError::new("identity.unknown-profile", "El perfil no existe")
+            })?;
+            let result = SyncGlobalResultDto {
+                profile: saved,
+                created,
+                updated,
+                active_profile_id: id,
+            };
+            Ok((next, result))
         })
+        .await
     }
 }
 

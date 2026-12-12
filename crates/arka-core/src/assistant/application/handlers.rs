@@ -35,7 +35,9 @@ use crate::memory::domain::context::{
     ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
 };
 use crate::memory::domain::redaction::SecretsPolicy;
-use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DomainError, Handler, fail};
+use crate::shared::{
+    AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail,
+};
 use crate::version_control::application::handlers::safe_diff_path;
 
 /// Preferencias del asistente (sin claves).
@@ -1847,22 +1849,26 @@ impl Handler<SaveChatPrompt> for SaveChatPromptHandler {
         if let Err((code, message)) = validate_prompt(&p.name, &p.body) {
             return fail(code, message);
         }
-        let mut library = self.store.load().await?;
-        let id = match p.id.filter(|id| !id.trim().is_empty()) {
-            Some(id) => {
-                if library.find(&id).is_none() {
-                    return fail("prompt.not-found", "Ese prompt ya no existe");
-                }
-                id
-            }
-            None => self.ids.next_id(),
-        };
-        let saved = library.upsert(SavedPrompt {
-            id: id.clone(),
-            name: p.name.trim().to_string(),
-            body: p.body,
-        });
-        self.store.save(&library).await?;
+        let saved = self
+            .store
+            .modify(|library| {
+                let id = match p.id.filter(|id| !id.trim().is_empty()) {
+                    Some(id) => {
+                        if library.find(&id).is_none() {
+                            return fail("prompt.not-found", "Ese prompt ya no existe");
+                        }
+                        id
+                    }
+                    None => self.ids.next_id(),
+                };
+                Ok(library.upsert(SavedPrompt {
+                    id,
+                    name: p.name.trim().to_string(),
+                    body: p.body,
+                }))
+            })
+            .await?;
+        let id = saved.id.clone();
         Ok(ChatPromptDto {
             id: saved.id,
             name: saved.name,
@@ -1885,11 +1891,14 @@ impl DeleteChatPromptHandler {
 #[async_trait]
 impl Handler<DeleteChatPrompt> for DeleteChatPromptHandler {
     async fn handle(&self, p: DeleteChatPrompt, _ctx: &Ctx) -> AppResult<()> {
-        let mut library = self.store.load().await?;
-        if !library.delete(&p.id) {
-            return fail("prompt.not-found", "Ese prompt ya no existe");
-        }
-        self.store.save(&library).await
+        self.store
+            .modify(|library| {
+                if !library.delete(&p.id) {
+                    return fail("prompt.not-found", "Ese prompt ya no existe");
+                }
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -1969,31 +1978,34 @@ impl Handler<ChatHistorySave> for SaveChatHistoryHandler {
         if p.messages.is_empty() {
             return fail("chat.empty", "La conversación está vacía");
         }
-        let mut state = self.store.load().await?;
         let now = self
             .clock
             .now()
             .to_rfc3339_opts(SecondsFormat::Millis, true);
-        let existing =
-            p.id.as_deref()
-                .and_then(|id| state.find(&p.repo, id).cloned());
-        if p.id.is_some() && existing.is_none() {
-            return fail("chat.not-found", "Esa conversación ya no existe");
-        }
-        let id = existing
-            .as_ref()
-            .map_or_else(|| self.ids.next_id(), |c| c.id.clone());
-        let conversation = SavedConversation {
-            id,
-            repo: p.repo,
-            title: normalize_title(p.title.as_deref(), &p.messages),
-            created_at: existing.map_or_else(|| now.clone(), |c| c.created_at),
-            updated_at: now,
-            messages: p.messages,
-            attachments: p.attachments,
-        };
-        let saved = state.upsert(conversation);
-        self.store.save(&state).await?;
+        let saved = self
+            .store
+            .modify(|state| {
+                let existing =
+                    p.id.as_deref()
+                        .and_then(|id| state.find(&p.repo, id).cloned());
+                if p.id.is_some() && existing.is_none() {
+                    return fail("chat.not-found", "Esa conversación ya no existe");
+                }
+                let id = existing
+                    .as_ref()
+                    .map_or_else(|| self.ids.next_id(), |c| c.id.clone());
+                let conversation = SavedConversation {
+                    id,
+                    repo: p.repo,
+                    title: normalize_title(p.title.as_deref(), &p.messages),
+                    created_at: existing.map_or_else(|| now.clone(), |c| c.created_at),
+                    updated_at: now,
+                    messages: p.messages,
+                    attachments: p.attachments,
+                };
+                Ok(state.upsert(conversation))
+            })
+            .await?;
         Ok(ChatConversationDto::from(&saved))
     }
 }
@@ -2011,11 +2023,14 @@ impl DeleteChatHistoryHandler {
 #[async_trait]
 impl Handler<ChatHistoryDelete> for DeleteChatHistoryHandler {
     async fn handle(&self, p: ChatHistoryDelete, _ctx: &Ctx) -> AppResult<()> {
-        let mut state = self.store.load().await?;
-        if !state.delete(&p.repo, &p.id) {
-            return fail("chat.not-found", "Esa conversación ya no existe");
-        }
-        self.store.save(&state).await
+        self.store
+            .modify(|state| {
+                if !state.delete(&p.repo, &p.id) {
+                    return fail("chat.not-found", "Esa conversación ya no existe");
+                }
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -2046,12 +2061,15 @@ impl Handler<ConfigureProvider> for ConfigureProviderHandler {
             }
             None => {}
         }
-        let mut s = self.store.load().await?;
-        s.models.insert(p.kind, cfg.model);
-        if p.activate || s.active_provider.is_none() {
-            s.active_provider = Some(p.kind);
-        }
-        self.store.save(&s).await
+        self.store
+            .modify(|s| {
+                s.models.insert(p.kind, cfg.model);
+                if p.activate || s.active_provider.is_none() {
+                    s.active_provider = Some(p.kind);
+                }
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -2071,22 +2089,28 @@ impl RemoveProviderKeyHandler {
 impl Handler<RemoveProviderKey> for RemoveProviderKeyHandler {
     async fn handle(&self, p: RemoveProviderKey, _ctx: &Ctx) -> AppResult<()> {
         self.secrets.delete(&secret_key(p.kind)).await?;
-        let mut s = self.store.load().await?;
-        if s.active_provider == Some(p.kind) {
-            let mut next = None;
-            for info in providers().filter(|i| i.kind != p.kind) {
-                if stored_key(self.secrets.as_ref(), info.kind)
-                    .await?
-                    .is_some()
-                {
-                    next = Some(info.kind);
-                    break;
-                }
-            }
-            s.active_provider = next;
-            self.store.save(&s).await?;
+        if self.store.load().await?.active_provider != Some(p.kind) {
+            return Ok(());
         }
-        Ok(())
+        // Consultar el llavero es E/S: se resuelve el relevo fuera del lock.
+        let mut next = None;
+        for info in providers().filter(|i| i.kind != p.kind) {
+            if stored_key(self.secrets.as_ref(), info.kind)
+                .await?
+                .is_some()
+            {
+                next = Some(info.kind);
+                break;
+            }
+        }
+        self.store
+            .modify(|s| {
+                if s.active_provider == Some(p.kind) {
+                    s.active_provider = next;
+                }
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -2104,12 +2128,13 @@ impl UpdateAiPreferencesHandler {
 #[async_trait]
 impl Handler<UpdateAiPreferences> for UpdateAiPreferencesHandler {
     async fn handle(&self, p: UpdateAiPreferences, _ctx: &Ctx) -> AppResult<()> {
-        let s = AiSettingsState {
-            language: p.language,
-            conventional_commits: p.conventional_commits,
-            ..self.store.load().await?
-        };
-        self.store.save(&s).await
+        self.store
+            .modify(|s| {
+                s.language = p.language;
+                s.conventional_commits = p.conventional_commits;
+                Ok(())
+            })
+            .await
     }
 }
 
