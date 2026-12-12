@@ -313,21 +313,21 @@ fn CandidateChanges(repo: String, hash: String) -> impl IntoView {
 /// F-35: panel del bisect en curso (no se muestra si no hay ninguno).
 #[component]
 pub fn BisectPanel(
-    repo: String,
+    /// #328: ruta activa (worktree o repo base); cambiarla recarga el estado sin recrear el panel.
+    #[prop(into)]
+    repo: Signal<String>,
     request_repo: String,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
-    let path = StoredValue::new(repo);
+    let path = repo;
     let tab = StoredValue::new(request_repo.clone());
     let tick = store.repo(&request_repo).tick;
-    let own_tick = store.repo(&path.get_value()).tick;
     let state = use_async(move || {
+        let repo = path.get();
         tick.track();
-        own_tick.track();
-        call(VcBisectState {
-            repo: path.get_value(),
-        })
+        store.repo(&repo).tick.track();
+        call(VcBisectState { repo })
     });
     let expanded = RwSignal::new(true);
     let busy = RwSignal::new(false);
@@ -346,7 +346,7 @@ pub fn BisectPanel(
         busy.set(true);
         spawn(async move {
             match call(MarkBisect {
-                repo: path.get_value(),
+                repo: path.get_untracked(),
                 verdict,
             })
             .await
@@ -363,7 +363,7 @@ pub fn BisectPanel(
         busy.set(true);
         spawn(async move {
             match call(ResetBisect {
-                repo: path.get_value(),
+                repo: path.get_untracked(),
             })
             .await
             {
@@ -379,11 +379,11 @@ pub fn BisectPanel(
     };
     let view_detail = move |hash: String| {
         store.set_view(&tab.get_value(), RepoView::Graph);
-        store.reveal_commit(&path.get_value(), hash);
+        store.reveal_commit(&path.get_untracked(), hash);
     };
     let ask_assistant = move |hash: String| {
         store.attach_to_assistant(
-            &path.get_value(),
+            &path.get_untracked(),
             &tab.get_value(),
             ChatAttachmentDto {
                 kind: ChatAttachmentKind::Commit,
@@ -569,7 +569,7 @@ pub fn BisectPanel(
                         {current.clone().map(|c| view! {
                             <div class="bisect-col">
                                 <h3>{move || t("bisect.changes")}</h3>
-                                <CandidateChanges repo=path.get_value() hash=c.hash.clone() />
+                                <CandidateChanges repo=path.get_untracked() hash=c.hash.clone() />
                             </div>
                         })}
                         {(!done).then(|| {
@@ -626,7 +626,7 @@ pub fn BisectPanel(
                         });
                     view! {
                         <BisectAbortWizard
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             original_head=original
                             decisions=decisions
                             on_close=move |()| abort_open.set(false)
@@ -641,7 +641,7 @@ pub fn BisectPanel(
                 .map(|from| {
                     view! {
                         <NewBranchDialog
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             from=from
                             keep_head=true
                             on_close=move |()| branch_from.set(None)
@@ -656,7 +656,7 @@ pub fn BisectPanel(
                 .map(|hash| {
                     view! {
                         <CommitActionWizard
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             hashes=vec![hash]
                             action=Signal::derive(|| CommitAction::Revert)
                             on_close=move |()| revert_hash.set(None)
