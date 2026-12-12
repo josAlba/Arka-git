@@ -313,21 +313,39 @@ async fn f_10_push_y_borrado_remoto_sobre_un_bare() {
     sb.sh(repo, &["remote", "add", "origin", &bare]).await;
     sb.sh(repo, &["push", "-q", "-u", "origin", "main"]).await;
 
-    let tags = GitTags::new(sb.git.clone());
+    let commands = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = commands.clone();
+    let tags = GitTags::new(sb.git.clone().with_audit(Arc::new(move |r| {
+        log.lock().unwrap().push(r.args[0].clone())
+    })));
     tags.create(repo, "v1.0.0", "HEAD", None).await.unwrap();
     tags.create(repo, "v2.0.0", "HEAD", Some("nota"))
         .await
         .unwrap();
 
+    commands.lock().unwrap().clear();
+    assert_eq!(tags.list(repo).await.unwrap().len(), 2);
+    assert_eq!(*commands.lock().unwrap(), ["for-each-ref"]);
     let pushed = tags
         .push(repo, &["v1.0.0".into(), "v2.0.0".into()], None)
         .await
         .expect("push tags");
+    assert_eq!(
+        commands
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| *c == "push")
+            .count(),
+        1
+    );
     assert_eq!(pushed.len(), 2);
     assert!(pushed.iter().all(|r| r.ok), "{pushed:?}");
 
-    let list = tags.list(repo).await.unwrap();
-    assert!(list.iter().all(|t| t.published), "{list:?}");
+    assert_eq!(
+        tags.published_names(repo).await.unwrap(),
+        ["v1.0.0", "v2.0.0"]
+    );
 
     tags.delete(repo, "v1.0.0", true)
         .await

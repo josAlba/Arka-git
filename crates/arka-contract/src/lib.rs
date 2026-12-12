@@ -1841,6 +1841,12 @@ pub struct VcTags {
 }
 message!(VcTags, "vc.tags", Query, Vec<TagInfoDto>);
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcPublishedTags {
+    pub repo: String,
+}
+message!(VcPublishedTags, "vc.publishedTags", Query, Vec<String>);
+
 /// Crea un tag ligero (`message: None`) o anotado sobre `target`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateTag {
@@ -8148,6 +8154,7 @@ mod tests {
             StashApply::TYPE,
             StashDrop::TYPE,
             VcTags::TYPE,
+            VcPublishedTags::TYPE,
             CreateTag::TYPE,
             DeleteTag::TYPE,
             PushTags::TYPE,
