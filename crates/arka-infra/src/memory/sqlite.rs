@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arka_core::memory::application::handlers::SCHEMA_VERSION;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use arka_contract::CommitInsightDto;
 use arka_core::memory::application::ports::{
@@ -572,6 +572,268 @@ impl SqliteMemoryStore {
         }))
     }
 
+    /// F-21.3: publica la instantánea con upsert/delete por fila respecto a la vigente: un
+    /// cambio en un archivo solo reescribe sus filas. Devuelve las filas afectadas.
+    fn persist(&self, repo: &str, snapshot: &Snapshot) -> AppResult<u64> {
+        let (id, _path, mut conn) = self.open_index(repo)?;
+        if !self.enabled(&id) {
+            return Err(DomainError::new(
+                "memory.disabled",
+                "La memoria de este repositorio está desactivada",
+            ));
+        }
+        let wt = if snapshot.worktree_id.is_empty() {
+            worktree_id(&self.root(repo))
+        } else {
+            snapshot.worktree_id.clone()
+        };
+        let rev = snapshot.rev.as_str();
+        let tx = conn.transaction().map_err(|e| db_err("transacción", e))?;
+        let mut changed = 0usize;
+        // Un HEAD nuevo solo reetiqueta las filas; el contenido se compara después.
+        changed += tx
+            .execute(
+                "UPDATE nodes SET rev=?1 WHERE worktree_id=?2 AND rev<>?1",
+                params![rev, wt],
+            )
+            .map_err(|e| db_err("actualizar revisión de nodos", e))?;
+        changed += tx
+            .execute(
+                "UPDATE files SET rev=?1 WHERE worktree_id=?2 AND rev<>?1",
+                params![rev, wt],
+            )
+            .map_err(|e| db_err("actualizar revisión de archivos", e))?;
+        changed += Self::sync_nodes(&tx, &wt, rev, &snapshot.nodes)?;
+        changed += Self::sync_edges(&tx, &wt, &snapshot.edges)?;
+        changed += Self::sync_gaps(&tx, &wt, &snapshot.gaps)?;
+        changed += Self::sync_files(&tx, &wt, rev, &snapshot.files)?;
+        changed += tx
+            .execute(
+                "INSERT OR REPLACE INTO revisions(rev,worktree_id,dirty,indexed_at) VALUES(?1,?2,?3,?4)",
+                params![rev, wt, snapshot.dirty as i64, now_iso()],
+            )
+            .map_err(|e| db_err("guardar revisión", e))?;
+        changed += tx
+            .execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",
+                params![format!("indexed_rev:{wt}"), rev],
+            )
+            .map_err(|e| db_err("guardar meta", e))?;
+        tx.commit().map_err(|e| db_err("commit", e))?;
+        let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
+        Ok(changed as u64)
+    }
+
+    fn sync_nodes(conn: &Connection, wt: &str, rev: &str, nodes: &[Node]) -> AppResult<usize> {
+        let mut current: HashMap<String, NodeRow> = {
+            let mut stmt = conn
+                .prepare("SELECT id,kind,label,path,start_line,end_line,module,confidence,token_estimate,attrs_json FROM nodes WHERE worktree_id=?1")
+                .map_err(|e| db_err("preparar nodos", e))?;
+            stmt.query_map(params![wt], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    NodeRow {
+                        kind: r.get(1)?,
+                        label: r.get(2)?,
+                        path: r.get(3)?,
+                        start_line: r.get(4)?,
+                        end_line: r.get(5)?,
+                        module: r.get(6)?,
+                        confidence: r.get(7)?,
+                        token_estimate: r.get(8)?,
+                        attrs: r.get(9)?,
+                    },
+                ))
+            })
+            .map_err(|e| db_err("leer nodos", e))?
+            .filter_map(Result::ok)
+            .collect()
+        };
+        let wanted: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let mut changed = 0;
+        let mut delete = conn
+            .prepare("DELETE FROM nodes WHERE worktree_id=?1 AND id=?2")
+            .map_err(|e| db_err("preparar borrado de nodos", e))?;
+        let mut delete_fts = conn
+            .prepare("DELETE FROM nodes_fts WHERE worktree_id=?1 AND id=?2")
+            .map_err(|e| db_err("preparar borrado fts", e))?;
+        for id in current
+            .keys()
+            .filter(|id| !wanted.contains_key(id.as_str()))
+        {
+            changed += delete
+                .execute(params![wt, id])
+                .map_err(|e| db_err("borrar nodo", e))?;
+            changed += delete_fts
+                .execute(params![wt, id])
+                .map_err(|e| db_err("borrar fts", e))?;
+        }
+        let mut upsert = conn
+            .prepare("INSERT OR REPLACE INTO nodes(id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
+            .map_err(|e| db_err("preparar nodos", e))?;
+        let mut fts = conn
+            .prepare(
+                "INSERT INTO nodes_fts(id,worktree_id,label,path,module) VALUES(?1,?2,?3,?4,?5)",
+            )
+            .map_err(|e| db_err("preparar fts", e))?;
+        for (id, node) in wanted {
+            let row = NodeRow::from(node);
+            let existed = match current.remove(id) {
+                Some(old) if old == row => continue,
+                Some(_) => true,
+                None => false,
+            };
+            changed += upsert
+                .execute(params![
+                    id,
+                    row.kind,
+                    row.label,
+                    row.path,
+                    row.start_line,
+                    row.end_line,
+                    rev,
+                    wt,
+                    row.module,
+                    row.confidence,
+                    row.token_estimate,
+                    row.attrs
+                ])
+                .map_err(|e| db_err("insertar nodo", e))?;
+            if existed {
+                changed += delete_fts
+                    .execute(params![wt, id])
+                    .map_err(|e| db_err("borrar fts", e))?;
+            }
+            changed += fts
+                .execute(params![id, wt, row.label, row.path, row.module])
+                .map_err(|e| db_err("insertar fts", e))?;
+        }
+        Ok(changed)
+    }
+
+    fn sync_edges(conn: &Connection, wt: &str, edges: &[Edge]) -> AppResult<usize> {
+        let current: HashMap<EdgeKey, (String, u32)> = {
+            let mut stmt = conn
+                .prepare("SELECT src,dst,kind,confidence,weight FROM edges WHERE worktree_id=?1")
+                .map_err(|e| db_err("preparar aristas", e))?;
+            stmt.query_map(params![wt], |r| {
+                Ok(((r.get(0)?, r.get(1)?, r.get(2)?), (r.get(3)?, r.get(4)?)))
+            })
+            .map_err(|e| db_err("leer aristas", e))?
+            .filter_map(Result::ok)
+            .collect()
+        };
+        let wanted: HashMap<EdgeKey, (String, u32)> = edges
+            .iter()
+            .map(|e| {
+                (
+                    (e.src.clone(), e.dst.clone(), e.kind.as_str().to_string()),
+                    (confidence_str(e.confidence).to_string(), e.weight),
+                )
+            })
+            .collect();
+        let mut changed = 0;
+        let mut delete = conn
+            .prepare("DELETE FROM edges WHERE src=?1 AND dst=?2 AND kind=?3 AND worktree_id=?4")
+            .map_err(|e| db_err("preparar borrado de aristas", e))?;
+        for (src, dst, kind) in current.keys().filter(|k| !wanted.contains_key(*k)) {
+            changed += delete
+                .execute(params![src, dst, kind, wt])
+                .map_err(|e| db_err("borrar arista", e))?;
+        }
+        let mut upsert = conn
+            .prepare("INSERT OR REPLACE INTO edges(src,dst,kind,confidence,weight,worktree_id) VALUES(?1,?2,?3,?4,?5,?6)")
+            .map_err(|e| db_err("preparar aristas", e))?;
+        for (key, value) in &wanted {
+            if current.get(key) == Some(value) {
+                continue;
+            }
+            let ((src, dst, kind), (confidence, weight)) = (key, value);
+            changed += upsert
+                .execute(params![src, dst, kind, confidence, weight, wt])
+                .map_err(|e| db_err("insertar arista", e))?;
+        }
+        Ok(changed)
+    }
+
+    fn sync_gaps(conn: &Connection, wt: &str, gaps: &[Gap]) -> AppResult<usize> {
+        let current: HashSet<(String, String)> = {
+            let mut stmt = conn
+                .prepare("SELECT node,fact FROM gaps WHERE worktree_id=?1")
+                .map_err(|e| db_err("preparar gaps", e))?;
+            stmt.query_map(params![wt], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(|e| db_err("leer gaps", e))?
+                .filter_map(Result::ok)
+                .collect()
+        };
+        let wanted: HashSet<(String, String)> = gaps
+            .iter()
+            .map(|g| (g.node.clone(), g.fact.clone()))
+            .collect();
+        let mut changed = 0;
+        let mut delete = conn
+            .prepare("DELETE FROM gaps WHERE node=?1 AND fact=?2 AND worktree_id=?3")
+            .map_err(|e| db_err("preparar borrado de gaps", e))?;
+        for (node, fact) in current.difference(&wanted) {
+            changed += delete
+                .execute(params![node, fact, wt])
+                .map_err(|e| db_err("borrar gap", e))?;
+        }
+        let mut insert = conn
+            .prepare("INSERT OR REPLACE INTO gaps(node,fact,worktree_id) VALUES(?1,?2,?3)")
+            .map_err(|e| db_err("preparar gaps", e))?;
+        for (node, fact) in wanted.difference(&current) {
+            changed += insert
+                .execute(params![node, fact, wt])
+                .map_err(|e| db_err("insertar gap", e))?;
+        }
+        Ok(changed)
+    }
+
+    fn sync_files(
+        conn: &Connection,
+        wt: &str,
+        rev: &str,
+        files: &[FileFingerprint],
+    ) -> AppResult<usize> {
+        let current: HashMap<String, (String, u64, u64)> = {
+            let mut stmt = conn
+                .prepare("SELECT path,hash,size,modified_ms FROM files WHERE worktree_id=?1")
+                .map_err(|e| db_err("preparar archivos", e))?;
+            stmt.query_map(params![wt], |r| {
+                Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+            })
+            .map_err(|e| db_err("leer archivos", e))?
+            .filter_map(Result::ok)
+            .collect()
+        };
+        let wanted: HashMap<&str, &FileFingerprint> =
+            files.iter().map(|f| (f.path.as_str(), f)).collect();
+        let mut changed = 0;
+        let mut delete = conn
+            .prepare("DELETE FROM files WHERE worktree_id=?1 AND path=?2")
+            .map_err(|e| db_err("preparar borrado de archivos", e))?;
+        for path in current.keys().filter(|p| !wanted.contains_key(p.as_str())) {
+            changed += delete
+                .execute(params![wt, path])
+                .map_err(|e| db_err("borrar archivo", e))?;
+        }
+        let mut upsert = conn
+            .prepare("INSERT OR REPLACE INTO files(worktree_id,path,hash,size,modified_ms,rev) VALUES(?1,?2,?3,?4,?5,?6)")
+            .map_err(|e| db_err("preparar archivos", e))?;
+        for (path, f) in wanted {
+            let same = current
+                .get(path)
+                .is_some_and(|(h, s, m)| *h == f.hash && *s == f.size && *m == f.modified_ms);
+            if !same {
+                changed += upsert
+                    .execute(params![wt, path, f.hash, f.size, f.modified_ms, rev])
+                    .map_err(|e| db_err("insertar archivo", e))?;
+            }
+        }
+        Ok(changed)
+    }
+
     fn counts(conn: &Connection, wt: &str) -> (u64, u64, u64, u64, u64) {
         let nodes: i64 = conn
             .query_row(
@@ -616,6 +878,39 @@ impl SqliteMemoryStore {
             gaps.max(0) as u64,
             nodes.max(0) as u64,
         )
+    }
+}
+
+/// Clave primaria de una arista dentro de un worktree.
+type EdgeKey = (String, String, String);
+
+/// Columnas comparables de un nodo (sin `rev` ni `worktree_id`).
+#[derive(Debug, PartialEq, Eq)]
+struct NodeRow {
+    kind: String,
+    label: String,
+    path: String,
+    start_line: u32,
+    end_line: u32,
+    module: String,
+    confidence: String,
+    token_estimate: u32,
+    attrs: String,
+}
+
+impl From<&Node> for NodeRow {
+    fn from(n: &Node) -> Self {
+        Self {
+            kind: n.kind.as_str().to_string(),
+            label: n.label.clone(),
+            path: n.path.clone(),
+            start_line: n.start_line,
+            end_line: n.end_line,
+            module: n.module.clone(),
+            confidence: confidence_str(n.confidence).to_string(),
+            token_estimate: n.token_estimate,
+            attrs: serde_json::to_string(&n.attrs).unwrap_or_default(),
+        }
     }
 }
 
@@ -741,110 +1036,7 @@ impl MemoryStore for SqliteMemoryStore {
     }
 
     async fn save_snapshot(&self, repo: &str, snapshot: &Snapshot) -> AppResult<()> {
-        let (id, _path, mut conn) = self.open_index(repo)?;
-        if !self.enabled(&id) {
-            return Err(DomainError::new(
-                "memory.disabled",
-                "La memoria de este repositorio está desactivada",
-            ));
-        }
-        let wt = if snapshot.worktree_id.is_empty() {
-            worktree_id(&self.root(repo))
-        } else {
-            snapshot.worktree_id.clone()
-        };
-        let tx = conn.transaction().map_err(|e| db_err("transacción", e))?;
-        tx.execute("DELETE FROM nodes WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar nodos", e))?;
-        tx.execute("DELETE FROM edges WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar aristas", e))?;
-        tx.execute("DELETE FROM gaps WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar gaps", e))?;
-        tx.execute("DELETE FROM files WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar archivos", e))?;
-        tx.execute("DELETE FROM nodes_fts WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar fts", e))?;
-        {
-            let mut stmt = tx
-                .prepare("INSERT OR REPLACE INTO nodes(id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
-                .map_err(|e| db_err("preparar nodos", e))?;
-            let mut fts = tx
-                .prepare("INSERT INTO nodes_fts(id,worktree_id,label,path,module) VALUES(?1,?2,?3,?4,?5)")
-                .map_err(|e| db_err("preparar fts", e))?;
-            for n in &snapshot.nodes {
-                stmt.execute(params![
-                    n.id,
-                    n.kind.as_str(),
-                    n.label,
-                    n.path,
-                    n.start_line,
-                    n.end_line,
-                    snapshot.rev,
-                    wt,
-                    n.module,
-                    confidence_str(n.confidence),
-                    n.token_estimate,
-                    serde_json::to_string(&n.attrs).unwrap_or_default(),
-                ])
-                .map_err(|e| db_err("insertar nodo", e))?;
-                fts.execute(params![n.id, wt, n.label, n.path, n.module])
-                    .map_err(|e| db_err("insertar fts", e))?;
-            }
-        }
-        {
-            let mut stmt = tx
-                .prepare("INSERT OR REPLACE INTO edges(src,dst,kind,confidence,weight,worktree_id) VALUES(?1,?2,?3,?4,?5,?6)")
-                .map_err(|e| db_err("preparar aristas", e))?;
-            for e in &snapshot.edges {
-                stmt.execute(params![
-                    e.src,
-                    e.dst,
-                    e.kind.as_str(),
-                    confidence_str(e.confidence),
-                    e.weight,
-                    wt
-                ])
-                .map_err(|e| db_err("insertar arista", e))?;
-            }
-        }
-        {
-            let mut stmt = tx
-                .prepare("INSERT OR REPLACE INTO gaps(node,fact,worktree_id) VALUES(?1,?2,?3)")
-                .map_err(|e| db_err("preparar gaps", e))?;
-            for g in &snapshot.gaps {
-                stmt.execute(params![g.node, g.fact, wt])
-                    .map_err(|e| db_err("insertar gap", e))?;
-            }
-        }
-        {
-            let mut stmt = tx
-                .prepare("INSERT OR REPLACE INTO files(worktree_id,path,hash,size,modified_ms,rev) VALUES(?1,?2,?3,?4,?5,?6)")
-                .map_err(|e| db_err("preparar archivos", e))?;
-            for f in &snapshot.files {
-                stmt.execute(params![
-                    wt,
-                    f.path,
-                    f.hash,
-                    f.size,
-                    f.modified_ms,
-                    snapshot.rev
-                ])
-                .map_err(|e| db_err("insertar archivo", e))?;
-            }
-        }
-        tx.execute(
-            "INSERT OR REPLACE INTO revisions(rev,worktree_id,dirty,indexed_at) VALUES(?1,?2,?3,?4)",
-            params![snapshot.rev, wt, snapshot.dirty as i64, now_iso()],
-        )
-        .map_err(|e| db_err("guardar revisión", e))?;
-        tx.execute(
-            "INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",
-            params![format!("indexed_rev:{wt}"), snapshot.rev],
-        )
-        .map_err(|e| db_err("guardar meta", e))?;
-        tx.commit().map_err(|e| db_err("commit", e))?;
-        let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
-        Ok(())
+        self.persist(repo, snapshot).map(|_| ())
     }
 
     async fn load_snapshot(&self, repo: &str, rev: Option<&str>) -> AppResult<Option<Snapshot>> {
@@ -1577,6 +1769,101 @@ mod tests {
         // La misma identidad resuelve el índice compartido sin duplicar la base.
         let id = store.repo_id(&a).unwrap();
         assert!(store.index_path(&id).exists());
+    }
+
+    fn wide_snapshot(rev: &str, files: usize, changed: Option<usize>) -> Snapshot {
+        let mut snap = Snapshot {
+            rev: rev.into(),
+            ..Snapshot::default()
+        };
+        for i in 0..files {
+            let path = format!("src/f{i}.rs");
+            let label = if changed == Some(i) {
+                format!("g{i}")
+            } else {
+                format!("f{i}")
+            };
+            let id = format!("function:{path}:1:{label}");
+            snap.files.push(FileFingerprint {
+                path: path.clone(),
+                hash: if changed == Some(i) { "h2" } else { "h1" }.into(),
+                size: 10,
+                modified_ms: 1,
+            });
+            snap.nodes.push(Node {
+                id: id.clone(),
+                kind: NodeKind::Function,
+                label,
+                path,
+                start_line: 1,
+                end_line: 2,
+                rev: rev.into(),
+                module: "src".into(),
+                ..Node::default()
+            });
+            if i > 0 {
+                snap.edges.push(Edge {
+                    src: id.clone(),
+                    dst: "function:src/f0.rs:1:f0".into(),
+                    kind: EdgeKind::Calls,
+                    confidence: Confidence::Inferred,
+                    weight: 1,
+                });
+            }
+            snap.gaps.push(Gap {
+                node: id,
+                fact: "sin tests".into(),
+            });
+        }
+        snap
+    }
+
+    #[tokio::test]
+    async fn f_21_3_cambiar_un_archivo_no_reescribe_los_demas() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let first = store
+            .persist(&path, &wide_snapshot("r1", 50, None))
+            .unwrap();
+        assert!(first >= 200, "la primera pasada escribe todo ({first})");
+        let again = store
+            .persist(&path, &wide_snapshot("r1", 50, None))
+            .unwrap();
+        assert!(
+            again <= 2,
+            "sin cambios solo se toca revisión/meta ({again})"
+        );
+        let changed = store
+            .persist(&path, &wide_snapshot("r1", 50, Some(7)))
+            .unwrap();
+        // Archivo + nodo (y su FTS) + arista + gap del archivo cambiado, más revisión/meta.
+        assert!(
+            changed <= 14,
+            "solo se reescribe el archivo cambiado ({changed})"
+        );
+        let loaded = store.load_snapshot(&path, None).await.unwrap().unwrap();
+        assert_eq!(loaded.nodes.len(), 50);
+        assert!(loaded.nodes.iter().any(|n| n.label == "g7"));
+        assert!(!loaded.nodes.iter().any(|n| n.label == "f7"));
+        assert_eq!(loaded.edges.len(), 49);
+        assert_eq!(loaded.gaps.len(), 50);
+        assert_eq!(store.search(&path, "g7", 10, None).await.unwrap().total, 1);
+        let f7 = store.search(&path, "f7", 10, None).await.unwrap();
+        assert!(
+            f7.hits.iter().all(|h| h.node.label == "g7"),
+            "sin FTS huérfano"
+        );
+        // Borrar archivos elimina sus filas; un HEAD nuevo se publica entero.
+        store
+            .persist(&path, &wide_snapshot("r2", 40, None))
+            .unwrap();
+        let loaded = store.load_snapshot(&path, None).await.unwrap().unwrap();
+        assert_eq!(loaded.rev, "r2");
+        assert_eq!(loaded.nodes.len(), 40);
+        assert_eq!(loaded.files.len(), 40);
+        assert_eq!(loaded.edges.len(), 39);
+        assert_eq!(store.search(&path, "f45", 10, None).await.unwrap().total, 0);
     }
 
     #[test]

@@ -8,13 +8,19 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use arka_core::memory::application::ports::{BackgroundIndexer, MemoryStore, RepoSource};
+use arka_core::memory::application::ports::{
+    BackgroundIndexer, MemoryStore, RepoSource, SourceFile,
+};
 use arka_core::memory::domain::redaction::SecretsPolicy;
-use arka_core::memory::domain::rust::{parse_markdown, parse_rust, resolve_refs, symbol_id};
+use arka_core::memory::domain::rust::{
+    SymbolRef, parse_markdown, parse_rust, resolve_refs, symbol_id,
+};
 use arka_core::memory::domain::types::{
     Confidence, Edge, EdgeKind, FileFingerprint, Gap, JobProgress, Node, NodeKind, Snapshot,
 };
 use arka_core::shared::{AppResult, DomainError};
+
+use super::incremental::{ParseCache, content_hash};
 
 struct Job {
     progress: JobProgress,
@@ -24,6 +30,8 @@ struct Job {
 /// F-21.33: aviso tras publicar una instantánea (p. ej. para revisar commits nuevos).
 pub type IndexHook = Arc<dyn Fn(&str) + Send + Sync>;
 type SharedHook = Arc<Mutex<Option<IndexHook>>>;
+/// F-21.3: extracciones vigentes por repositorio (#324).
+type SharedCaches = Arc<Mutex<HashMap<String, ParseCache>>>;
 
 /// Coordinador de trabajos de indexación. Clonable y compartido por el contenedor.
 pub struct MemoryIndexer {
@@ -33,6 +41,7 @@ pub struct MemoryIndexer {
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     watched: Mutex<BTreeSet<String>>,
     after_index: SharedHook,
+    parsed: SharedCaches,
 }
 
 impl MemoryIndexer {
@@ -48,6 +57,7 @@ impl MemoryIndexer {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             watched: Mutex::new(BTreeSet::new()),
             after_index: Arc::new(Mutex::new(None)),
+            parsed: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -63,6 +73,7 @@ impl MemoryIndexer {
             home: self.home.clone(),
             jobs: self.jobs.clone(),
             after_index: self.after_index.clone(),
+            parsed: self.parsed.clone(),
         }
     }
 
@@ -251,6 +262,15 @@ impl BackgroundIndexer for MemoryIndexer {
     }
 }
 
+/// Resultado de la fase de extracción.
+#[derive(Default)]
+struct Extracted {
+    fingerprints: Vec<FileFingerprint>,
+    nodes: Vec<Node>,
+    refs: Vec<SymbolRef>,
+    edges: Vec<Edge>,
+}
+
 /// Copia de los recursos compartidos para el hilo del indexador.
 #[derive(Clone)]
 struct IndexerHandle {
@@ -259,6 +279,7 @@ struct IndexerHandle {
     home: String,
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     after_index: SharedHook,
+    parsed: SharedCaches,
 }
 
 impl IndexerHandle {
@@ -321,6 +342,61 @@ impl IndexerHandle {
         }
     }
 
+    /// F-21.3: lee como mucho una vez cada archivo cambiado (hash y parseo del mismo buffer) y
+    /// reutiliza la extracción de los que conservan su huella.
+    async fn extract(
+        &self,
+        repo: &str,
+        head: &str,
+        files: &[SourceFile],
+        policy: &SecretsPolicy,
+        cache: &mut ParseCache,
+    ) -> AppResult<Extracted> {
+        let present = files.iter().map(|f| f.path.as_str()).collect();
+        cache.retain(&present);
+        cache.set_rev(head);
+        let mut out = Extracted::default();
+        let total = files.len().max(1);
+        for (i, file) in files.iter().enumerate() {
+            if self.cancelled(repo) {
+                return Err(DomainError::new("memory.cancelled", "Indexación cancelada"));
+            }
+            if policy.is_denied_path(&file.path) {
+                continue;
+            }
+            if cache.unchanged(file).is_none() {
+                let Ok(raw) = self.source.read_text(repo, &file.path).await else {
+                    continue;
+                };
+                let fingerprint = FileFingerprint {
+                    path: file.path.clone(),
+                    hash: content_hash(&raw),
+                    size: file.size,
+                    modified_ms: file.modified_ms,
+                };
+                if !cache.refresh(&fingerprint) {
+                    let text = policy.scrub(&raw).text;
+                    let parsed = if file.language == "markdown" || file.path.ends_with(".md") {
+                        parse_markdown(&file.path, &text, head)
+                    } else {
+                        parse_rust(&file.path, &text, head)
+                    };
+                    cache.insert(fingerprint, parsed);
+                }
+            }
+            let Some(cached) = cache.get(&file.path) else {
+                continue;
+            };
+            out.fingerprints.push(cached.fingerprint.clone());
+            out.nodes.extend(cached.parsed.nodes.iter().cloned());
+            out.refs.extend(cached.parsed.refs.iter().cloned());
+            out.edges.extend(cached.parsed.edges.iter().cloned());
+            let pct = 5 + ((i + 1) * 55 / total) as u8;
+            self.update(repo, "extracting", pct.min(60), Some(file.path.clone()));
+        }
+        Ok(out)
+    }
+
     async fn index_once(&self, repo: &str) -> AppResult<(usize, usize, usize)> {
         let policy = SecretsPolicy::new(self.home.clone());
         self.update(repo, "scanning", 2, Some("Leyendo HEAD".into()));
@@ -334,39 +410,24 @@ impl IndexerHandle {
             Some(format!("{} archivos", files.len())),
         );
 
-        let mut nodes: Vec<Node> = Vec::new();
-        let mut refs = Vec::new();
-        let mut edges: Vec<Edge> = Vec::new();
-        let total = files.len().max(1);
-        let mut fingerprints = Vec::with_capacity(files.len());
-        for (i, file) in files.iter().enumerate() {
-            if self.cancelled(repo) {
-                return Err(DomainError::new("memory.cancelled", "Indexación cancelada"));
-            }
-            if policy.is_denied_path(&file.path) {
-                continue;
-            }
-            fingerprints.push(FileFingerprint {
-                path: file.path.clone(),
-                hash: file.hash.clone(),
-                size: file.size,
-                modified_ms: file.modified_ms,
-            });
-            let Ok(raw) = self.source.read_text(repo, &file.path).await else {
-                continue;
-            };
-            let text = policy.scrub(&raw).text;
-            let mut parsed = if file.language == "markdown" || file.path.ends_with(".md") {
-                parse_markdown(&file.path, &text, &head)
-            } else {
-                parse_rust(&file.path, &text, &head)
-            };
-            nodes.append(&mut parsed.nodes);
-            refs.extend(parsed.refs);
-            edges.append(&mut parsed.edges);
-            let pct = 5 + ((i + 1) * 55 / total) as u8;
-            self.update(repo, "extracting", pct.min(60), Some(file.path.clone()));
-        }
+        let mut cache = self
+            .parsed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(repo)
+            .unwrap_or_default();
+        let extracted = self.extract(repo, &head, &files, &policy, &mut cache).await;
+        // Cada entrada es coherente con su huella: se conserva aunque se cancele la pasada.
+        self.parsed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(repo.to_string(), cache);
+        let Extracted {
+            fingerprints,
+            nodes,
+            refs,
+            mut edges,
+        } = extracted?;
         if self.cancelled(repo) {
             return Err(DomainError::new("memory.cancelled", "Indexación cancelada"));
         }
@@ -412,6 +473,8 @@ mod tests {
     use crate::git::GitRunner;
     use crate::memory::source::MemoryRepoSource;
     use crate::memory::sqlite::SqliteMemoryStore;
+    use arka_core::memory::application::ports::SourceFile;
+    use std::collections::BTreeMap;
     use std::process::Command;
     use tempfile::tempdir;
 
@@ -479,6 +542,127 @@ mod tests {
         assert!(snapshot.nodes.iter().any(|n| n.label == "helper"));
         assert!(snapshot.nodes.iter().any(|n| n.label == "Decisión"));
         assert!(snapshot.edges.iter().any(|e| e.kind == EdgeKind::Tests));
+    }
+
+    /// Fuente sintética que cuenta lecturas por archivo.
+    #[derive(Default)]
+    struct CountingSource {
+        files: Mutex<BTreeMap<String, (String, u64)>>,
+        reads: Mutex<BTreeMap<String, usize>>,
+    }
+
+    impl CountingSource {
+        fn put(&self, path: &str, text: &str, modified_ms: u64) {
+            self.files
+                .lock()
+                .unwrap()
+                .insert(path.into(), (text.into(), modified_ms));
+        }
+
+        fn take_reads(&self) -> BTreeMap<String, usize> {
+            std::mem::take(&mut *self.reads.lock().unwrap())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl RepoSource for CountingSource {
+        async fn head_rev(&self, _repo: &str) -> AppResult<String> {
+            Ok("r1".into())
+        }
+        async fn branch(&self, _repo: &str) -> AppResult<String> {
+            Ok("main".into())
+        }
+        async fn is_dirty(&self, _repo: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+        async fn is_shallow(&self, _repo: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+        async fn list_files(&self, _repo: &str) -> AppResult<Vec<SourceFile>> {
+            Ok(self
+                .files
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(path, (text, modified_ms))| SourceFile {
+                    path: path.clone(),
+                    size: text.len() as u64,
+                    modified_ms: *modified_ms,
+                    hash: String::new(),
+                    language: "rust".into(),
+                })
+                .collect())
+        }
+        async fn read_text(&self, _repo: &str, path: &str) -> AppResult<String> {
+            *self.reads.lock().unwrap().entry(path.into()).or_default() += 1;
+            self.files
+                .lock()
+                .unwrap()
+                .get(path)
+                .map(|(text, _)| text.clone())
+                .ok_or_else(|| DomainError::new("memory.not-found", path))
+        }
+        async fn changed_paths(&self, _repo: &str, _staged: bool) -> AppResult<Vec<String>> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn armed(indexer: &MemoryIndexer, repo: &str) -> IndexerHandle {
+        indexer.jobs.lock().unwrap().insert(
+            repo.into(),
+            Job {
+                progress: JobProgress::default(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+        );
+        indexer.handle()
+    }
+
+    #[tokio::test]
+    async fn f_21_3_solo_relee_y_reparsea_los_archivos_cambiados() {
+        let data = tempdir().unwrap();
+        let repo = tempdir().unwrap();
+        std::fs::create_dir_all(repo.path().join(".git")).unwrap();
+        std::fs::write(repo.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        let path = repo.path().to_string_lossy().to_string();
+        let source = Arc::new(CountingSource::default());
+        for i in 0..20 {
+            source.put(
+                &format!("src/f{i}.rs"),
+                &format!("pub fn f{i}() {{}}\n"),
+                10,
+            );
+        }
+        let store: Arc<dyn MemoryStore> =
+            Arc::new(SqliteMemoryStore::new(data.path(), "/home/ana").unwrap());
+        let indexer = MemoryIndexer::new(store.clone(), source.clone(), "/home/ana");
+        let handle = armed(&indexer, &path);
+
+        handle.index_once(&path).await.unwrap();
+        let reads = source.take_reads();
+        assert_eq!(reads.len(), 20);
+        assert!(reads.values().all(|n| *n == 1), "una lectura por archivo");
+
+        handle.index_once(&path).await.unwrap();
+        assert!(source.take_reads().is_empty(), "sin cambios no se relee");
+
+        source.put("src/f3.rs", "pub fn renamed() {}\n", 20);
+        source.put("src/f5.rs", "pub fn f5() {}\n", 30); // solo cambia la fecha
+        source.files.lock().unwrap().remove("src/f7.rs");
+        handle.index_once(&path).await.unwrap();
+        let reads = source.take_reads();
+        assert_eq!(
+            reads.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["src/f3.rs", "src/f5.rs"]
+        );
+
+        let snapshot = store.load_snapshot(&path, None).await.unwrap().unwrap();
+        assert!(snapshot.nodes.iter().any(|n| n.label == "renamed"));
+        assert!(!snapshot.nodes.iter().any(|n| n.label == "f3"));
+        assert!(snapshot.nodes.iter().any(|n| n.label == "f5"));
+        assert!(!snapshot.nodes.iter().any(|n| n.path == "src/f7.rs"));
+        assert_eq!(snapshot.files.len(), 19);
+        assert!(snapshot.files.iter().all(|f| !f.hash.is_empty()));
     }
 
     #[tokio::test]
