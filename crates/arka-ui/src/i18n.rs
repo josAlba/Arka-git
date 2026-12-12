@@ -3857,6 +3857,16 @@ pub const DICT: &[Entry] = &[
         "No remote configured: only the local tag can be deleted."
     ),
     entry!("tags.publish_title", "Publicar tags", "Publish tags"),
+    entry!(
+        "tags.check_remote",
+        "Consultar tags publicados",
+        "Check published tags"
+    ),
+    entry!(
+        "tags.unchecked",
+        "Publicación sin consultar",
+        "Publication status unchecked"
+    ),
     entry!("tags.published", "Tags publicados", "Tags published"),
     entry!(
         "tags.published_count_one",

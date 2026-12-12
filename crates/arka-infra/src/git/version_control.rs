@@ -830,34 +830,32 @@ impl GitTags {
                 )
             })
     }
+}
 
-    /// Tags que existen en el remoto preferido, consultados sin modificar nada.
-    /// Con un límite corto: si el remoto no responde, los tags quedan como «solo local».
-    async fn published_names(&self, repo: &str) -> Vec<String> {
-        let Ok(remote) = self.remote(repo).await else {
-            return Vec::new();
-        };
+#[async_trait]
+impl TagGateway for GitTags {
+    async fn published_names(&self, repo: &str) -> AppResult<Vec<String>> {
+        let remote = self.remote(repo).await?;
         let opts = GitOptions {
             timeout: Some(Duration::from_secs(4)),
             ..Default::default()
         };
         let out = self
             .git
-            .run_raw(Some(repo), &git_args!["ls-remote", "--tags", remote], &opts)
-            .await;
-        if out.code != 0 {
-            return Vec::new();
-        }
-        out.stdout
+            .exec_with(
+                Some(repo),
+                &git_args!["ls-remote", "--tags", "--refs", "--", remote],
+                &opts,
+            )
+            .await?;
+        Ok(out
             .lines()
-            .filter_map(|l| l.split_once("refs/tags/"))
-            .map(|(_, name)| name.trim_end_matches("^{}").to_string())
-            .collect()
+            .filter_map(|line| {
+                line.split_once("\trefs/tags/")
+                    .map(|(_, name)| name.to_owned())
+            })
+            .collect())
     }
-}
-
-#[async_trait]
-impl TagGateway for GitTags {
     async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>> {
         let out = self
             .git
@@ -870,12 +868,7 @@ impl TagGateway for GitTags {
                 ],
             )
             .await?;
-        let published = self.published_names(repo).await;
-        let mut tags = parse_tag_list(&out);
-        for tag in &mut tags {
-            tag.published = published.iter().any(|n| n == &tag.name);
-        }
-        Ok(tags)
+        Ok(parse_tag_list(&out))
     }
 
     async fn create(
@@ -919,35 +912,44 @@ impl TagGateway for GitTags {
         names: &[String],
         progress: Option<Progress>,
     ) -> AppResult<Vec<TagPushResult>> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
         let remote = self.remote(repo).await?;
-        let mut results = Vec::with_capacity(names.len());
+        let mut args = git_args!["push", "--porcelain", "--progress", "--", remote];
         for name in names {
             let name = safe_ref(name)?;
-            let out = self
-                .git
-                .run_raw(
-                    Some(repo),
-                    &git_args![
-                        "push",
-                        "--progress",
-                        remote.clone(),
-                        format!("refs/tags/{name}")
-                    ],
-                    &GitOptions::with_progress(progress.clone()),
-                )
-                .await;
-            let message = out
-                .stderr
-                .lines()
-                .rfind(|l| !l.trim().is_empty())
-                .map(str::to_string);
-            results.push(TagPushResult {
-                name: name.to_string(),
-                ok: out.code == 0,
-                message,
-            });
+            args.push(format!("refs/tags/{name}:refs/tags/{name}"));
         }
-        Ok(results)
+        let out = self
+            .git
+            .run_raw(Some(repo), &args, &GitOptions::with_progress(progress))
+            .await;
+        if out.interrupted.is_some() {
+            return check(out, &[0]).map(|_| Vec::new());
+        }
+        let mut statuses = HashMap::new();
+        for line in out.stdout.lines() {
+            let mut fields = line.splitn(3, '\t');
+            if let (Some(flag), Some(refspec), Some(summary)) =
+                (fields.next(), fields.next(), fields.next())
+                && let Some((_, name)) = refspec.split_once(":refs/tags/")
+            {
+                statuses.insert(name, (flag != "!", summary));
+            }
+        }
+        let fallback = out.stderr.lines().rfind(|l| !l.trim().is_empty());
+        Ok(names
+            .iter()
+            .map(|name| {
+                let status = statuses.get(name.as_str());
+                TagPushResult {
+                    name: name.clone(),
+                    ok: status.is_some_and(|(ok, _)| *ok),
+                    message: status.map(|(_, msg)| *msg).or(fallback).map(str::to_owned),
+                }
+            })
+            .collect())
     }
 }
 

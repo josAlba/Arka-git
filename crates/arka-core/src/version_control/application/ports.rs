@@ -172,6 +172,7 @@ pub struct TagPushResult {
 #[async_trait]
 pub trait TagGateway: Send + Sync {
     async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>>;
+    async fn published_names(&self, repo: &str) -> AppResult<Vec<String>>;
     /// `message: None` crea un tag ligero; con mensaje, uno anotado.
     async fn create(
         &self,
