@@ -1044,7 +1044,12 @@ fn PromptsDialog(
 
 #[component]
 pub fn AssistantPanel(
+    /// Repo base de la pestaña: clave del borrador, la conversación y el historial (#328).
     repo: String,
+    /// #328: worktree activo de la pestaña. Los comandos git del chat se ejecutan en él y
+    /// cambiarlo no recrea el panel (no se pierde la respuesta en curso ni la conversación).
+    #[prop(optional, into)]
+    active_worktree: Option<Signal<Option<String>>>,
     #[prop(into)] open: Signal<bool>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_changed: Callback<()>,
@@ -1056,6 +1061,11 @@ pub fn AssistantPanel(
     let store = Store::get();
     let repo_sv = StoredValue::new(repo.clone());
     let repo_label = basename(&repo).to_string();
+    // #328: ruta sobre la que trabaja el chat (worktree activo o repo base).
+    let git_repo = Memo::new(move |_| {
+        let worktree = active_worktree.and_then(|w| w.get());
+        crate::active_worktree::active_repo(&repo_sv.get_value(), worktree.as_deref())
+    });
     // Identidad git efectiva del repositorio para el avatar del usuario (Gravatar o iniciales).
     let me = RwSignal::new(None::<(String, Option<String>)>);
     {
@@ -1112,7 +1122,7 @@ pub fn AssistantPanel(
 
     let branches = use_async(move || {
         call(VcBranches {
-            repo: repo_sv.get_value(),
+            repo: git_repo.get(),
         })
     });
     Effect::new(move |_| {
@@ -1222,7 +1232,7 @@ pub fn AssistantPanel(
             preview.set(None);
             return;
         }
-        let repo = repo_sv.get_value();
+        let repo = git_repo.get_untracked();
         set_timeout(
             move || {
                 if preview_seq.with_value(|n| *n) != id {
@@ -1302,7 +1312,7 @@ pub fn AssistantPanel(
         running.set(true);
         streaming.set(Some(String::new()));
         live.set(Some(LiveRun::chat(now_ms())));
-        let repo = repo_sv.get_value();
+        let repo = git_repo.get_untracked();
         let (fut, c) = stream(
             Chat {
                 repo: Some(repo),
@@ -1376,7 +1386,7 @@ pub fn AssistantPanel(
             store.toast(ToastKind::Info, t("assistant.agent_empty_task"), None);
             return;
         }
-        let repo = repo_sv.get_value();
+        let repo = git_repo.get_untracked();
         let mut next = messages.get_untracked();
         next.push(ChatMessageDto {
             role: ChatRole::User,
@@ -1585,8 +1595,9 @@ pub fn AssistantPanel(
         attach_open.set(false);
     });
     // F-30: otra vista (Comparar) pide adjuntar su contexto al abrir el asistente.
-    let pending_attachment = store.assistant_attachment(&repo_sv.get_value());
+    // #328: las vistas lo publican con la ruta activa, que puede cambiar sin recrear el panel.
     Effect::new(move |_| {
+        let pending_attachment = store.assistant_attachment(&git_repo.get());
         if let Some(attachment) = pending_attachment.get() {
             pending_attachment.set(None);
             add_attachment.run(attachment);
@@ -1596,7 +1607,7 @@ pub fn AssistantPanel(
     let on_action = Callback::new(move |action: MessageAction| match action {
         MessageAction::Command(block) => command_block.set(Some(block)),
         MessageAction::Commit(summary, body) => {
-            store.set_commit_draft(&repo_sv.get_value(), CommitDraft { summary, body });
+            store.set_commit_draft(&git_repo.get_untracked(), CommitDraft { summary, body });
             store.set_view(&repo_sv.get_value(), crate::store::RepoView::Changes);
             store.toast(
                 ToastKind::Success,
@@ -1605,7 +1616,7 @@ pub fn AssistantPanel(
             );
         }
         MessageAction::Pr(title, body) => {
-            store.set_pr_draft(&repo_sv.get_value(), PrDraft { title, body });
+            store.set_pr_draft(&git_repo.get_untracked(), PrDraft { title, body });
             store.set_view(&repo_sv.get_value(), crate::store::RepoView::GitHub);
             store.toast(
                 ToastKind::Success,
@@ -1616,9 +1627,9 @@ pub fn AssistantPanel(
     });
 
     let open_file = Callback::new(move |path: String| {
-        let repo = repo_sv.get_value();
-        store.request_changes_focus(&repo, path, false);
-        store.set_view(&repo, crate::store::RepoView::Changes);
+        // Cambios vive en el worktree activo; la vista seleccionada, en el repo base (#328).
+        store.request_changes_focus(&git_repo.get_untracked(), path, false);
+        store.set_view(&repo_sv.get_value(), crate::store::RepoView::Changes);
     });
 
     let busy = move || running.get() || agent_running.get();
@@ -2230,7 +2241,7 @@ pub fn AssistantPanel(
                     .map(|block| {
                         view! {
                             <CommandDialog
-                                repo=repo_sv.get_value()
+                                repo=git_repo.get_untracked()
                                 block=block
                                 on_close=move |()| command_block.set(None)
                                 on_changed=on_changed
@@ -2245,7 +2256,7 @@ pub fn AssistantPanel(
                     .then(|| {
                         view! {
                             <PromptsDialog
-                                repo=repo_sv.get_value()
+                                repo=git_repo.get_untracked()
                                 on_close=move |()| prompts_open.set(false)
                                 on_insert=move |text: String| {
                                     draft.update(|d| {

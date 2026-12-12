@@ -397,14 +397,16 @@ pub fn StashDiffDialog(
 /// lista no deja un wizard colgado de una fila ya desechada.
 #[component]
 fn StashRow(
-    repo: String,
+    /// #328: ruta activa; la fila sigue válida al cambiar de worktree.
+    #[prop(into)]
+    repo: Signal<String>,
     stash: StashDto,
     #[prop(into)] on_changed: Callback<()>,
     #[prop(into)] on_diff: Callback<StashDto>,
     #[prop(into)] on_confirm: Callback<(StashDto, StashConfirmKind)>,
 ) -> impl IntoView {
     let store = Store::get();
-    let path = StoredValue::new(repo);
+    let path = repo;
     let stash = StoredValue::new(stash);
     let idx = stash.get_value().index;
     let label = stash.get_value().message.clone();
@@ -426,7 +428,7 @@ fn StashRow(
     let apply = move || {
         spawn(async move {
             match call(StashApply {
-                repo: path.get_value(),
+                repo: path.get_untracked(),
                 index: idx,
             })
             .await
@@ -497,12 +499,14 @@ fn StashRow(
 /// Sección «Stashes» con contador, estados vacío/carga/error y creación.
 #[component]
 pub fn StashesSection(
-    repo: String,
+    /// #328: ruta activa (worktree o repo base); cambiarla no recrea la sección.
+    #[prop(into)]
+    repo: Signal<String>,
     stashes: Async<Vec<StashDto>>,
     #[prop(into)] has_changes: Signal<bool>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
-    let path = StoredValue::new(repo);
+    let path = repo;
     let open = RwSignal::new(true);
     let create_open = RwSignal::new(false);
     let diff_stash = RwSignal::new(None::<StashDto>);
@@ -582,7 +586,7 @@ pub fn StashesSection(
                 let:stash
             >
                 <StashRow
-                    repo=path.get_value()
+                    repo=path
                     stash=stash
                     on_changed=on_changed
                     on_diff=move |s| diff_stash.set(Some(s))
@@ -596,7 +600,7 @@ pub fn StashesSection(
                 .map(|s| {
                     view! {
                         <StashDiffDialog
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             stash=s
                             on_close=move |()| diff_stash.set(None)
                         />
@@ -609,7 +613,7 @@ pub fn StashesSection(
                 .map(|(s, kind)| {
                     view! {
                         <StashConfirmWizard
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             index=s.index
                             resolve=Callback::new(move |()| {
                                 // Lista no fiable (error de recarga): mejor no actuar.
@@ -635,7 +639,7 @@ pub fn StashesSection(
                 .then(|| {
                     view! {
                         <StashCreateDialog
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             on_close=move |()| create_open.set(false)
                             on_done=on_changed
                         />
@@ -995,7 +999,9 @@ pub fn PushTagsDialog(
 /// Sección «Tags» con publicación individual o masiva.
 #[component]
 pub fn TagsSection(
-    repo: String,
+    /// #328: ruta activa (worktree o repo base); cambiarla no recrea la sección.
+    #[prop(into)]
+    repo: Signal<String>,
     /// Ruta de la pestaña base: la petición de la paleta se publica con esta clave.
     #[prop(into)]
     request_repo: String,
@@ -1005,7 +1011,7 @@ pub fn TagsSection(
     #[prop(into)] on_show: Callback<String>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
-    let path = StoredValue::new(repo);
+    let path = repo;
     let open = RwSignal::new(true);
     let create_open = RwSignal::new(false);
     let delete_tag = RwSignal::new(None::<TagInfoDto>);
@@ -1034,7 +1040,7 @@ pub fn TagsSection(
         if !annotated {
             return;
         }
-        let repo = path.get_value();
+        let repo = path.get_untracked();
         spawn(async move {
             if let Ok(list) = call(VcTagSignatures { repo }).await {
                 tag_sigs.try_set(list.into_iter().map(|t| (t.name, t.signature)).collect());
@@ -1273,7 +1279,7 @@ pub fn TagsSection(
             archive_tag.get().map(|reference| {
                 view! {
                     <ArchiveWizard
-                        repo=path.get_value()
+                        repo=path.get_untracked()
                         reference=reference
                         on_close=move |()| archive_tag.set(None)
                     />
@@ -1308,7 +1314,7 @@ pub fn TagsSection(
                 .then(|| {
                     view! {
                         <TagCreateDialog
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             branches=branches
                             on_close=move |()| create_open.set(false)
                             on_done=on_changed
@@ -1322,7 +1328,7 @@ pub fn TagsSection(
                 .map(|tag| {
                     view! {
                         <DeleteTagDialog
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             tag=tag
                             has_remote=has_remote
                             on_close=move |()| delete_tag.set(None)
@@ -1337,7 +1343,7 @@ pub fn TagsSection(
                 .map(|names| {
                     view! {
                         <PushTagsDialog
-                            repo=path.get_value()
+                            repo=path.get_untracked()
                             names=names
                             on_close=move |()| push_names.set(None)
                             on_done=on_changed
