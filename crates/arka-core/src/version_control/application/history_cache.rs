@@ -37,6 +37,9 @@ pub(crate) struct HistorySession {
     pub remote_only: HashSet<String>,
     /// Chips de worktrees por hash (`HEAD` de cada worktree).
     pub chips: HashMap<String, Vec<WorktreeChipDto>>,
+    /// Generación del repositorio con la que se creó (#332): si después hubo una recarga,
+    /// la sesión es obsoleta y `store` la ignora.
+    pub generation: u64,
 }
 
 impl HistorySession {
@@ -60,9 +63,25 @@ impl HistorySession {
 #[derive(Default)]
 pub(crate) struct HistoryCache {
     sessions: VecDeque<HistorySession>,
+    /// #332: generación vigente por repositorio; cada recarga (`skip == 0`) la incrementa.
+    generations: HashMap<String, u64>,
 }
 
 impl HistoryCache {
+    /// Generación vigente de `repo` (0 si nunca se recargó).
+    pub fn generation(&self, repo: &str) -> u64 {
+        self.generations.get(repo).copied().unwrap_or(0)
+    }
+
+    /// Recarga (`skip == 0`): descarta el prefijo cacheado de `(repo, filtro)` y abre una
+    /// generación nueva. Las páginas en vuelo de generaciones anteriores ya no se guardan.
+    pub fn restart(&mut self, repo: &str, filter: &HistoryFilterDto) -> u64 {
+        self.take(repo, filter);
+        let generation = self.generations.entry(repo.to_string()).or_insert(0);
+        *generation += 1;
+        *generation
+    }
+
     /// Saca la sesión de su `(repo, filtro)` para continuarla sin bloquear la caché.
     pub fn take(&mut self, repo: &str, filter: &HistoryFilterDto) -> Option<HistorySession> {
         let index = self
@@ -73,7 +92,11 @@ impl HistoryCache {
     }
 
     /// Vuelve a guardar la sesión y aplica las cotas de memoria.
+    /// Una sesión de una generación anterior (respuesta tardía a una recarga) se descarta.
     pub fn store(&mut self, session: HistorySession) {
+        if session.generation < self.generation(&session.repo) {
+            return;
+        }
         self.sessions
             .retain(|s| !(s.repo == session.repo && s.filter == session.filter));
         self.sessions.push_back(session);
@@ -118,7 +141,60 @@ mod tests {
             unpushed: HashSet::new(),
             remote_only: HashSet::new(),
             chips: HashMap::new(),
+            generation: 0,
         }
+    }
+
+    #[test]
+    fn f_02_1_una_pagina_vieja_no_repuebla_la_cache_tras_una_recarga() {
+        // #332: la página 2 (generación vieja) termina después de la recarga (skip = 0).
+        let mut cache = HistoryCache::default();
+        let default = HistoryFilterDto::default();
+        let first = cache.restart("/a", &default);
+        let mut old = session("/a", default.clone(), 1);
+        old.generation = first;
+        cache.store(old);
+        let continued = cache.take("/a", &default).expect("sesión");
+        let reload = cache.restart("/a", &default);
+        assert!(reload > continued.generation);
+        let mut fresh = session("/a", default.clone(), 2);
+        fresh.generation = reload;
+        cache.store(fresh);
+        // La página antigua llega tarde: se ignora.
+        let mut stale = continued;
+        stale.entries.push(entry(99));
+        cache.store(stale);
+        let s = cache.take("/a", &default).expect("sesión");
+        assert_eq!(s.generation, reload);
+        assert_eq!(s.entries.len(), 2);
+    }
+
+    #[test]
+    fn f_02_1_una_pagina_vieja_que_llega_antes_de_la_recarga_tampoco_se_guarda() {
+        let mut cache = HistoryCache::default();
+        let default = HistoryFilterDto::default();
+        let first = cache.restart("/a", &default);
+        let mut old = session("/a", default.clone(), 1);
+        old.generation = first;
+        cache.store(old);
+        let continued = cache.take("/a", &default).expect("sesión");
+        cache.restart("/a", &default);
+        cache.store(continued);
+        assert!(cache.take("/a", &default).is_none());
+    }
+
+    #[test]
+    fn f_02_1_la_recarga_descarta_el_prefijo_y_la_generacion_es_por_repositorio() {
+        let mut cache = HistoryCache::default();
+        let default = HistoryFilterDto::default();
+        let a = cache.restart("/a", &default);
+        let mut s = session("/a", default.clone(), 1);
+        s.generation = a;
+        cache.store(s);
+        assert_eq!(cache.generation("/b"), 0);
+        assert_eq!(cache.generation("/a"), a);
+        cache.restart("/a", &default);
+        assert!(cache.take("/a", &default).is_none());
     }
 
     #[test]
