@@ -9,7 +9,7 @@ use async_trait::async_trait;
 
 use crate::settings::application::ports::AutostartPort;
 use crate::settings::domain::apply_patch;
-use crate::shared::{AppResult, Ctx, DocumentStore, Handler};
+use crate::shared::{AppResult, Ctx, DocumentStore, DocumentStoreExt, Handler};
 
 pub type SettingsStore = dyn DocumentStore<AppSettingsDto>;
 
@@ -45,8 +45,12 @@ impl UpdateSettingsHandler {
 #[async_trait]
 impl Handler<UpdateSettings> for UpdateSettingsHandler {
     async fn handle(&self, p: UpdateSettings, _ctx: &Ctx) -> AppResult<()> {
-        let next = apply_patch(&self.store.load().await?, p.patch)?;
-        self.store.save(&next).await
+        self.store
+            .modify(|current| {
+                *current = apply_patch(current, p.patch)?;
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -66,9 +70,12 @@ impl SetLaunchAtLoginHandler {
 impl Handler<SetLaunchAtLogin> for SetLaunchAtLoginHandler {
     async fn handle(&self, p: SetLaunchAtLogin, _ctx: &Ctx) -> AppResult<()> {
         self.autostart.set_enabled(p.enabled).await?;
-        let mut next = self.store.load().await?;
-        next.launch_at_login = p.enabled;
-        self.store.save(&next).await
+        self.store
+            .modify(|next| {
+                next.launch_at_login = p.enabled;
+                Ok(())
+            })
+            .await
     }
 }
 

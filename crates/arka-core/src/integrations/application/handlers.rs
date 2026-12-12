@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use super::ports::{ForgeAccountsStore, ForgeApi, ForgeAuth};
 use crate::assistant::application::ports::SecretStore;
 use crate::integrations::domain::{self, Forge, ForgeAccount, HostCredential, PUBLIC_SEARCH_MIN};
-use crate::shared::{AppResult, Ctx, Handler, fail};
+use crate::shared::{AppResult, Ctx, DocumentStoreExt, Handler, fail};
 
 /// Resultados como máximo en el buscador del wizard de clonado.
 pub const SEARCH_LIMIT: usize = 60;
@@ -136,10 +136,14 @@ impl Handler<ConnectForge> for ConnectForgeHandler {
             avatar_url: user.avatar_url,
             auth_user,
         };
-        let mut accounts = self.store.load().await?;
-        accounts.retain(|a| a.id != id);
-        accounts.push(account.clone());
-        self.store.save(&accounts).await?;
+        let saved = account.clone();
+        self.store
+            .modify(|accounts| {
+                accounts.retain(|a| a.id != id);
+                accounts.push(saved);
+                Ok(())
+            })
+            .await?;
         Ok(account.into())
     }
 }
@@ -159,14 +163,16 @@ impl DisconnectForgeHandler {
 #[async_trait]
 impl Handler<DisconnectForge> for DisconnectForgeHandler {
     async fn handle(&self, msg: DisconnectForge, _ctx: &Ctx) -> AppResult<()> {
-        let mut accounts = self.store.load().await?;
-        let before = accounts.len();
-        accounts.retain(|a| a.id != msg.id);
-        if accounts.len() == before {
+        if !self.store.load().await?.iter().any(|a| a.id == msg.id) {
             return fail("forge.account-not-found", "La cuenta ya no está conectada");
         }
         self.secrets.delete(&domain::secret_key(&msg.id)).await?;
-        self.store.save(&accounts).await
+        self.store
+            .modify(|accounts| {
+                accounts.retain(|a| a.id != msg.id);
+                Ok(())
+            })
+            .await
     }
 }
 
