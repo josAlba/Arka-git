@@ -167,6 +167,8 @@ pub struct InMemorySource {
     pub files: HashMap<String, String>,
     /// Veces que se pidió `is_dirty` (equivale a un `git status` completo).
     pub dirty_checks: AtomicUsize,
+    /// Rutas cambiadas que devuelve `changed_paths` (mutable entre llamadas).
+    pub changed: Mutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -201,7 +203,7 @@ impl RepoSource for InMemorySource {
             .ok_or_else(|| DomainError::new("memory.not-found", path))
     }
     async fn changed_paths(&self, _repo: &str, _staged: bool) -> AppResult<Vec<String>> {
-        Ok(Vec::new())
+        Ok(self.changed.lock().map(|c| c.clone()).unwrap_or_default())
     }
 }
 

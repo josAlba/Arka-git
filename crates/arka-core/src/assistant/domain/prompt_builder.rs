@@ -14,6 +14,8 @@ pub const PULL_REQUEST_COMMITS_MAX_CHARS: usize = 8_000;
 pub const ATTACHMENT_MAX_CHARS: usize = 20_000;
 /// Mínimo por archivo aunque haya muchos.
 const MIN_FILE_BUDGET: usize = 400;
+/// Sitio reservado por archivo para `\n[… N lines omitted]` y el separador.
+const TRUNCATION_MARKER_RESERVE: usize = 40;
 const DIFF_HEADER: &str = "diff --git ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,7 +167,8 @@ fn truncate_file(text: &str, budget: usize) -> String {
 }
 
 /// Reduce el diff a `max_chars` repartido entre archivos, marcando lo omitido.
-/// Excluye secretos, lockfiles y binarios (se listan en `omitted_files`).
+/// Excluye secretos, lockfiles y binarios (se listan en `omitted_files`), igual que los
+/// archivos que ya no caben: el texto resultante nunca supera `max_chars`.
 pub fn condense_diff(diff: &str, max_chars: usize) -> CondensedDiff {
     let mut omitted_files = Vec::new();
     let mut kept = Vec::new();
@@ -176,14 +179,25 @@ pub fn condense_diff(diff: &str, max_chars: usize) -> CondensedDiff {
             kept.push(f);
         }
     }
-    let budget = MIN_FILE_BUDGET.max(max_chars / kept.len().max(1));
-    let text = kept
-        .iter()
-        .map(|f| truncate_file(f.text, budget))
-        .collect::<Vec<_>>()
-        .join("\n");
+    // Como mucho caben `max_chars / MIN_FILE_BUDGET` archivos; cada uno reserva sitio para el marcador.
+    let slots = kept.len().min(max_chars / MIN_FILE_BUDGET).max(1);
+    let budget = (max_chars / slots).saturating_sub(TRUNCATION_MARKER_RESERVE);
+    let mut pieces: Vec<String> = Vec::new();
+    let mut used = 0;
+    for f in kept {
+        // Un archivo del que no cabe ni la primera línea (la cabecera) no aporta nada.
+        let first_line = f.text.split('\n').next().unwrap_or("").chars().count();
+        let piece = truncate_file(f.text, budget);
+        let len = piece.chars().count() + usize::from(!pieces.is_empty());
+        if first_line < budget && used + len <= max_chars {
+            used += len;
+            pieces.push(piece);
+        } else {
+            omitted_files.push(f.path);
+        }
+    }
     CondensedDiff {
-        text,
+        text: pieces.join("\n"),
         omitted_files,
     }
 }
@@ -633,6 +647,37 @@ mod tests {
                 .unwrap()
                 > 4000
         );
+    }
+
+    #[test]
+    fn f_12_2_condense_diff_nunca_supera_el_presupuesto_con_muchos_archivos() {
+        for (files, lines, max) in [
+            (200, 40, 24_000),
+            (60, 5, 1_000),
+            (3, 500, 2_000),
+            (1, 10, 50),
+        ] {
+            let d: Vec<String> = (0..files)
+                .map(|i| diff(&format!("src/f{i}.rs"), lines))
+                .collect();
+            let c = condense_diff(&d.join("\n"), max);
+            assert!(
+                c.text.chars().count() <= max,
+                "{files} archivos: {} > {max}",
+                c.text.chars().count()
+            );
+            let shown = c.text.matches("diff --git ").count();
+            assert_eq!(
+                shown + c.omitted_files.len(),
+                files,
+                "nada se pierde en silencio"
+            );
+        }
+        let d: Vec<String> = (0..200)
+            .map(|i| diff(&format!("src/f{i}.rs"), 40))
+            .collect();
+        let c = condense_diff(&d.join("\n"), 24_000);
+        assert!(!c.omitted_files.is_empty() && c.text.contains("src/f0.rs"));
     }
 
     #[test]
