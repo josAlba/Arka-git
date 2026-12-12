@@ -131,6 +131,8 @@ struct RepoArc {
     /// #156: última petición de revelar ya atendida por el grafo (sobrevive a remontarlo).
     reveal_seen: ArcRwSignal<u32>,
     tick: ArcRwSignal<u32>,
+    /// #332: refresco ligero (foco de ventana): estado y ramas, sin recargar el Historial.
+    status_tick: ArcRwSignal<u32>,
     /// Worktree activo de la pestaña (`None` = el principal del repositorio).
     worktree: ArcRwSignal<Option<String>>,
     /// Color estable del worktree activo (F-16.6); `None` mientras carga.
@@ -193,6 +195,7 @@ impl RepoArc {
             reveal_tick: ArcRwSignal::new(0),
             reveal_seen: ArcRwSignal::new(0),
             tick: ArcRwSignal::new(0),
+            status_tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
             worktree_color: ArcRwSignal::new(None),
             identity_tick: ArcRwSignal::new(0),
@@ -355,6 +358,8 @@ pub struct RepoState {
     /// #156: se incrementa al pedir «revelar este commit» desde la barra lateral.
     pub reveal_tick: RwSignal<u32>,
     pub tick: RwSignal<u32>,
+    /// #332: refresco ligero (estado, ramas, stashes y tags); el Historial no lo escucha.
+    pub status_tick: RwSignal<u32>,
     pub worktree: RwSignal<Option<String>>,
     pub worktree_color: RwSignal<Option<u8>>,
 }
@@ -665,6 +670,7 @@ impl Store {
             selected: RwSignal::from(r.selected),
             reveal_tick: RwSignal::from(r.reveal_tick),
             tick: RwSignal::from(r.tick),
+            status_tick: RwSignal::from(r.status_tick),
             worktree: RwSignal::from(r.worktree),
             worktree_color: RwSignal::from(r.worktree_color),
         }
@@ -776,6 +782,14 @@ impl Store {
 
     pub fn refresh(&self, path: &str) {
         self.arc(path).tick.update(|t| *t += 1);
+    }
+
+    /// #332: refresco ligero al recuperar el foco: estado y ramas, sin descartar las páginas
+    /// ni el scroll del Historial.
+    pub fn refresh_status(&self, path: &str) {
+        self.arc(path)
+            .status_tick
+            .update(|t| *t = t.wrapping_add(1));
     }
 
     /// Cambia el worktree activo de la pestaña del repositorio (F-16.1).

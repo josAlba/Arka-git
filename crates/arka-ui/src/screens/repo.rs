@@ -41,7 +41,7 @@ use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
 use crate::components::view_tabs::ViewTabs;
-use crate::fetch_changes::fetch_brought_changes;
+use crate::fetch_changes::{fetch_brought_changes, refs_changed};
 use crate::format::{basename, worktree_color};
 use crate::i18n::{t, tf, tpf, ts};
 use crate::icons::Icon;
@@ -1079,18 +1079,22 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     });
     let status = use_async(move || {
         state.tick.track();
+        state.status_tick.track();
         call(VcStatus { repo: current() })
     });
     let branches = use_async(move || {
         state.tick.track();
+        state.status_tick.track();
         call(VcBranches { repo: current() })
     });
     let stashes = use_async(move || {
         state.tick.track();
+        state.status_tick.track();
         call(VcStashes { repo: current() })
     });
     let tags = use_async(move || {
         state.tick.track();
+        state.status_tick.track();
         call(VcTags {
             repo: current(),
             remote: false,
@@ -1104,8 +1108,27 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         }
     });
 
-    let handle = window_event_listener(ev::focus, move |_| reload.run(()));
+    // #332: recuperar el foco (alt-tab) solo refresca estado y ramas. El Historial conserva sus
+    // páginas y su scroll; se recarga únicamente si las referencias cambiaron por fuera.
+    let soft_refresh = StoredValue::new(false);
+    let last_refs = StoredValue::new(None::<BranchesDto>);
+    let handle = window_event_listener(ev::focus, move |_| {
+        soft_refresh.set_value(true);
+        store.refresh_status(&base.get_value());
+    });
     on_cleanup(move || handle.remove());
+    Effect::new(move |_| {
+        let Some(after) = branches.data.get() else {
+            return;
+        };
+        let changed = last_refs.with_value(|before| refs_changed(before.as_ref(), &after));
+        last_refs.set_value(Some(after));
+        let soft = soft_refresh.get_value();
+        soft_refresh.set_value(false);
+        if soft && changed {
+            reload.run(());
+        }
+    });
 
     // F-53: `Ctrl/Cmd+I` lo resuelve el listener global de `App` con el registro de atajos.
 
@@ -1798,7 +1821,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 status=status_signal
                 stashes=stashes
                 tags=tags
-                tick=Signal::derive(move || state.tick.get())
+                tick=Signal::derive(move || {
+                    state.tick.get().wrapping_add(state.status_tick.get())
+                })
                 on_changed=reload
             />
             <Show when=move || store.sidebar_open.get()>
