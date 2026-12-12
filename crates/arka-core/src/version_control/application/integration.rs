@@ -18,10 +18,11 @@ use crate::version_control::domain::{
     MergeStrategy, RebaseAction, RebasePlan, RebaseStep, ResetKind, WorkingTreeStatus,
 };
 
-/// Una referencia segura (no vacía y que no pueda interpretarse como una opción).
+/// Una referencia segura (no vacía y que no pueda interpretarse como una opción). Se comprueba
+/// el valor ya recortado: `" -f"` llegaría a git como `-f` (#322).
 pub(super) fn reference<'a>(raw: &'a str, code: &str, message: &str) -> AppResult<&'a str> {
     let value = raw.trim();
-    if value.is_empty() || raw.starts_with('-') {
+    if value.is_empty() || value.starts_with('-') {
         fail(code, message)
     } else {
         Ok(value)
@@ -795,6 +796,98 @@ mod tests {
         ))
         .unwrap_err();
         assert_eq!(e.code, "reset.invalid-target");
+    }
+
+    #[test]
+    fn f_06_322_las_refs_con_espacios_delante_no_cuelan_opciones_de_git() {
+        let integration = base_integration();
+        let wt = Arc::new(FakeWorkingTree::new());
+        let branches = Arc::new(FakeBranches::default());
+        let code = |r: AppResult<OperationOutcomeDto>| r.unwrap_err().code;
+        for bad in [" -f", "\t--force", "\n--hard"] {
+            let e = block_on(MergePreviewHandler::new(integration.clone()).handle(
+                VcMergePreview {
+                    repo: "/r".into(),
+                    source: "feature".into(),
+                    target: bad.into(),
+                },
+                &Ctx::default(),
+            ))
+            .unwrap_err();
+            assert_eq!(e.code, "merge.invalid-target", "{bad:?}");
+            let merge = MergeHandler::new(integration.clone(), wt.clone(), branches.clone());
+            let merge = |source: &str, target: &str| {
+                block_on(merge.handle(
+                    Merge {
+                        repo: "/r".into(),
+                        source: source.into(),
+                        target: target.into(),
+                        strategy: MergeStrategyDto::NoFf,
+                    },
+                    &Ctx::default(),
+                ))
+            };
+            assert_eq!(code(merge(bad, "main")), "merge.invalid-source", "{bad:?}");
+            assert_eq!(
+                code(merge("feature", bad)),
+                "merge.invalid-target",
+                "{bad:?}"
+            );
+            let e = block_on(RebasePreviewHandler::new(integration.clone()).handle(
+                VcRebasePreview {
+                    repo: "/r".into(),
+                    upstream: bad.into(),
+                },
+                &Ctx::default(),
+            ))
+            .unwrap_err();
+            assert_eq!(e.code, "rebase.invalid-upstream", "{bad:?}");
+            let rebase = block_on(RebaseHandler::new(integration.clone(), wt.clone()).handle(
+                Rebase {
+                    repo: "/r".into(),
+                    upstream: bad.into(),
+                    plan: vec![],
+                },
+                &Ctx::default(),
+            ));
+            assert_eq!(code(rebase), "rebase.invalid-upstream", "{bad:?}");
+            let pick = block_on(
+                CherryPickHandler::new(integration.clone(), wt.clone()).handle(
+                    CherryPick {
+                        repo: "/r".into(),
+                        hashes: vec![bad.into()],
+                        no_commit: false,
+                    },
+                    &Ctx::default(),
+                ),
+            );
+            assert_eq!(code(pick), "integration.invalid-hash", "{bad:?}");
+            let revert = block_on(RevertHandler::new(integration.clone(), wt.clone()).handle(
+                Revert {
+                    repo: "/r".into(),
+                    hashes: vec![bad.into()],
+                    no_commit: false,
+                    message: None,
+                },
+                &Ctx::default(),
+            ));
+            assert_eq!(code(revert), "integration.invalid-hash", "{bad:?}");
+            let reset = block_on(ResetHandler::new(integration.clone(), wt.clone()).handle(
+                Reset {
+                    repo: "/r".into(),
+                    target: bad.into(),
+                    kind: ResetKindDto::Hard,
+                },
+                &Ctx::default(),
+            ));
+            assert_eq!(code(reset), "reset.invalid-target", "{bad:?}");
+        }
+        assert!(branches.calls().is_empty());
+        assert!(integration.merges.lock().unwrap().is_empty());
+        assert!(integration.rebases.lock().unwrap().is_empty());
+        assert!(integration.cherry_picks.lock().unwrap().is_empty());
+        assert!(integration.reverts.lock().unwrap().is_empty());
+        assert!(integration.resets.lock().unwrap().is_empty());
     }
 
     #[test]
