@@ -80,9 +80,10 @@ fn base_name(path: &str) -> String {
     }
 }
 
-/// Nombre de carpeta válido en los tres sistemas operativos.
+/// Nombre de carpeta válido en los tres sistemas operativos: un único componente (sin
+/// separadores ni unidad) que no sea `.` ni `..`, para no salir de la carpeta base (#323).
 fn is_valid_dir_name(name: &str) -> bool {
-    !name.is_empty()
+    !matches!(name, "" | "." | "..")
         && !name.chars().any(|c| {
             matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || (c as u32) <= 0x1f
         })
@@ -255,7 +256,7 @@ impl InitRepositoryHandler {
 impl Handler<InitRepository> for InitRepositoryHandler {
     async fn handle(&self, p: InitRepository, _ctx: &Ctx) -> AppResult<PathDto> {
         let name = p.name.trim();
-        if !is_valid_dir_name(name) || name == "." || name == ".." {
+        if !is_valid_dir_name(name) {
             return invalid_dir_name();
         }
         let branch = BranchName::new(&p.initial_branch)?;
@@ -856,6 +857,26 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "git.auth-failed");
+    }
+
+    #[test]
+    fn f_01_4_323_clonar_no_escribe_fuera_de_la_carpeta_base() {
+        let f = Arc::new(FakeFactory::default());
+        let s = store();
+        let h = CloneRepositoryHandler::new(f.clone(), s.clone(), clock());
+        let url = "https://github.com/a/b.git";
+        for bad in [
+            ".", "..", " .. ", "/etc", "C:\\x", "../x", "a/../b", "..\\x",
+        ] {
+            assert_eq!(
+                run(&h, clone_msg(url, bad)).unwrap_err().code,
+                "workspace.invalid-name",
+                "{bad:?}"
+            );
+        }
+        assert!(f.calls().is_empty());
+        assert!(f.clones.lock().unwrap().is_empty());
+        assert!(block_on(s.load()).unwrap().is_empty());
     }
 
     #[test]

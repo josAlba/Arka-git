@@ -765,12 +765,7 @@ impl Handler<Commit> for CommitHandler {
 
 /// Una referencia de git no vacía que no se pueda confundir con una opción.
 fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
-    let r = raw.trim();
-    if r.is_empty() || raw.starts_with('-') {
-        fail("vc.invalid-ref", message)
-    } else {
-        Ok(r)
-    }
+    super::integration::reference(raw, "vc.invalid-ref", message)
 }
 
 /// F-05: cambiar de rama o commit.
@@ -2626,6 +2621,41 @@ mod tests {
         assert!(run(&h, co(" ")).is_err());
         assert!(run(&h, co(" main ")).is_ok());
         assert_eq!(b.calls(), ["checkout:main"]);
+    }
+
+    /// Opciones de git camufladas tras espacios en blanco (#322).
+    const OPCIONES_CAMUFLADAS: [&str; 3] = [" -f", "\t--force", "\n--hard"];
+
+    #[test]
+    fn f_05_322_las_refs_con_espacios_delante_no_cuelan_opciones_de_git() {
+        let b = Arc::new(FakeBranches::default());
+        let tags = Arc::new(FakeTags::default());
+        for bad in OPCIONES_CAMUFLADAS {
+            let checkout = Checkout {
+                repo: "/r".into(),
+                reference: bad.into(),
+            };
+            let e = run(&CheckoutHandler::new(b.clone()), checkout).unwrap_err();
+            assert_eq!(e.code, "vc.invalid-ref", "checkout {bad:?}");
+            let create = CreateBranch {
+                repo: "/r".into(),
+                name: "ok".into(),
+                from: bad.into(),
+                checkout: false,
+            };
+            let e = run(&CreateBranchHandler::new(b.clone()), create).unwrap_err();
+            assert_eq!(e.code, "vc.invalid-ref", "create-branch {bad:?}");
+            let tag = CreateTag {
+                repo: "/r".into(),
+                name: "v1".into(),
+                target: bad.into(),
+                message: None,
+            };
+            let e = run(&CreateTagHandler::new(tags.clone()), tag).unwrap_err();
+            assert_eq!(e.code, "vc.invalid-ref", "create-tag {bad:?}");
+        }
+        assert!(b.calls().is_empty());
+        assert!(tags.calls().is_empty());
     }
 
     // ── F-08 Remotos ──
