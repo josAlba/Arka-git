@@ -352,3 +352,137 @@ async fn f_10_push_sin_remoto_devuelve_error_claro() {
         .expect_err("sin remoto");
     assert_eq!(e.code, "git.no-remote");
 }
+
+/// Registra los argumentos de cada invocación de git.
+type Seen = Arc<std::sync::Mutex<Vec<Vec<String>>>>;
+
+fn audited(git: &GitRunner) -> (GitRunner, Seen) {
+    let seen: Seen = Arc::default();
+    let s = seen.clone();
+    let git = git
+        .clone()
+        .with_audit(Arc::new(move |r| s.lock().unwrap().push(r.args.clone())));
+    (git, seen)
+}
+
+/// Repo con `origin` apuntando a un bare recién creado (ruta con espacios).
+async fn with_bare_origin(sb: &Sandbox) -> String {
+    sb.init(sb.root()).await;
+    sb.commit_file("a.txt", "uno\n", "inicial").await;
+    let bare = sb.path("origin con espacios.git");
+    sb.sh(
+        &sb.dir.parent().unwrap().to_string_lossy(),
+        &["init", "--bare", "-q", &bare],
+    )
+    .await;
+    sb.sh(sb.root(), &["remote", "add", "origin", &bare]).await;
+    sb.sh(sb.root(), &["push", "-q", "-u", "origin", "main"])
+        .await;
+    bare
+}
+
+#[tokio::test]
+async fn f_10_listar_tags_no_consulta_el_remoto() {
+    let sb = Sandbox::new();
+    sb.init(sb.root()).await;
+    sb.commit_file("a.txt", "uno\n", "inicial").await;
+    // Un remoto inalcanzable: si `list` hiciera red, se vería en la auditoría.
+    sb.sh(
+        sb.root(),
+        &["remote", "add", "origin", "https://arka.invalid/repo.git"],
+    )
+    .await;
+    let (git, seen) = audited(&sb.git);
+    let tags = GitTags::new(git);
+    tags.create(sb.root(), "v1.0.0", "HEAD", None)
+        .await
+        .unwrap();
+
+    let list = tags.list(sb.root()).await.expect("list");
+    assert_eq!(list.len(), 1);
+    assert!(!list[0].published);
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter().all(|a| !matches!(
+            a.first().map(String::as_str),
+            Some("ls-remote" | "remote" | "fetch")
+        )),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn f_10_publicados_bajo_demanda_y_cache_tras_push() {
+    let sb = Sandbox::new();
+    let bare = with_bare_origin(&sb).await;
+    let repo = sb.root();
+    // Un tag que solo publicó otra persona (llega con fetch) y otro solo local.
+    sb.sh(&bare, &["tag", "ajeno", "main"]).await;
+    sb.sh(repo, &["fetch", "-q", "--tags", "origin"]).await;
+    let tags = GitTags::new(sb.git.clone());
+    tags.create(repo, "v1.0.0", "HEAD", None).await.unwrap();
+
+    let list = tags.list(repo).await.unwrap();
+    assert!(list.iter().all(|t| !t.published), "{list:?}");
+
+    tags.refresh_published(repo).await.expect("refresh");
+    let list = tags.list(repo).await.unwrap();
+    let published = |name: &str| list.iter().find(|t| t.name == name).unwrap().published;
+    assert!(published("ajeno"));
+    assert!(!published("v1.0.0"));
+
+    tags.push(repo, &["v1.0.0".into()], None).await.unwrap();
+    let list = tags.list(repo).await.unwrap();
+    assert!(list.iter().all(|t| t.published), "{list:?}");
+
+    tags.delete(repo, "v1.0.0", true).await.unwrap();
+    tags.create(repo, "v1.0.0", "HEAD", None).await.unwrap();
+    let list = tags.list(repo).await.unwrap();
+    let v1 = list.iter().find(|t| t.name == "v1.0.0").unwrap();
+    assert!(!v1.published, "el borrado remoto actualiza la caché");
+}
+
+#[tokio::test]
+async fn f_10_publicar_varios_tags_usa_un_solo_push_con_resultado_por_tag() {
+    let sb = Sandbox::new();
+    let bare = with_bare_origin(&sb).await;
+    let repo = sb.root();
+    sb.commit_file("b.txt", "dos\n", "segundo").await;
+    // El remoto ya tiene `v1.0.0` en otro commit: ese tag se rechaza y el resto entra.
+    sb.sh(&bare, &["tag", "v1.0.0", "main"]).await;
+    let (git, seen) = audited(&sb.git);
+    let tags = GitTags::new(git);
+    tags.create(repo, "v1.0.0", "HEAD", None).await.unwrap();
+    tags.create(repo, "v2.0.0", "HEAD", Some("nota"))
+        .await
+        .unwrap();
+    tags.create(repo, "versión-ñ", "HEAD", None).await.unwrap();
+
+    let names = ["v1.0.0", "v2.0.0", "versión-ñ"].map(String::from);
+    let results = tags.push(repo, &names, None).await.expect("push");
+    let by_name = |n: &str| results.iter().find(|r| r.name == n).unwrap().clone();
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(!by_name("v1.0.0").ok, "{results:?}");
+    assert!(by_name("v1.0.0").message.is_some());
+    assert!(by_name("v2.0.0").ok, "{results:?}");
+    assert!(by_name("versión-ñ").ok, "{results:?}");
+
+    let pushes = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|a| a.first().map(String::as_str) == Some("push"))
+        .count();
+    assert_eq!(pushes, 1, "un único proceso git push");
+
+    let remote_tags = sb.sh(&bare, &["tag", "--list"]).await;
+    assert!(remote_tags.contains("v2.0.0"), "{remote_tags}");
+    assert!(remote_tags.contains("versión-ñ"), "{remote_tags}");
+    let list = tags.list(repo).await.unwrap();
+    let published = |name: &str| list.iter().find(|t| t.name == name).unwrap().published;
+    assert!(
+        !published("v1.0.0"),
+        "el rechazado no cuenta como publicado"
+    );
+    assert!(published("v2.0.0"));
+}

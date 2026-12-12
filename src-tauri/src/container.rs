@@ -445,6 +445,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<RunMaintenance, _>(vc::RunMaintenanceHandler::new(maintenance.clone()))
         .register::<StartMaintenance, _>(vc::StartMaintenanceHandler::new(maintenance.clone()))
         .register::<StopMaintenance, _>(vc::StopMaintenanceHandler::new(maintenance.clone()))
+        .register::<ClearStaleLock, _>(vc::ClearStaleLockHandler::new(maintenance.clone()))
         .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
         .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
         .register::<Merge, _>(journaled.wrap(vc::MergeHandler::new(

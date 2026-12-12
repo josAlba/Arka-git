@@ -41,7 +41,9 @@ pub use notes::GitNotes;
 pub use patches::GitPatches;
 pub use refs::GitRefs;
 pub use review::GitReview;
-pub use runner::{CommandAudit, CommandRecord, GitOptions, GitRunner, map_git_error};
+pub use runner::{
+    CommandAudit, CommandRecord, GitLimit, GitOptions, GitRunner, GitTimeouts, map_git_error,
+};
 pub use scanner::GitRepositoryScanner;
 pub use signatures::GitSignatures;
 pub use sparse::GitSparseCheckout;

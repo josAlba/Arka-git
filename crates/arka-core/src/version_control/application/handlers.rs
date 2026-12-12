@@ -1057,6 +1057,10 @@ impl TagsQueryHandler {
 #[async_trait]
 impl Handler<VcTags> for TagsQueryHandler {
     async fn handle(&self, p: VcTags, _ctx: &Ctx) -> AppResult<Vec<TagInfoDto>> {
+        // #326: la red solo bajo demanda; abrir el repo lista los tags locales al instante.
+        if p.remote {
+            self.tags.refresh_published(&p.repo).await?;
+        }
         Ok(self
             .tags
             .list(&p.repo)
@@ -3252,10 +3256,32 @@ mod tests {
             .lock()
             .unwrap()
             .extend([tag("v1", false, true), tag("v2", true, false)]);
-        let out = run(&TagsQueryHandler::new(fake), VcTags { repo: "/r".into() }).unwrap();
+        let out = run(
+            &TagsQueryHandler::new(fake.clone()),
+            VcTags {
+                repo: "/r".into(),
+                remote: false,
+            },
+        )
+        .unwrap();
         assert_eq!(out.len(), 2);
         assert!(!out[0].annotated && out[0].published);
         assert!(out[1].annotated && out[1].message.is_some());
+        assert_eq!(fake.calls(), ["list"], "sin red al listar");
+    }
+
+    #[test]
+    fn f_10_consulta_el_remoto_solo_bajo_demanda() {
+        let fake = Arc::new(FakeTags::default());
+        run(
+            &TagsQueryHandler::new(fake.clone()),
+            VcTags {
+                repo: "/r".into(),
+                remote: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(fake.calls(), ["refresh-published", "list"]);
     }
 
     #[test]

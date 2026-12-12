@@ -28,7 +28,7 @@ tempfile = "3"
 # F-18: PTY nativo multiplataforma para la terminal integrada (ADR-0007/0008).
 portable-pty = "0.9"
 # F-16.7: unidades y espacio libre multiplataforma (Linux/macOS/Windows); solo el feature `disk`.
-sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
+sysinfo = { version = "0.40", default-features = false, features = ["disk", "system"] }
 # F-21: índice de contexto por repositorio (SQLite), extracción y vigía de archivos.
 rusqlite = { version = "0.32", features = ["bundled"] }
 regex = "1"

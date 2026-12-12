@@ -3897,6 +3897,21 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("tags.publish", "Publicar", "Publish"),
     entry!(
+        "tags.check_remote",
+        "Comprobar tags publicados",
+        "Check published tags"
+    ),
+    entry!(
+        "tags.check_remote_hint",
+        "Consulta el remoto para saber qué tags están publicados",
+        "Ask the remote which tags are published"
+    ),
+    entry!(
+        "tags.check_remote_failed",
+        "No se pudo consultar el remoto",
+        "Could not reach the remote"
+    ),
+    entry!(
         "tags.publish_all",
         "Publicar todos los tags",
         "Publish all tags"
@@ -5509,6 +5524,27 @@ pub const DICT: &[Entry] = &[
         "health.integrity_check",
         "Verificar integridad",
         "Verify integrity"
+    ),
+    entry!("health.clear_lock", "Limpiar bloqueo", "Clear lock"),
+    entry!(
+        "health.clear_lock_title",
+        "Limpiar el bloqueo de git",
+        "Clear the git lock"
+    ),
+    entry!(
+        "health.clear_lock_hint",
+        "Borra el index.lock que deja una operación de git interrumpida. Solo se borra si no hay ningún git en marcha en este repositorio.",
+        "Deletes the index.lock left behind by an interrupted git operation. It is only deleted if no git process is running in this repository."
+    ),
+    entry!(
+        "health.clear_lock_done",
+        "No queda ningún bloqueo de git",
+        "No git lock left"
+    ),
+    entry!(
+        "health.clear_lock_failed",
+        "No se pudo limpiar el bloqueo",
+        "Could not clear the lock"
     ),
     entry!(
         "health.integrity_check_hint",
@@ -13584,8 +13620,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "errors.locked_action",
-        "Espera a que termine. Si no hay ningún git en marcha, borra .git/index.lock y reintenta.",
-        "Wait for it to finish. If no git is running, delete .git/index.lock and retry."
+        "Espera a que termine. Si no hay ningún git en marcha, pulsa «Limpiar bloqueo» en Salud del repositorio y reintenta.",
+        "Wait for it to finish. If no git is running, press «Clear lock» in the repository Health view and retry."
     ),
     entry!(
         "errors.ownership_title",

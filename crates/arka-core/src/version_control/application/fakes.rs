@@ -341,6 +341,13 @@ impl TagGateway for FakeTags {
         self.calls.lock().unwrap().push("list".into());
         Ok(self.entries.lock().unwrap().clone())
     }
+    async fn refresh_published(&self, _repo: &str) -> AppResult<()> {
+        if let Some(e) = &self.error {
+            return Err(e.clone());
+        }
+        self.calls.lock().unwrap().push("refresh-published".into());
+        Ok(())
+    }
     async fn create(
         &self,
         _repo: &str,
@@ -808,6 +815,15 @@ impl RepositoryMaintenance for FakeMaintenance {
             .unwrap()
             .push(format!("maintenanceStop:{repo}"));
         Ok(())
+    }
+
+    async fn clear_stale_lock(&self, repo: &str) -> AppResult<bool> {
+        self.check()?;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("clearStaleLock:{repo}"));
+        Ok(true)
     }
 }
 

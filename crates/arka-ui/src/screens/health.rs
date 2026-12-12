@@ -6,10 +6,10 @@
 //! [`crate::health_dashboard`]; aquí solo se pinta y se lanzan las acciones.
 
 use arka_contract::{
-    Fetch, FsckFindingDto, FsckReportDto, MaintenanceStatusDto, Message, PruneRemote,
-    PruneWorktrees, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto, RunMaintenance,
-    StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck, VcMaintenanceStatus,
-    VcRepoHealth, VcRepoSizeHistory, VcWorktrees,
+    ClearStaleLock, Fetch, FsckFindingDto, FsckReportDto, MaintenanceStatusDto, Message,
+    PruneRemote, PruneWorktrees, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto,
+    RunMaintenance, StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck,
+    VcMaintenanceStatus, VcRepoHealth, VcRepoSizeHistory, VcWorktrees,
 };
 use leptos::prelude::*;
 
@@ -39,6 +39,7 @@ enum Action {
     StartMaintenance,
     StopMaintenance,
     Fsck,
+    ClearStaleLock,
 }
 
 impl Action {
@@ -51,6 +52,7 @@ impl Action {
             Action::StartMaintenance => "start",
             Action::StopMaintenance => "stop",
             Action::Fsck => "fsck",
+            Action::ClearStaleLock => "lock",
         }
     }
 
@@ -61,6 +63,7 @@ impl Action {
                 | Action::PruneWorktrees
                 | Action::StartMaintenance
                 | Action::StopMaintenance
+                | Action::ClearStaleLock
         )
     }
 }
@@ -94,6 +97,13 @@ fn confirmation(action: &Action) -> (String, String, String, bool, String) {
             "git maintenance stop".into(),
             true,
             t("common.stop"),
+        ),
+        Action::ClearStaleLock => (
+            t("health.clear_lock_title"),
+            t("health.clear_lock_hint"),
+            "rm \"$(git rev-parse --git-path index.lock)\"".into(),
+            true,
+            t("health.clear_lock"),
         ),
         _ => (
             String::new(),
@@ -634,6 +644,24 @@ pub fn RepoHealthView(
                     fsck.try_set(Some(report));
                 },
             ),
+            Action::ClearStaleLock => {
+                busy.set(Some(id));
+                error.set(None);
+                let repo = path.get_value();
+                spawn(async move {
+                    match call(ClearStaleLock { repo }).await {
+                        Ok(()) => {
+                            store.success(t("health.clear_lock_done"), None);
+                            after_change();
+                        }
+                        Err(e) => {
+                            error.try_set(Some(e.message.clone()));
+                            store.report(&e, &t("health.clear_lock_failed"));
+                        }
+                    }
+                    busy.try_set(None);
+                });
+            }
         }
     };
 
@@ -1069,6 +1097,15 @@ pub fn RepoHealthView(
                 >
                     {busy_icon("fsck", "shield-check")}
                     {move || t("health.integrity_check")}
+                </button>
+                <button
+                    class="btn sm"
+                    disabled=move || running.get()
+                    on:click=move |_| start(Action::ClearStaleLock)
+                    title=move || t("health.clear_lock_hint")
+                >
+                    {busy_icon("lock", "lock")}
+                    {move || t("health.clear_lock")}
                 </button>
             </div>
             <Show when=move || integrity_open.get()>

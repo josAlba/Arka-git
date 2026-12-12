@@ -281,6 +281,7 @@ fn bus() -> Bus {
         .register::<RunMaintenance, _>(vc::RunMaintenanceHandler::new(maintenance.clone()))
         .register::<StartMaintenance, _>(vc::StartMaintenanceHandler::new(maintenance.clone()))
         .register::<StopMaintenance, _>(vc::StopMaintenanceHandler::new(maintenance.clone()))
+        .register::<ClearStaleLock, _>(vc::ClearStaleLockHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
         .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
@@ -817,7 +818,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 304 - app_only.len());
+    assert_eq!(registered.len(), 305 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

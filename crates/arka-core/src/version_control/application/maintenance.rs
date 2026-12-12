@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    FsckFindingDto, FsckFindingKindDto, FsckReportDto, MaintenanceStatusDto, MaintenanceTaskDto,
-    PruneRemote, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto, RunMaintenance,
-    StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck, VcMaintenanceStatus,
-    VcRepoHealth, VcRepoSizeHistory,
+    ClearStaleLock, FsckFindingDto, FsckFindingKindDto, FsckReportDto, MaintenanceStatusDto,
+    MaintenanceTaskDto, PruneRemote, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto,
+    RunMaintenance, StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck,
+    VcMaintenanceStatus, VcRepoHealth, VcRepoSizeHistory,
 };
 use async_trait::async_trait;
 
@@ -325,6 +325,30 @@ impl Handler<StopMaintenance> for StopMaintenanceHandler {
     }
 }
 
+/// #329: limpia un `index.lock` huérfano (el adaptador comprueba que no haya git vivo).
+pub struct ClearStaleLockHandler {
+    maintenance: Arc<dyn RepositoryMaintenance>,
+}
+
+impl ClearStaleLockHandler {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+        Self { maintenance }
+    }
+}
+
+#[async_trait]
+impl Handler<ClearStaleLock> for ClearStaleLockHandler {
+    async fn handle(&self, p: ClearStaleLock, ctx: &Ctx) -> AppResult<()> {
+        ctx.emit("Buscando bloqueos de git huérfanos…");
+        if self.maintenance.clear_stale_lock(&p.repo).await? {
+            ctx.emit("Bloqueo index.lock eliminado");
+        } else {
+            ctx.emit("No había ningún bloqueo que limpiar");
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use futures::executor::block_on;
@@ -583,6 +607,26 @@ mod tests {
                 name: "gc".into(),
                 schedule: "hourly".into()
             }]
+        );
+    }
+
+    #[test]
+    fn f_329_limpiar_bloqueo_delega_en_el_puerto() {
+        let fake = Arc::new(FakeMaintenance::default());
+        let (ctx, chunks) = capturing_ctx();
+        run_with(
+            &ClearStaleLockHandler::new(fake.clone()),
+            ClearStaleLock { repo: "/r".into() },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(fake.calls(), ["clearStaleLock:/r"]);
+        assert!(
+            chunks
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("eliminado"))
         );
     }
 

@@ -1,0 +1,5 @@
+To /tmp/origin con espacios.git
+*	refs/tags/v2.0.0:refs/tags/v2.0.0	[new tag]
+*	refs/tags/versión-ñ:refs/tags/versión-ñ	[new tag]
+!	refs/tags/v1.0.0:refs/tags/v1.0.0	[rejected] (already exists)
+Done

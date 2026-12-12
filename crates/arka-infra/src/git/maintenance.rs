@@ -8,6 +8,7 @@ use arka_core::version_control::domain::{
     parse_remote_prune, repo_is_registered, supports_maintenance,
 };
 use async_trait::async_trait;
+use std::path::{Path, PathBuf};
 
 use super::runner::{GitOptions, GitRunner, check};
 use super::version_control::safe_ref;
@@ -259,6 +260,66 @@ impl RepositoryMaintenance for GitRepositoryMaintenance {
             .map(drop)
             .map_err(|e| maintenance_error("stop", e))
     }
+
+    /// #329: borra un `index.lock` huérfano solo si no hay ningún git vivo en el repositorio.
+    async fn clear_stale_lock(&self, repo: &str) -> AppResult<bool> {
+        let out = self
+            .git
+            .exec(repo, &git_args!["rev-parse", "--git-path", "index.lock"])
+            .await?;
+        let lock = Path::new(repo).join(out.trim_end_matches(['\r', '\n']));
+        if !lock.exists() {
+            return Ok(false);
+        }
+        let mut dirs = vec![PathBuf::from(repo)];
+        if let Some(git_dir) = lock.parent() {
+            dirs.push(git_dir.to_path_buf());
+        }
+        let dirs: Vec<PathBuf> = dirs
+            .into_iter()
+            .map(|d| std::fs::canonicalize(&d).unwrap_or(d))
+            .collect();
+        if tokio::task::spawn_blocking(move || git_alive_in(&dirs))
+            .await
+            .unwrap_or(true)
+        {
+            return Err(DomainError::new(
+                "git.lock-in-use",
+                "Hay un proceso de git en marcha en este repositorio. Espera a que termine antes de limpiar el bloqueo.",
+            ));
+        }
+        match tokio::fs::remove_file(&lock).await {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(DomainError::new(
+                "git.stale-lock",
+                format!("No se pudo borrar {}: {e}", lock.display()),
+            )),
+        }
+    }
+}
+
+/// ¿Hay algún proceso de git (salvo este) cuyo directorio de trabajo esté dentro de `dirs`?
+fn git_alive_in(dirs: &[PathBuf]) -> bool {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    // Si no se puede consultar el sistema, se asume lo prudente: puede haber un git vivo.
+    let Ok(mut sys) = System::new() else {
+        return true;
+    };
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
+    );
+    let me = sysinfo::get_current_pid().ok();
+    sys.processes().values().any(|p| {
+        let name = p.name().to_string_lossy().to_lowercase();
+        let is_git = name == "git" || name == "git.exe" || name.starts_with("git-");
+        is_git
+            && Some(p.pid()) != me
+            && p.cwd()
+                .is_some_and(|cwd| dirs.iter().any(|d| cwd.starts_with(d)))
+    })
 }
 
 #[cfg(test)]

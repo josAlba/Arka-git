@@ -1838,6 +1838,10 @@ message!(StashDrop, "vc.stashDrop", Command, ());
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcTags {
     pub repo: String,
+    /// `true` consulta el remoto (red) para saber qué tags están publicados; `false` (por
+    /// defecto) lista solo el estado local y lo último que se supo del remoto.
+    #[serde(default)]
+    pub remote: bool,
 }
 message!(VcTags, "vc.tags", Query, Vec<TagInfoDto>);
 
@@ -2253,6 +2257,15 @@ pub struct StopMaintenance {
     pub repo: String,
 }
 message!(StopMaintenance, "vc.maintenanceStop", Command, ());
+
+/// #329: borra un `index.lock` huérfano (p. ej. tras cancelar una operación) solo si no hay
+/// ningún git vivo en el repositorio; si lo hay, falla con `git.lock-in-use`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearStaleLock {
+    pub repo: String,
+}
+message!(ClearStaleLock, "vc.clearStaleLock", Command, ());
 
 // ───────────────────────────── Integración de ramas (F-06) ─────────────────────────────
 
@@ -8176,6 +8189,7 @@ mod tests {
             RunMaintenance::TYPE,
             StartMaintenance::TYPE,
             StopMaintenance::TYPE,
+            ClearStaleLock::TYPE,
             VcMergePreview::TYPE,
             Merge::TYPE,
             VcRebasePreview::TYPE,

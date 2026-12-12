@@ -310,9 +310,55 @@ pub fn parse_commit_files(name_status: &str, numstat: &str) -> Vec<CommitFileDto
     files
 }
 
+/// Resultado de una referencia en `git push --porcelain`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushedRef {
+    /// Referencia destino en el remoto (`refs/tags/v1.0.0`).
+    pub dst: String,
+    /// `false` si git la rechazó (`!`).
+    pub ok: bool,
+    /// Resumen de git (`[new tag]`, `[rejected] (already exists)`, `[up to date]`…).
+    pub summary: String,
+}
+
+/// `git push --porcelain`: una línea `<flag>\t<src>:<dst>\t<resumen>` por referencia.
+/// Ignora `To <url>`, `Done` y cualquier otra línea.
+pub fn parse_push_porcelain(out: &str) -> Vec<PushedRef> {
+    out.lines()
+        .filter_map(|line| {
+            let mut cols = line.splitn(3, '\t');
+            let flag = cols.next()?;
+            let refs = cols.next()?;
+            let summary = cols.next().unwrap_or_default();
+            if flag.chars().count() != 1 || !" +-*!=".contains(flag) {
+                return None;
+            }
+            let dst = refs.rsplit_once(':').map_or(refs, |(_, d)| d);
+            Some(PushedRef {
+                dst: dst.to_string(),
+                ok: flag != "!",
+                summary: summary.trim().to_string(),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_10_push_porcelain_da_un_resultado_por_referencia() {
+        let out = include_str!("../../tests/fixtures/push-porcelain-tags.txt");
+        let refs = parse_push_porcelain(out);
+        let r = |dst: &str| refs.iter().find(|r| r.dst == dst).cloned().unwrap();
+        assert_eq!(refs.len(), 3, "{refs:?}");
+        assert!(!r("refs/tags/v1.0.0").ok);
+        assert!(r("refs/tags/v1.0.0").summary.contains("rejected"));
+        assert!(r("refs/tags/v2.0.0").ok);
+        assert!(r("refs/tags/versión-ñ").ok);
+        assert!(parse_push_porcelain("To x\nDone\n").is_empty());
+    }
 
     #[test]
     fn f_26_status_marca_las_entradas_que_son_submodulos() {
