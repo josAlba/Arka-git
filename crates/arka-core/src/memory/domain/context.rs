@@ -30,6 +30,8 @@ pub struct ContextInput {
     pub snapshot: Snapshot,
     pub head_rev: Option<String>,
     pub dirty: bool,
+    /// Rutas con cambios sin confirmar (o preparadas, según el alcance); forman parte de la clave de caché.
+    pub changed_paths: BTreeSet<String>,
     /// Extractos ya leídos y redactados, por id de nodo.
     pub excerpts: BTreeMap<String, String>,
     /// Hechos adicionales (historial, decisiones, tests).
@@ -53,19 +55,37 @@ pub fn effective_budget(request: &ContextRequest) -> u64 {
     }
 }
 
-/// Clave determinista `(rev, intent, scope, budget, task, symbol)`.
+/// Clave determinista `(rev, head, dirty, rutas cambiadas, intent, scope, budget, task, symbol)`.
 /// El perfil de cliente solo cambia el presupuesto; si el presupuesto coincide, la caché se reutiliza.
+/// HEAD, `dirty` y las rutas cambiadas afectan a la selección y a los extractos, así que la invalidan.
 pub fn cache_key(input: &ContextInput) -> String {
     format!(
-        "{}|{}|{}|{:?}|{:?}|{}|{}",
+        "{}|{}|{}|{:?}|{:?}|{}|{}|head:{}|dirty:{}|changed:{}:{:016x}",
         input.snapshot.rev,
         input.request.repo,
         effective_budget(&input.request),
         input.request.intent,
         input.request.scope,
         input.request.task.trim(),
-        input.request.symbol.as_deref().unwrap_or("")
+        input.request.symbol.as_deref().unwrap_or(""),
+        input.head_rev.as_deref().unwrap_or(""),
+        input.dirty,
+        input.changed_paths.len(),
+        paths_fingerprint(&input.changed_paths)
     )
+}
+
+/// Huella FNV-1a estable del conjunto ordenado de rutas.
+fn paths_fingerprint(paths: &BTreeSet<String>) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in paths
+        .iter()
+        .flat_map(|p| p.bytes().chain(std::iter::once(0)))
+    {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
 }
 
 fn query_terms(task: &str) -> Vec<String> {
@@ -96,6 +116,9 @@ fn relevance(node: &Node, terms: &[String], index: &SnapshotIndex<'_>) -> u64 {
     score
 }
 
+/// Máximo de nodos candidatos por bundle.
+const MAX_SELECTED: usize = 16;
+
 /// Selecciona candidatos deterministas: símbolo explícito, términos de la tarea y centralidad.
 pub fn select_nodes(input: &ContextInput) -> Vec<&Node> {
     select_with(input, &input.snapshot.index())
@@ -110,14 +133,14 @@ fn select_with<'a>(input: &'a ContextInput, index: &SnapshotIndex<'a>) -> Vec<&'
 
     if let Some(symbol) = input.request.symbol.as_deref().filter(|s| !s.is_empty()) {
         if let Some(node) = index.node(symbol) {
-            seen.insert(node.id.clone());
+            seen.insert(node.id.as_str());
             chosen.push(node);
         } else if let Some(node) = snapshot
             .nodes
             .iter()
             .find(|n| n.label == symbol || n.id.ends_with(symbol))
         {
-            seen.insert(node.id.clone());
+            seen.insert(node.id.as_str());
             chosen.push(node);
         }
     }
@@ -138,11 +161,12 @@ fn select_with<'a>(input: &'a ContextInput, index: &SnapshotIndex<'a>) -> Vec<&'
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
 
     for (_, node) in scored {
-        if chosen.len() >= 16 {
+        if chosen.len() >= MAX_SELECTED {
             break;
         }
-        seen.insert(node.id.clone());
-        chosen.push(node);
+        if seen.insert(node.id.as_str()) {
+            chosen.push(node);
+        }
     }
     chosen
 }
@@ -181,13 +205,32 @@ fn dto_fragment(node: &Node, excerpt: String, _truncated: bool) -> ContextFragme
     }
 }
 
+/// Compila el bundle con una selección ya hecha (ids de nodo), sin volver a seleccionar.
+/// Los ids desconocidos se ignoran.
+pub fn compile_selected(input: ContextInput, selected_ids: &[String]) -> CompiledContext {
+    let index = input.snapshot.index();
+    let selected: Vec<&Node> = selected_ids
+        .iter()
+        .filter_map(|id| index.node(id))
+        .collect();
+    compile_nodes(&input, &index, &selected)
+}
+
 /// Compila el bundle. No hace E/S y es determinista para la misma entrada.
 pub fn compile(input: ContextInput) -> CompiledContext {
-    let budget = effective_budget(&input.request);
-    let key = cache_key(&input);
-    let snapshot = &input.snapshot;
-    let index = snapshot.index();
+    let index = input.snapshot.index();
     let selected = select_with(&input, &index);
+    compile_nodes(&input, &index, &selected)
+}
+
+fn compile_nodes(
+    input: &ContextInput,
+    index: &SnapshotIndex<'_>,
+    selected: &[&Node],
+) -> CompiledContext {
+    let budget = effective_budget(&input.request);
+    let key = cache_key(input);
+    let snapshot = &input.snapshot;
     let mut bundle = ContextBundleDto {
         repo: input.request.repo.clone(),
         task: input.request.task.clone(),
@@ -636,6 +679,7 @@ mod tests {
             snapshot,
             head_rev: Some("abc".into()),
             dirty: false,
+            changed_paths: BTreeSet::new(),
             excerpts,
             extra_facts: vec![],
             enrichments: vec![],
@@ -688,6 +732,55 @@ mod tests {
         assert!(text.contains("src/config.rs:10-20@abc"));
         assert!(text.contains("Hechos"));
         assert!(text.contains("antes de pedir o leer un archivo completo"));
+    }
+
+    #[test]
+    fn f_21_24_la_clave_de_cache_cambia_con_el_estado_git() {
+        let base = cache_key(&input(8_000));
+        let mut dirty = input(8_000);
+        dirty.dirty = true;
+        assert_ne!(base, cache_key(&dirty), "dirty invalida");
+        let mut head = input(8_000);
+        head.head_rev = Some("def".into());
+        assert_ne!(base, cache_key(&head), "HEAD invalida");
+        let mut changed = input(8_000);
+        changed.changed_paths.insert("src/config.rs".into());
+        let mut other = input(8_000);
+        other.changed_paths.insert("src/other.rs".into());
+        assert_ne!(base, cache_key(&changed), "rutas cambiadas invalidan");
+        assert_ne!(cache_key(&changed), cache_key(&other));
+        assert_eq!(base, cache_key(&input(8_000)), "determinista");
+    }
+
+    #[test]
+    fn f_21_24_un_simbolo_explicito_se_selecciona_una_sola_vez() {
+        let mut i = input(8_000);
+        i.request.symbol = Some("f:parse".into());
+        let ids: Vec<&str> = select_nodes(&i).iter().map(|n| n.id.as_str()).collect();
+        let unique: BTreeSet<&str> = ids.iter().copied().collect();
+        assert_eq!(ids.len(), unique.len(), "{ids:?}");
+        assert_eq!(ids.first(), Some(&"f:parse"));
+        let out = compile(i);
+        let names: Vec<&str> = out
+            .bundle
+            .fragments
+            .iter()
+            .map(|f| f.symbol_id.as_str())
+            .collect();
+        assert_eq!(names.iter().filter(|id| **id == "f:parse").count(), 1);
+    }
+
+    #[test]
+    fn f_21_24_compila_con_la_seleccion_ya_hecha() {
+        let i = input(8_000);
+        let out = compile_selected(i, &["f:other".to_string()]);
+        let ids: Vec<&str> = out
+            .bundle
+            .fragments
+            .iter()
+            .map(|f| f.symbol_id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["f:other"]);
     }
 
     #[test]

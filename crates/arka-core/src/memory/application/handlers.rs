@@ -18,7 +18,7 @@ use super::ports::{
 };
 use crate::memory::domain::commit_review::{insight_evidence, insight_facts, relevant_insights};
 use crate::memory::domain::context::{
-    ContextInput, ContextRequest, cache_key, compile, effective_budget,
+    ContextInput, ContextRequest, cache_key, compile_selected, effective_budget, select_nodes,
 };
 use crate::memory::domain::decisions::explain_decision;
 use crate::memory::domain::eval;
@@ -193,17 +193,22 @@ impl MemoryService {
         let mut snapshot = self.snapshot_or_empty(&request.repo).await?;
         let head = self.source.head_rev(&request.repo).await.ok();
         let dirty = self.source.is_dirty(&request.repo).await.unwrap_or(false);
-        if matches!(
+        let diff_scope = matches!(
             request.scope,
             ContextScopeDto::Diff | ContextScopeDto::StagedDiff
-        ) {
+        );
+        // Las rutas cambiadas alimentan la clave de caché (F-21.24) y, en alcance de diff, la selección.
+        let mut changed_paths = BTreeSet::new();
+        if diff_scope || dirty {
             let staged = request.scope == ContextScopeDto::StagedDiff;
             if let Ok(changed) = self.source.changed_paths(&request.repo, staged).await {
-                let changed: BTreeSet<&str> = changed.iter().map(String::as_str).collect();
-                for node in &mut snapshot.nodes {
-                    if changed.contains(node.path.as_str()) {
-                        node.attrs.insert("changed".into(), "true".into());
-                    }
+                changed_paths = changed.into_iter().collect();
+            }
+        }
+        if diff_scope {
+            for node in &mut snapshot.nodes {
+                if changed_paths.contains(&node.path) {
+                    node.attrs.insert("changed".into(), "true".into());
                 }
             }
         }
@@ -212,6 +217,7 @@ impl MemoryService {
             snapshot,
             head_rev: head,
             dirty,
+            changed_paths,
             excerpts: BTreeMap::new(),
             extra_facts: Vec::new(),
             enrichments: Vec::new(),
@@ -236,10 +242,9 @@ impl MemoryService {
             return Ok(hit);
         }
 
-        let selected: Vec<Node> = crate::memory::domain::context::select_nodes(&input)
-            .into_iter()
-            .cloned()
-            .collect();
+        // Se selecciona una sola vez: la misma selección guía los extractos y la compilación.
+        let selected: Vec<Node> = select_nodes(&input).into_iter().cloned().collect();
+        let selected_ids: Vec<String> = selected.iter().map(|n| n.id.clone()).collect();
         if !insights.is_empty() {
             let paths: BTreeSet<String> = selected
                 .iter()
@@ -289,7 +294,7 @@ impl MemoryService {
                 });
             }
         }
-        let compiled = compile(input);
+        let compiled = compile_selected(input, &selected_ids);
         if let Ok(mut cache) = self.cache.lock() {
             if cache.len() >= 64 {
                 cache.clear();
@@ -1004,6 +1009,26 @@ mod tests {
         assert_eq!(note.reference.as_deref(), Some("commit:abc12345"));
         assert_eq!(note.confidence, arka_contract::ConfidenceDto::Inferred);
         assert!(bundle.facts.iter().any(|f| f.kind == "commit-risk"));
+    }
+
+    #[test]
+    fn f_21_24_la_cache_se_invalida_al_cambiar_las_rutas_modificadas() {
+        let (service, source, _) = service_parts();
+        let request = || ContextRequest {
+            repo: "/repo/arka".into(),
+            task: "foo".into(),
+            ..Default::default()
+        };
+        let first = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(!first.cache_hit);
+        let again = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(again.cache_hit, "mismo estado: reutiliza");
+        source.changed.lock().unwrap().push("src/a.rs".into());
+        let changed = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(
+            !changed.cache_hit,
+            "otra ruta modificada: no sirve la caché"
+        );
     }
 
     #[test]
