@@ -1024,6 +1024,25 @@ pub fn TagsSection(
         }
     });
 
+    let consult_remote = RwSignal::new(false);
+    Effect::new(move |_| {
+        tags.data.track();
+        consult_remote.set(false);
+    });
+    let published_tags = use_async(move || {
+        let requested = consult_remote.get();
+        async move {
+            if requested {
+                call(arka_contract::VcPublishedTags {
+                    repo: path.get_value(),
+                })
+                .await
+                .map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
     // F-31: firma de los tags anotados, en segundo plano (solo se verifican los firmados).
     let tag_sigs = RwSignal::new(HashMap::<String, SignatureDto>::new());
     let sig_open = RwSignal::new(None::<(String, SignatureDto)>);
@@ -1070,6 +1089,12 @@ pub fn TagsSection(
                 <span class="grow sec-label">"Tags"</span>
                 <span class="sec-count">{count}</span>
             </button>
+            <button class="btn ghost sm sec-action"
+                aria-label=move || t("tags.check_remote") title=move || t("tags.check_remote")
+                disabled=move || !has_remote.get() || count() == 0 || published_tags.loading.get()
+                on:click=move |_| { consult_remote.set(true); published_tags.reload(); }>
+                <Icon name="cloud" />
+            </button>
             <button
                 class="btn ghost sm sec-action"
                 aria-label=move || t("tags.publish_all")
@@ -1094,6 +1119,7 @@ pub fn TagsSection(
                 <Icon name="plus" />
             </button>
         </div>
+        {move || published_tags.error.get().map(|e| view! { <div class="side-error" role="alert">{e.message}</div> })}
         <Show when=move || open.get() fallback=|| ()>
             {move || {
                 if tags.loading.get() && tags.data.with(Option::is_none) {
@@ -1129,7 +1155,14 @@ pub fn TagsSection(
                                             let delete = t.clone();
                                             let push_name = t.name.clone();
                                             let push_click = push_name.clone();
-                                            let published = t.published;
+                                            let published = if consult_remote.get() && !published_tags.loading.get() && published_tags.error.with(Option::is_none) {
+                                                published_tags.data.with(|data| data.as_ref().and_then(Option::as_ref).map(|names| names.contains(&name)))
+                                            } else { None };
+                                            let status_text = match published {
+                                                Some(true) => crate::i18n::t("tags.published_remote"),
+                                                Some(false) => crate::i18n::t("tags.local_only"),
+                                                None => crate::i18n::t("tags.unchecked"),
+                                            };
                                             let show = name.clone();
                                             let show_dbl = name.clone();
                                             let menu_name = name.clone();
@@ -1137,13 +1170,14 @@ pub fn TagsSection(
                                             let annotated = t.annotated;
                                             let label_name = name.clone();
                                             let label_date = date.clone();
+                                            let label_status = status_text.clone();
                                             // #270: el nombre accesible reúne lo que la fila enseña con iconos.
                                             let aria = move || {
                                                 tag_row_label(
                                                     &label_name,
                                                     annotated.then(|| crate::i18n::t("tags.annotated")).as_deref(),
                                                     &label_date,
-                                                    &if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") },
+                                                    &label_status,
                                                 )
                                             };
                                             view! {
@@ -1176,8 +1210,8 @@ pub fn TagsSection(
                                                             <span class="tag-badge" title=move || crate::i18n::t("tags.annotated_hint")>{move || crate::i18n::t("tags.annotated")}</span>
                                                         })}
                                                     " "
-                                                    <span class="tag-remote" title=move || if published { crate::i18n::t("tags.published_remote") } else { crate::i18n::t("tags.local_only") }>
-                                                        {published.then(|| view! { <Icon name="cloud" /> })}
+                                                    <span class="tag-remote" title=move || status_text.clone()>
+                                                        {(published == Some(true)).then(|| view! { <Icon name="cloud" /> })}
                                                     </span>
                                                     " "
                                                     // Última: si no cabe, pasa a una segunda línea que no se ve.
@@ -1203,7 +1237,7 @@ pub fn TagsSection(
                                                         }
                                                     }
                                                     <span class="actions">
-                                                        <Show when=move || has_remote.get() && !published>
+                                                        <Show when=move || has_remote.get() && published != Some(true)>
                                                             <button
                                                                 class="btn ghost sm"
                                                                 aria-label=crate::i18n::t("tags.publish_remote")
