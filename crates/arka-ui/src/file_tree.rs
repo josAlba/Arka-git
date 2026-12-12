@@ -150,6 +150,8 @@ impl TreeFile {
     }
 
     fn matches(&self, query: &str) -> bool {
+        #[cfg(test)]
+        MATCH_CHECKS.with(|n| n.set(n.get() + 1));
         self.path.to_lowercase().contains(query)
             || file_name(&self.path).to_lowercase().contains(query)
             || self
@@ -157,6 +159,11 @@ impl TreeFile {
                 .as_deref()
                 .is_some_and(|original| original.to_lowercase().contains(query))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static MATCH_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Último segmento de la ruta. Ignora la barra final con la que `git status` lista los
@@ -189,6 +196,10 @@ struct DirNode {
     /// Ruta normalizada con `/` (solo para claves internas).
     path: String,
     children: Vec<Node>,
+    /// Totales del subárbol, calculados una vez al construir el árbol.
+    file_count: usize,
+    additions: u32,
+    deletions: u32,
 }
 
 impl Node {
@@ -223,22 +234,15 @@ impl Node {
 
 impl DirNode {
     fn file_count(&self) -> usize {
-        self.children.iter().map(Node::file_count).sum()
+        self.file_count
     }
 
     fn additions(&self) -> u32 {
-        self.children.iter().map(Node::additions).sum()
+        self.additions
     }
 
     fn deletions(&self) -> u32 {
-        self.children.iter().map(Node::deletions).sum()
-    }
-
-    fn matches(&self, query: &str) -> bool {
-        self.children.iter().any(|child| match child {
-            Node::Dir(dir) => dir.matches(query),
-            Node::File { file, .. } => file.matches(query),
-        })
+        self.deletions
     }
 
     fn keys(&self, out: &mut Vec<String>) {
@@ -298,6 +302,7 @@ impl FileTree {
             }
         }
         sort_nodes(&mut roots);
+        aggregate(&mut roots);
         Self { roots }
     }
 
@@ -335,8 +340,12 @@ impl FileTree {
     pub fn rows(&self, collapsed: &HashSet<String>, filter: &str) -> Vec<TreeRow> {
         let query = filter.trim().to_lowercase();
         let filtering = !query.is_empty();
+        let mut matched = std::collections::HashSet::new();
+        if filtering {
+            mark_matches(&self.roots, &query, &mut matched);
+        }
         let mut out = Vec::new();
-        walk(&self.roots, 0, collapsed, filtering, &query, &mut out);
+        walk(&self.roots, 0, collapsed, filtering, &matched, &mut out);
         out
     }
 }
@@ -365,12 +374,50 @@ fn insert(nodes: &mut Vec<Node>, prefix: &str, segments: &[String], file: TreeFi
                 name: head.clone(),
                 path: path.clone(),
                 children: Vec::new(),
+                file_count: 0,
+                additions: 0,
+                deletions: 0,
             }));
             nodes.len() - 1
         });
     if let Node::Dir(dir) = &mut nodes[index] {
         insert(&mut dir.children, &path, rest, file);
     }
+}
+
+/// Totales por carpeta en una sola pasada de abajo arriba.
+fn aggregate(nodes: &mut [Node]) {
+    for node in nodes.iter_mut() {
+        if let Node::Dir(dir) = node {
+            aggregate(&mut dir.children);
+            dir.file_count = dir.children.iter().map(Node::file_count).sum();
+            dir.additions = dir.children.iter().map(Node::additions).sum();
+            dir.deletions = dir.children.iter().map(Node::deletions).sum();
+        }
+    }
+}
+
+/// Carpetas con al menos un archivo que coincide, en una sola pasada.
+fn mark_matches(nodes: &[Node], query: &str, out: &mut std::collections::HashSet<String>) -> bool {
+    let mut any = false;
+    for node in nodes {
+        let hit = match node {
+            Node::Dir(dir) => mark_matches(&dir.children, query, out),
+            Node::File { file, .. } => file.matches(query),
+        };
+        if hit {
+            any = true;
+            match node {
+                Node::Dir(dir) => {
+                    out.insert(dir.path.clone());
+                }
+                Node::File { file, .. } => {
+                    out.insert(file.path.clone());
+                }
+            }
+        }
+    }
+    any
 }
 
 fn sort_nodes(nodes: &mut [Node]) {
@@ -396,13 +443,13 @@ fn walk(
     depth: usize,
     collapsed: &HashSet<String>,
     filtering: bool,
-    query: &str,
+    matched: &std::collections::HashSet<String>,
     out: &mut Vec<TreeRow>,
 ) {
     for node in nodes {
         match node {
             Node::Dir(dir) => {
-                if filtering && !dir.matches(query) {
+                if filtering && !matched.contains(&dir.path) {
                     continue;
                 }
                 let expanded = filtering || !collapsed.contains(&dir.path);
@@ -419,11 +466,11 @@ fn walk(
                     deletions: dir.deletions(),
                 });
                 if expanded {
-                    walk(&dir.children, depth + 1, collapsed, filtering, query, out);
+                    walk(&dir.children, depth + 1, collapsed, filtering, matched, out);
                 }
             }
             Node::File { name, file } => {
-                if filtering && !file.matches(query) {
+                if filtering && !matched.contains(&file.path) {
                     continue;
                 }
                 out.push(TreeRow {
@@ -715,6 +762,19 @@ mod tests {
         assert!(!rows[0].expanded);
         let collapsed_all: HashSet<String> = all.into_iter().collect();
         assert!(tree.rows(&collapsed_all, "").iter().all(|row| row.is_dir()));
+    }
+
+    #[test]
+    fn f04_filtrar_no_reescanea_archivos_por_ancestro() {
+        let tree = FileTree::build((0..2000).map(|i| {
+            TreeFile::new(
+                format!("src/mod{}/nested/file{i}", i % 200),
+                ChangeStatus::Added,
+            )
+        }));
+        MATCH_CHECKS.with(|n| n.set(0));
+        assert!(!tree.rows(&HashSet::new(), "file123").is_empty());
+        MATCH_CHECKS.with(|n| assert_eq!(n.get(), 2000));
     }
 
     #[test]
