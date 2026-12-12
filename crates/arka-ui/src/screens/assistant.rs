@@ -23,9 +23,9 @@ use crate::assistant_state::{
     format_elapsed, format_tokens, short_target, status_class, step_files, summarize,
 };
 use crate::chat::{
-    ChatCommand, ChatSegment, CommandKind, ComposerKey, chat_user, commands_in_block,
-    commit_proposal, composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
-    pull_request_proposal,
+    ChatCommand, ChatSegment, CommandKind, ComposerKey, FlushPlan, StreamThrottle, chat_user,
+    commands_in_block, commit_proposal, composer_sends, context_limit_for_model, estimate_tokens,
+    parse_markdown, pull_request_proposal,
 };
 use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
@@ -356,7 +356,9 @@ fn AgentTrace(
 #[component]
 fn Bubble(
     role: ChatRole,
-    content: String,
+    /// #335: señal para que el streaming repinte el contenido sin reconstruir la burbuja.
+    #[prop(into)]
+    content: Signal<String>,
     #[prop(optional)] streaming: bool,
     #[prop(into)] on_action: Callback<MessageAction>,
     /// Identidad git del usuario para su avatar (Gravatar o iniciales).
@@ -372,7 +374,6 @@ fn Bubble(
 ) -> impl IntoView {
     let user = role == ChatRole::User;
     let store = Store::get();
-    let copy_text = content.clone();
     let avatar = if user {
         let (name, email) = me.unwrap_or_else(|| (t("assistant.you"), None));
         view! { <Avatar name=name email=email.unwrap_or_default() size=24 /> }.into_any()
@@ -398,7 +399,9 @@ fn Bubble(
                         let open_file = on_open_file.unwrap_or_else(|| Callback::new(|_: String| {}));
                         view! { <AgentTrace steps=steps on_open_file=open_file /> }
                     })}
-                <MessageContent text=content on_action=on_action markdown=!user />
+                {move || {
+                    view! { <MessageContent text=content.get() on_action=on_action markdown=!user /> }
+                }}
                 {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
                 {(!user && !streaming)
                     .then(|| {
@@ -410,7 +413,7 @@ fn Bubble(
                                     aria-label=move || t("assistant.copy_answer")
                                     title=move || t("assistant.copy_answer")
                                     on:click=move |_| {
-                                        copy_to_clipboard(&copy_text);
+                                        copy_to_clipboard(&content.get_untracked());
                                         store.toast(ToastKind::Info, t("assistant.copied"), None);
                                     }
                                 >
@@ -451,6 +454,9 @@ fn send_label(mode: ComposerMode) -> String {
 }
 
 // ───────────────────────── Indicador «investigando» (#224) ─────────────────────────
+
+/// #335: intervalo mínimo entre repintados del texto en streaming.
+const STREAM_FLUSH_MS: u64 = 50;
 
 /// `Date.now()` en milisegundos.
 fn now_ms() -> u64 {
@@ -1081,7 +1087,10 @@ pub fn AssistantPanel(
         });
     }
     let messages = RwSignal::new(Vec::<ChatMessageDto>::new());
+    // #335: texto pintado del streaming; solo cambia al repintar (≤ 1 vez cada STREAM_FLUSH_MS).
     let streaming = RwSignal::new(None::<String>);
+    let stream_buffer = StoredValue::new(StreamThrottle::new(STREAM_FLUSH_MS));
+    let stream_text = Memo::new(move |_| streaming.get().unwrap_or_default());
     let error = RwSignal::new(None::<String>);
     // F-42.7: el borrador vive en el store (por repositorio) y se restaura al relanzar.
     let draft = store.assistant_draft(&repo);
@@ -1279,15 +1288,35 @@ pub fn AssistantPanel(
         }
     });
 
-    // Mantiene el hilo al final mientras llega el streaming.
+    // Mantiene el hilo al final mientras llega el streaming; #335: un solo scroll por frame.
+    let scroll_pending = StoredValue::new(false);
     Effect::new(move |_| {
-        let _ = messages.get();
-        let _ = streaming.get();
+        messages.track();
+        streaming.track();
         let _ = live.with(Option::is_some);
-        if let Some(el) = scroller.get() {
-            el.set_scroll_top(el.scroll_height());
+        if scroller.get().is_none() || scroll_pending.get_value() {
+            return;
         }
+        scroll_pending.set_value(true);
+        request_animation_frame(move || {
+            scroll_pending.try_set_value(false);
+            if let Some(el) = scroller.get_untracked() {
+                el.set_scroll_top(el.scroll_height());
+            }
+        });
     });
+
+    // #335: pinta lo acumulado si cambió; tras terminar el stream no hace nada.
+    let flush_stream = move || {
+        let Some(Some(text)) = stream_buffer.try_update_value(|b| b.flush(now_ms())) else {
+            return;
+        };
+        streaming.try_update(|s| {
+            if s.is_some() {
+                *s = Some(text);
+            }
+        });
+    };
 
     let send = move || {
         if running.get_untracked() {
@@ -1310,6 +1339,9 @@ pub fn AssistantPanel(
         preview.set(None);
         error.set(None);
         running.set(true);
+        stream_buffer.update_value(|b| {
+            b.finish();
+        });
         streaming.set(Some(String::new()));
         live.set(Some(LiveRun::chat(now_ms())));
         let repo = git_repo.get_untracked();
@@ -1320,11 +1352,13 @@ pub fn AssistantPanel(
                 attachments: atts.clone(),
             },
             move |chunk| {
-                streaming.try_update(|s| {
-                    if let Some(text) = s {
-                        text.push_str(&chunk);
+                match stream_buffer.try_update_value(|b| b.push(&chunk, now_ms())) {
+                    Some(FlushPlan::Now) => flush_stream(),
+                    Some(FlushPlan::After(ms)) => {
+                        set_timeout(flush_stream, Duration::from_millis(ms));
                     }
-                });
+                    Some(FlushPlan::Wait) | None => {}
+                }
                 if live
                     .with_untracked(|r| r.as_ref().is_some_and(|r| r.phase == LivePhase::Waiting))
                 {
@@ -1344,7 +1378,9 @@ pub fn AssistantPanel(
             cancel.set_value(None);
             match result {
                 Ok(reply) => {
-                    let partial = streaming.get_untracked().unwrap_or_default();
+                    let partial = stream_buffer
+                        .try_update_value(StreamThrottle::finish)
+                        .unwrap_or_default();
                     streaming.set(None);
                     let text = if reply.text.trim().is_empty() {
                         partial
@@ -1902,16 +1938,10 @@ pub fn AssistantPanel(
                         })
                         .collect_view()
                 }}
-                {move || {
-                    streaming
-                        .get()
-                        .filter(|text| !text.is_empty())
-                        .map(|text| {
-                            view! {
-                                <Bubble role=ChatRole::Assistant content=text streaming=true on_action=on_action />
-                            }
-                        })
-                }}
+                // #335: la burbuja se crea una vez y recibe el texto por señal.
+                <Show when=move || stream_text.with(|text| !text.is_empty()) fallback=|| ()>
+                    <Bubble role=ChatRole::Assistant content=stream_text streaming=true on_action=on_action />
+                </Show>
                 <LiveIndicator run=live now=now on_stop=move |()| cancel_run() />
                 {move || {
                     error

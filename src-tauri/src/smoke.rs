@@ -3,8 +3,9 @@
 //! Para cada paso imprime `ARKA_SMOKE_STEP <nombre>` y espera unos segundos para que el script externo
 //! (CI o local) haga una captura de pantalla con las herramientas del sistema.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -20,6 +21,20 @@ pub struct StepResult {
 #[derive(Default)]
 pub struct SmokeReport(pub Mutex<Vec<StepResult>>);
 
+impl SmokeReport {
+    /// #337: un pánico al informar no debe hacer creer que el smoke terminó.
+    fn results(&self) -> MutexGuard<'_, Vec<StepResult>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// #337: el smoke pasa solo si se informó exactamente cada paso esperado, una vez, y todos bien.
+fn smoke_passed(results: &[StepResult], expected: &[&str]) -> bool {
+    let reported: BTreeSet<&str> = results.iter().map(|r| r.step.as_str()).collect();
+    let expected_set: BTreeSet<&str> = expected.iter().copied().collect();
+    results.len() == expected.len() && reported == expected_set && results.iter().all(|r| r.ok)
+}
+
 /// La UI informa del resultado de cada comprobación.
 #[tauri::command]
 pub fn smoke_report(report: State<'_, SmokeReport>, step: String, ok: bool, detail: String) {
@@ -27,9 +42,7 @@ pub fn smoke_report(report: State<'_, SmokeReport>, step: String, ok: bool, deta
         "ARKA_SMOKE_RESULT {step} {} {detail}",
         if ok { "ok" } else { "FAIL" }
     );
-    if let Ok(mut r) = report.0.lock() {
-        r.push(StepResult { step, ok, detail });
-    }
+    report.results().push(StepResult { step, ok, detail });
 }
 
 struct Step {
@@ -134,13 +147,9 @@ pub fn spawn<R: Runtime>(app: AppHandle<R>, out_dir: PathBuf) {
         tokio::time::sleep(Duration::from_secs(4)).await;
         run_steps(&win).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let results = app
-            .state::<SmokeReport>()
-            .0
-            .lock()
-            .map(|r| r.clone())
-            .unwrap_or_default();
-        let ok = results.len() == STEPS.len() && results.iter().all(|r| r.ok);
+        let results = app.state::<SmokeReport>().results().clone();
+        let names: Vec<&str> = STEPS.iter().map(|s| s.name).collect();
+        let ok = smoke_passed(&results, &names);
         let json = serde_json::to_string_pretty(&results).unwrap_or_default();
         let _ = std::fs::write(out_dir.join("report.json"), json);
         println!("ARKA_SMOKE_DONE {}", if ok { "ok" } else { "FAIL" });
@@ -151,13 +160,7 @@ pub fn spawn<R: Runtime>(app: AppHandle<R>, out_dir: PathBuf) {
 /// Espera (máx. 20 s) a que la UI haya informado `count` comprobaciones.
 async fn wait_for_report<R: Runtime>(win: &WebviewWindow<R>, count: usize) {
     for _ in 0..80 {
-        let done = win
-            .app_handle()
-            .state::<SmokeReport>()
-            .0
-            .lock()
-            .map(|r| r.len() >= count)
-            .unwrap_or(true);
+        let done = win.app_handle().state::<SmokeReport>().results().len() >= count;
         if done {
             return;
         }
@@ -183,5 +186,56 @@ async fn run_steps<R: Runtime>(win: &WebviewWindow<R>) {
         println!("ARKA_SMOKE_STEP {}", step.name);
         // Tiempo para que el script externo haga la captura de pantalla.
         tokio::time::sleep(Duration::from_millis(2500)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result(step: &str, ok: bool) -> StepResult {
+        StepResult {
+            step: step.into(),
+            ok,
+            detail: String::new(),
+        }
+    }
+
+    #[test]
+    fn pasa_con_todos_los_pasos_esperados_bien() {
+        let results = [result("a", true), result("b", true)];
+        assert!(smoke_passed(&results, &["a", "b"]));
+    }
+
+    #[test]
+    fn falla_si_un_paso_se_repite_y_otro_falta() {
+        let results = [result("a", true), result("a", true)];
+        assert!(!smoke_passed(&results, &["a", "b"]));
+    }
+
+    #[test]
+    fn falla_con_nombres_inesperados_o_pasos_fallidos() {
+        assert!(!smoke_passed(
+            &[result("a", true), result("x", true)],
+            &["a", "b"]
+        ));
+        assert!(!smoke_passed(
+            &[result("a", true), result("b", false)],
+            &["a", "b"]
+        ));
+    }
+
+    #[test]
+    fn un_mutex_envenenado_conserva_los_resultados() {
+        let report = std::sync::Arc::new(SmokeReport::default());
+        report.results().push(result("a", true));
+        let clone = report.clone();
+        let _ = std::thread::spawn(move || {
+            let _lock = clone.0.lock().unwrap();
+            panic!("envenena el mutex");
+        })
+        .join();
+
+        assert_eq!(report.results().len(), 1);
     }
 }

@@ -242,10 +242,16 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_default();
     // #327: rusqlite es síncrono; cada consulta va al pool bloqueante y no a los workers async.
-    let memory_store = Arc::new(BlockingMemoryStore::new(Arc::new(
-        SqliteMemoryStore::new(data_dir, home.clone())
-            .expect("no se pudo abrir el registro de memoria"),
-    )));
+    // #337: un registro de memoria corrupto o inaccesible no tumba la app: la memoria queda
+    // en solo lectura y el motivo se registra (sin datos sensibles).
+    let (sqlite_memory, memory_error) = SqliteMemoryStore::open_or_degraded(data_dir, home.clone());
+    if let Some(error) = memory_error {
+        eprintln!(
+            "Arka: memoria de contexto en solo lectura ({}): {}",
+            error.code, error.message
+        );
+    }
+    let memory_store = Arc::new(BlockingMemoryStore::new(Arc::new(sqlite_memory)));
     let memory_source = Arc::new(MemoryRepoSource::new(git.clone(), home.clone()));
     let memory_indexer = Arc::new(MemoryIndexer::new(
         memory_store.clone(),

@@ -152,7 +152,7 @@ pub fn status_text(language: Language, running: usize) -> String {
 /// Operaciones largas en curso: los streams (push, clone, indexación, IA…) con cancelación.
 pub fn operations_running<R: Runtime>(app: &AppHandle<R>) -> usize {
     app.try_state::<Arc<AppState>>()
-        .and_then(|state| state.streams.lock().ok().map(|s| s.len()))
+        .map(|state| state.streams.len())
         .unwrap_or(0)
 }
 

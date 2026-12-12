@@ -21,7 +21,7 @@ use arka_core::memory::domain::types::{
 };
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 pub const INDEX_DIR: &str = "memoria";
@@ -133,6 +133,11 @@ fn hash_hex(text: &str) -> String {
 }
 
 fn repo_identity(repo: &Path) -> (String, PathBuf) {
+    repo_identity_with(repo, true)
+}
+
+/// Identidad del repositorio; con `create == false` no escribe `meta.json` (modo solo lectura, F-21.26).
+fn repo_identity_with(repo: &Path, create: bool) -> (String, PathBuf) {
     let root = canonical(repo.to_string_lossy().as_ref());
     if let Some(common) = common_git_dir(&root) {
         let meta_dir = common.join("arka");
@@ -143,6 +148,10 @@ fn repo_identity(repo: &Path) -> (String, PathBuf) {
             && !id.is_empty()
         {
             return (id.to_string(), root);
+        }
+        if !create {
+            // Sin `meta.json` no puede haber índice: se usa la identidad derivada de la ruta.
+            return (path_identity(&root), root);
         }
         let id = uuid::Uuid::new_v4().to_string();
         let _ = fs::create_dir_all(&meta_dir);
@@ -159,10 +168,11 @@ fn repo_identity(repo: &Path) -> (String, PathBuf) {
         return (id, root);
     }
     // Sin Git: identidad derivada de la ruta (el registro la mantiene).
-    (
-        format!("path-{}", &hash_hex(&root.to_string_lossy())[..24]),
-        root,
-    )
+    (path_identity(&root), root)
+}
+
+fn path_identity(root: &Path) -> String {
+    format!("path-{}", &hash_hex(&root.to_string_lossy())[..24])
 }
 
 /// Abre una base de índice. En los tests registra cada sentencia para acotar las consultas.
@@ -211,20 +221,11 @@ pub struct SqliteMemoryStore {
     registry: Mutex<Connection>,
     /// #327: `meta` por ruta; se invalida al publicar, activar/desactivar, compactar o borrar.
     meta_cache: Mutex<HashMap<String, IndexMeta>>,
+    /// F-21.26: `arka doctor` abre el almacén sin crear, migrar ni registrar nada.
+    read_only: bool,
 }
 
-impl SqliteMemoryStore {
-    pub fn new(data_dir: impl Into<PathBuf>, home: impl Into<String>) -> AppResult<Self> {
-        let data_dir = data_dir.into();
-        let dir = data_dir.join(INDEX_DIR);
-        fs::create_dir_all(&dir).map_err(|e| io_err("crear carpeta de memoria", e))?;
-        let registry =
-            Connection::open(dir.join(REGISTRY_FILE)).map_err(|e| db_err("abrir registro", e))?;
-        registry
-            .execute_batch(
-                "PRAGMA journal_mode=WAL;
-                 PRAGMA busy_timeout=5000;
-                 CREATE TABLE IF NOT EXISTS repos(
+const REGISTRY_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS repos(
                     repo_id TEXT PRIMARY KEY,
                     root TEXT NOT NULL,
                     worktree_id TEXT NOT NULL,
@@ -243,16 +244,108 @@ impl SqliteMemoryStore {
                  CREATE TABLE IF NOT EXISTS disabled_repos(
                     repo_id TEXT PRIMARY KEY,
                     updated_at TEXT NOT NULL
-                 );",
-            )
+                 );";
+
+/// Abre una base existente sin permiso de escritura.
+fn open_db_read_only(path: &Path) -> AppResult<Connection> {
+    Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| db_err("abrir índice en solo lectura", e))
+}
+
+fn read_only_error() -> DomainError {
+    DomainError::new(
+        "memory.read-only",
+        "El índice de memoria está abierto en solo lectura",
+    )
+}
+
+impl SqliteMemoryStore {
+    pub fn new(data_dir: impl Into<PathBuf>, home: impl Into<String>) -> AppResult<Self> {
+        let data_dir = data_dir.into();
+        let dir = data_dir.join(INDEX_DIR);
+        fs::create_dir_all(&dir).map_err(|e| io_err("crear carpeta de memoria", e))?;
+        let registry =
+            Connection::open(dir.join(REGISTRY_FILE)).map_err(|e| db_err("abrir registro", e))?;
+        registry
+            .execute_batch(&format!(
+                "PRAGMA journal_mode=WAL;
+                 PRAGMA busy_timeout=5000;
+                 {REGISTRY_SCHEMA}"
+            ))
             .map_err(|e| db_err("crear registro", e))?;
         let store = Self {
             data_dir,
             home: home.into(),
             registry: Mutex::new(registry),
             meta_cache: Mutex::new(HashMap::new()),
+            read_only: false,
         };
         Ok(store)
+    }
+
+    /// #337: abre el almacén y, si el registro no se puede abrir o está corrupto, degrada la
+    /// memoria a solo lectura con un registro vacío en memoria en vez de tumbar la app.
+    /// Devuelve el error original para que el arranque lo notifique.
+    pub fn open_or_degraded(
+        data_dir: impl Into<PathBuf>,
+        home: impl Into<String>,
+    ) -> (Self, Option<DomainError>) {
+        let data_dir = data_dir.into();
+        let home = home.into();
+        match Self::new(data_dir.clone(), home.clone()) {
+            Ok(store) => (store, None),
+            Err(error) => (Self::detached(data_dir, home), Some(error)),
+        }
+    }
+
+    /// Almacén de solo lectura con un registro vacío en memoria (no toca el disco).
+    fn detached(data_dir: PathBuf, home: String) -> Self {
+        let registry = Connection::open_in_memory()
+            .and_then(|conn| conn.execute_batch(REGISTRY_SCHEMA).map(|()| conn))
+            .expect("SQLite en memoria siempre está disponible");
+        Self {
+            data_dir,
+            home,
+            registry: Mutex::new(registry),
+            meta_cache: Mutex::new(HashMap::new()),
+            read_only: true,
+        }
+    }
+
+    /// F-21.26: abre el almacén para diagnóstico sin crear carpetas, migrar ni registrar repos.
+    /// Si aún no hay registro en disco se usa uno vacío en memoria.
+    pub fn open_read_only(
+        data_dir: impl Into<PathBuf>,
+        home: impl Into<String>,
+    ) -> AppResult<Self> {
+        let data_dir = data_dir.into();
+        let file = data_dir.join(INDEX_DIR).join(REGISTRY_FILE);
+        if !file.exists() {
+            return Ok(Self::detached(data_dir, home.into()));
+        }
+        let registry = open_db_read_only(&file)?;
+        registry
+            .busy_timeout(Duration::from_millis(5_000))
+            .map_err(|e| db_err("busy_timeout", e))?;
+        Ok(Self {
+            data_dir,
+            home: home.into(),
+            registry: Mutex::new(registry),
+            meta_cache: Mutex::new(HashMap::new()),
+            read_only: true,
+        })
+    }
+
+    /// Conexión a una base de índice existente; en solo lectura no puede escribir.
+    fn connect(&self, path: &Path) -> AppResult<Connection> {
+        if self.read_only {
+            open_db_read_only(path)
+        } else {
+            open_db(path)
+        }
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -287,6 +380,9 @@ impl SqliteMemoryStore {
     }
 
     fn repo_id(&self, repo: &str) -> AppResult<String> {
+        if self.read_only {
+            return Ok(repo_identity_with(Path::new(repo), false).0);
+        }
         let (id, root) = repo_identity(Path::new(repo));
         let wt = worktree_id(&root);
         let conn = self.registry_lock();
@@ -335,6 +431,9 @@ impl SqliteMemoryStore {
     }
 
     fn open_index(&self, repo: &str) -> AppResult<(String, PathBuf, Connection)> {
+        if self.read_only {
+            return Err(read_only_error());
+        }
         let id = self.repo_id(repo)?;
         let path = self.index_path(&id);
         if let Some(parent) = path.parent() {
@@ -972,8 +1071,24 @@ impl SqliteMemoryStore {
                 ..Default::default()
             });
         }
-        let conn = open_db(&path)?;
-        Self::migrate(&conn)?;
+        let conn = self.connect(&path)?;
+        if self.read_only {
+            let version: i64 = conn
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .map_err(|e| db_err("leer user_version", e))?;
+            if version != SCHEMA_VERSION {
+                // Sin migrar no se pueden leer los recuentos: se informa de la versión encontrada.
+                return Ok(IndexMeta {
+                    repo_id: id,
+                    enabled,
+                    schema_version: version,
+                    size_bytes: Self::file_size(&path),
+                    ..Default::default()
+                });
+            }
+        } else {
+            Self::migrate(&conn)?;
+        }
         let stats = Self::index_stats(&conn, &wt)?;
         Ok(IndexMeta {
             repo_id: id,
@@ -1112,7 +1227,7 @@ impl MemoryStore for SqliteMemoryStore {
         }
         let root = self.root(repo);
         let wt = worktree_id(&root);
-        let conn = open_db(&path)?;
+        let conn = self.connect(&path)?;
         Self::load_snapshot_from(&conn, &id, &wt, rev)
     }
 
@@ -1129,7 +1244,7 @@ impl MemoryStore for SqliteMemoryStore {
             return Ok(SearchPage::default());
         }
         let wt = worktree_id(&self.root(repo));
-        let conn = open_db(&path)?;
+        let conn = self.connect(&path)?;
         let offset: u32 = cursor
             .and_then(|c| c.trim_start_matches("offset:").parse().ok())
             .unwrap_or(0);
@@ -1231,7 +1346,7 @@ impl MemoryStore for SqliteMemoryStore {
         if !path.exists() {
             return Ok(None);
         }
-        let conn = open_db(&path)?;
+        let conn = self.connect(&path)?;
         let wt = worktree_id(&self.root(repo));
         conn.query_row(
             "SELECT id,kind,label,path,start_line,end_line,rev,module,confidence,token_estimate,attrs_json
@@ -1335,10 +1450,13 @@ impl MemoryStore for SqliteMemoryStore {
     }
 
     async fn gc(&self, repo: &str) -> AppResult<IndexMeta> {
+        if self.read_only {
+            return Err(read_only_error());
+        }
         let id = self.repo_id(repo)?;
         let path = self.index_path(&id);
         if path.exists() {
-            let conn = open_db(&path)?;
+            let conn = self.connect(&path)?;
             Self::migrate(&conn)?;
             let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
             let _ = conn.execute_batch("VACUUM;");
@@ -1364,7 +1482,7 @@ impl MemoryStore for SqliteMemoryStore {
                 ..Default::default()
             });
         }
-        let conn = open_db(&path)?;
+        let conn = self.connect(&path)?;
         let schema_version: Option<i64> = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .ok();
@@ -1662,6 +1780,80 @@ mod tests {
             paths: paths.iter().map(|p| p.to_string()).collect(),
             ..CommitInsightDto::default()
         }
+    }
+
+    #[tokio::test]
+    async fn arranque_degrada_la_memoria_si_el_registro_no_abre() {
+        let data = tempdir().unwrap();
+        // La carpeta de memoria es un archivo: crear el registro falla.
+        fs::write(data.path().join(INDEX_DIR), "no soy una carpeta").unwrap();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+
+        let (store, error) = SqliteMemoryStore::open_or_degraded(data.path(), "/home/ana");
+
+        assert!(error.is_some(), "el arranque debe conocer el fallo");
+        assert_eq!(store.meta(&path).await.unwrap().schema_version, 0);
+        let write = store.save_snapshot(&path, &snapshot("r1")).await;
+        assert_eq!(write.unwrap_err().code, "memory.read-only");
+    }
+
+    #[test]
+    fn arranque_normal_no_degrada() {
+        let data = tempdir().unwrap();
+        let (_store, error) = SqliteMemoryStore::open_or_degraded(data.path(), "/home/ana");
+        assert!(error.is_none());
+    }
+
+    #[tokio::test]
+    async fn f_21_26_solo_lectura_no_crea_nada_sin_datos_previos() {
+        let data = tempdir().unwrap();
+        let dir = data.path().join("arka");
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let store = SqliteMemoryStore::open_read_only(&dir, "/home/ana").unwrap();
+
+        let diag = store.diagnostics(Some(&path)).await.unwrap();
+        let meta = store.meta(&path).await.unwrap();
+
+        assert_eq!(diag.quick_check.as_deref(), Some("sin índice"));
+        assert_eq!(meta.schema_version, 0);
+        assert!(!dir.exists(), "no debe crear la carpeta de datos");
+        assert!(
+            !repo.path().join(".git/arka/meta.json").exists(),
+            "no debe escribir la identidad del repo"
+        );
+    }
+
+    #[tokio::test]
+    async fn f_21_26_solo_lectura_lee_el_indice_sin_escribir() {
+        let (data, writer) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        writer.save_snapshot(&path, &snapshot("r1")).await.unwrap();
+        drop(writer);
+        let index_dir = data.path().join(INDEX_DIR);
+        let registry_before = fs::read(index_dir.join(REGISTRY_FILE)).unwrap();
+
+        let store = SqliteMemoryStore::open_read_only(data.path(), "/home/ana").unwrap();
+        let diag = store.diagnostics(Some(&path)).await.unwrap();
+        let meta = store.meta(&path).await.unwrap();
+        let other = tests::repo();
+        let other_path = other.path().to_string_lossy().to_string();
+        store.diagnostics(Some(&other_path)).await.unwrap();
+        let write = store.save_snapshot(&path, &snapshot("r2")).await;
+
+        assert_eq!(diag.schema_version, Some(SCHEMA_VERSION));
+        assert_eq!(diag.revisions, 1);
+        assert_eq!(meta.files, 1);
+        assert_eq!(meta.indexed_rev.as_deref(), Some("r1"));
+        assert_eq!(write.unwrap_err().code, "memory.read-only");
+        assert!(!other.path().join(".git/arka/meta.json").exists());
+        assert_eq!(
+            fs::read(index_dir.join(REGISTRY_FILE)).unwrap(),
+            registry_before,
+            "el registro no cambia"
+        );
     }
 
     #[tokio::test]

@@ -83,30 +83,64 @@ fn usage() {
     eprintln!("Código de salida: 0 sano, 1 avisos, 2 errores.");
 }
 
-/// Ejecuta el doctor y devuelve el código de salida sugerido.
-pub fn run(args: &[String]) -> i32 {
+/// Argumentos de `arka doctor` ya validados.
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    Help,
+    Diagnose { repo: Option<PathBuf>, json: bool },
+}
+
+/// #337: `--repo` exige una ruta (no otra opción) y solo se admite un repositorio.
+fn parse_args(args: &[String]) -> Result<Command, String> {
     let mut repo = None;
     let mut json = false;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "--json" => json = true,
-            "--repo" => repo = iter.next().map(PathBuf::from),
-            "-h" | "--help" => {
-                usage();
-                return 0;
+        let path = match arg.as_str() {
+            "--json" => {
+                json = true;
+                continue;
             }
-            other if !other.starts_with('-') => repo = Some(PathBuf::from(other)),
-            other => {
-                eprintln!("Argumento desconocido: {other}");
-                usage();
-                return 2;
-            }
+            "-h" | "--help" => return Ok(Command::Help),
+            "--repo" => match iter.next() {
+                Some(value) if !value.starts_with('-') => value,
+                _ => return Err("--repo necesita una ruta".into()),
+            },
+            other if !other.starts_with('-') => other,
+            other => return Err(format!("Argumento desconocido: {other}")),
+        };
+        if repo.replace(PathBuf::from(path)).is_some() {
+            return Err("Solo se puede diagnosticar un repositorio".into());
         }
     }
+    Ok(Command::Diagnose { repo, json })
+}
+
+/// Ejecuta el doctor y devuelve el código de salida sugerido.
+pub fn run(args: &[String]) -> i32 {
+    let (repo, json) = match parse_args(args) {
+        Ok(Command::Help) => {
+            usage();
+            return 0;
+        }
+        Ok(Command::Diagnose { repo, json }) => (repo, json),
+        Err(message) => {
+            eprintln!("{message}");
+            usage();
+            return 2;
+        }
+    };
     let repo =
         repo.unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-    match diagnose(&repo, json) {
+    let result = if repo.is_dir() {
+        diagnose(&default_data_dir(), &repo)
+    } else {
+        Err(arka_core::shared::DomainError::new(
+            "doctor.repo",
+            format!("No existe la carpeta {}", repo.display()),
+        ))
+    };
+    match result {
         Ok(report) => {
             print_report(&report, json);
             report.exit_code
@@ -125,9 +159,9 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-fn diagnose(repo: &Path, _json: bool) -> arka_core::shared::AppResult<MemoryDoctorDto> {
-    let data = default_data_dir();
-    let store: Arc<dyn MemoryStore> = Arc::new(SqliteMemoryStore::new(&data, home())?);
+/// Diagnóstico de solo lectura: no crea ni migra la base de memoria (F-21.26).
+fn diagnose(data: &Path, repo: &Path) -> arka_core::shared::AppResult<MemoryDoctorDto> {
+    let store: Arc<dyn MemoryStore> = Arc::new(SqliteMemoryStore::open_read_only(data, home())?);
     let source: Arc<dyn RepoSource> = Arc::new(MemoryRepoSource::new(GitRunner::new(), home()));
     let indexer = Arc::new(MemoryIndexer::new(store.clone(), source.clone(), home()));
     let service = MemoryService::new(
@@ -186,4 +220,68 @@ fn print_report(report: &MemoryDoctorDto, json: bool) {
             _ => "sano",
         }
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| a.to_string()).collect()
+    }
+
+    #[test]
+    fn f_21_26_repo_seguido_de_opcion_es_un_error() {
+        assert!(parse_args(&args(&["--repo", "--json"])).is_err());
+        assert!(parse_args(&args(&["--repo"])).is_err());
+    }
+
+    #[test]
+    fn f_21_26_acepta_repo_y_json_en_cualquier_orden() {
+        let expected = Command::Diagnose {
+            repo: Some(PathBuf::from("/tmp/r")),
+            json: true,
+        };
+        assert_eq!(
+            parse_args(&args(&["--repo", "/tmp/r", "--json"])),
+            Ok(expected)
+        );
+        assert_eq!(
+            parse_args(&args(&["--json", "/tmp/r"])),
+            Ok(Command::Diagnose {
+                repo: Some(PathBuf::from("/tmp/r")),
+                json: true,
+            })
+        );
+        assert_eq!(parse_args(&args(&["-h"])), Ok(Command::Help));
+    }
+
+    #[test]
+    fn f_21_26_rechaza_opciones_desconocidas_y_varios_repos() {
+        assert!(parse_args(&args(&["--force"])).is_err());
+        assert!(parse_args(&args(&["/a", "--repo", "/b"])).is_err());
+    }
+
+    #[test]
+    fn f_21_26_diagnostico_no_crea_la_base_de_memoria() {
+        let data = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let dir = data.path().join("datos");
+
+        let report = diagnose(&dir, repo.path()).unwrap();
+
+        assert!(!report.checks.is_empty());
+        assert!(!dir.exists(), "el doctor es de solo lectura");
+    }
+
+    #[test]
+    fn f_21_26_diagnostico_lee_una_base_existente() {
+        let data = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        drop(SqliteMemoryStore::new(data.path(), home()).unwrap());
+
+        let report = diagnose(data.path(), repo.path()).unwrap();
+
+        assert!(!report.checks.is_empty());
+    }
 }
