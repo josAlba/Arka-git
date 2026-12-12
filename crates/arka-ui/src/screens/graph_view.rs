@@ -34,7 +34,7 @@ use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::history_layout::{
     DRAWER_ESCAPE_IGNORE, DetailMode, Panels, drawer_escape_closes, history_layout,
 };
-use crate::i18n::{t, tf, tp, ts};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
@@ -189,25 +189,27 @@ fn FilterBar(
     let summary = Signal::derive(move || active_filters_label(count.get()));
     let panel_id = "history-filters";
 
-    let input = move |key: FilterKey, placeholder: &'static str, width: u32, kind: &'static str| {
-        view! {
-            <input
-                class="input"
-                style=format!("width: {width}px")
-                type=kind
-                placeholder=placeholder
-                prop:value=move || draft.with(|d| get_text(d, key))
-                on:input=move |e| draft.update(|d| set_text(d, key, event_target_value(&e)))
-                on:keydown=move |e| {
-                    if e.key() == "Enter" {
-                        apply_draft();
+    // #334: el texto se pasa como función para que siga al idioma activo.
+    let input =
+        move |key: FilterKey, placeholder: fn() -> String, width: u32, kind: &'static str| {
+            view! {
+                <input
+                    class="input"
+                    style=format!("width: {width}px")
+                    type=kind
+                    placeholder=placeholder
+                    prop:value=move || draft.with(|d| get_text(d, key))
+                    on:input=move |e| draft.update(|d| set_text(d, key, event_target_value(&e)))
+                    on:keydown=move |e| {
+                        if e.key() == "Enter" {
+                            apply_draft();
+                        }
                     }
-                }
-                on:blur=move |_| apply_draft()
-                aria-label=placeholder
-            />
-        }
-    };
+                    on:blur=move |_| apply_draft()
+                    aria-label=placeholder
+                />
+            }
+        };
     let list_id = format!("authors-{repo}");
 
     view! {
@@ -259,7 +261,7 @@ fn FilterBar(
                 <div class="filter-panel-inner">
                     <div class="filterbar" id=panel_id role="region" aria-label=move || t("graph.filters_history")>
                         <span class="muted"><Icon name="menu" /></span>
-                        {input(FilterKey::Text, ts("graph.filter_message"), 160, "text")}
+                        {input(FilterKey::Text, || t("graph.filter_message"), 160, "text")}
                         <input
                             class="input"
                             style="width: 190px"
@@ -318,9 +320,9 @@ fn FilterBar(
                                     .collect_view()
                             }}
                         </select>
-                        {input(FilterKey::Since, ts("graph.filter_from"), 130, "date")}
-                        {input(FilterKey::Until, ts("graph.filter_to"), 130, "date")}
-                        {input(FilterKey::Path, ts("graph.filter_path"), 150, "text")}
+                        {input(FilterKey::Since, || t("graph.filter_from"), 130, "date")}
+                        {input(FilterKey::Until, || t("graph.filter_to"), 130, "date")}
+                        {input(FilterKey::Path, || t("graph.filter_path"), 150, "text")}
                         <select
                             class="input"
                             style="width: 120px"
@@ -335,12 +337,16 @@ fn FilterBar(
                             }
                             aria-label="Merges"
                         >
-                            {[("all", ts("graph.filter_merges_with")), ("exclude", ts("graph.filter_merges_without")), ("only", ts("graph.filter_merges_only"))]
+                            {[
+                                ("all", (|| t("graph.filter_merges_with")) as fn() -> String),
+                                ("exclude", || t("graph.filter_merges_without")),
+                                ("only", || t("graph.filter_merges_only")),
+                            ]
                                 .into_iter()
                                 .map(|(v, l)| {
                                     view! {
                                         <option value=v prop:selected=move || draft.with(|d| merges_value(d.merges) == v)>
-                                            {l}
+                                            {move || l()}
                                         </option>
                                     }
                                 })

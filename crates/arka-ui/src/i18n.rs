@@ -7,7 +7,9 @@
 //!
 //! - `t("clave")` devuelve el texto del idioma activo y es reactivo cuando se lee dentro
 //!   de un contexto de Leptos (`move || t("…")`).
-//! - `ts("clave")` devuelve `&'static str` para props que no aceptan señales.
+//! - `ts("clave")` devuelve `&'static str`; también es reactivo dentro de un closure
+//!   (`move || ts("…")`). Nunca como valor fijo de una prop (`title=ts("…")`): se
+//!   evaluaría una sola vez y no cambiaría con el idioma (#334).
 //! - `tf("clave", &[("n", n)])` interpola `{n}`; `tp("uno", "muchos", n)` elige plural.
 //!
 //! El español es el idioma por defecto y también el fallback: una clave ausente en el
@@ -13815,6 +13817,77 @@ pub const DICT: &[Entry] = &[
         "No se pudo cargar la evolución",
         "Could not load the trend"
     ),
+    // #334: avisos de las acciones de Salud (antes se mostraban como clave cruda).
+    entry!(
+        "health.remotes_updated",
+        "Remotos actualizados",
+        "Remotes updated"
+    ),
+    entry!(
+        "health.remotes_update_failed",
+        "No se pudieron traer los remotos",
+        "Could not fetch the remotes"
+    ),
+    entry!(
+        "health.pruned",
+        "Ramas remotas obsoletas podadas",
+        "Stale remote branches pruned"
+    ),
+    entry!(
+        "health.prune_failed",
+        "No se pudieron podar las ramas remotas",
+        "Could not prune the remote branches"
+    ),
+    entry!(
+        "health.worktrees_cleaned",
+        "Worktrees huérfanos limpiados",
+        "Orphaned worktrees cleaned up"
+    ),
+    entry!(
+        "health.worktrees_clean_failed",
+        "No se pudieron limpiar los worktrees huérfanos",
+        "Could not clean up the orphaned worktrees"
+    ),
+    entry!(
+        "health.maintenance_run_done",
+        "Mantenimiento completado",
+        "Maintenance completed"
+    ),
+    entry!(
+        "health.maintenance_run_failed",
+        "El mantenimiento ha fallado",
+        "Maintenance failed"
+    ),
+    entry!(
+        "health.maintenance_scheduled_done",
+        "Mantenimiento programado",
+        "Maintenance scheduled"
+    ),
+    entry!(
+        "health.maintenance_schedule_failed",
+        "No se pudo programar el mantenimiento",
+        "Could not schedule maintenance"
+    ),
+    entry!(
+        "health.maintenance_stopped",
+        "Mantenimiento programado detenido",
+        "Scheduled maintenance stopped"
+    ),
+    entry!(
+        "health.maintenance_stop_failed",
+        "No se pudo detener el mantenimiento programado",
+        "Could not stop scheduled maintenance"
+    ),
+    entry!(
+        "health.integrity_done",
+        "Integridad comprobada",
+        "Integrity checked"
+    ),
+    entry!(
+        "health.integrity_failed",
+        "No se pudo comprobar la integridad",
+        "Could not check integrity"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {
@@ -13908,15 +13981,15 @@ mod reactive {
     }
 
     /// Texto estático del idioma activo (para props `&'static str`).
+    ///
+    /// #334: se suscribe a la señal del idioma si se lee dentro de un efecto/vista
+    /// (`move || ts("…")`); fuera de un contexto reactivo no avisa ni suscribe.
     pub fn ts(key: &'static str) -> &'static str {
-        // Los valores del diccionario y la propia clave son `&'static str`.
-        match entry(key) {
-            Some(entry) => match language().get_untracked() {
-                Language::En => entry.en,
-                Language::Es => entry.es,
-            },
-            None => key,
+        let language = self::language();
+        if leptos::reactive::graph::Observer::get().is_some() {
+            language.track();
         }
+        translate_static(language.get_untracked(), key)
     }
 
     /// Traduce e interpola con el idioma activo.
@@ -13938,37 +14011,63 @@ mod reactive {
 #[cfg(target_arch = "wasm32")]
 pub use reactive::{init_language, language, set_language, t, tf, tp, tpf, ts};
 
-/// En nativo (tests de lógica pura) el idioma activo es siempre el español por defecto.
+/// En nativo (tests de lógica pura) el idioma activo es el español salvo que un test lo
+/// cambie con `set_language` (estado por hilo, así los tests paralelos no se pisan).
 #[cfg(not(target_arch = "wasm32"))]
 mod plain {
+    use std::cell::Cell;
+
     use super::*;
 
+    thread_local! {
+        static LANGUAGE: Cell<Language> = const { Cell::new(Language::Es) };
+    }
+
+    /// Idioma activo del hilo (español por defecto).
+    pub fn language() -> Language {
+        LANGUAGE.with(Cell::get)
+    }
+
+    /// Cambia el idioma activo del hilo (los tests lo usan para simular el cambio).
+    pub fn set_language(language: Language) {
+        LANGUAGE.with(|cell| cell.set(language));
+    }
+
     pub fn t(key: &str) -> String {
-        translate(Language::Es, key).to_string()
+        translate(language(), key).to_string()
     }
 
     pub fn ts(key: &'static str) -> &'static str {
-        match entry(key) {
-            Some(entry) => entry.es,
-            None => key,
-        }
+        translate_static(language(), key)
     }
 
     pub fn tf(key: &str, args: &[(&str, String)]) -> String {
-        tf_lang(Language::Es, key, args)
+        tf_lang(language(), key, args)
     }
 
     pub fn tp(one: &str, many: &str, n: usize) -> String {
-        tp_lang(Language::Es, one, many, n)
+        tp_lang(language(), one, many, n)
     }
 
     pub fn tpf(one: &str, many: &str, n: usize, args: &[(&str, String)]) -> String {
-        tpf_lang(Language::Es, one, many, n, args)
+        tpf_lang(language(), one, many, n, args)
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use plain::{t, tf, tp, tpf, ts};
+pub use plain::{language, set_language, t, tf, tp, tpf, ts};
+
+/// Como [`translate`], pero con vida `'static` (los textos y la clave lo son).
+pub fn translate_static(language: Language, key: &'static str) -> &'static str {
+    match entry(key) {
+        Some(entry) => match language {
+            Language::En if !entry.en.is_empty() => entry.en,
+            _ if !entry.es.is_empty() => entry.es,
+            _ => entry.key,
+        },
+        None => key,
+    }
+}
 
 /// Código BCP-47 del idioma (para `<html lang>` y `toLocaleString`).
 pub fn locale(language: Language) -> &'static str {
@@ -14408,7 +14507,13 @@ mod tests {
     /// falsos positivos como `format!("…")`, que también termina en `t(`.
     fn collect_keys(source: &str, used: &mut HashSet<String>) {
         // Claves declaradas como datos (p. ej. `label_key` en el registro de atajos).
-        for marker in ["label_key: \"", "group_key: \""] {
+        // #334: `ToastKeys { success_key: "…", failure_key: "…" }` de Salud.
+        for marker in [
+            "label_key: \"",
+            "group_key: \"",
+            "success_key: \"",
+            "failure_key: \"",
+        ] {
             let mut offset = 0;
             while let Some(found) = source[offset..].find(marker) {
                 let start = offset + found + marker.len();
@@ -14665,6 +14770,71 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// #334: `ts`/`t` leen el idioma activo en cada llamada (en WASM, además, se suscriben
+    /// a la señal si hay un observador), así que cambiar de idioma cambia el texto pintado.
+    #[test]
+    fn issue_334_ts_follows_the_active_language() {
+        set_language(Language::En);
+        assert_eq!(ts("changed_files.unstaged_section"), "Unstaged");
+        assert_eq!(t("graph.filter_path"), en("graph.filter_path"));
+        assert_eq!(
+            tf("health.score_aria", &[("n", "9".into())]),
+            tf_lang(Language::En, "health.score_aria", &[("n", "9".into())])
+        );
+        set_language(Language::Es);
+        assert_eq!(ts("changed_files.unstaged_section"), "Sin preparar");
+        assert_eq!(t("graph.filter_path"), es("graph.filter_path"));
+    }
+
+    /// #334: un `prop=ts("…")` se evalúa una vez al montar y no cambia con el idioma.
+    /// Los textos de props van como closure (`move || t("…")`) o `TextProp`.
+    #[test]
+    fn issue_334_no_static_ts_in_view_props() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        visit_static_ts(&root, &mut offenders);
+        assert!(
+            offenders.is_empty(),
+            "props con ts() no reactivo: {offenders:?}"
+        );
+    }
+
+    fn visit_static_ts(path: &Path, offenders: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                visit_static_ts(&path, offenders);
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && path.file_name().is_some_and(|name| name != "i18n.rs")
+            {
+                let source = fs::read_to_string(&path).unwrap();
+                for (n, line) in source.lines().enumerate() {
+                    let compact: String = line.split_whitespace().collect();
+                    if compact.contains("=ts(") && !compact.contains("==ts(") {
+                        offenders.push(format!("{}:{}", path.display(), n + 1));
+                    }
+                }
+            }
+        }
+    }
+
+    /// #334: los avisos de Salud se declaran como `ToastKeys` y sus claves existen.
+    #[test]
+    fn issue_334_health_toasts_are_translated() {
+        for key in [
+            "health.integrity_done",
+            "health.integrity_failed",
+            "health.remotes_updated",
+            "health.maintenance_run_done",
+        ] {
+            assert_ne!(translate(Language::Es, key), key, "sin traducir: {key}");
+            assert_ne!(translate(Language::En, key), key, "sin traducir: {key}");
         }
     }
 
