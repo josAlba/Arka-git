@@ -7,12 +7,20 @@
 //!   ([`system_terminal_candidates`]) y se ejecutan con argumentos en array y `current_dir`, nunca
 //!   concatenando una shell string con la ruta (constitución VII).
 
+pub mod stream;
+
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use arka_core::shared::{AppResult, DomainError, fail};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+pub use stream::OutputEvent;
+use stream::{FlowControl, OutputPump, PumpConfig, spawn_output_pump};
 
 /// Tamaño inicial de la terminal (80×24 es el valor seguro de xterm).
 pub const DEFAULT_COLS: u16 = 80;
@@ -33,12 +41,31 @@ pub struct PtyOptions {
     pub env: Vec<(String, String)>,
 }
 
+/// Entradas pendientes de escribir en el PTY. Si el programa no lee y la cola se llena, la
+/// escritura se rechaza en lugar de bloquear al llamador.
+const INPUT_QUEUE: usize = 256;
+
+/// Salida agrupada hacia la UI: un lote cada ~16 ms o cada 64 KiB, lo que llegue antes.
+pub const OUTPUT_BATCH_BYTES: usize = 64 * 1024;
+pub const OUTPUT_BATCH_DELAY: Duration = Duration::from_millis(16);
+/// Bytes enviados a xterm sin acuse a partir de los cuales se deja de leer el PTY.
+pub const OUTPUT_HIGH_WATER: usize = 1024 * 1024;
+/// Si xterm no acusa en este plazo se reanuda igualmente (pestaña destruida, acuse perdido).
+pub const OUTPUT_STALL: Duration = Duration::from_secs(10);
+const READ_SIZE: usize = 8192;
+
 /// Sesión PTY con interior mutabilidad para poder compartirla entre los comandos Tauri.
+///
+/// La E/S nunca bloquea al llamador: la entrada va a un hilo escritor con cola acotada y la salida
+/// la bombean dos hilos ([`stream::spawn_output_pump`]) con control de flujo.
 pub struct PtySession {
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
     reader: Mutex<Option<Box<dyn Read + Send>>>,
+    input: Mutex<Option<SyncSender<Vec<u8>>>>,
+    writer_thread: JoinHandle<()>,
+    pump: Mutex<Option<OutputPump>>,
+    flow: Arc<FlowControl>,
 }
 
 impl std::fmt::Debug for PtySession {
@@ -83,36 +110,74 @@ impl PtySession {
             .master
             .take_writer()
             .map_err(|e| pty_error("No se pudo escribir en el PTY", e))?;
+        let (input, writer_thread) = spawn_writer(writer);
 
         Ok(Self {
             master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
             child: Mutex::new(child),
             reader: Mutex::new(Some(reader)),
+            input: Mutex::new(Some(input)),
+            writer_thread,
+            pump: Mutex::new(None),
+            flow: Arc::new(FlowControl::new(OUTPUT_HIGH_WATER, OUTPUT_STALL)),
         })
     }
 
-    /// Entrega el lector (solo una vez) para el hilo que reenvía la salida a la UI.
+    /// Entrega el lector (solo una vez) a quien quiera leer el PTY a mano.
+    ///
+    /// Es excluyente con [`PtySession::start_output`].
     pub fn take_reader(&self) -> Option<Box<dyn Read + Send>> {
         self.reader.lock().ok().and_then(|mut r| r.take())
     }
 
+    /// Arranca el bombeo de salida hacia `sink` (lotes UTF-8 completos y un `End` final).
+    pub fn start_output(
+        &self,
+        sink: impl FnMut(OutputEvent) -> bool + Send + 'static,
+    ) -> AppResult<()> {
+        let reader = self
+            .take_reader()
+            .ok_or_else(|| DomainError::new("terminal.reader", "No se pudo leer de la terminal"))?;
+        let pump = spawn_output_pump(
+            reader,
+            Arc::clone(&self.flow),
+            PumpConfig {
+                read_size: READ_SIZE,
+                batch_bytes: OUTPUT_BATCH_BYTES,
+                batch_delay: OUTPUT_BATCH_DELAY,
+            },
+            sink,
+        );
+        *self.pump.lock().map_err(|_| lock_error())? = Some(pump);
+        Ok(())
+    }
+
+    /// xterm terminó de pintar `bytes` de salida (`term.write(data, callback)`).
+    pub fn ack_output(&self, bytes: usize) {
+        self.flow.ack(bytes);
+    }
+
+    /// Encola `data` para el PTY sin bloquear. Falla si la sesión está cerrada o si el programa
+    /// lleva tanto sin leer que la cola está llena.
     pub fn write(&self, data: &[u8]) -> AppResult<()> {
-        let mut writer = self
-            .writer
-            .lock()
-            .map_err(|_| DomainError::new("terminal.lock", "La terminal no está disponible"))?;
-        writer
-            .write_all(data)
-            .and_then(|()| writer.flush())
-            .map_err(|e| DomainError::new("terminal.write", format!("No se pudo escribir: {e}")))
+        let input = self.input.lock().map_err(|_| lock_error())?;
+        let Some(input) = input.as_ref() else {
+            return fail("terminal.closed", "La terminal está cerrada");
+        };
+        match input.try_send(data.to_vec()) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => fail(
+                "terminal.busy",
+                "La terminal no acepta más entrada: el programa no está leyendo",
+            ),
+            Err(TrySendError::Disconnected(_)) => {
+                fail("terminal.closed", "La terminal está cerrada")
+            }
+        }
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> AppResult<()> {
-        let master = self
-            .master
-            .lock()
-            .map_err(|_| DomainError::new("terminal.lock", "La terminal no está disponible"))?;
+        let master = self.master.lock().map_err(|_| lock_error())?;
         master.resize(pty_size(cols, rows)).map_err(|e| {
             DomainError::new("terminal.resize", format!("No se pudo redimensionar: {e}"))
         })
@@ -120,10 +185,7 @@ impl PtySession {
 
     /// Código de salida si el shell ya terminó.
     pub fn try_wait(&self) -> AppResult<Option<u32>> {
-        let mut child = self
-            .child
-            .lock()
-            .map_err(|_| DomainError::new("terminal.lock", "La terminal no está disponible"))?;
+        let mut child = self.child.lock().map_err(|_| lock_error())?;
         child
             .try_wait()
             .map(|status| status.map(|s| s.exit_code()))
@@ -132,11 +194,33 @@ impl PtySession {
             })
     }
 
-    /// Mata el proceso (al cerrar la pestaña o la app).
-    pub fn kill(&self) {
+    /// Cierra la sesión (pestaña o app): deja de aceptar entrada, libera el bombeo y mata el
+    /// grupo de procesos del shell y el del programa en primer plano, para que ningún nieto
+    /// mantenga el PTY abierto y el lector reciba EOF.
+    pub fn close(&self) {
+        self.flow.close();
+        if let Ok(mut input) = self.input.lock() {
+            input.take();
+        }
+        let foreground = self
+            .master
+            .lock()
+            .ok()
+            .and_then(|m| foreground_process_group(m.as_ref()));
+        kill_process_groups(self.pid(), foreground);
         if let Ok(mut child) = self.child.lock() {
             let _ = child.kill();
         }
+    }
+
+    /// `true` cuando los hilos de escritura y de salida ya terminaron.
+    pub fn io_finished(&self) -> bool {
+        let pump_done = self
+            .pump
+            .lock()
+            .map(|p| p.as_ref().is_none_or(OutputPump::is_finished))
+            .unwrap_or(true);
+        pump_done && self.writer_thread.is_finished()
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -146,9 +230,59 @@ impl PtySession {
 
 impl Drop for PtySession {
     fn drop(&mut self) {
-        self.kill();
+        self.close();
     }
 }
+
+/// Hilo escritor: vacía la cola en el PTY. Si el programa no lee, solo se bloquea este hilo; al
+/// cerrarse la sesión la cola se suelta y la escritura en curso falla al morir los procesos.
+fn spawn_writer(mut writer: Box<dyn Write + Send>) -> (SyncSender<Vec<u8>>, JoinHandle<()>) {
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(INPUT_QUEUE);
+    let handle = thread::spawn(move || {
+        for data in rx {
+            if writer
+                .write_all(&data)
+                .and_then(|()| writer.flush())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    (tx, handle)
+}
+
+fn lock_error() -> DomainError {
+    DomainError::new("terminal.lock", "La terminal no está disponible")
+}
+
+#[cfg(unix)]
+fn foreground_process_group(master: &(dyn MasterPty + Send)) -> Option<i32> {
+    master.process_group_leader()
+}
+
+#[cfg(not(unix))]
+fn foreground_process_group(_master: &(dyn MasterPty + Send)) -> Option<i32> {
+    None
+}
+
+/// `SIGKILL` al grupo del shell (es líder de sesión: `pgid == pid`) y al del primer plano (con
+/// control de trabajos cada orden tiene su grupo).
+#[cfg(unix)]
+fn kill_process_groups(shell: Option<u32>, foreground: Option<i32>) {
+    use nix::sys::signal::{Signal, killpg};
+    use nix::unistd::Pid;
+
+    let shell = shell.and_then(|pid| i32::try_from(pid).ok());
+    for pgid in [foreground, shell].into_iter().flatten() {
+        if pgid > 1 {
+            let _ = killpg(Pid::from_raw(pgid), Signal::SIGKILL);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_process_groups(_shell: Option<u32>, _foreground: Option<i32>) {}
 
 fn validate_cwd(cwd: &Path) -> AppResult<()> {
     if cwd.as_os_str().is_empty() {

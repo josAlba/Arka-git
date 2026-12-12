@@ -141,6 +141,7 @@ dependencies = [
  "futures",
  "hex",
  "keyring",
+ "nix 0.29.0",
  "notify",
  "portable-pty",
  "regex",
