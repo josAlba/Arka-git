@@ -404,6 +404,41 @@ impl SqliteMemoryStore {
             )
             .map_err(|e| db_err("migrar notas de commits", e))?;
         }
+        if version < 4 {
+            // v4 (#320): el id del nodo no incluye el worktree; la PK pasa a
+            // (worktree_id, id) para que cada worktree conserve sus nodos.
+            conn.execute_batch(
+                "BEGIN;
+                 CREATE TABLE nodes_v4(
+                    id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    start_line INTEGER NOT NULL,
+                    end_line INTEGER NOT NULL,
+                    rev TEXT NOT NULL,
+                    worktree_id TEXT NOT NULL,
+                    module TEXT NOT NULL,
+                    confidence TEXT NOT NULL,
+                    token_estimate INTEGER NOT NULL,
+                    attrs_json TEXT NOT NULL,
+                    PRIMARY KEY(worktree_id, id)
+                 );
+                 INSERT INTO nodes_v4(id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json)
+                    SELECT id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json FROM nodes;
+                 DROP TABLE nodes;
+                 ALTER TABLE nodes_v4 RENAME TO nodes;
+                 CREATE INDEX IF NOT EXISTS nodes_label ON nodes(label COLLATE NOCASE);
+                 CREATE INDEX IF NOT EXISTS nodes_path ON nodes(path);
+                 CREATE INDEX IF NOT EXISTS nodes_worktree ON nodes(worktree_id);
+                 DELETE FROM nodes_fts;
+                 INSERT INTO nodes_fts(id, worktree_id, label, path, module)
+                    SELECT id, worktree_id, label, path, module FROM nodes;
+                 PRAGMA user_version=4;
+                 COMMIT;",
+            )
+            .map_err(|e| db_err("migrar PK de nodos por worktree", e))?;
+        }
         Ok(())
     }
 
@@ -851,7 +886,7 @@ impl MemoryStore for SqliteMemoryStore {
         let mut use_fts = !fts_query.is_empty();
         let mut total: i64 = if use_fts {
             conn.query_row(
-                "SELECT COUNT(*) FROM nodes n JOIN nodes_fts f ON f.id=n.id
+                "SELECT COUNT(*) FROM nodes n JOIN nodes_fts f ON f.id=n.id AND f.worktree_id=n.worktree_id
                  WHERE f.worktree_id=?1 AND nodes_fts MATCH ?2",
                 params![wt, fts_query],
                 |r| r.get(0),
@@ -876,14 +911,14 @@ impl MemoryStore for SqliteMemoryStore {
         }
         let sql = if use_fts {
             "SELECT n.id,n.kind,n.label,n.path,n.start_line,n.end_line,n.rev,n.module,n.confidence,n.token_estimate,n.attrs_json
-             FROM nodes n JOIN nodes_fts f ON f.id=n.id
+             FROM nodes n JOIN nodes_fts f ON f.id=n.id AND f.worktree_id=n.worktree_id
              WHERE f.worktree_id=?1 AND nodes_fts MATCH ?2
              ORDER BY bm25(nodes_fts), n.label COLLATE NOCASE, n.id
              LIMIT ?3 OFFSET ?4"
         } else {
             "SELECT id,kind,label,path,start_line,end_line,rev,module,confidence,token_estimate,attrs_json
              FROM nodes WHERE worktree_id=?1 AND (label LIKE ?2 ESCAPE '\\' OR path LIKE ?2 ESCAPE '\\')
-             ORDER BY (SELECT COUNT(*) FROM edges e WHERE e.dst=nodes.id AND e.kind IN ('calls','uses')) DESC,
+             ORDER BY (SELECT COUNT(*) FROM edges e WHERE e.dst=nodes.id AND e.worktree_id=nodes.worktree_id AND e.kind IN ('calls','uses')) DESC,
                       label COLLATE NOCASE, id
              LIMIT ?3 OFFSET ?4"
         };
@@ -918,15 +953,15 @@ impl MemoryStore for SqliteMemoryStore {
             .map(|node| {
                 let consumers: i64 = conn
                     .query_row(
-                        "SELECT COUNT(*) FROM edges WHERE dst=?1 AND kind IN ('calls','uses')",
-                        params![node.id],
+                        "SELECT COUNT(*) FROM edges WHERE dst=?1 AND worktree_id=?2 AND kind IN ('calls','uses')",
+                        params![node.id, wt],
                         |r| r.get(0),
                     )
                     .unwrap_or(0);
                 let tests: i64 = conn
                     .query_row(
-                        "SELECT COUNT(*) FROM edges WHERE dst=?1 AND kind='tests'",
-                        params![node.id],
+                        "SELECT COUNT(*) FROM edges WHERE dst=?1 AND worktree_id=?2 AND kind='tests'",
+                        params![node.id, wt],
                         |r| r.get(0),
                     )
                     .unwrap_or(0);
@@ -1516,9 +1551,70 @@ mod tests {
             store.load_snapshot(&b, None).await.unwrap().unwrap().rev,
             "r-wt"
         );
+        // Mismos símbolos en ambos worktrees: cada uno conserva sus nodos (#320).
+        let nodes_a = store.load_snapshot(&a, None).await.unwrap().unwrap().nodes;
+        let nodes_b = store.load_snapshot(&b, None).await.unwrap().unwrap().nodes;
+        assert_eq!(nodes_a.len(), 1);
+        assert_eq!(nodes_b.len(), 1);
+        assert_eq!(nodes_a[0].rev, "r-main");
+        assert_eq!(nodes_b[0].rev, "r-wt");
+        // Reindexar un worktree no toca las filas FTS del otro.
+        store.save_snapshot(&b, &snapshot("r-wt2")).await.unwrap();
+        let hits_a = store.search(&a, "foo", 10, None).await.unwrap();
+        let hits_b = store.search(&b, "foo", 10, None).await.unwrap();
+        assert_eq!(hits_a.total, 1);
+        assert_eq!(hits_a.hits[0].node.rev, "r-main");
+        assert_eq!(hits_a.hits[0].consumers, 1);
+        assert_eq!(hits_b.total, 1);
+        assert_eq!(hits_b.hits[0].node.rev, "r-wt2");
+        assert!(
+            store
+                .symbol(&a, "function:src/a.rs:1:foo")
+                .await
+                .unwrap()
+                .is_some()
+        );
         // La misma identidad resuelve el índice compartido sin duplicar la base.
         let id = store.repo_id(&a).unwrap();
         assert!(store.index_path(&id).exists());
+    }
+
+    #[test]
+    fn f_21_2_migra_v3_a_pk_por_worktree_conservando_nodos() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE nodes(
+                id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, path TEXT NOT NULL,
+                start_line INTEGER NOT NULL, end_line INTEGER NOT NULL, rev TEXT NOT NULL,
+                worktree_id TEXT NOT NULL, module TEXT NOT NULL, confidence TEXT NOT NULL,
+                token_estimate INTEGER NOT NULL, attrs_json TEXT NOT NULL);
+             CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, worktree_id UNINDEXED, label, path, module);
+             INSERT INTO nodes VALUES('function:a.rs:1:foo','function','foo','a.rs',1,2,'r','wt1','src','extracted',5,'{}');
+             PRAGMA user_version=3;",
+        )
+        .unwrap();
+        SqliteMemoryStore::migrate(&conn).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        conn.execute(
+            "INSERT INTO nodes VALUES('function:a.rs:1:foo','function','foo','a.rs',1,2,'r','wt2','src','extracted',5,'{}')",
+            [],
+        )
+        .unwrap();
+        let nodes: i64 = conn
+            .query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get(0))
+            .unwrap();
+        let fts: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM nodes_fts WHERE worktree_id='wt1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(nodes, 2);
+        assert_eq!(fts, 1);
     }
 
     #[test]
