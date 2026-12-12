@@ -4,7 +4,7 @@
 //! proceso se cierra, la instantánea anterior sigue siendo válida y la siguiente pasada reindexa
 //! solo lo necesario.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -12,11 +12,9 @@ use arka_core::memory::application::ports::{
     BackgroundIndexer, MemoryStore, RepoSource, SourceFile,
 };
 use arka_core::memory::domain::redaction::SecretsPolicy;
-use arka_core::memory::domain::rust::{
-    SymbolRef, parse_markdown, parse_rust, resolve_refs, symbol_id,
-};
+use arka_core::memory::domain::rust::{SymbolRef, parse_markdown, parse_rust, resolve_refs};
 use arka_core::memory::domain::types::{
-    Confidence, Edge, EdgeKind, FileFingerprint, Gap, JobProgress, Node, NodeKind, Snapshot,
+    Confidence, Edge, EdgeKind, FileFingerprint, Gap, JobProgress, Node, Snapshot,
 };
 use arka_core::shared::{AppResult, DomainError};
 
@@ -125,18 +123,26 @@ impl MemoryIndexer {
     }
 }
 
+/// Añade `Tests` inferidas para cada llamada desde un test, en una sola pasada (#325).
 fn add_test_edges(nodes: &[Node], edges: &mut Vec<Edge>) {
-    let tests: Vec<&Node> = nodes.iter().filter(|n| n.kind.is_test()).collect();
+    let tests: HashSet<&str> = nodes
+        .iter()
+        .filter(|n| n.kind.is_test())
+        .map(|n| n.id.as_str())
+        .collect();
     if tests.is_empty() {
         return;
     }
+    let mut existing: HashSet<(&str, &str)> = edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Tests)
+        .map(|e| (e.src.as_str(), e.dst.as_str()))
+        .collect();
     let mut extra = Vec::new();
     for edge in edges.iter() {
-        if tests.iter().any(|t| t.id == edge.src)
-            && matches!(edge.kind, EdgeKind::Calls)
-            && !edges
-                .iter()
-                .any(|e| e.src == edge.src && e.dst == edge.dst && e.kind == EdgeKind::Tests)
+        if edge.kind == EdgeKind::Calls
+            && tests.contains(edge.src.as_str())
+            && existing.insert((edge.src.as_str(), edge.dst.as_str()))
         {
             extra.push(Edge {
                 src: edge.src.clone(),
@@ -150,49 +156,50 @@ fn add_test_edges(nodes: &[Node], edges: &mut Vec<Edge>) {
     edges.extend(extra);
 }
 
+/// Hechos negativos por símbolo invocable, con los destinos de aristas indexados una vez (#325).
 fn add_negative_facts(nodes: &[Node], edges: &[Edge], gaps: &mut Vec<Gap>) {
-    let has_incoming =
-        |id: &str, kinds: &[EdgeKind]| edges.iter().any(|e| e.dst == id && kinds.contains(&e.kind));
-    let has_doc = |id: &str| {
-        edges
-            .iter()
-            .any(|e| e.dst == id && e.kind == EdgeKind::Documents)
-    };
+    let mut tested = HashSet::new();
+    let mut consumed = HashSet::new();
+    let mut documented = HashSet::new();
+    for edge in edges {
+        let dst = edge.dst.as_str();
+        match edge.kind {
+            EdgeKind::Tests => {
+                tested.insert(dst);
+            }
+            EdgeKind::Calls | EdgeKind::Uses | EdgeKind::Implements => {
+                consumed.insert(dst);
+            }
+            EdgeKind::Documents => {
+                documented.insert(dst);
+            }
+            _ => {}
+        }
+    }
     let mut count = 0;
     for node in nodes {
         if node.kind.is_test() || !node.kind.is_callable() {
             continue;
         }
-        if !has_incoming(&node.id, &[EdgeKind::Tests]) {
-            gaps.push(Gap {
-                node: node.id.clone(),
-                fact: format!("`{}` no tiene tests identificados", node.label),
-            });
-            count += 1;
-        }
-        if !has_incoming(
-            &node.id,
-            &[EdgeKind::Calls, EdgeKind::Uses, EdgeKind::Implements],
-        ) {
-            gaps.push(Gap {
-                node: node.id.clone(),
-                fact: format!("`{}` no tiene consumidores identificados", node.label),
-            });
-            count += 1;
-        }
-        if !has_doc(&node.id) {
-            gaps.push(Gap {
-                node: node.id.clone(),
-                fact: format!("`{}` no está documentado en ADR/README", node.label),
-            });
-            count += 1;
+        let id = node.id.as_str();
+        let facts = [
+            (tested.contains(id), "no tiene tests identificados"),
+            (consumed.contains(id), "no tiene consumidores identificados"),
+            (documented.contains(id), "no está documentado en ADR/README"),
+        ];
+        for (present, fact) in facts {
+            if !present {
+                gaps.push(Gap {
+                    node: node.id.clone(),
+                    fact: format!("`{}` {fact}", node.label),
+                });
+                count += 1;
+            }
         }
         if count > 20_000 {
             break;
         }
     }
-    // El módulo raíz no es un símbolo accionable.
-    let _ = symbol_id(&NodeKind::Module, "", 0, "");
 }
 
 impl BackgroundIndexer for MemoryIndexer {
@@ -444,8 +451,8 @@ impl IndexerHandle {
             dirty,
             indexed_at: String::new(),
             files: fingerprints,
-            nodes: nodes.clone(),
-            edges: edges.clone(),
+            nodes,
+            edges,
             gaps,
         };
         if self.cancelled(repo) {
@@ -474,6 +481,7 @@ mod tests {
     use crate::memory::source::MemoryRepoSource;
     use crate::memory::sqlite::SqliteMemoryStore;
     use arka_core::memory::application::ports::SourceFile;
+    use arka_core::memory::domain::types::NodeKind;
     use std::collections::BTreeMap;
     use std::process::Command;
     use tempfile::tempdir;
@@ -605,6 +613,97 @@ mod tests {
         async fn changed_paths(&self, _repo: &str, _staged: bool) -> AppResult<Vec<String>> {
             Ok(Vec::new())
         }
+    }
+
+    fn fact_node(id: &str, kind: NodeKind) -> Node {
+        Node {
+            id: id.into(),
+            label: id.into(),
+            kind,
+            ..Node::default()
+        }
+    }
+
+    fn fact_edge(src: &str, dst: &str, kind: EdgeKind) -> Edge {
+        Edge {
+            src: src.into(),
+            dst: dst.into(),
+            kind,
+            confidence: Confidence::Extracted,
+            weight: 1,
+        }
+    }
+
+    #[test]
+    fn f_21_28_tests_inferidos_y_hechos_negativos() {
+        let nodes = vec![
+            fact_node("a", NodeKind::Function),
+            fact_node("b", NodeKind::Function),
+            fact_node("t", NodeKind::Test),
+            fact_node("s", NodeKind::Struct),
+            fact_node("c", NodeKind::Function),
+        ];
+        let mut edges = vec![
+            fact_edge("t", "a", EdgeKind::Calls),
+            fact_edge("t", "a", EdgeKind::Calls),
+            fact_edge("t", "b", EdgeKind::Calls),
+            fact_edge("t", "b", EdgeKind::Tests),
+            fact_edge("a", "b", EdgeKind::Uses),
+            fact_edge("d", "a", EdgeKind::Documents),
+        ];
+        add_test_edges(&nodes, &mut edges);
+        let tests: Vec<(&str, &str)> = edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Tests)
+            .map(|e| (e.src.as_str(), e.dst.as_str()))
+            .collect();
+        assert_eq!(tests, [("t", "b"), ("t", "a")], "sin duplicados");
+        let mut gaps = Vec::new();
+        add_negative_facts(&nodes, &edges, &mut gaps);
+        let facts: Vec<&str> = gaps.iter().map(|g| g.fact.as_str()).collect();
+        assert_eq!(
+            facts,
+            [
+                "`b` no está documentado en ADR/README",
+                "`c` no tiene tests identificados",
+                "`c` no tiene consumidores identificados",
+                "`c` no está documentado en ADR/README",
+            ]
+        );
+    }
+
+    #[test]
+    fn f_21_28_hechos_en_una_pasada_con_5000_nodos_y_20000_aristas() {
+        let nodes: Vec<Node> = (0..5_000)
+            .map(|i| {
+                let kind = if i % 5 == 0 {
+                    NodeKind::Test
+                } else {
+                    NodeKind::Function
+                };
+                fact_node(&format!("n{i}"), kind)
+            })
+            .collect();
+        let mut edges: Vec<Edge> = (0..20_000)
+            .map(|i| {
+                fact_edge(
+                    &format!("n{}", (i * 7) % 5_000),
+                    &format!("n{}", (i * 13 + 1) % 5_000),
+                    EdgeKind::Calls,
+                )
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        add_test_edges(&nodes, &mut edges);
+        let mut gaps = Vec::new();
+        add_negative_facts(&nodes, &edges, &mut gaps);
+        let elapsed = started.elapsed();
+        assert!(edges.iter().any(|e| e.kind == EdgeKind::Tests));
+        // Umbral acordado (#325); la versión O(N·E) tardaba varios segundos.
+        assert!(
+            elapsed < std::time::Duration::from_millis(1_500),
+            "hechos lentos: {elapsed:?}"
+        );
     }
 
     fn armed(indexer: &MemoryIndexer, repo: &str) -> IndexerHandle {

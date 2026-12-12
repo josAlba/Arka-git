@@ -1,6 +1,6 @@
 //! Modelo del índice de contexto (F-21). Sin E/S: estos tipos los producen los adaptadores.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use arka_contract::ConfidenceDto;
 use serde::{Deserialize, Serialize};
@@ -230,6 +230,90 @@ impl Snapshot {
         self.nodes
             .iter()
             .filter(|n| !matches!(n.kind, NodeKind::Repository | NodeKind::File))
+    }
+
+    /// Índices de consulta en una sola pasada, para operaciones que recorren muchos nodos.
+    pub fn index(&self) -> SnapshotIndex<'_> {
+        SnapshotIndex::new(self)
+    }
+}
+
+/// F-21.24: búsquedas O(1) sobre una instantánea (#325). Se construye una vez por operación y
+/// sustituye a `node`/`tests_of`/`edges_to` dentro de bucles sobre nodos.
+#[derive(Debug, Default)]
+pub struct SnapshotIndex<'a> {
+    nodes: HashMap<&'a str, &'a Node>,
+    /// Destino → tests (por id, ordenados y sin duplicados).
+    tests: HashMap<&'a str, BTreeSet<&'a str>>,
+    /// Destino → aristas entrantes de llamada/uso/test (centralidad).
+    centrality: HashMap<&'a str, u64>,
+    /// Destino → aristas entrantes de llamada/uso (consumidores).
+    consumers: HashMap<&'a str, Vec<&'a Edge>>,
+}
+
+impl<'a> SnapshotIndex<'a> {
+    pub fn new(snapshot: &'a Snapshot) -> Self {
+        let mut index = Self::default();
+        for node in &snapshot.nodes {
+            // Como `Snapshot::node`: gana el primero con ese id.
+            index.nodes.entry(node.id.as_str()).or_insert(node);
+        }
+        for edge in &snapshot.edges {
+            let dst = edge.dst.as_str();
+            match edge.kind {
+                EdgeKind::Tests => {
+                    index
+                        .tests
+                        .entry(dst)
+                        .or_default()
+                        .insert(edge.src.as_str());
+                    *index.centrality.entry(dst).or_default() += 1;
+                }
+                EdgeKind::Calls | EdgeKind::Uses => {
+                    index.consumers.entry(dst).or_default().push(edge);
+                    *index.centrality.entry(dst).or_default() += 1;
+                }
+                _ => {}
+            }
+        }
+        index
+    }
+
+    pub fn node(&self, id: &str) -> Option<&'a Node> {
+        self.nodes.get(id).copied()
+    }
+
+    /// Tests que cubren `id` (aristas `Tests` cuyo origen es un nodo conocido).
+    pub fn tests_of(&self, id: &str) -> Vec<&'a Node> {
+        self.tests
+            .get(id)
+            .map(|srcs| srcs.iter().filter_map(|s| self.node(s)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn test_count(&self, id: &str) -> u64 {
+        self.tests
+            .get(id)
+            .map(|srcs| srcs.iter().filter(|s| self.nodes.contains_key(*s)).count() as u64)
+            .unwrap_or(0)
+    }
+
+    /// Aristas entrantes de llamada, uso o test.
+    pub fn centrality(&self, id: &str) -> u64 {
+        self.centrality.get(id).copied().unwrap_or(0)
+    }
+
+    /// Igual que `Snapshot::consumers_of`, sin recorrer todas las aristas.
+    pub fn consumers_of(&self, id: &str) -> Vec<(&'a Edge, &'a Node)> {
+        self.consumers
+            .get(id)
+            .map(|edges| {
+                edges
+                    .iter()
+                    .filter_map(|e| self.node(&e.src).map(|n| (*e, n)))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }
 

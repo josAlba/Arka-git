@@ -8,8 +8,8 @@ use arka_contract::{
     ContextIntentDto, ContextScopeDto,
 };
 
-use super::repo_map::{budget_for_client, ranked_symbols};
-use super::types::{EdgeKind, Node, Snapshot};
+use super::repo_map::{budget_for_client, ranked_with};
+use super::types::{EdgeKind, Node, Snapshot, SnapshotIndex};
 
 /// Petición normalizada del compilador.
 #[derive(Debug, Clone, Default)]
@@ -75,7 +75,7 @@ fn query_terms(task: &str) -> Vec<String> {
         .collect()
 }
 
-fn relevance(node: &Node, terms: &[String], snapshot: &Snapshot) -> u64 {
+fn relevance(node: &Node, terms: &[String], index: &SnapshotIndex<'_>) -> u64 {
     if terms.is_empty() {
         return 0;
     }
@@ -86,7 +86,7 @@ fn relevance(node: &Node, terms: &[String], snapshot: &Snapshot) -> u64 {
             score += 20;
         }
     }
-    if snapshot.tests_of(&node.id).iter().any(|t| {
+    if index.tests_of(&node.id).iter().any(|t| {
         terms
             .iter()
             .any(|term| t.label.to_ascii_lowercase().contains(term))
@@ -98,13 +98,18 @@ fn relevance(node: &Node, terms: &[String], snapshot: &Snapshot) -> u64 {
 
 /// Selecciona candidatos deterministas: símbolo explícito, términos de la tarea y centralidad.
 pub fn select_nodes(input: &ContextInput) -> Vec<&Node> {
+    select_with(input, &input.snapshot.index())
+}
+
+/// Como [`select_nodes`], reutilizando el índice de la instantánea (#325).
+fn select_with<'a>(input: &'a ContextInput, index: &SnapshotIndex<'a>) -> Vec<&'a Node> {
     let snapshot = &input.snapshot;
     let terms = query_terms(&input.request.task);
     let mut chosen: Vec<&Node> = Vec::new();
     let mut seen = BTreeSet::new();
 
     if let Some(symbol) = input.request.symbol.as_deref().filter(|s| !s.is_empty()) {
-        if let Some(node) = snapshot.node(symbol) {
+        if let Some(node) = index.node(symbol) {
             seen.insert(node.id.clone());
             chosen.push(node);
         } else if let Some(node) = snapshot
@@ -117,11 +122,11 @@ pub fn select_nodes(input: &ContextInput) -> Vec<&Node> {
         }
     }
 
-    let ranked = ranked_symbols(snapshot);
+    let ranked = ranked_with(snapshot, index);
     let mut scored: Vec<(u64, &Node)> = ranked
         .iter()
         .map(|(central, node)| {
-            let rel = relevance(node, &terms, snapshot);
+            let rel = relevance(node, &terms, index);
             let changed = node.attrs.get("changed").is_some_and(|v| v == "true");
             let scope_bonus = match input.request.scope {
                 ContextScopeDto::Diff | ContextScopeDto::StagedDiff if changed => 15,
@@ -181,7 +186,8 @@ pub fn compile(input: ContextInput) -> CompiledContext {
     let budget = effective_budget(&input.request);
     let key = cache_key(&input);
     let snapshot = &input.snapshot;
-    let selected = select_nodes(&input);
+    let index = snapshot.index();
+    let selected = select_with(&input, &index);
     let mut bundle = ContextBundleDto {
         repo: input.request.repo.clone(),
         task: input.request.task.clone(),
@@ -249,8 +255,8 @@ pub fn compile(input: ContextInput) -> CompiledContext {
             bundle.truncated = true;
         }
 
-        let consumers = snapshot.consumers_of(&node.id);
-        let tests = snapshot.tests_of(&node.id);
+        let consumers = index.consumers_of(&node.id);
+        let tests = index.tests_of(&node.id);
         bundle.facts.push(ContextFactDto {
             kind: "symbol".into(),
             text: format!(

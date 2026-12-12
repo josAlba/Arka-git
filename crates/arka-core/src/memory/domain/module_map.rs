@@ -96,6 +96,7 @@ pub fn build_module_map(
 ) -> ModuleMapDto {
     let mut acc: BTreeMap<String, Acc> = BTreeMap::new();
     let mut node_module: BTreeMap<&str, String> = BTreeMap::new();
+    let index = snapshot.index();
     let mut incoming: BTreeMap<&str, u64> = BTreeMap::new();
     for edge in &snapshot.edges {
         if matches!(edge.kind, EdgeKind::Calls | EdgeKind::Uses) {
@@ -122,7 +123,7 @@ pub fn build_module_map(
             NodeKind::Test => entry.tests += 1,
             _ => {
                 entry.symbols += 1;
-                if node.kind.is_callable() && snapshot.tests_of(&node.id).is_empty() {
+                if node.kind.is_callable() && index.test_count(&node.id) == 0 {
                     entry.untested += 1;
                 }
                 let score = incoming.get(node.id.as_str()).copied().unwrap_or(0);
