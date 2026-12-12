@@ -88,6 +88,28 @@ fn is_valid_dir_name(name: &str) -> bool {
         })
 }
 
+/// F-01.2/F-23.3: nombre de una carpeta nueva, sin rutas ni componentes que escapen del padre.
+fn safe_dir_name(name: &str) -> AppResult<&str> {
+    let name = name.trim();
+    let path = std::path::Path::new(name);
+    if !is_valid_dir_name(name)
+        || name == "."
+        || name == ".."
+        || name.starts_with(['/', '\\'])
+        || path.is_absolute()
+        || path.components().count() != 1
+        || path.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::RootDir
+            )
+        })
+    {
+        return invalid_dir_name();
+    }
+    Ok(name)
+}
+
 fn invalid_dir_name<T>() -> AppResult<T> {
     fail("workspace.invalid-name", "Nombre de carpeta no válido")
 }
@@ -254,10 +276,10 @@ impl InitRepositoryHandler {
 #[async_trait]
 impl Handler<InitRepository> for InitRepositoryHandler {
     async fn handle(&self, p: InitRepository, _ctx: &Ctx) -> AppResult<PathDto> {
-        let name = p.name.trim();
-        if !is_valid_dir_name(name) || name == "." || name == ".." {
-            return invalid_dir_name();
-        }
+        let name = match safe_dir_name(&p.name) {
+            Ok(name) => name,
+            Err(e) => return Err(e),
+        };
         let branch = BranchName::new(&p.initial_branch)?;
         let path = self.factory.join_path(&p.parent_dir, name);
         if self
@@ -314,9 +336,10 @@ impl Handler<CloneRepository> for CloneRepositoryHandler {
             "" => url.suggested_directory_name(),
             d => d.to_string(),
         };
-        if !is_valid_dir_name(&dir) {
-            return invalid_dir_name();
-        }
+        let dir = match safe_dir_name(&dir) {
+            Ok(dir) => dir.to_string(),
+            Err(e) => return Err(e),
+        };
         let branch = match p.branch.as_deref().filter(|b| !b.is_empty()) {
             Some(b) => Some(BranchName::new(b)?.value().to_string()),
             None => None,
@@ -832,10 +855,13 @@ mod tests {
             ..clone_msg(url, "b")
         };
         assert_eq!(run(&h, bad_depth).unwrap_err().code, "clone.invalid-depth");
-        assert_eq!(
-            run(&h, clone_msg(url, "a/b")).unwrap_err().code,
-            "workspace.invalid-name"
-        );
+        for name in [".", "..", " ../ ", "a/b", "/absolute", "a/../b", r"C:\dir"] {
+            assert_eq!(
+                run(&h, clone_msg(url, name)).unwrap_err().code,
+                "workspace.invalid-name",
+                "{name:?}"
+            );
+        }
         assert!(f.calls().is_empty());
         let good = CloneRepository {
             branch: Some(" dev ".into()),

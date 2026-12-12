@@ -766,7 +766,7 @@ impl Handler<Commit> for CommitHandler {
 /// Una referencia de git no vacía que no se pueda confundir con una opción.
 fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
     let r = raw.trim();
-    if r.is_empty() || raw.starts_with('-') {
+    if r.is_empty() || r.starts_with('-') {
         fail("vc.invalid-ref", message)
     } else {
         Ok(r)
@@ -2622,7 +2622,33 @@ mod tests {
             repo: "/r".into(),
             reference: r.into(),
         };
-        assert_eq!(run(&h, co("--force")).unwrap_err().code, "vc.invalid-ref");
+        for option in ["--force", " -f", "\t--force", "\n--hard"] {
+            assert_eq!(run(&h, co(option)).unwrap_err().code, "vc.invalid-ref");
+            let branch = CreateBranch {
+                repo: "/r".into(),
+                name: "ok".into(),
+                from: option.into(),
+                checkout: false,
+            };
+            assert_eq!(
+                run(&CreateBranchHandler::new(b.clone()), branch)
+                    .unwrap_err()
+                    .code,
+                "vc.invalid-ref"
+            );
+            let tag = CreateTag {
+                repo: "/r".into(),
+                name: "v1".into(),
+                target: option.into(),
+                message: None,
+            };
+            assert_eq!(
+                run(&CreateTagHandler::new(Arc::new(FakeTags::default())), tag)
+                    .unwrap_err()
+                    .code,
+                "vc.invalid-ref"
+            );
+        }
         assert!(run(&h, co(" ")).is_err());
         assert!(run(&h, co(" main ")).is_ok());
         assert_eq!(b.calls(), ["checkout:main"]);
