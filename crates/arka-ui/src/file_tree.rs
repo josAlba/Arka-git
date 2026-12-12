@@ -189,26 +189,30 @@ struct DirNode {
     /// Ruta normalizada con `/` (solo para claves internas).
     path: String,
     children: Vec<Node>,
+    /// #333: totales del subárbol, precalculados en `FileTree::build` (ver `DirNode::totals`).
+    files: usize,
+    additions: u32,
+    deletions: u32,
 }
 
 impl Node {
     fn file_count(&self) -> usize {
         match self {
-            Self::Dir(dir) => dir.file_count(),
+            Self::Dir(dir) => dir.files,
             Self::File { .. } => 1,
         }
     }
 
     fn additions(&self) -> u32 {
         match self {
-            Self::Dir(dir) => dir.additions(),
+            Self::Dir(dir) => dir.additions,
             Self::File { file, .. } => file.additions,
         }
     }
 
     fn deletions(&self) -> u32 {
         match self {
-            Self::Dir(dir) => dir.deletions(),
+            Self::Dir(dir) => dir.deletions,
             Self::File { file, .. } => file.deletions,
         }
     }
@@ -222,23 +226,31 @@ impl Node {
 }
 
 impl DirNode {
-    fn file_count(&self) -> usize {
-        self.children.iter().map(Node::file_count).sum()
+    fn new(name: String, path: String) -> Self {
+        Self {
+            name,
+            path,
+            children: Vec::new(),
+            files: 0,
+            additions: 0,
+            deletions: 0,
+        }
     }
 
-    fn additions(&self) -> u32 {
-        self.children.iter().map(Node::additions).sum()
-    }
-
-    fn deletions(&self) -> u32 {
-        self.children.iter().map(Node::deletions).sum()
-    }
-
-    fn matches(&self, query: &str) -> bool {
-        self.children.iter().any(|child| match child {
-            Node::Dir(dir) => dir.matches(query),
-            Node::File { file, .. } => file.matches(query),
-        })
+    /// Calcula los totales de abajo arriba en una sola pasada (O(nodos)).
+    fn totals(&mut self) {
+        let (mut files, mut additions, mut deletions) = (0, 0u32, 0u32);
+        for child in &mut self.children {
+            if let Node::Dir(dir) = child {
+                dir.totals();
+            }
+            files += child.file_count();
+            additions = additions.saturating_add(child.additions());
+            deletions = deletions.saturating_add(child.deletions());
+        }
+        self.files = files;
+        self.additions = additions;
+        self.deletions = deletions;
     }
 
     fn keys(&self, out: &mut Vec<String>) {
@@ -298,6 +310,11 @@ impl FileTree {
             }
         }
         sort_nodes(&mut roots);
+        for node in &mut roots {
+            if let Node::Dir(dir) = node {
+                dir.totals();
+            }
+        }
         Self { roots }
     }
 
@@ -333,11 +350,20 @@ impl FileTree {
     /// Con filtro activo se muestran solo los archivos que coinciden y sus carpetas
     /// antecesoras, forzando la expansión para que el resultado sea visible.
     pub fn rows(&self, collapsed: &HashSet<String>, filter: &str) -> Vec<TreeRow> {
+        self.rows_counted(collapsed, filter).0
+    }
+
+    /// `rows` más el número de nodos visitados (#333: cada nodo se visita como mucho una vez).
+    fn rows_counted(&self, collapsed: &HashSet<String>, filter: &str) -> (Vec<TreeRow>, usize) {
         let query = filter.trim().to_lowercase();
-        let filtering = !query.is_empty();
-        let mut out = Vec::new();
-        walk(&self.roots, 0, collapsed, filtering, &query, &mut out);
-        out
+        let mut walker = Walker {
+            collapsed,
+            query: (!query.is_empty()).then_some(query.as_str()),
+            out: Vec::new(),
+            visits: 0,
+        };
+        walker.walk(&self.roots, 0);
+        (walker.out, walker.visits)
     }
 }
 
@@ -361,11 +387,7 @@ fn insert(nodes: &mut Vec<Node>, prefix: &str, segments: &[String], file: TreeFi
         .iter()
         .position(|node| matches!(node, Node::Dir(dir) if dir.path == path))
         .unwrap_or_else(|| {
-            nodes.push(Node::Dir(DirNode {
-                name: head.clone(),
-                path: path.clone(),
-                children: Vec::new(),
-            }));
+            nodes.push(Node::Dir(DirNode::new(head.clone(), path.clone())));
             nodes.len() - 1
         });
     if let Node::Dir(dir) = &mut nodes[index] {
@@ -391,55 +413,72 @@ fn sort_nodes(nodes: &mut [Node]) {
     }
 }
 
-fn walk(
-    nodes: &[Node],
-    depth: usize,
-    collapsed: &HashSet<String>,
-    filtering: bool,
-    query: &str,
-    out: &mut Vec<TreeRow>,
-) {
-    for node in nodes {
-        match node {
-            Node::Dir(dir) => {
-                if filtering && !dir.matches(query) {
-                    continue;
+/// Recorrido en profundidad que aplana el árbol (#333: O(filas) sin filtro, O(nodos) con él).
+struct Walker<'a> {
+    collapsed: &'a HashSet<String>,
+    /// Filtro ya normalizado; `None` sin filtro.
+    query: Option<&'a str>,
+    out: Vec<TreeRow>,
+    visits: usize,
+}
+
+impl Walker<'_> {
+    /// Pinta `nodes` y devuelve si alguno coincide con el filtro (siempre `true` sin filtro).
+    ///
+    /// Con filtro, la fila de cada carpeta se reserva antes de recorrer sus hijos y se
+    /// descarta si ninguno coincide: así no hace falta una pasada previa de coincidencias.
+    fn walk(&mut self, nodes: &[Node], depth: usize) -> bool {
+        let mut any = false;
+        for node in nodes {
+            self.visits += 1;
+            match node {
+                Node::Dir(dir) => {
+                    let expanded = self.query.is_some() || !self.collapsed.contains(&dir.path);
+                    let at = self.out.len();
+                    self.out.push(TreeRow {
+                        key: format!("d:{}", dir.path),
+                        name: dir.name.clone(),
+                        path: dir.path.clone(),
+                        depth,
+                        kind: RowKind::Dir,
+                        expanded,
+                        file: None,
+                        files: dir.files,
+                        additions: dir.additions,
+                        deletions: dir.deletions,
+                    });
+                    let matched = if expanded {
+                        self.walk(&dir.children, depth + 1)
+                    } else {
+                        true
+                    };
+                    if matched {
+                        any = true;
+                    } else {
+                        self.out.truncate(at);
+                    }
                 }
-                let expanded = filtering || !collapsed.contains(&dir.path);
-                out.push(TreeRow {
-                    key: format!("d:{}", dir.path),
-                    name: dir.name.clone(),
-                    path: dir.path.clone(),
-                    depth,
-                    kind: RowKind::Dir,
-                    expanded,
-                    file: None,
-                    files: dir.file_count(),
-                    additions: dir.additions(),
-                    deletions: dir.deletions(),
-                });
-                if expanded {
-                    walk(&dir.children, depth + 1, collapsed, filtering, query, out);
+                Node::File { name, file } => {
+                    if self.query.is_some_and(|query| !file.matches(query)) {
+                        continue;
+                    }
+                    any = true;
+                    self.out.push(TreeRow {
+                        key: format!("f:{}", file.path),
+                        name: name.clone(),
+                        path: file.path.clone(),
+                        depth,
+                        kind: RowKind::File,
+                        expanded: false,
+                        file: Some(file.clone()),
+                        files: 1,
+                        additions: file.additions,
+                        deletions: file.deletions,
+                    });
                 }
-            }
-            Node::File { name, file } => {
-                if filtering && !file.matches(query) {
-                    continue;
-                }
-                out.push(TreeRow {
-                    key: format!("f:{}", file.path),
-                    name: name.clone(),
-                    path: file.path.clone(),
-                    depth,
-                    kind: RowKind::File,
-                    expanded: false,
-                    file: Some(file.clone()),
-                    files: 1,
-                    additions: file.additions,
-                    deletions: file.deletions,
-                });
             }
         }
+        any
     }
 }
 
@@ -872,5 +911,55 @@ mod tests {
         assert!(groups.summary().contains("preparado"));
         assert!(!groups.is_empty());
         assert!(WipGroups::default().is_empty());
+    }
+
+    /// Árbol profundo: `n` carpetas anidadas (`d0/d1/…`) con `per_dir` archivos en cada una.
+    fn deep_tree(n: usize, per_dir: usize) -> (FileTree, usize) {
+        let mut files = Vec::new();
+        let mut prefix = String::new();
+        for depth in 0..n {
+            prefix.push_str(&format!("d{depth}/"));
+            for i in 0..per_dir {
+                files.push(f(
+                    &format!("{prefix}f{depth}_{i}.rs"),
+                    ChangeStatus::Modified,
+                ));
+            }
+        }
+        let nodes = n + n * per_dir;
+        (FileTree::build(files), nodes)
+    }
+
+    #[test]
+    fn f_04_filtrar_visita_cada_nodo_una_sola_vez() {
+        // #333: los agregados vienen precalculados de `build`; `rows` no rescanea subárboles.
+        let (tree, nodes) = deep_tree(200, 10);
+        let (rows, visits) = tree.rows_counted(&HashSet::new(), "f199_");
+        assert_eq!(rows.iter().filter(|r| !r.is_dir()).count(), 10);
+        assert!(visits <= nodes, "{visits} visitas para {nodes} nodos");
+        let (_, visits) = tree.rows_counted(&HashSet::new(), "");
+        assert!(visits <= nodes, "{visits} visitas para {nodes} nodos");
+    }
+
+    #[test]
+    fn f_04_los_agregados_precalculados_no_cambian_con_el_filtro() {
+        let (tree, _) = deep_tree(3, 2);
+        let rows = tree.rows(&HashSet::new(), "f2_");
+        let root = rows.first().expect("carpeta raíz");
+        assert_eq!(root.path, "d0");
+        // La carpeta muestra sus totales reales aunque el filtro oculte archivos.
+        assert_eq!(root.files, 6);
+        assert_eq!(rows.iter().filter(|r| !r.is_dir()).count(), 2);
+        assert_eq!(tree.file_count(), 6);
+    }
+
+    #[test]
+    fn f_04_una_carpeta_colapsada_no_se_recorre() {
+        let (tree, _) = deep_tree(50, 4);
+        let collapsed: HashSet<String> = ["d0".to_string()].into();
+        let (rows, visits) = tree.rows_counted(&collapsed, "");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].files, 200);
+        assert_eq!(visits, 1);
     }
 }
