@@ -1080,7 +1080,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     });
     let tags = use_async(move || {
         state.tick.track();
-        call(VcTags { repo: current() })
+        call(VcTags {
+            repo: current(),
+            remote: false,
+        })
     });
     // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
     let initializing = RwSignal::new(true);

@@ -171,7 +171,11 @@ pub struct TagPushResult {
 /// F-10: etiquetas locales y su publicación en el remoto.
 #[async_trait]
 pub trait TagGateway: Send + Sync {
+    /// Tags locales. No hace red: `published` sale de lo último que se supo del remoto
+    /// (consulta bajo demanda, pushes y borrados remotos).
     async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>>;
+    /// Consulta el remoto (red) y actualiza qué tags están publicados.
+    async fn refresh_published(&self, repo: &str) -> AppResult<()>;
     /// `message: None` crea un tag ligero; con mensaje, uno anotado.
     async fn create(
         &self,

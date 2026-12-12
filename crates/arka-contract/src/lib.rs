@@ -1838,6 +1838,10 @@ message!(StashDrop, "vc.stashDrop", Command, ());
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcTags {
     pub repo: String,
+    /// `true` consulta el remoto (red) para saber qué tags están publicados; `false` (por
+    /// defecto) lista solo el estado local y lo último que se supo del remoto.
+    #[serde(default)]
+    pub remote: bool,
 }
 message!(VcTags, "vc.tags", Query, Vec<TagInfoDto>);
 

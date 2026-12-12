@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use arka_contract::{
     CreateTag, DeleteTag, OperationOutcomeDto, PushTags, SignatureDto, Stash, StashApply,
     StashDrop, StashDto, StashPop, TagInfoDto, TagPushResultDto, VcStashDiff, VcStatus,
-    VcTagSignatures,
+    VcTagSignatures, VcTags,
 };
 use leptos::prelude::*;
 
@@ -1042,6 +1042,25 @@ pub fn TagsSection(
         });
     });
 
+    // #326: abrir el repo no hace red; qué tags están publicados se consulta bajo demanda.
+    let checking = RwSignal::new(false);
+    let check_remote = move || {
+        if checking.get_untracked() {
+            return;
+        }
+        checking.set(true);
+        let repo = path.get_value();
+        spawn(async move {
+            match call(VcTags { repo, remote: true }).await {
+                Ok(list) => {
+                    tags.data.try_set(Some(list));
+                }
+                Err(e) => store.report(&e, &t("tags.check_remote_failed")),
+            }
+            checking.try_set(false);
+        });
+    };
+
     let count = move || tags.data.with(|s| s.as_ref().map_or(0, Vec::len));
     let all_names = move || {
         tags.data
@@ -1069,6 +1088,15 @@ pub fn TagsSection(
                 <span class="icon"><Icon name="tag" /></span>
                 <span class="grow sec-label">"Tags"</span>
                 <span class="sec-count">{count}</span>
+            </button>
+            <button
+                class="btn ghost sm sec-action"
+                aria-label=move || t("tags.check_remote")
+                title=move || if has_remote.get() { t("tags.check_remote_hint") } else { t("tags.no_remote") }
+                disabled=move || !has_remote.get() || checking.get()
+                on:click=move |_| check_remote()
+            >
+                <Icon name="refresh" />
             </button>
             <button
                 class="btn ghost sm sec-action"

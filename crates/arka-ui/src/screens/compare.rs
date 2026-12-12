@@ -144,6 +144,7 @@ pub fn CompareView(
     let tags = use_async(move || {
         call(VcTags {
             repo: path.get_value(),
+            remote: false,
         })
     });
     let gh = use_async(|| call(GhStatus));

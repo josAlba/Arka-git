@@ -372,6 +372,10 @@ Escenario: Fetch automático desactivado
 
 ## F-10 · Tags — P1
 - Crear ligero/anotado, borrar local/remoto, push de tags.
+- Listar tags no hace red: el panel muestra el estado local al instante. Qué tags están publicados se consulta bajo
+  demanda («Comprobar tags publicados», `git ls-remote --tags`) y se actualiza tras publicar o borrar en el remoto.
+- Publicar N tags usa un único `git push --porcelain` con todos los refspecs y devuelve el resultado de cada tag
+  (#326).
 
 ## F-11 · Historial de archivo y blame — P1
 - Historial de un archivo (`--follow`) y blame con autor/fecha por línea.

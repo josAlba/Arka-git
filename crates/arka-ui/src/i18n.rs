@@ -3897,6 +3897,21 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("tags.publish", "Publicar", "Publish"),
     entry!(
+        "tags.check_remote",
+        "Comprobar tags publicados",
+        "Check published tags"
+    ),
+    entry!(
+        "tags.check_remote_hint",
+        "Consulta el remoto para saber qué tags están publicados",
+        "Ask the remote which tags are published"
+    ),
+    entry!(
+        "tags.check_remote_failed",
+        "No se pudo consultar el remoto",
+        "Could not reach the remote"
+    ),
+    entry!(
         "tags.publish_all",
         "Publicar todos los tags",
         "Publish all tags"

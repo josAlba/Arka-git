@@ -1,7 +1,8 @@
 //! Adaptadores de `version-control` sobre la CLI de git.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use arka_contract::{
@@ -23,7 +24,7 @@ use async_trait::async_trait;
 
 use super::parsers::{
     BRANCH_FORMAT, DETAIL_FORMAT, LOG_FORMAT, STASH_LIST_FORMAT, TAG_LIST_FORMAT,
-    parse_commit_files, parse_log, parse_refs, parse_status_v2,
+    parse_commit_files, parse_log, parse_push_porcelain, parse_refs, parse_status_v2,
 };
 use super::runner::{GitOptions, GitRunner, check};
 use crate::git_args;
@@ -800,14 +801,28 @@ impl StashGateway for GitStashes {
 
 // ───────────────────────────── Tags (F-10) ─────────────────────────────
 
+/// #326: qué tags se sabe que están publicados, por repositorio. Se llena bajo demanda
+/// (`refresh_published`) y se actualiza con cada push o borrado remoto; listar no hace red.
+type PublishedCache = Arc<Mutex<HashMap<String, HashSet<String>>>>;
+
 #[derive(Clone)]
 pub struct GitTags {
     git: GitRunner,
+    published: PublishedCache,
 }
 
 impl GitTags {
     pub fn new(git: GitRunner) -> Self {
-        Self { git }
+        Self {
+            git,
+            published: PublishedCache::default(),
+        }
+    }
+
+    fn cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, HashSet<String>>> {
+        self.published
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Remoto preferido (`origin`) o el primero configurado.
@@ -830,30 +845,6 @@ impl GitTags {
                 )
             })
     }
-
-    /// Tags que existen en el remoto preferido, consultados sin modificar nada.
-    /// Con un límite corto: si el remoto no responde, los tags quedan como «solo local».
-    async fn published_names(&self, repo: &str) -> Vec<String> {
-        let Ok(remote) = self.remote(repo).await else {
-            return Vec::new();
-        };
-        let opts = GitOptions {
-            timeout: Some(Duration::from_secs(4)),
-            ..Default::default()
-        };
-        let out = self
-            .git
-            .run_raw(Some(repo), &git_args!["ls-remote", "--tags", remote], &opts)
-            .await;
-        if out.code != 0 {
-            return Vec::new();
-        }
-        out.stdout
-            .lines()
-            .filter_map(|l| l.split_once("refs/tags/"))
-            .map(|(_, name)| name.trim_end_matches("^{}").to_string())
-            .collect()
-    }
 }
 
 #[async_trait]
@@ -870,12 +861,28 @@ impl TagGateway for GitTags {
                 ],
             )
             .await?;
-        let published = self.published_names(repo).await;
         let mut tags = parse_tag_list(&out);
-        for tag in &mut tags {
-            tag.published = published.iter().any(|n| n == &tag.name);
+        if let Some(published) = self.cache().get(repo) {
+            for tag in &mut tags {
+                tag.published = published.contains(&tag.name);
+            }
         }
         Ok(tags)
+    }
+
+    async fn refresh_published(&self, repo: &str) -> AppResult<()> {
+        let remote = self.remote(repo).await?;
+        let out = self
+            .git
+            .exec(repo, &git_args!["ls-remote", "--tags", remote])
+            .await?;
+        let names = out
+            .lines()
+            .filter_map(|l| l.split_once("refs/tags/"))
+            .map(|(_, name)| name.trim_end_matches("^{}").to_string())
+            .collect();
+        self.cache().insert(repo.to_string(), names);
+        Ok(())
     }
 
     async fn create(
@@ -906,6 +913,9 @@ impl TagGateway for GitTags {
                     &git_args!["push", "--progress", remote, format!(":refs/tags/{name}")],
                 )
                 .await?;
+            if let Some(published) = self.cache().get_mut(repo) {
+                published.remove(name);
+            }
         }
         self.git
             .exec(repo, &git_args!["tag", "-d", name])
@@ -913,40 +923,58 @@ impl TagGateway for GitTags {
             .map(drop)
     }
 
+    /// #326: un único `git push --porcelain` con todos los refspecs y resultado por tag.
     async fn push(
         &self,
         repo: &str,
         names: &[String],
         progress: Option<Progress>,
     ) -> AppResult<Vec<TagPushResult>> {
+        let names = names
+            .iter()
+            .map(|n| safe_ref(n))
+            .collect::<AppResult<Vec<_>>>()?;
         let remote = self.remote(repo).await?;
-        let mut results = Vec::with_capacity(names.len());
-        for name in names {
-            let name = safe_ref(name)?;
-            let out = self
-                .git
-                .run_raw(
-                    Some(repo),
-                    &git_args![
-                        "push",
-                        "--progress",
-                        remote.clone(),
-                        format!("refs/tags/{name}")
-                    ],
-                    &GitOptions::with_progress(progress.clone()),
-                )
-                .await;
-            let message = out
-                .stderr
-                .lines()
-                .rfind(|l| !l.trim().is_empty())
-                .map(str::to_string);
-            results.push(TagPushResult {
-                name: name.to_string(),
-                ok: out.code == 0,
-                message,
-            });
+        if names.is_empty() {
+            return Ok(Vec::new());
         }
+        let mut args = git_args!["push", "--porcelain", "--progress", remote];
+        args.extend(names.iter().map(|n| format!("refs/tags/{n}")));
+        let out = self
+            .git
+            .run_raw(Some(repo), &args, &GitOptions::with_progress(progress))
+            .await;
+        if out.interrupted.is_some() {
+            return check(out, &[0]).map(|_| Vec::new());
+        }
+        let refs = parse_push_porcelain(&out.stdout);
+        let failure = out
+            .stderr
+            .lines()
+            .rfind(|l| !l.trim().is_empty())
+            .map(str::to_string);
+        let results: Vec<TagPushResult> = names
+            .iter()
+            .map(|name| {
+                let dst = format!("refs/tags/{name}");
+                match refs.iter().find(|r| r.dst == dst) {
+                    Some(r) => TagPushResult {
+                        name: (*name).to_string(),
+                        ok: r.ok,
+                        message: (!r.summary.is_empty()).then(|| r.summary.clone()),
+                    },
+                    // git no llegó a informar de esta referencia (p. ej. sin conexión).
+                    None => TagPushResult {
+                        name: (*name).to_string(),
+                        ok: false,
+                        message: failure.clone(),
+                    },
+                }
+            })
+            .collect();
+        let mut cache = self.cache();
+        let published = cache.entry(repo.to_string()).or_default();
+        published.extend(results.iter().filter(|r| r.ok).map(|r| r.name.clone()));
         Ok(results)
     }
 }
