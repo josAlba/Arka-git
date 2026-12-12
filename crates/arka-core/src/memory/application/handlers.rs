@@ -25,7 +25,7 @@ use crate::memory::domain::eval;
 use crate::memory::domain::evolution::evolution_dto;
 use crate::memory::domain::module_map::build_module_map;
 use crate::memory::domain::redaction::SecretsPolicy;
-use crate::memory::domain::repo_map::{ranked_symbols, repo_map_from};
+use crate::memory::domain::repo_map::{ranked_with, repo_map_from};
 use crate::memory::domain::types::{Confidence, IndexMeta, Node, Snapshot, SymbolHit};
 use crate::shared::{AppResult, Ctx, DomainError};
 
@@ -415,7 +415,8 @@ impl MemoryService {
 
     pub async fn god_nodes(&self, repo: &str, limit: u32) -> AppResult<Vec<RepoMapSymbolDto>> {
         let snapshot = self.snapshot_or_empty(repo).await?;
-        Ok(ranked_symbols(&snapshot)
+        let index = snapshot.index();
+        Ok(ranked_with(&snapshot, &index)
             .into_iter()
             .take(limit.clamp(1, 200) as usize)
             .map(|(score, n)| RepoMapSymbolDto {
@@ -425,7 +426,7 @@ impl MemoryService {
                 path: n.path.clone(),
                 line: n.start_line,
                 score: score.min(u32::MAX as u64) as u32,
-                tests: snapshot.tests_of(&n.id).len() as u64,
+                tests: index.test_count(&n.id),
             })
             .collect())
     }

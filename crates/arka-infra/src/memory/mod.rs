@@ -1,6 +1,7 @@
 //! F-21: adaptadores del índice de contexto: SQLite por repositorio, worktree y vigía.
 
 pub mod commits;
+pub mod incremental;
 pub mod indexer;
 pub mod reviewer;
 pub mod source;
