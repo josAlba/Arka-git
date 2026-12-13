@@ -60,6 +60,40 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   franja. Lo comprueba `crates/arka-ui/tests/side_stripes.rs`. Nada de glifos de texto como iconos («>_», «+»): se
   usan los iconos `terminal` y `plus`.
 
+- **Tonos de acción (#360)**: cada familia de acciones tiene un color propio que se pinta como un **degradado
+  suave en el trazo del icono** (nunca en el texto ni en el fondo del botón), igual en la barra del repositorio,
+  sus menús, la paleta de comandos y las secciones Stashes/Tags de la barra lateral. Los colores son tokens
+  `--tone-<clave>-from/-to` en los dos bloques de tema: pastel en oscuro y más saturados y oscuros en claro.
+  Cada extremo cumple **≥ 3:1** (WCAG 1.4.11) sobre `--bg-1` y `--bg-3` en ambos temas; lo comprueba
+  `action_tone.rs`. El componente `ToneDefs` declara una vez los `<linearGradient>` (`userSpaceOnUse` sobre la
+  caja 24×24, para que las líneas rectas no pierdan el trazo) y `Icon` recibe `tone=Tone::…`. Una acción
+  deshabilitada vuelve a `currentColor`. Las vistas, paneles y ajustes no llevan tono.
+
+  | Tono (`Tone`) | Acciones | Oscuro | Claro |
+  |---|---|---|---|
+  | `fetch` | Traer | cian | cian oscuro |
+  | `pull` | Actualizar | ámbar | ámbar tostado |
+  | `push` | Publicar / Push | índigo | índigo |
+  | `branch` | Rama, revelar rama | menta | verde azulado |
+  | `stash` | Stash, Pop, Aplicar | lavanda | violeta |
+  | `integrate` | Integrar: merge, rebase, parches; comparar | rosa | frambuesa |
+  | `undo` | Deshacer, reflog | pizarra | pizarra |
+  | `commit` | Commit, revelar commit | verde | verde |
+  | `tag` | Tags | melocotón | teja |
+  | `worktree` | Worktrees | lima | oliva |
+  | `ai` | Asistente | rosa → violeta | magenta → violeta |
+  | `danger` | Reset, borrar un stash | coral | rojo |
+
+- **Iconos (#360)**: Lucide (ISC) en `crates/arka-ui/src/icons/`, registrados en `icon_set.rs`. Las acciones de
+  git usan los iconos específicos: `fetch` (cloud-download), `pull` (arrow-down-to-line), `push`
+  (arrow-up-from-line), `branch-plus` (git-branch-plus), `merge` (git-merge), `stash-save` / `stash-pop`
+  (archive-arrow-down/up). En la barra, sus menús y la paleta el trazo baja a 1,75 px.
+
+- **Trazo del grafo (F-02.1, #374)**: codos de radio fijo (medio carril, como mucho ¼ de fila) en vez de
+  Bézier que recorren toda la distancia en una fila; `stroke-linecap` y `stroke-linejoin` redondos; nodo
+  macizo para commits normales y anillo hueco (relleno `--bg-0`, borde del color del carril) para merges.
+  Los colores `--lane-0` … `--lane-7` cumplen 3:1 sobre `--bg-0`, `--bg-1` y `--bg-2` en los dos temas
+  (`tests/design_tokens.rs`). Sin animaciones nuevas.
 - **Grafo inmersivo (F-02.5, #173)**: modal solo de grafo con metáfora de plano de metro; lo que no coincide
   con los filtros se atenúa (opacidad ~20 % y gris) en vez de desaparecer. Las animaciones respetan
   `prefers-reduced-motion`; la regla global solo quita transiciones y animaciones (no `transform`, que romperría
@@ -81,6 +115,18 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
 `TextInput` · `Select` · `Toggle` · `Chip` · `Badge` · `Tabs` · `Dialog` · `Toast` · `EmptyState` · `Spinner` ·
 `Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel` ·
 `ErrorState` · `CommitForm` · `ViewHeader`.
+
+### Diálogos (#363)
+- `Dialog` tiene variantes (`dialog_kind.rs`): `Plain` (por defecto, clase `dialog`), `Info`, `Confirm` y
+  `Danger`. Cada variante pone un icono con su tono en la cabecera (o el que se pase con `icon`) junto al título y
+  al subtítulo. La × de la esquina solo aparece cuando el diálogo no tiene pie: con pie ya hay
+  «Cerrar»/«Cancelar» y serían dos controles con el mismo nombre. Va al final del DOM para no robar el foco
+  inicial; los wizards no la llevan (siempre tienen «Cancelar»). En `Danger` el foco
+  empieza en «Cancelar» (`.dialog-cancel`) y el borde y la acción primaria llevan acento rojo. Los wizards
+  heredan el acento cuando el paso confirma algo destructivo (`next_danger`), sin perder el resumen de la regla 6.
+- Fondo con `backdrop-filter: blur` (también en la paleta), elevación según el tema y entrada de `--dur-2`
+  (sin animación con `prefers-reduced-motion`). El pie lleva las secundarias a la izquierda y la primaria a la
+  derecha.
 
 ### Ajustes (#286)
 - **General** se divide en subsecciones con encabezado: Apariencia (tema, idioma), Herramientas (rutas de git y `gh`,
@@ -109,6 +155,9 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   el texto pasa a solo lectores de pantalla: queda el icono, el nombre accesible sigue siendo «Generar con IA»
   y el `title` explica la acción o por qué está deshabilitado. El botón Commit deshabilitado enlaza con
   `aria-describedby` la pista que explica el motivo.
+- **Tarjeta de commit (#362)**: resumen, descripción y pie dentro de una tarjeta con `--radius-lg` que resalta
+  el borde al enfocar. El ✦ de IA (`btn ai`, tono `ai`) va dentro del campo de resumen. El botón de commit es
+  circular, con su rótulo para lectores y en el `title`. Las opciones son casillas nativas con `accent-color`.
 
 
 ### Cabecera y estado (#276, #278)
@@ -197,6 +246,9 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   un único listener global para que la ayuda y la ejecución no diverjan. `Ctrl/Cmd+Enter` sigue funcionando
   dentro del formulario de commit y, fuera de un campo de texto, lleva el foco al resumen.
 - Con el foco en `input`/`textarea`/`select`/`contenteditable` no se disparan atajos globales, salvo `Ctrl/Cmd+K`.
+- **Chips (#363)**: los prefijos de filtro (F-53.7) se pintan como píldoras dentro del campo, cada una con su
+  icono y su ×. Los resultados llevan iconos de color (tonos de #360), cabeceras de sección en versalitas
+  monoespaciadas y una fila activa con un tinte suave. La pista de prefijos va en el pie.
 
 ## i18n
 - Diccionarios `es` y `en` en `crates/arka-ui/src/i18n.rs`; claves semánticas por pantalla

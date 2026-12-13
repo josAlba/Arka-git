@@ -768,7 +768,9 @@ impl Handler<Commit> for CommitHandler {
                 "No hay cambios en staged para hacer commit",
             );
         }
-        self.wt.commit(&p.repo, &message.to_string(), p.amend).await
+        self.wt
+            .commit(&p.repo, &message.to_string(), p.amend, p.no_verify)
+            .await
     }
 }
 
@@ -956,6 +958,7 @@ impl Handler<VcStashes> for StashesQueryHandler {
                 message: s.message,
                 branch: s.branch,
                 date: s.date,
+                base: s.base,
             })
             .collect())
     }
@@ -1531,6 +1534,7 @@ mod tests {
             summary: summary.into(),
             body: body.into(),
             amend,
+            no_verify: false,
         }
     }
 
@@ -1921,14 +1925,36 @@ mod tests {
         let first = run(&handler, vc_history(HistoryFilterDto::default(), 0, 2)).unwrap();
         assert_eq!(first.rows.len(), 2);
         assert!(first.has_more);
-        // La entrada `a` solo es la sonda de `has_more`: no debe convertir aún la arista de `y`
-        // en un fork (el handler anterior calculaba el layout solo del prefijo pedido).
-        assert!(first.rows[1].edges.contains(&GraphEdgeDto {
-            from: 1,
-            to: 1,
-            kind: EdgeKind::Straight
-        }));
-        assert!(!first.rows[1].edges.iter().any(|e| e.kind == EdgeKind::Fork));
+        // La entrada `a` solo es la sonda de `has_more`: no debe cambiar las aristas de `y`
+        // (el handler anterior calculaba el layout solo del prefijo pedido). Desde #374, `y`
+        // se une al carril de `x` en su propia fila porque los dos esperan a `a`: ese fork
+        // sale de la página pedida, no de la sonda.
+        assert_eq!(
+            first.rows[1].edges,
+            [
+                GraphEdgeDto {
+                    from: 0,
+                    to: 0,
+                    kind: EdgeKind::Straight
+                },
+                GraphEdgeDto {
+                    from: 1,
+                    to: 0,
+                    kind: EdgeKind::Fork
+                }
+            ]
+        );
+        let alone = crate::version_control::domain::graph_layout::layout_graph(&[
+            crate::version_control::domain::graph_layout::GraphCommitInput {
+                hash: "x".into(),
+                parents: vec!["a".into()],
+            },
+            crate::version_control::domain::graph_layout::GraphCommitInput {
+                hash: "y".into(),
+                parents: vec!["a".into()],
+            },
+        ]);
+        assert_eq!(first.rows[1].edges, alone[1].edges);
         let last = run(&handler, vc_history(HistoryFilterDto::default(), 2, 2)).unwrap();
         assert_eq!(last.rows.len(), 1);
         assert_eq!(last.rows[0].hash, "a");
@@ -2202,6 +2228,35 @@ mod tests {
             *wt.commits.lock().unwrap(),
             vec![("feat: x\n\ndetalle".to_string(), false)]
         );
+    }
+
+    #[test]
+    fn i362_saltar_hooks_llega_al_puerto() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        wt.current.lock().unwrap().files =
+            vec![file("a", FileState::Modified, FileState::Unmodified)];
+        let mut msg = commit("feat: x", "", false);
+        msg.no_verify = true;
+        run(&CommitHandler::new(wt.clone()), msg).unwrap();
+        assert!(
+            wt.calls
+                .lock()
+                .unwrap()
+                .contains(&"commit-no-verify:".to_string())
+        );
+        run(
+            &CommitHandler::new(wt.clone()),
+            commit("feat: y", "", false),
+        )
+        .unwrap();
+        let skips = wt
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.starts_with("commit-no-verify"))
+            .count();
+        assert_eq!(skips, 1, "sin la casilla no se salta ningún hook");
     }
 
     #[test]
@@ -3029,6 +3084,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         run(
             &StashPopHandler::new(stashes.clone()),
@@ -3100,6 +3156,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: Some("base1".into()),
         });
         let out = run(
             &StashesQueryHandler::new(fake),
@@ -3110,6 +3167,11 @@ mod tests {
         assert_eq!(out[0].index, 2);
         assert_eq!(out[0].message, "wip");
         assert_eq!(out[0].branch.as_deref(), Some("main"));
+        assert_eq!(
+            out[0].base.as_deref(),
+            Some("base1"),
+            "#364: base para el grafo"
+        );
     }
 
     #[test]
@@ -3125,6 +3187,7 @@ mod tests {
                 message: format!("wip {index}"),
                 branch: Some("main".into()),
                 date: "2026-12-01T10:00:00+01:00".into(),
+                base: None,
             });
         }
         assert_eq!(
@@ -3212,6 +3275,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         let e = run(
             &StashDropHandler::new(fake.clone()),
@@ -3237,6 +3301,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         let out = run(
             &StashApplyHandler::new(fake),

@@ -5,22 +5,20 @@ use arka_contract::{
     Checkout, CommitDetailDto, Discard, ErrorDto, ExplainCommit, FilterChipDto, FilterKey,
     GRAPH_SCALE_MAX, GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto,
     GraphRowDto, HistoryFilterDto, MergeStrategyDto, MergesFilter, RefKind, SettingsPatch,
-    SignatureDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches, VcCommitDetail,
-    VcCommitFileDiff, VcCommitSignatures, VcHistory,
+    SignatureDto, StashDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches,
+    VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
 };
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::binary_diff::commit_sides;
 use crate::branch_checkout::{checkout_targets, discard_plan};
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
+use crate::branch_pair::BranchRef;
 use crate::components::archive_wizard::ArchiveWizard;
-use crate::components::blob_viewer::BlobSides;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::commit_notes::CommitNotes;
-use crate::components::diff_view::DiffView;
-use crate::components::external_tool::ExternalToolButton;
+use crate::components::file_stage_view::FileStage;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::model_switcher::ModelSwitcher;
@@ -30,6 +28,11 @@ use crate::components::ui::{
 };
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
+use crate::graph_selection::{
+    MultiAction, MultiEvent, MultiSelection, Rewrite, cherry_pick_order, nth_on_branch,
+    revert_order,
+};
+use crate::graph_stashes::{graph_row_for, stash_by_commit, stash_markers};
 use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::history_layout::{
     DRAWER_ESCAPE_IGNORE, DetailMode, Panels, drawer_escape_closes, history_layout,
@@ -38,13 +41,16 @@ use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
+use crate::screens::branch_pair_flow::{BranchPairFlow, PairMode};
 use crate::screens::github::MarkdownBody;
-use crate::screens::stash_tags::StashCreateDialog;
+use crate::screens::graph_multi::{MultiSelectionMenu, MultiSelectionPanel};
+use crate::screens::stash_tags::{StashActionsBar, StashCreateDialog};
 use crate::screens::wizards::merge::MergeWizard;
 use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
 use crate::screens::wizards::rebase::RebaseWizard;
 use crate::screens::wizards::reset::ResetWizard;
+use crate::screens::wizards::rewrite::RewriteWizard;
 use crate::store::{RepoView, Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
@@ -367,13 +373,19 @@ fn CommitDetail(
     /// X de la cabecera: oculta el panel derecho del Historial.
     #[prop(into)]
     on_close: Callback<()>,
+    /// #365: archivo abierto en el visor central, su diff, el padre elegido y los archivos del
+    /// commit. Viven en `GraphView` porque el visor se pinta en el área central.
+    file: RwSignal<Option<String>>,
+    diff: RwSignal<Option<String>>,
+    parent: RwSignal<Option<String>>,
+    files: RwSignal<Vec<String>>,
+    /// #364: contenido fijo encima del detalle, dentro del panel (barra de acciones del stash).
+    #[prop(default = None)]
+    top: Option<ViewFn>,
 ) -> impl IntoView {
     let store = Store::get();
     let detail = RwSignal::new(None::<CommitDetailDto>);
     let loading = RwSignal::new(true);
-    let file = RwSignal::new(None::<String>);
-    let diff = RwSignal::new(None::<String>);
-    let parent = RwSignal::new(None::<String>);
     let repo = StoredValue::new(repo);
     let explanation = RwSignal::new(None::<String>);
     let explaining = RwSignal::new(false);
@@ -454,6 +466,9 @@ fn CommitDetail(
             }
             match result {
                 Ok(d) => {
+                    let mut paths: Vec<String> = d.files.iter().map(|f| f.path.clone()).collect();
+                    paths.sort();
+                    files.try_set(paths);
                     detail.try_set(Some(d));
                 }
                 Err(e) => store.report(&e, "Algo ha fallado"),
@@ -564,6 +579,7 @@ fn CommitDetail(
             .collect_view();
         view! {
             <aside class="detail" aria-label=move || t("graph.detail_title")>
+                {top.as_ref().map(|top| top.run())}
                 <section>
                     <div class="detail-head">
                         <div class="detail-summary">{d.summary.clone()}</div>
@@ -712,47 +728,6 @@ fn CommitDetail(
                     />
                 </section>
             </aside>
-            {move || {
-                file.get()
-                    .map(|path| {
-                        let title = path.clone();
-                        // F-39.6: el mismo diff en la herramienta externa.
-                        let tool_path = path.clone();
-                        view! {
-                            <Dialog
-                                title=title
-                                on_close=move |()| file.set(None)
-                                width=1100
-                                footer=Box::new(move || {
-                                    view! {
-                                        <ExternalToolButton
-                                            repo=repo.get_value()
-                                            path=tool_path.clone()
-                                            commit=Some(hash.get_untracked())
-                                            parent=parent.get_untracked()
-                                        />
-                                        <button class="btn primary" on:click=move |_| file.set(None)>
-                                            {move || t("common.close")}
-                                        </button>
-                                    }
-                                        .into_any()
-                                })
-                            >
-                                <div class="commit-diff-modal">
-                                    <DiffView
-                                        diff=diff
-                                        loading=Signal::derive(move || diff.with(Option::is_none))
-                                        repo=repo.get_value()
-                                        blobs=Signal::derive(move || {
-                                            let (old, new) = commit_sides(&hash.get(), parent.get().as_deref());
-                                            Some(BlobSides { repo: repo.get_value(), old, new })
-                                        })
-                                    />
-                                </div>
-                            </Dialog>
-                        }
-                    })
-            }}
         }
         .into_any()
     }
@@ -766,6 +741,9 @@ pub fn GraphView(
     request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
+    /// #364: stashes del repositorio; se dibujan sobre su commit base.
+    #[prop(optional, into)]
+    stashes: Signal<Vec<StashDto>>,
 ) -> impl IntoView {
     let store = Store::get();
     let state = store.repo(&repo);
@@ -813,6 +791,12 @@ pub fn GraphView(
         save_columns.run(next);
     };
     let rows = RwSignal::new(Vec::<GraphRowDto>::new());
+    // #364: etiquetas de stash por commit base, solo para los commits cargados.
+    let stash_marks = Memo::new(move |_| {
+        stashes.with(|list| {
+            rows.with(|rows| stash_markers(list, rows.iter().map(|r| r.hash.as_str())))
+        })
+    });
     let chips = RwSignal::new(Vec::<FilterChipDto>::new());
     let has_more = RwSignal::new(false);
     let loading = RwSignal::new(true);
@@ -873,10 +857,11 @@ pub fn GraphView(
             }
         });
     };
-    let pick_commit = RwSignal::new(None::<String>);
+    // #367: cherry-pick y revert admiten el conjunto seleccionado (en orden de aplicación).
+    let pick_commit = RwSignal::new(None::<Vec<String>>);
     // F-36.1: «Exportar como parche…» (commit y rama local que apunta a él, si la hay).
     let export_commit = RwSignal::new(None::<(String, Option<String>)>);
-    let revert_commit = RwSignal::new(None::<String>);
+    let revert_commit = RwSignal::new(None::<Vec<String>>);
     let reset_commit = RwSignal::new(None::<String>);
     // F-35: wizard de bisect con este commit como «bueno».
     let bisect_good = RwSignal::new(None::<String>);
@@ -888,6 +873,15 @@ pub fn GraphView(
     let drop_menu = RwSignal::new(None::<(DragRef, DropTarget, f64, f64)>);
     let merge_job = RwSignal::new(None::<(String, String, MergeStrategyDto)>);
     let rebase_onto = RwSignal::new(None::<String>);
+    // #367: selección múltiple del grafo, su menú contextual y el wizard de squash/fixup/drop.
+    let multi = RwSignal::new(MultiSelection::default());
+    let multi_menu = RwSignal::new(None::<(f64, f64)>);
+    // #369: rama de la barra lateral soltada sobre la etiqueta de rama de una fila.
+    let side_drop = RwSignal::new(None::<(BranchRef, BranchRef, f64, f64)>);
+    let rewrite_job = RwSignal::new(None::<(Rewrite, Vec<String>, Vec<GraphRowDto>)>);
+    // Tras reescribir: commits por encima del resultado y última carga antes de terminar; el
+    // resultado se selecciona con la primera carga completa posterior.
+    let pending_select = RwSignal::new(None::<(usize, u64)>);
     // #94: fila WIP y panel derecho plegable (se conserva el commit seleccionado).
     let wip_selected = RwSignal::new(false);
     // #173: visibilidad y ancho del panel derecho, compartidos y recordados entre sesiones.
@@ -961,9 +955,86 @@ pub fn GraphView(
     let wip_active = Memo::new(move |_| {
         has_wip() && (wip_selected.get() || state.selected.with(Option::is_none))
     });
+    // #365: visor de archivo en el área central. Se cierra si el detalle del commit desaparece
+    // (panel cerrado o fila WIP elegida); el cambio de commit lo limpia el propio detalle.
+    let stage_file = RwSignal::new(None::<String>);
+    let stage_diff = RwSignal::new(None::<String>);
+    let stage_parent = RwSignal::new(None::<String>);
+    let stage_files = RwSignal::new(Vec::<String>::new());
+    Effect::new(move |_| {
+        if !panel_open.get() || wip_active.get() {
+            stage_file.set(None);
+        }
+    });
     // #156: revelar una rama sigue pidiendo páginas hasta encontrar su tip (ver más abajo);
     // si una página falla, se deja de buscar.
     let reveal_pages = StoredValue::new(None::<u32>);
+
+    // #367: una selección hecha desde fuera (barra lateral, paleta…) sustituye a la múltiple.
+    Effect::new(move |_| {
+        let current = state.selected.get();
+        let mut next = multi.get_untracked();
+        next.sync(current.as_deref());
+        if next != multi.get_untracked() {
+            multi.set(next);
+        }
+    });
+    let multi_hashes = Memo::new(move |_| {
+        multi.with(|m| {
+            if m.is_multi() {
+                rows.with(|r| m.ordered(r))
+            } else {
+                Vec::new()
+            }
+        })
+    });
+    let multi_hashes = Signal::from(multi_hashes);
+    let on_multi = Callback::new(move |event: MultiEvent| {
+        wip_selected.set(false);
+        let mut next = multi.get_untracked();
+        let focus = rows.with_untracked(|r| next.apply(r, &event));
+        let many = next.is_multi();
+        multi.set(next);
+        if focus != state.selected.get_untracked() {
+            store.select_commit(&path.get_value(), focus);
+        }
+        if many {
+            panel_open.set(true);
+        }
+    });
+    let run_multi = Callback::new(move |action: MultiAction| {
+        multi_menu.set(None);
+        let snapshot = rows.get_untracked();
+        let hashes = multi.with_untracked(|m| m.ordered(&snapshot));
+        match action {
+            MultiAction::Rewrite(kind) => rewrite_job.set(Some((kind, hashes, snapshot))),
+            MultiAction::CherryPick => {
+                if let Ok(order) = cherry_pick_order(&snapshot, &hashes) {
+                    pick_commit.set(Some(order));
+                }
+            }
+            MultiAction::Revert => {
+                if let Ok(order) = revert_order(&snapshot, &hashes) {
+                    revert_commit.set(Some(order));
+                }
+            }
+        }
+    });
+    // #367: tras el squash, el commit resultante se selecciona cuando llega la recarga.
+    Effect::new(move |_| {
+        let Some((after, load_id)) = pending_select.get() else {
+            return;
+        };
+        rows.track();
+        if loading.get() || seq.get_value() <= load_id {
+            return;
+        }
+        pending_select.set(None);
+        if let Some(hash) = rows.with(|r| nth_on_branch(r, after)) {
+            store.select_commit(&path.get_value(), Some(hash));
+            panel_open.set(true);
+        }
+    });
 
     let load = move |skip: u32, replace: bool| {
         let id = seq.with_value(|n| n + 1);
@@ -1079,6 +1150,8 @@ pub fn GraphView(
             reveal_pages.set_value(None);
             return;
         };
+        // #364: un stash se encuentra cuando está cargada la fila de su base.
+        let hash = stashes.with(|list| graph_row_for(list, &hash));
         let found = rows.with(|r| r.iter().any(|row| row.hash == hash));
         let busy = loading.get() || loading_more.get_value();
         match reveal_step(found, busy, has_more.get(), pages) {
@@ -1109,6 +1182,15 @@ pub fn GraphView(
             style=move || format!("flex: 1; min-width: 0; align-items: stretch; gap: 0; --detail-w: {}px", store.detail_width.get())
         >
             <div class="graph-wrap">
+                // #365: el archivo se abre aquí, encima del grafo (que sigue montado debajo).
+                <FileStage
+                    repo=path.get_value()
+                    hash=Signal::derive(move || state.selected.get().unwrap_or_default())
+                    parent=stage_parent
+                    file=stage_file
+                    diff=stage_diff
+                    files=Signal::derive(move || stage_files.get())
+                />
                 <FilterBar
                     repo=repo.clone()
                     filter=state.filter
@@ -1421,7 +1503,8 @@ pub fn GraphView(
                             if wip_active.get() {
                                 None
                             } else {
-                                state.selected.get()
+                                // #364: un stash seleccionado resalta la fila de su base.
+                                state.selected.get().map(|h| stashes.with(|list| graph_row_for(list, &h)))
                             }
                         })
                         on_select=move |h: String| {
@@ -1433,10 +1516,40 @@ pub fn GraphView(
                             store.select_commit(&path.get_value(), Some(h));
                             panel_open.set(true);
                         }
-                        on_context=move |(h, x, y)| {
+                        stashes=stash_marks
+                        on_stash=move |commit: String| {
+                            wip_selected.set(false);
+                            store.select_commit(&path.get_value(), Some(commit));
+                            panel_open.set(true);
+                        }
+                        on_context=move |(h, x, y): (String, f64, f64)| {
                             wip_selected.set(false);
                             wip_menu.set(None);
-                            ctx_menu.set(Some((h, x, y)));
+                            // #367: dentro de la selección múltiple, el menú es el del conjunto.
+                            if multi.with_untracked(|m| m.is_multi() && m.contains(&h)) {
+                                ctx_menu.set(None);
+                                multi_menu.set(Some((x, y)));
+                            } else {
+                                multi_menu.set(None);
+                                ctx_menu.set(Some((h, x, y)));
+                            }
+                        }
+                        multi=multi_hashes
+                        on_multi=on_multi
+                        on_branch_drop=move |(source, target, x, y): (String, String, f64, f64)| {
+                            // La remota se reconoce por su etiqueta en el grafo (`origin/x`).
+                            let source_ref = rows.with_untracked(|rows| {
+                                rows.iter()
+                                    .flat_map(|r| r.refs.iter())
+                                    .find(|rf| rf.name == source && rf.kind == RefKind::Remote)
+                                    .map(|rf| {
+                                        let remote = rf.name.split('/').next().unwrap_or_default().to_string();
+                                        BranchRef::remote(remote, rf.name.clone())
+                                    })
+                            })
+                            .unwrap_or_else(|| BranchRef::local(source));
+                            ctx_menu.set(None);
+                            side_drop.set(Some((source_ref, BranchRef::local(target), x, y)));
                         }
                         on_ref_drop=move |drop: (DragRef, DropTarget, f64, f64)| {
                             ctx_menu.set(None);
@@ -1490,6 +1603,64 @@ pub fn GraphView(
                             />
                         }
                     })
+                }}
+                <p class="sr-only multi-live" role="status" aria-live="polite">
+                    {move || {
+                        let n = multi_hashes.with(Vec::len);
+                        if n > 1 { tp("multi.count_one", "multi.count_many", n) } else { String::new() }
+                    }}
+                </p>
+                {move || {
+                    side_drop
+                        .get()
+                        .map(|(source, target, x, y)| {
+                            view! {
+                                <BranchPairFlow
+                                    repo=path.get_value()
+                                    request_repo=base.get_value()
+                                    source=source
+                                    mode=PairMode::Menu { target, x, y }
+                                    on_close=move |()| side_drop.set(None)
+                                    on_done=on_changed
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    multi_menu
+                        .get()
+                        .map(|(x, y)| {
+                            view! {
+                                <MultiSelectionMenu
+                                    rows=rows
+                                    hashes=multi_hashes
+                                    x=x
+                                    y=y
+                                    on_action=run_multi
+                                    on_close=move |()| multi_menu.set(None)
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    rewrite_job
+                        .get()
+                        .map(|(action, hashes, snapshot)| {
+                            view! {
+                                <RewriteWizard
+                                    repo=path.get_value()
+                                    request_repo=base.get_value()
+                                    rows=snapshot
+                                    selected=hashes
+                                    action=action
+                                    on_close=move |()| rewrite_job.set(None)
+                                    on_done=move |after: usize| {
+                                        pending_select.set(Some((after, seq.get_value())));
+                                        on_changed.run(());
+                                    }
+                                />
+                            }
+                        })
                 }}
                 {move || {
                     ctx_menu
@@ -1594,7 +1765,7 @@ pub fn GraphView(
                                         class="ctx-item"
                                         role="menuitem"
                                         on:click=move |_| {
-                                            pick_commit.set(Some(pick_hash.clone()));
+                                            pick_commit.set(Some(vec![pick_hash.clone()]));
                                             ctx_menu.set(None);
                                         }
                                     >
@@ -1604,7 +1775,7 @@ pub fn GraphView(
                                         class="ctx-item"
                                         role="menuitem"
                                         on:click=move |_| {
-                                            revert_commit.set(Some(revert_hash.clone()));
+                                            revert_commit.set(Some(vec![revert_hash.clone()]));
                                             ctx_menu.set(None);
                                         }
                                     >
@@ -1964,11 +2135,11 @@ pub fn GraphView(
                 {move || {
                     pick_commit
                         .get()
-                        .map(|hash| {
+                        .map(|hashes| {
                             view! {
                                 <CommitActionWizard
                                     repo=path.get_value()
-                                    hashes=vec![hash]
+                                    hashes=hashes
                                     action=Signal::derive(|| CommitAction::CherryPick)
                                     on_close=move |()| pick_commit.set(None)
                                     on_done=on_changed
@@ -1979,11 +2150,11 @@ pub fn GraphView(
                 {move || {
                     revert_commit
                         .get()
-                        .map(|hash| {
+                        .map(|hashes| {
                             view! {
                                 <CommitActionWizard
                                     repo=path.get_value()
-                                    hashes=vec![hash]
+                                    hashes=hashes
                                     action=Signal::derive(|| CommitAction::Revert)
                                     on_close=move |()| revert_commit.set(None)
                                     on_done=on_changed
@@ -2104,15 +2275,46 @@ pub fn GraphView(
                         }
                             .into_any();
                     }
+                    // #367: con varios commits elegidos, el panel resume la selección.
+                    if multi_hashes.with(|h| h.len() > 1) {
+                        return view! {
+                            <MultiSelectionPanel
+                                rows=rows
+                                hashes=multi_hashes
+                                on_action=run_multi
+                                on_clear=move |()| on_multi.run(MultiEvent::Clear)
+                            />
+                        }
+                            .into_any();
+                    }
                     state
                         .selected
                         .get()
                         .map(|hash| {
+                            // #364: un stash seleccionado lleva su barra de acciones encima.
+                            let stash_bar = stashes.with(|list| stash_by_commit(list, &hash).cloned()).map(|stash| {
+                                let repo = path.get_value();
+                                ViewFn::from(move || {
+                                    view! {
+                                        <StashActionsBar
+                                            repo=repo.clone()
+                                            stash=stash.clone()
+                                            stashes=stashes
+                                            on_changed=on_changed
+                                        />
+                                    }
+                                })
+                            });
                             view! {
                                 <CommitDetail
+                                    top=stash_bar
                                     repo=path.get_value()
                                     hash=Signal::derive(move || hash.clone())
                                     on_close=close_panel
+                                    file=stage_file
+                                    diff=stage_diff
+                                    parent=stage_parent
+                                    files=stage_files
                                 />
                             }
                                 .into_any()

@@ -66,6 +66,23 @@ Escenario: URL inválida
 
 ### F-01.6 Pestañas de repositorios
 - Varios repositorios abiertos a la vez en pestañas; se restauran al reiniciar.
+- **Estado en la pestaña (#361)**: cada pestaña es una píldora con un punto de estado (`tab_status.rs`), por orden
+  de prioridad: rojo = conflictos u operación a medias, ámbar con halo = commits para traer, índigo = commits por
+  publicar, anillo ámbar = cambios sin commit, verde = limpio y al día. Su texto va en el tooltip y para lectores.
+  La pestaña activa actualiza el punto con su estado. Las de segundo plano lo refrescan cada 5 min con
+  `git status` (local, sin red), así que «para traer» refleja el último fetch de ese repositorio. El aspa solo se ve
+  en la activa o al pasar el ratón, y el botón central del ratón cierra la pestaña.
+- **Botón «+» (#361)**: al final de las pestañas abre el modal **Añadir repositorio** (también con `Ctrl/Cmd+T` y
+  desde la paleta). Ofrece abrir carpeta, clonar, crear, escanear una carpeta y conectar por SSH, cada opción con
+  su icono de color, y debajo hasta 5 recientes que no estén abiertos. Cada opción sigue en su wizard paso a paso
+  (F-01.1, F-01.2, F-01.4, F-19, F-24) sin pasar por Inicio. Inicio usa el mismo flujo global (`AddRepoFlow`).
+- Diferido: reordenar pestañas arrastrando, color o monograma por repositorio y menú contextual de la pestaña.
+```gherkin
+Escenario: Clonar desde el botón +
+  Dado la app con al menos un repositorio abierto
+  Cuando pulso "+" junto a las pestañas y elijo "Clonar"
+  Entonces se abre el wizard de clonar en el paso "Origen"
+```
 
 ---
 
@@ -93,6 +110,27 @@ Escenario: URL inválida
   muestra el desglose (sin preparar / preparados / en conflicto), se actualiza al stage/unstage/commitear y
   abre el panel de cambios pendientes sin salir del historial. Si el repo se limpia, la fila desaparece y
   se conserva el commit seleccionado.
+- **Curvas y carriles (#374)**: cada cambio de carril es un codo de radio fijo (≈ ½ carril, escala con el
+  tamaño del grafo y nunca pasa de un cuarto de fila): vertical → arco → tramo horizontal → arco → vertical. El
+  ángulo no depende de la distancia entre carriles; si están más cerca que dos radios, el radio se reduce. Los
+  merges giran en la fila del commit de merge y las ramas en la fila del padre, así que la unión queda siempre en
+  la fila del nodo. La geometría es pura (`graph_geometry.rs`) y la comparten el Historial y el modo Topológico
+  del grafo inmersivo. Trazos con extremos y uniones redondeados. Carriles compactos: si una rama baja hacia un
+  padre que ya tiene carril, las dos líneas se unen en la fila del commit (gana el carril de índice menor) en vez
+  de bajar en paralelo; el padre nuevo de un merge ocupa el carril libre más cercano al nodo. Los commits de merge
+  se pintan como anillo hueco y los normales macizos; las líneas alcanzan 3:1 sobre los fondos en los dos temas.
+
+  ```gherkin
+  Escenario: Cambio de carril suave
+    Dado un commit cuya rama se une a otra a 4 carriles de distancia
+    Entonces la línea dibuja dos arcos de radio fijo y un tramo horizontal en la fila del nodo
+    Y no hay una diagonal que cruce varias filas
+
+  Escenario: Muchas ramas desde un mismo commit
+    Dado 8 ramas creadas desde el mismo commit y fusionadas después
+    Entonces el grafo reutiliza carriles libres y no usa más de 3 carriles
+    Y la línea principal sigue en el carril 0
+  ```
 
 ### F-02.4 Local vs. remoto (qué está subido)
 - Cada etiqueta de rama en el grafo indica dónde existe: **💻 local**, **☁️ remoto** o **💻☁️ ambos** (fusionadas
@@ -143,6 +181,23 @@ plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo m
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
 
+**Visor de archivo en el área central (#365)**: el diff de un archivo del commit se abre en el área central, en
+lugar del grafo y no en un modal. El grafo sigue montado debajo, con su scroll y su selección. El panel derecho
+sigue visible con el archivo resaltado. La cabecera del visor tiene «← Historial» (`Esc`), la ruta, la posición
+«n / total», **Unificado / Dividido** (`S`), archivo anterior/siguiente (`[` / `]`, en orden alfabético de ruta)
+y «Abrir en herramienta externa» (F-39.6). Imágenes y binarios usan el visor de F-37. El visor se cierra al
+cambiar de commit, al elegir la fila WIP o al cerrar el panel.
+```gherkin
+Escenario: Abrir un archivo de un commit
+  Dado un commit seleccionado en el Historial
+  Cuando pulso un archivo en el panel derecho
+  Entonces el área central muestra su diff en lugar del grafo
+  Cuando pulso "]"
+  Entonces se muestra el siguiente archivo del commit
+  Cuando pulso Esc
+  Entonces vuelve el grafo con la misma selección y scroll
+```
+
 ### F-02.6 Arrastrar ramas en el grafo
 Como en los clientes de escritorio, la etiqueta de una rama de la columna «Rama / Tag» se puede arrastrar y soltar
 sobre otra fila del Historial.
@@ -172,6 +227,23 @@ sobre otra fila del Historial.
 - **Tamaño del grafo:** el menú Columnas tiene «Tamaño del grafo» con − / + del 60 % al 160 % en pasos de 20
   (`graphColumns.graphScale`, 100 por defecto). Escala la separación entre carriles, los nodos, el anillo de
   selección y los avatares; la altura de fila no cambia y ningún nodo se sale de su fila.
+
+### F-02.8 Selección múltiple de commits (#367)
+- **Gestos:** `Shift+clic` selecciona el rango desde el ancla (el último commit elegido sin Shift) y
+  `Ctrl/Cmd+clic` suma o quita un commit suelto (`Shift` manda sobre `Ctrl/Cmd`). Con el teclado, `Shift+↑/↓`
+  amplía o reduce el rango moviendo el foco y `Esc` vuelve a un único commit (el del foco). Un clic normal, o
+  elegir un commit desde la barra lateral o la paleta, sustituye la selección.
+- **Aspecto y accesibilidad:** las filas elegidas se resaltan (`.multi-selected`) y llevan `aria-selected="true"`;
+  la lista es `aria-multiselectable`. Un contador vivo (`role="status"`) anuncia «N commits seleccionados».
+- **Panel derecho:** con dos o más commits muestra «N commits seleccionados», la lista y las acciones
+  (Squash…, Fixup…, Eliminar (drop)…, Cherry-pick del conjunto…, Revert del conjunto…). El clic derecho dentro de
+  la selección conserva la selección y abre un menú con las mismas acciones.
+- **Validación (pura, `graph_selection`):** squash y fixup piden al menos dos commits; squash, fixup y drop piden
+  commits **contiguos de la rama actual**, sin merges en la selección ni entre ella y HEAD, y sin el commit raíz;
+  drop no puede descartar todos los commits reescritos (para eso, reset). Cherry-pick rechaza merges y commits que
+  ya están en la rama actual; revert rechaza merges. Una acción no válida aparece deshabilitada con el motivo
+  visible (y como descripción accesible).
+- Las acciones abren su wizard (F-06); nada se ejecuta desde el menú.
 
 ### F-02.5 Grafo inmersivo estilo metro (#173)
 Vista de exploración en un modal, sin sustituir el Historial.
@@ -250,14 +322,34 @@ Escenario: Calcular niveles de intensidad
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
 - **F-04.5** Validación: no se puede commitear sin staged (salvo amend) ni con resumen vacío.
   El botón Commit deshabilitado muestra debajo el motivo (conflictos, nada preparado o resumen vacío).
-- **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial:
-  identidad y *amend* en la cabecera, aviso de hooks (F-29.4), resumen con contador «n/72», descripción,
-  «Generar con IA» y botón Commit con la acción y la rama («Commit (3) · main»).
+- **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial.
+  Desde #362 es una tarjeta compacta: aviso de hooks (F-29.4), resumen con el botón ✦ de IA dentro del campo,
+  descripción opcional, pie con «n archivos», contador «n/72», modelo y un botón circular de commit (su nombre
+  accesible y su `title` dicen la acción y la rama: «Commit (3) · main»). Debajo, las casillas **Corregir último**
+  (*amend*), **Publicar tras el commit** y **Saltar hooks**, y la identidad.
+- **F-04.7** (#362) **Saltar hooks** añade `--no-verify` al commit (el contrato `Commit` lleva `no_verify`, por
+  defecto `false`) y se desmarca tras cada commit. **Publicar tras el commit** se recuerda por pestaña durante la sesión
+  y publica con las mismas reglas que el botón «Publicar» de la barra. Tras un *amend* no publica solo, porque
+  subirlo exigiría forzar el push, que tiene su propio wizard.
+- **F-04.8** (#362) Panel WIP limpio: cabecera de una línea («Cambios pendientes · n cambios» y la rama), secciones
+  con el título en versalitas, una línea fina y acciones de texto a la derecha (**Preparar todo** en verde,
+  **Descartar todo** en rojo, **Quitar todo**), y los botones +/− de cada fila atenuados hasta pasar el ratón.
 ```gherkin
 Escenario: Commit con resumen vacío
   Dado que tengo archivos en staged
   Y el resumen está vacío
   Entonces el botón "Commit" está deshabilitado y se indica "Escribe un resumen"
+
+Escenario: Saltar hooks
+  Dado un hook pre-commit que falla
+  Y marco "Saltar hooks"
+  Cuando hago commit
+  Entonces el commit se crea sin ejecutar el hook
+
+Escenario: Push tras commit
+  Dado marcada la casilla "Publicar tras el commit"
+  Cuando hago commit (sin corregir el último)
+  Entonces se publica la rama con las mismas reglas que el botón "Publicar"
 ```
 
 ## F-05 · Ramas — P0
@@ -268,11 +360,70 @@ Escenario: Commit con resumen vacío
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
+- **Arrastrar una rama sobre otra (#369):** en la barra lateral, una rama local o remota se arrastra sobre otra rama
+  (local o remota) o sobre la etiqueta de rama local de una fila del Historial. Al soltar aparece un menú con origen
+  `S` y destino `T` explícitos: «Fusionar S en T…», «Hacer rebase de S sobre T…», «Rebase interactivo de S sobre T…»,
+  «Crear PR de S a T…» (con `gh` instalado y autenticado) y «Comparar S con T» (F-30). Cada acción abre su wizard
+  existente ya rellenado (merge con origen y destino, rebase con la base elegida —el interactivo empieza en el plan—,
+  PR con base y head) o la vista Comparar; **nunca se ejecuta nada al soltar**.
+  - **Validez (pura, `branch_pair`):** la misma rama no admite nada; una remota no es destino de merge ni de rebase;
+    una remota no se puede mover (rebase); el rebase mueve la rama en checkout, así que si `S` no es la actual
+    aparece deshabilitado con «Cambia a S primero»; crear PR necesita forja conectada. Las acciones no válidas se
+    muestran deshabilitadas con el motivo.
+  - **Durante el arrastre:** el destino válido se resalta (`.drop-target`); en uno no válido (la misma rama) la fila
+    se marca `.drop-invalid` y no se puede soltar. Una región `role="status"` anuncia el origen, el destino y el
+    motivo si no es válido.
+  - **Alternativa con teclado:** el menú contextual de la rama (clic derecho, tecla Menú o `Shift+F10`, con el foco
+    en su primera opción y `Esc` para cerrar) ofrece «Fusionar en…» y «Rebase sobre…», que abren un selector de
+    rama con los destinos no válidos deshabilitados y su motivo; al confirmar se abre el mismo wizard.
+
+```gherkin
+Escenario: Rebase arrastrando en la barra lateral
+  Dado las ramas locales "feature/x" (actual) y "develop"
+  Cuando arrastro "feature/x" sobre "develop"
+  Entonces aparece un menú con "Hacer rebase de feature/x sobre develop"
+  Cuando lo elijo
+  Entonces se abre el wizard de rebase con la base "develop" ya seleccionada
+
+Escenario: Misma acción con teclado
+  Dado el foco en la rama "feature/x"
+  Cuando abro su menú contextual, elijo "Rebase sobre…" y "develop"
+  Entonces se abre el mismo wizard
+```
 
 ## F-06 · Integración de ramas — P1
 - **Merge** (wizard): origen → destino → estrategia (ff, no-ff, squash) → previsualización (commits que entran, archivos en conflicto previstos con `git merge-tree`) → ejecutar.
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
+- **Desde las ramas** (#369, F-05): arrastrar una rama sobre otra o «Fusionar en… / Rebase sobre…» abre el
+  wizard de merge o de rebase con origen y destino ya elegidos; el de merge sigue mostrando la previsualización y
+  los conflictos previstos con `git merge-tree` antes de confirmar.
 - **Cherry-pick** (uno o varios commits), **revert**.
+- **Squash / fixup / drop desde el grafo** (#367, selección de F-02.8): genera el plan del rebase interactivo sobre
+  el padre del commit más antiguo y lo aplica con `vc.rebase` (squash = el más antiguo con el mensaje combinado,
+  reword, y el resto fixup; fixup conserva el mensaje del más antiguo; drop los elimina; los commits de encima se
+  vuelven a aplicar con pick). Se valida contra `vc.rebasePreview`: si el historial cambió, no se ejecuta.
+  - **Resumen** (regla 6): commits que se combinan o desaparecen, rama afectada, commits que se vuelven a aplicar,
+    aviso de **force push con lease** si alguno ya está publicado, mensaje combinado editable (squash), comando
+    equivalente `git rebase -i <base>` y «Podrás deshacerlo desde Reflog».
+  - **Progreso:** cada paso del plan con su estado (pendiente, en curso, hecho, conflicto, error). El rebase anuncia
+    `rebase-step i/n <hash>` en su progreso. «Cancelar» detiene el proceso y hace `rebase --abort`. Con un conflicto
+    el wizard enlaza con la resolución (F-07) y ofrece «Abortar rebase».
+  - Al terminar, el grafo se recarga y queda seleccionado el commit resultante.
+  - Cherry-pick y revert del conjunto reutilizan su wizard con los commits en orden de aplicación (cherry-pick del
+    más antiguo al más nuevo; revert del más nuevo al más antiguo).
+
+```gherkin
+Escenario: Squash de tres commits desde el grafo
+  Dado una rama con 3 commits contiguos sin publicar
+  Cuando los selecciono con Shift+clic y elijo "Squash…"
+  Entonces veo un resumen con los 3 commits que se combinan y el mensaje resultante editable
+  Cuando confirmo
+  Entonces veo el progreso y al terminar el grafo muestra 1 commit en su lugar
+
+Escenario: Selección no válida
+  Dado dos commits no contiguos seleccionados
+  Entonces "Squash…" está deshabilitado y explica que deben ser contiguos
+```
 - **Reset** (wizard): soft / mixed / hard explicado con diagrama de qué pasa con HEAD, índice y working tree.
   «Ver antes de hacer» (#279), con la query `vc.resetPreview` (`ResetPreviewDto`, no muta nada):
   - **Paso 1 · Destino y tipo**: bajo el campo, el destino resuelto (hash corto y asunto). Si la referencia no
@@ -369,6 +520,22 @@ Escenario: Fetch automático desactivado
 - **F-09.1** Aviso de cambios que git no pudo guardar en el stash: tras crear el stash, si siguen quedando cambios
   (p. ej. repositorios o worktrees anidados que `git stash -u` ignora), se muestra un aviso con las 3 primeras rutas y
   «(+N)» si hay más. Si no se incluyen untracked, los archivos untracked no cuentan como restos: es lo esperado.
+- **F-09.2** **Stashes en el grafo (#364)**: `StashDto.base` es el commit sobre el que se creó (primer padre del
+  commit del stash, leído con `%P` en `git stash list`). Cada stash se pinta como una etiqueta violeta discontinua
+  `stash@{n}` al principio del mensaje de la fila de su base, solo si esa fila está cargada (no se fuerza la
+  paginación). Al pulsarla se selecciona el stash: la fila base queda resaltada y el panel derecho muestra una barra
+  con **Aplicar**, **Aplicar y borrar** (pop) y **Borrar**. Pop y Borrar pasan por el wizard de confirmación de
+  siempre, que busca el índice vigente por commit. Debajo van los archivos del stash, con el mismo detalle y visor
+  central que un commit. Un clic en un stash de la barra lateral lo revela en el Historial, cargando páginas como
+  al revelar una rama.
+```gherkin
+Escenario: Seleccionar un stash desde el grafo
+  Dado un stash creado sobre el commit "abc123"
+  Cuando abro el Historial
+  Entonces la fila "abc123" muestra la etiqueta "stash@{0}"
+  Cuando la pulso
+  Entonces el panel derecho muestra sus archivos y las acciones "Aplicar", "Aplicar y borrar" y "Borrar"
+```
 
 ## F-10 · Tags — P1
 - Crear ligero/anotado, borrar local/remoto, push de tags.
@@ -647,7 +814,7 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   se lista a sí misma (#280).
 - **F-53.3** **Sin duplicar lógica**: las acciones delegan en el `Store` y en las vistas/wizards existentes. Las
   operaciones destructivas conservan sus confirmaciones y wizards.
-- **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
+- **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+T` añadir repositorio (#361), `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
   `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas, `Ctrl/Cmd+,` ajustes y (#280)
   `Ctrl/Cmd+Shift+F` fetch, `Ctrl/Cmd+Shift+L` pull y `Ctrl/Cmd+Shift+P` push del repositorio activo, con las
   mismas reglas que los botones de la barra (sin rama remota, push publica la rama; sin remoto, con HEAD
@@ -669,7 +836,24 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
 - **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
   y devuelto al cerrar, etiquetas `aria-label`, foco visible y contraste AA.
+- **F-53.7** **Chips de filtro (#363)**: con un repositorio abierto, `author:`/`autor:`, `path:`/`ruta:`,
+  `branch:`/`rama:`, `hash:` y `msg:`/`mensaje:` seguidos de un valor y un espacio se convierten en un chip
+  (`palette_query.rs`). Un clic en el chip lo devuelve al campo para editarlo, la × lo quita y Retroceso con el
+  campo vacío quita el último. Con chips, la paleta lista los commits que cumplen el filtro equivalente
+  (`VcHistory`, hasta 200) y el contador dice «N commits en el historial».
+- **F-53.8** **Mostrar en el grafo (#363)**: con resultados, la última opción es «Mostrar solo estos en el grafo ·
+  N commits» (`N+` si se llega al tope): aplica ese filtro al Historial del worktree visible y lo muestra.
 ```gherkin
+Escenario: Filtro por autor como chip
+  Cuando abro la paleta y escribo "author:mei search"
+  Entonces "author: mei" se muestra como chip
+  Y los resultados son commits de "mei" que contienen "search"
+
+Escenario: Filtrar el grafo desde la paleta
+  Dado 3 commits encontrados
+  Cuando elijo "Mostrar solo estos en el grafo"
+  Entonces el Historial muestra solo esos 3 commits con el filtro activo visible
+
 Escenario: Ejecutar una acción desde la paleta
   Dado un repositorio abierto con cambios preparados
   Cuando pulso Ctrl/Cmd+K y escribo "subir"

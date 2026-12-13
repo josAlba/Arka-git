@@ -1579,6 +1579,9 @@ pub struct Commit {
     pub summary: String,
     pub body: String,
     pub amend: bool,
+    /// #362: «Saltar hooks» (`git commit --no-verify`).
+    #[serde(default)]
+    pub no_verify: bool,
 }
 message!(Commit, "vc.commit.create", Command, HashDto);
 
@@ -1792,6 +1795,9 @@ pub struct StashDto {
     pub branch: Option<String>,
     /// ISO 8601.
     pub date: String,
+    /// #364: commit sobre el que se creó; con él el stash se dibuja en el grafo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

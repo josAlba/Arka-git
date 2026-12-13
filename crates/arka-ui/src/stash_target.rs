@@ -25,6 +25,7 @@ mod tests {
             message: format!("m{index}"),
             branch: None,
             date: "2026-12-09T10:00:00Z".into(),
+            base: None,
         }
     }
 

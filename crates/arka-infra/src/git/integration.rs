@@ -196,13 +196,23 @@ impl GitIntegration {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<OperationOutcome> {
+        let announce = progress.clone();
         let opts = Self::run_opts(progress, cancel);
-        while state.index < state.steps.len() {
+        let total = state.steps.len();
+        while state.index < total {
             let step = state.steps[state.index].clone();
             if step.action == RebaseActionDto::Drop {
                 state.index += 1;
                 self.save_state(repo, &state).await?;
                 continue;
+            }
+            // #367: cada paso aplicado se anuncia para que la UI marque su estado.
+            if let Some(p) = &announce {
+                p(format!(
+                    "rebase-step {}/{total} {}",
+                    state.index + 1,
+                    step.hash
+                ));
             }
             if step.action == RebaseActionDto::Squash {
                 let previous = self.full_message(repo, "HEAD").await?;

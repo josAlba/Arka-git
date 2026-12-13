@@ -485,6 +485,7 @@ mod tests {
                 summary: "feat: x".into(),
                 body: String::new(),
                 amend: false,
+                no_verify: false,
             },
         )
         .unwrap();
@@ -516,6 +517,7 @@ mod tests {
                     summary: "x".into(),
                     body: String::new(),
                     amend: false,
+                    no_verify: false,
                 },
             )
             .is_err()

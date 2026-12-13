@@ -151,6 +151,7 @@ async fn f_25_deshacer_un_commit_hecho_desde_arka_devuelve_los_cambios_al_indice
             summary: "feat: dos".into(),
             body: String::new(),
             amend: false,
+            no_verify: false,
         },
         &Ctx::default(),
     )

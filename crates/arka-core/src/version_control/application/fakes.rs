@@ -242,7 +242,16 @@ impl WorkingTreeGateway for FakeWorkingTree {
     async fn discard(&self, _repo: &str, paths: &[String]) -> AppResult<()> {
         self.record("discard", paths)
     }
-    async fn commit(&self, _repo: &str, message: &str, amend: bool) -> AppResult<HashDto> {
+    async fn commit(
+        &self,
+        _repo: &str,
+        message: &str,
+        amend: bool,
+        no_verify: bool,
+    ) -> AppResult<HashDto> {
+        if no_verify {
+            self.record("commit-no-verify", &[])?;
+        }
         self.commits
             .lock()
             .unwrap()

@@ -113,6 +113,9 @@ pub fn RebaseWizard(
     /// F-02.6: base precargada al soltar la rama actual sobre otra en el grafo.
     #[prop(optional)]
     upstream: Option<String>,
+    /// #369: «Rebase interactivo…» al soltar una rama: con la base ya elegida, empieza en el plan.
+    #[prop(optional)]
+    interactive: bool,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
@@ -191,6 +194,11 @@ pub fn RebaseWizard(
             loading.try_set(false);
         });
     };
+
+    if interactive && !upstream.with_untracked(String::is_empty) {
+        step.set(1);
+        load();
+    }
 
     let execute = move || {
         busy.set(true);

@@ -9,6 +9,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::action_tone::Tone;
 use crate::binary_diff::stash_sides;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::blob_viewer::{BinaryPreviews, BlobSides};
@@ -395,6 +396,115 @@ pub fn StashDiffDialog(
 ///
 /// Los diálogos (diff y confirmación) viven en la sección, no en la fila: así una recarga de la
 /// lista no deja un wizard colgado de una fila ya desechada.
+/// F-09: aplica el stash `index` y avisa (con conflictos, cuántos archivos revisar).
+fn apply_stash(store: Store, repo: String, index: u32, on_changed: Callback<()>) {
+    spawn(async move {
+        match call(StashApply { repo, index }).await {
+            Ok(out) if out.in_progress => store.success(
+                t("stashes.applied_conflicts"),
+                Some(tp(
+                    "stashes.conflicts_review_one",
+                    "stashes.conflicts_review_many",
+                    out.conflicted_files.len(),
+                )),
+            ),
+            Ok(out) => store.success(t("stashes.applied"), Some(out.message)),
+            Err(e) => store.report(&e, &t("stashes.operation_failed")),
+        }
+        on_changed.try_run(());
+    });
+}
+
+/// #364: barra del stash seleccionado en el grafo (encima de sus archivos): Aplicar, Pop y Borrar.
+/// Pop y Borrar pasan por el mismo wizard de confirmación que la barra lateral y buscan el índice
+/// vigente por commit antes de ejecutar.
+#[component]
+pub fn StashActionsBar(
+    repo: String,
+    stash: StashDto,
+    /// Lista vigente de stashes (la pila se renumera).
+    #[prop(into)]
+    stashes: Signal<Vec<StashDto>>,
+    #[prop(into)] on_changed: Callback<()>,
+) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo);
+    let stash = StoredValue::new(stash);
+    let confirm = RwSignal::new(None::<StashConfirmKind>);
+    let current = move || {
+        let commit = stash.with_value(|s| s.commit.clone());
+        stashes.with(|list| current_stash_index(list, &commit))
+    };
+    let label = move || {
+        let index = current().unwrap_or_else(|| stash.with_value(|s| s.index));
+        format!("stash@{{{index}}}")
+    };
+    view! {
+        <section class="stash-bar" aria-label=move || t("stashes.title")>
+            <div class="stash-bar-head">
+                <span class="stash-bar-icon" aria-hidden="true"><Icon name="stash-save" tone=Tone::Stash /></span>
+                <div class="col stash-bar-text">
+                    <strong class="mono">{label}</strong>
+                    <span class="muted ellipsis">{stash.with_value(|s| s.message.clone())}</span>
+                </div>
+            </div>
+            <div class="row stash-bar-actions">
+                <button
+                    class="btn sm"
+                    type="button"
+                    title=move || t("stashes.apply")
+                    disabled=move || current().is_none()
+                    on:click=move |_| {
+                        if let Some(index) = current() {
+                            apply_stash(store, path.get_value(), index, on_changed);
+                        }
+                    }
+                >
+                    <Icon name="arrow-down" tone=Tone::Stash />
+                    {move || t("stash_bar.apply")}
+                </button>
+                <button
+                    class="btn sm"
+                    type="button"
+                    title=move || t("stashes.pop")
+                    disabled=move || current().is_none()
+                    on:click=move |_| confirm.set(Some(StashConfirmKind::Pop))
+                >
+                    <Icon name="stash-pop" tone=Tone::Stash />
+                    {move || t("stash_bar.pop")}
+                </button>
+                <button
+                    class="btn sm danger-ghost"
+                    type="button"
+                    title=move || t("stashes.drop")
+                    disabled=move || current().is_none()
+                    on:click=move |_| confirm.set(Some(StashConfirmKind::Drop))
+                >
+                    <Icon name="trash" tone=Tone::Danger />
+                    {move || t("stash_bar.drop")}
+                </button>
+            </div>
+            {move || {
+                confirm
+                    .get()
+                    .map(|kind| {
+                        view! {
+                            <StashConfirmWizard
+                                repo=path.get_value()
+                                index=stash.with_value(|s| s.index)
+                                resolve=Callback::new(move |()| current())
+                                label=stash.with_value(|s| s.message.clone())
+                                kind=kind
+                                on_close=move |()| confirm.set(None)
+                                on_done=on_changed
+                            />
+                        }
+                    })
+            }}
+        </section>
+    }
+}
+
 #[component]
 fn StashRow(
     /// #328: ruta activa; la fila sigue válida al cambiar de worktree.
@@ -404,6 +514,7 @@ fn StashRow(
     #[prop(into)] on_changed: Callback<()>,
     #[prop(into)] on_diff: Callback<StashDto>,
     #[prop(into)] on_confirm: Callback<(StashDto, StashConfirmKind)>,
+    #[prop(default = None)] on_reveal: Option<Callback<String>>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = repo;
@@ -425,39 +536,27 @@ fn StashRow(
     let label_pop = label.clone();
     let label_drop = label.clone();
 
-    let apply = move || {
-        spawn(async move {
-            match call(StashApply {
-                repo: path.get_untracked(),
-                index: idx,
-            })
-            .await
-            {
-                Ok(out) if out.in_progress => store.success(
-                    t("stashes.applied_conflicts"),
-                    Some(tp(
-                        "stashes.conflicts_review_one",
-                        "stashes.conflicts_review_many",
-                        out.conflicted_files.len(),
-                    )),
-                ),
-                Ok(out) => store.success(t("stashes.applied"), Some(out.message)),
-                Err(e) => store.report(&e, &t("stashes.operation_failed")),
-            }
-            on_changed.try_run(());
-        });
-    };
+    let apply = move || apply_stash(store, path.get_untracked(), idx, on_changed);
 
     view! {
         <div class="side-item stash" title=title>
-            <span class="side-ico"><Icon name="stash" /></span>
-            <span class="stash-main">
+            <span class="side-ico"><Icon name="stash-save" tone=Tone::Stash /></span>
+            <button
+                type="button"
+                class="stash-main"
+                title=move || t("stashes.reveal")
+                on:click=move |_| {
+                    if let Some(cb) = on_reveal {
+                        cb.run(stash.get_value().commit);
+                    }
+                }
+            >
                 <span class="ellipsis stash-msg">{label.clone()}</span>
                 <span class="stash-meta">
                     <span class="mono" title=move || t("stashes.origin")>{branch_meta}</span>
                     " · " {date_meta} " · " <span class="mono">{commit}</span>
                 </span>
-            </span>
+            </button>
             <span class="actions">
                 <button
                     class="btn ghost sm"
@@ -473,7 +572,7 @@ fn StashRow(
                     title=move || t("stashes.apply")
                     on:click=move |_| apply()
                 >
-                    <Icon name="arrow-down" />
+                    <Icon name="arrow-down" tone=Tone::Stash />
                 </button>
                 <button
                     class="btn ghost sm"
@@ -481,7 +580,7 @@ fn StashRow(
                     title=move || t("stashes.pop")
                     on:click=move |_| on_confirm.run((stash.get_value(), StashConfirmKind::Pop))
                 >
-                    <Icon name="pop" />
+                    <Icon name="stash-pop" tone=Tone::Stash />
                 </button>
                 <button
                     class="btn ghost sm"
@@ -489,7 +588,7 @@ fn StashRow(
                     title=move || t("stashes.drop")
                     on:click=move |_| on_confirm.run((stash.get_value(), StashConfirmKind::Drop))
                 >
-                    <Icon name="close" />
+                    <Icon name="close" tone=Tone::Danger />
                 </button>
             </span>
         </div>
@@ -505,6 +604,9 @@ pub fn StashesSection(
     stashes: Async<Vec<StashDto>>,
     #[prop(into)] has_changes: Signal<bool>,
     #[prop(into)] on_changed: Callback<()>,
+    /// #364: clic en un stash: lo revela en el grafo (commit del stash).
+    #[prop(optional, into)]
+    on_reveal: Option<Callback<String>>,
 ) -> impl IntoView {
     let path = repo;
     let open = RwSignal::new(true);
@@ -527,7 +629,7 @@ pub fn StashesSection(
                         view! { <Icon name="chevron-right" /> }.into_any()
                     }}
                 </span>
-                <span class="icon"><Icon name="stash" /></span>
+                <span class="icon"><Icon name="stash-save" tone=Tone::Stash /></span>
                 <span class="grow sec-label">{move || t("stashes.title")}</span>
                 <span class="sec-count">{count}</span>
             </button>
@@ -591,6 +693,7 @@ pub fn StashesSection(
                     on_changed=on_changed
                     on_diff=move |s| diff_stash.set(Some(s))
                     on_confirm=move |(s, kind)| confirm.set(Some((s, kind)))
+                    on_reveal=on_reveal
                 />
             </For>
         </Show>
@@ -1090,7 +1193,7 @@ pub fn TagsSection(
                         view! { <Icon name="chevron-right" /> }.into_any()
                     }}
                 </span>
-                <span class="icon"><Icon name="tag" /></span>
+                <span class="icon"><Icon name="tag" tone=Tone::Tag /></span>
                 <span class="grow sec-label">"Tags"</span>
                 <span class="sec-count">{count}</span>
             </button>
@@ -1207,7 +1310,7 @@ pub fn TagsSection(
                                                 >
                                                     // Los " " no se pintan (flex), pero separan las palabras del texto
                                                     // visible para que coincida con el nombre accesible (WCAG 2.5.3).
-                                                    <span class="side-ico"><Icon name="tag" /></span>
+                                                    <span class="side-ico"><Icon name="tag" tone=Tone::Tag /></span>
                                                     <span class="tag-name ellipsis">{name.clone()}</span>
                                                     " "
                                                     {annotated

@@ -74,6 +74,31 @@
   --improve-evidence: #3fb950;
   --improve-add: #3fb950;
   --improve-del: #f7768e;
+  /* #360: tonos de acción (degradado suave del trazo del icono). Pastel sobre fondo oscuro. */
+  --tone-fetch-from: #9be7f2;
+  --tone-fetch-to: #4fb6d6;
+  --tone-pull-from: #f8d79a;
+  --tone-pull-to: #e3a25a;
+  --tone-push-from: #b4c3ff;
+  --tone-push-to: #7f8cf6;
+  --tone-branch-from: #93ecd0;
+  --tone-branch-to: #46b9a2;
+  --tone-stash-from: #d3c2ff;
+  --tone-stash-to: #a189f2;
+  --tone-integrate-from: #f8b4cf;
+  --tone-integrate-to: #e07aa3;
+  --tone-undo-from: #ccd3df;
+  --tone-undo-to: #8e9bb1;
+  --tone-commit-from: #b2eaa3;
+  --tone-commit-to: #62bd73;
+  --tone-tag-from: #ffcba6;
+  --tone-tag-to: #ee9461;
+  --tone-worktree-from: #e6e58f;
+  --tone-worktree-to: #b6c15a;
+  --tone-ai-from: #f3b4fb;
+  --tone-ai-to: #a98bfa;
+  --tone-danger-from: #ffa7b5;
+  --tone-danger-to: #f06f88;
   color-scheme: dark;
 }
 :root[data-theme='light'] {
@@ -122,6 +147,31 @@
   --improve-add: #116329;
   --improve-del: #b0213a;
   color-scheme: light;
+  /* #360: tonos de acción en tema claro: más saturados y oscuros para ≥ 3:1 sobre --bg-1 y --bg-3. */
+  --tone-fetch-from: #1189a8;
+  --tone-fetch-to: #0b6680;
+  --tone-pull-from: #b0680c;
+  --tone-pull-to: #8f4f06;
+  --tone-push-from: #5466e0;
+  --tone-push-to: #3a43b8;
+  --tone-branch-from: #128a76;
+  --tone-branch-to: #0b6a5d;
+  --tone-stash-from: #8458ee;
+  --tone-stash-to: #6236cc;
+  --tone-integrate-from: #cf3d76;
+  --tone-integrate-to: #a8285c;
+  --tone-undo-from: #64738a;
+  --tone-undo-to: #4a5669;
+  --tone-commit-from: #2c8a42;
+  --tone-commit-to: #1b6b31;
+  --tone-tag-from: #c75a1e;
+  --tone-tag-to: #9e4412;
+  --tone-worktree-from: #6b8314;
+  --tone-worktree-to: #52660c;
+  --tone-ai-from: #b02ac2;
+  --tone-ai-to: #6d3be0;
+  --tone-danger-from: #d23753;
+  --tone-danger-to: #a40e26;
 }
 * {
   box-sizing: border-box;
@@ -681,6 +731,61 @@ select {
   width: 100%;
   height: 100%;
   display: block;
+}
+/* #360: tono de acción. El trazo usa el degradado de `ToneDefs` (colores por tema en :root). */
+.tone-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.icon.tone-fetch svg {
+  stroke: url(#tone-grad-fetch) var(--tone-fetch-to);
+}
+.icon.tone-pull svg {
+  stroke: url(#tone-grad-pull) var(--tone-pull-to);
+}
+.icon.tone-push svg {
+  stroke: url(#tone-grad-push) var(--tone-push-to);
+}
+.icon.tone-branch svg {
+  stroke: url(#tone-grad-branch) var(--tone-branch-to);
+}
+.icon.tone-stash svg {
+  stroke: url(#tone-grad-stash) var(--tone-stash-to);
+}
+.icon.tone-integrate svg {
+  stroke: url(#tone-grad-integrate) var(--tone-integrate-to);
+}
+.icon.tone-undo svg {
+  stroke: url(#tone-grad-undo) var(--tone-undo-to);
+}
+.icon.tone-commit svg {
+  stroke: url(#tone-grad-commit) var(--tone-commit-to);
+}
+.icon.tone-tag svg {
+  stroke: url(#tone-grad-tag) var(--tone-tag-to);
+}
+.icon.tone-worktree svg {
+  stroke: url(#tone-grad-worktree) var(--tone-worktree-to);
+}
+.icon.tone-ai svg {
+  stroke: url(#tone-grad-ai) var(--tone-ai-to);
+}
+.icon.tone-danger svg {
+  stroke: url(#tone-grad-danger) var(--tone-danger-to);
+}
+/* Deshabilitada: sin color, como el resto de la barra. */
+.tool:disabled .icon.tone svg,
+.tool-menu-item:disabled .icon.tone svg {
+  stroke: currentColor;
+}
+/* Iconos más finos y precisos a tamaño de barra (Lucide se dibuja a 2 px). */
+.toolbar .icon svg,
+.tool-menu .icon svg,
+.cmdk .icon svg {
+  stroke-width: 1.75;
 }
 .dot {
   display: inline-block;
@@ -3774,6 +3879,67 @@ kbd {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  position: relative;
+}
+/* #365: visor de archivo en el área central, encima del grafo (que sigue montado debajo). */
+.file-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-0);
+  animation: file-stage-in var(--dur-2) var(--ease-out);
+}
+.file-stage:focus {
+  outline: none;
+}
+@keyframes file-stage-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.file-stage-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.file-stage-path {
+  min-width: 0;
+  font-size: var(--font-sm);
+}
+.file-stage-dir {
+  color: var(--fg-2);
+}
+.file-stage-pos {
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+.file-stage-head .segmented {
+  align-self: center;
+}
+.file-stage-head .segmented-option {
+  height: 24px;
+  padding: 0 10px;
+  font-size: var(--font-sm);
+}
+.file-stage-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
 }
 /* #84: barra de filtros plegable; cerrada por defecto para dar más espacio al grafo. */
 .filter-shell {
@@ -4180,10 +4346,6 @@ aside.detail[aria-busy="true"] > .detail-head {
   background: var(--danger);
   color: #0b0e14;
 }
-.commit-diff-modal {
-  max-height: 70vh;
-  overflow: auto;
-}
 .diff {
   font-family: var(--mono);
   font-size: var(--font-sm);
@@ -4216,6 +4378,34 @@ aside.detail[aria-busy="true"] > .detail-head {
 }
 .diff .ln.meta {
   color: var(--fg-2);
+}
+/* #365: vista dividida (antiguo | nuevo). */
+.diff-split .ln.split-pair {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px minmax(0, 1fr);
+}
+.diff-split .sno {
+  text-align: right;
+  padding-right: 8px;
+  color: var(--fg-2);
+  user-select: none;
+}
+.diff-split .stxt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 8px;
+}
+.diff-split .sno:nth-child(3) {
+  border-left: 1px solid var(--border);
+}
+.diff-split .add {
+  background: rgba(63, 185, 80, 0.12);
+}
+.diff-split .del {
+  background: rgba(247, 118, 142, 0.12);
+}
+.diff-split .empty {
+  background: var(--bg-1);
 }
 .diff-pane {
   display: flex;
@@ -18134,4 +18324,740 @@ button.sig-badge:focus-visible {
   display: flex;
   min-width: 0;
   margin-top: 4px;
+}
+
+/* ───────── #362: panel derecho limpio (cabecera, secciones y tarjeta de commit) ───────── */
+.wip-panel .wip-head {
+  padding: 10px 16px;
+  gap: 0;
+}
+.wip-head-row {
+  gap: var(--space-2);
+  min-width: 0;
+}
+.wip-head-title {
+  font-size: var(--font-md);
+  white-space: nowrap;
+}
+.wip-head-count {
+  font-size: var(--font-sm);
+  white-space: nowrap;
+}
+.wip-head-branch {
+  min-width: 0;
+}
+.wip-panel .wip-section {
+  border-bottom: 0;
+}
+.wip-section-head {
+  background: none;
+  padding: 6px 12px 2px;
+}
+.wip-section-toggle strong {
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-1);
+}
+.wip-section-toggle .badge {
+  background: none;
+  color: var(--fg-2);
+  padding: 0;
+}
+.wip-section-rule {
+  flex: 1;
+  height: 1px;
+  min-width: 12px;
+  background: var(--border);
+}
+.wip-section-actions {
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+}
+.link-action {
+  border: 0;
+  padding: 2px 0;
+  background: none;
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.link-action.ok {
+  color: var(--tone-branch-to);
+}
+.link-action.danger {
+  color: var(--danger);
+}
+.link-action:hover {
+  text-decoration: underline;
+}
+.link-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+/* Botón +/− de cada fila: discreto hasta pasar el ratón o enfocar la fila. */
+.wip-panel .file-tree-action {
+  opacity: 0.35;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.wip-panel .file-tree-row:hover .file-tree-action,
+.wip-panel .file-tree-row:focus-within .file-tree-action,
+.wip-panel .file-tree-action:focus-visible {
+  opacity: 1;
+}
+
+.wip-panel .wip-commit {
+  box-shadow: none;
+  border-top: 0;
+  padding: 8px 12px 12px;
+  background: transparent;
+}
+.commit-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+}
+.commit-card:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.commit-card .commit-form-summary {
+  padding: 8px 8px 0 12px;
+}
+.commit-card-summary,
+.commit-card-body {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  outline: none;
+}
+.commit-card-summary {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-md);
+  font-weight: 600;
+  padding: 4px 0;
+}
+.commit-card-body {
+  resize: vertical;
+  min-height: 56px;
+  padding: 4px 12px;
+  font-size: var(--font-base);
+}
+.commit-card-summary::placeholder,
+.commit-card-body::placeholder {
+  color: var(--fg-2);
+}
+.btn.commit-card-ai {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  font-size: var(--font-lg);
+}
+.btn.commit-card-ai:hover:not(:disabled) {
+  background: var(--bg-3);
+}
+.btn.commit-card-ai:disabled .icon.tone svg {
+  stroke: currentColor;
+}
+.commit-card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 8px 8px 12px;
+  min-width: 0;
+}
+.commit-card-meta,
+.commit-card-foot .counter {
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.commit-card-foot .counter.over {
+  color: var(--warn);
+}
+.btn.commit-card-submit {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--font-lg);
+}
+.btn.commit-card-submit:disabled {
+  background: var(--bg-3);
+  color: var(--fg-2);
+}
+.commit-card-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding-top: var(--space-2);
+}
+.check-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.check-option input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.check-option:hover {
+  color: var(--fg-0);
+}
+
+/* ───────── #364: stashes en el grafo ───────── */
+.graph-stash-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  margin-right: 6px;
+  padding: 0 6px;
+  border: 1px dashed color-mix(in srgb, var(--tone-stash-to) 70%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tone-stash-to) 12%, transparent);
+  color: var(--fg-0);
+  font-size: var(--font-xs);
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out);
+}
+.graph-stash-chip:hover {
+  background: color-mix(in srgb, var(--tone-stash-to) 24%, transparent);
+}
+.graph-stash-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.stash-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--tone-stash-to) 8%, var(--bg-1));
+}
+.stash-bar-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.stash-bar-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--tone-stash-to) 16%, transparent);
+  font-size: var(--font-lg);
+}
+.stash-bar-text {
+  gap: 2px;
+  min-width: 0;
+}
+.stash-bar-actions {
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.stash-bar-actions .btn.danger-ghost {
+  color: var(--danger);
+}
+.side-item.stash .stash-main {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.side-item.stash .stash-main:hover .stash-msg {
+  text-decoration: underline;
+}
+.side-item.stash .stash-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ───────── #361: pestañas de repositorio con estado y botón + ───────── */
+.titlebar .tab.repo-tab {
+  margin: 6px 2px;
+  padding: 0 8px 0 10px;
+  height: calc(100% - 12px);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  border-right: 1px solid transparent;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+}
+.titlebar .tab.repo-tab:hover {
+  background: var(--bg-2);
+}
+.titlebar .tab.repo-tab.active {
+  background: var(--bg-2);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.tab-label {
+  min-width: 0;
+}
+.tab-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-2);
+}
+.tab-dot.clean {
+  background: var(--tone-branch-to);
+}
+.tab-dot.behind {
+  background: var(--tone-pull-to);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-pull-to) 25%, transparent);
+}
+.tab-dot.ahead {
+  background: var(--tone-push-to);
+}
+.tab-dot.dirty {
+  background: transparent;
+  border: 1.5px solid var(--tone-pull-to);
+}
+.tab-dot.attention {
+  background: var(--danger);
+}
+.tab-dot.unknown {
+  background: var(--border);
+}
+/* El aspa solo aparece en la pestaña activa o al pasar el ratón / con foco. */
+.titlebar .tab.repo-tab .close {
+  opacity: 0;
+  border-radius: var(--radius-sm);
+  transition: opacity var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
+}
+.titlebar .tab.repo-tab.active .close,
+.titlebar .tab.repo-tab:hover .close,
+.titlebar .tab.repo-tab:focus-within .close {
+  opacity: 0.6;
+}
+.titlebar .tab.repo-tab .close:hover {
+  opacity: 1;
+  background: var(--bg-3);
+}
+.tab-add {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+  font-size: var(--font-lg);
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.tab-add:hover {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.tab-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.add-repo-icon .icon.tone svg {
+  stroke-width: 1.75;
+}
+.add-repo-recents {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.add-repo-recents-head {
+  margin-bottom: var(--space-1);
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.add-repo-recent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.add-repo-recent:hover,
+.add-repo-recent:focus-visible {
+  background: var(--bg-2);
+}
+.add-repo-recent-path {
+  font-size: var(--font-xs);
+}
+.add-repo-recent-when {
+  flex: none;
+  font-size: var(--font-xs);
+}
+
+/* ───────── #363: modales con icono, variantes y fondo desenfocado ───────── */
+.overlay,
+.cmdk-overlay {
+  background: color-mix(in srgb, #000 45%, transparent);
+  backdrop-filter: blur(6px) saturate(120%);
+  -webkit-backdrop-filter: blur(6px) saturate(120%);
+}
+:root[data-theme='light'] .overlay,
+:root[data-theme='light'] .cmdk-overlay {
+  background: color-mix(in srgb, #1f2328 28%, transparent);
+}
+.overlay {
+  animation: fade var(--dur-2) var(--ease-out);
+}
+.dialog {
+  --dialog-tone: var(--accent);
+  position: relative;
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--fg-0) 6%, transparent) inset,
+    0 24px 60px rgba(0, 0, 0, 0.45);
+  animation: dialog-in var(--dur-2) var(--ease-out);
+}
+:root[data-theme='light'] .dialog {
+  box-shadow: 0 24px 60px rgba(31, 35, 40, 0.18);
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+.dialog-info {
+  --dialog-tone: var(--tone-fetch-to);
+}
+.dialog-confirm {
+  --dialog-tone: var(--tone-branch-to);
+}
+.dialog-danger {
+  --dialog-tone: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+.dialog header {
+  padding-right: 52px;
+}
+.dialog header.with-icon {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.dialog-head-text {
+  min-width: 0;
+  flex: 1;
+}
+.dialog-head-text .muted,
+.dialog-head-text p {
+  margin: 4px 0 0;
+}
+.dialog-head-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--dialog-tone) 16%, transparent);
+  color: var(--dialog-tone);
+}
+.dialog-head-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+.dialog-x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.dialog-x:hover {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.dialog-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Pie: acciones secundarias a la izquierda, la primaria a la derecha. */
+.dialog footer {
+  background: color-mix(in srgb, var(--bg-2) 55%, var(--bg-1));
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+.dialog-danger footer .btn.danger.solid {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+/* ───────── #363: paleta con chips y resultados de color ───────── */
+.cmdk {
+  border-radius: 16px;
+  animation: dialog-in var(--dur-2) var(--ease-out);
+}
+.cmdk-search {
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  background: var(--bg-1);
+}
+.cmdk-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 260px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-2));
+  color: var(--fg-0);
+  font-size: var(--font-sm);
+}
+.cmdk-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 4px 3px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-family: var(--mono);
+  cursor: text;
+}
+.cmdk-chip-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmdk-chip-main .icon {
+  color: var(--accent);
+}
+.cmdk-chip-remove {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.cmdk-chip-remove:hover {
+  background: var(--bg-3);
+  color: var(--fg-0);
+}
+.cmdk-chip-main:focus-visible,
+.cmdk-chip-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 999px;
+}
+.cmdk-section {
+  font-family: var(--mono);
+  letter-spacing: 0.08em;
+}
+.cmdk-item {
+  border-radius: 10px;
+}
+.cmdk-item .cmdk-icon {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+}
+.cmdk-item.active,
+.cmdk-item:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-2));
+}
+.cmdk-item.active .cmdk-icon,
+.cmdk-item:hover .cmdk-icon {
+  background: var(--bg-1);
+}
+.cmdk-footer-hint {
+  margin-left: auto;
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog,
+  .cmdk,
+  .overlay {
+    animation: none;
+  }
+}
+
+/* #367: selección múltiple del grafo, su panel y el wizard de squash/fixup/drop. */
+.graph-row.multi-selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.multi-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.multi-panel-head h2 {
+  margin: 0;
+  font-size: var(--font-lg);
+}
+.multi-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow: auto;
+}
+.multi-list li,
+.rewrite-commits li {
+  padding: 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.multi-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.multi-actions .btn,
+.multi-ctx-menu .ctx-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.multi-why {
+  font-weight: normal;
+  white-space: normal;
+}
+.rewrite-commits {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+.rewrite-message {
+  min-height: 110px;
+  font-family: var(--mono, monospace);
+}
+.rewrite-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rewrite-step {
+  display: grid;
+  grid-template-columns: 90px 60px 70px 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+.rewrite-step-state {
+  font-size: var(--font-sm);
+}
+.rewrite-step.running .rewrite-step-state {
+  color: var(--accent);
+}
+.rewrite-step.done .rewrite-step-state {
+  color: var(--ok, var(--accent));
+}
+.rewrite-step.conflict .rewrite-step-state {
+  color: var(--warn);
+}
+.rewrite-step.failed .rewrite-step-state {
+  color: var(--danger);
+}
+
+/* #369: arrastrar una rama de la barra lateral sobre otra. */
+.branch-row.drop-target {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: 6px;
+}
+.branch-row.drop-invalid {
+  outline: 1px dashed var(--danger);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border-radius: 6px;
+  cursor: no-drop;
+}
+.branch-row .side-item.branch[draggable="true"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pair-menu .ctx-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.pair-why {
+  font-weight: normal;
+  white-space: normal;
+}
+
+/* #361: Inicio como píldora, con la casa en degradado. */
+.titlebar .tab.home-tab {
+  gap: 6px;
+  padding: 0 12px 0 10px;
+}
+.titlebar .tab.home-tab .icon svg {
+  stroke-width: 1.9;
 }

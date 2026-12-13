@@ -3,7 +3,8 @@ use leptos::prelude::*;
 use super::blob_viewer::{BinaryPreviews, BlobSides};
 use super::ui::Empty;
 use crate::binary_diff::preview_files;
-use crate::diff::{DiffKind, parse_unified_diff};
+use crate::diff::{DiffKind, DiffLine, SplitRow, parse_unified_diff, split_rows};
+use crate::file_stage::DiffMode;
 use crate::format::{LfsPointer, format_size, lfs_pointer_fallback, submodule_pointer_change};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
@@ -20,6 +21,9 @@ pub fn DiffView(
     /// F-37: lados del diff; con ellos, las imágenes y binarios se previsualizan.
     #[prop(optional, into)]
     blobs: Signal<Option<BlobSides>>,
+    /// #365: unificado (por defecto) o dividido.
+    #[prop(optional, into)]
+    mode: Signal<DiffMode>,
 ) -> impl IntoView {
     let lines = Memo::new(move |_| diff.with(|d| parse_unified_diff(d.as_deref().unwrap_or(""))));
     let repo = StoredValue::new(repo);
@@ -86,6 +90,19 @@ pub fn DiffView(
             }
             return view! { <Empty title=move || t("diff_view.no_text") /> }.into_any();
         }
+        if mode.get() == DiffMode::Split {
+            let rows = lines
+                .with(|l| split_rows(l))
+                .into_iter()
+                .map(split_row)
+                .collect_view();
+            return view! {
+                <div class="diff diff-split" role="table" aria-label=move || t("diff_view.differences")>
+                    {rows}
+                </div>
+            }
+            .into_any();
+        }
         let rows = lines
             .get()
             .into_iter()
@@ -107,6 +124,40 @@ pub fn DiffView(
         .into_any()
     };
     view! { {banner} {previews} {body} }
+}
+
+/// #365: una fila de la vista dividida.
+fn split_row(row: SplitRow) -> impl IntoView {
+    let cell = |line: Option<DiffLine>, old: bool| match line {
+        Some(l) => {
+            let no = if old { l.old_no } else { l.new_no };
+            view! {
+                <span class=format!("sno {}", l.kind.class())>{no.map(|n| n.to_string()).unwrap_or_default()}</span>
+                <span class=format!("stxt {}", l.kind.class())>{format!("{}{}", l.kind.prefix(), l.text)}</span>
+            }
+            .into_any()
+        }
+        None => view! {
+            <span class="sno empty"></span>
+            <span class="stxt empty"></span>
+        }
+        .into_any(),
+    };
+    match row {
+        SplitRow::Full(l) => view! {
+            <div class=format!("ln split-full {}", l.kind.class())>
+                <span>{l.text}</span>
+            </div>
+        }
+        .into_any(),
+        SplitRow::Pair { left, right } => view! {
+            <div class="ln split-pair" role="row">
+                {cell(left, true)}
+                {cell(right, false)}
+            </div>
+        }
+        .into_any(),
+    }
 }
 
 /// F-26.12: bloque legible para un cambio de puntero de Git LFS (OID y tamaño, antes y después).

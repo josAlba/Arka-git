@@ -159,6 +159,10 @@ struct RepoArc {
     create_tag_tick: ArcRwSignal<u32>,
     create_worktree_tick: ArcRwSignal<u32>,
     commit_focus_tick: ArcRwSignal<u32>,
+    /// #362: casilla «Push tras commit» del formulario de commit.
+    push_after_commit: ArcRwSignal<bool>,
+    /// #361: último estado conocido para el punto de la pestaña.
+    tab_dot: ArcRwSignal<Option<crate::tab_status::TabDot>>,
     /// F-02.5 (#173): petición de abrir el grafo inmersivo (atajo `G` o paleta).
     graph_focus_tick: ArcRwSignal<u32>,
     /// Última petición ya atendida por el Historial.
@@ -211,6 +215,8 @@ impl RepoArc {
             create_tag_tick: ArcRwSignal::new(0),
             create_worktree_tick: ArcRwSignal::new(0),
             commit_focus_tick: ArcRwSignal::new(0),
+            push_after_commit: ArcRwSignal::new(false),
+            tab_dot: ArcRwSignal::new(None),
             graph_focus_tick: ArcRwSignal::new(0),
             graph_focus_seen: ArcRwSignal::new(0),
             changes_focus: ArcRwSignal::new(None),
@@ -406,6 +412,11 @@ pub struct Store {
     /// F-53: paleta de comandos (`Ctrl/Cmd+K`) y ayuda de atajos.
     pub palette_open: RwSignal<bool>,
     pub shortcuts_open: RwSignal<bool>,
+    /// #361: flujo global «Añadir repositorio» (`None` = cerrado) y carpeta inicial del init.
+    pub add_repo: RwSignal<Option<crate::add_repo_flow::AddRepoStep>>,
+    pub add_repo_dir: RwSignal<Option<String>>,
+    /// #361: se incrementa al terminar el flujo para que Inicio recargue los recientes.
+    pub recents_tick: RwSignal<u32>,
     /// #90: avatares de Gravatar (opt-in). Se carga al arrancar y se actualiza desde Ajustes.
     pub gravatar_enabled: RwSignal<bool>,
     /// F-08.1: minutos entre fetch automáticos (`0` = desactivado). Se carga al arrancar y lo
@@ -546,6 +557,9 @@ impl Store {
             ai_wizard_edit: RwSignal::new(None),
             palette_open: RwSignal::new(false),
             shortcuts_open: RwSignal::new(false),
+            add_repo: RwSignal::new(None),
+            add_repo_dir: RwSignal::new(None),
+            recents_tick: RwSignal::new(0),
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
             auto_fetch_minutes: RwSignal::new(DEFAULT_AUTO_FETCH_MINUTES),
             notifications_enabled: RwSignal::new(DEFAULT_NOTIFICATIONS_ENABLED),
@@ -1159,6 +1173,22 @@ impl Store {
     /// Enfoca el formulario de commit de la vista Cambios.
     pub fn commit_focus_tick(&self, repo: &str) -> RwSignal<u32> {
         RwSignal::from(self.arc(repo).commit_focus_tick)
+    }
+
+    /// #361: punto de estado de la pestaña del repositorio.
+    pub fn tab_dot(&self, repo: &str) -> RwSignal<Option<crate::tab_status::TabDot>> {
+        RwSignal::from(self.arc(repo).tab_dot)
+    }
+
+    /// #361: abre el flujo «Añadir repositorio» en `step`.
+    pub fn open_add_repo(&self, step: crate::add_repo_flow::AddRepoStep) {
+        self.palette_open.set(false);
+        self.add_repo.set(Some(step));
+    }
+
+    /// #362: «Push tras commit» de la pestaña (compartido por Cambios y el panel WIP).
+    pub fn push_after_commit(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).push_after_commit)
     }
 
     pub fn request_commit_focus(&self, repo: &str) {

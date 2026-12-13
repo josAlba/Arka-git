@@ -879,7 +879,7 @@ mod tests {
             async fn discard(&self, _: &str, _: &[String]) -> AppResult<()> {
                 Ok(())
             }
-            async fn commit(&self, _: &str, _: &str, _: bool) -> AppResult<HashDto> {
+            async fn commit(&self, _: &str, _: &str, _: bool, _: bool) -> AppResult<HashDto> {
                 Ok(HashDto {
                     hash: String::new(),
                 })

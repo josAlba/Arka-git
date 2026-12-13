@@ -1,22 +1,25 @@
 use arka_contract::{
     CheckForUpdates, CurrentIdentity, EnvironmentDto, GetSettings, ImportGlobalIdentity,
     ListProfiles, OpenExternal, OpenSystemTerminal, RecentRepositoryDto, SystemEnvironment,
-    WorkspaceRecents,
+    VcStatus, WorkspaceRecents,
 };
 use leptos::ev;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::action_tone::Tone;
+use crate::add_repo_flow::AddRepoStep;
 use crate::components::background::BackgroundMode;
 use crate::components::command_palette::CommandPalette;
 use crate::components::hook_output::HookFailurePanel;
-use crate::components::kbd::Kbd;
+use crate::components::kbd::{Kbd, detect_platform};
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
 use crate::i18n::{init_language, set_language, t, tf};
-use crate::icons::Icon;
+use crate::icons::{Icon, ToneDefs};
 use crate::ipc::call;
+use crate::screens::add_repo::AddRepoFlow;
 use crate::screens::home::Home;
 use crate::screens::repo::RepoScreen;
 use crate::screens::settings::Settings;
@@ -25,7 +28,25 @@ use crate::screens::wizards::ai_setup::AiSetupWizard;
 use crate::screens::wizards::profile_setup::ProfileSetupWizard;
 use crate::shortcuts::{self, ShortcutAction};
 use crate::store::{Active, RepoCommand, RepoView, Store, ToastKind};
+use crate::tab_status::TabDot;
 use crate::util::{apply_platform, apply_theme, spawn};
+
+/// #361: texto del punto de estado de una pestaña (tooltip y lector de pantalla).
+fn tab_dot_label(dot: TabDot) -> String {
+    match dot {
+        TabDot::Attention => t("tab_status.attention"),
+        TabDot::Behind(n) => crate::i18n::tp(
+            "tab_status.behind_one",
+            "tab_status.behind_many",
+            n as usize,
+        ),
+        TabDot::Ahead(n) => {
+            crate::i18n::tp("tab_status.ahead_one", "tab_status.ahead_many", n as usize)
+        }
+        TabDot::Dirty => t("tab_status.dirty"),
+        TabDot::Clean => t("tab_status.clean"),
+    }
+}
 
 fn repo_required(store: Store) {
     store.toast(
@@ -180,6 +201,10 @@ pub fn App() -> impl IntoView {
                         repo_required(store);
                     }
                 }
+                ShortcutAction::AddRepository => {
+                    store.add_repo_dir.set(None);
+                    store.open_add_repo(AddRepoStep::Menu);
+                }
                 // #280: las mismas órdenes que los botones de la barra y la paleta.
                 ShortcutAction::Fetch | ShortcutAction::Pull | ShortcutAction::Push => {
                     let command = match action {
@@ -278,6 +303,32 @@ pub fn App() -> impl IntoView {
     let is_active = move |a: &Active| store.active.with(|x| x == a);
 
     // F-16.6: color del worktree activo para la barra de estado.
+    // #361: las pestañas en segundo plano refrescan su punto cada 5 min con `git status` (local,
+    // sin red): «para traer» refleja el último fetch conocido de ese repositorio.
+    let refresh_tab_dots = move || {
+        let active = match store.active.get_untracked() {
+            Active::Repo(path) => Some(path),
+            _ => None,
+        };
+        for repo in store.open_repos.get_untracked() {
+            if active.as_deref() == Some(repo.as_str()) {
+                continue;
+            }
+            spawn(async move {
+                if let Ok(st) = call(VcStatus { repo: repo.clone() }).await {
+                    store
+                        .tab_dot(&repo)
+                        .try_set(Some(crate::tab_status::tab_dot(&st)));
+                }
+            });
+        }
+    };
+    refresh_tab_dots();
+    if let Ok(handle) =
+        set_interval_with_handle(refresh_tab_dots, std::time::Duration::from_secs(300))
+    {
+        on_cleanup(move || handle.clear());
+    }
     let active_worktree_color = Memo::new(move |_| match store.active.get() {
         Active::Repo(path) => store.worktree_color(&path).get(),
         _ => None,
@@ -285,19 +336,21 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div class="app">
+            <ToneDefs />
             <a class="skip-link" href="#main">{move || t("app.skip_link")}</a>
             <div class="titlebar" data-tauri-drag-region>
                 <div class="titlebar-tabs" role="navigation" aria-label=move || t("app.tabs")>
+                // #361: Inicio con el mismo aspecto de píldora que las pestañas y una casa en degradado.
                 <button
-                    class=move || if is_active(&Active::Projects) { "tab active" } else { "tab " }
+                    class=move || {
+                        if is_active(&Active::Projects) { "tab repo-tab home-tab active" } else { "tab repo-tab home-tab" }
+                    }
                     on:click=move |_| store.set_active(Active::Projects)
                     aria-current=move || if is_active(&Active::Projects) { "page" } else { "false" }
                     tabindex=move || if is_active(&Active::Projects) { "0" } else { "-1" }
                 >
-                    <span class="icon folder">
-                        <Icon name="folder" />
-                    </span>
-                    {move || t("app.home")}
+                    <Icon name="home" tone=Tone::Fetch />
+                    <span class="tab-label">{move || t("app.home")}</span>
                 </button>
                 <For
                     each=move || store.open_repos.get()
@@ -308,8 +361,21 @@ pub fn App() -> impl IntoView {
                         let me3 = me.clone();
                         let (p1, p2) = (p.clone(), p.clone());
                         let p3 = p.clone();
+                        // #361: punto de estado (último conocido) y cierre con el botón central.
+                        let dot = store.tab_dot(&p);
+                        let p_mid = p.clone();
                         view! {
-                            <div class=move || if is_active(&me) { "tab active" } else { "tab " } role="presentation" title=p.clone()>
+                            <div
+                                class=move || if is_active(&me) { "tab repo-tab active" } else { "tab repo-tab" }
+                                role="presentation"
+                                title=p.clone()
+                                on:auxclick=move |e: web_sys::MouseEvent| {
+                                    if e.button() == 1 {
+                                        e.prevent_default();
+                                        store.close_repo(&p_mid);
+                                    }
+                                }
+                            >
                                 <button
                                     class="tab-main"
                                     aria-current=move || if is_active(&me2) { "page" } else { "false" }
@@ -322,9 +388,18 @@ pub fn App() -> impl IntoView {
                                         }
                                     }
                                 >
-                                    <span class="ellipsis">
-                                        <Icon name="branch" /> {basename(&p).to_string()}
-                                    </span>
+                                    {move || {
+                                        let state = dot.get();
+                                        let (class, label) = match state {
+                                            Some(d) => (d.class(), tab_dot_label(d)),
+                                            None => ("tab-dot unknown", String::new()),
+                                        };
+                                        view! {
+                                            <span class=class title=label.clone() aria-hidden="true"></span>
+                                            <span class="sr-only">{label}</span>
+                                        }
+                                    }}
+                                    <span class="ellipsis tab-label">{basename(&p).to_string()}</span>
                                 </button>
                                 <button
                                     class="close"
@@ -340,6 +415,19 @@ pub fn App() -> impl IntoView {
                         }
                     }
                 />
+                // #361: abrir, clonar o crear un repositorio sin pasar por Inicio.
+                <button
+                    class="tab-add"
+                    type="button"
+                    aria-label=move || t("app.add_repository")
+                    title=move || format!("{} ({})", t("app.add_repository"), shortcuts::display_canonical("Mod+T", detect_platform()))
+                    on:click=move |_| {
+                        store.add_repo_dir.set(None);
+                        store.open_add_repo(AddRepoStep::Menu);
+                    }
+                >
+                    <Icon name="plus" />
+                </button>
                 </div>
                 <div class="grow" data-tauri-drag-region></div>
                 <button
@@ -686,6 +774,7 @@ pub fn App() -> impl IntoView {
                     })
             }}
             <CommandPalette />
+            <AddRepoFlow />
             <ShortcutHelp />
             <HookFailurePanel />
             // F-42: estado de la sesión, bandeja y «Salir» con confirmación.
