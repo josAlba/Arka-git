@@ -18946,7 +18946,7 @@ button.sig-badge:focus-visible {
 /* #367: selección múltiple del grafo, su panel y el wizard de squash/fixup/drop. */
 .graph-row.multi-selected {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  box-shadow: inset 3px 0 0 var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .multi-panel {
   display: flex;
@@ -18955,7 +18955,7 @@ button.sig-badge:focus-visible {
 }
 .multi-panel-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-lg);
 }
 .multi-list {
   list-style: none;
@@ -19010,7 +19010,7 @@ button.sig-badge:focus-visible {
   align-items: baseline;
 }
 .rewrite-step-state {
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 .rewrite-step.running .rewrite-step-state {
   color: var(--accent);
