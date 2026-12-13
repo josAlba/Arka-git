@@ -348,6 +348,26 @@ impl BackgroundIndexer for MemoryIndexer {
         self.progress(repo).map(|j| j.running).unwrap_or(false)
     }
 
+    /// #338: sondea con `tokio::time::sleep` (no bloquea el worker) hasta 1 s.
+    fn wait_stopped(&self, repo: &str) -> futures::future::BoxFuture<'static, ()> {
+        let jobs = self.jobs.clone();
+        let repo = repo.to_string();
+        Box::pin(async move {
+            let running = || {
+                jobs.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&repo)
+                    .is_some_and(|j| j.progress.running)
+            };
+            for _ in 0..50 {
+                if !running() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+    }
+
     fn watch(&self, repo: &str) -> AppResult<()> {
         self.watch_impl(repo)
     }
@@ -736,6 +756,18 @@ mod tests {
             "ninguna ejecución publicó"
         );
         assert_eq!(indexer.progress("/repo").unwrap().phase, "paused");
+    }
+
+    /// #338: esperar al cancelar cede el hilo (runtime de un solo hilo) y el trabajo termina.
+    #[tokio::test]
+    async fn issue_338_esperar_tras_cancelar_no_bloquea_el_runtime() {
+        let (indexer, source, _store) = slow_indexer();
+        indexer.wait_stopped("/sin-trabajo").await;
+        indexer.start("/repo", true).unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 1).await;
+        indexer.cancel("/repo").unwrap();
+        indexer.wait_stopped("/repo").await;
+        assert!(!indexer.running("/repo"));
     }
 
     #[test]

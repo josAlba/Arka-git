@@ -61,11 +61,19 @@ pub fn FilesToolbar(
     #[prop(into)] files: Signal<Vec<TreeFile>>,
     filter: RwSignal<String>,
     collapsed: RwSignal<HashSet<String>>,
+    /// #338: otros estados de carpetas que expanden/contraen a la vez (secciones del WIP).
+    #[prop(optional)]
+    also: Vec<RwSignal<HashSet<String>>>,
 ) -> impl IntoView {
     let tree = Memo::new(move |_| FileTree::build(files.get()));
-    let expand_all = move |_| collapsed.set(HashSet::new());
-    let collapse_all =
-        move |_| collapsed.set(tree.with(|tree| tree.dir_keys().into_iter().collect()));
+    let targets = StoredValue::new(std::iter::once(collapsed).chain(also).collect::<Vec<_>>());
+    let expand_all = move |_| {
+        targets.with_value(|targets| targets.iter().for_each(|set| set.set(HashSet::new())));
+    };
+    let collapse_all = move |_| {
+        let keys: HashSet<String> = tree.with(|tree| tree.dir_keys().into_iter().collect());
+        targets.with_value(|targets| targets.iter().for_each(|set| set.set(keys.clone())));
+    };
     view! {
         <div class="files-toolbar" role="toolbar" aria-label=move || t("changed_files.tools_aria")>
             <span class="icon files-toolbar-icon" aria-hidden="true"><Icon name="search" /></span>
@@ -565,7 +573,10 @@ pub fn WipPanel(
         status.with(|status| status.as_ref().map(wip_groups).unwrap_or_default())
     });
     let filter = RwSignal::new(String::new());
-    let collapsed = RwSignal::new(HashSet::<String>::new());
+    // #338: cada sección contrae sus carpetas por separado (antes un set compartido
+    // contraía `src/` en todas a la vez).
+    let collapsed: [RwSignal<HashSet<String>>; 4] =
+        std::array::from_fn(|_| RwSignal::new(HashSet::new()));
     let selected = RwSignal::new(None::<String>);
     let menu = RwSignal::new(None::<(String, bool, bool, f64, f64)>);
     let pending_discard = RwSignal::new(None::<Vec<String>>);
@@ -712,7 +723,8 @@ pub fn WipPanel(
                         })
                     })
                     filter=filter
-                    collapsed=collapsed
+                    collapsed=collapsed[0]
+                    also=collapsed[1..].to_vec()
                 />
                 <Show when=move || !groups.with(|groups| groups.is_empty())>
                     <div class="wip-bulk" role="group" aria-label=move || t("changed_files.bulk_aria")>
@@ -764,7 +776,7 @@ pub fn WipPanel(
                         section=WipKind::Conflicted
                         files=conflicted
                         filter=Signal::derive(move || filter.get())
-                        collapsed=collapsed
+                        collapsed=collapsed[WipKind::Conflicted.index()]
                         selected=selected
                         open=open_conflicts
                         on_open_changes=open_changes
@@ -778,7 +790,7 @@ pub fn WipPanel(
                     section=WipKind::Unstaged
                     files=unstaged
                     filter=Signal::derive(move || filter.get())
-                    collapsed=collapsed
+                    collapsed=collapsed[WipKind::Unstaged.index()]
                     selected=selected
                     open=open_unstaged
                     on_open_changes=open_changes
@@ -791,7 +803,7 @@ pub fn WipPanel(
                     section=WipKind::Untracked
                     files=untracked
                     filter=Signal::derive(move || filter.get())
-                    collapsed=collapsed
+                    collapsed=collapsed[WipKind::Untracked.index()]
                     selected=selected
                     open=open_untracked
                     on_open_changes=open_changes
@@ -804,7 +816,7 @@ pub fn WipPanel(
                     section=WipKind::Staged
                     files=staged
                     filter=Signal::derive(move || filter.get())
-                    collapsed=collapsed
+                    collapsed=collapsed[WipKind::Staged.index()]
                     selected=selected
                     open=open_staged
                     on_open_changes=open_changes

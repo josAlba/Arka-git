@@ -1,6 +1,8 @@
-//! Secciones del panel WIP del Historial (#334).
+//! Secciones del panel WIP del Historial (#334, #338).
 //!
-//! Cada sección tiene un id DOM estable que no depende del idioma.
+//! Cada sección tiene un id DOM estable que no depende del idioma y su propio estado de
+//! carpetas contraídas (#338): contraer `src/` en «Sin preparar» no la contrae en
+//! «Preparados».
 
 use crate::i18n::t;
 
@@ -42,6 +44,16 @@ impl WipSection {
         }
     }
 
+    /// Posición en [`Self::ALL`]: índice de su estado de carpetas contraídas.
+    pub fn index(self) -> usize {
+        match self {
+            Self::Conflicted => 0,
+            Self::Unstaged => 1,
+            Self::Untracked => 2,
+            Self::Staged => 3,
+        }
+    }
+
     pub fn is_staged(self) -> bool {
         self == Self::Staged
     }
@@ -79,5 +91,13 @@ mod tests {
         set_language(Language::Es);
         let spanish: Vec<&str> = WipSection::ALL.iter().map(|s| s.dom_id()).collect();
         assert_eq!(english, spanish);
+    }
+
+    #[test]
+    fn issue_338_each_section_owns_its_collapse_state() {
+        let indices: Vec<usize> = WipSection::ALL.iter().map(|s| s.index()).collect();
+        assert_eq!(indices, [0, 1, 2, 3]);
+        assert!(WipSection::Staged.is_staged() && !WipSection::Unstaged.is_staged());
+        assert!(WipSection::Conflicted.is_conflicted() && !WipSection::Untracked.is_conflicted());
     }
 }

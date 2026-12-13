@@ -700,13 +700,8 @@ impl MemoryService {
 
     pub async fn delete(&self, repo: &str) -> AppResult<()> {
         self.indexer.cancel(repo)?;
-        // Espera breve a que el escritor en curso termine.
-        for _ in 0..50 {
-            if !self.indexer.running(repo) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+        // #338: espera a que el escritor en curso termine sin bloquear un worker.
+        self.indexer.wait_stopped(repo).await;
         self.store.delete(repo).await
     }
 
@@ -1126,6 +1121,15 @@ mod tests {
         ))
         .unwrap_err();
         assert_eq!(err.code, "memory.confirm-mismatch");
+    }
+
+    #[test]
+    fn issue_338_borrar_espera_al_indexador_sin_bloquear_el_hilo() {
+        let (service, _, indexer) = service_parts();
+        indexer.start("/repo/arka", false).unwrap();
+        futures::executor::block_on(service.delete("/repo/arka")).unwrap();
+        assert_eq!(indexer.waited.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(!indexer.running("/repo/arka"));
     }
 
     #[test]

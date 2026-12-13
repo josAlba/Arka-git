@@ -245,6 +245,14 @@ pub fn next_match(matches: &[bool], from: Option<usize>, forward: bool) -> Optio
         .find(|&i| matches[i])
 }
 
+/// #338: el detalle que llega tarde solo se aplica si el commit fijado sigue siendo el
+/// que se pidió (otro clic o un historial recargado lo invalidan).
+pub fn is_current_pin(rows: &[GraphRowDto], pinned: Option<usize>, requested: &str) -> bool {
+    pinned
+        .and_then(|i| rows.get(i))
+        .is_some_and(|row| row.hash == requested)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +276,15 @@ mod tests {
             unpushed: false,
             remote_only: false,
         }
+    }
+
+    #[test]
+    fn issue_338_detail_only_applies_to_the_commit_still_pinned() {
+        let rows = vec![row("aaa", "a", "Ana", "a@x"), row("bbb", "b", "Bea", "b@x")];
+        assert!(is_current_pin(&rows, Some(0), "aaa"));
+        assert!(!is_current_pin(&rows, Some(1), "aaa"));
+        assert!(!is_current_pin(&rows, None, "aaa"));
+        assert!(!is_current_pin(&rows, Some(5), "aaa"));
     }
 
     fn rows() -> Vec<GraphRowDto> {

@@ -27,7 +27,7 @@ use crate::graph_camera::{
     Camera, MAX_ZOOM, MIN_ZOOM, Point, Rect, fit, fly_to, inertia_step, wheel_factor,
 };
 use crate::graph_focus::{
-    ChipKey, FocusLevel, MapFilter, MatchCtx, focus_state, match_list, next_match,
+    ChipKey, FocusLevel, MapFilter, MatchCtx, focus_state, is_current_pin, match_list, next_match,
 };
 use crate::graph_interaction::{
     Lod, line_tip_of, minimap_to_world, nav_target, place_card, sample_stride, station_label,
@@ -38,8 +38,8 @@ use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::metro_map::{
-    self, MapStyle, StationKind, ancestors, index_by_hash, initials, line_rows, route_of,
-    visible_rows,
+    self, MapStyle, StationKind, ancestors, first_parent_children, index_by_hash, initials,
+    line_rows, route_with, visible_rows,
 };
 use crate::store::{Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, relative_time, spawn};
@@ -218,9 +218,13 @@ pub fn GraphFocusModal(
     let hover = RwSignal::new(None::<usize>);
     let pinned = RwSignal::new(None::<usize>);
     let focused = RwSignal::new(None::<usize>);
+    // #338: con un commit fijado el hover no cambia `route_from` (el Memo no notifica) y
+    // el índice de hijos por primer padre se calcula una vez por historial.
     let route_from = Memo::new(move |_| pinned.get().or(hover.get()));
+    let fp_children =
+        Memo::new(move |_| rows.with(|r| idx.with(|ix| first_parent_children(r, ix))));
     let route = Memo::new(move |_| match route_from.get() {
-        Some(i) => rows.with(|r| idx.with(|ix| route_of(r, ix, i))),
+        Some(i) => rows.with(|r| idx.with(|ix| fp_children.with(|fp| route_with(r, ix, fp, i)))),
         None => Vec::new(),
     });
     let announce = RwSignal::new(String::new());
@@ -399,7 +403,11 @@ pub fn GraphFocusModal(
                 parent: None,
             })
             .await
-                && pinned.try_get_untracked().flatten().is_some()
+                && rows
+                    .try_with_untracked(|r| {
+                        is_current_pin(r, pinned.try_get_untracked().flatten(), &hash)
+                    })
+                    .unwrap_or(false)
             {
                 detail.try_set(Some(d));
             }

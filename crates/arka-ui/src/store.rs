@@ -687,6 +687,14 @@ impl Store {
     }
 
     pub fn close_repo(&self, path: &str) {
+        // #338: libera el estado de la pestaña y su snapshot (la tarjeta lo vuelve a pedir
+        // al verse, ya con el estado posterior al trabajo en el repositorio).
+        self.repos.update_value(|m| {
+            m.remove(path);
+        });
+        self.snapshots.update_value(|m| {
+            m.remove(path);
+        });
         let mut remaining = Vec::new();
         self.open_repos.update(|tabs| {
             tabs.retain(|p| p != path);
