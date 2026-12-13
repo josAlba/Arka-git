@@ -139,6 +139,7 @@ pub const fn tone_for_command(id: CommandId) -> Option<Tone> {
         | CommandId::Optimize
         | CommandId::OpenFile
         | CommandId::AddRepository => None,
+        CommandId::ShowInGraph => Some(Tone::Fetch),
     }
 }
 

@@ -13,6 +13,7 @@ use leptos::tachys::html::attribute::custom::custom_attribute;
 use crate::action_tone::Tone;
 use crate::components::commit_form::CommitForm;
 use crate::components::ui::{CommandPreview, Dialog, PanelClose};
+use crate::dialog_kind::DialogKind;
 use crate::file_tree::{ChangeStatus, FileTree, TreeFile, TreeRow, wip_groups};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
@@ -904,9 +905,10 @@ pub fn WipPanel(
                             <Dialog
                                 title=move || t("changed_files.discard_title")
                                 on_close=move |()| pending_discard.set(None)
+                                kind=DialogKind::Danger
                                 footer=Box::new(move || {
                                     view! {
-                                        <button class="btn ghost" on:click=move |_| pending_discard.set(None)>
+                                        <button class="btn ghost dialog-cancel" on:click=move |_| pending_discard.set(None)>
                                             {move || t("common.cancel")}
                                         </button>
                                         <button

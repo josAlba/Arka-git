@@ -111,6 +111,16 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
 `Avatar` · `Splitter` · `DiffView` · `CommitGraph` · `GraphFocusModal` · `ActivityHeatmap` · `ProjectCard` · `TerminalPanel` ·
 `ErrorState` · `CommitForm` · `ViewHeader`.
 
+### Diálogos (#363)
+- `Dialog` tiene variantes (`dialog_kind.rs`): `Plain` (por defecto, clase `dialog`), `Info`, `Confirm` y
+  `Danger`. Cada variante pone un icono con su tono en la cabecera (o el que se pase con `icon`) junto al título y
+  al subtítulo. La × va en la esquina pero al final del DOM, para no robar el foco inicial. En `Danger` el foco
+  empieza en «Cancelar» (`.dialog-cancel`) y el borde y la acción primaria llevan acento rojo. Los wizards
+  heredan el acento cuando el paso confirma algo destructivo (`next_danger`), sin perder el resumen de la regla 6.
+- Fondo con `backdrop-filter: blur` (también en la paleta), elevación según el tema y entrada de `--dur-2`
+  (sin animación con `prefers-reduced-motion`). El pie lleva las secundarias a la izquierda y la primaria a la
+  derecha.
+
 ### Ajustes (#286)
 - **General** se divide en subsecciones con encabezado: Apariencia (tema, idioma), Herramientas (rutas de git y `gh`,
   carpeta de worktrees), Comportamiento (pull, refresco y fetch automáticos, notificaciones, cierre, arranque con el
@@ -229,6 +239,9 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   un único listener global para que la ayuda y la ejecución no diverjan. `Ctrl/Cmd+Enter` sigue funcionando
   dentro del formulario de commit y, fuera de un campo de texto, lleva el foco al resumen.
 - Con el foco en `input`/`textarea`/`select`/`contenteditable` no se disparan atajos globales, salvo `Ctrl/Cmd+K`.
+- **Chips (#363)**: los prefijos de filtro (F-53.7) se pintan como píldoras dentro del campo, cada una con su
+  icono y su ×. Los resultados llevan iconos de color (tonos de #360), cabeceras de sección en versalitas
+  monoespaciadas y una fila activa con un tinte suave. La pista de prefijos va en el pie.
 
 ## i18n
 - Diccionarios `es` y `en` en `crates/arka-ui/src/i18n.rs`; claves semánticas por pantalla

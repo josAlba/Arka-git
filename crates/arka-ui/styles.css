@@ -18738,3 +18738,207 @@ button.sig-badge:focus-visible {
   flex: none;
   font-size: var(--font-xs);
 }
+
+/* ───────── #363: modales con icono, variantes y fondo desenfocado ───────── */
+.overlay,
+.cmdk-overlay {
+  background: color-mix(in srgb, #000 45%, transparent);
+  backdrop-filter: blur(6px) saturate(120%);
+  -webkit-backdrop-filter: blur(6px) saturate(120%);
+}
+:root[data-theme='light'] .overlay,
+:root[data-theme='light'] .cmdk-overlay {
+  background: color-mix(in srgb, #1f2328 28%, transparent);
+}
+.overlay {
+  animation: fade var(--dur-2) var(--ease-out);
+}
+.dialog {
+  --dialog-tone: var(--accent);
+  position: relative;
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--fg-0) 6%, transparent) inset,
+    0 24px 60px rgba(0, 0, 0, 0.45);
+  animation: dialog-in var(--dur-2) var(--ease-out);
+}
+:root[data-theme='light'] .dialog {
+  box-shadow: 0 24px 60px rgba(31, 35, 40, 0.18);
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+.dialog-info {
+  --dialog-tone: var(--tone-fetch-to);
+}
+.dialog-confirm {
+  --dialog-tone: var(--tone-branch-to);
+}
+.dialog-danger {
+  --dialog-tone: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+.dialog header {
+  padding-right: 52px;
+}
+.dialog header.with-icon {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.dialog-head-text {
+  min-width: 0;
+  flex: 1;
+}
+.dialog-head-text .muted,
+.dialog-head-text p {
+  margin: 4px 0 0;
+}
+.dialog-head-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--dialog-tone) 16%, transparent);
+  color: var(--dialog-tone);
+}
+.dialog-head-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+.dialog-x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.dialog-x:hover {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.dialog-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Pie: acciones secundarias a la izquierda, la primaria a la derecha. */
+.dialog footer {
+  background: color-mix(in srgb, var(--bg-2) 55%, var(--bg-1));
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+.dialog-danger footer .btn.danger.solid {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+/* ───────── #363: paleta con chips y resultados de color ───────── */
+.cmdk {
+  border-radius: 16px;
+  animation: dialog-in var(--dur-2) var(--ease-out);
+}
+.cmdk-search {
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  background: var(--bg-1);
+}
+.cmdk-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 260px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-2));
+  color: var(--fg-0);
+  font-size: var(--font-sm);
+}
+.cmdk-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 4px 3px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-family: var(--mono);
+  cursor: text;
+}
+.cmdk-chip-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmdk-chip-main .icon {
+  color: var(--accent);
+}
+.cmdk-chip-remove {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.cmdk-chip-remove:hover {
+  background: var(--bg-3);
+  color: var(--fg-0);
+}
+.cmdk-chip-main:focus-visible,
+.cmdk-chip-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 999px;
+}
+.cmdk-section {
+  font-family: var(--mono);
+  letter-spacing: 0.08em;
+}
+.cmdk-item {
+  border-radius: 10px;
+}
+.cmdk-item .cmdk-icon {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+}
+.cmdk-item.active,
+.cmdk-item:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-2));
+}
+.cmdk-item.active .cmdk-icon,
+.cmdk-item:hover .cmdk-icon {
+  background: var(--bg-1);
+}
+.cmdk-footer-hint {
+  margin-left: auto;
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog,
+  .cmdk,
+  .overlay {
+    animation: none;
+  }
+}

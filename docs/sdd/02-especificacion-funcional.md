@@ -739,7 +739,24 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
 - **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
   y devuelto al cerrar, etiquetas `aria-label`, foco visible y contraste AA.
+- **F-53.7** **Chips de filtro (#363)**: con un repositorio abierto, `author:`/`autor:`, `path:`/`ruta:`,
+  `branch:`/`rama:`, `hash:` y `msg:`/`mensaje:` seguidos de un valor y un espacio se convierten en un chip
+  (`palette_query.rs`). Un clic en el chip lo devuelve al campo para editarlo, la × lo quita y Retroceso con el
+  campo vacío quita el último. Con chips, la paleta lista los commits que cumplen el filtro equivalente
+  (`VcHistory`, hasta 200) y el contador dice «N commits en el historial».
+- **F-53.8** **Mostrar en el grafo (#363)**: con resultados, la última opción es «Mostrar solo estos en el grafo ·
+  N commits» (`N+` si se llega al tope): aplica ese filtro al Historial del worktree visible y lo muestra.
 ```gherkin
+Escenario: Filtro por autor como chip
+  Cuando abro la paleta y escribo "author:mei search"
+  Entonces "author: mei" se muestra como chip
+  Y los resultados son commits de "mei" que contienen "search"
+
+Escenario: Filtrar el grafo desde la paleta
+  Dado 3 commits encontrados
+  Cuando elijo "Mostrar solo estos en el grafo"
+  Entonces el Historial muestra solo esos 3 commits con el filtro activo visible
+
 Escenario: Ejecutar una acción desde la paleta
   Dado un repositorio abierto con cambios preparados
   Cuando pulso Ctrl/Cmd+K y escribo "subir"

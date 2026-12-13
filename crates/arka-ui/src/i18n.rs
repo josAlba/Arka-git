@@ -6826,6 +6826,42 @@ pub const DICT: &[Entry] = &[
         "Recent, not open"
     ),
     entry!(
+        "palette.show_in_graph",
+        "Mostrar solo estos en el grafo · {n} commits",
+        "Show only these in the graph · {n} commits"
+    ),
+    entry!("palette.section_filter", "Filtro", "Filter"),
+    entry!(
+        "palette.commits_found_one",
+        "{n} commit en el historial",
+        "{n} commit in history"
+    ),
+    entry!(
+        "palette.commits_found_many",
+        "{n} commits en el historial",
+        "{n} commits in history"
+    ),
+    entry!(
+        "palette.chip_remove",
+        "Quitar filtro {label}",
+        "Remove filter {label}"
+    ),
+    entry!(
+        "palette.chip_edit",
+        "Editar filtro {label}",
+        "Edit filter {label}"
+    ),
+    entry!(
+        "palette.chips_hint",
+        "autor: · ruta: · rama: · hash: · mensaje: filtran commits",
+        "author: · path: · branch: · hash: · msg: filter commits"
+    ),
+    entry!(
+        "palette.searching",
+        "Buscando commits…",
+        "Searching commits…"
+    ),
+    entry!(
         "app.add_repository",
         "Añadir repositorio (abrir, clonar o crear)",
         "Add repository (open, clone or create)"

@@ -3,7 +3,7 @@
 //! La paleta solo pinta y ejecuta; el ranking y la disponibilidad viven aquí para poder
 //! probarlos sin navegador.
 
-use crate::i18n::{t, ts};
+use crate::i18n::{t, tf, ts};
 use crate::shortcuts::ShortcutAction;
 
 /// Acción que ejecutará la UI al elegir un comando.
@@ -48,14 +48,26 @@ pub enum CommandId {
     OpenFile,
     /// #361: «Añadir repositorio» (abrir, clonar, crear…).
     AddRepository,
+    /// #363: aplica al Historial el filtro de los chips de la paleta.
+    ShowInGraph,
 }
 
 /// #280: destino concreto de los resultados que aportan los proveedores dinámicos.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandTarget {
-    Branch { name: String, head: String },
-    Commit { hash: String },
-    File { path: String, staged: bool },
+    Branch {
+        name: String,
+        head: String,
+    },
+    Commit {
+        hash: String,
+    },
+    File {
+        path: String,
+        staged: bool,
+    },
+    /// #363: filtro del historial que equivale a los chips de la paleta.
+    Filter(arka_contract::HistoryFilterDto),
 }
 
 /// Comando visible en la paleta.
@@ -796,6 +808,26 @@ pub fn commit_commands(rows: &[arka_contract::GraphRowDto]) -> Vec<CommandSpec> 
         .collect()
 }
 
+/// #363: «Mostrar solo estos en el grafo · N commits» (con `limit` resultados se muestra «N+»).
+pub fn show_in_graph_command(
+    filter: arka_contract::HistoryFilterDto,
+    found: usize,
+    limit: usize,
+) -> CommandSpec {
+    let n = if found >= limit {
+        format!("{limit}+")
+    } else {
+        found.to_string()
+    };
+    CommandSpec::new(
+        CommandId::ShowInGraph,
+        tf("palette.show_in_graph", &[("n", n)]),
+        ts("palette.section_filter"),
+        &[],
+    )
+    .with_target(CommandTarget::Filter(filter))
+}
+
 /// Archivos de un estado, si se abren como preparados y su etiqueta.
 type FileGroup<'a> = (&'a [arka_contract::FileChangeDto], bool, fn() -> String);
 
@@ -853,6 +885,7 @@ pub fn group_matches(matches: Vec<CommandMatch>) -> Vec<CommandGroup> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arka_contract::HistoryFilterDto;
 
     fn titles(matches: &[CommandMatch]) -> Vec<&str> {
         matches.iter().map(|m| m.spec.title.as_str()).collect()
@@ -962,6 +995,20 @@ mod tests {
         assert!(commands.iter().all(|c| !requires_repo(c.id)));
         assert!(commands.iter().any(|c| c.id == CommandId::Projects));
         assert!(!commands.iter().any(|c| c.id == CommandId::Fetch));
+    }
+
+    #[test]
+    fn i363_show_in_graph_carries_the_filter_and_count() {
+        let filter = HistoryFilterDto {
+            author: Some("mei".into()),
+            ..HistoryFilterDto::default()
+        };
+        let spec = show_in_graph_command(filter.clone(), 3, 200);
+        assert_eq!(spec.id, CommandId::ShowInGraph);
+        assert_eq!(spec.target, Some(CommandTarget::Filter(filter.clone())));
+        assert!(spec.title.contains('3'), "{}", spec.title);
+        let capped = show_in_graph_command(filter, 200, 200);
+        assert!(capped.title.contains("200+"), "{}", capped.title);
     }
 
     #[test]
