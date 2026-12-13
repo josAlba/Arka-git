@@ -339,10 +339,43 @@ Escenario: Push tras commit
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
+- **Arrastrar una rama sobre otra (#369):** en la barra lateral, una rama local o remota se arrastra sobre otra rama
+  (local o remota) o sobre la etiqueta de rama local de una fila del Historial. Al soltar aparece un menú con origen
+  `S` y destino `T` explícitos: «Fusionar S en T…», «Hacer rebase de S sobre T…», «Rebase interactivo de S sobre T…»,
+  «Crear PR de S a T…» (con `gh` instalado y autenticado) y «Comparar S con T» (F-30). Cada acción abre su wizard
+  existente ya rellenado (merge con origen y destino, rebase con la base elegida —el interactivo empieza en el plan—,
+  PR con base y head) o la vista Comparar; **nunca se ejecuta nada al soltar**.
+  - **Validez (pura, `branch_pair`):** la misma rama no admite nada; una remota no es destino de merge ni de rebase;
+    una remota no se puede mover (rebase); el rebase mueve la rama en checkout, así que si `S` no es la actual
+    aparece deshabilitado con «Cambia a S primero»; crear PR necesita forja conectada. Las acciones no válidas se
+    muestran deshabilitadas con el motivo.
+  - **Durante el arrastre:** el destino válido se resalta (`.drop-target`); en uno no válido (la misma rama) la fila
+    se marca `.drop-invalid` y no se puede soltar. Una región `role="status"` anuncia el origen, el destino y el
+    motivo si no es válido.
+  - **Alternativa con teclado:** el menú contextual de la rama (clic derecho, tecla Menú o `Shift+F10`, con el foco
+    en su primera opción y `Esc` para cerrar) ofrece «Fusionar en…» y «Rebase sobre…», que abren un selector de
+    rama con los destinos no válidos deshabilitados y su motivo; al confirmar se abre el mismo wizard.
+
+```gherkin
+Escenario: Rebase arrastrando en la barra lateral
+  Dado las ramas locales "feature/x" (actual) y "develop"
+  Cuando arrastro "feature/x" sobre "develop"
+  Entonces aparece un menú con "Hacer rebase de feature/x sobre develop"
+  Cuando lo elijo
+  Entonces se abre el wizard de rebase con la base "develop" ya seleccionada
+
+Escenario: Misma acción con teclado
+  Dado el foco en la rama "feature/x"
+  Cuando abro su menú contextual, elijo "Rebase sobre…" y "develop"
+  Entonces se abre el mismo wizard
+```
 
 ## F-06 · Integración de ramas — P1
 - **Merge** (wizard): origen → destino → estrategia (ff, no-ff, squash) → previsualización (commits que entran, archivos en conflicto previstos con `git merge-tree`) → ejecutar.
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
+- **Desde las ramas** (#369, F-05): arrastrar una rama sobre otra o «Fusionar en… / Rebase sobre…» abre el
+  wizard de merge o de rebase con origen y destino ya elegidos; el de merge sigue mostrando la previsualización y
+  los conflictos previstos con `git merge-tree` antes de confirmar.
 - **Cherry-pick** (uno o varios commits), **revert**.
 - **Squash / fixup / drop desde el grafo** (#367, selección de F-02.8): genera el plan del rebase interactivo sobre
   el padre del commit más antiguo y lo aplica con `vc.rebase` (squash = el más antiguo con el mensaje combinado,

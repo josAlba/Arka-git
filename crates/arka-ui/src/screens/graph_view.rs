@@ -13,6 +13,7 @@ use wasm_bindgen::JsCast;
 
 use crate::branch_checkout::{checkout_targets, discard_plan};
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
+use crate::branch_pair::BranchRef;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
@@ -40,6 +41,7 @@ use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
+use crate::screens::branch_pair_flow::{BranchPairFlow, PairMode};
 use crate::screens::github::MarkdownBody;
 use crate::screens::graph_multi::{MultiSelectionMenu, MultiSelectionPanel};
 use crate::screens::stash_tags::{StashActionsBar, StashCreateDialog};
@@ -870,6 +872,8 @@ pub fn GraphView(
     // #367: selección múltiple del grafo, su menú contextual y el wizard de squash/fixup/drop.
     let multi = RwSignal::new(MultiSelection::default());
     let multi_menu = RwSignal::new(None::<(f64, f64)>);
+    // #369: rama de la barra lateral soltada sobre la etiqueta de rama de una fila.
+    let side_drop = RwSignal::new(None::<(BranchRef, BranchRef, f64, f64)>);
     let rewrite_job = RwSignal::new(None::<(Rewrite, Vec<String>, Vec<GraphRowDto>)>);
     // Tras reescribir: commits por encima del resultado y última carga antes de terminar; el
     // resultado se selecciona con la primera carga completa posterior.
@@ -1528,6 +1532,21 @@ pub fn GraphView(
                         }
                         multi=multi_hashes
                         on_multi=on_multi
+                        on_branch_drop=move |(source, target, x, y): (String, String, f64, f64)| {
+                            // La remota se reconoce por su etiqueta en el grafo (`origin/x`).
+                            let source_ref = rows.with_untracked(|rows| {
+                                rows.iter()
+                                    .flat_map(|r| r.refs.iter())
+                                    .find(|rf| rf.name == source && rf.kind == RefKind::Remote)
+                                    .map(|rf| {
+                                        let remote = rf.name.split('/').next().unwrap_or_default().to_string();
+                                        BranchRef::remote(remote, rf.name.clone())
+                                    })
+                            })
+                            .unwrap_or_else(|| BranchRef::local(source));
+                            ctx_menu.set(None);
+                            side_drop.set(Some((source_ref, BranchRef::local(target), x, y)));
+                        }
                         on_ref_drop=move |drop: (DragRef, DropTarget, f64, f64)| {
                             ctx_menu.set(None);
                             drop_menu.set(Some(drop));
@@ -1587,6 +1606,22 @@ pub fn GraphView(
                         if n > 1 { tp("multi.count_one", "multi.count_many", n) } else { String::new() }
                     }}
                 </p>
+                {move || {
+                    side_drop
+                        .get()
+                        .map(|(source, target, x, y)| {
+                            view! {
+                                <BranchPairFlow
+                                    repo=path.get_value()
+                                    request_repo=base.get_value()
+                                    source=source
+                                    mode=PairMode::Menu { target, x, y }
+                                    on_close=move |()| side_drop.set(None)
+                                    on_done=on_changed
+                                />
+                            }
+                        })
+                }}
                 {move || {
                     multi_menu
                         .get()

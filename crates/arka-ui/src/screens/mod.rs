@@ -2,6 +2,7 @@ pub mod activity_view;
 pub mod add_repo;
 pub mod assistant;
 pub mod bisect;
+pub mod branch_pair_flow;
 pub mod changes_view;
 pub mod compare;
 pub mod git_config;

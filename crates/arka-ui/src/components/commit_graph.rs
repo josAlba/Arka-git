@@ -276,7 +276,20 @@ pub fn CommitGraph(
     /// #367: `Shift/Ctrl/Cmd+clic`, `Shift+↑/↓` y `Esc` sobre la selección múltiple.
     #[prop(optional, into)]
     on_multi: Option<Callback<MultiEvent>>,
+    /// #369: una rama de la barra lateral se ha soltado sobre la rama local de una fila
+    /// (origen, destino y posición del puntero).
+    #[prop(optional, into)]
+    on_branch_drop: Option<Callback<(String, String, f64, f64)>>,
 ) -> impl IntoView {
+    // #369: fila con rama sobre la que se arrastra una rama de la barra lateral.
+    let side_over = RwSignal::new(None::<String>);
+    let carries_branch = |e: &web_sys::DragEvent| {
+        e.data_transfer().is_some_and(|dt| {
+            dt.types()
+                .iter()
+                .any(|t| t.as_string().as_deref() == Some("application/x-arka-branch"))
+        })
+    };
     let multi = multi.unwrap_or_else(|| Signal::derive(Vec::new));
     let in_multi = move |hash: &str| multi.with(|m| m.len() > 1 && m.iter().any(|h| h == hash));
     let refs_inline = refs_inline.unwrap_or_else(|| Signal::derive(|| false));
@@ -1179,7 +1192,8 @@ pub fn CommitGraph(
                                     }
                                     class=move || {
                                         let sel = selected.with(|s| s.as_deref() == Some(hash_sel.as_str()));
-                                        let target = drop_hash.with(|h| h.as_deref() == Some(hash_sel.as_str()));
+                                        let target = drop_hash.with(|h| h.as_deref() == Some(hash_sel.as_str()))
+                                            || side_over.with(|h| h.as_deref() == Some(hash_sel.as_str()));
                                         let many = in_multi(&hash_sel);
                                         format!(
                                             "graph-row {} {} {} {}",
@@ -1195,6 +1209,36 @@ pub fn CommitGraph(
                                             idx as f64 * ROW,
                                             refs_width.get() + graph_width.get(),
                                         )
+                                    }
+                                    on:dragover={
+                                        let hash = row_hash.clone();
+                                        let has_branch = !row_branch.is_empty();
+                                        move |e: web_sys::DragEvent| {
+                                            if on_branch_drop.is_some() && has_branch && carries_branch(&e) {
+                                                e.prevent_default();
+                                                if side_over.get_untracked().as_deref() != Some(hash.as_str()) {
+                                                    side_over.set(Some(hash.clone()));
+                                                }
+                                            }
+                                        }
+                                    }
+                                    on:dragleave=move |_| side_over.set(None)
+                                    on:drop={
+                                        let target = row_branch.clone();
+                                        move |e: web_sys::DragEvent| {
+                                            side_over.set(None);
+                                            let (Some(cb), false) = (on_branch_drop, target.is_empty()) else {
+                                                return;
+                                            };
+                                            let source = e
+                                                .data_transfer()
+                                                .and_then(|dt| dt.get_data("application/x-arka-branch").ok())
+                                                .unwrap_or_default();
+                                            if !source.is_empty() {
+                                                e.prevent_default();
+                                                cb.run((source, target.clone(), f64::from(e.client_x()), f64::from(e.client_y())));
+                                            }
+                                        }
                                     }
                                     on:mousedown=move |e: web_sys::MouseEvent| {
                                         // #367: Shift+clic no selecciona texto de las filas.

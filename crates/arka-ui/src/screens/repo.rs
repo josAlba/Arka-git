@@ -6,6 +6,7 @@ use arka_contract::{
 };
 use leptos::ev;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 use super::activity_view::ActivityView;
 use super::assistant::{AssistantPanel, ChatWizard};
@@ -34,6 +35,7 @@ use super::wizards::undo::UndoWizard;
 use crate::action_tone::Tone;
 use crate::autofetch::{self, Blockers};
 use crate::branch_checkout::can_switch_to;
+use crate::branch_pair::{BranchRef, drop_hint};
 use crate::branch_row::branch_row_label;
 use crate::compare::default_base;
 use crate::components::archive_wizard::ArchiveWizard;
@@ -50,6 +52,9 @@ use crate::ipc::{call, stream};
 use crate::panels;
 use crate::repo_bars::{group_remote_branches, remote_branch_label};
 use crate::review::branch_target;
+use crate::screens::branch_pair_flow::{
+    BranchPairFlow, PairMenuItems, PairMode, pair_blocker_text,
+};
 use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
@@ -356,6 +361,144 @@ fn Sidebar(
             f64::from(event.client_y()),
         )));
     };
+    // #369: el menú contextual también se abre con el teclado (tecla Menú o Shift+F10) y su
+    // primera opción recibe el foco.
+    let key_branch_menu = move |name: String, e: web_sys::KeyboardEvent| {
+        let key = e.key();
+        if !(key == "ContextMenu" || (key == "F10" && e.shift_key())) {
+            return;
+        }
+        e.prevent_default();
+        let (x, y) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .map(|el| {
+                let r = el.get_bounding_client_rect();
+                (r.left() + 24.0, r.bottom())
+            })
+            .unwrap_or((0.0, 0.0));
+        branch_menu.set(Some((name, x, y)));
+        request_animation_frame(|| {
+            if let Some(el) = document()
+                .query_selector(".side-branch-menu .ctx-item")
+                .ok()
+                .flatten()
+                .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+            {
+                let _ = el.focus();
+            }
+        });
+    };
+
+    // #369: arrastrar una rama sobre otra abre el menú de acciones (nunca ejecuta nada).
+    let drag_src = RwSignal::new(None::<BranchRef>);
+    let drag_over = RwSignal::new(None::<String>);
+    let drag_status = RwSignal::new(String::new());
+    let pair = RwSignal::new(None::<(BranchRef, PairMode)>);
+    let current_branch = move || {
+        branches.with_untracked(|b| {
+            b.as_ref()
+                .and_then(|b| b.local.iter().find(|l| l.is_current))
+                .map(|l| l.short_name.clone())
+        })
+    };
+    let ref_of = move |name: &str| {
+        branches.with_untracked(|b| {
+            b.as_ref()
+                .and_then(|b| b.remote.iter().find(|r| r.short_name == name))
+                .map(|r| BranchRef::remote(r.remote.clone().unwrap_or_default(), name))
+                .unwrap_or_else(|| BranchRef::local(name))
+        })
+    };
+    let drag_start = move |name: String, e: web_sys::DragEvent| {
+        if let Some(dt) = e.data_transfer() {
+            let _ = dt.set_data("text/plain", &name);
+            let _ = dt.set_data("application/x-arka-branch", &name);
+            dt.set_effect_allowed("move");
+        }
+        drag_status.set(tf("pair.drag_start", &[("source", name.clone())]));
+        drag_src.set(Some(ref_of(&name)));
+    };
+    let drag_end = move |_: web_sys::DragEvent| {
+        drag_src.set(None);
+        drag_over.set(None);
+    };
+    let hint_for = move |target: &str| {
+        let src = drag_src.get_untracked()?;
+        Some((
+            src.clone(),
+            drop_hint(&src, &ref_of(target), current_branch().as_deref(), false),
+        ))
+    };
+    let drag_enter = move |target: String, e: web_sys::DragEvent| {
+        let Some((src, hint)) = hint_for(&target) else {
+            return;
+        };
+        if hint.valid {
+            e.prevent_default();
+            if let Some(dt) = e.data_transfer() {
+                dt.set_drop_effect("move");
+            }
+        }
+        if drag_over.get_untracked().as_deref() != Some(target.as_str()) {
+            let text = match (&hint.valid, &hint.reason) {
+                (true, _) => tf(
+                    "pair.drag_over",
+                    &[("source", src.name), ("target", target.clone())],
+                ),
+                (false, Some(reason)) => tf(
+                    "pair.drag_invalid",
+                    &[
+                        ("target", target.clone()),
+                        ("reason", pair_blocker_text(reason)),
+                    ],
+                ),
+                (false, None) => String::new(),
+            };
+            drag_status.set(text);
+            drag_over.set(Some(target));
+        }
+    };
+    let drag_leave = move |target: String| {
+        if drag_over.get_untracked().as_deref() == Some(target.as_str()) {
+            drag_over.set(None);
+        }
+    };
+    let drop_on = move |target: String, e: web_sys::DragEvent| {
+        e.prevent_default();
+        let hint = hint_for(&target);
+        drag_over.set(None);
+        let Some((src, hint)) = hint else {
+            return;
+        };
+        drag_src.set(None);
+        if hint.valid {
+            pair.set(Some((
+                src,
+                PairMode::Menu {
+                    target: ref_of(&target),
+                    x: f64::from(e.client_x()),
+                    y: f64::from(e.client_y()),
+                },
+            )));
+        }
+    };
+    // Clase de la fila durante el arrastre: destino válido o no (con el motivo en el título).
+    let row_class = move |base: &'static str, name: &str| {
+        let over = drag_over.with(|o| o.as_deref() == Some(name));
+        if !over {
+            return base.to_string();
+        }
+        let valid = drag_src.with(|s| {
+            s.as_ref().is_some_and(|src| {
+                drop_hint(src, &ref_of(name), current_branch().as_deref(), false).valid
+            })
+        });
+        format!(
+            "{base} {}",
+            if valid { "drop-target" } else { "drop-invalid" }
+        )
+    };
 
     let local = move || {
         branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
@@ -363,6 +506,7 @@ fn Sidebar(
             let current = b.is_current;
             let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
             let s5 = short.clone();
+            let (d1, d2, d3, d4, d5, d6) = (short.clone(), short.clone(), short.clone(), short.clone(), short.clone(), short.clone());
             let bd = b.clone();
             let head_click = b.head.clone();
             let (ahead, behind, counterpart) = (b.ahead, b.behind, b.counterpart);
@@ -376,12 +520,26 @@ fn Sidebar(
             view! {
                 // F-05: la fila es un botón (teclado); las acciones son hermanas, no hijas,
                 // para no anidar controles interactivos (axe `nested-interactive`).
-                <div class=if current { "branch-row current" } else { "branch-row" }>
+                <div
+                    class=move || row_class(if current { "branch-row current" } else { "branch-row" }, &d1)
+                    data-branch=d2
+                    on:dragover=move |e: web_sys::DragEvent| drag_enter(d3.clone(), e)
+                    on:dragleave=move |_| drag_leave(d4.clone())
+                    on:drop=move |e: web_sys::DragEvent| drop_on(d5.clone(), e)
+                >
                 <button
                     type="button"
                     class=if current { "side-item branch current" } else { "side-item branch" }
                     aria-label=aria
+                    aria-describedby="side-drag-hint"
+                    draggable="true"
+                    on:dragstart=move |e: web_sys::DragEvent| drag_start(d6.clone(), e)
+                    on:dragend=drag_end
                     on:click=move |_| focus_branch(s4.clone(), head_click.clone())
+                    on:keydown={
+                        let name = s5.clone();
+                        move |e: web_sys::KeyboardEvent| key_branch_menu(name.clone(), e)
+                    }
                     on:contextmenu=move |e| open_branch_menu(s5.clone(), e)
                     on:dblclick=move |_| {
                         if !current {
@@ -457,6 +615,7 @@ fn Sidebar(
                 let label = remote_branch_label(&remote, &short).to_string();
                 let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
                 let s4 = short.clone();
+                let (d1, d2, d3, d4, d5, d6) = (short.clone(), short.clone(), short.clone(), short.clone(), short.clone(), short.clone());
                 let head_click = b.head.clone();
                 let has_local = b.counterpart;
                 let label_aria = label.clone();
@@ -466,12 +625,26 @@ fn Sidebar(
                     branch_row_label(&label_aria, 0, 0, &[&local])
                 };
                 view! {
-                    <div class="branch-row">
+                    <div
+                        class=move || row_class("branch-row", &d1)
+                        data-branch=d2
+                        on:dragover=move |e: web_sys::DragEvent| drag_enter(d3.clone(), e)
+                        on:dragleave=move |_| drag_leave(d4.clone())
+                        on:drop=move |e: web_sys::DragEvent| drop_on(d5.clone(), e)
+                    >
                     <button
                         type="button"
                         class="side-item branch remote"
                         aria-label=aria
+                        aria-describedby="side-drag-hint"
+                        draggable="true"
+                        on:dragstart=move |e: web_sys::DragEvent| drag_start(d6.clone(), e)
+                        on:dragend=drag_end
                         on:click=move |_| focus_branch(s3.clone(), head_click.clone())
+                        on:keydown={
+                            let name = s4.clone();
+                            move |e: web_sys::KeyboardEvent| key_branch_menu(name.clone(), e)
+                        }
                         on:contextmenu=move |e| open_branch_menu(s4.clone(), e)
                         on:dblclick=move |_| checkout(s1.clone())
                         title=move || t("repo.branch_tracks_remote")
@@ -540,6 +713,10 @@ fn Sidebar(
             aria-label=move || t("repo.sidebar_title")
             inert=move || (!store.sidebar_open.get()).then_some("")
         >
+            <p id="side-drag-hint" class="sr-only">{move || t("pair.drag_hint")}</p>
+            <p class="sr-only side-drag-status" role="status" aria-live="polite">
+                {move || if drag_src.get().is_some() { drag_status.get() } else { String::new() }}
+            </p>
             <StashesSection
                 repo=active_repo
                 stashes=stashes
@@ -728,6 +905,7 @@ fn Sidebar(
                         let target = name.clone();
                         let review_head = name.clone();
                         let archive_name = name.clone();
+                        let pair_name = name.clone();
                         // F-02.7: cambiar a la rama (si no es la actual) y borrarla (solo locales
                         // que no son la actual; el wizard pide confirmación).
                         let (current_branch, local_branch) = branches.with_untracked(|b| {
@@ -772,12 +950,23 @@ fn Sidebar(
                         view! {
                             <div class="ctx-backdrop" on:click=move |_| branch_menu.set(None)></div>
                             <div
+                                on:keydown=move |e: web_sys::KeyboardEvent| {
+                                    if e.key() == "Escape" {
+                                        e.prevent_default();
+                                        branch_menu.set(None);
+                                    }
+                                }
                                 class="ctx-menu side-branch-menu"
                                 style=format!("left: {x}px; top: {y}px")
                                 role="menu"
                                 aria-label=tf("repo.compare_with_aria", &[("name", name)])
                             >
                                 {switch_item}
+                                <PairMenuItems on_pick=move |action| {
+                                    branch_menu.set(None);
+                                    pair.set(Some((ref_of(&pair_name), PairMode::Pick(action))));
+                                } />
+                                <div class="ctx-sep" role="separator"></div>
                                 <button
                                     class="ctx-item side-compare"
                                     role="menuitem"
@@ -820,6 +1009,20 @@ fn Sidebar(
                             </div>
                         }
                     })
+            }}
+            {move || {
+                pair.get().map(|(source, mode)| {
+                    view! {
+                        <BranchPairFlow
+                            repo=current()
+                            request_repo=base.get_value()
+                            source=source
+                            mode=mode
+                            on_close=move |()| pair.set(None)
+                            on_done=on_changed
+                        />
+                    }
+                })
             }}
             {move || {
                 archive_ref.get().map(|reference| {

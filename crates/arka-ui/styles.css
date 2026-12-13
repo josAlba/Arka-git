@@ -19024,3 +19024,31 @@ button.sig-badge:focus-visible {
 .rewrite-step.failed .rewrite-step-state {
   color: var(--danger);
 }
+
+/* #369: arrastrar una rama de la barra lateral sobre otra. */
+.branch-row.drop-target {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: 6px;
+}
+.branch-row.drop-invalid {
+  outline: 1px dashed var(--danger);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border-radius: 6px;
+  cursor: no-drop;
+}
+.branch-row .side-item.branch[draggable="true"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pair-menu .ctx-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.pair-why {
+  font-weight: normal;
+  white-space: normal;
+}

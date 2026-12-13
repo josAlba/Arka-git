@@ -14,6 +14,7 @@ pub mod binary_diff;
 pub mod bisect;
 pub mod branch_checkout;
 pub mod branch_drop;
+pub mod branch_pair;
 pub mod branch_reveal;
 pub mod branch_row;
 pub mod chat;

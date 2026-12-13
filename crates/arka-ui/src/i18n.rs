@@ -14206,6 +14206,97 @@ pub const DICT: &[Entry] = &[
         "No se pudo abortar el rebase",
         "Could not abort the rebase"
     ),
+    // ─────────── #369: arrastrar una rama sobre otra ───────────
+    entry!(
+        "pair.why_same",
+        "Es la misma rama.",
+        "It is the same branch."
+    ),
+    entry!(
+        "pair.why_remote_target",
+        "Una rama remota no puede ser el destino: elige una local.",
+        "A remote branch cannot be the target: pick a local one."
+    ),
+    entry!(
+        "pair.why_remote_source",
+        "Una rama remota no se puede mover: usa su rama local.",
+        "A remote branch cannot be moved: use its local branch."
+    ),
+    entry!(
+        "pair.why_checkout",
+        "Cambia a {branch} primero.",
+        "Switch to {branch} first."
+    ),
+    entry!(
+        "pair.why_no_forge",
+        "Conecta GitHub (gh) para crear PRs.",
+        "Connect GitHub (gh) to create PRs."
+    ),
+    entry!(
+        "pair.merge",
+        "Fusionar {source} en {target}…",
+        "Merge {source} into {target}…"
+    ),
+    entry!(
+        "pair.rebase",
+        "Hacer rebase de {source} sobre {target}…",
+        "Rebase {source} onto {target}…"
+    ),
+    entry!(
+        "pair.rebase_interactive",
+        "Rebase interactivo de {source} sobre {target}…",
+        "Interactive rebase of {source} onto {target}…"
+    ),
+    entry!(
+        "pair.create_pr",
+        "Crear PR de {source} a {target}…",
+        "Create PR from {source} to {target}…"
+    ),
+    entry!(
+        "pair.compare",
+        "Comparar {source} con {target}",
+        "Compare {source} with {target}"
+    ),
+    entry!(
+        "pair.menu_title",
+        "{source} → {target}",
+        "{source} → {target}"
+    ),
+    entry!(
+        "pair.pick_merge_title",
+        "Fusionar {source} en…",
+        "Merge {source} into…"
+    ),
+    entry!(
+        "pair.pick_rebase_title",
+        "Rebase de {source} sobre…",
+        "Rebase {source} onto…"
+    ),
+    entry!("pair.pick_merge_label", "Rama destino", "Target branch"),
+    entry!("pair.pick_rebase_label", "Nueva base", "New base"),
+    entry!("pair.pick_choose", "Elige una rama…", "Choose a branch…"),
+    entry!("pair.merge_into", "Fusionar en…", "Merge into…"),
+    entry!("pair.rebase_onto", "Rebase sobre…", "Rebase onto…"),
+    entry!(
+        "pair.drag_start",
+        "Arrastrando {source}: suéltala sobre otra rama para elegir qué hacer.",
+        "Dragging {source}: drop it on another branch to choose what to do."
+    ),
+    entry!(
+        "pair.drag_over",
+        "Suelta para elegir qué hacer con {source} y {target}.",
+        "Drop to choose what to do with {source} and {target}."
+    ),
+    entry!(
+        "pair.drag_invalid",
+        "{target}: {reason}",
+        "{target}: {reason}"
+    ),
+    entry!(
+        "pair.drag_hint",
+        "Arrastra la rama sobre otra para fusionar, hacer rebase o comparar.",
+        "Drag the branch onto another one to merge, rebase or compare."
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {
