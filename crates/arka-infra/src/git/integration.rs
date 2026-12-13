@@ -122,15 +122,23 @@ impl GitIntegration {
         Ok(dir.join(REBASE_STATE_FILE))
     }
 
+    /// #329: un estado ilegible (p. ej. truncado por un cierre a mitad de escritura) no bloquea
+    /// continuar/abortar: se aparta a `*.corrupt` y se trata como «sin estado de Arka», de
+    /// modo que la operación de git que quedara en curso se gestiona con sus comandos normales.
     async fn load_state(&self, repo: &str) -> AppResult<Option<RebaseState>> {
         let path = self.state_path(repo).await?;
         match tokio::fs::read_to_string(&path).await {
-            Ok(raw) => serde_json::from_str(&raw).map(Some).map_err(|e| {
-                DomainError::new(
-                    "rebase.invalid-state",
-                    format!("No se pudo leer el estado del rebase: {e}"),
-                )
-            }),
+            Ok(raw) => match serde_json::from_str(&raw) {
+                Ok(state) => Ok(Some(state)),
+                Err(_) => {
+                    let mut aside = path.clone().into_os_string();
+                    aside.push(".corrupt");
+                    if tokio::fs::rename(&path, &aside).await.is_err() {
+                        let _ = tokio::fs::remove_file(&path).await;
+                    }
+                    Ok(None)
+                }
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(DomainError::new(
                 "rebase.state-io",
@@ -147,12 +155,25 @@ impl GitIntegration {
                 format!("No se pudo guardar el estado del rebase: {e}"),
             )
         })?;
-        tokio::fs::write(&path, raw).await.map_err(|e| {
+        // #329: temporal + rename (atómico en el mismo directorio): nunca queda un JSON a medias.
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(format!(".{}.tmp", std::process::id()));
+        let tmp = PathBuf::from(tmp);
+        let io = |e: std::io::Error| {
             DomainError::new(
                 "rebase.state-io",
                 format!("No se pudo guardar el estado del rebase: {e}"),
             )
-        })
+        };
+        if let Err(e) = tokio::fs::write(&tmp, raw).await {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(io(e));
+        }
+        if let Err(e) = tokio::fs::rename(&tmp, &path).await {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(io(e));
+        }
+        Ok(())
     }
 
     async fn clear_state(&self, repo: &str) -> AppResult<()> {

@@ -38,7 +38,8 @@ use arka_infra::forge::{ForgeCredentialSource, HttpForgeApi};
 use arka_infra::git_history::GitHistorySource;
 use arka_infra::mcp::McpServer;
 use arka_infra::memory::{
-    CommitReviewWorker, GitCommitLog, MemoryIndexer, MemoryRepoSource, SqliteMemoryStore,
+    BlockingMemoryStore, CommitReviewWorker, GitCommitLog, MemoryIndexer, MemoryRepoSource,
+    SqliteMemoryStore,
 };
 use arka_infra::{
     AnthropicProvider, AuditLog, ChatRepoTextSource, EnvironmentProbe, GhCli, GitBlobs,
@@ -240,10 +241,17 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_default();
-    let memory_store = Arc::new(
-        SqliteMemoryStore::new(data_dir, home.clone())
-            .expect("no se pudo abrir el registro de memoria"),
-    );
+    // #327: rusqlite es síncrono; cada consulta va al pool bloqueante y no a los workers async.
+    // #337: un registro de memoria corrupto o inaccesible no tumba la app: la memoria queda
+    // en solo lectura y el motivo se registra (sin datos sensibles).
+    let (sqlite_memory, memory_error) = SqliteMemoryStore::open_or_degraded(data_dir, home.clone());
+    if let Some(error) = memory_error {
+        eprintln!(
+            "Arka: memoria de contexto en solo lectura ({}): {}",
+            error.code, error.message
+        );
+    }
+    let memory_store = Arc::new(BlockingMemoryStore::new(Arc::new(sqlite_memory)));
     let memory_source = Arc::new(MemoryRepoSource::new(git.clone(), home.clone()));
     let memory_indexer = Arc::new(MemoryIndexer::new(
         memory_store.clone(),
@@ -418,6 +426,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<VcStashDiff, _>(vc::StashDiffQueryHandler::new(stashes.clone()))
         .register::<StashApply, _>(vc::StashApplyHandler::new(stashes.clone()))
         .register::<StashDrop, _>(vc::StashDropHandler::new(stashes.clone()))
+        .register::<arka_contract::VcPublishedTags, _>(vc::PublishedTagsQueryHandler(tags.clone()))
         .register::<VcTags, _>(vc::TagsQueryHandler::new(tags.clone()))
         .register::<CreateTag, _>(vc::CreateTagHandler::new(tags.clone()))
         .register::<DeleteTag, _>(vc::DeleteTagHandler::new(tags.clone()))
@@ -443,6 +452,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<RunMaintenance, _>(vc::RunMaintenanceHandler::new(maintenance.clone()))
         .register::<StartMaintenance, _>(vc::StartMaintenanceHandler::new(maintenance.clone()))
         .register::<StopMaintenance, _>(vc::StopMaintenanceHandler::new(maintenance.clone()))
+        .register::<ClearStaleLock, _>(vc::ClearStaleLockHandler::new(maintenance.clone()))
         .register::<OptimizeRepository, _>(vc::OptimizeRepositoryHandler::new(maintenance))
         .register::<VcMergePreview, _>(vc::MergePreviewHandler::new(integration.clone()))
         .register::<Merge, _>(journaled.wrap(vc::MergeHandler::new(

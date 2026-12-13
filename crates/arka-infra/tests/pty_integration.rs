@@ -4,11 +4,12 @@
 #![cfg(unix)]
 
 use std::io::Read;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use arka_infra::terminal::{PtyOptions, PtySession};
+use arka_infra::terminal::{OutputEvent, PtyOptions, PtySession};
 
 #[test]
 fn f_18_2_el_pty_lanza_un_shell_lee_su_salida_y_devuelve_el_codigo_de_salida() {
@@ -59,6 +60,99 @@ fn f_18_2_el_pty_lanza_un_shell_lee_su_salida_y_devuelve_el_codigo_de_salida() {
     );
 }
 
+fn wait_until(what: &str, timeout: Duration, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < timeout, "{what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn process_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[test]
+fn f_18_2_pegar_mas_de_64_kib_y_cerrar_con_un_hijo_vivo_no_deja_hilos_ni_procesos() {
+    let session = PtySession::spawn(PtyOptions {
+        shell: "/bin/sh".into(),
+        args: Vec::new(),
+        cwd: std::env::temp_dir(),
+        cols: 80,
+        rows: 24,
+        env: Vec::new(),
+    })
+    .expect("el PTY debe abrirse");
+    let output = Arc::new(Mutex::new(String::new()));
+    let eof = Arc::new(AtomicBool::new(false));
+    {
+        let output = Arc::clone(&output);
+        let eof = Arc::clone(&eof);
+        session
+            .start_output(move |event| {
+                match event {
+                    OutputEvent::Data(text) => output.lock().unwrap().push_str(&text),
+                    OutputEvent::End => eof.store(true, Ordering::SeqCst),
+                }
+                true
+            })
+            .expect("el bombeo arranca");
+    }
+
+    // Un hijo en primer plano, en su propio grupo (control de trabajos), que ignora SIGHUP y no lee
+    // stdin: el pegado llena la cola del TTY y solo matar su grupo lo termina.
+    session
+        .write(b"sh -c 'trap \"\" HUP; echo hijo:$$; exec sleep 60'\n")
+        .expect("escritura encolada");
+    let pid_re = regex::Regex::new(r"hijo:(\d+)").unwrap();
+    let mut child_pid = None;
+    wait_until("el hijo arranca", Duration::from_secs(5), || {
+        child_pid = pid_re
+            .captures(&output.lock().unwrap())
+            .and_then(|c| c[1].parse::<u32>().ok());
+        child_pid.is_some()
+    });
+    let child_pid = child_pid.unwrap();
+    assert!(process_alive(child_pid));
+
+    let paste = "x".repeat(100 * 1024);
+    let started = Instant::now();
+    session
+        .write(paste.as_bytes())
+        .expect("el pegado se encola sin bloquear");
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "escribir no debe bloquear al llamador aunque el PTY no drene"
+    );
+
+    session.close();
+
+    wait_until(
+        "el lector recibe EOF al cerrar",
+        Duration::from_secs(5),
+        || eof.load(Ordering::SeqCst),
+    );
+    wait_until("los hilos de E/S terminan", Duration::from_secs(5), || {
+        session.io_finished()
+    });
+    wait_until(
+        "cerrar mata también al hijo en primer plano",
+        Duration::from_secs(5),
+        || !process_alive(child_pid),
+    );
+    assert!(session.try_wait().expect("try_wait").is_some());
+    assert_eq!(
+        session.write(b"tarde").unwrap_err().code,
+        "terminal.closed",
+        "una sesión cerrada no acepta más entrada"
+    );
+}
+
 #[test]
 fn f_18_2_redimensionar_y_matar_una_sesion_viva() {
     let session = PtySession::spawn(PtyOptions {
@@ -72,7 +166,7 @@ fn f_18_2_redimensionar_y_matar_una_sesion_viva() {
     .expect("el PTY debe abrirse");
 
     session.resize(120, 40).expect("resize válido");
-    session.kill();
+    session.close();
     let started = Instant::now();
     while session.try_wait().expect("try_wait").is_none() {
         assert!(

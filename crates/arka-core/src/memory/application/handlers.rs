@@ -18,19 +18,19 @@ use super::ports::{
 };
 use crate::memory::domain::commit_review::{insight_evidence, insight_facts, relevant_insights};
 use crate::memory::domain::context::{
-    ContextInput, ContextRequest, cache_key, compile, effective_budget,
+    ContextInput, ContextRequest, cache_key, compile_selected, effective_budget, select_nodes,
 };
 use crate::memory::domain::decisions::explain_decision;
 use crate::memory::domain::eval;
 use crate::memory::domain::evolution::evolution_dto;
 use crate::memory::domain::module_map::build_module_map;
 use crate::memory::domain::redaction::SecretsPolicy;
-use crate::memory::domain::repo_map::{ranked_symbols, repo_map_from};
+use crate::memory::domain::repo_map::{ranked_with, repo_map_from};
 use crate::memory::domain::types::{Confidence, IndexMeta, Node, Snapshot, SymbolHit};
 use crate::shared::{AppResult, Ctx, DomainError};
 
 /// F-21.2: versión de esquema que entiende este núcleo.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// Servicio de contexto compartido por IPC y MCP.
 pub struct MemoryService {
@@ -99,13 +99,15 @@ impl MemoryService {
     pub async fn status(&self, repo: &str, _ctx: &Ctx) -> AppResult<MemoryStatusDto> {
         let meta = self.store.meta(repo).await?;
         let head = self.source.head_rev(repo).await.ok();
-        let dirty = self.source.is_dirty(repo).await.unwrap_or(false);
-        let job = self
-            .indexer
-            .progress(repo)
-            .or(self.store.job(repo).await.ok().flatten());
-        let mcp = self.mcp.status();
+        let job = match self.indexer.progress(repo) {
+            Some(job) => Some(job),
+            None => self.store.job(repo).await.ok().flatten(),
+        };
         let running = job.as_ref().map(|j| j.running).unwrap_or(false);
+        // Con el job en marcha basta el progreso en memoria: `git status` recorre todo el
+        // working tree y el sondeo de la UI lo lanzaría varias veces por segundo.
+        let dirty = !running && self.source.is_dirty(repo).await.unwrap_or(false);
+        let mcp = self.mcp.status();
         let phase = if !meta.enabled {
             MemoryPhaseDto::Disabled
         } else if running {
@@ -191,17 +193,22 @@ impl MemoryService {
         let mut snapshot = self.snapshot_or_empty(&request.repo).await?;
         let head = self.source.head_rev(&request.repo).await.ok();
         let dirty = self.source.is_dirty(&request.repo).await.unwrap_or(false);
-        if matches!(
+        let diff_scope = matches!(
             request.scope,
             ContextScopeDto::Diff | ContextScopeDto::StagedDiff
-        ) {
+        );
+        // Las rutas cambiadas alimentan la clave de caché (F-21.24) y, en alcance de diff, la selección.
+        let mut changed_paths = BTreeSet::new();
+        if diff_scope || dirty {
             let staged = request.scope == ContextScopeDto::StagedDiff;
             if let Ok(changed) = self.source.changed_paths(&request.repo, staged).await {
-                let changed: BTreeSet<&str> = changed.iter().map(String::as_str).collect();
-                for node in &mut snapshot.nodes {
-                    if changed.contains(node.path.as_str()) {
-                        node.attrs.insert("changed".into(), "true".into());
-                    }
+                changed_paths = changed.into_iter().collect();
+            }
+        }
+        if diff_scope {
+            for node in &mut snapshot.nodes {
+                if changed_paths.contains(&node.path) {
+                    node.attrs.insert("changed".into(), "true".into());
                 }
             }
         }
@@ -210,6 +217,7 @@ impl MemoryService {
             snapshot,
             head_rev: head,
             dirty,
+            changed_paths,
             excerpts: BTreeMap::new(),
             extra_facts: Vec::new(),
             enrichments: Vec::new(),
@@ -234,10 +242,9 @@ impl MemoryService {
             return Ok(hit);
         }
 
-        let selected: Vec<Node> = crate::memory::domain::context::select_nodes(&input)
-            .into_iter()
-            .cloned()
-            .collect();
+        // Se selecciona una sola vez: la misma selección guía los extractos y la compilación.
+        let selected: Vec<Node> = select_nodes(&input).into_iter().cloned().collect();
+        let selected_ids: Vec<String> = selected.iter().map(|n| n.id.clone()).collect();
         if !insights.is_empty() {
             let paths: BTreeSet<String> = selected
                 .iter()
@@ -287,7 +294,7 @@ impl MemoryService {
                 });
             }
         }
-        let compiled = compile(input);
+        let compiled = compile_selected(input, &selected_ids);
         if let Ok(mut cache) = self.cache.lock() {
             if cache.len() >= 64 {
                 cache.clear();
@@ -415,7 +422,8 @@ impl MemoryService {
 
     pub async fn god_nodes(&self, repo: &str, limit: u32) -> AppResult<Vec<RepoMapSymbolDto>> {
         let snapshot = self.snapshot_or_empty(repo).await?;
-        Ok(ranked_symbols(&snapshot)
+        let index = snapshot.index();
+        Ok(ranked_with(&snapshot, &index)
             .into_iter()
             .take(limit.clamp(1, 200) as usize)
             .map(|(score, n)| RepoMapSymbolDto {
@@ -425,7 +433,7 @@ impl MemoryService {
                 path: n.path.clone(),
                 line: n.start_line,
                 score: score.min(u32::MAX as u64) as u32,
-                tests: snapshot.tests_of(&n.id).len() as u64,
+                tests: index.test_count(&n.id),
             })
             .collect())
     }
@@ -697,13 +705,8 @@ impl MemoryService {
 
     pub async fn delete(&self, repo: &str) -> AppResult<()> {
         self.indexer.cancel(repo)?;
-        // Espera breve a que el escritor en curso termine.
-        for _ in 0..50 {
-            if !self.indexer.running(repo) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+        // #338: espera a que el escritor en curso termine sin bloquear un worker.
+        self.indexer.wait_stopped(repo).await;
         self.store.delete(repo).await
     }
 
@@ -875,6 +878,15 @@ mod tests {
     }
 
     fn plain_service() -> MemoryService {
+        let (service, _, _) = service_parts();
+        service
+    }
+
+    fn service_parts() -> (
+        MemoryService,
+        Arc<crate::memory::application::fakes::InMemorySource>,
+        Arc<crate::memory::application::fakes::ManualIndexer>,
+    ) {
         use crate::memory::application::fakes::{
             FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher, NullHistory,
         };
@@ -940,16 +952,19 @@ mod tests {
             head: "r2".into(),
             dirty: true,
             files,
+            ..Default::default()
         });
-        MemoryService::new(
+        let indexer = Arc::new(ManualIndexer::default());
+        let service = MemoryService::new(
             store,
-            source,
+            source.clone(),
             Arc::new(NullHistory),
             Arc::new(NullEnricher),
-            Arc::new(ManualIndexer::default()),
+            indexer.clone(),
             Arc::new(FakeMcp::default()),
             "/home/ana".into(),
-        )
+        );
+        (service, source, indexer)
     }
 
     fn insight_store() -> Arc<crate::memory::application::fakes::InMemoryInsightStore> {
@@ -992,6 +1007,26 @@ mod tests {
     }
 
     #[test]
+    fn f_21_24_la_cache_se_invalida_al_cambiar_las_rutas_modificadas() {
+        let (service, source, _) = service_parts();
+        let request = || ContextRequest {
+            repo: "/repo/arka".into(),
+            task: "foo".into(),
+            ..Default::default()
+        };
+        let first = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(!first.cache_hit);
+        let again = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(again.cache_hit, "mismo estado: reutiliza");
+        source.changed.lock().unwrap().push("src/a.rs".into());
+        let changed = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(
+            !changed.cache_hit,
+            "otra ruta modificada: no sirve la caché"
+        );
+    }
+
+    #[test]
     fn f_21_33_sin_notas_el_bundle_no_cambia() {
         let bundle = futures::executor::block_on(service().get_context(ContextRequest {
             repo: "/repo/arka".into(),
@@ -1030,6 +1065,35 @@ mod tests {
         assert_eq!(status.head_rev.as_deref(), Some("r2"));
         assert!(status.stale && status.dirty);
         assert_eq!(status.symbols, 2);
+    }
+
+    #[test]
+    fn f_21_4_con_el_job_en_marcha_el_estado_no_lanza_git_status() {
+        let (service, source, indexer) = service_parts();
+        indexer.start("/repo/arka", true).unwrap();
+        let status =
+            futures::executor::block_on(service.status("/repo/arka", &Ctx::default())).unwrap();
+        assert!(status.running);
+        assert_eq!(status.phase, MemoryPhaseDto::Scanning);
+        assert_eq!(
+            source
+                .dirty_checks
+                .load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "durante la indexación el estado usa el progreso en memoria"
+        );
+    }
+
+    #[test]
+    fn f_21_4_en_reposo_el_estado_si_comprueba_cambios_locales() {
+        let (service, source, _) = service_parts();
+        futures::executor::block_on(service.status("/repo/arka", &Ctx::default())).unwrap();
+        assert_eq!(
+            source
+                .dirty_checks
+                .load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
     }
 
     #[test]
@@ -1082,6 +1146,15 @@ mod tests {
         ))
         .unwrap_err();
         assert_eq!(err.code, "memory.confirm-mismatch");
+    }
+
+    #[test]
+    fn issue_338_borrar_espera_al_indexador_sin_bloquear_el_hilo() {
+        let (service, _, indexer) = service_parts();
+        indexer.start("/repo/arka", false).unwrap();
+        futures::executor::block_on(service.delete("/repo/arka")).unwrap();
+        assert_eq!(indexer.waited.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(!indexer.running("/repo/arka"));
     }
 
     #[test]

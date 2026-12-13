@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use super::ports::{
     RemoteCloneRequest, SshConnectionsStore, SshGateway, SshIdGenerator, SshRepositoriesStore,
 };
-use crate::shared::{AppResult, Ctx, Handler, fail};
+use crate::shared::{AppResult, Ctx, DocumentStoreExt, Handler, fail};
 use crate::ssh::domain::{
     self, RemotePath, SCAN_LIMIT, SshConnection, add_repositories, clamp_depth, remote_shell,
     validate_dir_name,
@@ -71,23 +71,26 @@ impl SaveSshConnectionHandler {
 #[async_trait]
 impl Handler<SaveSshConnection> for SaveSshConnectionHandler {
     async fn handle(&self, msg: SaveSshConnection, _ctx: &Ctx) -> AppResult<SshConnectionDto> {
-        let mut list = self.store.load().await?;
-        let connection = match &msg.id {
-            Some(id) => {
-                let Some(slot) = list.iter_mut().find(|c| &c.id == id) else {
-                    return fail("ssh.connection-not-found", "La conexión SSH ya no existe");
-                };
-                let updated = SshConnection::from_input(id.clone(), &msg.connection)?;
-                *slot = updated.clone();
-                updated
-            }
-            None => {
-                let created = SshConnection::from_input(self.ids.next_id(), &msg.connection)?;
-                list.push(created.clone());
-                created
-            }
-        };
-        self.store.save(&list).await?;
+        let new_id = msg.id.is_none().then(|| self.ids.next_id());
+        let connection = self
+            .store
+            .modify(|list| match (&msg.id, new_id) {
+                (Some(id), _) => {
+                    let Some(slot) = list.iter_mut().find(|c| &c.id == id) else {
+                        return fail("ssh.connection-not-found", "La conexión SSH ya no existe");
+                    };
+                    let updated = SshConnection::from_input(id.clone(), &msg.connection)?;
+                    *slot = updated.clone();
+                    Ok(updated)
+                }
+                (None, id) => {
+                    let created =
+                        SshConnection::from_input(id.unwrap_or_default(), &msg.connection)?;
+                    list.push(created.clone());
+                    Ok(created)
+                }
+            })
+            .await?;
         Ok(connection.into())
     }
 }
@@ -107,16 +110,22 @@ impl DeleteSshConnectionHandler {
 #[async_trait]
 impl Handler<DeleteSshConnection> for DeleteSshConnectionHandler {
     async fn handle(&self, msg: DeleteSshConnection, _ctx: &Ctx) -> AppResult<()> {
-        let mut list = self.store.load().await?;
-        let before = list.len();
-        list.retain(|c| c.id != msg.id);
-        if list.len() == before {
-            return fail("ssh.connection-not-found", "La conexión SSH ya no existe");
-        }
-        let mut repos = self.repos.load().await?;
-        repos.retain(|r| r.connection_id != msg.id);
-        self.repos.save(&repos).await?;
-        self.store.save(&list).await
+        self.store
+            .modify(|list| {
+                let before = list.len();
+                list.retain(|c| c.id != msg.id);
+                if list.len() == before {
+                    return fail("ssh.connection-not-found", "La conexión SSH ya no existe");
+                }
+                Ok(())
+            })
+            .await?;
+        self.repos
+            .modify(|repos| {
+                repos.retain(|r| r.connection_id != msg.id);
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -257,8 +266,12 @@ impl Handler<AddSshRepositories> for AddSshRepositoriesHandler {
             .iter()
             .map(|p| RemotePath::parse(p))
             .collect::<AppResult<Vec<_>>>()?;
-        let next = add_repositories(self.repos.load().await?, &msg.connection_id, &paths);
-        self.repos.save(&next).await
+        self.repos
+            .modify(|repos| {
+                *repos = add_repositories(std::mem::take(repos), &msg.connection_id, &paths);
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -276,9 +289,12 @@ impl RemoveSshRepositoryHandler {
 #[async_trait]
 impl Handler<RemoveSshRepository> for RemoveSshRepositoryHandler {
     async fn handle(&self, msg: RemoveSshRepository, _ctx: &Ctx) -> AppResult<()> {
-        let mut list = self.repos.load().await?;
-        list.retain(|r| !(r.connection_id == msg.connection_id && r.path == msg.path));
-        self.repos.save(&list).await
+        self.repos
+            .modify(|list| {
+                list.retain(|r| !(r.connection_id == msg.connection_id && r.path == msg.path));
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -337,12 +353,16 @@ impl Handler<SshCloneRepository> for SshCloneRepositoryHandler {
             .gateway
             .clone_repository(&connection, &request, ctx)
             .await?;
-        let next = add_repositories(
-            self.repos.load().await?,
-            &connection.id,
-            std::slice::from_ref(&destination),
-        );
-        self.repos.save(&next).await?;
+        self.repos
+            .modify(|repos| {
+                *repos = add_repositories(
+                    std::mem::take(repos),
+                    &connection.id,
+                    std::slice::from_ref(&destination),
+                );
+                Ok(())
+            })
+            .await?;
         Ok(PathDto {
             path: destination.as_str().to_string(),
         })

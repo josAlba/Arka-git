@@ -42,8 +42,91 @@ pub struct GitOptions {
     pub ok_codes: Option<Vec<i32>>,
     pub progress: Option<Progress>,
     pub cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Duración máxima de esta invocación. `None` aplica el límite por defecto del tipo de
+    /// comando (`GitTimeouts`); nunca queda sin límite.
     pub timeout: Option<Duration>,
     pub env: Vec<(String, String)>,
+}
+
+/// #329: límites por defecto de cada invocación de git, para que ninguna cuelgue la app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GitTimeouts {
+    /// Red sin hooks (clone, fetch, ls-remote…): se corta tras este tiempo **sin salida**, así
+    /// que una transferencia larga que sigue avanzando no se interrumpe.
+    pub network: Duration,
+    /// Consultas y comandos locales corrientes (status, log, blame, diff…): duración total.
+    pub local: Duration,
+    /// Operaciones largas o que pueden esperar a un hook o a la firma (gc, fsck, commit,
+    /// push, merge, rebase…): duración total.
+    pub long: Duration,
+}
+
+impl Default for GitTimeouts {
+    fn default() -> Self {
+        Self {
+            network: Duration::from_secs(120),
+            local: Duration::from_secs(60),
+            long: Duration::from_secs(30 * 60),
+        }
+    }
+}
+
+/// Límite que se aplica a una invocación: total o por inactividad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitLimit {
+    Total(Duration),
+    Idle(Duration),
+}
+
+/// Subcomando y sus argumentos, saltando opciones globales (`-c k=v`, `-C dir`, `--no-pager`…).
+fn subcommand(args: &[String]) -> &[String] {
+    let mut i = 0;
+    while let Some(a) = args.get(i) {
+        match a.as_str() {
+            "-c" | "-C" => i += 2,
+            a if a.starts_with('-') => i += 1,
+            _ => break,
+        }
+    }
+    args.get(i..).unwrap_or_default()
+}
+
+/// Operaciones locales que pueden tardar mucho o esperar a una persona (firma, hooks).
+fn is_long_command(args: &[String]) -> bool {
+    runs_hooks(args)
+        || matches!(
+            args.first().map(String::as_str),
+            Some(
+                "gc" | "repack"
+                    | "prune"
+                    | "fsck"
+                    | "maintenance"
+                    | "rebase"
+                    | "cherry-pick"
+                    | "revert"
+                    | "tag"
+                    | "bisect"
+                    | "archive"
+                    | "filter-branch"
+                    | "lfs"
+                    | "submodule"
+                    | "worktree"
+                    | "credential"
+                    | "stash"
+            )
+        )
+}
+
+/// #329: límite por defecto de una invocación según su tipo.
+pub fn default_limit(args: &[String], timeouts: &GitTimeouts) -> GitLimit {
+    let args = subcommand(args);
+    if is_long_command(args) {
+        GitLimit::Total(timeouts.long)
+    } else if is_network_command(args) {
+        GitLimit::Idle(timeouts.network)
+    } else {
+        GitLimit::Total(timeouts.local)
+    }
 }
 
 impl GitOptions {
@@ -119,6 +202,7 @@ pub struct GitRunner {
     credentials: Option<Arc<dyn CredentialSource>>,
     /// F-29: donde se guarda la salida de los hooks que hacen fallar una operación.
     hook_log: Option<HookRunLog>,
+    timeouts: GitTimeouts,
 }
 
 impl Default for GitRunner {
@@ -141,7 +225,14 @@ impl GitRunner {
             audit: None,
             credentials: None,
             hook_log: None,
+            timeouts: GitTimeouts::default(),
         }
+    }
+
+    /// #329: cambia los límites por defecto (las opciones de cada llamada siguen mandando).
+    pub fn with_timeouts(mut self, timeouts: GitTimeouts) -> Self {
+        self.timeouts = timeouts;
+        self
     }
 
     /// Variables de entorno extra para todas las invocaciones (p. ej. identidad en tests).
@@ -200,6 +291,13 @@ impl GitRunner {
             env.extend(credential_env(&source.credentials().await));
         }
         env.extend(opts.env.iter().cloned());
+        let limit = opts
+            .timeout
+            .map_or_else(|| default_limit(args, &self.timeouts), GitLimit::Total);
+        let (timeout, idle_timeout) = match limit {
+            GitLimit::Total(t) => (Some(t), None),
+            GitLimit::Idle(t) => (None, Some(t)),
+        };
         let out = process::run(
             &crate::binary::resolve_program(&self.git_path()),
             &full,
@@ -207,7 +305,8 @@ impl GitRunner {
                 cwd: cwd.map(PathBuf::from),
                 input: opts.input.clone(),
                 env,
-                timeout: opts.timeout,
+                timeout,
+                idle_timeout,
                 on_stderr_line: opts.progress.clone(),
                 cancel: opts.cancel.clone(),
             },
@@ -376,6 +475,14 @@ pub fn map_git_error(stderr: &str, code: i32) -> DomainError {
         Some((
             "git.not-a-repository",
             "Esta carpeta no es un repositorio git",
+        ))
+    } else if has(&[
+        ".lock': file exists",
+        "another git process seems to be running",
+    ]) {
+        Some((
+            "git.stale-lock",
+            "El repositorio está bloqueado por un archivo .lock de otra operación de git. Si no hay ningún git en marcha, límpialo desde «Salud» del repositorio.",
         ))
     } else if has(&[
         "authentication failed",
@@ -563,11 +670,34 @@ mod tests {
                 "git.already-exists",
             ),
             ("spawn git ENOENT", "git.not-installed"),
+            (
+                "fatal: Unable to create '/r/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository",
+                "git.stale-lock",
+            ),
             ("algo raro", "git.failed"),
         ];
         for (stderr, code) in cases {
             assert_eq!(map_git_error(stderr, 1).code, code, "{stderr}");
         }
+    }
+
+    #[test]
+    fn f_329_cada_comando_tiene_un_limite_por_defecto() {
+        let t = GitTimeouts::default();
+        let limit =
+            |v: &[&str]| default_limit(&v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>(), &t);
+        assert_eq!(limit(&["fetch", "--all"]), GitLimit::Idle(t.network));
+        assert_eq!(limit(&["clone", "x", "y"]), GitLimit::Idle(t.network));
+        assert_eq!(limit(&["status"]), GitLimit::Total(t.local));
+        assert_eq!(limit(&["blame", "--porcelain"]), GitLimit::Total(t.local));
+        assert_eq!(limit(&["gc", "--prune=now"]), GitLimit::Total(t.long));
+        // push ejecuta hooks (pre-push) que pueden callar mucho rato: límite total largo.
+        assert_eq!(limit(&["push", "origin"]), GitLimit::Total(t.long));
+        assert_eq!(
+            limit(&["-c", "commit.gpgsign=true", "commit", "-m", "x"]),
+            GitLimit::Total(t.long)
+        );
+        assert!(t.network <= Duration::from_secs(120));
     }
 
     #[test]

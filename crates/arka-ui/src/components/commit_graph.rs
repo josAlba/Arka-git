@@ -12,7 +12,7 @@ use wasm_bindgen::prelude::Closure;
 use super::signature::SignatureBadge;
 use super::ui::Avatar;
 use crate::branch_drop::{DragRef, DropTarget, drop_options};
-use crate::branch_reveal::restore_saved_scroll;
+use crate::branch_reveal::{restore_saved_scroll, should_reveal_selection};
 use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
 use crate::graph_scale::{avatar_size, lane_x, lanes_width, node_size, scale_factor};
 use crate::gravatar::{
@@ -322,16 +322,27 @@ pub fn CommitGraph(
 
     // #156: si una selección externa (rama) queda fuera del viewport, se revela sin
     // interrumpir al usuario cuando ya está visible.
+    // #332: solo cuando la selección cambia. Anexar una página (`rows` crece) no mueve el
+    // scroll; si la fila aún no está cargada, se revela cuando llegue su página.
+    let revealed = StoredValue::new(None::<String>);
     Effect::new(move |_| {
-        let Some(hash) = selected.get() else {
-            return;
-        };
+        let selected = selected.get();
         let Some(el) = scroller.get() else {
             return;
         };
-        let Some(idx) = rows.with(|rows| rows.iter().position(|r| r.hash == hash)) else {
+        let idx = selected
+            .as_deref()
+            .and_then(|hash| rows.with(|rows| rows.iter().position(|r| r.hash == hash)));
+        let should = revealed.with_value(|last| {
+            should_reveal_selection(selected.as_deref(), last.as_deref(), idx.is_some())
+        });
+        if selected.is_none() {
+            revealed.set_value(None);
+        }
+        let (true, Some(idx)) = (should, idx) else {
             return;
         };
+        revealed.set_value(selected);
         let top = idx as f64 * ROW;
         let st = f64::from(el.scroll_top());
         let h = f64::from(el.client_height()).max(ROW);
@@ -722,11 +733,11 @@ pub fn CommitGraph(
     let visible_rows = move || {
         let (first, last) = range.get();
         rows.with(|rows| {
+            // #338: solo índice y hash; la fila se clona al crear su hijo, no en cada scroll.
             rows[first..last]
                 .iter()
-                .cloned()
                 .enumerate()
-                .map(|(i, r)| (first + i, r))
+                .map(|(i, r)| (first + i, r.hash.clone()))
                 .collect::<Vec<_>>()
         })
     };
@@ -984,8 +995,13 @@ pub fn CommitGraph(
                     {svg}
                     <For
                         each=visible_rows
-                        key=|(i, r)| (*i, r.hash.clone())
-                        children=move |(idx, r)| {
+                        key=|(i, hash)| (*i, hash.clone())
+                        children=move |(idx, hash)| {
+                            let Some(r) = rows.with_untracked(|rows| {
+                                rows.get(idx).filter(|r| r.hash == hash).cloned()
+                            }) else {
+                                return ().into_any();
+                            };
                             let hash = r.hash.clone();
                             let hash_sel = r.hash.clone();
                             let hash_aria = r.hash.clone();
@@ -1405,6 +1421,7 @@ pub fn CommitGraph(
                                     {avatar}
                                 </div>
                             }
+                            .into_any()
                         }
                     />
                 </div>

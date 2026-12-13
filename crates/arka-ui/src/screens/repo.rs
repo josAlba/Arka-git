@@ -41,7 +41,7 @@ use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
 use crate::components::view_tabs::ViewTabs;
-use crate::fetch_changes::fetch_brought_changes;
+use crate::fetch_changes::{fetch_brought_changes, refs_changed};
 use crate::format::{basename, worktree_color};
 use crate::i18n::{t, tf, tpf, ts};
 use crate::icons::Icon;
@@ -283,7 +283,11 @@ fn Sidebar(
     let open_remote = RwSignal::new(true);
     let add_remote = RwSignal::new(false);
     let base = StoredValue::new(repo);
-    let current = move || active.get().unwrap_or_else(|| base.get_value());
+    // #328: ruta activa reactiva; las secciones la reciben como señal y no se recrean.
+    let active_repo = Memo::new(move |_| {
+        crate::active_worktree::active_repo(&base.get_value(), active.get().as_deref())
+    });
+    let current = move || active_repo.get();
     let worktrees = use_async(move || {
         tick.track();
         call(VcWorktrees { repo: current() })
@@ -535,7 +539,7 @@ fn Sidebar(
             inert=move || (!store.sidebar_open.get()).then_some("")
         >
             <StashesSection
-                repo=current()
+                repo=active_repo
                 stashes=stashes
                 has_changes=has_changes
                 on_changed=on_changed
@@ -612,7 +616,7 @@ fn Sidebar(
             </Show>
 
             <TagsSection
-                repo=current()
+                repo=active_repo
                 request_repo=base.get_value()
                 tags=tags
                 branches=branch_names
@@ -912,20 +916,21 @@ enum IntegrationOp {
 /// F-06/F-07.1: banner con la operación detectada, archivos en conflicto y acciones mínimas.
 #[component]
 fn OperationBanner(
-    repo: String,
+    /// #328: ruta activa (worktree o repo base); cambiarla no recrea el banner.
+    #[prop(into)]
+    repo: Signal<String>,
     /// Repo base de la pestaña, dueño de la vista activa.
     request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
-    let path = StoredValue::new(repo);
     let base = StoredValue::new(request_repo);
     let busy = RwSignal::new(false);
 
     let run = Callback::new(move |action: u8| {
         busy.set(true);
-        let repo = path.get_value();
+        let repo = repo.get_untracked();
         spawn(async move {
             let result = match action {
                 0 => call(ContinueOperation { repo: repo.clone() })
@@ -1058,7 +1063,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let audit_open = store.audit_panel_open(&repo);
     let terminal_open = store.terminal_panel_open(&repo);
     let path = StoredValue::new(repo.clone());
-    let current = move || state.worktree.get().unwrap_or_else(|| base.get_value());
+    // #328: ruta activa (worktree o repo base) como `Memo`. Cambiar de worktree solo la cambia:
+    // la pantalla, el asistente y la terminal no se recrean. Las vistas y los wizards que la
+    // reciben como `String` deben leerla dentro de un cierre reactivo, nunca en el cuerpo.
+    let active_repo = Memo::new(move |_| {
+        crate::active_worktree::active_repo(&base.get_value(), state.worktree.get().as_deref())
+    });
+    let current = move || active_repo.get();
     let active_signal = Signal::derive(move || state.worktree.get());
     let reload = Callback::new(move |()| {
         store.refresh(&base.get_value());
@@ -1068,18 +1079,22 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     });
     let status = use_async(move || {
         state.tick.track();
+        state.status_tick.track();
         call(VcStatus { repo: current() })
     });
     let branches = use_async(move || {
         state.tick.track();
+        state.status_tick.track();
         call(VcBranches { repo: current() })
     });
     let stashes = use_async(move || {
         state.tick.track();
+        state.status_tick.track();
         call(VcStashes { repo: current() })
     });
     let tags = use_async(move || {
         state.tick.track();
+        state.status_tick.track();
         call(VcTags { repo: current() })
     });
     // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
@@ -1090,8 +1105,27 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         }
     });
 
-    let handle = window_event_listener(ev::focus, move |_| reload.run(()));
+    // #332: recuperar el foco (alt-tab) solo refresca estado y ramas. El Historial conserva sus
+    // páginas y su scroll; se recarga únicamente si las referencias cambiaron por fuera.
+    let soft_refresh = StoredValue::new(false);
+    let last_refs = StoredValue::new(None::<BranchesDto>);
+    let handle = window_event_listener(ev::focus, move |_| {
+        soft_refresh.set_value(true);
+        store.refresh_status(&base.get_value());
+    });
     on_cleanup(move || handle.remove());
+    Effect::new(move |_| {
+        let Some(after) = branches.data.get() else {
+            return;
+        };
+        let changed = last_refs.with_value(|before| refs_changed(before.as_ref(), &after));
+        last_refs.set_value(Some(after));
+        let soft = soft_refresh.get_value();
+        soft_refresh.set_value(false);
+        if soft && changed {
+            reload.run(());
+        }
+    });
 
     // F-53: `Ctrl/Cmd+I` lo resuelve el listener global de `App` con el registro de atajos.
 
@@ -1784,7 +1818,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 status=status_signal
                 stashes=stashes
                 tags=tags
-                tick=Signal::derive(move || state.tick.get())
+                tick=Signal::derive(move || {
+                    state.tick.get().wrapping_add(state.status_tick.get())
+                })
                 on_changed=reload
             />
             <Show when=move || store.sidebar_open.get()>
@@ -1856,19 +1892,22 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             </Show>
             <div class="main">
                 <OperationBanner
-                    repo=current()
+                    repo=active_repo
                     request_repo=base.get_value()
                     status=status_signal
                     on_done=reload
                 />
                 // F-35: bisect en curso (detectado al abrir el repo, como merge/rebase).
-                <super::bisect::BisectPanel repo=current() request_repo=base.get_value() on_changed=reload />
+                <super::bisect::BisectPanel repo=active_repo request_repo=base.get_value() on_changed=reload />
                 <ViewTabs
                     view=state.view
                     changes=Signal::derive(changes)
                     has_remote=Signal::derive(remote_tabs_enabled)
                 />
                 <div class="content">
+                    // #328: solo la vista central se vuelve a montar al cambiar de worktree (su
+                    // estado —filtros, selección, scroll del grafo— vive en el store por ruta);
+                    // la pantalla, la barra lateral, el asistente y la terminal se conservan.
                     {move || match state.view.get() {
                         RepoView::Graph => {
                             view! {
@@ -1933,7 +1972,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 </div>
             </div>
             <AssistantPanel
-                repo=current()
+                repo=repo.clone()
+                active_worktree=active_signal
                 open=Signal::derive(move || assistant_open.get())
                 on_close=move |()| store.set_assistant_open(&base.get_value(), false)
                 on_changed=reload

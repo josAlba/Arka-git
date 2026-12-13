@@ -115,6 +115,17 @@ pub async fn write(session_id: String, data: String) {
     let _ = ipc::invoke("terminal_write", &args).await;
 }
 
+/// Control de flujo (#331): xterm terminó de pintar `bytes` (UTF-8) de salida de la sesión.
+pub async fn ack(session_id: String, bytes: usize) {
+    let args = Object::new();
+    if set(&args, "id", &JsValue::from_str(&session_id)).is_err()
+        || set(&args, "bytes", &JsValue::from_f64(bytes as f64)).is_err()
+    {
+        return;
+    }
+    let _ = ipc::invoke("terminal_ack", &args).await;
+}
+
 pub async fn resize(session_id: String, cols: u16, rows: u16) {
     let args = Object::new();
     if set(&args, "id", &JsValue::from_str(&session_id)).is_err()
@@ -175,12 +186,19 @@ pub fn focus(id: &str) {
     call("focus", id, None);
 }
 
+/// Pinta un lote de salida. `data.len()` (bytes UTF-8) viaja para que el acuse de xterm use la
+/// misma unidad que cuenta el control de flujo en Rust.
 pub fn write_output(id: &str, data: &str) {
     let Some(api) = arka_term() else { return };
     if let Ok(function) = Reflect::get(&api, &JsValue::from_str("write"))
         && let Ok(function) = function.dyn_into::<Function>()
     {
-        let _ = function.call2(&api, &JsValue::from_str(id), &JsValue::from_str(data));
+        let _ = function.call3(
+            &api,
+            &JsValue::from_str(id),
+            &JsValue::from_str(data),
+            &JsValue::from_f64(data.len() as f64),
+        );
     }
 }
 
@@ -207,6 +225,18 @@ pub fn data_event(event: &web_sys::Event) -> Option<(String, String)> {
         .ok()?
         .as_string()?;
     Some((id, data))
+}
+
+/// Extrae `{ id, bytes }` del acuse `arka-term-ack` de xterm.
+pub fn ack_event(event: &web_sys::Event) -> Option<(String, usize)> {
+    let detail = Reflect::get(&JsValue::from(event), &JsValue::from_str("detail")).ok()?;
+    let id = Reflect::get(&detail, &JsValue::from_str("id"))
+        .ok()?
+        .as_string()?;
+    let bytes = Reflect::get(&detail, &JsValue::from_str("bytes"))
+        .ok()?
+        .as_f64()?;
+    (bytes.is_finite() && bytes > 0.0).then_some((id, bytes as usize))
 }
 
 /// Extrae `{ id, cols, rows }` de un `CustomEvent` de xterm.

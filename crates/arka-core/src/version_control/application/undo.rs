@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use chrono::SecondsFormat;
 
 use super::ports::{BranchGateway, RefGateway, RestoreMode, WorkingTreeGateway};
-use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler, fail};
 use crate::version_control::domain::{
     BranchName, JournalEntry, JournalOperation, OperationJournal, RefSnapshot, UndoAction,
     UndoPlan, WorkState, WorkingTreeStatus, plan_undo,
@@ -211,11 +211,15 @@ where
                 after,
                 undone: false,
             };
-            if entry.changed_refs()
-                && let Ok(mut journal) = self.journal.load().await
-            {
-                journal.record(entry);
-                let _ = self.journal.save(&journal).await;
+            if entry.changed_refs() {
+                // El diario es best-effort: si falla, la operación ya se hizo.
+                let _ = self
+                    .journal
+                    .modify(|journal| {
+                        journal.record(entry);
+                        Ok(())
+                    })
+                    .await;
             }
         }
         Ok(out)
@@ -430,9 +434,12 @@ impl Handler<UndoLastOperation> for UndoLastOperationHandler {
             }
             None => return fail("undo.nothing", "No hay nada que deshacer."),
         }
-        let mut journal = self.journal.load().await?;
-        journal.mark_undone(entry.id);
-        self.journal.save(&journal).await
+        self.journal
+            .modify(|journal| {
+                journal.mark_undone(entry.id);
+                Ok(())
+            })
+            .await
     }
 }
 

@@ -1,10 +1,8 @@
 //! F-21.24: compilador del repo map (puro y determinista).
 
-use std::collections::BTreeMap;
-
 use arka_contract::{MemoryRepoMap, RepoMapDto, RepoMapModuleDto, RepoMapSymbolDto};
 
-use super::types::{EdgeKind, Node, NodeKind, Snapshot};
+use super::types::{Node, NodeKind, Snapshot, SnapshotIndex};
 
 /// Presupuesto por defecto si el cliente no lo declara (bytes).
 pub const DEFAULT_BUDGET_BYTES: u64 = 24_000;
@@ -38,30 +36,19 @@ fn entry_point(node: &Node) -> bool {
         || node.path.ends_with("main.ts")
 }
 
-fn centrality(snapshot: &Snapshot) -> BTreeMap<String, u64> {
-    let mut incoming: BTreeMap<String, u64> = BTreeMap::new();
-    for edge in &snapshot.edges {
-        if matches!(
-            edge.kind,
-            EdgeKind::Calls | EdgeKind::Uses | EdgeKind::Tests
-        ) {
-            *incoming.entry(edge.dst.clone()).or_default() += 1;
-        }
-    }
-    incoming
-}
-
 /// Orden determinista de símbolos por centralidad, tests y entry points.
 pub fn ranked_symbols(snapshot: &Snapshot) -> Vec<(u64, &Node)> {
-    let incoming = centrality(snapshot);
+    ranked_with(snapshot, &snapshot.index())
+}
+
+/// Como [`ranked_symbols`], reutilizando un índice ya construido (#325).
+pub fn ranked_with<'a>(snapshot: &'a Snapshot, index: &SnapshotIndex<'a>) -> Vec<(u64, &'a Node)> {
     let mut out: Vec<(u64, &Node)> = snapshot
         .symbols()
         .filter(|n| !matches!(n.kind, NodeKind::Doc))
         .map(|n| {
-            let consumers = incoming.get(&n.id).copied().unwrap_or(0);
-            let tests = snapshot.tests_of(&n.id).len() as u64;
-            let score = consumers * 10
-                + tests * 6
+            let score = index.centrality(&n.id) * 10
+                + index.test_count(&n.id) * 6
                 + u64::from(entry_point(n)) * 12
                 + if n.kind.is_test() { 1 } else { 3 }
                 + u64::from(n.confidence == super::types::Confidence::Extracted) * 2;
@@ -72,7 +59,7 @@ pub fn ranked_symbols(snapshot: &Snapshot) -> Vec<(u64, &Node)> {
     out
 }
 
-fn dto_symbol(score: u64, node: &Node, snapshot: &Snapshot) -> RepoMapSymbolDto {
+fn dto_symbol(score: u64, node: &Node, index: &SnapshotIndex<'_>) -> RepoMapSymbolDto {
     RepoMapSymbolDto {
         id: node.id.clone(),
         name: node.label.clone(),
@@ -80,15 +67,15 @@ fn dto_symbol(score: u64, node: &Node, snapshot: &Snapshot) -> RepoMapSymbolDto 
         path: node.path.clone(),
         line: node.start_line,
         score: score.min(u32::MAX as u64) as u32,
-        tests: snapshot.tests_of(&node.id).len() as u64,
+        tests: index.test_count(&node.id),
     }
 }
 
 /// Construye el repo map con presupuesto en bytes y truncado explícito.
 pub fn build_repo_map(input: RepoMapInput<'_>) -> RepoMapDto {
     let snapshot = input.snapshot;
-    let incoming = centrality(snapshot);
-    let ranked = ranked_symbols(snapshot);
+    let index = snapshot.index();
+    let ranked = ranked_with(snapshot, &index);
 
     let modules = snapshot.modules();
     let mut module_rows: Vec<RepoMapModuleDto> = modules
@@ -97,10 +84,7 @@ pub fn build_repo_map(input: RepoMapInput<'_>) -> RepoMapDto {
             let symbols = nodes.len() as u64;
             let entry_points = nodes.iter().filter(|n| entry_point(n)).count() as u64;
             let tests = nodes.iter().filter(|n| n.kind.is_test()).count() as u64;
-            let central = nodes
-                .iter()
-                .map(|n| incoming.get(&n.id).copied().unwrap_or(0))
-                .sum::<u64>();
+            let central = nodes.iter().map(|n| index.centrality(&n.id)).sum::<u64>();
             RepoMapModuleDto {
                 name: name.clone(),
                 path: nodes.first().map(|n| n.path.clone()).unwrap_or_default(),
@@ -143,7 +127,7 @@ pub fn build_repo_map(input: RepoMapInput<'_>) -> RepoMapDto {
     let skip = cursor_offset(input.cursor.as_deref());
 
     for (score, node) in ranked.iter().skip(skip) {
-        let row = dto_symbol(*score, node, snapshot);
+        let row = dto_symbol(*score, node, &index);
         let size = serde_json::to_string(&row)
             .map(|s| s.len() as u64)
             .unwrap_or(128);
@@ -182,7 +166,7 @@ pub fn build_repo_map(input: RepoMapInput<'_>) -> RepoMapDto {
         out.negative_facts
             .push("hay símbolos centrales sin tests identificados".into());
     }
-    if out.modules.len() < snapshot.modules().len() {
+    if out.modules.len() < modules.len() {
         out.negative_facts
             .push("repo map truncado por presupuesto".into());
     }
@@ -226,7 +210,7 @@ pub fn repo_map_from(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::domain::types::{Confidence, Edge, Node};
+    use crate::memory::domain::types::{Confidence, Edge, EdgeKind, Node};
 
     fn node(id: &str, label: &str, path: &str, kind: NodeKind) -> Node {
         Node {
@@ -309,6 +293,115 @@ mod tests {
         assert!(map.truncated);
         assert!(map.next_cursor.is_some());
         assert!(map.stale && map.dirty);
+    }
+
+    /// Grafo sintético determinista (generador congruencial, sin azar real).
+    fn synthetic(nodes: usize, edges: usize) -> Snapshot {
+        let mut seed = 42u64;
+        let mut next = move |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) as usize) % n
+        };
+        let kinds = [NodeKind::Function, NodeKind::Struct, NodeKind::Test];
+        let mut snap = snapshot();
+        snap.nodes = (0..nodes)
+            .map(|i| {
+                let kind = kinds[i % kinds.len()].clone();
+                node(
+                    &format!("n{i}"),
+                    &format!("sym{i}"),
+                    &format!("src/m{}/f{}.rs", i % 40, i % 7),
+                    kind,
+                )
+            })
+            .collect();
+        let edge_kinds = [EdgeKind::Calls, EdgeKind::Uses, EdgeKind::Tests];
+        snap.edges = (0..edges)
+            .map(|i| Edge {
+                src: format!("n{}", next(nodes)),
+                dst: format!("n{}", next(nodes)),
+                kind: edge_kinds[i % edge_kinds.len()].clone(),
+                confidence: Confidence::Inferred,
+                weight: 1,
+            })
+            .collect();
+        snap
+    }
+
+    /// Referencia ingenua O(N·E): la semántica que debe conservar el refactor.
+    fn naive_ranked(snapshot: &Snapshot) -> Vec<(u64, String, u64)> {
+        let mut out: Vec<(u64, String, u64)> = snapshot
+            .symbols()
+            .filter(|n| !matches!(n.kind, NodeKind::Doc))
+            .map(|n| {
+                let consumers = snapshot
+                    .edges
+                    .iter()
+                    .filter(|e| {
+                        e.dst == n.id
+                            && matches!(e.kind, EdgeKind::Calls | EdgeKind::Uses | EdgeKind::Tests)
+                    })
+                    .count() as u64;
+                let tests = snapshot.tests_of(&n.id).len() as u64;
+                let score = consumers * 10
+                    + tests * 6
+                    + u64::from(entry_point(n)) * 12
+                    + if n.kind.is_test() { 1 } else { 3 }
+                    + u64::from(n.confidence == Confidence::Extracted) * 2;
+                (score, n.id.clone(), tests)
+            })
+            .collect();
+        out.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        out
+    }
+
+    #[test]
+    fn f_21_24_ranking_equivale_a_la_referencia() {
+        let snap = synthetic(400, 1_600);
+        let index = snap.index();
+        let ranked: Vec<(u64, String, u64)> = ranked_symbols(&snap)
+            .into_iter()
+            .map(|(score, n)| (score, n.id.clone(), index.test_count(&n.id)))
+            .collect();
+        assert_eq!(ranked, naive_ranked(&snap));
+        for n in snap.nodes.iter().take(50) {
+            assert_eq!(
+                index
+                    .tests_of(&n.id)
+                    .iter()
+                    .map(|t| &t.id)
+                    .collect::<Vec<_>>(),
+                snap.tests_of(&n.id)
+                    .iter()
+                    .map(|t| &t.id)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn f_21_24_repo_map_escala_con_5000_nodos_y_20000_aristas() {
+        let snap = synthetic(5_000, 20_000);
+        let started = std::time::Instant::now();
+        let map = build_repo_map(RepoMapInput {
+            repo: "/r".into(),
+            snapshot: &snap,
+            head_rev: Some("r1".into()),
+            dirty: false,
+            budget_bytes: 64_000,
+            cursor: None,
+        });
+        let ranked = ranked_symbols(&snap);
+        let elapsed = started.elapsed();
+        assert!(!map.central_symbols.is_empty());
+        assert_eq!(ranked.len(), 5_000);
+        // Umbral acordado (#325): holgado incluso sin optimizar; O(N·E) tarda varios segundos.
+        assert!(
+            elapsed < std::time::Duration::from_millis(1_500),
+            "repo map lento: {elapsed:?}"
+        );
     }
 
     #[test]

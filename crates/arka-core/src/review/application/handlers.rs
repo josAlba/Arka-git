@@ -21,7 +21,7 @@ use crate::review::domain::{
     parse_findings, parse_raw_blobs, review_system_prompt, review_user_prompt, safe_path,
     same_commit, truncate_diff,
 };
-use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler, fail};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStoreExt, DomainError, Handler, fail};
 use crate::version_control::application::ports::RefCompareGateway;
 
 /// Tokens de respuesta para los hallazgos de la IA.
@@ -220,9 +220,12 @@ impl Handler<MarkReviewFile> for MarkReviewFileHandler {
         if !blob.chars().all(|c| c.is_ascii_hexdigit()) || blob.len() > 64 {
             return fail("review.invalid-blob", "Hash de contenido no válido");
         }
-        let mut book = self.store.load().await?;
-        book.mark(&p.repo, &target.key(), &path, blob, p.reviewed);
-        self.store.save(&book).await
+        self.store
+            .modify(|book| {
+                book.mark(&p.repo, &target.key(), &path, blob, p.reviewed);
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -262,9 +265,9 @@ impl Handler<SaveReviewDraft> for SaveReviewDraftHandler {
             },
             self.clock.now().to_rfc3339_opts(SecondsFormat::Secs, true),
         )?;
-        let mut book = self.store.load().await?;
-        book.save_draft(&p.repo, &target.key(), draft, existing.is_none())?;
-        self.store.save(&book).await?;
+        self.store
+            .modify(|book| book.save_draft(&p.repo, &target.key(), draft, existing.is_none()))
+            .await?;
         Ok(id)
     }
 }
@@ -284,9 +287,9 @@ impl DeleteReviewDraftHandler {
 impl Handler<DeleteReviewDraft> for DeleteReviewDraftHandler {
     async fn handle(&self, p: DeleteReviewDraft, _ctx: &Ctx) -> AppResult<()> {
         let target = ReviewTarget::parse(&p.target)?;
-        let mut book = self.store.load().await?;
-        book.delete_draft(&p.repo, &target.key(), &p.id)?;
-        self.store.save(&book).await
+        self.store
+            .modify(|book| book.delete_draft(&p.repo, &target.key(), &p.id))
+            .await
     }
 }
 
@@ -349,9 +352,12 @@ impl Handler<PublishReview> for PublishReviewHandler {
             .publish_review(&p.repo, number, &submission)
             .await?;
         let ids: Vec<String> = drafts.into_iter().map(|d| d.id).collect();
-        let mut book = self.store.load().await?;
-        book.remove_drafts(&p.repo, &key, &ids);
-        self.store.save(&book).await
+        self.store
+            .modify(|book| {
+                book.remove_drafts(&p.repo, &key, &ids);
+                Ok(())
+            })
+            .await
     }
 }
 

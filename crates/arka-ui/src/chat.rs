@@ -288,9 +288,158 @@ pub fn composer_sends(k: ComposerKey<'_>, can_send: bool) -> bool {
     k.key == "Enter" && !k.shift && !k.composing && can_send
 }
 
+/// Qué debe hacer la vista tras recibir un fragmento del streaming.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlushPlan {
+    /// Repintar ya (`flush`).
+    Now,
+    /// Programar un repintado dentro de estos milisegundos.
+    After(u64),
+    /// Ya hay un repintado programado.
+    Wait,
+}
+
+/// #335: acumula el texto del streaming sin reactividad y limita los repintados (y con ellos el
+/// parseo de Markdown y las copias del texto) a uno cada `interval_ms` como mucho.
+#[derive(Debug, Default)]
+pub struct StreamThrottle {
+    text: String,
+    interval_ms: u64,
+    last_flush: Option<u64>,
+    dirty: bool,
+    timer_pending: bool,
+}
+
+impl StreamThrottle {
+    pub fn new(interval_ms: u64) -> Self {
+        Self {
+            interval_ms,
+            ..Self::default()
+        }
+    }
+
+    /// Añade un fragmento y dice si hay que repintar ahora, más tarde o nada.
+    pub fn push(&mut self, chunk: &str, now_ms: u64) -> FlushPlan {
+        self.text.push_str(chunk);
+        self.dirty = true;
+        let elapsed = self.last_flush.map(|t| now_ms.saturating_sub(t));
+        match elapsed {
+            None => FlushPlan::Now,
+            Some(e) if e >= self.interval_ms => FlushPlan::Now,
+            Some(_) if self.timer_pending => FlushPlan::Wait,
+            Some(e) => {
+                self.timer_pending = true;
+                FlushPlan::After(self.interval_ms - e)
+            }
+        }
+    }
+
+    /// Copia del texto para pintarlo, solo si cambió desde el último repintado.
+    pub fn flush(&mut self, now_ms: u64) -> Option<String> {
+        self.timer_pending = false;
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        self.last_flush = Some(now_ms);
+        Some(self.text.clone())
+    }
+
+    /// Texto completo al terminar el stream; deja el acumulador vacío.
+    pub fn finish(&mut self) -> String {
+        let interval_ms = self.interval_ms;
+        std::mem::replace(self, Self::new(interval_ms)).text
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Simula la vista: repinta (y parsea) al flush inmediato, al vencer el temporizador o al terminar.
+    struct FakeView {
+        throttle: StreamThrottle,
+        timer_at: Option<u64>,
+        renders: usize,
+        copied: usize,
+        shown: String,
+    }
+
+    impl FakeView {
+        fn new() -> Self {
+            Self {
+                throttle: StreamThrottle::new(50),
+                timer_at: None,
+                renders: 0,
+                copied: 0,
+                shown: String::new(),
+            }
+        }
+
+        fn render(&mut self, now: u64) {
+            if let Some(text) = self.throttle.flush(now) {
+                self.renders += 1;
+                self.copied += text.len();
+                let _ = parse_markdown(&text);
+                self.shown = text;
+            }
+        }
+
+        fn chunk(&mut self, chunk: &str, now: u64) {
+            if self.timer_at.is_some_and(|at| now >= at) {
+                self.timer_at = None;
+                self.render(now);
+            }
+            match self.throttle.push(chunk, now) {
+                FlushPlan::Now => self.render(now),
+                FlushPlan::After(ms) => self.timer_at = Some(now + ms),
+                FlushPlan::Wait => {}
+            }
+        }
+    }
+
+    #[test]
+    fn f_12_7_streaming_de_500_chunks_no_repinta_por_chunk() {
+        let mut view = FakeView::new();
+        let chunk = "palabra ";
+        for i in 0..500u64 {
+            view.chunk(chunk, i * 2);
+        }
+        let full = view.throttle.finish();
+
+        // 1000 ms a 50 ms por repintado: ~20 parseos, no 500.
+        assert!(view.renders <= 22, "repintados: {}", view.renders);
+        // Copias acotadas por repintados × tamaño, no cuadráticas en el número de chunks.
+        let naive: usize = (1..=500).map(|k| k * chunk.len()).sum();
+        assert!(
+            view.copied * 10 < naive,
+            "copiado {} vs {naive}",
+            view.copied
+        );
+        assert_eq!(full, chunk.repeat(500));
+    }
+
+    #[test]
+    fn f_12_7_el_primer_chunk_se_pinta_y_los_siguientes_esperan_al_temporizador() {
+        let mut t = StreamThrottle::new(50);
+        assert_eq!(t.push("a", 1000), FlushPlan::Now);
+        assert_eq!(t.flush(1000).as_deref(), Some("a"));
+        assert_eq!(t.push("b", 1010), FlushPlan::After(40));
+        assert_eq!(t.push("c", 1020), FlushPlan::Wait);
+        assert_eq!(t.flush(1050).as_deref(), Some("abc"));
+        assert_eq!(t.flush(1060), None, "sin cambios no se repinta");
+        assert_eq!(t.push("d", 1200), FlushPlan::Now);
+    }
+
+    #[test]
+    fn f_12_7_terminar_devuelve_todo_el_texto_aunque_no_se_haya_pintado() {
+        let mut t = StreamThrottle::new(50);
+        t.push("hola ", 0);
+        t.flush(0);
+        t.push("mundo", 10);
+        assert_eq!(t.finish(), "hola mundo");
+        assert_eq!(t.flush(100), None);
+    }
 
     fn key(key: &str, shift: bool, composing: bool) -> ComposerKey<'_> {
         ComposerKey {

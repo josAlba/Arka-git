@@ -25,6 +25,20 @@ El renderer carga **`@xterm/xterm@5.5.0` + `@xterm/addon-fit@0.10.0`** vendoriza
 `arka-term-data` / `arka-term-resize` como `CustomEvent` que burbujean al contenedor; Rust los escucha y llama a
 `terminal_write` / `terminal_resize`.
 
+**E/S robusta (#331)**. Ningún comando de terminal bloquea el hilo principal:
+- `terminal_write` es `async` y solo **encola** la entrada (cola acotada); la escribe un hilo escritor por sesión.
+  Si el programa no lee y la cola se llena, la escritura se rechaza con `terminal.busy` en vez de colgar la app.
+- La salida la bombean dos hilos (`arka-infra::terminal::stream`): el lector decodifica UTF-8 de forma
+  **incremental** (un carácter partido entre lecturas se arrastra a la siguiente, sin U+FFFD) y el reenviador
+  agrupa en **lotes de ~16 ms o 64 KiB**.
+- **Control de flujo**: `terminal.js` escribe cada lote con `term.write(data, cb)` y el callback emite
+  `arka-term-ack` con los bytes UTF-8 del lote; la UI llama a `terminal_ack`. Con más de 1 MiB sin acusar el
+  reenviador espera y la contrapresión llega al programa a través del PTY. Si no llegan acuses en 10 s se reanuda
+  (pestaña destruida o acuse perdido) para no congelar la terminal.
+- **Cerrar** suelta la cola de entrada, cierra el control de flujo y envía `SIGKILL` al grupo de procesos del shell
+  y al del primer plano (`tcgetpgrp`), así un nieto vivo no mantiene el PTY abierto y los hilos terminan. Un proceso
+  en segundo plano que cambie de grupo y de sesión (`setsid`, `nohup … &`) queda fuera de este alcance.
+
 **CSP y `freezePrototype`**: la CSP actual (`script-src 'self' 'wasm-unsafe-eval'`) es suficiente porque los scripts
 son locales y el shim no usa `eval`/`new Function`. En `xterm.min.js` 5.5.0 no hay mutaciones de `Object.prototype`
 ni `new Function` (verificado sobre el artefacto vendorizado), por lo que `freezePrototype: true` se mantiene. Si en

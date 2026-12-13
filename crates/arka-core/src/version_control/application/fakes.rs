@@ -337,6 +337,16 @@ impl FakeTags {
 
 #[async_trait]
 impl TagGateway for FakeTags {
+    async fn published_names(&self, _repo: &str) -> AppResult<Vec<String>> {
+        Ok(self
+            .entries
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.published)
+            .map(|t| t.name.clone())
+            .collect())
+    }
     async fn list(&self, _repo: &str) -> AppResult<Vec<TagEntry>> {
         self.calls.lock().unwrap().push("list".into());
         Ok(self.entries.lock().unwrap().clone())
@@ -808,6 +818,15 @@ impl RepositoryMaintenance for FakeMaintenance {
             .unwrap()
             .push(format!("maintenanceStop:{repo}"));
         Ok(())
+    }
+
+    async fn clear_stale_lock(&self, repo: &str) -> AppResult<bool> {
+        self.check()?;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("clearStaleLock:{repo}"));
+        Ok(true)
     }
 }
 

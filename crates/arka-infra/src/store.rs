@@ -41,13 +41,81 @@ where
     T: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
 {
     async fn load(&self) -> AppResult<T> {
-        Ok(match tokio::fs::read(&self.file).await {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| self.defaults.clone()),
-            Err(_) => self.defaults.clone(),
-        })
+        match tokio::fs::read(&self.file).await {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(value) => Ok(value),
+                Err(e) => {
+                    let backup = self.backup_corrupt(&bytes).await;
+                    Err(DomainError::new(
+                        "store.corrupt",
+                        format!(
+                            "El documento {} está dañado: {e}. Se guardó una copia en {}",
+                            self.file.display(),
+                            backup
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_else(|| "(no se pudo copiar)".into())
+                        ),
+                    ))
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(self.defaults.clone()),
+            Err(e) => Err(DomainError::new(
+                "store.read-failed",
+                format!("No se pudo leer {}: {e}", self.file.display()),
+            )),
+        }
     }
 
     async fn save(&self, value: &T) -> AppResult<()> {
+        let lock = lock_for(&self.file);
+        let _guard = lock.lock().await;
+        self.save_unlocked(value).await
+    }
+
+    async fn update<'f>(
+        &self,
+        f: Box<dyn for<'a> FnOnce(&'a mut T) -> AppResult<()> + Send + 'f>,
+    ) -> AppResult<T> {
+        let lock = lock_for(&self.file);
+        let _guard = lock.lock().await;
+        let mut value = match tokio::fs::read(&self.file).await {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
+                DomainError::new(
+                    "store.corrupt",
+                    format!("El documento {} está dañado: {e}", self.file.display()),
+                )
+            })?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => self.defaults.clone(),
+            Err(e) => {
+                return Err(DomainError::new(
+                    "store.read-failed",
+                    format!("No se pudo leer {}: {e}", self.file.display()),
+                ));
+            }
+        };
+        f(&mut value)?;
+        self.save_unlocked(&value).await?;
+        Ok(value)
+    }
+}
+
+/// Un lock por documento: `load`/`save` de instancias distintas del mismo archivo no se pisan.
+fn lock_for(path: &std::path::Path) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, LazyLock, Mutex};
+    static LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    let mut locks = LOCKS.lock().unwrap_or_else(|p| p.into_inner());
+    locks.entry(path.to_path_buf()).or_default().clone()
+}
+
+impl<T> JsonDocumentStore<T>
+where
+    T: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+{
+    async fn save_unlocked(&self, value: &T) -> AppResult<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         let fail = |e: &dyn std::fmt::Display| {
             DomainError::new(
                 "store.write-failed",
@@ -59,14 +127,40 @@ where
         }
         let json = serde_json::to_vec_pretty(value).map_err(|e| fail(&e))?;
         let mut tmp = self.file.clone().into_os_string();
-        tmp.push(format!(".{}.tmp", std::process::id()));
+        tmp.push(format!(
+            ".{}.{}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         let tmp = PathBuf::from(tmp);
-        tokio::fs::write(&tmp, json).await.map_err(|e| fail(&e))?;
-        if let Err(e) = tokio::fs::rename(&tmp, &self.file).await {
-            let _ = tokio::fs::remove_file(&tmp).await;
-            return Err(fail(&e));
+        let result = async {
+            let mut file = tokio::fs::File::create(&tmp).await.map_err(|e| fail(&e))?;
+            tokio::io::AsyncWriteExt::write_all(&mut file, &json)
+                .await
+                .map_err(|e| fail(&e))?;
+            file.sync_all().await.map_err(|e| fail(&e))?;
+            drop(file);
+            tokio::fs::rename(&tmp, &self.file)
+                .await
+                .map_err(|e| fail(&e))
         }
-        Ok(())
+        .await;
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(&tmp).await;
+        }
+        result
+    }
+
+    /// Conserva los bytes dañados para poder recuperarlos a mano.
+    async fn backup_corrupt(&self, bytes: &[u8]) -> Option<PathBuf> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let mut name = self.file.clone().into_os_string();
+        name.push(format!(".corrupt-{stamp}"));
+        let path = PathBuf::from(name);
+        tokio::fs::write(&path, bytes).await.ok().map(|()| path)
     }
 }
 
@@ -237,17 +331,73 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn un_json_corrupto_devuelve_el_valor_por_defecto() {
+    async fn updates_concurrentes_no_pierden_escrituras() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("doc.json");
+        let a = JsonDocumentStore::new(&file, String::new());
+        let b = JsonDocumentStore::new(&file, String::new());
+        let (first, second) = tokio::join!(
+            a.update(Box::new(|v: &mut String| {
+                v.push('a');
+                Ok(())
+            })),
+            b.update(Box::new(|v: &mut String| {
+                v.push('b');
+                Ok(())
+            }))
+        );
+        first.unwrap();
+        second.unwrap();
+        let mut saved: Vec<char> = a.load().await.unwrap().chars().collect();
+        saved.sort_unstable();
+        assert_eq!(saved, ['a', 'b']);
+    }
+
+    #[tokio::test]
+    async fn un_json_corrupto_da_error_y_conserva_los_bytes() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("doc.json");
         std::fs::write(&file, "{ no es json").unwrap();
+        let store = JsonDocumentStore::new(&file, defaults());
+        assert!(store.load().await.is_err());
+        let backup = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .find(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("doc.json.corrupt-")
+            })
+            .unwrap();
         assert_eq!(
-            JsonDocumentStore::new(&file, defaults())
+            std::fs::read(backup.path()).unwrap(),
+            std::fs::read(file).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn error_de_lectura_no_devuelve_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            JsonDocumentStore::new(dir.path(), defaults())
                 .load()
                 .await
-                .unwrap(),
-            defaults()
+                .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn saves_concurrentes_dejan_un_documento_integro() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("doc.json");
+        let a = JsonDocumentStore::new(&file, String::new());
+        let b = JsonDocumentStore::new(&file, String::new());
+        let (x, y) = ("x".repeat(65536), "y".repeat(65536));
+        let (first, second) = tokio::join!(a.save(&x), b.save(&y));
+        first.unwrap();
+        second.unwrap();
+        let saved = a.load().await.unwrap();
+        assert!(saved == x || saved == y);
     }
 
     #[tokio::test]

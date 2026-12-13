@@ -41,13 +41,9 @@ pub struct Attachment {
 
 /// Bloque exacto que se enviará para un adjunto (condensado y con presupuesto).
 pub fn attachment_block(a: &Attachment) -> String {
-    let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS).text;
-    let body = if condensed.is_empty() {
-        a.content.as_str()
-    } else {
-        condensed.as_str()
-    };
-    format!("### {}\n\n{body}", a.label)
+    let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS);
+    let omitted = omitted_note(&condensed.omitted_files);
+    format!("### {}\n\n{}{omitted}", a.label, condensed.text)
 }
 
 /// Estimación estable para avisar antes de enviar: ~4 caracteres por token.
@@ -140,6 +136,8 @@ fn truncate_file(text: &str, budget: usize) -> String {
     if text.chars().count() <= budget {
         return text.to_string();
     }
+    // Reserva fija para «\n[… N lines omitted]»: el resultado nunca supera el presupuesto.
+    let room = budget.saturating_sub(26).max(1);
     let lines: Vec<&str> = text.split('\n').collect();
     let mut size = 0;
     let kept: Vec<&str> = lines
@@ -147,18 +145,22 @@ fn truncate_file(text: &str, budget: usize) -> String {
         .copied()
         .take_while(|l| {
             let len = l.chars().count() + 1;
-            let fits = size + len <= budget;
+            let fits = size + len <= room;
             if fits {
                 size += len;
             }
             fits
         })
         .collect();
-    format!(
+    let mut out = format!(
         "{}\n[… {} lines omitted]",
         kept.join("\n"),
         lines.len() - kept.len()
-    )
+    );
+    while out.chars().count() > budget {
+        out.pop();
+    }
+    out
 }
 
 /// Reduce el diff a `max_chars` repartido entre archivos, marcando lo omitido.
@@ -173,12 +175,22 @@ pub fn condense_diff(diff: &str, max_chars: usize) -> CondensedDiff {
             kept.push(f);
         }
     }
-    let budget = MIN_FILE_BUDGET.max(max_chars / kept.len().max(1));
-    let text = kept
-        .iter()
-        .map(|f| truncate_file(f.text, budget))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let total = kept.len();
+    let mut text = String::new();
+    for (index, f) in kept.iter().enumerate() {
+        let used = text.chars().count();
+        let separator = usize::from(used > 0);
+        let remaining = max_chars.saturating_sub(used + separator);
+        let fair = (remaining / (total - index)).min(MIN_FILE_BUDGET);
+        if fair < 64 {
+            omitted_files.push(f.path.clone());
+            continue;
+        }
+        if separator == 1 {
+            text.push('\n');
+        }
+        text.push_str(&truncate_file(f.text, fair));
+    }
     CondensedDiff {
         text,
         omitted_files,
@@ -616,6 +628,26 @@ mod tests {
     }
 
     #[test]
+    fn f_12_2_336_presupuesto_global_incluye_separadores_y_marcas() {
+        let paths: Vec<_> = (0..200).map(|i| format!("src/{i}.rs")).collect();
+        let input = paths
+            .iter()
+            .map(|p| diff(p, 100))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for limit in [0, 1, 200, 400, 24_000] {
+            let result = condense_diff(&input, limit);
+            assert!(result.text.chars().count() <= limit, "{limit}");
+            for path in &paths {
+                assert_ne!(
+                    result.omitted_files.contains(path),
+                    result.text.contains(&format!(" b/{path}\n"))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn f_12_2_nunca_trunca_en_silencio_marca_las_lineas_omitidas() {
         let p =
             PromptBuilder::commit_message(&diff("big.ts", 5000), Language::Es, true, Some(2000));
@@ -896,6 +928,20 @@ mod tests {
         });
         assert!(whole.system.contains("whole merged file"));
         assert!(!whole.messages[0].content.contains("COMMITS INVOLVED"));
+    }
+
+    #[test]
+    fn f_12_7_adjunto_omite_env_incluso_si_es_el_unico_archivo() {
+        let sensitive = "diff --git a/.env b/.env\n@@ -0,0 +1 @@\n+PASSWORD=solo-prueba";
+        for safe in ["", "\ndiff --git a/main.rs b/main.rs\n+fn main() {}"] {
+            let block = attachment_block(&Attachment {
+                label: "Staged".into(),
+                content: format!("{sensitive}{safe}"),
+            });
+            assert!(!block.contains("solo-prueba"));
+            assert!(block.contains("Omitted files: .env"));
+            assert!(block.contains(safe));
+        }
     }
 
     #[test]

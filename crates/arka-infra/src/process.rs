@@ -1,13 +1,14 @@
 //! Ejecución de procesos **sin shell** y con argumentos en array (constitución VII).
 //!
 //! Lee stdout y stderr en paralelo (evita bloqueos por tuberías llenas), reenvía cada línea de
-//! stderr a un callback (git escribe ahí el progreso) y admite timeout y cancelación cooperativa:
-//! si el flag de cancelación se activa, el proceso se mata.
+//! stderr a un callback (git escribe ahí el progreso) y admite timeout (total o por inactividad)
+//! y cancelación cooperativa: si el flag de cancelación se activa, se mata el **grupo** de
+//! procesos (hooks, `ssh`, `git-remote-https`… incluidos), no solo el hijo directo (#329).
 
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use arka_core::shared::Progress;
@@ -41,6 +42,9 @@ pub struct RunOptions {
     pub input: Option<String>,
     pub env: Vec<(String, String)>,
     pub timeout: Option<Duration>,
+    /// Corta el proceso si pasa este tiempo sin escribir nada en stdout ni stderr (un remoto
+    /// colgado), sin limitar la duración de una operación que sigue avanzando.
+    pub idle_timeout: Option<Duration>,
     /// Recibe cada línea no vacía de stderr (separadas por `\r` o `\n`).
     pub on_stderr_line: Option<Progress>,
     /// Si se activa, el proceso se mata (normalmente `Ctx::cancelled`).
@@ -66,6 +70,9 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    // Grupo de procesos propio: al cancelar se matan también los nietos (hooks, ssh…).
+    #[cfg(unix)]
+    cmd.process_group(0);
 
     if opts
         .cancel
@@ -93,6 +100,12 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
         }
     };
 
+    // Si este future se descarta a medias (p. ej. se cierra la ventana), el guardián mata el
+    // árbol entero; `kill_on_drop` solo alcanzaría al hijo directo.
+    let mut guard = TreeGuard(child.id());
+    let started = Instant::now();
+    let activity = Arc::new(AtomicU64::new(0));
+
     let stdin = child.stdin.take();
     let input = opts.input.clone();
     let writer = tokio::spawn(async move {
@@ -105,16 +118,27 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
     });
 
     let stdout = child.stdout.take();
+    let out_activity = activity.clone();
     let out_reader = tokio::spawn(async move {
         let mut buf = Vec::new();
         if let Some(mut s) = stdout {
-            let _ = s.read_to_end(&mut buf).await;
+            let mut chunk = [0u8; 8192];
+            loop {
+                match s.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        touch(&out_activity, started);
+                        buf.extend_from_slice(&chunk[..n]);
+                    }
+                }
+            }
         }
         buf
     });
 
     let stderr = child.stderr.take();
     let on_line = opts.on_stderr_line.clone();
+    let err_activity = activity.clone();
     let err_reader = tokio::spawn(async move {
         let mut all = Vec::new();
         let mut pending = String::new();
@@ -124,6 +148,7 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
                 match s.read(&mut chunk).await {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
+                        touch(&err_activity, started);
                         all.extend_from_slice(&chunk[..n]);
                         if let Some(cb) = &on_line {
                             pending.push_str(&String::from_utf8_lossy(&chunk[..n]));
@@ -141,7 +166,6 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
         all
     });
 
-    let started = Instant::now();
     let mut interrupted = None;
     let status = loop {
         tokio::select! {
@@ -149,13 +173,19 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
             () = tokio::time::sleep(POLL) => {
                 let reason = if opts.cancel.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
                     Some(Interrupted::Cancelled)
-                } else if opts.timeout.is_some_and(|t| started.elapsed() >= t) {
+                } else if opts.timeout.is_some_and(|t| started.elapsed() >= t)
+                    || opts.idle_timeout.is_some_and(|t| {
+                        let last = Duration::from_millis(activity.load(Ordering::Relaxed));
+                        started.elapsed().saturating_sub(last) >= t
+                    })
+                {
                     Some(Interrupted::TimedOut)
                 } else {
                     None
                 };
                 if let Some(reason) = reason {
                     interrupted = Some(reason);
+                    guard.kill();
                     let _ = child.kill().await;
                     break None;
                 }
@@ -163,6 +193,8 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
         }
     };
 
+    // Terminó (o ya se mató): el pid puede reutilizarse, el guardián ya no debe actuar.
+    guard.disarm();
     let _ = writer.await;
     let (stdout, stderr) = if interrupted.is_some() {
         let out = tokio::time::timeout(DRAIN_GRACE, out_reader)
@@ -187,6 +219,58 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
         interrupted,
     }
+}
+
+/// Apunta el último momento con salida (ms desde el arranque) para el timeout por inactividad.
+fn touch(activity: &AtomicU64, started: Instant) {
+    let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    activity.store(ms, Ordering::Relaxed);
+}
+
+/// Mata el árbol de procesos de `pid` al descartarse, salvo que se desarme antes.
+struct TreeGuard(Option<u32>);
+
+impl TreeGuard {
+    fn kill(&mut self) {
+        if let Some(pid) = self.0.take() {
+            kill_tree(pid);
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for TreeGuard {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+/// Mata el grupo de procesos (Unix) o el árbol (Windows) de `pid`. Sin shell: `kill`/`taskkill`
+/// con argumentos en array (el crate prohíbe `unsafe`, así que no se llama a `libc::kill`).
+fn kill_tree(pid: u32) {
+    #[cfg(unix)]
+    let mut cmd = {
+        let mut c = std::process::Command::new("kill");
+        c.args(["-s", "KILL", "--", &format!("-{pid}")]);
+        c
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/T", "/F", "/PID", &pid.to_string()])
+            .creation_flags(CREATE_NO_WINDOW);
+        c
+    };
+    let _ = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 fn interrupted_output(reason: Interrupted) -> ProcessOutput {
@@ -297,6 +381,105 @@ mod tests {
         })
         .await;
         assert_eq!(out.interrupted, Some(Interrupted::TimedOut));
+    }
+
+    #[tokio::test]
+    async fn el_timeout_por_inactividad_corta_un_proceso_mudo() {
+        let started = Instant::now();
+        let out = run_hanging(RunOptions {
+            idle_timeout: Some(Duration::from_millis(300)),
+            ..Default::default()
+        })
+        .await;
+        assert_eq!(out.interrupted, Some(Interrupted::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Script ejecutable de prueba (el código de producción nunca pasa por un shell).
+    #[cfg(unix)]
+    ///
+    /// Como en #257: el ejecutable lo crea `install` en su propio proceso para que ningún
+    /// `fork` paralelo de la suite herede un descriptor de escritura (`ETXTBSY`).
+    fn script(dir: &std::path::Path, name: &str, body: &str) -> String {
+        let path = dir.join(name);
+        let source = dir.join(format!(".{name}.src"));
+        std::fs::write(&source, format!("#!/bin/sh\n{body}")).unwrap();
+        let status = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .arg(&source)
+            .arg(&path)
+            .status()
+            .expect("install");
+        assert!(status.success(), "install {}", path.display());
+        path.to_string_lossy().into_owned()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn el_timeout_por_inactividad_no_corta_un_proceso_que_avanza() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = script(
+            dir.path(),
+            "progreso",
+            "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo \"$i%\" >&2; sleep 0.25; done\n",
+        );
+        let out = run(
+            &program,
+            &[],
+            RunOptions {
+                // Dura ~3 s en total, más que el límite: solo sobrevive si cuenta la inactividad.
+                idle_timeout: Some(Duration::from_millis(1500)),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(out.interrupted, None, "{}", out.stderr);
+        assert_eq!(out.code, 0);
+    }
+
+    #[cfg(unix)]
+    fn alive(pid: &str) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// Cancelar mata también a los nietos (p. ej. un hook o `ssh` lanzados por git).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cancelar_mata_el_grupo_de_procesos() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("nieto.pid");
+        let program = script(dir.path(), "padre", "sleep 30 &\necho $! > \"$1\"\nwait\n");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let c = cancel.clone();
+        let p = pidfile.clone();
+        tokio::spawn(async move {
+            while !p.exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            c.store(true, Ordering::SeqCst);
+        });
+        let out = run(
+            &program,
+            &[pidfile.to_string_lossy().into_owned()],
+            RunOptions {
+                cancel: Some(cancel),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(out.interrupted, Some(Interrupted::Cancelled));
+        let pid = std::fs::read_to_string(&pidfile).unwrap();
+        let pid = pid.trim();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while alive(pid) && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!alive(pid), "el nieto {pid} sigue vivo");
     }
 
     /// Proceso que no termina por sí solo durante el test (sin shell en ninguna plataforma).

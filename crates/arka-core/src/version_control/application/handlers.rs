@@ -211,10 +211,18 @@ impl Handler<VcHistory> for HistoryQueryHandler {
         let target = p.skip.saturating_add(p.limit);
         // `skip == 0` es una recarga (filtro, tick, primera carga): se descarta el prefijo
         // cacheado para no mostrar datos obsoletos. Las páginas siguientes lo continúan.
-        let mut session = {
+        // #332: cada recarga abre una generación; una página antigua que termine después no
+        // repuebla la caché con la sesión obsoleta.
+        let (mut session, generation) = {
             let mut cache = self.cache.lock().unwrap();
-            let cached = cache.take(&p.repo, filter.value());
-            cached.filter(|_| p.skip > 0)
+            if p.skip == 0 {
+                (None, cache.restart(&p.repo, filter.value()))
+            } else {
+                (
+                    cache.take(&p.repo, filter.value()),
+                    cache.generation(&p.repo),
+                )
+            }
         };
 
         if session.is_none() {
@@ -248,6 +256,7 @@ impl Handler<VcHistory> for HistoryQueryHandler {
                 unpushed,
                 remote_only,
                 chips,
+                generation,
             });
         } else if let Some(mut s) = session.take() {
             let wanted = target as usize;
@@ -766,7 +775,7 @@ impl Handler<Commit> for CommitHandler {
 /// Una referencia de git no vacía que no se pueda confundir con una opción.
 fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
     let r = raw.trim();
-    if r.is_empty() || raw.starts_with('-') {
+    if r.is_empty() || r.starts_with('-') {
         fail("vc.invalid-ref", message)
     } else {
         Ok(r)
@@ -1076,6 +1085,19 @@ impl Handler<VcTags> for TagsQueryHandler {
                 published: t.published,
             })
             .collect())
+    }
+}
+
+pub struct PublishedTagsQueryHandler(pub Arc<dyn TagGateway>);
+
+#[async_trait]
+impl Handler<arka_contract::VcPublishedTags> for PublishedTagsQueryHandler {
+    async fn handle(
+        &self,
+        p: arka_contract::VcPublishedTags,
+        _ctx: &Ctx,
+    ) -> AppResult<Vec<String>> {
+        self.0.published_names(&p.repo).await
     }
 }
 
@@ -2622,7 +2644,33 @@ mod tests {
             repo: "/r".into(),
             reference: r.into(),
         };
-        assert_eq!(run(&h, co("--force")).unwrap_err().code, "vc.invalid-ref");
+        for option in ["--force", " -f", "\t--force", "\n--hard"] {
+            assert_eq!(run(&h, co(option)).unwrap_err().code, "vc.invalid-ref");
+            let branch = CreateBranch {
+                repo: "/r".into(),
+                name: "ok".into(),
+                from: option.into(),
+                checkout: false,
+            };
+            assert_eq!(
+                run(&CreateBranchHandler::new(b.clone()), branch)
+                    .unwrap_err()
+                    .code,
+                "vc.invalid-ref"
+            );
+            let tag = CreateTag {
+                repo: "/r".into(),
+                name: "v1".into(),
+                target: option.into(),
+                message: None,
+            };
+            assert_eq!(
+                run(&CreateTagHandler::new(Arc::new(FakeTags::default())), tag)
+                    .unwrap_err()
+                    .code,
+                "vc.invalid-ref"
+            );
+        }
         assert!(run(&h, co(" ")).is_err());
         assert!(run(&h, co(" main ")).is_ok());
         assert_eq!(b.calls(), ["checkout:main"]);

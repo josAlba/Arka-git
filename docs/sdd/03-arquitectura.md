@@ -86,7 +86,7 @@ UI ◀── JSON tipado (o ErrorDto {code, message}) ── refresco de queries
 
 | Puerto | Contexto | Adaptador(es) |
 |--------|----------|---------------|
-| `GitRunner` | infra | `tokio::process`, timeout y cancelación con `Ctx` |
+| `GitRunner` | infra | `tokio::process`, timeout y cancelación con `Ctx`. Límite por defecto siempre (`GitTimeouts`, #329): red sin hooks 120 s sin salida, local 60 s, largas/hooks/firma 30 min; `GitOptions::timeout` lo sustituye. Cancelar o agotar el tiempo mata el grupo de procesos entero. `index.lock` ocupado → `git.stale-lock` (se limpia con `ClearStaleLock` si no hay git vivo, si no `git.lock-in-use`) |
 | `RepositoryInspector` | workspace | `GitRepositoryInspector` |
 | `RepositoryFactory` (init/clone) | workspace | `GitRepositoryFactory` |
 | `RepositoryScanner` (F-19.6) | workspace | `GitRepositoryScanner` (`tokio::fs`, sin symlinks) |

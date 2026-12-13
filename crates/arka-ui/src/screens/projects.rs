@@ -114,12 +114,18 @@ fn ProjectCard(
     // F-19.7: solo se consulta el estado cuando la tarjeta entra en pantalla.
     let card_ref = NodeRef::<leptos::html::Div>::new();
     let visible = RwSignal::new(false);
-    let observer = StoredValue::new(None::<web_sys::IntersectionObserver>);
+    // #338: el observador y su callback viven lo que la tarjeta (antes `forget()` filtraba
+    // un closure por tarjeta montada).
+    type Watch = (
+        web_sys::IntersectionObserver,
+        Closure<dyn FnMut(js_sys::Array)>,
+    );
+    let observer = StoredValue::new_local(None::<Watch>);
     Effect::new(move |_| {
         let Some(el) = card_ref.get() else {
             return;
         };
-        if observer.get_value().is_some() {
+        if observer.with_value(Option::is_some) {
             return;
         }
         let callback = Closure::<dyn FnMut(js_sys::Array)>::new(move |entries: js_sys::Array| {
@@ -140,8 +146,7 @@ fn ProjectCard(
         ) {
             Ok(obs) => {
                 obs.observe(&el);
-                callback.forget();
-                observer.set_value(Some(obs));
+                observer.set_value(Some((obs, callback)));
             }
             Err(_) => {
                 // WebView antiguo sin IntersectionObserver: se carga al momento.
@@ -150,7 +155,7 @@ fn ProjectCard(
         }
     });
     on_cleanup(move || {
-        if let Some(obs) = observer.get_value() {
+        if let Some((obs, _callback)) = observer.try_update_value(Option::take).flatten() {
             obs.disconnect();
         }
     });

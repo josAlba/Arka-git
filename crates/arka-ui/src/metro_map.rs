@@ -458,6 +458,28 @@ pub fn build(rows: &[GraphRowDto], style: MapStyle) -> MetroMap {
 /// Filas de la ruta de un commit: sus primeros padres hacia abajo, sus descendientes por
 /// primer padre hacia arriba y, si es un merge, la rama integrada hasta su base.
 pub fn route_of(rows: &[GraphRowDto], idx: &HashMap<String, usize>, start: usize) -> Vec<bool> {
+    route_with(rows, idx, &first_parent_children(rows, idx), start)
+}
+
+/// Filas que son primer padre de alguna otra. No depende del commit de partida: el
+/// grafo inmersivo lo calcula una vez por historial y no en cada hover (#338).
+pub fn first_parent_children(rows: &[GraphRowDto], idx: &HashMap<String, usize>) -> Vec<bool> {
+    let mut has_fp_child = vec![false; rows.len()];
+    for j in 0..rows.len() {
+        if let Some(p) = first_parent(rows, idx, j) {
+            has_fp_child[p] = true;
+        }
+    }
+    has_fp_child
+}
+
+/// [`route_of`] con el índice de [`first_parent_children`] ya calculado.
+pub fn route_with(
+    rows: &[GraphRowDto],
+    idx: &HashMap<String, usize>,
+    has_fp_child: &[bool],
+    start: usize,
+) -> Vec<bool> {
     let mut on = vec![false; rows.len()];
     if start >= rows.len() {
         return on;
@@ -480,12 +502,6 @@ pub fn route_of(rows: &[GraphRowDto], idx: &HashMap<String, usize>, start: usize
     }
     // Descendientes hacia los tips: por primer padre y, cuando una rama termina en un
     // merge (su último commit no tiene hijo por primer padre), por el merge que la integra.
-    let mut has_fp_child = vec![false; rows.len()];
-    for j in 0..rows.len() {
-        if let Some(p) = first_parent(rows, idx, j) {
-            has_fp_child[p] = true;
-        }
-    }
     let mut desc = vec![false; rows.len()];
     desc[start] = true;
     for i in (0..start).rev() {
@@ -889,6 +905,19 @@ mod tests {
         // Desde el merge: incluye las dos ramas que une.
         let route = route_of(&rows, &idx, 0);
         assert_eq!(route, vec![true, true, true, true]);
+    }
+
+    #[test]
+    fn issue_338_la_ruta_con_indice_precalculado_coincide() {
+        let rows = merge_topology();
+        let idx = index_by_hash(&rows);
+        let fp = first_parent_children(&rows, &idx);
+        for start in 0..rows.len() {
+            assert_eq!(
+                route_with(&rows, &idx, &fp, start),
+                route_of(&rows, &idx, start)
+            );
+        }
     }
 
     #[test]

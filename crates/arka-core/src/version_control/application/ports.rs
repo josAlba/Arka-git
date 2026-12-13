@@ -172,6 +172,7 @@ pub struct TagPushResult {
 #[async_trait]
 pub trait TagGateway: Send + Sync {
     async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>>;
+    async fn published_names(&self, repo: &str) -> AppResult<Vec<String>>;
     /// `message: None` crea un tag ligero; con mensaje, uno anotado.
     async fn create(
         &self,
@@ -490,6 +491,9 @@ pub trait RepositoryMaintenance: Send + Sync {
     ) -> AppResult<()>;
     /// F-17.4: `git maintenance stop` (desregistra y detiene).
     async fn maintenance_stop(&self, repo: &str) -> AppResult<()>;
+    /// #329: borra un `index.lock` huérfano si no hay ningún git vivo en el repositorio.
+    /// `true` si había lock y se borró; `git.lock-in-use` si hay un git en marcha.
+    async fn clear_stale_lock(&self, repo: &str) -> AppResult<bool>;
 }
 
 /// F-25: cómo mueve HEAD el adaptador al restaurar o deshacer (nunca `--hard`).

@@ -23,9 +23,9 @@ use crate::assistant_state::{
     format_elapsed, format_tokens, short_target, status_class, step_files, summarize,
 };
 use crate::chat::{
-    ChatCommand, ChatSegment, CommandKind, ComposerKey, chat_user, commands_in_block,
-    commit_proposal, composer_sends, context_limit_for_model, estimate_tokens, parse_markdown,
-    pull_request_proposal,
+    ChatCommand, ChatSegment, CommandKind, ComposerKey, FlushPlan, StreamThrottle, chat_user,
+    commands_in_block, commit_proposal, composer_sends, context_limit_for_model, estimate_tokens,
+    parse_markdown, pull_request_proposal,
 };
 use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
@@ -356,7 +356,9 @@ fn AgentTrace(
 #[component]
 fn Bubble(
     role: ChatRole,
-    content: String,
+    /// #335: señal para que el streaming repinte el contenido sin reconstruir la burbuja.
+    #[prop(into)]
+    content: Signal<String>,
     #[prop(optional)] streaming: bool,
     #[prop(into)] on_action: Callback<MessageAction>,
     /// Identidad git del usuario para su avatar (Gravatar o iniciales).
@@ -372,7 +374,6 @@ fn Bubble(
 ) -> impl IntoView {
     let user = role == ChatRole::User;
     let store = Store::get();
-    let copy_text = content.clone();
     let avatar = if user {
         let (name, email) = me.unwrap_or_else(|| (t("assistant.you"), None));
         view! { <Avatar name=name email=email.unwrap_or_default() size=24 /> }.into_any()
@@ -398,7 +399,9 @@ fn Bubble(
                         let open_file = on_open_file.unwrap_or_else(|| Callback::new(|_: String| {}));
                         view! { <AgentTrace steps=steps on_open_file=open_file /> }
                     })}
-                <MessageContent text=content on_action=on_action markdown=!user />
+                {move || {
+                    view! { <MessageContent text=content.get() on_action=on_action markdown=!user /> }
+                }}
                 {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
                 {(!user && !streaming)
                     .then(|| {
@@ -410,7 +413,7 @@ fn Bubble(
                                     aria-label=move || t("assistant.copy_answer")
                                     title=move || t("assistant.copy_answer")
                                     on:click=move |_| {
-                                        copy_to_clipboard(&copy_text);
+                                        copy_to_clipboard(&content.get_untracked());
                                         store.toast(ToastKind::Info, t("assistant.copied"), None);
                                     }
                                 >
@@ -451,6 +454,9 @@ fn send_label(mode: ComposerMode) -> String {
 }
 
 // ───────────────────────── Indicador «investigando» (#224) ─────────────────────────
+
+/// #335: intervalo mínimo entre repintados del texto en streaming.
+const STREAM_FLUSH_MS: u64 = 50;
 
 /// `Date.now()` en milisegundos.
 fn now_ms() -> u64 {
@@ -1044,7 +1050,12 @@ fn PromptsDialog(
 
 #[component]
 pub fn AssistantPanel(
+    /// Repo base de la pestaña: clave del borrador, la conversación y el historial (#328).
     repo: String,
+    /// #328: worktree activo de la pestaña. Los comandos git del chat se ejecutan en él y
+    /// cambiarlo no recrea el panel (no se pierde la respuesta en curso ni la conversación).
+    #[prop(optional, into)]
+    active_worktree: Option<Signal<Option<String>>>,
     #[prop(into)] open: Signal<bool>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_changed: Callback<()>,
@@ -1056,6 +1067,11 @@ pub fn AssistantPanel(
     let store = Store::get();
     let repo_sv = StoredValue::new(repo.clone());
     let repo_label = basename(&repo).to_string();
+    // #328: ruta sobre la que trabaja el chat (worktree activo o repo base).
+    let git_repo = Memo::new(move |_| {
+        let worktree = active_worktree.and_then(|w| w.get());
+        crate::active_worktree::active_repo(&repo_sv.get_value(), worktree.as_deref())
+    });
     // Identidad git efectiva del repositorio para el avatar del usuario (Gravatar o iniciales).
     let me = RwSignal::new(None::<(String, Option<String>)>);
     {
@@ -1071,7 +1087,10 @@ pub fn AssistantPanel(
         });
     }
     let messages = RwSignal::new(Vec::<ChatMessageDto>::new());
+    // #335: texto pintado del streaming; solo cambia al repintar (≤ 1 vez cada STREAM_FLUSH_MS).
     let streaming = RwSignal::new(None::<String>);
+    let stream_buffer = StoredValue::new(StreamThrottle::new(STREAM_FLUSH_MS));
+    let stream_text = Memo::new(move |_| streaming.get().unwrap_or_default());
     let error = RwSignal::new(None::<String>);
     // F-42.7: el borrador vive en el store (por repositorio) y se restaura al relanzar.
     let draft = store.assistant_draft(&repo);
@@ -1112,7 +1131,7 @@ pub fn AssistantPanel(
 
     let branches = use_async(move || {
         call(VcBranches {
-            repo: repo_sv.get_value(),
+            repo: git_repo.get(),
         })
     });
     Effect::new(move |_| {
@@ -1222,7 +1241,7 @@ pub fn AssistantPanel(
             preview.set(None);
             return;
         }
-        let repo = repo_sv.get_value();
+        let repo = git_repo.get_untracked();
         set_timeout(
             move || {
                 if preview_seq.with_value(|n| *n) != id {
@@ -1269,15 +1288,35 @@ pub fn AssistantPanel(
         }
     });
 
-    // Mantiene el hilo al final mientras llega el streaming.
+    // Mantiene el hilo al final mientras llega el streaming; #335: un solo scroll por frame.
+    let scroll_pending = StoredValue::new(false);
     Effect::new(move |_| {
-        let _ = messages.get();
-        let _ = streaming.get();
+        messages.track();
+        streaming.track();
         let _ = live.with(Option::is_some);
-        if let Some(el) = scroller.get() {
-            el.set_scroll_top(el.scroll_height());
+        if scroller.get().is_none() || scroll_pending.get_value() {
+            return;
         }
+        scroll_pending.set_value(true);
+        request_animation_frame(move || {
+            scroll_pending.try_set_value(false);
+            if let Some(el) = scroller.get_untracked() {
+                el.set_scroll_top(el.scroll_height());
+            }
+        });
     });
+
+    // #335: pinta lo acumulado si cambió; tras terminar el stream no hace nada.
+    let flush_stream = move || {
+        let Some(Some(text)) = stream_buffer.try_update_value(|b| b.flush(now_ms())) else {
+            return;
+        };
+        streaming.try_update(|s| {
+            if s.is_some() {
+                *s = Some(text);
+            }
+        });
+    };
 
     let send = move || {
         if running.get_untracked() {
@@ -1300,9 +1339,12 @@ pub fn AssistantPanel(
         preview.set(None);
         error.set(None);
         running.set(true);
+        stream_buffer.update_value(|b| {
+            b.finish();
+        });
         streaming.set(Some(String::new()));
         live.set(Some(LiveRun::chat(now_ms())));
-        let repo = repo_sv.get_value();
+        let repo = git_repo.get_untracked();
         let (fut, c) = stream(
             Chat {
                 repo: Some(repo),
@@ -1310,11 +1352,13 @@ pub fn AssistantPanel(
                 attachments: atts.clone(),
             },
             move |chunk| {
-                streaming.try_update(|s| {
-                    if let Some(text) = s {
-                        text.push_str(&chunk);
+                match stream_buffer.try_update_value(|b| b.push(&chunk, now_ms())) {
+                    Some(FlushPlan::Now) => flush_stream(),
+                    Some(FlushPlan::After(ms)) => {
+                        set_timeout(flush_stream, Duration::from_millis(ms));
                     }
-                });
+                    Some(FlushPlan::Wait) | None => {}
+                }
                 if live
                     .with_untracked(|r| r.as_ref().is_some_and(|r| r.phase == LivePhase::Waiting))
                 {
@@ -1334,7 +1378,9 @@ pub fn AssistantPanel(
             cancel.set_value(None);
             match result {
                 Ok(reply) => {
-                    let partial = streaming.get_untracked().unwrap_or_default();
+                    let partial = stream_buffer
+                        .try_update_value(StreamThrottle::finish)
+                        .unwrap_or_default();
                     streaming.set(None);
                     let text = if reply.text.trim().is_empty() {
                         partial
@@ -1376,7 +1422,7 @@ pub fn AssistantPanel(
             store.toast(ToastKind::Info, t("assistant.agent_empty_task"), None);
             return;
         }
-        let repo = repo_sv.get_value();
+        let repo = git_repo.get_untracked();
         let mut next = messages.get_untracked();
         next.push(ChatMessageDto {
             role: ChatRole::User,
@@ -1585,8 +1631,9 @@ pub fn AssistantPanel(
         attach_open.set(false);
     });
     // F-30: otra vista (Comparar) pide adjuntar su contexto al abrir el asistente.
-    let pending_attachment = store.assistant_attachment(&repo_sv.get_value());
+    // #328: las vistas lo publican con la ruta activa, que puede cambiar sin recrear el panel.
     Effect::new(move |_| {
+        let pending_attachment = store.assistant_attachment(&git_repo.get());
         if let Some(attachment) = pending_attachment.get() {
             pending_attachment.set(None);
             add_attachment.run(attachment);
@@ -1596,7 +1643,7 @@ pub fn AssistantPanel(
     let on_action = Callback::new(move |action: MessageAction| match action {
         MessageAction::Command(block) => command_block.set(Some(block)),
         MessageAction::Commit(summary, body) => {
-            store.set_commit_draft(&repo_sv.get_value(), CommitDraft { summary, body });
+            store.set_commit_draft(&git_repo.get_untracked(), CommitDraft { summary, body });
             store.set_view(&repo_sv.get_value(), crate::store::RepoView::Changes);
             store.toast(
                 ToastKind::Success,
@@ -1605,7 +1652,7 @@ pub fn AssistantPanel(
             );
         }
         MessageAction::Pr(title, body) => {
-            store.set_pr_draft(&repo_sv.get_value(), PrDraft { title, body });
+            store.set_pr_draft(&git_repo.get_untracked(), PrDraft { title, body });
             store.set_view(&repo_sv.get_value(), crate::store::RepoView::GitHub);
             store.toast(
                 ToastKind::Success,
@@ -1616,9 +1663,9 @@ pub fn AssistantPanel(
     });
 
     let open_file = Callback::new(move |path: String| {
-        let repo = repo_sv.get_value();
-        store.request_changes_focus(&repo, path, false);
-        store.set_view(&repo, crate::store::RepoView::Changes);
+        // Cambios vive en el worktree activo; la vista seleccionada, en el repo base (#328).
+        store.request_changes_focus(&git_repo.get_untracked(), path, false);
+        store.set_view(&repo_sv.get_value(), crate::store::RepoView::Changes);
     });
 
     let busy = move || running.get() || agent_running.get();
@@ -1891,16 +1938,10 @@ pub fn AssistantPanel(
                         })
                         .collect_view()
                 }}
-                {move || {
-                    streaming
-                        .get()
-                        .filter(|text| !text.is_empty())
-                        .map(|text| {
-                            view! {
-                                <Bubble role=ChatRole::Assistant content=text streaming=true on_action=on_action />
-                            }
-                        })
-                }}
+                // #335: la burbuja se crea una vez y recibe el texto por señal.
+                <Show when=move || stream_text.with(|text| !text.is_empty()) fallback=|| ()>
+                    <Bubble role=ChatRole::Assistant content=stream_text streaming=true on_action=on_action />
+                </Show>
                 <LiveIndicator run=live now=now on_stop=move |()| cancel_run() />
                 {move || {
                     error
@@ -2230,7 +2271,7 @@ pub fn AssistantPanel(
                     .map(|block| {
                         view! {
                             <CommandDialog
-                                repo=repo_sv.get_value()
+                                repo=git_repo.get_untracked()
                                 block=block
                                 on_close=move |()| command_block.set(None)
                                 on_changed=on_changed
@@ -2245,7 +2286,7 @@ pub fn AssistantPanel(
                     .then(|| {
                         view! {
                             <PromptsDialog
-                                repo=repo_sv.get_value()
+                                repo=git_repo.get_untracked()
                                 on_close=move |()| prompts_open.set(false)
                                 on_insert=move |text: String| {
                                     draft.update(|d| {

@@ -16,7 +16,7 @@ use super::ports::{
     CloneRequest, GroupIdGenerator, InitRequest, RepositoryFactory, RepositoryInspector,
     RepositoryScanner,
 };
-use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler, fail};
 use crate::version_control::domain::{BranchName, validate_cone_dirs};
 use crate::workspace::domain::{
     CloneUrl, ProjectAssignment, ProjectGroup, ProjectGroups, RecentRepositories, RecentRepository,
@@ -88,6 +88,28 @@ fn is_valid_dir_name(name: &str) -> bool {
         })
 }
 
+/// F-01.2/F-23.3: nombre de una carpeta nueva, sin rutas ni componentes que escapen del padre.
+fn safe_dir_name(name: &str) -> AppResult<&str> {
+    let name = name.trim();
+    let path = std::path::Path::new(name);
+    if !is_valid_dir_name(name)
+        || name == "."
+        || name == ".."
+        || name.starts_with(['/', '\\'])
+        || path.is_absolute()
+        || path.components().count() != 1
+        || path.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::RootDir
+            )
+        })
+    {
+        return invalid_dir_name();
+    }
+    Ok(name)
+}
+
 fn invalid_dir_name<T>() -> AppResult<T> {
     fail("workspace.invalid-name", "Nombre de carpeta no válido")
 }
@@ -99,13 +121,21 @@ async fn remember(
     path: &str,
 ) -> AppResult<RecentRepositoryDto> {
     let at = clock.now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let recents =
-        RecentRepositories::from_snapshot(store.load().await?).touch(path, &base_name(path), &at);
-    store.save(&recents.to_snapshot()).await?;
+    let path_key = path.to_string();
+    let name = base_name(path);
+    let recents = store
+        .update(Box::new(move |items: &mut Vec<RecentRepository>| {
+            *items = RecentRepositories::from_snapshot(items.clone())
+                .touch(&path_key, &name, &at)
+                .to_snapshot();
+            Ok(())
+        }))
+        .await?;
+    let recents = RecentRepositories::from_snapshot(recents);
     let entry = recents.find(path).cloned().unwrap_or(RecentRepository {
         path: path.to_string(),
         name: base_name(path),
-        last_opened_at: at,
+        last_opened_at: clock.now().to_rfc3339_opts(SecondsFormat::Millis, true),
         favorite: false,
     });
     Ok(entry.into())
@@ -254,10 +284,10 @@ impl InitRepositoryHandler {
 #[async_trait]
 impl Handler<InitRepository> for InitRepositoryHandler {
     async fn handle(&self, p: InitRepository, _ctx: &Ctx) -> AppResult<PathDto> {
-        let name = p.name.trim();
-        if !is_valid_dir_name(name) || name == "." || name == ".." {
-            return invalid_dir_name();
-        }
+        let name = match safe_dir_name(&p.name) {
+            Ok(name) => name,
+            Err(e) => return Err(e),
+        };
         let branch = BranchName::new(&p.initial_branch)?;
         let path = self.factory.join_path(&p.parent_dir, name);
         if self
@@ -314,9 +344,10 @@ impl Handler<CloneRepository> for CloneRepositoryHandler {
             "" => url.suggested_directory_name(),
             d => d.to_string(),
         };
-        if !is_valid_dir_name(&dir) {
-            return invalid_dir_name();
-        }
+        let dir = match safe_dir_name(&dir) {
+            Ok(dir) => dir.to_string(),
+            Err(e) => return Err(e),
+        };
         let branch = match p.branch.as_deref().filter(|b| !b.is_empty()) {
             Some(b) => Some(BranchName::new(b)?.value().to_string()),
             None => None,
@@ -365,9 +396,16 @@ impl ToggleFavoriteHandler {
 #[async_trait]
 impl Handler<ToggleFavorite> for ToggleFavoriteHandler {
     async fn handle(&self, p: ToggleFavorite, _ctx: &Ctx) -> AppResult<()> {
-        let next =
-            RecentRepositories::from_snapshot(self.store.load().await?).toggle_favorite(&p.path);
-        self.store.save(&next.to_snapshot()).await
+        let path = p.path.clone();
+        self.store
+            .update(Box::new(move |items: &mut Vec<RecentRepository>| {
+                *items = RecentRepositories::from_snapshot(items.clone())
+                    .toggle_favorite(&path)
+                    .to_snapshot();
+                Ok(())
+            }))
+            .await?;
+        Ok(())
     }
 }
 
@@ -385,8 +423,14 @@ impl RemoveRecentHandler {
 #[async_trait]
 impl Handler<RemoveRecent> for RemoveRecentHandler {
     async fn handle(&self, p: RemoveRecent, _ctx: &Ctx) -> AppResult<()> {
-        let next = RecentRepositories::from_snapshot(self.store.load().await?).remove(&p.path);
-        self.store.save(&next.to_snapshot()).await
+        self.store
+            .modify(|doc| {
+                *doc = RecentRepositories::from_snapshot(std::mem::take(doc))
+                    .remove(&p.path)
+                    .to_snapshot();
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -428,20 +472,32 @@ impl SaveProjectGroupHandler {
 #[async_trait]
 impl Handler<SaveProjectGroup> for SaveProjectGroupHandler {
     async fn handle(&self, p: SaveProjectGroup, _ctx: &Ctx) -> AppResult<ProjectGroupDto> {
-        let stored = self.store.load().await?;
-        let current =
-            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
-        let (next, id) = match p.id.as_deref().filter(|id| !id.trim().is_empty()) {
-            Some(id) => (current.rename(id, &p.name)?, id.to_string()),
-            None => {
-                let id = self.ids.next_id();
-                (current.add(&id, &p.name)?, id)
-            }
-        };
-        let group = next.find(&id).cloned().ok_or_else(|| {
-            crate::shared::DomainError::new("workspace.unknown-group", "Ese grupo ya no existe")
-        })?;
-        self.store.save(&next).await?;
+        let existing = p.id.as_deref().filter(|id| !id.trim().is_empty());
+        let new_id = existing.is_none().then(|| self.ids.next_id());
+        let group = self
+            .store
+            .modify(|stored| {
+                let current = ProjectGroups::from_snapshot(
+                    stored.groups().to_vec(),
+                    stored.assignments().to_vec(),
+                );
+                let (next, id) = match (existing, new_id) {
+                    (Some(id), _) => (current.rename(id, &p.name)?, id.to_string()),
+                    (None, id) => {
+                        let id = id.unwrap_or_default();
+                        (current.add(&id, &p.name)?, id)
+                    }
+                };
+                let group = next.find(&id).cloned().ok_or_else(|| {
+                    crate::shared::DomainError::new(
+                        "workspace.unknown-group",
+                        "Ese grupo ya no existe",
+                    )
+                })?;
+                *stored = next;
+                Ok(group)
+            })
+            .await?;
         Ok(group.into())
     }
 }
@@ -460,10 +516,16 @@ impl DeleteProjectGroupHandler {
 #[async_trait]
 impl Handler<DeleteProjectGroup> for DeleteProjectGroupHandler {
     async fn handle(&self, p: DeleteProjectGroup, _ctx: &Ctx) -> AppResult<()> {
-        let stored = self.store.load().await?;
-        let current =
-            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
-        self.store.save(&current.delete(&p.id)).await
+        self.store
+            .modify(|stored| {
+                *stored = ProjectGroups::from_snapshot(
+                    stored.groups().to_vec(),
+                    stored.assignments().to_vec(),
+                )
+                .delete(&p.id);
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -481,11 +543,15 @@ impl AssignProjectGroupHandler {
 #[async_trait]
 impl Handler<AssignProjectGroup> for AssignProjectGroupHandler {
     async fn handle(&self, p: AssignProjectGroup, _ctx: &Ctx) -> AppResult<()> {
-        let stored = self.store.load().await?;
-        let current =
-            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
         self.store
-            .save(&current.assign(&p.path, p.group_id.as_deref())?)
+            .modify(|stored| {
+                *stored = ProjectGroups::from_snapshot(
+                    stored.groups().to_vec(),
+                    stored.assignments().to_vec(),
+                )
+                .assign(&p.path, p.group_id.as_deref())?;
+                Ok(())
+            })
             .await
     }
 }
@@ -564,15 +630,25 @@ impl Handler<AddWorkspaceRepositories> for AddRepositoriesHandler {
             .clock
             .now()
             .to_rfc3339_opts(SecondsFormat::Millis, true);
-        let mut recents = RecentRepositories::from_snapshot(self.store.load().await?);
+        // La inspección (E/S) va fuera del lock; solo la mutación se hace dentro.
+        let mut roots = Vec::new();
         for path in paths {
             if let Ok(info) = self.inspector.inspect(&path).await
                 && let Some(root) = info.root.filter(|r| info.is_repository && !r.is_empty())
             {
-                recents = recents.touch(&root, &base_name(&root), &at);
+                roots.push(root);
             }
         }
-        self.store.save(&recents.to_snapshot()).await
+        self.store
+            .modify(|doc| {
+                let mut recents = RecentRepositories::from_snapshot(std::mem::take(doc));
+                for root in &roots {
+                    recents = recents.touch(root, &base_name(root), &at);
+                }
+                *doc = recents.to_snapshot();
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -832,10 +908,13 @@ mod tests {
             ..clone_msg(url, "b")
         };
         assert_eq!(run(&h, bad_depth).unwrap_err().code, "clone.invalid-depth");
-        assert_eq!(
-            run(&h, clone_msg(url, "a/b")).unwrap_err().code,
-            "workspace.invalid-name"
-        );
+        for name in [".", "..", " ../ ", "a/b", "/absolute", "a/../b", r"C:\dir"] {
+            assert_eq!(
+                run(&h, clone_msg(url, name)).unwrap_err().code,
+                "workspace.invalid-name",
+                "{name:?}"
+            );
+        }
         assert!(f.calls().is_empty());
         let good = CloneRepository {
             branch: Some(" dev ".into()),

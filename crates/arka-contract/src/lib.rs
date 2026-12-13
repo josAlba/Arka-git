@@ -1841,6 +1841,12 @@ pub struct VcTags {
 }
 message!(VcTags, "vc.tags", Query, Vec<TagInfoDto>);
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcPublishedTags {
+    pub repo: String,
+}
+message!(VcPublishedTags, "vc.publishedTags", Query, Vec<String>);
+
 /// Crea un tag ligero (`message: None`) o anotado sobre `target`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateTag {
@@ -2253,6 +2259,15 @@ pub struct StopMaintenance {
     pub repo: String,
 }
 message!(StopMaintenance, "vc.maintenanceStop", Command, ());
+
+/// #329: borra un `index.lock` huérfano (p. ej. tras cancelar una operación) solo si no hay
+/// ningún git vivo en el repositorio; si lo hay, falla con `git.lock-in-use`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearStaleLock {
+    pub repo: String,
+}
+message!(ClearStaleLock, "vc.clearStaleLock", Command, ());
 
 // ───────────────────────────── Integración de ramas (F-06) ─────────────────────────────
 
@@ -8148,6 +8163,7 @@ mod tests {
             StashApply::TYPE,
             StashDrop::TYPE,
             VcTags::TYPE,
+            VcPublishedTags::TYPE,
             CreateTag::TYPE,
             DeleteTag::TYPE,
             PushTags::TYPE,
@@ -8176,6 +8192,7 @@ mod tests {
             RunMaintenance::TYPE,
             StartMaintenance::TYPE,
             StopMaintenance::TYPE,
+            ClearStaleLock::TYPE,
             VcMergePreview::TYPE,
             Merge::TYPE,
             VcRebasePreview::TYPE,

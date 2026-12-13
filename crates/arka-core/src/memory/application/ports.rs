@@ -105,6 +105,11 @@ pub trait BackgroundIndexer: Send + Sync {
     fn cancel(&self, repo: &str) -> AppResult<()>;
     fn progress(&self, repo: &str) -> Option<JobProgress>;
     fn running(&self, repo: &str) -> bool;
+    /// #338: espera sin bloquear el hilo a que el trabajo de `repo` se detenga tras
+    /// `cancel` (con un tope razonable). Por defecto no espera.
+    fn wait_stopped(&self, _repo: &str) -> futures::future::BoxFuture<'static, ()> {
+        Box::pin(std::future::ready(()))
+    }
     /// Vigía opcional de cambios; la implementación nula no hace nada.
     fn watch(&self, _repo: &str) -> AppResult<()> {
         Ok(())
